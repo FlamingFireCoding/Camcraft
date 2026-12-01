@@ -68,11 +68,10 @@ above **Bottom Z** or **Cut Z**. A negative value cuts below that height
 where the part, stock and fixture checks permit it. Zero keeps the usual
 cutting levels. **Stock to leave** still sets the radial wall allowance.
 CamCraft refuses a last level at or above the operation's **Top Z**.
-With a nonzero allowance, an unstaged **Face** cuts a single plane. On
-create and edit, CamCraft checks that plane against the top of the part
-and declared stock along the tool axis. If an earlier setup can supply
-stock, CamCraft does this check during generation. Generation includes
-the carried stock and refuses a plane at or above the material top.
+For a nonzero **Face** allowance, turn on **Stage down to Cut Z** and set
+**Top Z** and **Stepdown**. **Top Z** gives CamCraft an explicit limit for
+the last cut. For a single-plane **Face** without **Top Z**, leave **Floor
+stock** at zero.
 
 ## Face
 

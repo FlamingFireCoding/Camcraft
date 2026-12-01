@@ -47,8 +47,6 @@ pub struct GenJob {
     /// arithmetic and belongs to `run_job`. A tilted op's reference
     /// heights are read along its tool axis (`fold_height`, #2389).
     pub(super) hs: ResolvedHeights,
-    /// Material ceiling for a nonzero unstaged Face, in its cutting frame.
-    pub(super) unstaged_face_top: Option<f64>,
     pub(super) stock_facets: Option<Vec<Triangle>>,
     pub(super) stock_aabb: Option<(Point3, Point3)>,
     // Sampled mesh stock can miss narrow features; only analytic stock credits this advisory.
@@ -376,18 +374,6 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         stock_aabb = Some(aabb);
         analytic_stock = true;
     }
-    let unstaged_face_top = match &op.params {
-        OpParams::Face { floor_stock, top_z: None, .. } if *floor_stock != 0.0 => {
-            let top = super::floor_stock::unstaged_face_top(
-                world, setup, Some(&op.src), Some(&material), frame.as_ref(), stock_aabb,
-            );
-            let incoming = frame.as_ref().filter(|f| !f.is_upright()).and_then(|f| {
-                super::floor_stock::carried_face_top(world, op_name, setup, tool.diameter * 0.5, f)
-            });
-            top.into_iter().chain(incoming).reduce(f64::max)
-        }
-        _ => None,
-    };
     let carried_overhang = carried.overhang;
     let prior_staged = match &op.params {
         OpParams::Pocket3D { .. } | OpParams::MultiAxisRough { .. } => {
@@ -532,7 +518,6 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         material,
         frame,
         hs,
-        unstaged_face_top,
         stock_facets,
         stock_aabb,
         analytic_stock,

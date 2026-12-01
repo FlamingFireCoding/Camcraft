@@ -6,15 +6,18 @@ safety checks. Keep the nominal height in the operation and setup sheet.
 The setup sheet names the floor stock separately. The radial allowance
 keeps its existing meaning.
 
-When an unstaged Face has a nonzero allowance, create and edit compare
-its cut plane with the part and declared stock along the tool axis. If
-an earlier setup can supply stock, generation does the material check.
-Generation includes the incoming stock and refuses a plane at or above
-the material top. This check uses the actual facets and the exact crown
-of parametric cylinders. The existing approach and collision caps stay
-in effect. A file with nonzero floor stock requires readers that support
-the setting. The file version guards against older readers silently
-dropping the allowance.
+A nonzero Face allowance requires Top Z. The authored top gives create,
+edit and generation the same limit for the last cut. An inferred material
+top can depend on earlier setups and would make that limit uncertain.
+A single-plane Face with zero allowance keeps its previous behavior.
+Existing files with a Face missing its required top open for repair.
+Regeneration and posting refuse that Face until the operator sets Top Z
+or clears the allowance. The file version guards against older readers
+silently dropping the allowance.
+
+The stock Pocket preview keeps the legacy outline at zero. With a
+nonzero allowance, the cut depth determines which islands appear.
+The outline stays on the same preview plane.
 
 Changing the stored bottom would lose the authored height reference.
 Shifting the generated path alone would leave earlier checks at the

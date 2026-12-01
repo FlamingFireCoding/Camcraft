@@ -1,166 +1,239 @@
-//! #4718: unstaged Face uses the material top for a signed floor allowance.
-//! Gate map (#4718): covers camcraft_app::commands and camcraft_app::operation.
-//! Provenance: synthetic solids made by these tests.
+//! #4718: Face needs an explicit Top Z to use a signed floor allowance.
+//! Gate map (#4718): covers camcraft_app::commands, operation, project and posting.
+//! Provenance: synthetic box stock made by these tests.
 
-use camcraft_app::cl::{MoveKind, TiltedFrame};
+use camcraft_app::cl::MoveKind;
 use camcraft_app::commands::{
-    AddTool, CommandError, CreateOperation, CreateSetup, DeleteEntity, EditOperationParams, GenerateOperation,
-    History, ImportModel, SetSetupStockSource, SetStock,
+    AddTool, ApplyCutRecipe, ChangeOperationKind, CreateOperation, CreateSetup, DeleteEntity, DeleteOperation,
+    EditOperationLinks, EditOperationParams, GenerateOperation, History, ImportModel, SetOperationDoNotTouch,
+    SetOperationGeometry, SetOperationSetup, SetStock,
 };
-use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
+use camcraft_app::cut_recipe::CutRecipe;
+use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::model;
-use camcraft_app::operation::{Height, OpParams, SrcRef, Tilt};
+use camcraft_app::operation::{self, FeatureSel, GeoSel, Height, OpParams, OpType, SrcRef};
 use camcraft_app::schema::{Location, STOCK_NAME};
-use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::world::new_world;
+use camcraft_app::{posting, project};
 use flecs_ecs::prelude::World;
+use std::fmt::Display;
 
 const TOOL: &str = "EM-0400-2FL";
-const CUT_AT_TOP: &str = "Floor stock puts the last cut at or above Top Z";
+const FACE: &str = "Face";
+const TOP_REQUIRED: &str = "Face floor stock requires Top Z";
 
-fn document(part: Mesh) -> (World, History) {
+fn document() -> (World, History) {
     let world = new_world();
     let mut history = History::default();
-    history.execute(&world, ImportModel::from_mesh("part", part));
+    let stock = StockShape::Box { dx: 20.0, dy: 20.0, dz: 10.0 };
+    history.execute(&world, SetStock::new(&world, stock, Location::default()).expect("stock"));
     let (_, tool) = catalog().into_iter().find(|(name, _)| *name == TOOL).expect("catalog tool");
     history.execute(&world, AddTool::new(&world, TOOL, tool).expect("add tool"));
     (world, history)
 }
 
-fn face(cut: f64, floor_stock: f64, tilt: Option<Tilt>) -> OpParams {
-    OpParams::Face {
-        floor_stock,
-        holes: Default::default(),
-        tilt,
-        blend_turns: false,
-        blend_radius: None,
-        stepover: 3.0,
-        clearance_z: Height::fixed(30.0),
-        cut_z: Height::fixed(cut),
-        top_z: None,
-        stepdown: None,
-        feed: 1200.0,
-        plunge_feed: 300.0,
-        climb: true,
-        picks: Default::default(),
-    }
+fn face(cut: f64, floor: f64, top: Option<f64>) -> OpParams {
+    let mut params = operation::seed_params(OpType::Face.ordinal());
+    let OpParams::Face { floor_stock, clearance_z, cut_z, top_z, stepdown, .. } = &mut params else {
+        panic!("Face seed");
+    };
+    *floor_stock = floor;
+    *clearance_z = Height::fixed(30.0);
+    *cut_z = Height::fixed(cut);
+    *top_z = top.map(Height::fixed);
+    *stepdown = top.map(|_| 2.0);
+    params
 }
 
-fn assert_named_refusal<T>(result: Result<T, CommandError>, context: &str) {
+fn assert_top_refusal<T>(result: Result<T, impl Display>, route: &str) {
     let text = result.err().map_or_else(String::new, |error| error.to_string());
-    assert!(text.contains(CUT_AT_TOP), "{context}: expected the material-top refusal, got {text:?}");
+    assert!(text.contains(TOP_REQUIRED), "{route}: expected a named Top Z refusal, got {text:?}");
 }
 
-fn generate_at(world: &World, history: &mut History, name: &str, frame: Option<&TiltedFrame>, expected: f64) {
-    history.execute(world, GenerateOperation::new(world, name).expect("generate the Face"));
-    let entity = model::find_by_name(world, name).expect("Face");
-    let cached = model::toolpath_of(world, &entity).expect("cached Face");
-    let height = |p: Point3| frame.map_or(p.z, |f| f.z_local(p));
-    let passes = cached
-        .path
-        .moves
-        .iter()
-        .filter(|m| m.kind == MoveKind::Feed && (height(m.from) - height(m.to)).abs() < 1e-8);
-    let mut count = 0;
-    for pass in passes {
-        let level = height(pass.to);
-        assert!((level - expected).abs() < 1e-8, "{name}: cut at {level}, expected {expected}");
-        count += 1;
+#[test]
+fn unstaged_face_floor_stock_requires_top_on_create() {
+    let (world, _) = document();
+    for floor in [0.5, -0.5] {
+        let create = CreateOperation::new(&world, FACE, TOOL, SrcRef::Stock, face(4.0, floor, None));
+        assert_top_refusal(create, "create");
     }
-    assert!(count > 0, "{name}: no planar feed passes");
+    assert!(model::find_by_name(&world, FACE).is_none());
 }
 
 #[test]
-fn tilted_unstaged_face_uses_the_real_material_top() {
-    // X + Z <= 10 throughout the prism. At B45 the highest material is
-    // 10/sqrt(2), although the bounding box reaches 20/sqrt(2).
-    let a = Point3::ZERO;
-    let b = Point3::new(10.0, 0.0, 0.0);
-    let c = Point3::new(0.0, 0.0, 10.0);
-    let d = Point3::new(0.0, 40.0, 0.0);
-    let e = Point3::new(10.0, 40.0, 0.0);
-    let f = Point3::new(0.0, 40.0, 10.0);
-    let part = Mesh::from_facets(
-        [(a, b, c), (d, f, e), (a, d, b), (b, d, e), (b, e, c), (c, e, f), (a, c, d), (c, f, d)]
-            .map(|(p, q, r)| Triangle::new(p, q, r))
-            .to_vec(),
-    );
-    let (world, mut history) = document(part);
+fn unstaged_face_floor_stock_requires_top_on_edit() {
+    let (world, mut history) = document();
+    let plain = face(4.0, 0.0, None);
+    let create = CreateOperation::new(&world, FACE, TOOL, SrcRef::Stock, plain.clone()).expect("zero Face");
+    history.execute(&world, create);
+    let entity = model::find_by_name(&world, FACE).expect("Face");
+    let stored = || model::operation_of(&world, &entity).expect("stored Face").params;
+    let edit = EditOperationParams::new(&world, FACE, face(4.0, 0.5, None));
+    assert_top_refusal(edit, "add an allowance without Top Z");
+    assert_eq!(stored(), plain);
+
+    let staged = face(4.0, -0.5, Some(10.0));
+    let edit = EditOperationParams::new(&world, FACE, staged.clone()).expect("set Top Z and floor stock together");
+    history.execute(&world, edit);
+    let edit = EditOperationParams::new(&world, FACE, face(4.0, -0.5, None));
+    assert_top_refusal(edit, "clear Top Z with an allowance");
+    assert_eq!(stored(), staged);
+    assert!(history.undo(&world));
+    assert_eq!(stored(), plain);
+    assert!(history.redo(&world));
+    assert_eq!(stored(), staged);
+}
+
+#[test]
+fn either_sign_of_zero_keeps_unstaged_face_path_and_stamp() {
+    let (world, mut history) = document();
+    let mut baseline = None;
+    for floor in [0.0, -0.0] {
+        let params = face(4.0, floor, None);
+        if model::find_by_name(&world, FACE).is_some() {
+            let edit = EditOperationParams::new(&world, FACE, params).expect("edit unstaged zero Face");
+            history.execute(&world, edit);
+        } else {
+            let create = CreateOperation::new(&world, FACE, TOOL, SrcRef::Stock, params).expect("create unstaged zero Face");
+            history.execute(&world, create);
+        }
+        history.execute(&world, GenerateOperation::new(&world, FACE).expect("generate unstaged zero Face"));
+        let entity = model::find_by_name(&world, FACE).expect("Face");
+        let op = model::operation_of(&world, &entity).expect("stored Face");
+        let path = model::toolpath_of(&world, &entity).expect("cached Face").path;
+        let passes: Vec<_> = path.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.from.z == m.to.z).collect();
+        assert!(!passes.is_empty(), "Face must cut rows");
+        assert!(passes.iter().all(|m| m.to.z == 4.0), "the only cutting level must be nominal Cut Z");
+        assert!(op.stamp.is_some());
+        let output = (path, op.stamp);
+        assert_eq!(*baseline.get_or_insert_with(|| output.clone()), output);
+    }
+}
+
+#[test]
+fn explicit_face_top_keeps_the_existing_stepdown_check() {
+    let (world, mut history) = document();
+    let mut params = face(4.0, 0.5, Some(10.0));
+    let OpParams::Face { stepdown, .. } = &mut params else { panic!("Face seed") };
+    *stepdown = None;
+    let create = CreateOperation::new(&world, FACE, TOOL, SrcRef::Stock, params).expect("Face with a Top Z");
+    history.execute(&world, create);
+    let text = GenerateOperation::new(&world, FACE).err().expect("generation requires a stepdown").to_string();
+    assert!(text.contains("staged facing needs a positive stepdown"), "{text}");
+}
+
+/// Represent a project written before the Top Z guard. The retagged path
+/// cuts at 9.5 mm, which is also the old 9 mm nominal cut plus 0.5 mm.
+fn open_legacy_unstaged_allowance() -> World {
+    let (world, mut history) = document();
+    let create = CreateOperation::new(&world, FACE, TOOL, SrcRef::Stock, face(9.5, 0.0, None)).expect("zero Face");
+    history.execute(&world, create);
+    history.execute(&world, GenerateOperation::new(&world, FACE).expect("cache the old pass"));
+    let entity = model::find_by_name(&world, FACE).expect("Face");
+    let cache = model::toolpath_of(&world, &entity).expect("original cached Face");
+    let mut old = model::operation_of(&world, &entity).expect("original Face");
+    old.params = face(9.0, 0.5, None);
+    old.stamp = operation::op_stamp(&world, &old, FACE);
+    assert!(old.stamp.is_some(), "a stamp by itself does not prove the Face is valid");
+    entity.entity_view(&world).set(old.clone());
+    let text = project::save_text(&world).expect("save with the old parameter pair");
+    let reopened = new_world();
+    project::open(&reopened, &text).expect("open the saved invalid Face for repair");
+    let entity = model::find_by_name(&reopened, FACE).expect("reopened Face");
+    let saved = model::operation_of(&reopened, &entity).expect("reopened Face parameters");
+    assert_eq!(saved.params, old.params);
+    assert_eq!(saved.stamp, old.stamp);
+    assert_eq!(saved.stamp, operation::op_stamp(&reopened, &saved, FACE));
+    assert_eq!(model::toolpath_of(&reopened, &entity), Some(cache));
+    reopened
+}
+
+#[test]
+fn saved_unstaged_face_allowance_is_refused_by_generation() {
+    let world = open_legacy_unstaged_allowance();
+    assert_top_refusal(GenerateOperation::new(&world, FACE), "generation");
+}
+
+#[test]
+fn saved_unstaged_face_allowance_with_matching_cache_cannot_post() {
+    let world = open_legacy_unstaged_allowance();
+    assert_top_refusal(posting::post_setup_unwritten(&world), "post cached path");
+}
+
+#[test]
+fn saved_unstaged_face_allowance_is_refused_by_other_authoring_routes() {
+    let world = open_legacy_unstaged_allowance();
+    let mut history = History::default();
+    let part = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 8.0));
+    history.execute(&world, ImportModel::from_mesh("part", part));
+    let entity = model::find_by_name(&world, "part").expect("part");
+    let features = model::features_of(&world, &entity).expect("part features");
+    let top = features.faces.iter().find(|face| face.normal[2] > 0.99).expect("top face");
+    let pick = GeoSel { entity: "part".into(), feature: FeatureSel::Face(top.id) };
+    assert_top_refusal(SetOperationGeometry::new(&world, FACE, vec![pick]), "change geometry");
+
     let src = SrcRef::Entity("part".into());
-    let tilt = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 45.0, origin: [0.0; 3] };
-    let frame = TiltedFrame::from_angles(Point3::ZERO, 0.0, 45.0).expect("tilted frame");
-    let below = face(6.5, 0.571, Some(tilt));
-    let above = face(6.5, 1.5, Some(tilt));
-    history.execute(
-        &world,
-        CreateOperation::new(&world, "Tilted", TOOL, src.clone(), below).expect("cut below real top"),
-    );
-    generate_at(&world, &mut history, "Tilted", Some(&frame), 7.071);
-    assert_named_refusal(
-        CreateOperation::new(&world, "Air", TOOL, src.clone(), above.clone()),
-        "tilted create at 8 mm",
-    );
-    assert_named_refusal(EditOperationParams::new(&world, "Tilted", above.clone()), "tilted edit to 8 mm");
+    assert_top_refusal(EditOperationLinks::new(&world, FACE, None, Some(src)), "change source");
+    let entity = model::find_by_name(&world, TOOL).expect("original tool");
+    let tool = model::tool_of(&world, &entity).expect("tool definition");
+    history.execute(&world, AddTool::new(&world, "Second tool", tool).expect("replacement tool"));
+    assert_top_refusal(EditOperationLinks::new(&world, FACE, Some("Second tool"), None), "change tool");
 
-    // An upright tool still cuts at 8 mm, below the prism's 10 mm top.
-    history.execute(
-        &world,
-        CreateOperation::new(&world, "Upright", TOOL, src.clone(), face(6.5, 1.5, None)).expect("upright cut"),
-    );
-    generate_at(&world, &mut history, "Upright", None, 8.0);
-    let upright = Tilt { a_deg: 0.0, b_deg: 0.0, origin: [0.0, 0.0, 3.0], ..tilt };
-    history.execute(
-        &world,
-        CreateOperation::new(&world, "Upright frame", TOOL, src, face(6.5, 1.5, Some(upright)))
-            .expect("upright cut with a shifted frame"),
-    );
-    generate_at(&world, &mut history, "Upright frame", upright.frame().as_ref(), 5.0);
-
-    // Save the higher cut with stock above it, then remove that stock.
-    // Regeneration must re-read the real ceiling independently of editing.
-    let stock = StockShape::Box { dx: 40.0, dy: 100.0, dz: 20.0 };
-    history.execute(&world, SetStock::new(&world, stock, Location::default()).expect("temporary stock"));
-    history.execute(&world, EditOperationParams::new(&world, "Tilted", above).expect("cut within temporary stock"));
-    history.execute(&world, DeleteEntity::new(&world, STOCK_NAME).expect("remove temporary stock"));
-    assert_named_refusal(GenerateOperation::new(&world, "Tilted"), "tilted generation at 8 mm");
-}
-
-#[test]
-fn unstaged_face_accepts_carried_stock_above_the_part() {
-    let part = cube(Point3::new(-10.0, -10.0, -4.0), Point3::new(10.0, 10.0, 0.0));
-    let (world, mut history) = document(part);
-    let stock = StockShape::Box { dx: 20.0, dy: 20.0, dz: 6.0 };
-    let at = Location { pos: Point3::new(0.0, 0.0, -4.0), ..Default::default() };
-    history.execute(&world, SetStock::new(&world, stock, at).expect("first setup stock"));
     history.execute(&world, CreateSetup::new(&world, Some("First"), None).expect("first setup"));
-    history.execute(
-        &world,
-        CreateOperation::new(&world, "First Face", TOOL, SrcRef::Stock, face(2.0, 0.0, None)).expect("first Face"),
-    );
-    generate_at(&world, &mut history, "First Face", None, 2.0);
+    history.execute(&world, CreateSetup::new(&world, Some("Second"), Some("First")).expect("cloned setup"));
+    assert_top_refusal(SetOperationSetup::new(&world, FACE, Some("Second")), "change setup");
 
-    history.execute(&world, CreateSetup::new(&world, Some("Second"), None).expect("second setup with no stock"));
-    history.execute(
-        &world,
-        SetSetupStockSource::new(&world, "Second", StockSource::FromPrevious).expect("carry stock"),
-    );
-    assert!(camcraft_app::setup::stock_entity(&world, Some("Second")).is_none());
-    let src = SrcRef::Entity("part".into());
-    let create = CreateOperation::new(&world, "Skim", TOOL, src, face(-0.5, 1.0, None));
-    assert!(create.is_ok(), "create inside the carried stock: {:?}", create.as_ref().err());
-    history.execute(&world, create.expect("create inside the carried stock"));
-    generate_at(&world, &mut history, "Skim", None, 0.5);
+    let recipe = CutRecipe::capture(&world, FACE, "Face recipe").expect("read the old Face recipe");
+    assert_top_refusal(ApplyCutRecipe::new(&world, &recipe, "Another Face", SrcRef::Stock), "apply old recipe");
+    assert_top_refusal(SetOperationDoNotTouch::new(&world, FACE, Default::default()), "change Do not touch");
+    assert_top_refusal(EditOperationParams::with_coolant(&world, FACE, Default::default()), "change coolant");
+    assert_top_refusal(EditOperationParams::with_after(&world, FACE, Default::default()), "change the after action");
+}
 
-    let edit = EditOperationParams::new(&world, "Skim", face(-0.75, 1.25, None));
-    assert!(edit.is_ok(), "edit inside the carried stock: {:?}", edit.as_ref().err());
-    history.execute(&world, edit.expect("edit inside the carried stock"));
-    generate_at(&world, &mut history, "Skim", None, 0.5);
+#[test]
+fn undo_cannot_restore_saved_unstaged_face_allowance_after_repair() {
+    let world = open_legacy_unstaged_allowance();
+    let mut history = History::default();
+    let repaired = face(9.0, 0.5, Some(10.0));
+    let edit = EditOperationParams::new(&world, FACE, repaired.clone()).expect("repair by setting Top Z");
+    history.execute(&world, edit);
+    assert_top_refusal(history.try_undo(&world), "undo a parameter repair");
+    assert_eq!(history.done_len(), 1, "refused undo must preserve the history entry");
+    assert!(!history.can_redo(), "refused undo must leave the redo stack alone");
+    let entity = model::find_by_name(&world, FACE).expect("reopened Face");
+    assert_eq!(model::operation_of(&world, &entity).expect("repaired Face").params, repaired);
+}
 
-    for allowance in [2.5, 3.0] {
-        let edit = EditOperationParams::new(&world, "Skim", face(-0.5, allowance, None)).expect("defer carried top");
-        history.execute(&world, edit);
-        assert_named_refusal(GenerateOperation::new(&world, "Skim"), "generation at or above the carried top");
-    }
+#[test]
+fn undo_cannot_restore_saved_unstaged_face_allowance_after_removing_the_face() {
+    let world = open_legacy_unstaged_allowance();
+    let mut history = History::default();
+    let part = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 8.0));
+    history.execute(&world, ImportModel::from_mesh("part", part));
+    let retype = ChangeOperationKind::new(&world, FACE, OpType::Pocket.ordinal()).expect("retype malformed Face");
+    history.execute(&world, retype);
+    assert_top_refusal(history.try_undo(&world), "undo a retype");
+    let entity = model::find_by_name(&world, FACE).expect("retyped operation");
+    assert_eq!(model::operation_of(&world, &entity).expect("retyped operation").params.kind(), OpType::Pocket);
+
+    let world = open_legacy_unstaged_allowance();
+    let mut history = History::default();
+    let delete = DeleteOperation::new(&world, FACE).expect("delete malformed Face");
+    history.execute(&world, delete);
+    assert_top_refusal(history.try_undo(&world), "undo a delete operation");
+    assert!(model::find_by_name(&world, FACE).is_none());
+
+    let world = open_legacy_unstaged_allowance();
+    let mut history = History::default();
+    history.begin_group("Remove Face and stock");
+    let delete = DeleteEntity::new(&world, FACE).expect("delete malformed Face entity");
+    history.execute(&world, delete);
+    let delete = DeleteEntity::new(&world, STOCK_NAME).expect("delete stock entity");
+    history.execute(&world, delete);
+    assert!(history.commit_group());
+    assert_top_refusal(history.try_undo(&world), "undo a group containing a delete entity");
+    assert!(model::find_by_name(&world, FACE).is_none());
+    assert!(model::find_by_name(&world, STOCK_NAME).is_none(), "the undo group must be atomic");
 }

@@ -3607,11 +3607,13 @@ impl State {
             CommandKind::PostProgramFile(path) => self.post_program_path(path),
             CommandKind::PostProgramFolder(dir) => self.post_program_folder(dir),
             CommandKind::Undo => {
-                self.status = if self.history.undo(&self.world) {
-                    self.doc_version += 1;
-                    String::from("undo")
-                } else {
-                    String::from("nothing to undo")
+                self.status = match self.history.try_undo(&self.world) {
+                    Ok(true) => {
+                        self.doc_version += 1;
+                        String::from("undo")
+                    }
+                    Ok(false) => String::from("nothing to undo"),
+                    Err(why) => why.into(),
                 };
             }
             CommandKind::Redo => {

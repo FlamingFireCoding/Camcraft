@@ -88,7 +88,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         mut material,
         frame,
         hs,
-        unstaged_face_top,
         mut stock_facets,
         mut stock_aabb,
         analytic_stock,
@@ -505,10 +504,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             picks,
             ..
         } => {
-            let cut_z = req_z(hl.bottom, "Cut Z")?;
-            if unstaged_face_top.is_some_and(|top| cut_z >= top) {
-                return Err(GenError::Invalid(super::floor_stock::CUT_AT_TOP.into()));
-            }
             let region = region_for_job(
                     &mut picked_region,
                     &mut section_z,
@@ -529,7 +524,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 tool_diameter: d,
                 stepover: *stepover,
                 clearance_z: hl.clearance,
-                cut_z,
+                cut_z: req_z(hl.bottom, "Cut Z")?,
                 top_z: hl.face_top,
                 stepdown: *stepdown,
                 feed: *feed,

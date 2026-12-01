@@ -341,6 +341,9 @@ pub(super) fn heights_gate(
     src: &SrcRef,
     params: &OpParams,
 ) -> Result<(), CommandError> {
+    if let Some(why) = params.face_floor_stock_refusal() {
+        return Err(CommandError::Invalid(why.into()));
+    }
     if let Some(why) = operation::selection_heights_sane(world, setup, src, params) {
         return Err(CommandError::Invalid(why));
     }

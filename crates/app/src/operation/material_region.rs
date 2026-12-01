@@ -147,44 +147,24 @@ fn region_turn_core(
     {
         return controlled(selection_region(world, op.setup.as_deref(), items, &op.params, &op.area).ok()).map(|(r, t)| (r, t, None));
     }
-    // A whole part, or stock under 2D Pocket, uses the same region as generation.
+    // A whole part under the pocket family draws the stock around it.
+    // A stock Pocket with a floor allowance also shows the islands its
+    // new bottom reaches, on the same plane as its zero-allowance section.
     let setup = op.setup.as_deref();
-    let stock_pocket = matches!((&op.src, &op.params), (SrcRef::Stock, OpParams::Pocket { .. }));
-    let pocket = if stock_pocket {
-        super::area::stock_pocket(world, setup, &op.src, &op.params, frame)
-    } else {
-        whole_model_pocket(world, setup, &op.src, &op.params, frame)
-    };
-    // Keep the nominal preview plane even when the allowance changes
-    // whether a stock Pocket has islands. The two zero-allowance paths
-    // already use different projections under tilt.
-    let fold_stock_preview = match (frame, &op.params) {
-        (Some(f), OpParams::Pocket { floor_stock, .. })
-            if stock_pocket && !f.is_upright() && *floor_stock != 0.0 =>
-        {
-            let mut nominal = op.params.clone();
-            if let OpParams::Pocket { floor_stock, .. } = &mut nominal {
-                *floor_stock = 0.0;
-            }
-            super::area::stock_pocket(world, setup, &op.src, &nominal, frame).is_some()
+    let pocket = match (&op.src, &op.params) {
+        (SrcRef::Stock, OpParams::Pocket { floor_stock, .. }) if *floor_stock != 0.0 => {
+            super::area::stock_pocket(world, setup, &op.src, &op.params, frame)
         }
-        _ => stock_pocket && pocket.is_some(),
+        _ => whole_model_pocket(world, setup, &op.src, &op.params, frame),
     };
     let height = op.params.region_height();
     let src = Some(&op.src);
-    let preview_z = |f| {
-        if fold_stock_preview {
-            super::fold_height(world, setup, src, Some(f), height)
-        } else {
-            resolve_height(world, setup, src, height)
-        }
-    };
     if let Some(r) = pocket {
         let (r, turn) = controlled(r.ok())?;
         return match frame {
             None => Some((r, turn, None)),
             Some(f) => {
-                let zl = preview_z(f)? - f.origin.z;
+                let zl = resolve_height(world, setup, src, height)? - f.origin.z;
                 f.world_region(&r, zl).ok().map(|w| (w, turn, Some((r, zl))))
             }
         };
@@ -212,13 +192,7 @@ fn region_turn_core(
                 Some(f),
             )
             .ok()?;
-            let z = if matches!(&op.params, OpParams::Face { top_z: None, floor_stock, .. } if *floor_stock != 0.0) {
-                let nominal = super::fold_height(world, setup, src, Some(f), height)?;
-                super::floor_stock::shift_bottom(&op.params, nominal)?
-            } else {
-                preview_z(f)?
-            };
-            let zl = z - f.origin.z;
+            let zl = resolve_height(world, setup, src, height)? - f.origin.z;
             // The area controls run in the frame too (M11.5 owed): the
             // context was built through the same door, so the law
             // applies to the local region and the result rides the
