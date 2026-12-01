@@ -1389,6 +1389,7 @@ fn every_field_lives_on_exactly_one_section() {
                     "Ramp between lines",
                     "Steep flanks",
                     "Cusp height",
+                    "Chord tolerance",
                 ]),
                 ("Feeds", vec!["Feed", "Plunge feed", "Climb milling"]),
             ],
@@ -5496,13 +5497,6 @@ fn a_lathe_over_a_mill_post_offers_the_lathe_post_and_rides_undo() {
     );
 }
 
-mod dropdown_icon_rows;
-mod dropdown_theme;
-mod review_1710_evidence;
-mod guide_projects;
-mod guide_images;
-mod step_units_prompt;
-
 
 #[test]
 fn clipboard_keeps_review_notes_after_source_is_deleted() {
@@ -5519,3 +5513,11 @@ fn clipboard_keeps_review_notes_after_source_is_deleted() {
     let copy = model::find_by_name(&shell.state.world, "Contour1 Copy").expect("copy");
     assert_eq!(model::operation_meta_of(&shell.state.world, &copy).needs_review, meta.needs_review);
 }
+
+mod dropdown_icon_rows;
+mod dropdown_theme;
+mod review_1710_evidence;
+mod guide_projects;
+mod guide_images;
+mod step_units_prompt;
+mod chord_row;

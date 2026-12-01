@@ -286,6 +286,19 @@ impl OpParams {
                 if a.equal_steps {
                     h.write_u8(0xC9);
                 }
+                // #4720: a stated feed-start height moves the plunges -
+                // bytes only when stated, so `Auto` keeps the digest.
+                match a.feed_start {
+                    crate::links::FeedStart::Auto => {}
+                    crate::links::FeedStart::AboveMaterial(v) => {
+                        h.write_u8(0xCB);
+                        w(h, v);
+                    }
+                    crate::links::FeedStart::AbsoluteZ(v) => {
+                        h.write_u8(0xCC);
+                        w(h, v);
+                    }
+                }
                 match a.lead_out {
                     None => h.write_u8(0xFF),
                     Some(Lead::None) => h.write_u8(0),

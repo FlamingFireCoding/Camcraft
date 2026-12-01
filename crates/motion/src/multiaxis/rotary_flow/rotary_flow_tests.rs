@@ -10,6 +10,7 @@ use crate::geometry::{cube, Point3, Triangle};
 
 use super::super::rotary_flow_set::pass_count;
 use super::super::rotary_flow_unwrap::{align_pair, Unwrapped};
+use crate::tools::ToolKind;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -75,6 +76,7 @@ fn params<'a>(tool: &'a Tool) -> RotaryFlowParams<'a> {
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,
+        link_style: RotaryLinkStyle::Lift,
     }
 }
 
@@ -304,6 +306,83 @@ fn align_pair_takes_the_nearest_whole_turn() {
     assert!((b.th[0] - 0.3).abs() < 1e-9, "{:?}", b.th);
 }
 
+/// FNV-1a over a canonical read of the program: every move's kind,
+/// ends, feed, pose and C, then the notes - the digest the Lift-off
+/// pin holds (the outline's byte-identical law: with the option off,
+/// the program is the one the kernel rode before #5084).
+///
+/// Every float is quantized to the CL's own micron lattice
+/// (`cl::lattice`) before it is formatted: the stations come from
+/// `sin`/`cos`/`sqrt`, whose last bits differ between platforms, and
+/// a digest over full-precision text would be a pin per OS (#5090
+/// review). One micron of position and 1e-6 of a pose is far finer
+/// than the chord tolerance, so a refactor that moves the program
+/// still trips the pin, on every platform.
+fn digest(path: &Toolpath) -> u64 {
+    use crate::cl::lattice;
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut eat = |s: &str| {
+        for b in s.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h ^= u64::from(b'|');
+        h = h.wrapping_mul(0x100000001b3);
+    };
+    for m in &path.moves {
+        eat(format!("{:?}", m.kind).as_str());
+        eat(
+            format!(
+                "{:.6}|{:.6}|{:.6}",
+                lattice(m.from.x),
+                lattice(m.from.y),
+                lattice(m.from.z)
+            )
+            .as_str(),
+        );
+        eat(
+            format!(
+                "{:.6}|{:.6}|{:.6}",
+                lattice(m.to.x),
+                lattice(m.to.y),
+                lattice(m.to.z)
+            )
+            .as_str(),
+        );
+        eat(format!("{:?}", m.feed.map(lattice)).as_str());
+        eat(
+            format!(
+                "{:?}",
+                m.axis.map(|a| [lattice(a[0]), lattice(a[1]), lattice(a[2])])
+            )
+            .as_str(),
+        );
+        eat(format!("{:?}", m.rotary.map(lattice)).as_str());
+    }
+    for n in &path.notes {
+        eat(n);
+    }
+    h
+}
+
+fn flow_digest(chains: &[Vec<Point3>], facets: &[Triangle], q: &RotaryFlowParams<'_>) -> u64 {
+    digest(&rotary_flow(chains, facets, &axis(), q, &AxisControl::default()).unwrap())
+}
+
+#[test]
+fn the_lift_link_is_the_program_the_kernel_rode_before_spirals() {
+    // The Lift-off regression (#5084): with `link_style: Lift` the
+    // band loop is the pre-spiral code path verbatim - moves, poses,
+    // feeds and notes unchanged. The digest is read off the
+    // pre-spiral kernel and pinned, over values quantized to the CL's
+    // micron lattice (see `digest`) - so the pin holds on every
+    // platform, and a refactor that touches the Lift program breaks
+    // it, never silently.
+    let t = ball(6.0);
+    let d = flow_digest(&[front(), inner()], &boxy(), &params(&t));
+    assert_eq!(d, 0x473ba0a87e8ea6a7, "the Lift program moved: {d:#x}");
+}
+
 #[test]
 fn a_model_with_a_non_finite_facet_is_refused_by_name() {
     // The review's reproduction: one NaN facet on an otherwise valid
@@ -391,4 +470,128 @@ fn a_small_band_poses_clears_and_opens_at_clearance() {
         "the notes do not state the band: {:?}",
         path.notes
     );
+}
+
+#[test]
+fn the_spiral_link_never_leaves_the_cut_inside_a_band() {
+    // #5084 on the box band (an open pair: the seam is the straight
+    // diagonal): no retract, no index, no plunge between the passes -
+    // the program opens once and exits once. With Lift the same band
+    // hops at every pass.
+    let facets = boxy();
+    let t = ball(6.0);
+    let mut q = params(&t);
+    q.link_style = RotaryLinkStyle::Spiral;
+    let path = rotary_flow(&[front(), inner()], &facets, &axis(), &q, &AxisControl::default())
+        .unwrap();
+    assert!(path.is_chained() && path.all_finite());
+    let plunges = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge).count();
+    let rapids = path.moves.iter().filter(|m| m.kind == MoveKind::Rapid).count();
+    assert_eq!(plunges, 1, "the spiral band hopped between passes: {:?}", path.notes);
+    assert_eq!(rapids, 2, "the spiral band indexed between passes: {:?}", path.notes);
+    // The control: the same band with Lift hops at every pass.
+    let lifted = rotary_flow(&[front(), inner()], &facets, &axis(), &params(&t), &AxisControl::default())
+        .unwrap();
+    let lifted_plunges = lifted.moves.iter().filter(|m| m.kind == MoveKind::Plunge).count();
+    assert!(lifted_plunges > 1, "the Lift control did not hop: {:?}", lifted.notes);
+    // Every cut station still keeps its radius off the part, and the
+    // swept-ball guard proved the whole program (the kernel's own
+    // prove_path ran before this read).
+    for m in path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
+        let a = m.axis.expect("a cut station poses");
+        let c = p3(m.to.x + a[0] * 3.0, m.to.y + a[1] * 3.0, m.to.z + a[2] * 3.0);
+        for f in &facets {
+            let d = c - closest_pt_tri(c, &[f.a, f.b, f.c]);
+            assert!(
+                d.dot(d).sqrt() >= 3.0 - 1e-6,
+                "a spiral station's ball at {c:?} gouges the part"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_spiral_seam_connects_pass_end_to_next_pass_start() {
+    // Lap continuity (#5084): the diagonal's last station IS the next
+    // pass's first station - the cut moves chain across the seam with
+    // no teleport. Read on the emitted centers: consecutive cut
+    // stations never stand farther apart than the stepover's own
+    // reach, seam included.
+    let facets = boxy();
+    let t = ball(6.0);
+    let mut q = params(&t);
+    q.link_style = RotaryLinkStyle::Spiral;
+    let path = rotary_flow(&[front(), inner()], &facets, &axis(), &q, &AxisControl::default())
+        .unwrap();
+    let centers: Vec<Point3> = path
+        .moves
+        .iter()
+        .filter(|m| m.kind != MoveKind::Rapid)
+        .filter_map(|m| {
+            let a = m.axis?;
+            Some(p3(m.to.x + a[0] * 3.0, m.to.y + a[1] * 3.0, m.to.z + a[2] * 3.0))
+        })
+        .collect();
+    // The box band divides its 5 mm width at a 2 mm stepover: 4
+    // passes, 3 seams. Plunges sit between bands only, so every pair
+    // of consecutive centers is one cut move apart.
+    let step = 2.0f64;
+    for w in centers.windows(2) {
+        let d = w[0] - w[1];
+        assert!(
+            d.dot(d).sqrt() < 2.0 * step,
+            "a seam teleported the cut: {w:?}"
+        );
+    }
+    assert!(centers.len() >= 8, "the band stated {} stations", centers.len());
+}
+
+#[test]
+fn a_seam_the_ramp_cannot_certify_is_refused_by_name() {
+    // The fallback ladder's own law, read on the ramp: a seam whose
+    // middle station the mesh blocks (a slot the ball cannot escape
+    // within five radii, while the seam's endpoints stand clear) is
+    // refused by name at the station's own spot - the caller then
+    // takes the hop and the notes say so.
+    use super::super::rotary_flow_ramp::flow_ramp;
+    use super::super::rotary_flow_unwrap::basis;
+    let ax = Axis {
+        origin: Point3::ZERO,
+        dir: p3(0.0, 0.0, 1.0),
+    };
+    let b = basis(&ax).unwrap();
+    // Two synthetic tracks whose station `v` runs 0.5 -> 0.0 across
+    // the seam: the blend's station at `(x, t)` stands at `v = v_a(x)`,
+    // so the seam descends through the plate while both of its
+    // endpoints stand clear of it.
+    let track = || Unwrapped {
+        th: vec![0.0, 1e-4],
+        v: vec![0.5, 0.0],
+        rho: vec![20.0, 20.0],
+        u: vec![0.0, 1.0],
+    };
+    let a = track();
+    let pair = track();
+    // The plate: a flat slab the station's radial corridor cannot
+    // leave - a 0.2 mm ball needs 0.101 mm of clear; the seam's
+    // endpoints keep 0.2 and 0.3, its middle stands on the plate.
+    let slab = |z: f64| {
+        vec![
+            Triangle::new(p3(-5.0, 10.0, z), p3(5.0, 10.0, z), p3(5.0, 60.0, z)),
+            Triangle::new(p3(-5.0, 10.0, z), p3(5.0, 60.0, z), p3(-5.0, 60.0, z)),
+        ]
+    };
+    let facets = slab(0.3);
+    let boxes = boxes_of(&facets);
+    let e = flow_ramp(&ax, &b, &facets, &boxes, &a, &pair, 1.0, 0.0, 0.0, 0.04, 0.1, 0.001)
+        .err()
+        .expect("the blocked seam is refused by name");
+    let msg = format!("{e}");
+    assert!(msg.contains("spiral seam"), "{msg}");
+    assert!(e.location().is_some(), "the refusal names its spot: {msg}");
+    // The same seam over a slab the whole corridor clears certifies.
+    let open = slab(2.0);
+    let boxes = boxes_of(&open);
+    let got = flow_ramp(&ax, &b, &open, &boxes, &a, &pair, 1.0, 0.0, 0.0, 0.04, 0.1, 0.001).unwrap();
+    assert!(got.centers.len() >= 2, "the clear seam held {} stations", got.centers.len());
 }

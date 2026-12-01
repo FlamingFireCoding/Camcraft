@@ -1154,7 +1154,7 @@ pub(crate) fn region_lines(state: &State) -> Vec<[f32; 6]> {
         }
         // Centerline runs: open polylines, no closing chord - the run's
         // ends are where the path stops, and the outline says so.
-        for run in operation::chains_of(&state.world, &op) {
+        for run in crate::frame_memo::chains_of(&state.world, &name, &op) {
             for w in run.windows(2) {
                 let a = Point3::new(w[0].x, w[0].y, z);
                 let b = Point3::new(w[1].x, w[1].y, z);
@@ -1198,7 +1198,7 @@ pub(crate) fn shown_regions(state: &State) -> Vec<(f64, Option<Region>, Option<u
             )
         });
         if let Some(z) = z
-            && (region.is_some() || !operation::chains_of(&state.world, &op).is_empty())
+            && (region.is_some() || !crate::frame_memo::chains_of(&state.world, &name, &op).is_empty())
         {
             out.push((z, region, fill_id));
         }

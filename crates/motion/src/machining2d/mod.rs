@@ -27,6 +27,7 @@ mod arc_side;
 mod arc_touch;
 mod arc_leads;
 mod arcs;
+mod axial_entry;
 mod blend;
 mod blend_cross;
 mod bore;
@@ -59,6 +60,7 @@ mod contour_region;
 mod contour_auto;
 mod contour_bore;
 mod contour_chain;
+mod contour_chain_room;
 mod contour_comp;
 mod contour_comp_pick;
 mod contour_comp_room;
@@ -168,6 +170,8 @@ mod bore_core_tests;
 mod thread_tests;
 #[cfg(test)]
 mod thread_pass_tests;
+#[cfg(test)]
+mod thread_starts_tests;
 
 pub use arcs::{fit_arcs, fit_arcs_sided, Seg, ARC_FIT_TOL};
 pub use blend::MIN_BLEND_RADIUS;
@@ -189,6 +193,9 @@ pub use contour_avoid_whole::contour_whole_bodies_with_avoid;
 pub use contour_whole::{contour_whole_bodies, contour_whole_bodies_with};
 pub use contour_auto::{auto_side, AutoSide, AUTO_BAND, AUTO_PROBE_DZ};
 pub use contour_chain::contour_along_chain;
+pub use contour_chain_room::{
+    SidedWall, sided_chain_path_clear, sided_chain_ride_clear, sided_chain_simple, sided_wall_resolves,
+};
 pub use contour_run_side::{contour_open_run, offset_run_side, SectionAt};
 pub use contour_run_stock::contour_open_run_sided;
 pub use contour_link::DEFAULT_LEVEL_RAMP_ANGLE;
@@ -259,7 +266,7 @@ pub use trochoid_slot::{
     plan_trochoidal_slot, trochoidal_slot, TrochoidParams, TrochoidPlan, TrochoidReturn, DEFAULT_MAX_ENGAGEMENT,
     DEFAULT_MICROLIFT,
 };
-pub use thread_mill::{thread_mill, PassSchedule, ThreadHole, ThreadParams, ThreadPasses, MAX_SPRING_PASSES, EXTERNAL_THREAD_DEPTH_PER_PITCH, THREAD_DEPTH_PER_PITCH};
+pub use thread_mill::{thread_mill, PassSchedule, ThreadHole, ThreadParams, ThreadPasses, MAX_SPRING_PASSES, MAX_THREAD_STARTS, EXTERNAL_THREAD_DEPTH_PER_PITCH, THREAD_DEPTH_PER_PITCH};
 pub(crate) use pocket::plan_passes;
 pub(crate) use pocket_zigzag::{SeamWrap, ringed_passes as zigzag_ringed_passes};
 pub use pocket_zigzag::boundary_rings_probe;

@@ -713,6 +713,13 @@ pub enum ParamsDto {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         clearance_z: HeightDto,
         top_z: HeightDto,
         bottom_z: HeightDto,
@@ -836,6 +843,13 @@ pub enum ParamsDto {
     #[serde(rename = "contour5d")]
     Contour5D {
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         clearance_z: HeightDto,
         top_z: HeightDto,
         bottom_z: HeightDto,
@@ -861,6 +875,13 @@ pub enum ParamsDto {
     #[serde(rename = "parallel5d")]
     Parallel5D {
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         /// Absent follows the stepover cos-law from the tolerance.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
@@ -889,6 +910,13 @@ pub enum ParamsDto {
     #[serde(rename = "swarf")]
     Swarf {
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         /// Absent follows the stepover cos-law from the tolerance.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
@@ -913,6 +941,13 @@ pub enum ParamsDto {
     #[serde(rename = "advanced_swarf")]
     AdvancedSwarf {
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
         clearance_z: HeightDto,
@@ -936,6 +971,13 @@ pub enum ParamsDto {
     /// snake_case needs no rename here: the names were never awkward.
     RotaryContour {
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         clearance_z: HeightDto,
         top_z: HeightDto,
         bottom_z: HeightDto,
@@ -971,6 +1013,13 @@ pub enum ParamsDto {
     /// absent-means-derived exactly as the finish's (M5.1 stage E).
     RotaryParallel {
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         /// Absent follows the stepover cos-law from the tolerance.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
@@ -1118,6 +1167,13 @@ pub enum ParamsDto {
     #[serde(rename = "flow5d")]
     Flow5D {
         tolerance: f64,
+        /// #4627: absent means Auto - the chord budget follows the cusp
+        /// height by the quarter split every file before #4627 cut, byte
+        /// for byte. A stated value is the 2D tolerance's grammar: the
+        /// largest error a fitted line or arc may leave against the
+        /// model. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord_tolerance: Option<f64>,
         /// Absent follows the stepover cos-law from the tolerance.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepover: Option<f64>,
@@ -1506,6 +1562,12 @@ pub enum ParamsDto {
         /// see `RotaryContour`'s `stated_axis`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stated_axis: Option<[f64; 3]>,
+        /// #5084, additive (no version step-up, the GapLink law): how
+        /// pass k reaches pass k + 1 inside a band. Absent (every
+        /// older file) is `lift` - the retract hop every Rotary Flow
+        /// program rode. Written only when it is not the default.
+        #[serde(default, skip_serializing_if = "RotaryLinkStyleDto::is_default")]
+        link_style: RotaryLinkStyleDto,
     },
     /// The laser profile (#4081): additive - no older file names it.
     LaserProfile(LaserDto),
@@ -1625,6 +1687,42 @@ pub enum GapLinkDto {
     #[default]
     Jump,
     Straight,
+}
+
+/// The file mirror of the Rotary Flow link style (#5084); `default`
+/// is `lift`, the hop every pre-spiral file ran. `spiral` is a new
+/// word in an existing grammar - older files never carried it and
+/// still read unchanged, so no version step-up.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RotaryLinkStyleDto {
+    #[default]
+    Lift,
+    Spiral,
+}
+
+impl RotaryLinkStyleDto {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl From<RotaryLinkStyleDto> for crate::multiaxis::RotaryLinkStyle {
+    fn from(v: RotaryLinkStyleDto) -> Self {
+        match v {
+            RotaryLinkStyleDto::Lift => crate::multiaxis::RotaryLinkStyle::Lift,
+            RotaryLinkStyleDto::Spiral => crate::multiaxis::RotaryLinkStyle::Spiral,
+        }
+    }
+}
+
+impl From<crate::multiaxis::RotaryLinkStyle> for RotaryLinkStyleDto {
+    fn from(v: crate::multiaxis::RotaryLinkStyle) -> Self {
+        match v {
+            crate::multiaxis::RotaryLinkStyle::Lift => RotaryLinkStyleDto::Lift,
+            crate::multiaxis::RotaryLinkStyle::Spiral => RotaryLinkStyleDto::Spiral,
+        }
+    }
 }
 
 impl From<GapLinkDto> for crate::finishing3d::GapLink {

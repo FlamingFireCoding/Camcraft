@@ -306,7 +306,7 @@ pub(super) fn sketch_chain_overrides_ui(
         return;
     }
     group(ui, "Per-chain overrides", None, |ui| {
-        hint(ui, "Override Auto side or cut direction per DXF chain");
+        hint(ui, "Closed: Auto/Inside/Outside. Open: Centerline/Left/Right after Reverse.");
         for (i, info) in infos.iter().enumerate() {
             let existing = overrides
                 .iter()
@@ -325,24 +325,21 @@ pub(super) fn sketch_chain_overrides_ui(
             ui.horizontal(|ui| {
                 // #1119: the chain's line names its side combo.
                 let lab = ui.label(format!("{} · {} ({auto_tag})", info.label, info.layer));
-                if info.closed {
-                    let mut idx = match side {
-                        None => 0,
-                        Some(ChainSide::Inside) => 1,
-                        Some(ChainSide::Outside) => 2,
-                    };
-                    super::layout::named_by(ui, lab.id, |ui| combo(ui, &format!("c_ov_side_{i}"), &mut idx, &["Auto", "Inside", "Outside"]));
-                    side = match idx {
-                        1 => Some(ChainSide::Inside),
-                        2 => Some(ChainSide::Outside),
-                        _ => None,
-                    };
+                let (mut choices, mut names) = if info.closed {
+                    (vec![None, Some(ChainSide::Inside), Some(ChainSide::Outside)],
+                     vec!["Auto".to_owned(), "Inside".to_owned(), "Outside".to_owned()])
                 } else {
-                    ui.label("Centerline");
-                    if side.is_some() && small_button(ui, "Clear side").clicked() {
-                        side = None;
-                    }
+                    (vec![None, Some(ChainSide::Left), Some(ChainSide::Right)],
+                     vec!["Centerline".to_owned(), "Left".to_owned(), "Right".to_owned()])
+                };
+                // A bad loaded draft stays visible until the operator changes it.
+                if !choices.contains(&side) {
+                    choices.push(side);
+                    names.push(format!("Invalid: {}", side.map(ChainSide::word).unwrap_or("unset")));
                 }
+                let mut idx = choices.iter().position(|value| *value == side).unwrap_or(0);
+                super::layout::named_by(ui, lab.id, |ui| combo_owned(ui, &format!("c_ov_side_{i}"), &mut idx, &names));
+                side = choices.get(idx).copied().flatten();
                 ui.checkbox(&mut reverse, "Reverse");
             });
             match (existing, side, reverse) {

@@ -30,6 +30,8 @@ pub struct PlasmaRec {
     pub pierce_delay: Option<f64>,
     pub auto_feed: bool,
     pub reversed: bool,
+    /// #4586: each cut starts off the plate edge.
+    pub edge_start: bool,
 }
 
 /// One torch event: `Some(span)` strikes the arc before the next
@@ -52,6 +54,7 @@ impl PlasmaRec {
             pierce_delay: p.pierce_delay,
             auto_feed: p.auto_feed,
             reversed: p.reversed,
+            edge_start: p.edge_start,
         }
     }
 
@@ -64,6 +67,7 @@ impl PlasmaRec {
             pierce_delay: self.pierce_delay,
             auto_feed: self.auto_feed,
             reversed: self.reversed,
+            edge_start: self.edge_start,
             torches: Vec::new(),
             signals: Vec::new(),
         }
@@ -95,6 +99,9 @@ impl PlasmaRec {
         }
         m.insert("PlasmaFeed".into(), json!(if self.auto_feed { "auto" } else { "stated" }));
         m.insert("PlasmaReversed".into(), json!(self.reversed));
+        if self.edge_start {
+            m.insert("PlasmaEdgeStart".into(), json!(true));
+        }
         m
     }
 
@@ -105,8 +112,16 @@ impl PlasmaRec {
 }
 
 /// The keys [`PlasmaRec::props`] may set - cleared at the section end.
-pub const KEYS: [&str; 7] =
-    ["PlasmaKerf", "PlasmaCompensation", "PierceHeight", "CutHeight", "PierceDelay", "PlasmaFeed", "PlasmaReversed"];
+pub const KEYS: [&str; 8] = [
+    "PlasmaKerf",
+    "PlasmaCompensation",
+    "PierceHeight",
+    "CutHeight",
+    "PierceDelay",
+    "PlasmaFeed",
+    "PlasmaReversed",
+    "PlasmaEdgeStart",
+];
 
 impl TorchRec {
     #[must_use]

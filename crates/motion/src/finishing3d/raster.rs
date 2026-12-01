@@ -7,7 +7,7 @@ use crate::machining2d::GenError;
 
 use super::ladder::levels;
 use super::params::{
-    Finish3DParams, FinishPattern, SPLIT_MZ, WATERLINES_OFF_NOTE, dirs, refinement_floor,
+    Finish3DParams, FinishPattern, SPLIT_MZ, WATERLINES_OFF_NOTE, chord_budget, dirs, refinement_floor,
     scallop_stepdown, scallop_stepover, validate,
 };
 use super::grid::SupSet;
@@ -108,8 +108,11 @@ pub(super) fn raster_pass_seamed(
     let delta0 = scallop_stepdown(r, p.tolerance).max(1e-6);
     // Midpoint chord checks miss up to 2x on off-center convex facet kinks, and
     // stock simulation holds DEV_TOL (0.01 mm). Capping eps_chord at 0.005 mm
-    // (half DEV_TOL) keeps convex ridge chords within DEV_TOL.
-    let eps_chord = (p.tolerance * 0.25).min(0.005);
+    // (half DEV_TOL) keeps convex ridge chords within DEV_TOL - for a stated
+    // #4627 chord tolerance too: the cap is the simulator's law, not the
+    // finish promise, and a coarser chord the user asked for still rides the
+    // ring arcs and the verdict.
+    let eps_chord = chord_budget(p).min(0.005);
     let at = |t: f64, v: f64| Point2::new(ux * t + vx * v, uy * t + vy * v);
     // Ground a vertical plunge can actually REACH: a tangent center
     // under a canopy is not a floor the tool may promise (support's

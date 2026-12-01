@@ -83,6 +83,7 @@ fn plasma_op() -> PlasmaOp {
         pierce_delay: None,
         picks: Default::default(),
         rules: Default::default(),
+        leads: Default::default(),
     }
 }
 

@@ -101,7 +101,7 @@ pub(super) fn emit_band(
     let m = Motion::new(p.clearance_z, Some(p.retract_z), p.feed, p.plunge_feed)
         .with_entry(p.entry, p.helix_radius)
         .with_arc_radius(p.tool_diameter)
-        .with_links(p.links, p.helix_radius);
+        .with_links_and_feed_start(p.links, p.helix_radius);
     let cert = Cert::Region(&band.center);
     // Climb travel keeps the part on the RIGHT on both sides (#1555, see
     // the per-loop flip below), so the air - the only side a fillet may

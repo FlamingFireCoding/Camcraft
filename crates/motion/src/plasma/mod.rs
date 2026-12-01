@@ -33,13 +33,16 @@
 mod emit;
 mod path_rules;
 mod picks;
+mod seat;
 
 use crate::cl::{PlasmaCut, Toolpath};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::machining2d::GenError;
 use crate::path_picks::PathPicks;
-use crate::sheet::{nest, Voice};
+use crate::sheet::{nest, order, Voice};
 
+pub use crate::sheet::lead::LeadStyle;
+pub use crate::sheet::lead_plan::{ContourLead, LeadPlan};
 pub use crate::sheet::rules::{ActionPoint, CornerRule, EndRule, LeadInRule, PathRules};
 pub use crate::sheet::Contour;
 /// The plasma voice of the refusals (for the app's command door).
@@ -104,6 +107,9 @@ pub struct PlasmaParams {
     pub file_tolerance: bool,
     /// The path rules and action points (#4583); the default is none.
     pub rules: PathRules,
+    /// The lead styles, the corner and edge starts, the lead overrides
+    /// and the manual cut sequence (#4586); the default is none.
+    pub leads: LeadPlan,
 }
 
 impl PlasmaParams {
@@ -162,6 +168,7 @@ impl PlasmaParams {
                 self.clearance_z, self.cut_z
             ));
         }
+        self.leads.door(Voice::PLASMA, self.control_comp.then_some(self.kerf * 0.5))?;
         self.rules.door(Voice::PLASMA)?;
         if self.control_comp && !self.rules.is_empty() {
             return bad(
@@ -217,13 +224,30 @@ pub fn plasma_profile_picked(
     p: &PlasmaParams,
     picks: &PathPicks,
 ) -> Result<Toolpath, GenError> {
+    plasma_profile_on_plate(loops, chains, part, p, picks, None)
+}
+
+/// [`plasma_profile_picked`] on a plate whose outline is known (#4586).
+/// An edge start ([`LeadPlan::edge_start`]) reads `plate`: each outer
+/// contour is led in straight from a point that stands off the plate, so
+/// a plate above the pierce capacity is cut with no pierce. The contours
+/// are cut in the manual sequence of [`LeadPlan::order`] when it is
+/// given and safe. `None` with an edge start is refused by name.
+pub fn plasma_profile_on_plate(
+    loops: &[Loop],
+    chains: &[Vec<Point2>],
+    part: &Region,
+    p: &PlasmaParams,
+    picks: &PathPicks,
+    plate: Option<&Region>,
+) -> Result<Toolpath, GenError> {
     p.door()?;
     if loops.is_empty() && chains.is_empty() {
         return Err(GenError::Empty("plasma profile: no contour to cut".into()));
     }
     let contours = nest::contours(loops, chains, part, Voice::PLASMA)?;
-    let order = nest::cut_order(&contours);
-    emit::cut(&contours, &order, part, p, picks)
+    let order = order::resolve(&contours, &p.leads.order, Voice::PLASMA)?;
+    emit::cut(&contours, &order, part, p, picks, plate)
 }
 
 /// The record a generated path carries (shared by the emitter and the
@@ -238,11 +262,14 @@ pub fn header(p: &PlasmaParams) -> PlasmaCut {
         pierce_delay: p.pierce_delay,
         auto_feed: p.feed.is_none(),
         reversed: p.reversed,
+        edge_start: p.leads.edge_start,
         torches: Vec::new(),
         signals: Vec::new(),
     }
 }
 
+#[cfg(test)]
+mod lead_plan_tests;
 #[cfg(test)]
 mod nest_part_tests;
 #[cfg(test)]

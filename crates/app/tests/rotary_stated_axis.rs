@@ -138,6 +138,7 @@ fn parallel(stated_axis: Option<[f64; 3]>) -> OpParams {
 fn parallel_at(stated_axis: Option<[f64; 3]>, clearance: f64) -> OpParams {
     OpParams::RotaryParallel {
         tolerance: 0.1,
+        chord_tolerance: None,
         stepover: Some(2.0),
         clearance_z: Height::fixed(clearance),
         retract_z: None,
@@ -168,6 +169,7 @@ fn contour(stated_axis: Option<[f64; 3]>) -> OpParams {
 fn contour_at(stated_axis: Option<[f64; 3]>, clearance: f64) -> OpParams {
     OpParams::RotaryContour {
         tolerance: 0.1,
+        chord_tolerance: None,
         clearance_z: Height::fixed(clearance),
         retract_z: None,
         top_z: Height::fixed(16.0),

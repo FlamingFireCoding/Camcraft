@@ -319,6 +319,8 @@ fn the_footprint_of_an_open_contour_is_the_band_its_pass_sweeps() {
         match side {
             ChainSide::Outside => assert!(lo.y > 20.0 - 1e-2 && hi.y > 20.0 + R, "{lo:?} {hi:?}"),
             ChainSide::Inside => assert!(hi.y < 20.0 + 1e-2 && lo.y < 20.0 - R, "{lo:?} {hi:?}"),
+            ChainSide::Left => panic!("Left is not a material-side fixture for an OpenBoundary"),
+            ChainSide::Right => panic!("Right is not a material-side fixture for an OpenBoundary"),
         }
         // Past both ends by the extension, as the pass runs.
         assert!((hi.x - (23.0 + R)).abs() < 1e-2 && (lo.x + 23.0 + R).abs() < 1e-2, "{lo:?} {hi:?}");

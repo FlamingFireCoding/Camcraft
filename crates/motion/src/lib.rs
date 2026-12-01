@@ -29,6 +29,8 @@ pub mod drilling;
 pub mod break_through;
 pub mod entry;
 pub mod entry_arc;
+// #4720: where a vertical descent changes from rapid to feed.
+pub mod feed_start;
 pub mod links;
 pub mod kernel_emit;
 // #1558: a zig-zag ramp flown as the ring's own helical arcs.

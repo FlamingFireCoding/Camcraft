@@ -199,6 +199,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             || region_for_job(&mut picked_region, &mut section_z, &src, &params, &material, None),
             // #1053: the kerf law gives a coarse model's excess back.
             (&material.facets, material.excess, material.file_tolerance),
+            // #4586: the plate of an edge start is the setup's stock outline.
+            || stock_facets.as_deref().and_then(|f| slice::project(f, FOOTPRINT_SAMPLES).ok()).filter(|r| !r.is_empty()),
         );
     }
     // The waterjet cut (#1883) is its own law too: picked contours (or
@@ -441,7 +443,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
 
     // Region + path per kind. The level transitions and links (M11.2)
     // are read once: every ladder kind hands them to its generator.
-    let mut lk = params.links().copied().unwrap_or_else(|| params.default_links());
+    let mut lk = params.generation_links();
     // M11.3: the tool says whether an entry may plunge into solid - laid
     // over the generation's copy only, never stored in the op.
     lk.approach.center_cutting = tool.center_cutting;
@@ -1491,6 +1493,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             direction_angle,
             stepover,
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -1530,6 +1533,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: *stepover,
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -1866,6 +1870,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // pattern combo runs, with the axis stamp bolted on.
         OpParams::Contour5D {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -1877,6 +1882,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         | OpParams::Parallel5D {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -1924,6 +1930,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: if is_contour { None } else { stepover },
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -1976,6 +1983,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // for, so it reads back below, the twins' stepover trick.
         OpParams::Swarf {
             tolerance,
+            chord_tolerance,
             stepover,
             feed,
             plunge_feed,
@@ -1987,6 +1995,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         | OpParams::AdvancedSwarf {
             tolerance,
+            chord_tolerance,
             stepover,
             feed,
             plunge_feed,
@@ -2025,6 +2034,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: *stepover,
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -2065,6 +2075,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // the surface normal's.
         OpParams::RotaryContour {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -2075,6 +2086,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         | OpParams::RotaryParallel {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -2117,6 +2129,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: if is_contour { None } else { stepover },
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -2422,6 +2435,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // twins', field for field.
         OpParams::Flow5D {
             tolerance,
+            chord_tolerance,
             stepover,
             feed,
             plunge_feed,
@@ -2454,6 +2468,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: *stepover,
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -2585,6 +2600,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             feed,
             plunge_feed,
             climb,
+            link_style,
             lead_deg,
             lag_deg,
             max_tilt_deg,
@@ -2638,12 +2654,30 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 feed: *feed,
                 plunge_feed: *plunge_feed,
                 climb: *climb,
+                link_style: *link_style,
             };
             // M13.5 B: the letter is the machine's. The line the
             // kernel will turn the part about - stated (#2772) or
             // fitted - must be a rotary the mounted machine states
             // (A/B on a table, or the spindle's C - issue #33).
             let spindle_c = super::rotary_gate::letter_gate(machine_rotaries.as_ref(), lines.as_ref().map(|_| &ax), &material.facets, "Rotary Flow")?;
+            // #5084, decision 3: a spiral link keeps the tool in the
+            // cut a whole band, and the C unwind law rewinds only at
+            // clear retract links (cl::unwind_c) - a limited C travel
+            // cannot hold the continuous wind. Refused by name before
+            // a move is planned; the Lift link style is the way back.
+            if *link_style == crate::multiaxis::RotaryLinkStyle::Spiral
+                && spindle_c.is_some()
+                && let Some((c_lo, c_hi)) = super::rotary_gate::c_travel(machine_rotaries.as_ref())
+            {
+                let model = machine_rotaries.as_ref().map_or("this machine", |m| m.0.as_str());
+                return Err(GenError::Invalid(format!(
+                    "Rotary Flow: the spiral link keeps the tool in the cut a whole band with no \
+                     retract link to unwind the C at; {model}'s C travel {c_lo:.3}..{c_hi:.3} deg is \
+                     limited and cannot hold the continuous wind - use the Lift link style, or a \
+                     machine whose C turns without limit"
+                )));
+            }
             let path = crate::multiaxis::rotary_flow(&chains, &material.facets, &ax, &fp, &axis)?;
             super::plunge_solid::audit_posed(
                 "Rotary Flow", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,

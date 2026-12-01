@@ -170,6 +170,8 @@ impl OpParams {
                             None => 0,
                             Some(ChainSide::Inside) => 1,
                             Some(ChainSide::Outside) => 2,
+                            Some(ChainSide::Left) => 3,
+                            Some(ChainSide::Right) => 4,
                         });
                         h.write_u8(u8::from(o.reverse));
                     }

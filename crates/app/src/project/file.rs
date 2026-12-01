@@ -225,30 +225,49 @@ use super::*;
 /// v85 (#3194): a DXF profile row may hold the `recipe` it was made
 /// from (a rectangle, circle, obround or polygon by its dimensions).
 /// Absent is no recipe, what every v84 profile was, so a v84 file steps
-/// up unchanged. A v84 reader would drop the recipe, and the profile
-/// could no longer be edited by its dimensions.
-pub const PROJECT_VERSION: u32 = 87;
-
+/// up unchanged. This step is a compatibility break: a v84 reader
+/// refuses the new files (see the `BREAKING CHANGE` footer of the commit
+/// that stepped the ladder). A v84 reader would drop the recipe, and
+/// the profile could no longer be edited by its dimensions.
 /// v86 (#3406), conditional: a setup holds the part in its spindle.
 /// Older readers must refuse these files rather than discard the mode
 /// and post an axial Drill with milling offsets and spindle direction.
-/// Files without the mode keep the unconditional project version.
 /// This is a SUB-FORMAT step, not a ladder rung: a file that states
-/// the mode writes v86, while the unconditional ladder stands at v87.
+/// the mode writes v86, while the unconditional ladder stands above it.
 /// A v85 reader refuses it either way.
+/// v88 (#4627): the 3D and rotary finish kinds may state their chord
+/// tolerance (`chord_tolerance`); absent is Auto - the quarter of the
+/// cusp height every v84 file already fit its lines and arcs with,
+/// byte for byte. No file below v88 states a chord, so nothing moves:
+/// pure step-up, #2772's rung. The step is still a compatibility break:
+/// an old reader would silently drop a stated chord and post moves
+/// different from the ones the file's author saw, so every file this
+/// build writes says v88 and a v87 reader refuses the new files (see
+/// the `BREAKING CHANGE` footer of the commit that stepped the ladder).
+/// The earlier draft of this PR took the v85 rung; main then took v85
+/// (#3194), the conditional v86 (#3406) and #4379's v87 (radial
+/// heights) - all three would read a stated chord away on resave, so
+/// the merge-time refresh steps this field to v88, the next rung above
+/// all of them.
+pub const PROJECT_VERSION: u32 = 88;
+
+/// The part-in-spindle step is a sub-format, not a ladder rung: a file
+/// that states the mode writes v86, and `part_in_spindle_wire` still
+/// writes it at this version or above. The unconditional ladder stands
+/// at 88, above main's v87 radial-heights rung.
 pub const PART_IN_SPINDLE_PROJECT_VERSION: u32 = 86;
 const _: () = assert!(
-    PROJECT_VERSION > PART_IN_SPINDLE_PROJECT_VERSION,
-    "v86 is the part-in-spindle sub-format of #3406: the radial-heights ladder rung must stand above it, on a number no main reader reads"
+    PART_IN_SPINDLE_PROJECT_VERSION < PROJECT_VERSION,
+    "v86 is the part-in-spindle sub-format of #3406: the merged v88 ladder must stand above it"
 );
 
-/// v88 (#4718), conditional: an operation has nonzero floor stock.
+/// v90 (#4718), conditional: an operation has nonzero floor stock.
 /// An older reader must refuse the file, since dropping the allowance
 /// changes the regenerated cut depth. Zero keeps the earlier format.
-pub const FLOOR_STOCK_PROJECT_VERSION: u32 = 88;
+pub const FLOOR_STOCK_PROJECT_VERSION: u32 = 90;
 const _: () = assert!(
     PROJECT_VERSION < FLOOR_STOCK_PROJECT_VERSION,
-    "v88 is the floor stock step of #4718: step it past PROJECT_VERSION, or fold floor stock into the unconditional ladder"
+    "v90 is the floor stock step of #4718: step it past PROJECT_VERSION, or fold floor stock into the unconditional ladder"
 );
 
 /// v79 (#3368), a conditional step of the release it shipped in: only

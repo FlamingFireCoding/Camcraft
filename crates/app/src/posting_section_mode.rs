@@ -144,6 +144,7 @@ mod tests {
         );
         let sim = OpParams::Flow5D {
             tolerance: 0.1,
+            chord_tolerance: None,
             stepover: Some(2.0),
             clearance_z: Height::fixed(20.0),
             retract_z: None,
@@ -172,6 +173,7 @@ mod tests {
         live_path.moves.push(m);
         let rotary_op = OpParams::RotaryContour {
             tolerance: 0.05,
+            chord_tolerance: None,
             clearance_z: Height::fixed(25.0),
             retract_z: None,
             top_z: Height::fixed(15.0),

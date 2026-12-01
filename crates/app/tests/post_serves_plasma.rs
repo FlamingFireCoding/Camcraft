@@ -58,6 +58,7 @@ fn plate_world() -> flecs_ecs::prelude::World {
         pierce_delay: None,
         picks: Default::default(),
         rules: Default::default(),
+        leads: Default::default(),
     };
     let src = SrcRef::Entity("plate".into());
     h.execute(&world, CreateOperation::new(&world, "Plasma1", "PT-KERF-150", src, OpParams::PlasmaProfile(op)).expect("op"));

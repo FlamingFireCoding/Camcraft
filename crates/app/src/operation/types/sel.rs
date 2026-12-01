@@ -64,10 +64,10 @@ pub enum FeatureSel {
     SketchLayer(String),
 }
 
-/// #1864: additive per-chain side and direction override on a contour
-/// operation. When `side` is `None`, the operation's `Side` applies (`Auto`
-/// resolves outer vs hole from sketch nesting); `reverse` flips direction
-/// relative to the operation's `climb` flag.
+/// #1864: per-chain side and direction on a contour. Unset uses the operation's
+/// material side on closed chains or centerline on open chains. Reverse flips
+/// legacy travel relative to climb. Left/Right read the authored chain after
+/// explicit reversal, choosing physical tool side independently of climb.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ChainOverride {
     pub entity: String,

@@ -218,6 +218,9 @@ pub use sketch_memo::{
     display_heights, sketch_chain_info_builds, sketch_chain_infos, sketch_z_builds, sketch_z_fresh_reads,
 };
 mod contour_sketch;
+mod contour_sketch_open;
+mod contour_chain_rows;
+pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_pick_sane};
 mod chamfer_sketch;
 pub(crate) use chamfer_sketch::is_sketch_chamfer;
 pub(crate) mod area_sketch;

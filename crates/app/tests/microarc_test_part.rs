@@ -231,6 +231,7 @@ fn wrap_world() -> World {
     let mut h = History::default();
     let wrap = OpParams::RotaryParallel {
         tolerance: 0.5,
+        chord_tolerance: None,
         stepover: Some(3.0),
         clearance_z: Height::fixed(R + 0.5 * IN),
         retract_z: None,

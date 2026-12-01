@@ -14,16 +14,19 @@ use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::Point3;
 use crate::machining2d::GenError;
 use crate::path_picks::{PathPicks, PickRole};
+use crate::sheet::lead_plan::ContourLeads;
 
 use crate::sheet::laws::{cover_law, kerf_law};
-use crate::sheet::lead::{clear, cross, lead, push_piece, ride, LeadAsk, Piece, LEAD_TRIES};
+use crate::sheet::lead::{clear, push_piece, ride, Piece};
 use crate::sheet::nest::{self, Contour};
 use crate::sheet::rules_apply::signal_spans;
-use crate::sheet::ring::{along, centroid, kerf_ring, longest_mid, nearest, unit, walk_from};
+use crate::sheet::ring::{along, centroid, dist, kerf_ring, nearest, walk_from};
+use crate::sheet::start::edge_lead;
 use crate::sheet::{Lit, Voice};
 
 use super::path_rules::{self, Planned};
 use super::picks::{assign, length, run_on, Ask};
+use super::seat::{Ground, Seat};
 use super::{header, PlasmaParams, SMALL_HOLE_THICKNESS};
 
 /// One contour, planned: where the torch pierces, what it rides lit,
@@ -56,11 +59,19 @@ fn invalid(why: String) -> GenError {
 /// what the user's picks ask of this contour (#3334): the start lands on
 /// the start pick's projection, and the cut runs on past its start to
 /// the exit pick's projection. No pick keeps the automatic seam.
-fn plan_closed(c: &Contour, p: &PlasmaParams, ask: Ask, forbidden: Option<&Region>, notes: &mut Vec<String>, label: &str) -> Result<Plan, GenError> {
+fn plan_closed(c: &Contour, p: &PlasmaParams, ask: Ask, leads: ContourLeads, ground: Ground, notes: &mut Vec<String>, label: &str) -> Result<Plan, GenError> {
     let r = p.kerf * 0.5;
+    let forbidden = ground.forbidden;
     let ring = kerf_ring(c, r, label, Voice::PLASMA)?;
     let inner = c.role == ContourRole::Inner;
     let ccw = inner != p.reversed;
+    if inner && p.leads.edge_start {
+        // #4586: no straight path from the plate edge reaches a hole
+        // without a cut through the part around it.
+        return Err(invalid(format!(
+            "{label} is a hole - an edge start cannot reach it from the plate edge without a cut through the part; cut the holes in an operation that pierces, or clear the edge start"
+        )));
+    }
     let eq_d = 2.0 * (c.area / std::f64::consts::PI).sqrt();
     if inner && (eq_d < p.small_hole_dia || eq_d < SMALL_HOLE_THICKNESS * p.thickness) {
         // The Primer's small-hole rule: pierce near the centre, lead
@@ -122,6 +133,10 @@ fn plan_closed(c: &Contour, p: &PlasmaParams, ask: Ask, forbidden: Option<&Regio
             }
         };
         lit.extend(tail.into_iter().map(Piece::Line));
+        if leads.own {
+            // #4586: said, not dropped in silence.
+            notes.push(format!("plasma: {label} (small hole) keeps the small-hole rule - its lead override is not used"));
+        }
         if p.control_comp {
             notes.push(format!(
                 "plasma: {label} (small hole) rides the computer's kerf offset - its rule has no lead-out to carry the G40 cancel"
@@ -129,83 +144,40 @@ fn plan_closed(c: &Contour, p: &PlasmaParams, ask: Ask, forbidden: Option<&Regio
         }
         return Ok(Plan { pierce: cpt, lit, small: Some(p.small_hole_feed), comp: None, n_in: 1, n_out: 0, lap: lap(&ring) });
     }
-    let (seg, s) = ask.start.map_or_else(|| longest_mid(&ring), |q| nearest(&ring, q.foot));
-    let walk = walk_from(&ring, seg, s, ccw);
-    // #3334: the cut runs on past its start to the exit pick; `e` is
-    // where it leaves the ring (the start itself with no exit pick).
-    let ext = ask.exit.map_or_else(Vec::new, |q| run_on(&walk, nearest(&ring, q.foot).1));
-    let e = ext.last().copied().unwrap_or(s);
-    let before_e = if ext.len() >= 2 { ext[ext.len() - 2] } else { s };
-    let t_in = unit(s, walk[1]);
-    let t_out = if ext.is_empty() { unit(walk[walk.len() - 2], s) } else { unit(before_e, e) };
-    // The waste side: the ring's interior is on the left of a CCW walk;
-    // a hole's waste is its interior, an outline's its exterior.
-    let waste = |t: Point2| {
-        let left = Point2::new(-t.y, t.x);
-        if inner == ccw { left } else { Point2::new(t.y, -t.x) }
+    // #4586: the start (a pick, a corner, the plate edge or the longest
+    // edge) and the leads in the contour's own styles.
+    let seated = Seat { c, ring: &ring, p, leads, ask, ground, label }.lay(notes)?;
+    Ok(Plan { pierce: seated.pierce, lit: seated.lit, small: None, comp: seated.comp, n_in: seated.n_in, n_out: seated.n_out, lap: lap(&ring) })
+}
+
+/// #4586: an edge start pierces no cut on the plate. An open run has no
+/// lead to bring the torch in from the edge, so it must start off the
+/// plate already - verified against the plate outline, never assumed.
+fn open_edge_door(c: &Contour, plate: Option<&Region>, r: f64, id: u32) -> Result<(), GenError> {
+    let Some(plate) = plate else {
+        return Err(invalid(format!(
+            "open run C{id}: an edge start needs the outline of the plate, and the setup gives no stock to read it from - define the stock, or clear the edge start"
+        )));
     };
-    let (n_in, n_out) = (waste(t_in), waste(t_out));
-    let straight = p.control_comp;
-    // A pick is never moved: a lead with no room at a picked point is
-    // refused in the pick's name. The automatic seam keeps its words.
-    let refuse = |end: &str| {
-        let start = ask.start.map(|q| (q.at(PickRole::Start), "start"));
-        let exit = ask.exit.map(|q| (q.at(PickRole::Exit), "exit"));
-        match if end == "in" { start } else { exit.or(start) } {
-            Some((at, what)) if end == "in" => invalid(format!(
-                "{at}: the lead-in of {label} finds no room beside the part there - the pierce would fall on the part; pick another point on the profile, shorten the lead-in, or clear the {what} point"
-            )),
-            Some((at, what)) => invalid(format!(
-                "{at}: the lead-out of {label} finds no room beside the part there - the torch would go off over the part; pick another point on the profile, shorten the lead-out, or clear the {what} point"
-            )),
-            None => invalid(format!(
-                "{label}: the lead-{end} finds no room beside the part - shorten it, or cut this contour with the leads off"
-            )),
-        }
+    let Some(&s) = c.pts.first() else {
+        return Err(invalid(format!("open run C{id} has no points")));
     };
-    let tries = if straight { 1 } else { LEAD_TRIES };
-    let ask_in = LeadAsk { s, t: t_in, n: n_in, len: p.lead_in, straight, entry: true };
-    let ask_out = LeadAsk { s: e, t: t_out, n: n_out, len: p.lead_out, straight, entry: false };
-    let (pierce, lead_in) = lead(ask_in, forbidden, tries, notes, ("plasma", label)).ok_or_else(|| refuse("in"))?;
-    let (_, lead_out) = lead(ask_out, forbidden, tries, notes, ("plasma", label)).ok_or_else(|| refuse("out"))?;
-    let mut lit = lead_in.clone();
-    lit.extend(ride(&walk));
-    lit.extend(ext.iter().copied().map(Piece::Line));
-    lit.extend(lead_out.iter().copied());
-    if let Some(q) = ask.start {
-        notes.push(format!("plasma: {label} starts at the {} - the lead-in lands on its projection on the profile", q.at(PickRole::Start)));
+    if edge_lead(s, plate, None, r).is_some_and(|q| dist(q, s) <= 1e-9) {
+        return Ok(());
     }
-    if let Some(q) = ask.exit {
-        notes.push(format!(
-            "plasma: {label} runs on {:.3} mm past its start to the {} - the lead-out and the torch off are there",
-            length(s, &ext),
-            q.at(PickRole::Exit)
-        ));
-    }
-    let comp = if p.control_comp {
-        // G41/G42: the control offsets the PART contour; the engage and
-        // cancel blocks are the straight leads to and from it.
-        let (nseg, s_nom) = nearest(&c.pts, s);
-        let nominal = walk_from(&c.pts, nseg, s_nom, ccw);
-        let far = lead_out.last().map_or(s, |q| q.to());
-        let mut prog = vec![Piece::Line(s_nom)];
-        prog.extend(ride(&nominal));
-        prog.push(Piece::Line(far));
-        let left = cross(t_in, n_in) > 0.0;
-        Some((if left { CompSide::Left } else { CompSide::Right }, prog))
-    } else {
-        None
-    };
-    let (n_in, n_out) = (lead_in.len(), lead_out.len());
-    Ok(Plan { pierce, lit, small: None, comp, n_in, n_out, lap: lap(&ring) })
+    Err(invalid(format!(
+        "open run C{id} starts on the plate at X{:.3} Y{:.3} - an edge start pierces no cut on the plate, and an open run has no lead in from the edge; start the run off the plate edge, cut it in an operation that pierces, or clear the edge start",
+        s.x, s.y
+    )))
 }
 
 /// Lay the contours down in `order` and certify the result. `picks` are
 /// the user's start and exit picks (#3334); empty lists are the automatic
 /// seam.
-pub(super) fn cut(cs: &[Contour], order: &[usize], part: &Region, p: &PlasmaParams, picks: &PathPicks) -> Result<Toolpath, GenError> {
+pub(super) fn cut(cs: &[Contour], order: &[usize], part: &Region, p: &PlasmaParams, picks: &PathPicks, plate: Option<&Region>) -> Result<Toolpath, GenError> {
     let r = p.kerf * 0.5;
     let asks = assign(cs, picks, p)?;
+    p.leads.check(cs, Voice::PLASMA)?;
     // One tolerance for both laws (#1053): the kerf law's forbidden band
     // and the cover law's reach read the same model-aware figure, so
     // neither can fall back to the plain one alone.
@@ -229,6 +201,9 @@ pub(super) fn cut(cs: &[Contour], order: &[usize], part: &Region, p: &PlasmaPara
         let c = &cs[k];
         let label = format!("contour C{}", id_of[k]);
         let plan = if c.role == ContourRole::Open {
+            if p.leads.edge_start {
+                open_edge_door(c, plate, r, id_of[k])?;
+            }
             notes.push(format!("plasma: open run C{} is cut on its centre line - no kerf side, no leads, not judged by the kerf law", id_of[k]));
             Plan {
                 pierce: c.pts[0],
@@ -240,7 +215,8 @@ pub(super) fn cut(cs: &[Contour], order: &[usize], part: &Region, p: &PlasmaPara
                 lap: 0.0,
             }
         } else {
-            plan_closed(c, p, asks.get(k).copied().unwrap_or_default(), forbidden.as_ref(), &mut notes, &label)?
+            let ground = Ground { forbidden: forbidden.as_ref(), plate };
+            plan_closed(c, p, asks.get(k).copied().unwrap_or_default(), p.leads.of(k, p.lead_in, p.lead_out), ground, &mut notes, &label)?
         };
         plans.push((k, plan));
     }
@@ -340,6 +316,10 @@ pub(super) fn cut(cs: &[Contour], order: &[usize], part: &Region, p: &PlasmaPara
     } else {
         "plasma: outer contours clockwise, holes counter-clockwise (the square edge on the part)".into()
     });
+    if !p.leads.order.is_empty() {
+        // #4586: the head line's order is the manual one, judged safe.
+        head.push("plasma: the contours are cut in the operation's own sequence - checked: no contour is cut after the contour that frees it".into());
+    }
     head.extend(notes);
     path.notes.extend(head);
     crate::cl::canonical_signals(&mut rec.signals);

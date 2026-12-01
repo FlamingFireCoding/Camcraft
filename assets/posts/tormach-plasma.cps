@@ -209,6 +209,13 @@ function startPreamble() {
         " is not plasma cutting - this post writes only Plasma Profile paths"));
     return;
   }
+  // #4586: an edge start pierces off the plate, but each contour here
+  // probes the plate with G15 at its pierce point (§7.1): the probe
+  // would find no plate there. Refused by name, never posted.
+  if (properties.PlasmaEdgeStart === true) {
+    refuse("edge" + opName, who() + "the path starts each cut off the plate edge, but PathPilot probes the plate with G15 at the pierce point - there is no plate under it; clear the edge start");
+    return;
+  }
   if (setupName && setupName !== setupSaid) { note("SETUP: " + setupName); setupSaid = setupName; }
   if (opName) note("OPERATION: " + opName + (opKind ? " - " + opKind.toUpperCase() : ""));
   note("T1 " + (toolName ? toolName + " - " : "") + "PLASMA TORCH - KERF " + fu(properties.PlasmaKerf));
@@ -217,7 +224,7 @@ function startPreamble() {
   block(["G30"]);
 }
 
-function plasmaOk() { return sectionOpen && has(properties.PlasmaKerf) && !refused.kind && !refused.rotary; }
+function plasmaOk() { return sectionOpen && has(properties.PlasmaKerf) && properties.PlasmaEdgeStart !== true && !refused.kind && !refused.rotary; }
 
 function onSection() { startPreamble(); }
 function onSectionEnd() {
