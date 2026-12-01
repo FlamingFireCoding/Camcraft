@@ -350,6 +350,9 @@ pub fn run_program_with(
                 // last record's (a header the previous ENDSECTION cleared).
                 if *begin {
                     s.set_properties(&merged(&base, &BTreeMap::new(), pos))?;
+                    // #4417: nothing is held at a section's start, as the
+                    // machine check starts each toolpath (`JointTrack`).
+                    s.eval_src("_tiltHeld = null;")?;
                 }
                 s.call(if *begin { "onSection" } else { "onSectionEnd" }, "")?;
                 if !*begin {

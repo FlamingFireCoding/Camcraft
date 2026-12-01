@@ -349,7 +349,16 @@ fn q(v: f64) -> String {
     if !v.is_finite() {
         return "nan".into();
     }
-    ((v * 1000.0).round() as i64).to_string()
+    milli_units(v).to_string()
+}
+
+fn milli_units(v: f64) -> i64 {
+    (v * 1000.0).round() as i64
+}
+
+/// A finite pose angle as it is read back from the serialized stream.
+pub(crate) fn lattice_angle(v: f64) -> f64 {
+    milli_units(v) as f64 / 1000.0
 }
 
 pub use super::arc_start::is_unknown_arc_start_warning;

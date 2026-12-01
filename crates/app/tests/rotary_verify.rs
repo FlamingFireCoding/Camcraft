@@ -267,9 +267,28 @@ fn posts_clean(kind: Kind, tag: &str) {
     let _ = std::fs::remove_file(&path);
 }
 
+/// #4417: a wrap round the standing bar holds the tool level, so the
+/// tilt head (A carries B) turns it with B at A = +-90. Past the pole the
+/// branch it is on needs B beyond the -120..120 travel; the other branch
+/// is A turned 180 deg. The program verifies silent on the generator, but
+/// the machine check and the post refuse that flip inside the cut by
+/// name, and nothing posts.
+fn refuses_the_flip(kind: Kind, tag: &str) {
+    let world = world_for(kind, 12.4, 25.0);
+    assert_eq!(status(&world), OpStatus::Ok, "{tag}: fresh");
+    let c = cache(&world);
+    assert!(blocking(&c).is_empty(), "{tag}: the generator verdict stays silent: {:?}", blocking(&c));
+    let report = posting::verification_report(&world);
+    assert!(!report.problems.is_empty(), "{tag}: the flip is judged");
+    let flip = "tilted cut has no continuous A/B joint branch inside the rotary travel from A";
+    assert!(report.problems.iter().all(|p| p.contains(flip)), "{tag}: {:?}", report.problems);
+    blocks(&world, tag);
+}
+
 #[test]
-fn rotary_contour_on_a_round_bar_verifies_clean_and_posts() {
-    posts_clean(Kind::Contour, "rc");
+fn rotary_contour_on_a_round_bar_refuses_the_a_flip_on_the_tilt_head() {
+    // #4417: the shipped tilt head refuses the wrap's A flip by name.
+    refuses_the_flip(Kind::Contour, "rc");
 }
 
 #[test]
@@ -298,8 +317,9 @@ fn a_full_turn_rotary_parallel_refuses_on_a_head_that_cannot_reach_under() {
 }
 
 #[test]
-fn rotary_offset_on_a_round_bar_verifies_clean_and_posts() {
-    posts_clean(Kind::Offset, "ro");
+fn rotary_offset_on_a_round_bar_refuses_the_a_flip_on_the_tilt_head() {
+    // #4417: the shipped tilt head refuses the wrap's A flip by name.
+    refuses_the_flip(Kind::Offset, "ro");
 }
 
 fn blocks(world: &World, tag: &str) {
@@ -351,9 +371,12 @@ fn a_rough_over_an_oversized_bar_peels_from_the_stock_radius() {
     let rho = |p: Point3| (p.x * p.x + p.y * p.y).sqrt();
     let top = c.path.moves.iter().filter(|m| m.kind != MoveKind::Rapid).map(|m| rho(m.to)).fold(0.0f64, f64::max);
     assert!(top >= 10.0 - 0.5 - 1e-6, "the ladder still starts inside the bar's skin: top level {top:.3}");
-    let path = tmp_nc("ro-big");
-    assert!(posting::post_setup(&world, &path).is_ok(), "a clean rough posts");
-    let _ = std::fs::remove_file(&path);
+    // #4417: the rough wraps round the standing bar like the finish, so
+    // the tilt head refuses its A flip by name (`refuses_the_flip`).
+    let flip = "tilted cut has no continuous A/B joint branch";
+    let report = posting::verification_report(&world);
+    assert!(report.problems.iter().all(|p| p.contains(flip)), "only the flip is judged: {:?}", report.problems);
+    blocks(&world, "ro-big");
     // M13.8 air laps: the levels above the part's skin clear one lap,
     // not the developed strip's two (the seam copy is for planes that
     // meet the part). Before: 11,967 moves here vs 2,064 on the
