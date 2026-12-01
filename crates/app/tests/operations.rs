@@ -14,6 +14,8 @@
 //! -- --ignored`).
 
 mod common;
+#[path = "operations/floor_stock_face.rs"]
+mod floor_stock_face;
 #[path = "operations/rotary_contact.rs"]
 mod rotary_contact;
 

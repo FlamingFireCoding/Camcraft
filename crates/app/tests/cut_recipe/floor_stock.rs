@@ -2,7 +2,7 @@
 //! Gate map: covers camcraft_app::cut_recipe, commands, operation and project.
 //! Provenance: synthetic stock made by the tests.
 
-#[path = "floor_stock_recipes/fixture.rs"]
+#[path = "floor_stock_fixture.rs"]
 mod fixture;
 
 use std::path::Path;

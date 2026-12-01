@@ -2,7 +2,7 @@
 //! Gate map: covers camcraft_app::cut_recipe, operation and project.
 //! Provenance: synthetic stock and the production writers and readers.
 
-#[path = "floor_stock_recipes/fixture.rs"]
+#[path = "cut_recipe/floor_stock_fixture.rs"]
 mod fixture;
 
 use camcraft_app::cut_recipe::{self, CutRecipe, LibraryError};

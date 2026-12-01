@@ -1,8 +1,6 @@
 //! Gate map (#4718): covers camcraft_app::operation (stock Pocket preview).
 //! Provenance: a synthetic box and an internal rectangular part.
 
-mod common;
-
 use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
 
 use camcraft_app::commands::{AddTool, CreateOperation, History, ImportModel, SetStock};
@@ -13,9 +11,10 @@ use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::{model, project, world::new_world};
-use common::solid_part::{plate, rect};
 use flecs_ecs::prelude::World;
 use serde_json::{Value, json};
+
+use super::common::solid_part::{plate, rect};
 
 fn stock_pocket(bottom: f64) -> World {
     let world = new_world();

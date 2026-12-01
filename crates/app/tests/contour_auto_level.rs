@@ -15,6 +15,8 @@
 mod common;
 #[path = "contour_auto_level/floor_stock.rs"]
 mod floor_stock;
+#[path = "contour_auto_level/floor_stock_preview.rs"]
+mod floor_stock_preview;
 
 use common::solid_part::{P2, cap, circle, plate, rect, walls};
 use flecs_ecs::prelude::World;
