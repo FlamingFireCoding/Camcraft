@@ -14,6 +14,7 @@ pub mod program;
 pub mod report;
 mod sat;
 mod stock;
+mod stock_tilt;
 
 use crate::{die, EXIT_OK};
 use args::{Args, Parsed};
@@ -94,7 +95,11 @@ fn judge(a: &Args) -> Result<Report, String> {
     for (first, last, index) in program.indexed() {
         r.not_judged(
             "indexed A",
-            &format!("lines {first}-{last}: cut at A{index} (indexed A axis); these moves are in the part frame and no check here judges a tilted tool"),
+            &format!(
+                "lines {first}-{last}: cut at A{index}: the stock and the strokes are judged at the index; \
+                 the fixture law and the machine model are not judged on a tilted tool, and the A \
+                 travel and rate are not judged"
+            ),
         );
     }
     stock::check(&program, a.stock, &a.tools, a.cell, &mut r);

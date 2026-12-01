@@ -3,6 +3,10 @@
 //! against the material that is left: a rapid through material, and
 //! the holder law (the shank and holder
 //! bands over the flute must not meet material).
+//! #5120: a move cut at an indexed A is judged in the part frame, its
+//! tool leaning along the direction the reader stated on it: the cut
+//! sweeps along that axis, and the probe discs read square to it. An
+//! upright move keeps the exact path it read before.
 //! Provenance: height-field and distance-field stock removal is general
 //! CAM verification practice from published literature (the `stock_sim`
 //! module states its sources); the band stack over the flute is the
@@ -10,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use camcraft_sim::cl::{Move, MoveKind};
+use camcraft_sim::cl::{normalize_axis, Move, MoveKind};
 use camcraft_sim::geometry::Point3;
 use camcraft_sim::stock_sim::{auto_cell, SimOp, Stock, FIELD_BAND};
 
@@ -18,6 +22,7 @@ use super::args::ToolSpec;
 use super::frames::{shifted, span};
 use super::program::Program;
 use super::report::Report;
+use super::stock_tilt::{axis_span, disc_in_material_about, disc_reaches_box, square_basis};
 
 const CHECK: &str = "stock";
 const HOLDER: &str = "holder law";
@@ -162,6 +167,77 @@ impl Probe {
         hit.exhausted = judge().is_err();
         hit
     }
+
+    /// [`Self::run`] for a move cut at an A index (#5120): the tip
+    /// samples run along the move in the part frame, the tool leans
+    /// along `axis` (unit), and every disc is read square to the axis.
+    /// The body column of a rapid stations along the axis from the tip
+    /// to the first band, each band stations over its own length, one
+    /// cell apart, and only where the box distance proves the disc can
+    /// reach material is a disc read at all. The read budget is the
+    /// same; an exhausted probe is not judged by name.
+    fn run_axis(
+        st: &Stock, pts: &[Point3], rapid: bool, r: f64, stack: Option<&[(&'static str, f64, f64)]>, stock_box: [Point3; 2], axis: [f64; 3],
+    ) -> Self {
+        let (lo, hi) = (stock_box[0], stock_box[1]);
+        let cell = st.cell();
+        let thr = cell.max(0.01);
+        let (u, v) = square_basis(axis);
+        let mut reads = MAX_DISC_READS;
+        let mut in_material = |q: Point3, radius: f64| {
+            if !disc_reaches_box(q, axis, u, v, radius, lo, hi) {
+                return Ok(false);
+            }
+            disc_in_material_about(st, q, u, v, (radius - cell).max(0.0), thr, &mut reads)
+        };
+        // The stations of the column along the axis from `p`, between
+        // `from` and `to` mm along the axis: one disc per cell of
+        // column, both ends exact, clipped to where the disc of
+        // `radius` can reach the stock.
+        let mut column = |p: Point3, radius: f64, from: f64, to: f64| -> Result<bool, ()> {
+            let (enter, exit) = axis_span(p, axis, lo, hi, radius);
+            let (from, to) = (from.max(enter), to.min(exit));
+            if to < from {
+                return Ok(false);
+            }
+            let n = (((to - from) / cell).ceil() as usize).max(1);
+            for k in 0..=n {
+                let t = from + (to - from) * (k as f64 / n as f64);
+                let q = Point3::new(p.x + t * axis[0], p.y + t * axis[1], p.z + t * axis[2]);
+                if in_material(q, radius)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        // The flute ends at the first band; with no stack it reaches up.
+        let flute_top = stack.and_then(|s| s.first()).map_or(f64::INFINITY, |b| b.2);
+        let mut hit = Self { rapid: None, band: None, exhausted: false };
+        let mut judge = || {
+            if rapid {
+                for &p in pts {
+                    if column(p, r, 0.0, flute_top)? {
+                        hit.rapid = Some(p);
+                        break;
+                    }
+                }
+            }
+            if let Some(stack) = stack {
+                'points: for &p in pts {
+                    for (i, &(name, radius, off)) in stack.iter().enumerate() {
+                        let top = stack.get(i + 1).map_or(f64::INFINITY, |b| b.2);
+                        if column(p, radius, off, top)? {
+                            hit.band = Some((name, p));
+                            break 'points;
+                        }
+                    }
+                }
+            }
+            Ok::<(), ()>(())
+        };
+        hit.exhausted = judge().is_err();
+        hit
+    }
 }
 
 /// Judge and cut each section in order. `tools` is the T map.
@@ -214,7 +290,13 @@ pub fn check(program: &Program, stock_box: [f64; 6], tools: &BTreeMap<u32, ToolS
             }
             let mv = shifted(mv, shift);
             let pts = samples(&mv, cell);
-            let probe = |st: &Stock| Probe::run(st, &pts, mv.kind == MoveKind::Rapid, r, stack.as_deref(), [z0, z1]);
+            // A move cut at an A index carries its tool direction: the
+            // probe leans with it and reads the part frame (#5120). An
+            // upright move keeps the exact path it read before.
+            let probe = |st: &Stock| match mv.axis.and_then(normalize_axis) {
+                None => Probe::run(st, &pts, mv.kind == MoveKind::Rapid, r, stack.as_deref(), [z0, z1]),
+                Some(axis) => Probe::run_axis(st, &pts, mv.kind == MoveKind::Rapid, r, stack.as_deref(), [Point3::new(x0, y0, z0), Point3::new(x1, y1, z1)], axis),
+            };
             let mut hit = probe(&stock);
             // Material only goes: a probe that is clean on the stock
             // before the pending moves is clean after them. A suspected

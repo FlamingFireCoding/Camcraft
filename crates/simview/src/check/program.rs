@@ -27,7 +27,9 @@ pub struct Section {
     /// G53 move in an offset with no `--wcs`, and the move after it.
     pub skip: Vec<bool>,
     /// The A index (degrees) of an indexed 4th axis while the section ran (#5091), when it
-    /// is not 0. Each move of such a section is in `skip`; [`Program::indexed`] names them.
+    /// is not 0. Each move of such a section is in the part frame with its tool direction
+    /// on `Move::axis`; [`Program::indexed`] names them (#5120: the stock and the strokes
+    /// judge them, the fixture law and the machine model do not).
     pub index_a: Option<f64>,
 }
 
@@ -163,12 +165,12 @@ pub fn read_with(
         }
         last_frame = Some((offset, origin));
         let mut skip = Vec::with_capacity(s.toolpath.moves.len());
-        // #5091: a move cut at an A index is in the part frame; no check here judges it.
-        let indexed = s.index_a.is_some();
+        // #5120: a move cut at an A index is judged in the part frame by the stock
+        // and the strokes; only a reference move whose position is unknown skips.
         for line in &s.move_lines {
             let reference = words_at(*line).iter().any(|g| [28.0, 30.0, 53.0].contains(g));
             let here = origin.is_none() && reference;
-            skip.push(here || end_unknown || indexed);
+            skip.push(here || end_unknown);
             end_unknown = here;
         }
         sections.push(Section {
