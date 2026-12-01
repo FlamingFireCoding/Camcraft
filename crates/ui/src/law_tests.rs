@@ -1648,6 +1648,24 @@ mod height_plane_tests {
     }
 
     #[test]
+    fn floor_stock_is_explained_on_the_effective_bottom_plane() {
+        let mut params = contour(Height::fixed(25.0));
+        let OpParams::Contour { bottom_z, floor_stock, .. } = &mut params else {
+            panic!("contour");
+        };
+        *bottom_z = Height::of(HeightReference::TopOfStock, -15.0);
+        *floor_stock = 1.0;
+        let state = state_with("C1", params);
+        let cut = height_planes(&state).into_iter().find(|p| p.name == "Bottom").expect("bottom plane");
+        assert_eq!(cut.z, 6.0);
+        let labels = overlay_labels(&state, 800.0 / 600.0);
+        let label = labels.iter().map(|(_, _, text)| text).find(|text| text.contains("Bottom"))
+            .expect("bottom label");
+        assert!(label.contains("Bottom 6.00") && label.contains("-15.00")
+            && label.contains("Floor stock +1.00"), "{label}");
+    }
+
+    #[test]
     fn plane_labels_stay_inside_the_viewport() {
         let mut state = state_with("C1", contour(Height::fixed(25.0)));
         // Zoom so tight the padded rectangle's corners project far off

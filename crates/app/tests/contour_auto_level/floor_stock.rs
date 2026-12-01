@@ -115,6 +115,44 @@ fn pocket_params(allowance: f64, equal_steps: bool) -> OpParams {
 }
 
 #[test]
+fn stock_pocket_preview_keeps_the_island_reached_by_floor_stock() {
+    use camcraft_app::geo2d::Point2;
+
+    let mut facets = Vec::new();
+    plate(&rect(-5.0, -5.0, 5.0, 5.0), None, -9.0, -4.0, &mut facets);
+    let (world, mut history) = world_with(facets);
+    add_stock(&world, &mut history, 60.0, 50.0);
+    let params = |allowance| {
+        let mut params = pocket_params(allowance, false);
+        let OpParams::Pocket { top_z, bottom_z, .. } = &mut params else { panic!("pocket seed") };
+        *top_z = Height::fixed(-1.0);
+        *bottom_z = Height::fixed(-3.0);
+        params
+    };
+    let create = CreateOperation::new(&world, "Cut", TOOL, SrcRef::Stock, params(0.0)).expect("create stock pocket");
+    history.execute(&world, create);
+    let entity = model::find_by_name(&world, "Cut").expect("operation");
+    let preview = || {
+        let op = model::operation_of(&world, &entity).expect("stored operation");
+        operation::region_of(&world, &op).expect("cutting region")
+    };
+    let center = Point2::new(0.0, 0.0);
+    let away = Point2::new(20.0, 0.0);
+    let above = preview();
+    assert!(above.contains(center) && above.contains(away), "Z -3 is above the part");
+
+    let edit = EditOperationParams::new(&world, "Cut", params(-2.0)).expect("extend below the part top");
+    history.execute(&world, edit);
+    let around = preview();
+    assert!(!around.contains(center) && around.contains(away), "Z -5 reaches the island");
+    assert!((above.area() - around.area() - 100.0).abs() < 1e-6, "10 x 10 mm island");
+
+    let reset = EditOperationParams::new(&world, "Cut", params(0.0)).expect("clear the allowance");
+    history.execute(&world, reset);
+    assert!(preview().contains(center), "the reset cuts above the part again");
+}
+
+#[test]
 fn pocket_floor_stock_moves_exact_levels_and_keeps_the_radial_cut() {
     let (world, mut history, src) = pocket_job(-10.0);
     let (control, _) = run(&world, &mut history, src, pocket_params(0.0, false));
@@ -220,6 +258,43 @@ fn stepped_face_floor_stock_moves_the_last_step() {
         assert_eq!(bounds, *control_xy.get_or_insert(bounds));
         assert_eq!(gouges(&warnings), 0, "{warnings:?}");
     }
+}
+
+#[test]
+fn unstaged_face_floor_stock_uses_the_material_top() {
+    let (world, mut history) = tool_world();
+    add_stock(&world, &mut history, 100.0, 80.0);
+    let params_at = |allowance| {
+        let mut params = face_params(allowance);
+        let OpParams::Face { cut_z, top_z, stepdown, .. } = &mut params else {
+            panic!("face seed");
+        };
+        *cut_z = Height::fixed(-1.0);
+        *top_z = None;
+        *stepdown = None;
+        params
+    };
+    let (path, warnings) = run(&world, &mut history, SrcRef::Stock, params_at(0.75));
+    assert_levels(&path, &[-0.25]);
+    assert_eq!(gouges(&warnings), 0, "{warnings:?}");
+    let want = "Floor stock puts the last cut at or above Top Z";
+    for allowance in [1.0, 2.0] {
+        let params = params_at(allowance);
+        let create = CreateOperation::new(&world, "Bad Face", TOOL, SrcRef::Stock, params.clone());
+        let edit = EditOperationParams::new(&world, "Cut", params);
+        for refusal in [create.err(), edit.err()] {
+            let text = refusal.expect("the cut reaches the material top").to_string();
+            assert!(text.contains(want), "{text}");
+        }
+    }
+
+    // Move the top to the existing cut plane after the operation was saved.
+    let at = Location { pos: Point3::new(0.0, 0.0, -10.25), ..Default::default() };
+    let stock = SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 80.0, dz: 10.0 }, at)
+        .expect("move stock top");
+    history.execute(&world, stock);
+    let text = GenerateOperation::new(&world, "Cut").err().expect("stock top moved").to_string();
+    assert!(text.contains(want), "{text}");
 }
 
 #[test]

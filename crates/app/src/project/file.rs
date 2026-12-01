@@ -232,6 +232,15 @@ const _: () = assert!(
     "v86 is the part-in-spindle step of #3406: step it past PROJECT_VERSION, or fold part-in-spindle mode into the unconditional ladder"
 );
 
+/// v87 (#4718), conditional: an operation has nonzero floor stock.
+/// An older reader must refuse the file, since dropping the allowance
+/// changes the regenerated cut depth. Zero keeps the earlier format.
+pub const FLOOR_STOCK_PROJECT_VERSION: u32 = 87;
+const _: () = assert!(
+    PART_IN_SPINDLE_PROJECT_VERSION < FLOOR_STOCK_PROJECT_VERSION,
+    "v87 is the floor stock step of #4718 and must follow the part-in-spindle step"
+);
+
 /// v79 (#3368), a conditional step of the release it shipped in: only
 /// a file that held a flat or ball taper tip said 79, and an older
 /// reader had to refuse such a file rather than read the tip as sharp
@@ -249,7 +258,7 @@ pub const TIP_FORM_PROJECT_VERSION: u32 = 79;
 /// The newest version this build reads, including conditional steps.
 pub const NEWEST_PROJECT_VERSION: u32 = {
     let ordinary = if TIP_FORM_PROJECT_VERSION > PROJECT_VERSION { TIP_FORM_PROJECT_VERSION } else { PROJECT_VERSION };
-    if PART_IN_SPINDLE_PROJECT_VERSION > ordinary { PART_IN_SPINDLE_PROJECT_VERSION } else { ordinary }
+    if FLOOR_STOCK_PROJECT_VERSION > ordinary { FLOOR_STOCK_PROJECT_VERSION } else { ordinary }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,

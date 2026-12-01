@@ -707,7 +707,7 @@ pub(crate) fn overlay_labels(state: &State, aspect: f64) -> Vec<([f32; 2], [f32;
                 // number and carry no parenthetical.
                 let u = state.units();
                 let value = crate::height_display::value(state, p.z);
-                let chip = if p.src.is_fixed() {
+                let mut chip = if p.src.is_fixed() {
                     format!("{} · {} {}", state.op_ui.name, p.name, value)
                 } else {
                     // A work-offset plane names the setup's WCS and its
@@ -729,6 +729,13 @@ pub(crate) fn overlay_labels(state: &State, aspect: f64) -> Vec<([f32; 2], [f32;
                         units::len_signed(p.src.offset, u, 2),
                     )
                 };
+                if matches!(p.name, "Bottom" | "Cut")
+                    && let Some(stock) = state.op_ui.params.floor_stock().filter(|stock| *stock != 0.0)
+                {
+                    chip.push_str(" (Floor stock ");
+                    chip.push_str(&units::len_signed(stock, u, 2));
+                    chip.push(')');
+                }
                 out.push((uv, p.rgb, chip));
             }
         }

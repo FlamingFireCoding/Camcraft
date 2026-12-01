@@ -147,15 +147,26 @@ fn region_turn_core(
     {
         return controlled(selection_region(world, op.setup.as_deref(), items, &op.params, &op.area).ok()).map(|(r, t)| (r, t, None));
     }
-    // A whole part under the pocket family: the stock around it, drawn
-    // as generation cuts it (issue #12) - local under a tilt.
-    if let Some(r) = whole_model_pocket(world, op.setup.as_deref(), &op.src, &op.params, frame) {
+    // A whole part, or stock under 2D Pocket, uses the same region as generation.
+    let setup = op.setup.as_deref();
+    let stock_pocket = matches!((&op.src, &op.params), (SrcRef::Stock, OpParams::Pocket { .. }));
+    let pocket = if stock_pocket {
+        super::area::stock_pocket(world, setup, &op.src, &op.params, frame)
+    } else {
+        whole_model_pocket(world, setup, &op.src, &op.params, frame)
+    };
+    if let Some(r) = pocket {
         let (r, turn) = controlled(r.ok())?;
         return match frame {
             None => Some((r, turn, None)),
             Some(f) => {
-                let zl = resolve_height(world, op.setup.as_deref(), Some(&op.src), op.params.region_height())?
-                    - f.origin.z;
+                let height = op.params.region_height();
+                let z = if stock_pocket {
+                    super::fold_height(world, setup, Some(&op.src), Some(f), height)?
+                } else {
+                    resolve_height(world, setup, Some(&op.src), height)?
+                };
+                let zl = z - f.origin.z;
                 f.world_region(&r, zl).ok().map(|w| (w, turn, Some((r, zl))))
             }
         };

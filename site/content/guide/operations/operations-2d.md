@@ -68,6 +68,7 @@ above **Bottom Z** or **Cut Z**. A negative value cuts below that height
 where the part, stock and fixture checks permit it. Zero keeps the usual
 cutting levels. **Stock to leave** still sets the radial wall allowance.
 CamCraft refuses a last level at or above the operation's **Top Z**.
+An unstaged **Face** compares its adjusted cut plane with the material top.
 
 ## Face
 

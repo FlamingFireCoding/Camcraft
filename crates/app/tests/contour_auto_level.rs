@@ -224,3 +224,32 @@ fn auto_on_a_boss_and_on_an_outer_wall_cuts_outside() {
     let lo = rides_the_wall("outer wall", &t, &rect(-20.0, -20.0, 20.0, 20.0), false);
     assert!(lo.abs() < EPS, "the block is cut to its bottom ({lo})");
 }
+
+#[test]
+fn legacy_zero_floor_path_and_stamp() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let (world, mut history) = world_with(block());
+    let picks = top_face(&world, 10.0);
+    let source = SrcRef::Selection(picks.clone());
+    let stamp = camcraft_app::operation::current_stamp(&world, TOOL, &source, &auto(), "C", None)
+        .expect("operation stamp");
+    let (path, warnings) = generate(&world, &mut history, picks).expect("legacy contour");
+    assert!(!path.moves.is_empty());
+    assert_eq!(gouges(&warnings), 0, "{warnings:?}");
+    if let Some(saved) = std::env::var_os("CAMCRAFT_4718_ZERO_CONTROL").map(std::path::PathBuf::from) {
+        if saved.is_file() {
+            let reopened = new_world();
+            camcraft_app::project::load(&reopened, &saved).expect("open base zero project");
+            let entity = model::find_by_name(&reopened, "C").expect("base operation");
+            assert_eq!(camcraft_app::operation::status_of(&reopened, &entity), OpStatus::Ok);
+            let cache = model::toolpath_of(&reopened, &entity).expect("base cache");
+            assert_eq!(cache.path, path);
+        } else {
+            camcraft_app::project::save(&world, &saved).expect("save base zero project");
+        }
+    }
+    let mut digest = DefaultHasher::new();
+    format!("{path:?}").hash(&mut digest);
+    println!("ZERO_FLOOR_CONTROL stamp={stamp:?} path={:016x} moves={}", digest.finish(), path.moves.len());
+}
