@@ -130,6 +130,7 @@ impl ParamsDto {
             }
             OpParams::TrochoidalSlot { .. } => ParamsDto::TrochoidalSlot(TrochoidDto::from_params(p)),
             OpParams::Face {
+                floor_stock,
                 stepover,
                 clearance_z,
                 cut_z,
@@ -143,6 +144,7 @@ impl ParamsDto {
                 tilt,
                 picks,
             } => ParamsDto::Face {
+                floor_stock: *floor_stock,
                 stepover: *stepover,
                 clearance_z: (*clearance_z).into(),
                 cut_z: (*cut_z).into(),
@@ -157,6 +159,7 @@ impl ParamsDto {
                 picks: PathPicksDto::from_picks(picks),
             },
             OpParams::Contour {
+                floor_stock,
                 stock_to_leave,
                 clearance_z,
                 retract_z,
@@ -180,6 +183,7 @@ impl ParamsDto {
                 chain_overrides,
                 picks,
             } => ParamsDto::Contour {
+                floor_stock: *floor_stock,
                 stock_to_leave: *stock_to_leave,
                 clearance_z: (*clearance_z).into(),
                 retract_z: (*retract_z).into(),
@@ -230,6 +234,7 @@ impl ParamsDto {
                 picks: PathPicksDto::from_picks(picks),
             },
             OpParams::Pocket {
+                floor_stock,
                 links,
                 stepover,
                 stock_to_leave,
@@ -253,6 +258,7 @@ impl ParamsDto {
                 pass_start,
                 picks,
             } => ParamsDto::Pocket {
+                floor_stock: *floor_stock,
                 links: links_to_dto(links, &p.default_links()),
                 stepover: *stepover,
                 stock_to_leave: *stock_to_leave,
@@ -1591,6 +1597,7 @@ impl ParamsDto {
             // single-level face, byte-exact; present ones land on the
             // domain as staged facing.
             ParamsDto::Face {
+                floor_stock,
                 stepover,
                 clearance_z,
                 cut_z,
@@ -1604,6 +1611,7 @@ impl ParamsDto {
                 tilt,
                 picks,
             } => OpParams::Face {
+                floor_stock: *floor_stock,
                 stepover: *stepover,
                 clearance_z: (*clearance_z).into(),
                 cut_z: (*cut_z).into(),
@@ -1618,6 +1626,7 @@ impl ParamsDto {
                 picks: picks.to_picks(),
             },
             ParamsDto::Contour {
+                floor_stock,
                 stock_to_leave,
                 clearance_z,
                 retract_z,
@@ -1643,6 +1652,7 @@ impl ParamsDto {
                 chain_overrides,
                 picks,
             } => OpParams::Contour {
+                floor_stock: *floor_stock,
                 stock_to_leave: *stock_to_leave,
                 clearance_z: (*clearance_z).into(),
                 retract_z: (*retract_z).into(),
@@ -1695,6 +1705,7 @@ impl ParamsDto {
                 picks: legacy_picks(picks, links.as_ref()),
             },
             ParamsDto::Pocket {
+                floor_stock,
                 links,
                 stepover,
                 stock_to_leave,
@@ -1719,6 +1730,7 @@ impl ParamsDto {
                 pass_start,
                 picks,
             } => OpParams::Pocket {
+                floor_stock: *floor_stock,
                 links: links_from_dto(links.as_ref(), crate::links::Links::PLANAR),
                 stepover: *stepover,
                 stock_to_leave: *stock_to_leave,
@@ -3050,6 +3062,7 @@ mod face_holes_law {
 
     fn face(holes: FaceHoles) -> OpParams {
         OpParams::Face {
+            floor_stock: 0.0,
             holes,
             blend_turns: false, blend_radius: None,
             tilt: None,

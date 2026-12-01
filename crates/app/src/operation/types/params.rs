@@ -96,6 +96,8 @@ impl Tilt {
 #[derive(Clone, Debug, PartialEq)]
 pub enum OpParams {
     Face {
+        /// Signed axial allowance above Cut Z, in mm.
+        floor_stock: f64,
         stepover: f64,
         clearance_z: Height,
         cut_z: Height,
@@ -131,6 +133,8 @@ pub enum OpParams {
         picks: crate::path_picks::PathPicks,
     },
     Contour {
+        /// Signed axial allowance above Bottom Z, in mm.
+        floor_stock: f64,
         stock_to_leave: f64,
         clearance_z: Height,
         retract_z: Height,
@@ -184,6 +188,8 @@ pub enum OpParams {
         picks: crate::path_picks::PathPicks,
     },
     Pocket {
+        /// Signed axial allowance above Bottom Z, in mm.
+        floor_stock: f64,
         stepover: f64,
         stock_to_leave: f64,
         clearance_z: Height,

@@ -60,6 +60,15 @@ Offset. Pick its closed chains or a layer. Import a solid model for a job
 you need to machine now. A profile has no model top or bottom: use stock
 or fixed height references.
 
+## Floor stock
+
+On **Heights** in **Face**, **2D Contour** or **2D Pocket**, set **Floor
+stock** to adjust the last cutting level. A positive value leaves material
+above **Bottom Z** or **Cut Z**. A negative value cuts below that height
+where the part, stock and fixture checks permit it. Zero keeps the usual
+cutting levels. **Stock to leave** still sets the radial wall allowance.
+CamCraft refuses a last level at or above the operation's **Top Z**.
+
 ## Face
 
 <!-- catalog:examples:start -->
@@ -82,6 +91,7 @@ bound it to a smaller area.
 |---|---|---|
 | Heights | Cut Z | stock top + 0 |
 | Heights | Stage down to Cut Z (Top Z, Stepdown) | off: one level |
+| Heights | Floor stock | 0 |
 | Passes | Stepover (Y spacing) | 3 |
 | Passes | Holes | Lift over (or Cut across air, lift over islands; Cut straight through) |
 | Passes | Pass starts at | Auto, not used: the rows run edge to edge, so there is no inside or outside order |
@@ -125,6 +135,7 @@ added as an open boundary.
 | Geometry | Tolerance | 0.01 |
 | Heights | Retract Z (between passes) | stock top + 10 |
 | Heights | Stepdown | 5 |
+| Heights | Floor stock | 0 |
 | Passes | Stock to leave | 0 |
 | Lead in / Lead out | Lead in/out | Linear, length 8 (None, Arc, Tangential, Perpendicular) |
 | Lead in / Lead out | Tab count / width / height | 0 / 5 / 1 |
@@ -235,6 +246,7 @@ the heights from the stock, because a DXF profile has no model heights.
 | Passes | Optimal load (% of D) | about 14.6 (used by Adaptive and Offset rings) |
 | Passes | Pass starts at | Auto (Inside, Outside); used by Waterline and Offset rings |
 | Heights | Stepdown | 5 |
+| Heights | Floor stock | 0 |
 | Lead in / Lead out | Entry | Helix, radius 1 (Plunge, Ramp, Arc) |
 
 ![2D pocket operation selected with Passes parameter panel and multi-level pocket toolpath in the viewport](../../../images/guide/op-2d-pocket-params.png)

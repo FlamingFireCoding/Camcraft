@@ -344,6 +344,9 @@ pub(super) fn heights_gate(
     if let Some(why) = operation::selection_heights_sane(world, setup, src, params) {
         return Err(CommandError::Invalid(why));
     }
+    if let Some(why) = operation::floor_stock_depth_refusal(world, setup, Some(src), params) {
+        return Err(CommandError::Invalid(why));
+    }
     if !operation::depth_sane(world, setup, Some(src), params) {
         return Err(CommandError::Invalid(format!(
             "a {} operation must cut downward: its top height resolves below its bottom height (check the From references)",

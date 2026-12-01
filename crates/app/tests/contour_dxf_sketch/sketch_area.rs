@@ -210,6 +210,25 @@ fn a_layer_pick_clears_the_same_area_as_its_chains() {
 }
 
 #[test]
+fn a_sketch_pocket_keeps_its_island_with_floor_stock() {
+    let (world, mut history) = two_chain_world();
+    let outer = chain_ids(&world, "plate", "outer")[0];
+    let island = chain_ids(&world, "plate", "island")[0];
+    let picks = vec![pick("plate", FeatureSel::SketchChain(outer)), pick("plate", FeatureSel::SketchChain(island))];
+    let mut params = pocket_params(OpType::Pocket);
+    let OpParams::Pocket { floor_stock, .. } = &mut params else { panic!("pocket seed") };
+    *floor_stock = 0.5;
+    create(&world, &mut history, "Pocket", picks, params);
+    generate(&world, &mut history, "Pocket");
+    let cut = cut_xyz(&world, "Pocket");
+    let floor = cut.iter().map(|p| p.2).fold(f64::INFINITY, f64::min);
+    assert!((floor - (FLOOR + 0.5)).abs() < TOL, "cut floor {floor}");
+    let points: Vec<_> = cut.iter().filter(|p| (p.2 - floor).abs() < TOL).map(|p| (p.0, p.1)).collect();
+    assert_inside_rect(&points, OUTER);
+    assert_clear_of_circle(&points, ISLAND);
+}
+
+#[test]
 fn adaptive_and_offset_clear_the_same_picks() {
     let (world, mut history) = two_chain_world();
     let outer = chain_ids(&world, "plate", "outer")[0];

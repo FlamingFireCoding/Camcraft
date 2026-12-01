@@ -148,3 +148,26 @@ fn over_mcp_an_open_chain_pick_is_refused_by_name() {
     let report = c.ok("verify", json!({}));
     assert_eq!(report["ok"], json!(false), "an operation with no toolpath never passes the post gate");
 }
+
+#[test]
+fn over_mcp_floor_stock_is_a_signed_parameter_and_can_return_to_zero() {
+    let mut c = sheet_client();
+    let catalog = c.ok("list_operation_types", json!({}));
+    let kinds = catalog["kinds"].as_array().expect("operation kinds");
+    for key in ["face", "pocket", "contour"] {
+        let kind = kinds.iter().find(|row| row["key"] == key).expect("operation kind");
+        let fields = kind["fields"].as_array().expect("parameter fields");
+        let field = fields.iter().find(|row| row["name"] == "floor_stock").expect("floor stock field");
+        assert_eq!(field["type"], "number");
+        assert_eq!(field["default"].as_f64(), Some(0.0));
+    }
+
+    let mut params = pocket_params();
+    params.insert("floor_stock".into(), json!(0.3));
+    c.ok("add_operation", json!({ "kind": "2D Pocket", "tool": TOOL, "name": "Pocket", "params": params }));
+    let changed = c.ok("edit_operation", json!({ "name": "Pocket", "params": { "floor_stock": -0.2 } }));
+    assert_eq!(changed["params"]["pocket"]["floor_stock"].as_f64(), Some(-0.2));
+    assert_eq!(changed["params"]["pocket"]["bottom_z"], stock_height(-3.0));
+    let reset = c.ok("edit_operation", json!({ "name": "Pocket", "params": { "floor_stock": 0.0 } }));
+    assert!(reset["params"]["pocket"].get("floor_stock").is_none(), "{reset}");
+}

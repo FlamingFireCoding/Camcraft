@@ -183,9 +183,16 @@ fn region_turn_core(
                 Some(f),
             )
             .ok()?;
-            let zl =
-                resolve_height(world, op.setup.as_deref(), Some(&op.src), op.params.region_height())?
-                    - f.origin.z;
+            let height = op.params.region_height();
+            let setup = op.setup.as_deref();
+            let src = Some(&op.src);
+            let z = if matches!(&op.params, OpParams::Face { top_z: None, floor_stock, .. } if *floor_stock != 0.0) {
+                let nominal = super::fold_height(world, setup, src, Some(f), height)?;
+                super::floor_stock::shift_bottom(&op.params, nominal)?
+            } else {
+                resolve_height(world, setup, src, height)?
+            };
+            let zl = z - f.origin.z;
             // The area controls run in the frame too (M11.5 owed): the
             // context was built through the same door, so the law
             // applies to the local region and the result rides the

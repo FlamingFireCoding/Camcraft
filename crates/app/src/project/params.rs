@@ -130,6 +130,8 @@ impl CornerReliefDto {
 #[serde(rename_all = "snake_case")]
 pub enum ParamsDto {
     Face {
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        floor_stock: f64,
         stepover: f64,
         clearance_z: HeightDto,
         cut_z: HeightDto,
@@ -164,6 +166,8 @@ pub enum ParamsDto {
         picks: PathPicksDto,
     },
     Contour {
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        floor_stock: f64,
         /// M11.2 level transitions and links: absent is the kind's earlier shape.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         links: Option<LinksDto>,
@@ -224,6 +228,8 @@ pub enum ParamsDto {
         picks: PathPicksDto,
     },
     Pocket {
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        floor_stock: f64,
         /// M11.2 level transitions and links: absent is the kind's earlier shape.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         links: Option<LinksDto>,
