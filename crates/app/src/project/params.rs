@@ -1649,6 +1649,16 @@ fn default_true() -> bool {
 
 /// Serde's skip test for an additive length that is zero by default
 /// (#1731 slot end extensions): a zero is absent from the file.
+impl ParamsDto {
+    /// Does the stored form need a reader that supports floor stock?
+    pub(crate) fn has_nonzero_floor_stock(&self) -> bool {
+        matches!(self,
+            Self::Face { floor_stock, .. }
+            | Self::Contour { floor_stock, .. }
+            | Self::Pocket { floor_stock, .. } if !is_zero_f64(floor_stock))
+    }
+}
+
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
 }

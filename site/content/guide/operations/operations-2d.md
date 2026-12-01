@@ -73,6 +73,11 @@ For a nonzero **Face** allowance, turn on **Stage down to Cut Z** and set
 the last cut. For a single-plane **Face** without **Top Z**, leave **Floor
 stock** at zero.
 
+Older projects and cut recipes with no saved **Floor stock** load with
+zero. A library containing any nonzero allowance uses cut recipe version
+2. An older CamCraft refuses the whole library while any recipe in it has
+a nonzero allowance. A library with only zero allowances uses version 1.
+
 ## Face
 
 <!-- catalog:examples:start -->

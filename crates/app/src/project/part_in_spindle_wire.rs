@@ -5,12 +5,9 @@ use super::*;
 
 /// Select the version that can represent all records in the document.
 pub(super) fn written_version(entities: &[EntityDto]) -> u32 {
-    if entities.iter().filter_map(|entity| entity.operation.as_ref()).any(|operation| {
-        matches!(&operation.params,
-            ParamsDto::Face { floor_stock, .. }
-            | ParamsDto::Contour { floor_stock, .. }
-            | ParamsDto::Pocket { floor_stock, .. } if *floor_stock != 0.0)
-    }) {
+    if entities.iter().filter_map(|entity| entity.operation.as_ref())
+        .any(|operation| operation.params.has_nonzero_floor_stock())
+    {
         return FLOOR_STOCK_PROJECT_VERSION;
     }
     let holds_tip_form = entities

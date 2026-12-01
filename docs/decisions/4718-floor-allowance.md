@@ -12,8 +12,13 @@ top can depend on earlier setups and would make that limit uncertain.
 A single-plane Face with zero allowance keeps its previous behavior.
 Existing files with a Face missing its required top open for repair.
 Regeneration and posting refuse that Face until the operator sets Top Z
-or clears the allowance. The file version guards against older readers
-silently dropping the allowance.
+or clears the allowance.
+
+Projects and cut recipes with no saved allowance load with zero floor
+stock. A nonzero allowance requires project version 87 or cut recipe
+library version 2. An older CamCraft refuses the whole recipe library
+while any recipe has nonzero floor stock. A library with only zero
+allowances uses version 1.
 
 The stock Pocket preview keeps the legacy outline at zero. With a
 nonzero allowance, the cut depth determines which islands appear.

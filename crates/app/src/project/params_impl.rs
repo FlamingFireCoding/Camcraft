@@ -70,7 +70,7 @@ fn legacy_picks(picks: &PathPicksDto, links: Option<&LinksDto>) -> crate::path_p
 }
 
 impl ParamsDto {
-    pub(super) fn from_params(p: &OpParams) -> Self {
+    pub(crate) fn from_params(p: &OpParams) -> Self {
         match p {
             OpParams::Probe { .. } => ParamsDto::Probe(ProbeDto::from_params(p)),
             OpParams::PlasmaProfile(op) => ParamsDto::PlasmaProfile(PlasmaDto::from_op(op)),
