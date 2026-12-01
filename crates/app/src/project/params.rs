@@ -1647,8 +1647,6 @@ fn default_true() -> bool {
     true
 }
 
-/// Serde's skip test for an additive length that is zero by default
-/// (#1731 slot end extensions): a zero is absent from the file.
 impl ParamsDto {
     /// Does the stored form need a reader that supports floor stock?
     pub(crate) fn has_nonzero_floor_stock(&self) -> bool {
@@ -1659,6 +1657,8 @@ impl ParamsDto {
     }
 }
 
+/// Serde's skip test for an additive length that is zero by default
+/// (#1731 slot end extensions): a zero is absent from the file.
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
 }

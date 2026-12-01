@@ -5,11 +5,11 @@
 //! one step (`commands::ApplyCutRecipe`). The geometry is not part of a
 //! recipe: the caller names the new source when it applies one.
 //!
-//! The library is one `recipes.camrecipes` file in a small
-//! `camcraft-recipes/1` envelope, the fixture library's shape: a strict
-//! reader that refuses the whole file by entry name, and a writer whose
-//! save -> load -> save is byte-stable. Parameters are written in the
-//! exact form a `.camproj` holds them (`project::ParamsDto`).
+//! The library is one `recipes.camrecipes` file. It uses version 1 unless
+//! any recipe has a nonzero floor allowance, in which case it uses
+//! version 2. An invalid entry causes the reader to refuse the whole file
+//! by entry name. Save -> load -> save is byte-stable. Parameters are
+//! written in the same form as in a `.camproj` (`project::ParamsDto`).
 //!
 //! Provenance: our own format and domain model; no vendor recipe,
 //! template or wording was consulted (#3066 clean-room boundary).

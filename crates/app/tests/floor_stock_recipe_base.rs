@@ -44,6 +44,8 @@ fn version_two_is_refused_without_an_append_or_replacement() {
     let why = "cut recipe library version Some(2) is not 1";
     assert_eq!(cut_recipe::parse(&text), Err(why.into()));
     assert_eq!(cut_recipe::load(&file), Err(LibraryError::Refused(why.into())));
+    assert_eq!(cut_recipe::find(&file, "Face"), Err(LibraryError::Refused(why.into())));
+    assert_eq!(std::fs::read(&file).expect("existing library"), text.as_bytes(), "lookup changed the library bytes");
 
     let (world, mut history) = document();
     create(&world, &mut history, "Face", params(OpType::Face));
