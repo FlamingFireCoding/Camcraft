@@ -45,7 +45,7 @@ impl OpParams {
                 climb,
                 blend_turns, blend_radius,
                 holes,
-                tilt, picks: _, ..
+                tilt, picks: _, floor_stock: _
             } => {
                 w(h, *stepover);
                 wh(h, *clearance_z);
@@ -99,7 +99,7 @@ impl OpParams {
                 blend_turns, blend_radius,
                 links: _,
                 tilt,
-                chain_overrides, picks: _, ..
+                chain_overrides, picks: _, floor_stock: _
             } => {
                 w(h, *stock_to_leave);
                 wh(h, *clearance_z);
@@ -197,7 +197,7 @@ impl OpParams {
                 optimal_load,
                 blend_turns,
                 tilt,
-                pass_start, picks: _, ..
+                pass_start, picks: _, floor_stock: _
             } => {
                 w(h, *stepover);
                 w(h, *stock_to_leave);
