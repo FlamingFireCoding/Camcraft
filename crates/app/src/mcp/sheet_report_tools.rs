@@ -23,10 +23,10 @@ pub(super) const TOOLS: &[Tool] = &[Tool {
 
 fn get_sheet_report(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
     let setup = opt_str(a, "setup")?;
-    if let Some(name) = setup {
-        if !crate::setup::names(&env.world).iter().any(|n| n == name) {
-            return Err(format!("no setup named '{name}'"));
-        }
+    if let Some(name) = setup
+        && !crate::setup::names(&env.world).iter().any(|n| n == name)
+    {
+        return Err(format!("no setup named '{name}'"));
     }
     let format = match opt_str(a, "format")? {
         None => Format::Json,
