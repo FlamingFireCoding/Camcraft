@@ -906,6 +906,11 @@ pub enum CommandKind {
     /// headless path arm.
     ToolListExportDialog(Option<String>),
     ToolListExportFile { setup: Option<String>, path: PathBuf },
+    /// #4590: one setup's sheet job report (`None` - the implicit setup)
+    /// as CSV, HTML or JSON by the file's extension, the sheet's law: a
+    /// view, no history. Dialog arm and the headless path arm.
+    SheetReportExportDialog(Option<String>),
+    SheetReportExportFile { setup: Option<String>, path: PathBuf },
     /// M7.2 D: what the program leaves, as binary STL - the traced
     /// stock's field iso-extracted. A view of the document like the
     /// sheet: no command, no history; dialog arm and headless path arm.
@@ -4432,6 +4437,8 @@ impl State {
             CommandKind::SetupSheetFile(path) => self.setup_sheet_path(path),
             CommandKind::ToolListExportDialog(setup) => self.tool_list_export_dialog(setup),
             CommandKind::ToolListExportFile { setup, path } => self.tool_list_export_path(setup.as_deref(), &path),
+            CommandKind::SheetReportExportDialog(setup) => self.sheet_report_export_dialog(setup),
+            CommandKind::SheetReportExportFile { setup, path } => self.sheet_report_export_path(setup.as_deref(), &path),
             CommandKind::ExportStockDialog => {
                 if let Some(path) = save_stl_dialog() {
                     self.export_stock_path(path);
