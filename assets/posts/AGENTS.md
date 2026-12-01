@@ -336,6 +336,44 @@ goldens ride under `crates/post/tests/golden/waterjet/`
 (`waterjet_iso_post.rs`); the decision record is
 `docs/decisions/1882-waterjet-post.md`.
 
+## Cut numbers and partial programs (sheet posts)
+
+`tormach-plasma.cps` and `waterjet-iso.cps` number each cut (#4589).
+A cut is one torch or jet span. Its contour note is `(CUT <n> - C<id>
+<ROLE> ...)`: `<n>` counts from 1 through the whole program, so it
+stays unique when a program has more than one operation. The same
+stream always gives the same numbers.
+
+Three declared options post a program again after a failed cut:
+
+- `resumeFrom` (a whole number): the cuts before it write no block.
+- `skipCuts` (numbers and ranges, `2,5-7`): the named cuts write no
+  block.
+- `confirmSkips` (true / false): the user states that each cut in
+  `skipCuts` is cut through.
+
+A partial program keeps the whole preamble of the program and of each
+section (unit, modal state, work offset, tool setup). It says `(PARTIAL
+PROGRAM - ...)` after the title, and each skipped cut keeps its note
+with `- SKIPPED AS ALREADY CUT`. A skipped cut writes no pierce, no
+motion and no rapid to its pierce point. The law is the shared prelude
+helper `crates/post/src/post/cut_resume.rs` (`cutResumeNew`,
+`cutResumeHeader`, `cutResumeNext`, `cutResumeAhead`,
+`cutResumeSection`, `cutResumeEnd`), which another sheet dialect can
+call; the words stay in the post. The refusals, each by name:
+
+- a cut in `skipCuts` whose enclosing contour is still cut, without
+  `confirmSkips` (the plasma record states the parent contour; the
+  waterjet record does not, so a skipped inner contour and a later
+  outer contour of the same operation are refused);
+- a `resumeFrom` or a `skipCuts` number larger than the number of cuts;
+- a malformed `resumeFrom` or `skipCuts`;
+- a program in which each cut is skipped.
+
+A restart in the middle of a contour (a new pierce with its own
+lead-in) is not written by these posts. The decision record is
+`docs/decisions/4589-sheet-cut-recovery.md`.
+
 ## The wire EDM posts
 
 `posting::WIRE_POSTS` has four entries. `wire-iso.cps` (#533, "Generic

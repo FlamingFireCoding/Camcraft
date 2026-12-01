@@ -195,6 +195,8 @@ mod op_icon_table;
 mod tool_icon_wiring;
 // #330: a clicked tilted face is turned flat onto the plane.
 mod plane_face_lay;
+// #4565: the Model page aligns one picked face to the setup Z plane.
+mod model_align;
 // #554: the plane row's click takes the face, an axis row's the edge.
 mod plane_face_pick;
 // #692: one pick rule on the op page, the setup page and a smooth wall.

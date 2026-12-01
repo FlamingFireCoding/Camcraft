@@ -37,6 +37,7 @@ pub mod profile_fixture;
 pub mod load_machine;
 // #561: locate the part in a fixture (or the fixture on the part) by mates.
 pub mod locate;
+pub mod align_model;
 pub mod move_model;
 pub mod operation;
 pub mod post;
@@ -139,6 +140,7 @@ pub use insert_fixture::InsertFixture;
 pub use profile_fixture::{DeriveFixtureProfile, InsertProfileFixture, SetFixtureProfile};
 pub use load_machine::LoadMachine;
 pub use locate::{Locate, LocateFixture, LocatePart};
+pub use align_model::AlignModelToZPlane;
 pub use move_model::MoveModel;
 pub use operation::{
     ApplyCutRecipe, ChangeOperationKind, ClearToolpath, CreateOperation, DeleteOperation, EditOperationLinks,

@@ -109,15 +109,16 @@ impl Script {
         )
         .map_err(|e| PostError::Script(format!("{e}")))?;
         let host = format!(
-            "var _maxOutputLines = {}; var _outputOperation = {};\n{PRELUDE}\n{}\n{}\n{}\n{}\n{}\n{}",
+            "var _maxOutputLines = {}; var _outputOperation = {};\n{PRELUDE}\n{}\n{tilt_chain}\n{}\n{}\n{}\n{cut_resume}\n{}",
             output_budget.max,
             serde_json::to_string(operation)?,
             super::rotary_cap::ROTARY_CAP,
-            super::tilt_chain::TILT_CHAIN_JS,
             super::arc_guard::ARC_GUARD_JS,
             super::arc_fit::ARC_FIT_JS,
             super::wire_offset::WIRE_OFFSET_JS,
-            super::explain::EXPLAIN_JS
+            super::explain::EXPLAIN_JS,
+            tilt_chain = super::tilt_chain::TILT_CHAIN_JS,
+            cut_resume = super::cut_resume::CUT_RESUME_JS,
         );
         ctx.eval(Source::from_bytes(host.as_bytes()).with_path(std::path::Path::new("host.js")))
             .map_err(|e| PostError::Script(format!("{e}")))?;

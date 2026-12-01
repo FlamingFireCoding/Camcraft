@@ -313,7 +313,7 @@ fn a_plasma_document_posts_through_the_app_gate() {
     laws(&nc, 2);
     // AutoFS owns the feed: no F word at all, and the small hole says so.
     assert!(!nc.lines().filter(|l| !l.starts_with('(')).flat_map(str::split_whitespace).any(|w| w.starts_with('F')), "{nc}");
-    assert!(nc.contains("(C0 INNER IN C1 - SMALL HOLE AT THE AUTOFS FEED)"), "{nc}");
+    assert!(nc.contains("(CUT 1 - C0 INNER IN C1 - SMALL HOLE AT THE AUTOFS FEED)"), "{nc}");
 }
 
 #[path = "plasma_post/path_rules.rs"]

@@ -65,6 +65,7 @@ mod trunnion_ik;
 pub mod rotary_cap;
 pub mod arc_fit;
 pub mod arc_guard;
+pub mod cut_resume;
 pub mod section_mode;
 pub mod table_station;
 pub mod tilt_chain;

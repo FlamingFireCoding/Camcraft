@@ -72,6 +72,7 @@ pub(super) fn all() -> impl Iterator<Item = &'static Tool> {
         .chain(super::wcs_tools::TOOLS)
         .chain(super::wcs_flip_tools::TOOLS)
         .chain(super::model_tools::TOOLS)
+        .chain(super::model_align_tools::TOOLS)
         .chain(super::model_link_tools::TOOLS)
         .chain(super::vouch_tools::TOOLS)
         .chain(super::vise_tools::TOOLS)

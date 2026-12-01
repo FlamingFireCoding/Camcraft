@@ -169,7 +169,11 @@ fn apply(state: &mut State, act: Act) {
             if t.is_some() && state.geo_pick == GeoPick::Model {
                 state.geo_pick = GeoPick::Edge;
             }
-            state.boundary_pick = t;
+            if let Some(target) = t {
+                crate::pick_collectors::arm_boundary(state, target);
+            } else {
+                state.boundary_pick = None;
+            }
             Ok(if t.is_some() { "click edges or faces in the viewport".to_owned() } else { "boundary picking stopped".to_owned() })
         }
         Act::Extend(at) => boundary_draft::extend(state, at).map(|()| "closed around its face loop".to_owned()),

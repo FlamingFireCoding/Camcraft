@@ -624,6 +624,8 @@ fn model_page(ui: &mut Ui, state: &mut State, name: String) {
             apply_model_draft(state);
         }
     });
+    // #4565: one picked face onto the active setup's Z plane.
+    super::model_align_row::section(ui, state, &name);
     // Pockets and slots (#511): recognition on a click, Create per row.
     super::pockets_page::section(ui, state, &name);
     // #561: the part into a fixture (or a fixture onto the part) by mates.

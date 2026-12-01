@@ -52,6 +52,7 @@ pub mod link_owner;
 mod port_flag;
 mod wire;
 mod live;
+mod model_align_tools;
 mod model_tools;
 // #1862: DXF profiles placed on a setup's stock.
 mod sketch_tools;

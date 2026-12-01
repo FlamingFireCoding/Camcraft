@@ -108,6 +108,7 @@ pub fn op_pick_locked(state: &State) -> bool {
         && !state.wcs_ui.pick_circle
         && !crate::wcs_pick::collecting(state)
         && !crate::plane_pick::collecting(state)
+        && !crate::model_align_pick::collecting(state)
         && !crate::axis_pick::collecting(state)
         && !crate::start_exit_pick::collecting(state)
 }
@@ -1754,6 +1755,11 @@ pub(crate) fn shown_picks(state: &State) -> Vec<GeoSel> {
     }
     if let Some(draft) = state.plane_pick.as_ref().filter(|d| d.picking) {
         return draft.picks.clone();
+    }
+    // #4565: the Model page's face, while its draft collects (the
+    // preview moves the model; the fill in `align_pick_viz` follows it).
+    if crate::model_align_pick::collecting(state) {
+        return crate::model_align_pick::shown_picks(state).unwrap_or_default();
     }
     // #555: the three-points draft's picks.
     if let Some(d) = &state.points_pick {

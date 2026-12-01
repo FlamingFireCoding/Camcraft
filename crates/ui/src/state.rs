@@ -870,6 +870,14 @@ pub enum CommandKind {
         name: String,
         delta: [f64; 3],
     },
+    /// The Model page's "Apply alignment" (#4565): turn `model` so the
+    /// picked face looks down or up along the active setup's Z, and set
+    /// it on Z = 0 when `lay.place`. One `AlignModelToZPlane`.
+    AlignModelToZ {
+        model: String,
+        picks: Vec<camcraft_app::operation::GeoSel>,
+        lay: camcraft_app::pick::ModelLay,
+    },
     /// A viewport ring drag's release (#2047): turn part `name` by
     /// `angle_rad` about SHOWN axis `axis` (0 X, 1 Y, 2 Z) through its
     /// bounding-box centre. The drain turns it into the one `MoveModel`
@@ -2169,6 +2177,9 @@ pub struct State {
     /// The Setups page's lay-on-a-plane draft (#330); `Some` routes
     /// Face picks into it ahead of the boundary and the selection.
     pub plane_pick: Option<crate::plane_pick::PlanePick>,
+    /// The Model page's align-to-Z-plane draft (#4565): the picked face,
+    /// its options and the previewed pose. View state, never saved.
+    pub model_align: Option<crate::model_align_pick::ModelAlignDraft>,
     /// The locate-in-fixture mate draft (#561); `Some` routes Face and
     /// Vertex picks into it ahead of everything else.
     pub locate_pick: Option<crate::locate_pick::LocateDraft>,
@@ -2453,6 +2464,7 @@ impl State {
             geo_pick: GeoPick::Model,
             boundary_pick: None,
             plane_pick: None,
+            model_align: None,
             locate_pick: None,
             locate_form_drawn: false,
             axis_pick: None,
@@ -4369,6 +4381,7 @@ impl State {
                 }
             }
             CommandKind::MoveModelBy { name, delta } => self.move_model_by(&name, delta),
+            CommandKind::AlignModelToZ { model, picks, lay } => self.align_model_to_z(&model, &picks, lay),
             CommandKind::TurnModelBy { name, axis, angle_rad } => self.turn_model_by(&name, axis, angle_rad),
             CommandKind::RepairModel { name, weld_tol, max_hole_edges } => {
                 match RepairModel::new(&self.world, &name, weld_tol, max_hole_edges) {

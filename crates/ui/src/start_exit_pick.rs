@@ -53,6 +53,7 @@ pub(crate) fn act_id() -> egui::Id {
 
 /// Arm viewport picking for `role` without inventing a coordinate.
 pub fn arm(state: &mut State, role: StartExitRole) {
+    crate::pick_collectors::activate(state, crate::pick_collectors::Collector::StartExit);
     state.op_ui.start_exit_pick = Some(role);
     state.status = format!("Picking {}: click on the part or stock in the viewport", role.label());
 }

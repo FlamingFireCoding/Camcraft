@@ -39,6 +39,9 @@ explainWords = {
 // lock by name - a lock is a safety signal, never dropped in silence.
 declaredOptions = {
   thcOffCode: { type: "string", title: "THC lock block", group: "Machine", description: "The block that locks the torch height control where a path rule or action point asks for it; empty refuses such a lock", default: "" },
+  resumeFrom: { type: "integer", title: "Resume from cut", group: "Recovery", description: "Post the program from this cut number on; the cuts before it are already cut (the CUT number of each contour note)", min: 1, max: 9999999, default: 1 },
+  skipCuts: { type: "string", title: "Skip cuts", group: "Recovery", description: "Cut numbers and ranges that are already cut and are not posted again, for example 2,5-7", default: "" },
+  confirmSkips: { type: "boolean", title: "Skipped cuts are cut through", group: "Recovery", description: "States that each cut in Skip cuts is cut through, also where the contour that encloses it is still cut", default: false },
   thcOnCode: { type: "string", title: "THC release block", group: "Machine", description: "The block that releases the THC lock; empty refuses a lock", default: "" },
 };
 
@@ -58,6 +61,8 @@ var lastF = "";            // the F word in force since the last M200
 var atG30 = false;         // the last block written was G30
 var opName = "", opKind = "", setupName = "", setupSaid = "", toolName = "";
 var refused = {};          // one named refusal per key, not one per line
+var resume = null;         // #4589: the cut numbers and the partial program law (cutResumeNew)
+var skipping = false;      // #4589: inside a torch span that the partial program skips
 
 // ------------------------------------------------------------ helpers
 // The stream speaks mm and mm/min. An inch program gets every length and
@@ -144,6 +149,10 @@ function onOpen() {
   inch = typeof postOptions !== "undefined" && postOptions.Units === "inch";
   var nm = (typeof machine !== "undefined" && (machine.name || machine.model)) || "CAMCRAFT";
   note(clean(nm));
+  // #4589: a partial program says so first; a malformed resume option is refused by name.
+  resume = cutResumeNew(typeof postOptions !== "undefined" ? postOptions : null);
+  for (var i = 0; i < resume.errors.length; i++) refuse("resume-option" + i, resume.errors[i]);
+  if (cutResumeHeader(resume)) note(cutResumeHeader(resume));
   block([inch ? "G20" : "G21"]);
   block(["G90", "G91.1", "G94", "G17", "G40", "G49", "G80"]);
   block(["G64", "P0.005", "Q0.005"]);
@@ -215,6 +224,7 @@ function onSectionEnd() {
   sectionOpen = false;
   compWord = ""; compOn = false;
   opName = ""; opKind = "";
+  cutResumeSection(resume);
 }
 
 // ------------------------------------------------------------- the torch
@@ -236,8 +246,12 @@ function onTorchOn() {
   startPreamble();
   if (!plasmaOk()) return;
   var p = properties;
-  var c = "C" + p.Contour + " " + String(p.ContourRole || "").toUpperCase();
+  // #4589: the cut number is unique in the program; a skipped cut writes its note only.
+  var cut = cutResumeNext(resume, p.Contour, p.ContourRole, p.ParentContour);
+  if (cut.error) refuse("resume" + cut.seq, who() + cut.error);
+  var c = "CUT " + cut.seq + " - C" + p.Contour + " " + String(p.ContourRole || "").toUpperCase();
   if (has(p.ParentContour)) c += " IN C" + p.ParentContour;
+  if (cut.skip) { note(c + " - SKIPPED AS ALREADY CUT"); skipping = true; pending = null; return; }
   if (has(p.SmallHole)) {
     c += p.PlasmaFeed === "auto"
       ? " - SMALL HOLE AT THE AUTOFS FEED"
@@ -270,6 +284,7 @@ function onTorchOn() {
 function onTorchOff() {
   var engage = compWord !== "" && compWord !== "G40";
   compWord = "";
+  if (skipping) { skipping = false; return; }  // #4589: a skipped cut wrote no torch word
   if (!plasmaOk()) { lit = false; return; }
   if (engage) refuse("comp-pending" + opName, who() + "the torch goes out with a G41/G42 engage no lit straight move carried - the kerf compensation would land on the next contour");
   if (compOn) refuse("comp-open" + opName, who() + "the torch goes out under G41/G42 - the compensation was never cancelled");
@@ -312,7 +327,7 @@ function onThcOn() { onThc("thcOnCode"); }
 // (longer than the kerf radius - the PathPilot entry rule).
 function onRadiusCompensation(side) {
   var p = properties;
-  if (!plasmaOk()) return;
+  if (!plasmaOk() || skipping) return;
   if (p.PlasmaCompensation !== "control") {
     refuse("comp" + opName, who() + "a G41/G42 span in a path the computer offset - the stream disagrees with its own plasma header");
     return;
@@ -358,7 +373,7 @@ function feedWord(p) {
 // A cutting move: lit, flat (Z is the THC's), in the XY plane.
 function cutOk(p) {
   startPreamble();
-  if (!plasmaOk()) return false;
+  if (!plasmaOk() || skipping) return false;
   if (has(p.A)) { refuse("tilt" + opName, who() + "a tilted move - a plasma table states no rotary axis"); return false; }
   if (!lit) {
     refuse("dark" + opName, who() + "a cutting move with the torch off - every plasma feed rides a TORCH ON span");
@@ -421,6 +436,8 @@ function endUnitsWord() {
   return "";
 }
 function onClose() {
+  var left = cutResumeEnd(resume);  // #4589: a resume option that names no cut of this program
+  for (var i = 0; i < left.length; i++) refuse("resume-end" + i, left[i]);
   if (!atG30) block(["G30"]);
   var u = endUnitsWord();
   if (u) block([u]);

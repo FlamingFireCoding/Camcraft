@@ -74,6 +74,8 @@ mod height_display;
 mod height_memo;
 mod radial_view;
 pub mod locate_pick;
+pub mod model_align_pick;
+pub(crate) mod pick_collectors;
 pub mod move_drag;
 pub mod turn_drag;
 pub mod machined;
