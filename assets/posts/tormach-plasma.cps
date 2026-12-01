@@ -32,6 +32,16 @@ explainWords = {
   M209: { said: "PIERCE DELAY", takes: "P" }
 };
 
+// #4583: the THC lock of the path rules and action points. UM10720
+// names no THC lock code a program may write, so the post states none of
+// its own: the user writes the control's own lock and release blocks
+// here (for example a digital output the THC reads). Empty refuses a THC
+// lock by name - a lock is a safety signal, never dropped in silence.
+declaredOptions = {
+  thcOffCode: { type: "string", title: "THC lock block", group: "Machine", description: "The block that locks the torch height control where a path rule or action point asks for it; empty refuses such a lock", default: "" },
+  thcOnCode: { type: "string", title: "THC release block", group: "Machine", description: "The block that releases the THC lock; empty refuses a lock", default: "" },
+};
+
 // Determinism law: no timestamps, no randomness - the same stream always
 // posts to the same text (golden files depend on it).
 
@@ -267,6 +277,31 @@ function onTorchOff() {
   block(["G30"]);
   lit = false;
 }
+
+// ------------------------------------------------------------ THC lock
+// #4583: a THC lock opens and closes inside one lit contour (the engine's
+// law). The blocks are the user's own (declaredOptions); a block that is
+// empty, or that holds a comment, a ; or a % (PathPilot reads ( ) as a
+// comment, the guidelines forbid % and ;), is refused by name. There is
+// no onSignalOn / onSignalOff: a named signal is refused by the engine.
+var THC_BLOCK = /^[A-Z][A-Z0-9 .#=\-]*$/i;
+function thcBlock(key) {
+  var v = typeof postOptions !== "undefined" && postOptions && typeof postOptions[key] === "string" ? postOptions[key].trim() : "";
+  return THC_BLOCK.test(v) ? v : "";
+}
+function onThc(key) {
+  startPreamble();
+  if (!plasmaOk() || !lit) return;
+  var off = thcBlock("thcOffCode"), on = thcBlock("thcOnCode");
+  if (!off || !on) {
+    refuse("thc" + opName, who() + "a path rule or action point locks the THC, but the post options thcOffCode and thcOnCode state no valid block - set your control's THC lock and release blocks, or clear the THC lock");
+    return;
+  }
+  note(key === "thcOffCode" ? "THC LOCKED" : "THC RELEASED");
+  block([key === "thcOffCode" ? off : on]);
+}
+function onThcOff() { onThc("thcOffCode"); }
+function onThcOn() { onThc("thcOnCode"); }
 
 // --------------------------------------------------- cutter compensation
 // The guidelines: G41/G42 (D optional) and G41.1/G42.1 are plasma words.

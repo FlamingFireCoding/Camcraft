@@ -943,8 +943,8 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     problems.extend(crate::setup_workholding::program_problems_by(world, voice));
     // #3070: a sheet job's allowance floor and clamp plane, by name.
     problems.extend(crate::sheet_job::program_problems(world));
-    // #3406: a part-in-spindle setup - its collet's rating, and no post
-    // section for its table stations yet - by name.
+    // #3406 / #4486: a part-in-spindle setup - its collet's rating, a tool
+    // with no table station, a station's shared work offset - by name.
     problems.extend(crate::part_in_spindle::program_problems(world));
     // The carried-stock clause (#319): a feed move into carried material
     // outside a setup's declared stock is engagement nothing verified.
@@ -1201,6 +1201,12 @@ pub(crate) fn op_streams_by(world: &World, by_post: bool) -> Result<Vec<(String,
             .find(|(n, _)| *n == op.tool)
             .map_or(0, |(_, t)| *t);
         let (wcs, origin) = wcs_context(world, setup);
+        // #4486: in a part-in-spindle setup the op posts at its tool's
+        // table station (the station's own work offset); no station refuses.
+        let station = crate::part_in_spindle::station_of(world, setup, &op.tool)
+            .transpose()
+            .map_err(|e| format!("{name}: {e}"))?;
+        let wcs = station.as_ref().map_or(wcs, |(_, s)| u32::try_from(s.work_offset).unwrap_or(u32::MAX));
         // The stock box is THIS operation's setup context (M3.2 A): a
         // later setup's block is where and how tall its own stock says.
         let boxz = model::stock_world_aabb_for(world, setup);
@@ -1341,6 +1347,9 @@ pub(crate) fn op_streams_by(world: &World, by_post: bool) -> Result<Vec<(String,
             setup_change::ask(&changes, name, &mut records);
         }
         section_mode::insert(&op.params, &posted, &mut records);
+        if let Some((h, s)) = &station {
+            post::table_station::state(&mut records, *h, s.side.word(), s.spindle.word());
+        }
         streams.push((name.clone(), records));
     }
     Ok(streams)

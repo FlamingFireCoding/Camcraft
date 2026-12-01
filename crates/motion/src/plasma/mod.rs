@@ -15,6 +15,8 @@
 //!   pierce height, cut height, delay - AutoFS when the program leaves
 //!   them blank); G41/G42 is accepted with a straight G1 entry longer
 //!   than the tool radius; kerf is about 1.5x the nozzle orifice.
+//! - The path rules and action points (#4583, `crate::sheet::rules`):
+//!   the Primer's THC lock where the torch slows, SheetCam's rule set.
 //! - The kerf offset is the textbook offset curve (clipper2's polygon
 //!   buffer, `geo2d::Region::offset`), the leads plain circle geometry.
 //!
@@ -29,6 +31,7 @@
 //! - each is refused by name, never trimmed.
 
 mod emit;
+mod path_rules;
 mod picks;
 
 use crate::cl::{PlasmaCut, Toolpath};
@@ -37,7 +40,10 @@ use crate::machining2d::GenError;
 use crate::path_picks::PathPicks;
 use crate::sheet::{nest, Voice};
 
+pub use crate::sheet::rules::{ActionPoint, CornerRule, EndRule, LeadInRule, PathRules};
 pub use crate::sheet::Contour;
+/// The plasma voice of the refusals (for the app's command door).
+pub const PLASMA_VOICE: Voice = Voice::PLASMA;
 pub use picks::{EXIT_WITH_CONTROL_COMP, PICK_REACH_KERFS};
 
 /// The small-hole threshold when the op states none: 32 mm (the
@@ -96,6 +102,8 @@ pub struct PlasmaParams {
     pub model_excess: f64,
     /// All reduced sources were made coarse only by file tolerance.
     pub file_tolerance: bool,
+    /// The path rules and action points (#4583); the default is none.
+    pub rules: PathRules,
 }
 
 impl PlasmaParams {
@@ -153,6 +161,17 @@ impl PlasmaParams {
                 "the clearance plane ({}) must stand above the cut plane ({})",
                 self.clearance_z, self.cut_z
             ));
+        }
+        self.rules.door(Voice::PLASMA)?;
+        if self.control_comp && !self.rules.is_empty() {
+            return bad(
+                "path rules and action points need the computer's kerf offset - under control compensation (G41/G42) the post writes the part contour, so the slowed and locked stretches would not reach the program; compensate in the computer or clear the rules".into(),
+            );
+        }
+        if self.feed.is_none() && self.rules.slows() {
+            return bad(
+                "a path rule or action point slows the feed, but the operation leaves the feed to the controller (AutoFS) - state a cut feed, or set every rule's feed factor to 1".into(),
+            );
         }
         if self.control_comp {
             let r = self.kerf * 0.5;
@@ -220,6 +239,7 @@ pub fn header(p: &PlasmaParams) -> PlasmaCut {
         auto_feed: p.feed.is_none(),
         reversed: p.reversed,
         torches: Vec::new(),
+        signals: Vec::new(),
     }
 }
 
@@ -227,6 +247,8 @@ pub fn header(p: &PlasmaParams) -> PlasmaCut {
 mod nest_part_tests;
 #[cfg(test)]
 mod picks_tests;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod refusal_tests;
 #[cfg(test)]

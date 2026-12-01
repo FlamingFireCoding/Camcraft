@@ -6021,10 +6021,10 @@ fn rotary_parallel_generates_radial_axes_and_verifies_clean() {
         } else {
             under += 1;
         }
-        let a = m.axis.unwrap_or([0.0, 0.0, 1.0]);
-        let ball = camcraft_app::geometry::Point3::new(m.to.x + 3.0 * a[0], m.to.y + 3.0 * a[1], m.to.z + 3.0 * a[2]);
-        let touch = rotary_contact::nearest_point(&mesh, ball);
-        assert!(touch.z >= -4.1, "a cut touches under the Bottom: {touch:?}, {m:?}");
+        // #4983: a cut that touches nothing also keeps its tip over the Bottom.
+        let tip = camcraft_app::geometry::Point3::new(m.to.x, m.to.y, m.to.z);
+        let bound = rotary_contact::bottom_bound(&mesh, tip, m.axis.unwrap_or([0.0, 0.0, 1.0]), 3.0, 0.1, -4.0);
+        assert!(bound.is_ok(), "a cut touches under the Bottom: {bound:?}, {m:?}");
     }
     assert!(over > 20 && under > 20, "both halves cut: {over} over the axis plane, {under} under it");
     // #2970: the passes go all the way round - every 30-degree sector
