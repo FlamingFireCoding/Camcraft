@@ -150,6 +150,7 @@ mod tool_undercut_row;
 mod tool_taper_tip_row;
 // #3369: a form mill's preset list, number rows and pilot length.
 mod tool_form_mill_row;
+mod tool_hole_kind_row;
 // #898: the tool editor's catalog rows (part number, vendor, ...).
 mod tool_catalog_rows;
 mod tool_settings;
@@ -316,6 +317,8 @@ mod world_verts;
 mod tests;
 #[cfg(test)]
 mod heights_tests;
+#[cfg(test)]
+mod radial_rows_tests;
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]

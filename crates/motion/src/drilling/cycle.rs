@@ -94,6 +94,20 @@ pub fn drill(p: &CycleParams) -> Result<Toolpath, GenError> {
             _ => resolve_choice(p),
         };
         refuse_solid_cycle(p.tool, kind, mouth)?;
+        // #3573: a counterbore wider than the hole is cut to a stated
+        // depth. With none it would follow the narrow hole to its floor.
+        if p.tool.kind == ToolKind::Counterbore && p.bottom_z.is_none() && (h.stepped || 0.5 * d > h.radius + FIT_TOL) {
+            return Err(GenError::invalid_at(
+                format!(
+                    "counterbore dia. {d} is wider than the dia. {} hole at ({}, {}): state the counterbore depth \
+                     (the hole bottom) - without it the cycle would run to the hole's floor",
+                    2.0 * h.radius,
+                    h.xy.x,
+                    h.xy.y
+                ),
+                mouth,
+            ));
+        }
         // The bore door (M8.3): the slide's whole cutting diameter
         // travels inside the hole's wall, so a tool wider than the
         // wall's radius is a wall-cutting plunge. And a stepped hole
@@ -247,6 +261,10 @@ pub fn drill(p: &CycleParams) -> Result<Toolpath, GenError> {
 /// `at` is the hole's mouth: the sentence names its X and Y, the
 /// refusal points at it (#261 part 2).
 pub(super) fn refuse_solid_cycle(tool: &crate::tools::Tool, kind: CycleKind, at: Point3) -> Result<(), GenError> {
+    // #3573: no check reads a counterbore's pilot yet, on any cycle.
+    if let Some(why) = camcraft_tools::hole_kinds::cycle_refusal(tool) {
+        return Err(GenError::invalid_at(why, at));
+    }
     if tool.center_cutting
         || matches!(kind, CycleKind::Tap | CycleKind::FloatingTap | CycleKind::Bore | CycleKind::BackBore | CycleKind::Ream | CycleKind::FineBore)
     {

@@ -19,6 +19,12 @@ mod sketch_area_rules;
 mod sketch_area_kept;
 #[path = "contour_dxf_sketch/sketch_area_mcp.rs"]
 mod sketch_area_mcp;
+// #4581: move sketch chains between layers, split a multi-part profile.
+#[path = "contour_dxf_sketch/sketch_edit.rs"]
+mod sketch_edit;
+
+#[path = "contour_dxf_sketch/closed_chamfer.rs"]
+mod closed_chamfer;
 
 use flecs_ecs::prelude::World;
 use serde_json::{Value, json};

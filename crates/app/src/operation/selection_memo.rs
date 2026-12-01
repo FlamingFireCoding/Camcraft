@@ -145,11 +145,16 @@ impl Answer {
                 Err(why) => Self { notes: Vec::new(), refusal: Some(why), inside: None },
             };
         }
-        if super::contour_sketch::is_sketch_contour(world, src, params) {
+        let sketch_chamfer = super::chamfer_sketch::is_sketch_chamfer(world, src, params);
+        if sketch_chamfer || super::contour_sketch::is_sketch_contour(world, src, params) {
             if let Some(why) = crate::sketch_model::source_problem(world, setup, src, params) {
                 return Self { notes: Vec::new(), refusal: Some(why), inside: None };
             }
-            let (notes, refusal, inside) = super::contour_sketch::account(world, src, params);
+            let (notes, refusal, inside) = if sketch_chamfer {
+                super::chamfer_sketch::account(world, src, params)
+            } else {
+                super::contour_sketch::account(world, src, params)
+            };
             return Self { notes, refusal, inside };
         }
         // #1867: only picked chains are judged here. Generate refuses a whole profile.
@@ -244,7 +249,9 @@ pub fn selection_walks() -> u64 {
 /// reads the side from its own walk in `job`).
 #[must_use]
 pub fn contour_auto_side_fresh(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Option<bool> {
-    if super::contour_sketch::is_sketch_contour(world, src, params) {
+    if super::contour_sketch::is_sketch_contour(world, src, params)
+        || super::chamfer_sketch::is_sketch_chamfer(world, src, params)
+    {
         return Answer::fresh(world, setup, src, params).inside;
     }
     match src {

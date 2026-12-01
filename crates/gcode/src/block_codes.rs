@@ -65,6 +65,16 @@ pub fn apply_g(line: usize, b: &mut DecodedBlock, w: &Word) -> Result<(), GcodeE
         (61, None) => set_group(line, "Group 13 (path control)", &mut b.path_control, PathControlG::ExactStop),
         (64, None) => set_group(line, "Group 13 (path control)", &mut b.path_control, PathControlG::Continuous),
         (73, None) => set_group(line, "Group 1 (motion)", &mut b.group1, Group1G::Cycle(CycleType::ChipBreakPeck)),
+        (80, None) if b.g80_in_cycle_group => {
+            if b.cycle_cancel {
+                return Err(GcodeError::InvalidModal {
+                    line,
+                    message: "duplicate G80 on block".to_string(),
+                });
+            }
+            b.cycle_cancel = true;
+            Ok(())
+        }
         (80, None) => set_group(line, "Group 1 (motion)", &mut b.group1, Group1G::Cancel),
         (81, None) => set_group(line, "Group 1 (motion)", &mut b.group1, Group1G::Cycle(CycleType::Drill)),
         (82, None) => set_group(line, "Group 1 (motion)", &mut b.group1, Group1G::Cycle(CycleType::DwellDrill)),

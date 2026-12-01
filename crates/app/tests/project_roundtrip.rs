@@ -358,7 +358,7 @@ fn floor_stock_project_version_is_conditional_and_round_trips() {
     use operation::OpType;
 
     const TOOL: &str = "EM-0400-2FL";
-    assert_eq!(project::FLOOR_STOCK_PROJECT_VERSION, 87);
+    assert_eq!(project::FLOOR_STOCK_PROJECT_VERSION, 88);
     for kind in [OpType::Face, OpType::Contour, OpType::Pocket] {
         for allowance in [0.0, -0.0, 0.5, -0.5] {
             let world = new_world();

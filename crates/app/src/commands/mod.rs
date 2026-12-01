@@ -23,6 +23,8 @@ pub mod import_model;
 pub mod import_dxf;
 pub mod import_svg;
 pub mod move_sketch;
+// #4581: move chains of a profile to a layer, split a profile into parts.
+pub mod sketch_edit;
 // #2679: typed text placed as a profile of engraving strokes.
 pub mod insert_text;
 pub mod sketch_recipe;
@@ -131,6 +133,7 @@ pub use import_model::ImportModel;
 pub use insert_text::{InsertText, TextOptions};
 pub use insert_outline_text::{InsertOutlineText, OutlineTextOptions};
 pub use move_sketch::MoveSketch;
+pub use sketch_edit::{MoveChainsToLayer, SplitSketch};
 pub use sketch_recipe::{AddQuickOp, CreateSketchRecipe, EditSketchRecipe, RecipePlacement};
 pub use insert_fixture::InsertFixture;
 pub use profile_fixture::{DeriveFixtureProfile, InsertProfileFixture, SetFixtureProfile};

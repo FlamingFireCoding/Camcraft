@@ -70,6 +70,8 @@ mod floor_stock;
 pub(crate) use floor_stock::floor_stock_depth_refusal;
 mod heights;
 pub use heights::*;
+mod radial_heights;
+pub use radial_heights::{RadialContext, ResolvedRadial, radial_context, radial_context_about, radial_fields, radial_gate, resolve_one, resolve_radial};
 mod heights_sel;
 pub use heights_sel::*;
 mod kinds;
@@ -216,6 +218,8 @@ pub use sketch_memo::{
     display_heights, sketch_chain_info_builds, sketch_chain_infos, sketch_z_builds, sketch_z_fresh_reads,
 };
 mod contour_sketch;
+mod chamfer_sketch;
+pub(crate) use chamfer_sketch::is_sketch_chamfer;
 pub(crate) mod area_sketch;
 mod finish_clip;
 mod finish_picks;

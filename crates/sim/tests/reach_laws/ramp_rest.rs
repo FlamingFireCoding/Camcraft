@@ -127,3 +127,52 @@ fn a_flat_pass_after_the_ramp_still_clears_its_columns() {
     ]);
     assert!(!rapid_in_stock(&w, 3), "the flat pass cleared X 10 to Z 0: {w:?}");
 }
+
+/// #5074's fixture: a 6 mm cutter, a 10 mm-radius shank 5 mm over the
+/// tip and a 12 mm holder 15 mm over it, over a stock that is only a
+/// 1 mm-wide rib on the path, top Z 100.
+fn judge_ramp_run(moves: Vec<Move>) -> Vec<Warning> {
+    let region = sq(-20.0, -20.0, 80.0, 20.0);
+    let stock = sq(8.05, -1.0, 9.05, 1.0);
+    let tool = ToolGeom {
+        radius: 6.0,
+        nose_radius: 0.0,
+        flute_len: 5.0,
+        shank_radius: 10.0,
+        shank_len: 10.0,
+        holder_radius: 12.0,
+        holder_len: 20.0,
+    };
+    let cx = VerifyContext {
+        region: &region,
+        stock: Some(&stock),
+        model: None,
+        tool: &tool,
+        mode: Mode::Area,
+        stock_top_z: 100.0,
+        clearance_z: 110.0,
+        gouge_tol: 0.05,
+        z_tol: 0.05,
+        ..Default::default()
+    };
+    let path = Toolpath { moves, ..Toolpath::default() };
+    verify(&path, &cx)
+}
+
+/// #5074: the run-so-far chord of the current move read at the CURRENT
+/// sample's Z (#4709) hides a ramp's own shoulder from law (c). One
+/// steep ramp from the stock top, 2 mm of Z for each mm of X; the rib's
+/// samples stand on the path at X 8..9, so the shank's annulus holds
+/// them only behind a tip past X 15 - and there the deeper-Z reading
+/// claims the rib cut to that tip's Z, while the rib's crest at a
+/// station `d` behind the tip stands at the Z the tool had `d` earlier.
+/// Read at the run's shallower Z, the crest stands and the shank,
+/// 5 mm over the tip, meets it from X 17.5 on.
+#[test]
+fn a_ramp_s_run_chord_read_at_its_own_deeper_z_passes_the_shoulder_the_shallower_reading_convicts() {
+    let w = judge_ramp_run(vec![mv(MoveKind::Feed, (0.0, 0.0, 100.0), (23.0, 0.0, 54.0))]);
+    assert!(
+        w.iter().any(|w| matches!(w, Warning::ShankHit { at: 0, part: false })),
+        "the ramp's crest stands above the shank behind the tip: {w:?}"
+    );
+}

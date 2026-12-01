@@ -50,7 +50,7 @@ fn with_allowance(world: &World, allowance: f64) -> World {
     let pocket = operation["operation"]["params"]["pocket"].as_object_mut().expect("saved Pocket params");
     pocket.insert("floor_stock".into(), json!(allowance));
     if allowance != 0.0 {
-        document["version"] = json!(87);
+        document["version"] = json!(88);
     }
     let restored = new_world();
     project::open(&restored, &document.to_string()).expect("open project with allowance");

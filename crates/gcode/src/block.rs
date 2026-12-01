@@ -57,6 +57,10 @@ pub struct DecodedBlock {
     pub non_modal: Option<NonModalG>,
     pub g53: bool,
     pub group1: Option<Group1G>,
+    /// `G80` in the canned-cycle group (`Dialect::g80_in_cycle_group`); else `G80` is `group1`.
+    pub cycle_cancel: bool,
+    /// `Dialect::g80_in_cycle_group` of the parse: `G80` decodes to `cycle_cancel`, not to `group1`.
+    pub g80_in_cycle_group: bool,
     pub plane: Option<ArcPlane>,
     pub distance: Option<DistanceMode>,
     pub arc_center: Option<ArcCenterMode>,
@@ -101,6 +105,7 @@ impl DecodedBlock {
         self.non_modal.is_some()
             || self.g53
             || self.group1.is_some()
+            || self.cycle_cancel
             || self.plane.is_some()
             || self.distance.is_some()
             || self.arc_center.is_some()
@@ -147,6 +152,7 @@ pub fn decode_block(parsed: &ParsedLine, options: &crate::types::ParseOptions) -
         line,
         is_percent: parsed.is_percent,
         program_number: parsed.program_number,
+        g80_in_cycle_group: options.dialect.g80_in_cycle_group,
         ..DecodedBlock::default()
     };
 

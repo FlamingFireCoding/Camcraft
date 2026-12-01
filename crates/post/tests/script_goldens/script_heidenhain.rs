@@ -147,8 +147,8 @@ mod picomax {
                 assert!(out.warnings.is_empty(), "{stem}: {:?}", out.warnings);
             } else {
                 let why = result.err().map(|e| e.to_string()).unwrap_or_default();
-                // #4290: richauto.cps declares the plain `manual` mode, not this machine's.
-                let lacks = if stem == "richauto" {
+                // #4290, #4548: richauto.cps and linuxcnc.cps declare the plain `manual` mode, not this machine's.
+                let lacks = if stem == "richauto" || stem == "linuxcnc" {
                     "handles only the manual tool change modes manual"
                 } else {
                     "does not declare manualToolChange"

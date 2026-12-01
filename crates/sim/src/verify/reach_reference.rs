@@ -188,7 +188,7 @@ pub(super) fn band_reach_reference(
                                 if !in_stock(*q) {
                                     continue;
                                 }
-                                if h0 < rest.surface_before_partial(*q, upto, partial.as_ref()) {
+                                if h0 < rest.surface_before_partial(*q, upto, partial.as_ref().map(|c| &c[..])) {
                                     hit = Some(part_at(*q));
                                     if hit == Some(true) {
                                         break 'worst; // report the worst offender
@@ -206,7 +206,7 @@ pub(super) fn band_reach_reference(
                             let (upto, partial) = reach_cut(m, i, p, z);
                             let (pc, h0) = (Point2::new(p.x + offx, p.y + offy), bottom(z));
                             h0 < cx.stock_top_z
-                                && rest.hidden_in_annulus(pc, p, r + kerf_tol, r_band + grow, h0, (upto, partial.as_ref()))
+                                && rest.hidden_in_annulus(pc, p, r + kerf_tol, r_band + grow, h0, (upto, partial.as_ref().map(|c| &c[..])))
                         })
                     {
                         hit = Some(false);

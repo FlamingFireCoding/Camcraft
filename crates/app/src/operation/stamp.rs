@@ -94,6 +94,12 @@ fn stamp_at(
     if matches!(params, OpParams::Chamfer2D { .. }) {
         h.write(b"closed-model-chamfer-arcs-4411");
     }
+    // #4649: published sketch chamfers could cache overlapping rides before
+    // selection validation. Regenerate those caches without churning models.
+    let sketch_chamfer = super::is_sketch_chamfer(world, src, params);
+    if sketch_chamfer {
+        h.write(b"closed-sketch-chamfer-selection-4649-v2");
+    }
     // #2965: the multi-axis, rotary and cross-drill kinds answer to the
     // first-traverse law now. Only their caches read Stale once; the
     // salt above stays, so no other kind's stamp moves.
@@ -292,6 +298,9 @@ fn stamp_at(
                     w(&mut h, v);
                 }
                 write_sketch_digest(&sketch, &mut h);
+                if sketch_chamfer {
+                    h.write_u64(sketch.data.primitive_signature());
+                }
             } else {
                 // #326: the pose in the setup's frame (as modelled: the
                 // document `Location`, the bytes every older stamp read).
@@ -354,6 +363,11 @@ fn stamp_at(
                             super::wire_sketch::stamp(world, setup, op_name, &sketch, &mut h);
                         } else {
                             write_sketch_digest(&sketch, &mut h);
+                        }
+                        if sketch_chamfer {
+                            // This source traversal already digests each
+                            // drawing once, including nonadjacent picks.
+                            h.write_u64(sketch.data.primitive_signature());
                         }
                     } else {
                         let loc = crate::setup_align::pose_in(world, &entity, setup).unwrap_or_default();

@@ -71,11 +71,26 @@ pub(super) fn reach_points(m: &Move, chord_tol: f64, step: f64) -> Vec<(Point2, 
 
 /// The completed moves and the current straight prefix at one reach sample.
 /// End points and arcs retain their existing whole-move clearing.
-pub(super) fn reach_cut(m: &Move, i: usize, p: Point2, z: f64) -> (usize, Option<Cut>) {
+///
+/// The prefix proves what [`super::rest`]'s `move_cuts` proves for a
+/// whole move (#4695, mirrored here for the run-so-far chord #5074): a
+/// ramp's span clears only at its shallower Z - on a descending move
+/// that is `m.from.z`, not the sample's deeper Z, which the prefix's
+/// far end never reached - and the tip's own position proves that
+/// position's own Z. The two cuts are ordered shallow chord first, the
+/// same reading `move_cuts` gives the span and the deep end point.
+pub(super) fn reach_cut(m: &Move, i: usize, p: Point2, z: f64) -> (usize, Option<[Cut; 2]>) {
     if m.arc.is_some() || (p == Point2::new(m.to.x, m.to.y) && z == m.to.z) {
         (i + 1, None)
     } else {
-        (i, Some((Point2::new(m.from.x, m.from.y), p, z, i)))
+        let span = m.from.z.max(z);
+        (
+            i,
+            Some([
+                (Point2::new(m.from.x, m.from.y), p, span, i),
+                (p, p, z, i),
+            ]),
+        )
     }
 }
 

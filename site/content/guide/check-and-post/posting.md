@@ -124,6 +124,10 @@ path in the label. Check this path when two scripts have similar names.
 - **LinuxCNC:** the header clears G92 offsets and states G97. In preview
   mode the probe measure check is guarded. The comment guard also finds
   active comment keywords written with spaces, and PYRELOAD.
+- **LinuxCNC, manual tool change:** on a machine that states
+  `tooling.tool_change: "manual"`, the post writes `M5`, a message that
+  names the tool, and `M0` after each `T<n> M6`. The program continues
+  with `G43` after the operator starts the cycle again.
 - **LinuxCNC and Tormach:** a small blend tolerance does not write G64 P0.
 - **Tormach milling:** the post writes G54.1 P1 to P500 work offsets, M4
   reverse spindle, and G41/G42 in control and wear compensation. It
