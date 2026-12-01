@@ -95,11 +95,15 @@ fn nonzero_allowance_shows_the_island_on_the_base_plane() {
         let drawn = preview(&world);
         let (min, max) = drawn.bounds().expect("preview bounds");
         let offset = 8.0 * FRAC_1_SQRT_2;
-        // The true island outline is in the entire stock silhouette.
-        // Project that silhouette at the base's plane 8.
+        // Project the sampled stock silhouette at the base's plane 8.
+        // Sixteen midpoint sections span x + z = 0 to 50. The two
+        // outline extrema are at x + z = 10 and 40. The nearest
+        // sections are at 10.9375 and 39.0625, so each edge moves in
+        // by half of 0.9375 mm after the 45-degree projection.
+        let inset = 0.46875;
         assert_eq!(drawn.loops().len(), 2);
-        assert_near(min.x, offset - 5.0);
-        assert_near(max.x, offset + 20.0);
+        assert_near(min.x, offset - 5.0 + inset);
+        assert_near(max.x, offset + 20.0 - inset);
         assert!(drawn.contains(Point2::new(5.0, 0.0)), "clear stock");
         assert!(!drawn.contains(Point2::new(offset + 11.75, 0.0)), "kept island");
     }
