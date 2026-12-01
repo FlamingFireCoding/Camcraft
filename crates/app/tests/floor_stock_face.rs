@@ -107,9 +107,16 @@ fn tilted_unstaged_face_uses_the_real_material_top() {
     // An upright tool still cuts at 8 mm, below the prism's 10 mm top.
     history.execute(
         &world,
-        CreateOperation::new(&world, "Upright", TOOL, src, face(6.5, 1.5, None)).expect("upright cut"),
+        CreateOperation::new(&world, "Upright", TOOL, src.clone(), face(6.5, 1.5, None)).expect("upright cut"),
     );
     generate_at(&world, &mut history, "Upright", None, 8.0);
+    let upright = Tilt { a_deg: 0.0, b_deg: 0.0, origin: [0.0, 0.0, 3.0], ..tilt };
+    history.execute(
+        &world,
+        CreateOperation::new(&world, "Upright frame", TOOL, src, face(6.5, 1.5, Some(upright)))
+            .expect("upright cut with a shifted frame"),
+    );
+    generate_at(&world, &mut history, "Upright frame", upright.frame().as_ref(), 5.0);
 
     // Save the higher cut with stock above it, then remove that stock.
     // Regeneration must re-read the real ceiling independently of editing.

@@ -75,8 +75,8 @@ pub(crate) fn floor_stock_depth_refusal(
         Some(height) => resolve(height),
         None if !may_carry(world, setup) => {
             let material = src.and_then(|s| opframe.material_of(world, s).ok());
-            let stock_top = model::stock_world_aabb_for(world, setup).map(|b| b.max.z);
-            unstaged_face_top(world, setup, src, material.as_ref(), frame.as_ref(), stock_top)
+            let stock_bounds = model::stock_world_aabb_for(world, setup).map(|b| (b.min, b.max));
+            unstaged_face_top(world, setup, src, material.as_ref(), frame.as_ref(), stock_bounds)
                 .map(|z| z + frame.as_ref().map_or(0.0, |f| f.origin.z))
         }
         // The incoming body is a generation-time read of earlier paths.
@@ -111,9 +111,9 @@ pub(super) fn unstaged_face_top(
     src: Option<&SrcRef>,
     material: Option<&Material>,
     frame: Option<&TiltedFrame>,
-    stock_top: Option<f64>,
+    stock_bounds: Option<(Point3, Point3)>,
 ) -> Option<f64> {
-    let top = if let Some(frame) = frame {
+    let top = if let Some(frame) = frame.filter(|f| !f.is_upright()) {
         let stock = setup::stock_entity(world, setup);
         let source = match src {
             Some(SrcRef::Entity(name)) => model::find_by_name(world, name),
@@ -131,7 +131,8 @@ pub(super) fn unstaged_face_top(
             .unwrap_or_else(|| material.map_or(f64::NEG_INFINITY, |m| facet_top(&m.facets, frame)));
         source.max(declared)
     } else {
-        material.map_or(f64::NEG_INFINITY, |m| m.top).max(stock_top.unwrap_or(f64::NEG_INFINITY))
+        let (facets, top) = material.map_or((&[][..], f64::NEG_INFINITY), |m| (m.facets.as_slice(), m.top));
+        return super::stock_top_in_frame(facets, top, stock_bounds, frame);
     };
     top.is_finite().then_some(top)
 }
@@ -160,24 +161,29 @@ fn cylinder_top(world: &World, entity: &flecs_ecs::prelude::Entity, frame: &Tilt
 pub(super) fn carried_face_top(world: &World, name: &str, setup: Option<&str>, radius: f64, frame: &TiltedFrame) -> Option<f64> {
     let (_, block) = crate::rest::carried_stock_block(world, name, setup).ok()??;
     let (lo, hi) = block;
-    let (bounds, grid) = match crate::rest::carried_stock_body(world, name, setup, radius, block) {
+    let (_, body) = match crate::rest::entered_body(world, name, setup, radius) {
         Ok(body) => body?,
         Err(_) => return super::stock_top_in_frame(&[], f64::NEG_INFINITY, Some(block), Some(frame)),
     };
-    let cols = crate::stock_sim::Columns::of_grid(&grid);
-    let half = cols.cell() * 0.5;
+    let grid = &body.dex;
+    let half = grid.cell * 0.5;
     let [ax, ay, az] = frame.axis;
     let mut top = f64::NEG_INFINITY;
-    for iy in 0..cols.ny() {
-        for ix in 0..cols.nx() {
-            let z = cols.top_at(ix, iy).min(bounds.1.z);
-            let c = cols.center(ix, iy);
-            let (x0, x1) = ((c.x - half).max(lo.x), (c.x + half).min(hi.x));
-            let (y0, y1) = ((c.y - half).max(lo.y), (c.y + half).min(hi.y));
-            if !z.is_finite() || z < lo.z || x0 > x1 || y0 > y1 {
+    for iy in 0..grid.ny {
+        for ix in 0..grid.nx {
+            let k = ix + iy * grid.nx;
+            if body.empty_at(k) {
                 continue;
             }
-            let corner = Point3::new(if ax < 0.0 { x0 } else { x1 }, if ay < 0.0 { y0 } else { y1 }, if az < 0.0 { lo.z } else { z });
+            let z0 = body.floor_at(k).max(lo.z);
+            let z1 = grid.top_at(k).min(hi.z);
+            let c = grid.center(ix, iy);
+            let (x0, x1) = ((c.x - half).max(lo.x), (c.x + half).min(hi.x));
+            let (y0, y1) = ((c.y - half).max(lo.y), (c.y + half).min(hi.y));
+            if z0 > z1 || x0 > x1 || y0 > y1 {
+                continue;
+            }
+            let corner = Point3::new(if ax < 0.0 { x0 } else { x1 }, if ay < 0.0 { y0 } else { y1 }, if az < 0.0 { z0 } else { z1 });
             top = top.max(frame.z_local(corner));
         }
     }

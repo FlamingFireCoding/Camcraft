@@ -379,9 +379,9 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     let unstaged_face_top = match &op.params {
         OpParams::Face { floor_stock, top_z: None, .. } if *floor_stock != 0.0 => {
             let top = super::floor_stock::unstaged_face_top(
-                world, setup, Some(&op.src), Some(&material), frame.as_ref(), stock_aabb.map(|(_, hi)| hi.z),
+                world, setup, Some(&op.src), Some(&material), frame.as_ref(), stock_aabb,
             );
-            let incoming = frame.as_ref().and_then(|f| {
+            let incoming = frame.as_ref().filter(|f| !f.is_upright()).and_then(|f| {
                 super::floor_stock::carried_face_top(world, op_name, setup, tool.diameter * 0.5, f)
             });
             top.into_iter().chain(incoming).reduce(f64::max)
