@@ -22,11 +22,17 @@ pub const CASES: [(OpType, &str, &str); 3] = [
     (OpType::Contour, "Contour", "b4-base-contour.camproj"),
 ];
 
-pub fn witness_dir() -> PathBuf {
-    let path = std::env::var_os("CAMCRAFT_4718_RECIPE_WITNESS_DIR").expect("set the witness directory");
-    let path = PathBuf::from(path);
+/// Where the witnesses read and write their files, or `None` when no directory is set.
+/// The release gate runs every ignored test with no directory, so each witness then returns early.
+pub fn witness_dir() -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var_os("CAMCRAFT_4718_RECIPE_WITNESS_DIR")?);
     assert!(path.is_absolute(), "the witness directory must be absolute");
-    path
+    Some(path)
+}
+
+/// Printed last by each witness: a pass without this line only returned early.
+pub fn witness_done(test: &str) {
+    println!("4718 witness done: {test}");
 }
 
 pub fn document() -> (World, History) {

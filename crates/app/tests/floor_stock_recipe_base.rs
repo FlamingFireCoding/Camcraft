@@ -1,5 +1,6 @@
 //! #4718 cross-revision witnesses. This target also compiles on the base.
-//! Gate map: covers camcraft_app::cut_recipe, operation and project.
+//! Gate map: covers camcraft_app::cut_recipe, camcraft_app::operation and
+//! camcraft_app::project.
 //! Provenance: synthetic stock and the production writers and readers.
 
 #[path = "cut_recipe/floor_stock_fixture.rs"]
@@ -8,13 +9,13 @@ mod fixture;
 use camcraft_app::cut_recipe::{self, CutRecipe, LibraryError};
 use camcraft_app::operation::OpType;
 use camcraft_app::project;
-use fixture::{BASE_LIBRARY, CASES, HEAD_LIBRARY, assert_cut, create, document, generate, params, witness_dir};
+use fixture::{BASE_LIBRARY, CASES, HEAD_LIBRARY, assert_cut, create, document, generate, params, witness_dir, witness_done};
 use serde_json::Value;
 
 #[test]
 #[ignore = "run on the base revision to record the legacy files and moves"]
 fn write_version_one_library_and_projects() {
-    let dir = witness_dir();
+    let Some(dir) = witness_dir() else { return };
     let mut recipes = Vec::new();
     for (kind, name, file) in CASES {
         let (world, mut history) = document();
@@ -31,12 +32,14 @@ fn write_version_one_library_and_projects() {
     assert_eq!(doc["version"].as_u64(), Some(1));
     assert!(!text.contains("\"floor_stock\""));
     std::fs::write(dir.join(BASE_LIBRARY), text).expect("record base recipe bytes");
+    witness_done("write_version_one_library_and_projects");
 }
 
 #[test]
 #[ignore = "run on the base revision against an actual head-written v2 library"]
 fn version_two_is_refused_without_an_append_or_replacement() {
-    let file = witness_dir().join(HEAD_LIBRARY);
+    let Some(dir) = witness_dir() else { return };
+    let file = dir.join(HEAD_LIBRARY);
     let text = std::fs::read_to_string(&file).expect("head recipe library");
     let doc: Value = serde_json::from_str(&text).expect("head recipe JSON");
     assert_eq!(doc["version"].as_u64(), Some(2));
@@ -54,4 +57,5 @@ fn version_two_is_refused_without_an_append_or_replacement() {
         assert_eq!(cut_recipe::add(&file, recipe, replace), Err(LibraryError::Refused(why.into())));
         assert_eq!(std::fs::read(&file).expect("existing library"), text.as_bytes(), "library bytes moved");
     }
+    witness_done("version_two_is_refused_without_an_append_or_replacement");
 }

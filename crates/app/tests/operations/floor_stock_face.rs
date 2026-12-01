@@ -1,5 +1,6 @@
 //! #4718: Face needs an explicit Top Z to use a signed floor allowance.
-//! Gate map (#4718): covers camcraft_app::commands, operation, project and posting.
+//! Gate map (#4718): covers camcraft_app::commands, camcraft_app::operation,
+//! camcraft_app::project and camcraft_app::posting.
 //! Provenance: synthetic box stock made by these tests.
 
 use camcraft_app::cl::MoveKind;

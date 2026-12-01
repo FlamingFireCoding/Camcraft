@@ -1,5 +1,6 @@
 //! #4718: recipe libraries preserve signed floor stock across file versions.
-//! Gate map: covers camcraft_app::cut_recipe, commands, operation and project.
+//! Gate map: covers camcraft_app::cut_recipe, camcraft_app::commands,
+//! camcraft_app::operation and camcraft_app::project.
 //! Provenance: synthetic stock made by the tests.
 
 #[path = "floor_stock_fixture.rs"]
@@ -13,7 +14,7 @@ use camcraft_app::model;
 use camcraft_app::operation::{OpParams, OpType, SrcRef};
 use camcraft_app::project;
 use camcraft_app::world::new_world;
-use fixture::{BASE_LIBRARY, CASES, HEAD_LIBRARY, TOOL, assert_cut, create, document, generate, params, witness_dir};
+use fixture::{BASE_LIBRARY, CASES, HEAD_LIBRARY, TOOL, assert_cut, create, document, generate, params, witness_dir, witness_done};
 use serde_json::Value;
 
 fn with_floor(kind: OpType, allowance: f64) -> OpParams {
@@ -129,19 +130,21 @@ fn signed_recipe_floor_stock_keeps_the_original_cut_path() {
 #[test]
 #[ignore = "write a genuine head fixture for the base reader in a dedicated witness directory"]
 fn write_v2_library_for_base_reader() {
+    let Some(dir) = witness_dir() else { return };
     let (world, mut history) = document();
     create(&world, &mut history, "Face", with_floor(OpType::Face, 0.5));
     let row = CutRecipe::capture(&world, "Face", "Face").expect("capture v2 recipe");
-    let path = witness_dir().join(HEAD_LIBRARY);
+    let path = dir.join(HEAD_LIBRARY);
     assert!(!path.exists(), "use a fresh witness directory");
     cut_recipe::add(&path, row, false).expect("save v2 library for older reader");
     assert_eq!(saved_version(&path), 2);
+    witness_done("write_v2_library_for_base_reader");
 }
 
 #[test]
 #[ignore = "compare with files and cached moves written by the actual base revision"]
 fn base_files_keep_zero_floor_stock_and_base_paths() {
-    let dir = witness_dir();
+    let Some(dir) = witness_dir() else { return };
     let library = dir.join(BASE_LIBRARY);
     let base_bytes = std::fs::read(&library).expect("base writer's bytes");
     for zero in [0.0, -0.0] {
@@ -169,4 +172,5 @@ fn base_files_keep_zero_floor_stock_and_base_paths() {
         let actual = generate(&target, &mut history, name);
         assert_eq!(actual.moves, expected.moves, "{name}: recipe moves");
     }
+    witness_done("base_files_keep_zero_floor_stock_and_base_paths");
 }
