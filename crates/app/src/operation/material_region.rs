@@ -155,18 +155,36 @@ fn region_turn_core(
     } else {
         whole_model_pocket(world, setup, &op.src, &op.params, frame)
     };
+    // Keep the nominal preview plane even when the allowance changes
+    // whether a stock Pocket has islands. The two zero-allowance paths
+    // already use different projections under tilt.
+    let fold_stock_preview = match (frame, &op.params) {
+        (Some(f), OpParams::Pocket { floor_stock, .. })
+            if stock_pocket && !f.is_upright() && *floor_stock != 0.0 =>
+        {
+            let mut nominal = op.params.clone();
+            if let OpParams::Pocket { floor_stock, .. } = &mut nominal {
+                *floor_stock = 0.0;
+            }
+            super::area::stock_pocket(world, setup, &op.src, &nominal, frame).is_some()
+        }
+        _ => stock_pocket && pocket.is_some(),
+    };
+    let height = op.params.region_height();
+    let src = Some(&op.src);
+    let preview_z = |f| {
+        if fold_stock_preview {
+            super::fold_height(world, setup, src, Some(f), height)
+        } else {
+            resolve_height(world, setup, src, height)
+        }
+    };
     if let Some(r) = pocket {
         let (r, turn) = controlled(r.ok())?;
         return match frame {
             None => Some((r, turn, None)),
             Some(f) => {
-                let height = op.params.region_height();
-                let z = if stock_pocket {
-                    super::fold_height(world, setup, Some(&op.src), Some(f), height)?
-                } else {
-                    resolve_height(world, setup, Some(&op.src), height)?
-                };
-                let zl = z - f.origin.z;
+                let zl = preview_z(f)? - f.origin.z;
                 f.world_region(&r, zl).ok().map(|w| (w, turn, Some((r, zl))))
             }
         };
@@ -194,14 +212,11 @@ fn region_turn_core(
                 Some(f),
             )
             .ok()?;
-            let height = op.params.region_height();
-            let setup = op.setup.as_deref();
-            let src = Some(&op.src);
             let z = if matches!(&op.params, OpParams::Face { top_z: None, floor_stock, .. } if *floor_stock != 0.0) {
                 let nominal = super::fold_height(world, setup, src, Some(f), height)?;
                 super::floor_stock::shift_bottom(&op.params, nominal)?
             } else {
-                resolve_height(world, setup, src, height)?
+                preview_z(f)?
             };
             let zl = z - f.origin.z;
             // The area controls run in the frame too (M11.5 owed): the

@@ -4,7 +4,11 @@ use std::hash::Hasher;
 
 use flecs_ecs::prelude::World;
 
-use super::{fold_height, OpFrame, OpParams, SrcRef};
+use crate::cl::TiltedFrame;
+use crate::geometry::{Point3, Triangle, quat_rotate_point, transform_point};
+use crate::{model, setup};
+
+use super::{Material, OpFrame, OpParams, SrcRef, fold_height};
 
 const NONFINITE: &str = "Floor stock must be finite";
 const CUT_NONFINITE: &str = "Floor stock must give a finite cut level";
@@ -69,18 +73,115 @@ pub(crate) fn floor_stock_depth_refusal(
     let resolve = |height| fold_height(world, setup, src, frame.as_ref(), height);
     let top = match top {
         Some(height) => resolve(height),
-        None => {
-            // An unstaged Face still has a material ceiling. Use the same
-            // stock cap as generation, in the fold coordinate.
+        None if !may_carry(world, setup) => {
             let material = src.and_then(|s| opframe.material_of(world, s).ok());
-            let (facets, part_top) = material.as_ref().map_or((&[][..], f64::NEG_INFINITY), |m| {
-                (m.facets.as_slice(), m.top)
-            });
-            super::area::stock_top(world, setup, facets, part_top, frame.as_ref())
+            let stock_top = model::stock_world_aabb_for(world, setup).map(|b| b.max.z);
+            unstaged_face_top(world, setup, src, material.as_ref(), frame.as_ref(), stock_top)
                 .map(|z| z + frame.as_ref().map_or(0.0, |f| f.origin.z))
         }
+        // The incoming body is a generation-time read of earlier paths.
+        None => None,
     };
     offset(params, Some(resolve(bottom)?), top).err()
+}
+
+/// The previous setup in program order can supply carried material. A
+/// setup with no operations does not participate in the carry chain.
+fn may_carry(world: &World, context: Option<&str>) -> bool {
+    let order = setup::names(world);
+    let rank = setup::rank(&order, context);
+    if rank == 0 {
+        return false;
+    }
+    setup::operation_order(world).into_iter().rev().find_map(|(_, entity)| {
+        let op = model::operation_of(world, &entity)?;
+        let before = setup::rank(&order, op.setup.as_deref());
+        (before < rank).then_some(before)
+    }).is_some_and(|before| {
+        crate::setup_stock::between(world, &order[before], &order[rank])
+            == crate::setup_stock::StockSource::FromPrevious
+    })
+}
+
+/// The material ceiling for the unstaged Face refusal, in cutting-frame
+/// coordinates. The separate approach cap still encloses the material.
+pub(super) fn unstaged_face_top(
+    world: &World,
+    setup: Option<&str>,
+    src: Option<&SrcRef>,
+    material: Option<&Material>,
+    frame: Option<&TiltedFrame>,
+    stock_top: Option<f64>,
+) -> Option<f64> {
+    let top = if let Some(frame) = frame {
+        let stock = setup::stock_entity(world, setup);
+        let source = match src {
+            Some(SrcRef::Entity(name)) => model::find_by_name(world, name),
+            _ => None,
+        };
+        let declared = stock.as_ref().map_or(f64::NEG_INFINITY, |entity| {
+            if let Some(top) = cylinder_top(world, entity, frame) {
+                top
+            } else {
+                model::world_facets(world, entity)
+                    .map_or(f64::NEG_INFINITY, |facets| facet_top(&facets, frame))
+            }
+        });
+        let source = source.as_ref().and_then(|entity| cylinder_top(world, entity, frame))
+            .unwrap_or_else(|| material.map_or(f64::NEG_INFINITY, |m| facet_top(&m.facets, frame)));
+        source.max(declared)
+    } else {
+        material.map_or(f64::NEG_INFINITY, |m| m.top).max(stock_top.unwrap_or(f64::NEG_INFINITY))
+    };
+    top.is_finite().then_some(top)
+}
+
+fn facet_top(facets: &[Triangle], frame: &TiltedFrame) -> f64 {
+    facets.iter().flat_map(|t| [t.a, t.b, t.c])
+        .map(|p| frame.z_local(p)).fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// The circular cap can stand above every vertex of its inscribed mesh.
+fn cylinder_top(world: &World, entity: &flecs_ecs::prelude::Entity, frame: &TiltedFrame) -> Option<f64> {
+    let crate::stock::StockShape::Cylinder { diameter, height } = model::stock_def_of(world, entity)? else {
+        return None;
+    };
+    let loc = model::transform_of(world, entity).unwrap_or_default();
+    let top = transform_point(Point3::new(0.0, 0.0, height), loc.pos, loc.rot);
+    let radial_x = quat_rotate_point(loc.rot, Point3::new(1.0, 0.0, 0.0));
+    let radial_y = quat_rotate_point(loc.rot, Point3::new(0.0, 1.0, 0.0));
+    let radial = frame.dir_to_local(radial_x).z.hypot(frame.dir_to_local(radial_y).z);
+    Some(frame.z_local(top).max(frame.z_local(loc.pos)) + diameter * 0.5 * radial)
+}
+
+/// Project the incoming body's occupied columns. Its enclosing box is
+/// for collision checks. If the body cannot be read, keep the uncut
+/// block as the existing conservative account of what could stand.
+pub(super) fn carried_face_top(world: &World, name: &str, setup: Option<&str>, radius: f64, frame: &TiltedFrame) -> Option<f64> {
+    let (_, block) = crate::rest::carried_stock_block(world, name, setup).ok()??;
+    let (lo, hi) = block;
+    let (bounds, grid) = match crate::rest::carried_stock_body(world, name, setup, radius, block) {
+        Ok(body) => body?,
+        Err(_) => return super::stock_top_in_frame(&[], f64::NEG_INFINITY, Some(block), Some(frame)),
+    };
+    let cols = crate::stock_sim::Columns::of_grid(&grid);
+    let half = cols.cell() * 0.5;
+    let [ax, ay, az] = frame.axis;
+    let mut top = f64::NEG_INFINITY;
+    for iy in 0..cols.ny() {
+        for ix in 0..cols.nx() {
+            let z = cols.top_at(ix, iy).min(bounds.1.z);
+            let c = cols.center(ix, iy);
+            let (x0, x1) = ((c.x - half).max(lo.x), (c.x + half).min(hi.x));
+            let (y0, y1) = ((c.y - half).max(lo.y), (c.y + half).min(hi.y));
+            if !z.is_finite() || z < lo.z || x0 > x1 || y0 > y1 {
+                continue;
+            }
+            let corner = Point3::new(if ax < 0.0 { x0 } else { x1 }, if ay < 0.0 { y0 } else { y1 }, if az < 0.0 { lo.z } else { z });
+            top = top.max(frame.z_local(corner));
+        }
+    }
+    top.is_finite().then_some(top)
 }
 
 /// Keep the original stamp bytes for a zero allowance.

@@ -227,29 +227,18 @@ fn auto_on_a_boss_and_on_an_outer_wall_cuts_outside() {
 
 #[test]
 fn legacy_zero_floor_path_and_stamp() {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-
     let (world, mut history) = world_with(block());
     let picks = top_face(&world, 10.0);
-    let source = SrcRef::Selection(picks.clone());
-    let stamp = camcraft_app::operation::current_stamp(&world, TOOL, &source, &auto(), "C", None)
-        .expect("operation stamp");
-    let (path, warnings) = generate(&world, &mut history, picks).expect("legacy contour");
-    assert!(!path.moves.is_empty());
+    let (_, warnings) = generate(&world, &mut history, picks).expect("legacy contour");
     assert_eq!(gouges(&warnings), 0, "{warnings:?}");
-    if let Some(saved) = std::env::var_os("CAMCRAFT_4718_ZERO_CONTROL").map(std::path::PathBuf::from) {
-        if saved.is_file() {
-            let reopened = new_world();
-            camcraft_app::project::load(&reopened, &saved).expect("open base zero project");
-            let entity = model::find_by_name(&reopened, "C").expect("base operation");
-            assert_eq!(camcraft_app::operation::status_of(&reopened, &entity), OpStatus::Ok);
-            let cache = model::toolpath_of(&reopened, &entity).expect("base cache");
-            assert_eq!(cache.path, path);
-        } else {
-            camcraft_app::project::save(&world, &saved).expect("save base zero project");
-        }
-    }
-    let mut digest = DefaultHasher::new();
-    format!("{path:?}").hash(&mut digest);
-    println!("ZERO_FLOOR_CONTROL stamp={stamp:?} path={:016x} moves={}", digest.finish(), path.moves.len());
+    let op = camcraft_app::project::collect(&world).entities.into_iter()
+        .find(|entity| entity.name == "C").and_then(|entity| entity.operation).expect("saved contour");
+    // These records are from the generated cache on base e3e8b30d4.
+    let expected: Vec<camcraft_app::project::MoveDto> =
+        serde_json::from_str(include_str!("contour_auto_level/legacy_zero_moves.json")).expect("base moves");
+    assert_eq!(op.cache.expect("saved cache").moves, expected, "zero floor stock changed the moves");
+    // GenStamp includes machine-width hash inputs. The base pin is from
+    // 64-bit little-endian Rust. The move comparison runs on all targets.
+    #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
+    assert_eq!(op.stamp, Some(11_790_639_885_410_649_442), "zero floor stock changed the stamp");
 }
