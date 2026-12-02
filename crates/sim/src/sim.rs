@@ -23,6 +23,14 @@
 //! laws). Between operations the sim inserts the connector rapid the
 //! machine physically makes, so one document is one continuous
 //! timeline.
+//!
+//! On a tilt-chain machine (#4500) the machine does not turn the
+//! stream's A/B letters themselves but the JOINT ANGLES the post's
+//! `chainAngles` solves from them - the same `cl::tilt_chain::Chain::solve`
+//! the travel check runs. The replay turns those joints: the rotary
+//! legs' time divides the joint change, and each seg carries the joint
+//! words it starts and ends with for the readout. A machine without
+//! the chain keeps the letters everywhere, bit for bit as before.
 
 use crate::cl::{ArcMove, Move, MoveKind, Toolpath};
 use crate::geometry::Point3;
@@ -40,7 +48,7 @@ pub use crate::sim_steps::OpStarts;
 /// `[2]` is C. `None` is the unstated-limit law again: a machine that
 /// states no rate for a letter is given no wait for it; the timeline
 /// never invents a pause the file did not promise.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Traverse {
     pub xy: f64,
     pub z: f64,
@@ -51,6 +59,14 @@ pub struct Traverse {
     /// turns the branch the NC can command. Unstated (no machine, or
     /// a file that states no stroke): letter travel alone.
     pub rotary_travel: crate::cl::RotaryTravel,
+    /// The machine's two-rotary tilt chain (#4500): an A-about-X and a
+    /// B-about-Y pair with their nest words, read from the same
+    /// rotaries the strokes ride in. Its solve turns the stream pose's
+    /// letters into the joint angles the machine actually rotates
+    /// (`cl::tilt_chain`, the post's own rule). `Default` (no pair)
+    /// keeps every word a letter - the prismatic and the plain rotary
+    /// machine's law, bit for bit.
+    pub chain: crate::cl::tilt_chain::Chain,
 }
 
 /// One rotary's stated rates, degrees per minute.
@@ -69,6 +85,7 @@ impl Default for Traverse {
             z: 4000.0,
             rot: [RotRate::default(); 3],
             rotary_travel: crate::cl::RotaryTravel::unstated(),
+            chain: crate::cl::tilt_chain::Chain::default(),
         }
     }
 }
@@ -168,6 +185,18 @@ impl Traverse {
                 _ => {}
             }
         }
+        // #4500: the tilt chain the SAME entries state - an A-about-X
+        // and a B-about-Y pair, with the parent and turns-part words
+        // the mirror carries. The replay turns the joints its solve
+        // gives (`cl::tilt_chain`, the post's own rule); a machine
+        // that states no pair (and the raw `.mch` tree, whose rotaries
+        // this grammar does not restate) keeps the letters.
+        t.chain = crate::cl::tilt_chain::Chain::from_rotaries(
+            m.get("kinematics")
+                .and_then(|k| k.get("static"))
+                .and_then(|s| s.get("rotaries"))
+                .unwrap_or(&Value::Null),
+        );
         let Some(axes) = m
             .get("kinematics")
             .and_then(|k| k.get("static"))
@@ -266,6 +295,13 @@ pub struct Seg {
     /// walked one shared fraction before stage G.
     pub pl: f64,
     pub rl: f64,
+    /// #4500: the machine's JOINT words this seg commands at its start
+    /// and end - the tilt chain's solve of the pose letters (`abc`,
+    /// which keep those letters for the axis law) - on the rotary
+    /// clock `rl` divides. `None` on every seg of a machine without
+    /// the chain, and on a seg whose pose the solve refuses: the
+    /// letters the display kept stand in, and no word is invented.
+    pub rot: Option<([f64; 3], [f64; 3])>,
     /// #4266, display only: the rotary axis line a work-turning rotary
     /// turns the work about, when the script builder read one (the
     /// stated op/machine line through the WCS origin, else the free
@@ -312,6 +348,13 @@ pub struct Frame {
     /// turning move runs, its endpoints otherwise. Every frame of a
     /// prismatic program is exactly `[0.0, 0.0, 1.0]`.
     pub axis: [f64; 3],
+    /// #4500: the machine's joint words commanded at this instant -
+    /// the seg's [`Seg::rot`] interpolated on the rotary clock, the
+    /// words the post wrote and the machine rotates. `None` keeps the
+    /// letter reading on every machine without a tilt chain (the
+    /// readout falls back to the axis's own letters, as it always
+    /// read).
+    pub rot: Option<[f64; 3]>,
     /// The segment's work-turn line ([`Seg::work`]), passed through
     /// unchanged - the playhead's turn angle is read off `axis` about
     /// it by the display. #4266, display only.
@@ -357,6 +400,7 @@ impl Script {
                 readout: Readout::Idle,
                 done: true,
                 axis: home(),
+                rot: None,
                 work: None,
             };
         };
@@ -370,6 +414,7 @@ impl Script {
                 readout: Readout::Idle,
                 done: false,
                 axis: seg_axis(first, 0.0),
+                rot: first.rot.map(|(w0, _)| w0),
                 work: first.work,
             };
         }
@@ -384,6 +429,7 @@ impl Script {
                 readout: Readout::Idle,
                 done: true,
                 axis: seg_axis(last, 1.0),
+                rot: last.rot.map(|(_, w1)| w1),
                 work: last.work,
             };
         }
@@ -408,6 +454,10 @@ impl Script {
                 },
                 done: false,
                 axis: seg_axis(s, leg_frac(s.rl, f, s.secs)),
+                rot: s.rot.map(|(w0, w1)| {
+                    let g = leg_frac(s.rl, f, s.secs);
+                    [w0[0] + (w1[0] - w0[0]) * g, w0[1] + (w1[1] - w0[1]) * g, w0[2] + (w1[2] - w0[2]) * g]
+                }),
                 work: s.work,
             }
         } else if local - s.secs < s.dwell {
@@ -417,6 +467,7 @@ impl Script {
                 readout: Readout::Dwell(s.dwell),
                 done: false,
                 axis: seg_axis(s, 1.0),
+                rot: s.rot.map(|(_, w1)| w1),
                 work: s.work,
             }
         } else {
@@ -430,6 +481,7 @@ impl Script {
                 readout: Readout::Idle,
                 done: t >= self.total,
                 axis: seg_axis(s, 1.0),
+                rot: s.rot.map(|(_, w1)| w1),
                 work: s.work,
             }
         }
@@ -575,11 +627,12 @@ fn delta(a: Point3, b: Point3) -> Point3 {
 
 /// One move's two leg times (stage G): the linear legs' time and the
 /// rotary legs', feeds dividing the path through the feed word, G0
-/// dividing through the axis rapids, letters dividing through the
-/// machine's deg/min rates, and a move with nothing to say (no
-/// usable feed where a feed belongs) falls back to the rapid law on
-/// its linear legs - never zero, never a hang. The move takes the
-/// longer leg and waits for it: coordinated motion.
+/// dividing through the axis rapids, the commanded ROTARY WORDS dividing
+/// through the machine's deg/min rates (the tilt chain's joints on a
+/// chain machine, the letters on every other - #4500), and a move with
+/// nothing to say (no usable feed where a feed belongs) falls back to
+/// the rapid law on its linear legs - never zero, never a hang. The
+/// move takes the longer leg and waits for it: coordinated motion.
 fn move_legs(m: &Move, tr: &Traverse, dabc: [f64; 3]) -> (f64, f64) {
     let rl = match m.kind {
         MoveKind::Rapid => tr.rot_secs(dabc, true),
@@ -617,7 +670,12 @@ pub fn script<'a>(
     // leaned holds home through every connector and every block, as it
     // always did.
     let mut held = [0.0f64; 3];
-    for (name, t) in ops {
+    // #4500: the machine's JOINT words alongside them - the same solve
+    // the post's `chainAngles` and the travel check run over the walk's
+    // letters (`cl::tilt_chain`), with the same fresh per-section held
+    // the check's `JointTrack` starts with. The connector draws the
+    // return turn in the joint words the last program ended holding.
+    let mut last_words = [0.0f64; 3];    for (name, t) in ops {
         let Some(path_start) = t.start() else {
             continue; // an empty path contributes no time and no name
         };
@@ -657,14 +715,18 @@ pub fn script<'a>(
                 abc: (held, [0.0; 3]),
                 pl: secs,
                 rl: 0.0,
+                rot: tr.chain.has_pair().then_some((last_words, [0.0; 3])),
                 work: None,
             });
             cum += secs;
             sc.cum.push(cum);
         }
         // The upright return handed the machine home: this operation's
-        // walk starts where the post's and the laws' walks start (#5013).
+        // walk starts where the post's and the laws' walks start (#5013),
+        // the joints as fresh as the letters (#4500).
         held = [0.0; 3];
+        let mut words = [0.0f64; 3];
+        let mut chain_held: Option<[f64; 2]> = None;
         // The commanded POSE of every move, THE one walk (#5013): the
         // same `cl::pose::pose_walk` the verdict laws, the stock
         // chords and the sweep read - the C live-tool words down, the
@@ -698,7 +760,24 @@ pub fn script<'a>(
             // and the tool's own orientation is the stated axis's
             // branch - never the record's vacuous upright zeros.
             let next = step.to;
-            let dabc = [next[0] - held[0], next[1] - held[1], next[2] - held[2]];
+            // #4500: the machine's joint words for this pose - the same
+            // `Chain::solve` the prelude's `chainAngles` and the travel
+            // check run over the walk's letters. A machine without a
+            // tilt chain never solves, and a pose the solve refuses
+            // (the post refuses the whole program there) falls back to
+            // the letters - the display invents no word and no wait.
+            let mut jnext = None;
+            if tr.chain.has_pair() {
+                match tr.chain.solve(next, chain_held, m.kind != MoveKind::Rapid) {
+                    Ok(s) => {
+                        chain_held = s.held;
+                        jnext = Some(s.joints);
+                    }
+                    Err(why) => tracing::warn!("sim: {name}: the pose's joint angles are unsolved: {why}"),
+                }
+            }
+            let words1 = jnext.unwrap_or(next);
+            let dabc = [words1[0] - words[0], words1[1] - words[1], words1[2] - words[2]];
             let (pl, rl) = if m.is_finite() {
                 move_legs(m, tr, dabc)
             } else {
@@ -720,9 +799,11 @@ pub fn script<'a>(
                 abc: (held, next),
                 pl,
                 rl,
+                rot: jnext.map(|j| (words, j)),
                 work: None,
             });
             held = next;
+            words = words1;
             cum += secs;
             sc.cum.push(cum);
         }
@@ -760,6 +841,7 @@ pub fn script<'a>(
             }
         }
         last = Some(here); // the last finite point the timeline saw
+        last_words = words; // the joint words the program ended holding (#4500)
     }
     sc.total = cum;
     sc

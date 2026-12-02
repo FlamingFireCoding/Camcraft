@@ -786,6 +786,7 @@ name = "camcraft-cl"
 version = "0.28.0"
 dependencies = [
  "camcraft-geometry",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
 ]

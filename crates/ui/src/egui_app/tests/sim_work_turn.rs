@@ -40,6 +40,7 @@ fn posed_script(op: &str, work: Option<WorkTurn>) -> Script {
         abc: ([90.0, 0.0, 0.0], [90.0, 0.0, 0.0]),
         pl: 1.0,
         rl: 0.0,
+        rot: None,
         work,
     });
     sc.cum.push(1.0);

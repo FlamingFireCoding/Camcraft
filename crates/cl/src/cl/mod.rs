@@ -37,6 +37,7 @@ mod rotary_unwind;
 pub mod text;
 pub mod transform;
 mod thread;
+pub mod tilt_chain;
 mod torch;
 mod torch_signal;
 mod touch;

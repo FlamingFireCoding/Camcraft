@@ -119,6 +119,7 @@ mod transport_precalc;
 // #4266: the sim playback's work turn as the scene draws it.
 mod sim_work_turn;
 mod sim_op_steps;
+mod sim_rotary_words;
 mod page_layout;
 mod page_layout_windows;
 // #1119: the census of unnamed widgets, run from the layout tests.

@@ -362,8 +362,10 @@ fn milli_units(v: f64) -> i64 {
 }
 
 /// A finite pose angle as it is read back from the serialized stream.
+/// One implementation lives in `cl::tilt_chain` (the shared solve reads
+/// the same word, #4500); this is the stream's own door on it.
 pub(crate) fn lattice_angle(v: f64) -> f64 {
-    milli_units(v) as f64 / 1000.0
+    crate::cl::tilt_chain::lattice_angle(v)
 }
 
 pub use super::arc_start::is_unknown_arc_start_warning;

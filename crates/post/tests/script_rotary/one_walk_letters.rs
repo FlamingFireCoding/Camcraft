@@ -19,7 +19,7 @@
 
 use camcraft_post::cl::{Move, MoveKind, RotaryTravel, Toolpath, angles_to_axis};
 use camcraft_post::geometry::Point3;
-use camcraft_post::machine::tilt_chain::Chain;
+use camcraft_post::machine::tilt_chain;
 use camcraft_post::machine::{MachineCheck, parse_mch};
 use camcraft_post::post::{self, Dump, cnc, engine};
 
@@ -293,7 +293,7 @@ fn the_posted_joints_are_the_judged_joints_after_a_branch_change() {
     );
     // The posted joints: what chainAngles solves from the record's
     // letters, with the held state it keeps (#4417's own law).
-    let chain = Chain::of_machine(&m);
+    let chain = tilt_chain::of_machine(&m);
     let s1 = chain
         .solve(read[1], None, true)
         .expect("the first lean solves");
