@@ -47,6 +47,11 @@ pub struct Dialect {
     pub arc_radius_tolerance_mm: f64,
     pub chip_break_retract_mm: f64,
     pub initial_position: Point3,
+    /// `G80` is in the canned-cycle group, not in group 01 (the FANUC G-code table,
+    /// group 09). A `G80` block can then have axis words and a group 01 code: it
+    /// stops the cycle, and the axis words move in the group 01 mode. False
+    /// (RS-274/NGC): `G80` is a group 1 code, and axis words on its block are refused.
+    pub g80_in_cycle_group: bool,
 }
 
 impl Default for Dialect {
@@ -68,16 +73,19 @@ impl Dialect {
             arc_radius_tolerance_mm: 0.02,
             chip_break_retract_mm: 1.0,
             initial_position: Point3::ZERO,
+            g80_in_cycle_group: false,
         }
     }
 
-    /// Fanuc 3-axis milling profile (`G91.1`, `P` in milliseconds).
+    /// Fanuc 3-axis milling profile (`G91.1`, `P` in milliseconds, `G80` in the
+    /// canned-cycle group).
     #[must_use]
     pub fn fanuc() -> Self {
         Self {
             name: "fanuc".to_string(),
             cycle_dwell_unit: DwellUnit::Milliseconds,
             g4_dwell_unit: DwellUnit::Milliseconds,
+            g80_in_cycle_group: true,
             ..Self::rs274()
         }
     }

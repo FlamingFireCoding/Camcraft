@@ -588,6 +588,10 @@ fn viewport_panel(
         crate::move_drag::cancel(state);
         crate::turn_drag::cancel(state);
     }
+    // #4565: Escape drops the Model page's alignment draft and its preview.
+    if crate::model_align_pick::live(state).is_some() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        crate::model_align_pick::cancel(state);
+    }
     // The window lost focus (Alt+Tab) or the pointer left it mid-drag: the
     // release may never arrive, or arrive later from elsewhere - drop the
     // drag so that no later release sends a move or a turn.

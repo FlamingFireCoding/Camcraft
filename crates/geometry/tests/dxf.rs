@@ -14,6 +14,9 @@ mod blocks;
 mod sketch_recipe;
 #[path = "dxf/curves.rs"]
 mod curves;
+// #4581: move chains between layers, split a multi-part sketch.
+#[path = "dxf/sketch_edit.rs"]
+mod sketch_edit;
 
 fn drawing(header: &str, tables: &str, entities: &str) -> String {
     format!(

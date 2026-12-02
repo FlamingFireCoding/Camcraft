@@ -28,6 +28,7 @@ millSpindleReverse = true; // reads PARAM MillSpindle (#988): M4 for a left-hand
 programUnits = "mm inch"; // #902: writes the document's unit (postOptions.Units), G21 / G20
 endUnits = "G20 G21";     // #596 / #2189: switches end units before M30 when asked
 coolantModes = true;      // #3446: reads PARAM Coolant (#112/#150)
+partInSpindle = true; // #4486: writes a part-in-spindle section (PARAM PartInSpindle): the stock's G43 H, the table station's work offset and M3/M4, no M6; the engine refuses the section for a post without it
 
 declaredOptions = {
   showSequenceNumbers: {
@@ -61,7 +62,9 @@ explainWords = {
   "G38.2": "PROBE TOWARD CONTACT", // LinuxCNC G-code reference, G38.2-G38.5: probing toward contact
   "G59.1": "WORK OFFSET 7", // LinuxCNC G-code reference, G54-G59.3: coordinate system 7
   "G59.2": "WORK OFFSET 8", // LinuxCNC G-code reference, G54-G59.3: coordinate system 8
-  "G59.3": "WORK OFFSET 9"  // LinuxCNC G-code reference, G54-G59.3: coordinate system 9
+  "G59.3": "WORK OFFSET 9", // LinuxCNC G-code reference, G54-G59.3: coordinate system 9
+  M207: "THROUGH-SPINDLE COOLANT ON",  // #4519: Tormach's "Supported M-Codes Reference" (1500MX)
+  M210: "THROUGH-SPINDLE COOLANT OFF"  // #4519: the same page
 };
 
 // Determinism law: no timestamps, no randomness - the same stream
@@ -71,6 +74,9 @@ explainWords = {
 var wcsWord = "G54";       // from the WorkOffset PARAM
 var wcsIndex = 1;          // the offset number wcsWord writes (#931)
 var spinRev = false;       // PARAM MillSpindle reverse (#988): this section's spindle runs M4
+var pisH = 0;              // PARAM PartInSpindle (#4486): the stock's length-offset register; 0 = a milling section
+var pisSide = "";          // PARAM TableStationSide (#4486): "-X" or "+X" (the engine mirrored a +X section)
+var pisSpin = "";          // PARAM TableStationSpindle (#4486): "M3" or "M4", the station's own word
 var compG = "";            // G41/G42/G40 pending for the next straight block (#39, #4228)
 var compD = "";            // D<tNo>
 var compOn = false;        // compensation is active
@@ -140,6 +146,7 @@ function tapPitchHolds(feed) {
 var seqNum = 0;
 var seqNextForce = false;
 var secStarted = 0;
+var nRefused = false;      // #4520: the N limit warning, once per program
 function optBool(k, def) {
   return typeof postOptions !== "undefined" && postOptions && typeof postOptions[k] === "boolean" ? postOptions[k] : def;
 }
@@ -149,9 +156,18 @@ function optInt(k, def) {
 function optStr(k, def) {
   return typeof postOptions !== "undefined" && postOptions && typeof postOptions[k] === "string" ? postOptions[k] : def;
 }
+// #4520: PathPilot takes N0 to N99999999 (Tormach's public PathPilot
+// programming documentation). Past that, no N word is written.
 function nextSeq() {
   if (seqNum <= 0) seqNum = optInt("sequenceNumberStart", 10);
   else seqNum += optInt("sequenceNumberIncrement", 10);
+  if (seqNum > 99999999) {
+    if (!nRefused) {
+      nRefused = true;
+      msg("sequence number N" + seqNum + " exceeds PathPilot N99999999 limit; turn block numbers off or lower the start or increment");
+    }
+    return "";
+  }
   return "N" + seqNum;
 }
 function isCommentOnly(a) {
@@ -171,7 +187,8 @@ function block(words) {  // join the non-empty words onto one line
     if (!commentOnly) {
       var mode = optStr("showSequenceNumbers", "off");
       if (mode === "every-block" || ((mode === "tool-change" || mode === "op-start") && seqNextForce)) {
-        prefix = nextSeq() + " ";
+        var n = nextSeq();
+        if (n) prefix = n + " ";
         seqNextForce = false;
       }
     }
@@ -544,6 +561,9 @@ function onParameter(name, value) {
   if (name === "Smoothing") { smoothTol = Number(value) || 0; return; }
   if (name === "SmoothingMode") { smoothMode = String(value || ""); return; }
   if (name === "Coolant") { coolantAsk = String(value || "flood"); return; }  // #3446
+  if (name === "PartInSpindle") { pisH = Number(value) || 0; return; }  // #4486
+  if (name === "TableStationSide") { pisSide = String(value || ""); return; }
+  if (name === "TableStationSpindle") { pisSpin = String(value || ""); return; }
   commentParam(name, value);
   if (name === "AfterOperation") { afterAsk = String(value || ""); return; }
   if (name === "SetupChange") { setupNext = clean(value); return; }
@@ -636,6 +656,39 @@ function smoothOff() {
   smoothMode = "";
 }
 
+// #4486: a part-in-spindle section. The mill spindle holds the stock in
+// a collet and turns it; the section's lathe tool stands on the table at
+// its own work offset (already stated on the preamble's line), whose
+// zero is the tool's tip on the spindle centre line. So there is no tool
+// change: one G43 H<register> applies the STOCK's length (collet nose to
+// stock end), restated at every station because a milling section of the
+// same file may have changed it. Z then goes straight up in machine
+// coordinates (G53, liftZ). The first traverse then states its work
+// clearance Z before crossing X Y (xyFirst), even for a table station.
+// X is a radius: a mill control has no diameter mode (LinuxCNC G-code
+// reference: G7 is lathe diameter mode), and the engine has already
+// mirrored a +X station's section, so the words are written as they come.
+function stationPreamble() {
+  if (pisSpin !== "M3" && pisSpin !== "M4") {
+    msg("part-in-spindle section" + inOp() + " states no table station spindle word (M3 or M4)");
+  }
+  if (compOn) msg("table station change before cutter compensation cancel (G40)");
+  note("PART IN SPINDLE - TABLE TOOL " + (toolName || "?") + " AT " + wcsWord + " ON THE " + pisSide + " SIDE - X IS A RADIUS");
+  // The initial holding is unknown, and a prior section may have held a
+  // cutter or different stock. Require loading before the stock offset
+  // or any station motion, even when setup changes are set to Continue.
+  block(["M5"]);
+  spindleOn = false;
+  block(["(MSG, LOAD STOCK" + (setupName ? " FOR " + setupName : "") + " - G43 H" + ni(pisH) + ")"]);
+  block(["M0"]);
+  toolKind = ""; toolCr = 0;  // the tool is named above; no T word is written
+  block(["G43", "H" + ni(pisH)]);
+  liftZ();
+  toolWait = false;
+  loadedTool = null;         // the spindle holds the stock: a milling section after this one changes its tool
+  xyUnknown = true;
+}
+
 function startPreamble() {
   if (sectionOpen) return;
   sectionOpen = true;
@@ -648,9 +701,13 @@ function startPreamble() {
   opNotes();
   // #1649: the operator reads why every sign on a flipped axis is the other one.
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
-  block(["G17", "G90", wcsWord, "G40", "G49", "G80"]);
+  var pis = pisH > 0;       // #4486: the spindle holds the stock, the tool stands on the table
+  // G49 would cancel the stock's length offset between two stations.
+  block(["G17", "G90", wcsWord, "G40", pis ? "" : "G49", "G80"]);
   planeG = 17;              // the preamble states the plane
-  if (toolWait) {
+  if (pis) {
+    stationPreamble();
+  } else if (toolWait) {
     if (compOn) msg("tool change before cutter compensation cancel (G40)");
     toolNote();
     // The initial spindle tool is unknown. Only a repeated tool that this
@@ -676,9 +733,12 @@ function startPreamble() {
   // A touch probe (#108, #362) states 0 rpm: no spindle start, no belt
   // note and no cutting fluid on a probe stylus.
   var touchProbe = spindleWait && !(sRpm > 0);
+  if (pis && !(spindleWait && sRpm > 0)) {
+    msg("part-in-spindle section" + inOp() + " states no spindle speed - the part must turn under a table tool");
+  }
   if (spindleWait && sRpm > 0) {
     block([beltNote(sRpm)]);
-    block(["S" + ni(sRpm), spinRev ? "M4" : "M3"]);
+    block(["S" + ni(sRpm), pis ? pisSpin : (spinRev ? "M4" : "M3")]);
     spindleOn = true;
   }
   if (probeStop) { block(["M5"]); spindleOn = false; }
@@ -707,6 +767,11 @@ function endPreamble() {
   smoothOff();
   if (inCycle) block(["G80"]);
   inCycle = false;
+  // #4519: PathPilot's through-spindle coolant (M207, the 1500MX) has
+  // its own stop word, M210 (Tormach's "Supported M-Codes Reference").
+  // No Tormach page says that M9 stops it, so M210 goes first and M9
+  // stays. A shop's own through-spindle word keeps M9 only: never guessed.
+  if (coolant === "M207") block(["M210"]);
   if (coolant) block(["M9"]);
   coolantAsk = "flood";      // #3446: the next section states its own ask
   block(["M5"]);
@@ -744,7 +809,7 @@ function afterOp() {
 }
 
 function onSection() { seatKnown = false; startPreamble(); }
-function onSectionEnd() { endPreamble(); wcsFlip = ""; hopZ = null; clearZ = null; }  // #1028: the next section states its own hop
+function onSectionEnd() { endPreamble(); wcsFlip = ""; hopZ = null; clearZ = null; pisH = 0; pisSide = ""; pisSpin = ""; }  // #1028: the next section states its own hop; #4486: and its own station
 
 // ------------------------------------------------------- the 4th axis
 // #785. A rotary table about X (Tormach's microARC 4 or the older 4th-axis

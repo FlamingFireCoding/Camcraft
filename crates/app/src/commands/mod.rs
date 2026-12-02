@@ -23,6 +23,8 @@ pub mod import_model;
 pub mod import_dxf;
 pub mod import_svg;
 pub mod move_sketch;
+// #4581: move chains of a profile to a layer, split a profile into parts.
+pub mod sketch_edit;
 // #2679: typed text placed as a profile of engraving strokes.
 pub mod insert_text;
 pub mod sketch_recipe;
@@ -35,6 +37,7 @@ pub mod profile_fixture;
 pub mod load_machine;
 // #561: locate the part in a fixture (or the fixture on the part) by mates.
 pub mod locate;
+pub mod align_model;
 pub mod move_model;
 pub mod operation;
 pub mod post;
@@ -131,11 +134,13 @@ pub use import_model::ImportModel;
 pub use insert_text::{InsertText, TextOptions};
 pub use insert_outline_text::{InsertOutlineText, OutlineTextOptions};
 pub use move_sketch::MoveSketch;
+pub use sketch_edit::{MoveChainsToLayer, SplitSketch};
 pub use sketch_recipe::{AddQuickOp, CreateSketchRecipe, EditSketchRecipe, RecipePlacement};
 pub use insert_fixture::InsertFixture;
 pub use profile_fixture::{DeriveFixtureProfile, InsertProfileFixture, SetFixtureProfile};
 pub use load_machine::LoadMachine;
 pub use locate::{Locate, LocateFixture, LocatePart};
+pub use align_model::AlignModelToZPlane;
 pub use move_model::MoveModel;
 pub use operation::{
     ApplyCutRecipe, ChangeOperationKind, ClearToolpath, CreateOperation, DeleteOperation, EditOperationLinks,

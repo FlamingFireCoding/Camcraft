@@ -219,7 +219,7 @@ fn segments_cross(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
 }
 
 /// An open run affects a ring if it enters its interior or touches its boundary.
-fn run_affects_ring(run: &[Point2], ring: &Contour) -> bool {
+pub(super) fn run_affects_ring(run: &[Point2], ring: &Contour) -> bool {
     let Some(region) = &ring.region else {
         return false;
     };

@@ -88,6 +88,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         mut material,
         frame,
         hs,
+        radial,
         mut stock_facets,
         mut stock_aabb,
         analytic_stock,
@@ -198,6 +199,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             || region_for_job(&mut picked_region, &mut section_z, &src, &params, &material, None),
             // #1053: the kerf law gives a coarse model's excess back.
             (&material.facets, material.excess, material.file_tolerance),
+            // #4586: the plate of an edge start is the setup's stock outline.
+            || stock_facets.as_deref().and_then(|f| slice::project(f, FOOTPRINT_SAMPLES).ok()).filter(|r| !r.is_empty()),
         );
     }
     // The waterjet cut (#1883) is its own law too: picked contours (or
@@ -440,7 +443,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
 
     // Region + path per kind. The level transitions and links (M11.2)
     // are read once: every ladder kind hands them to its generator.
-    let mut lk = params.links().copied().unwrap_or_else(|| params.default_links());
+    let mut lk = params.generation_links();
     // M11.3: the tool says whether an entry may plunge into solid - laid
     // over the generation's copy only, never stored in the op.
     lk.approach.center_cutting = tool.center_cutting;
@@ -1352,7 +1355,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #4976: and by its flute length, where the tip's arc ends.
             let judged = verify::Cutter::judged(&geom, Some(cutter));
             let tip = crate::links::Approach { tool_corner: judged.corner_r, tool_flute: judged.flute_len, ..lk.approach };
-            let pp = Pocket3DParams {
+            let mut pp = Pocket3DParams {
                 links: crate::links::Links { approach: tip, ..lk },
                 tool_diameter: d,
                 stepover: *stepover,
@@ -1398,25 +1401,25 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #3329: the start / exit picks seat each level's passes; no
             // pick is the match below, move for move.
             let seam = machining3d::LevelSeam::of(&params.path_picks());
-            let generated = match &avoid_spec {
+            let ladder = |pp: &Pocket3DParams| match &avoid_spec {
                 spec if !seam.is_empty() => {
-                    machining3d::pocket3d_picked(&material.facets, &region, air_stock, &pp, *shell, mask, spec.as_ref(), &seam)
+                    machining3d::pocket3d_picked(&material.facets, &region, air_stock, pp, *shell, mask, spec.as_ref(), &seam)
                 }
                 spec if troch => {
-                    machining3d::pocket3d_trochoidal(&material.facets, &region, &pp, *rest_rough, mask, spec.as_ref())
+                    machining3d::pocket3d_trochoidal(&material.facets, &region, pp, *rest_rough, mask, spec.as_ref())
                 }
                 Some(spec) if air_stock.is_some() => machining3d::pocket3d_open_avoid(
                     &material.facets,
                     &region,
                     air_stock,
-                    &pp,
+                    pp,
                     mask,
                     spec,
                 ),
                 Some(spec) => machining3d::pocket3d_avoid(
                     &material.facets,
                     &region,
-                    &pp,
+                    pp,
                     *rest_rough,
                     *shell,
                     mask,
@@ -1426,10 +1429,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // The level ladder, and its rest-closing sibling:
                     // planes all the way down (M2.1b).
                     (false, false) => {
-                        machining3d::pocket3d_open_prev(&material.facets, &region, air_stock, &pp, mask)
+                        machining3d::pocket3d_open_prev(&material.facets, &region, air_stock, pp, mask)
                     }
                     (false, true) => {
-                        machining3d::pocket3d_with_rest_prev(&material.facets, &region, &pp, mask)
+                        machining3d::pocket3d_with_rest_prev(&material.facets, &region, pp, mask)
                             .map(|(p, _)| p)
                     }
                     // The offset shells (M2.5 F): the same XY plan, the
@@ -1438,19 +1441,33 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // answering at the waterline, exactly where the plain
                     // ladder's rings already stood.
                     (true, false) => {
-                        machining3d::pocket3d_offset_prev(&material.facets, &region, &pp, mask)
+                        machining3d::pocket3d_offset_prev(&material.facets, &region, pp, mask)
                     }
                     (true, true) => {
                         machining3d::pocket3d_offset_with_rest_prev(
                             &material.facets,
                             &region,
-                            &pp,
+                            pp,
                             mask,
                         )
                         .map(|(p, _)| p)
                     }
                 },
             };
+            let mut generated = ladder(&pp);
+            // #4749: the stock a Top below the raw or faced top leaves
+            // standing over the region (#1559, as the 2D ladders read it):
+            // where the plain entry rapids down into it, the ladder runs
+            // again with the carried top, so each descent starts over it
+            // and feeds down. A path whose entries stay in air keeps its
+            // moves byte for byte.
+            if let Ok(path) = &generated
+                && let Some(m) = carry_need!(&region, path)
+            {
+                pp.links.approach.material_top = Some(m);
+                lk.approach.material_top = Some(m);
+                generated = ladder(&pp);
+            }
             let path = match generated {
                 Ok(path) => path,
                 // The ladder's words are "the model fills the pocket"
@@ -1476,6 +1493,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             direction_angle,
             stepover,
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -1515,6 +1533,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: *stepover,
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -1827,11 +1846,13 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             }
             super::multiaxis_deburr_op::audit_stock(stock_facets.as_deref(), m_gen, frame.as_ref())?;
             let cone_d = super::multiaxis_deburr_op::cone_diameter(&tool, &tool_name)?;
+            // #3568: Axis4 turns about the mounted machine's own tilting rotary.
+            let rotary = super::multiaxis_deburr_op::axis4_rotary(&params, machine_rotaries.as_ref())?;
             let region = region_for_job(&mut picked_region, &mut section_z, &src, &params, m_gen, frame.as_ref())?;
             let chains = drive_chains.take().ok_or_else(|| unreached("deburr chains"))??;
             let (include, exclude) = chains.split_at(super::deburr_picks::picked(&src).min(chains.len()));
             let window = (hl.clearance, req_z(hl.top, "Window Top Z")?, req_z(hl.bottom, "Window Bottom Z")?);
-            let kp = super::multiaxis_deburr_op::kernel_params(&params, window, tool.tip_angle, cone_d, shank_of(&tool))
+            let kp = super::multiaxis_deburr_op::kernel_params(&params, window, tool.tip_angle, cone_d, shank_of(&tool), rotary)
                 .ok_or_else(|| unreached("multi-axis deburr params"))?;
             let path = crate::multiaxis::multiaxis_deburr(&material.facets, &kp, &finishing3d::DeburrEdges { include, exclude })?;
             super::plunge_solid::audit_posed(
@@ -1849,6 +1870,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // pattern combo runs, with the axis stamp bolted on.
         OpParams::Contour5D {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -1860,6 +1882,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         | OpParams::Parallel5D {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -1907,6 +1930,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: if is_contour { None } else { stepover },
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -1959,6 +1983,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // for, so it reads back below, the twins' stepover trick.
         OpParams::Swarf {
             tolerance,
+            chord_tolerance,
             stepover,
             feed,
             plunge_feed,
@@ -1970,6 +1995,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         | OpParams::AdvancedSwarf {
             tolerance,
+            chord_tolerance,
             stepover,
             feed,
             plunge_feed,
@@ -2008,6 +2034,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: *stepover,
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -2048,6 +2075,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // the surface normal's.
         OpParams::RotaryContour {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -2058,6 +2086,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         | OpParams::RotaryParallel {
             tolerance,
+            chord_tolerance,
             feed,
             plunge_feed,
             climb,
@@ -2100,6 +2129,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: if is_contour { None } else { stepover },
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -2142,9 +2172,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             };
             let picked = super::rotary_picks::usable(rotary_picks.take(), &material.facets, &ax)?;
             let run = |q: &Finish3DParams| if is_contour {
-                crate::multiaxis::rotary_contour_stated(&material.facets, ax, q, &axis)
+                crate::multiaxis::rotary_contour_stated(&material.facets, ax, q, &axis, radial.into())
             } else {
-                crate::multiaxis::rotary_parallel_over_stated(&material.facets, stock_facets.as_deref(), picked.as_deref(), ax, q, &axis)
+                crate::multiaxis::rotary_parallel_over_stated(&material.facets, stock_facets.as_deref(), picked.as_deref(), ax, q, &axis, radial.into())
             };
             // M13.5 B: the letter is the machine's. The line the
             // kernel will turn about - stated (#2772) or fitted - must
@@ -2276,6 +2306,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 ax,
                 &pp,
                 &axis,
+                radial.into(),
             )?;
             // Issue #33: on the spindle's C the path states its angle,
             // split to the verify budget so the machine's C-linear
@@ -2404,6 +2435,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // twins', field for field.
         OpParams::Flow5D {
             tolerance,
+            chord_tolerance,
             stepover,
             feed,
             plunge_feed,
@@ -2436,6 +2468,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stepover: *stepover,
                 tool_diameter: d,
                 tolerance: *tolerance,
+                chord_tolerance: *chord_tolerance,
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
                 top_z: req_z(hl.top, "Top of Part Z")?,
@@ -2567,6 +2600,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             feed,
             plunge_feed,
             climb,
+            link_style,
             lead_deg,
             lag_deg,
             max_tilt_deg,
@@ -2620,12 +2654,30 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 feed: *feed,
                 plunge_feed: *plunge_feed,
                 climb: *climb,
+                link_style: *link_style,
             };
             // M13.5 B: the letter is the machine's. The line the
             // kernel will turn the part about - stated (#2772) or
             // fitted - must be a rotary the mounted machine states
             // (A/B on a table, or the spindle's C - issue #33).
             let spindle_c = super::rotary_gate::letter_gate(machine_rotaries.as_ref(), lines.as_ref().map(|_| &ax), &material.facets, "Rotary Flow")?;
+            // #5084, decision 3: a spiral link keeps the tool in the
+            // cut a whole band, and the C unwind law rewinds only at
+            // clear retract links (cl::unwind_c) - a limited C travel
+            // cannot hold the continuous wind. Refused by name before
+            // a move is planned; the Lift link style is the way back.
+            if *link_style == crate::multiaxis::RotaryLinkStyle::Spiral
+                && spindle_c.is_some()
+                && let Some((c_lo, c_hi)) = super::rotary_gate::c_travel(machine_rotaries.as_ref())
+            {
+                let model = machine_rotaries.as_ref().map_or("this machine", |m| m.0.as_str());
+                return Err(GenError::Invalid(format!(
+                    "Rotary Flow: the spiral link keeps the tool in the cut a whole band with no \
+                     retract link to unwind the C at; {model}'s C travel {c_lo:.3}..{c_hi:.3} deg is \
+                     limited and cannot hold the continuous wind - use the Lift link style, or a \
+                     machine whose C turns without limit"
+                )));
+            }
             let path = crate::multiaxis::rotary_flow(&chains, &material.facets, &ax, &fp, &axis)?;
             super::plunge_solid::audit_posed(
                 "Rotary Flow", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,
@@ -2884,6 +2936,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 inside: *side == Side::Inside,
             };
             match &src {
+                _ if sketch_contour.is_some() => {
+                    let plan = sketch_contour.take()
+                        .ok_or_else(|| unreached("chamfer sketch geometry"))??;
+                    super::chamfer_sketch::generate_plan(plan, &cp, *tolerance, area.take())?
+                }
                 SrcRef::Selection(_) => {
                     let (loops, runs, _) = contour_sel
                         .take()

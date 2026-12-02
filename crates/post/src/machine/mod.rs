@@ -29,6 +29,8 @@ pub use laser::laser_refusals;
 mod rows;
 mod stated_travel;
 mod swing;
+pub mod tilt_chain;
+mod tilt_solve;
 pub use swing::{turns_work, work_length_refusals, WORK_LENGTHS};
 mod tooling;
 pub mod reservations;

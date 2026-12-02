@@ -47,6 +47,9 @@ pub struct GenJob {
     /// arithmetic and belongs to `run_job`. A tilted op's reference
     /// heights are read along its tool axis (`fold_height`, #2389).
     pub(super) hs: ResolvedHeights,
+    /// #2774: the rotary kinds' radial heights, resolved against the same
+    /// world (all `None` for every other kind and every Z-plane rotary op).
+    pub(super) radial: super::radial_heights::ResolvedRadial,
     pub(super) stock_facets: Option<Vec<Triangle>>,
     pub(super) stock_aabb: Option<(Point3, Point3)>,
     // Sampled mesh stock can miss narrow features; only analytic stock credits this advisory.
@@ -199,6 +202,8 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     // and, for Wire Contour, the machine condition pair validated against it.
     let (tool, body, lathe_body, neck) = super::tool_gate::job_tool(world, op)?;
     let wire = super::wire_op::job_wire(world, op)?;
+    // Loaded Left/Right rows cannot fall back to ordinary solid contouring.
+    super::contour_chain_rows::generation_check(world, &op.src, &op.params)?;
     let setup = op.setup.as_deref();
     // #326: an op this slice has not verified in an aligned setup is
     // refused by name here, at the one door every generation passes -
@@ -253,6 +258,10 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     let fold_frame = opframe.checked_frame().ok().flatten();
     let hs = resolve_params_folded(world, setup, Some(&op.src), &op.params, fold_frame.as_ref())
         .map_err(GenError::Invalid)?;
+    // #2774: the rotary kinds' radial heights, resolved against the same
+    // world so the generator reads numbers, never a source.
+    let radial = super::radial_heights::resolve_radial(world, setup, Some(&op.src), &op.params)
+        .map_err(GenError::Invalid)?;
 
     // The 3+2 wrap (M5.1 B), read through the seam: the same refusal,
     // the same words, at the same statement - one construction site.
@@ -283,7 +292,8 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
             return Err(GenError::Invalid("area boundaries cannot clip sketch mark strokes - pick the chains or layers to mark".into()));
         }
     }
-    let picked_region = if sketch_mark.is_some() || super::contour_sketch::is_sketch_contour(world, &op.src, &op.params) {
+    let sketch_chamfer = super::chamfer_sketch::is_sketch_chamfer(world, &op.src, &op.params);
+    let picked_region = if sketch_mark.is_some() || sketch_chamfer || super::contour_sketch::is_sketch_contour(world, &op.src, &op.params) {
         None
     } else if super::area_sketch::is_sketch_area(world, &op.src, &op.params) {
         Some(super::area_sketch::resolve_region(world, &op.src, &op.params))
@@ -324,8 +334,12 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         .then(|| super::wire_sketch::resolve(world, op, op_name, &hs))
         .transpose().map_err(GenError::Invalid)?;
     let wire_ruled = super::wire_ruled::picks_of(world, op);
-    let sketch_contour = super::contour_sketch::is_sketch_contour(world, &op.src, &op.params)
-        .then(|| super::contour_sketch::resolve_plan(world, &op.src, &op.params));
+    let sketch_contour = if sketch_chamfer {
+        Some(super::chamfer_sketch::resolve_plan(world, &op.src, &op.params))
+    } else {
+        super::contour_sketch::is_sketch_contour(world, &op.src, &op.params)
+            .then(|| super::contour_sketch::resolve_plan(world, &op.src, &op.params))
+    };
     let contour_sel = match (&op.params, &op.src) {
         // The plasma cut and 2D Chamfer read their picks the contour's
         // way (#670, #2988): closed rings AND open runs, each cut as
@@ -518,6 +532,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         material,
         frame,
         hs,
+        radial,
         stock_facets,
         stock_aabb,
         analytic_stock,

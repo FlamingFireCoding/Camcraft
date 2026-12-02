@@ -36,6 +36,7 @@ fn plasma_stream() -> String {
         pierce_delay: None,
         auto_feed: true,
         reversed: false,
+        edge_start: false,
     });
     cnc::serialize(&[
         cnc::Record::Param { name: "OperationName".into(), value: json!("Cut1") },

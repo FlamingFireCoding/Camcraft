@@ -9,7 +9,8 @@
 //! app::cli, app::tool_library, app::commands (tool_import),
 //! app::operation (detect_holes, #312), app::mcp::pockets (detect_pockets, #35),
 //! app::pattern_folder, app::commands::pattern_folder, app::mcp::pattern_tools (#3012),
-//! app::commands::face_to_size, app::mcp::face_to_size_tools (#3196).
+//! app::commands::face_to_size, app::mcp::face_to_size_tools (#3196),
+//! app::commands::align_model, app::mcp::model_align_tools (#4565).
 
 mod common;
 #[path = "mcp/add_tool_spindle_warning.rs"]
@@ -34,6 +35,9 @@ mod mcp_open;
 // #3449: every accepted field of a kind, optional ones and enum words.
 #[path = "mcp/hole_pattern.rs"]
 mod hole_pattern;
+// #4565: align_model_to_z_plane over AlignModelToZPlane.
+#[path = "mcp/model_align.rs"]
+mod model_align;
 #[path = "mcp/nested_unknown_keys.rs"]
 mod nested_unknown_keys;
 #[path = "mcp/op_type_fields.rs"]
@@ -79,6 +83,9 @@ mod part_in_spindle;
 // #4608: the New setup guide's Finish as one undo step.
 #[path = "mcp/setup_guide.rs"]
 mod setup_guide;
+// #3568: the Multi-Axis Deburr's Axis4 reads the machine's tilting rotary.
+#[path = "mcp/multiaxis_deburr_rotary.rs"]
+mod multiaxis_deburr_rotary;
 
 use camcraft_app::mcp::{self, Server};
 

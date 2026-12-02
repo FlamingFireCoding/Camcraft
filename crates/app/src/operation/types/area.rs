@@ -60,13 +60,38 @@ pub struct ExtraBoundary {
     pub shape: BoundaryShape,
 }
 
-/// Which side of an open (or closed) boundary is machined. Inside is the
-/// side that holds more of the operation's own area (what the selection
-/// or source encloses) - the part's side; Outside the other one.
+/// Inside/Outside select a closed contour or Boundary material side.
+/// Left/Right select an open sketch Contour's tool side along its authored
+/// direction after explicit reversal. Boundary controls refuse Left/Right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChainSide {
     Inside,
     Outside,
+    /// Cutter left of an open sketch chain, after its explicit reversal.
+    Left,
+    /// Cutter right of an open sketch chain, after its explicit reversal.
+    Right,
+}
+
+impl ChainSide {
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Inside => "inside",
+            Self::Outside => "outside",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    /// Boundary controls choose an enclosed material side, not an authored run side.
+    #[must_use]
+    pub const fn is_material_side(self) -> bool {
+        match self {
+            Self::Inside | Self::Outside => true,
+            Self::Left | Self::Right => false,
+        }
+    }
 }
 
 /// A boundary the user draws instead of the selection's own: an open
@@ -146,7 +171,7 @@ impl AreaControls {
                 BoundaryShape::Picks(p) => !p.is_empty(),
                 BoundaryShape::Stock | BoundaryShape::Silhouette => true,
             })
-            && self.open.as_ref().is_none_or(|o| !o.picks.is_empty())
+            && self.open.as_ref().is_none_or(|o| !o.picks.is_empty() && o.side.is_material_side())
     }
 
     /// Every pick the controls reference (boundaries, open chain, and Do not touch),

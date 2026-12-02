@@ -36,6 +36,7 @@ mod mach4_post;
 mod mach4_safe_start;
 mod mazak_feed_mode;
 mod mazak_spindle_words;
+mod plasma_resume;
 mod sinumerik_810m_post;
 mod tormach_coolant;
 mod tormach_post;

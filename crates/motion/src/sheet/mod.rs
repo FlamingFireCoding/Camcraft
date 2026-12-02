@@ -1,7 +1,8 @@
 //! The shared 2D sheet-cutting kernel (#1883): contour nesting and the
 //! inner-first cut order, the kerf ring of one contour and the walks
 //! along it, the kerf and cover laws, the ring by arc length, and the
-//! one-sided offset of an open run. Plasma, wire EDM and waterjet cut
+//! one-sided offset of an open run, and the path rules and action
+//! points (#4583). Plasma, wire EDM and waterjet cut
 //! with it; each names itself in the refusals by its [`Voice`].
 //!
 //! Provenance: moved out of `plasma` (#670, #672) and `wire_edm`
@@ -12,9 +13,20 @@
 pub mod arclen;
 pub mod laws;
 pub mod lead;
+pub mod lead_plan;
 pub mod nest;
 pub mod open;
+pub mod order;
+#[cfg(test)]
+mod plan_tests;
+// #4588: the crop cut and the skeleton chops, laid after every part cut.
+pub mod remnant;
+#[cfg(test)]
+mod remnant_tests;
 pub mod ring;
+pub mod start;
+pub mod rules;
+pub mod rules_apply;
 
 use crate::cl::ContourRole;
 use crate::machining2d::GenError;

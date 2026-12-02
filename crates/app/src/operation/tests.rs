@@ -294,6 +294,7 @@ fn advanced_swarf_stamp_moves_with_passes() {
     let world = crate::world::new_world();
     let ladder = |passes: u32| OpParams::AdvancedSwarf {
         tolerance: 0.05,
+        chord_tolerance: None,
         stepover: None,
         clearance_z: Height::fixed(25.0),
         retract_z: None,
@@ -317,6 +318,7 @@ fn advanced_swarf_stamp_moves_with_passes() {
     assert_eq!(digest(&ladder(2)), digest(&ladder(2)));
     let plain = OpParams::Swarf {
         tolerance: 0.05,
+        chord_tolerance: None,
         stepover: None,
         clearance_z: Height::fixed(25.0),
         retract_z: None,
@@ -343,10 +345,15 @@ fn rotary_twins_stamp_apart_and_with_their_stepover() {
     let world = crate::world::new_world();
     let contour = OpParams::RotaryContour {
         tolerance: 0.05,
+        chord_tolerance: None,
         clearance_z: Height::fixed(25.0),
         retract_z: None,
         top_z: Height::fixed(10.0),
         bottom_z: Height::fixed(-5.0),
+        clearance_r: None,
+        retract_r: None,
+        top_r: None,
+        bottom_r: None,
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,
@@ -358,11 +365,16 @@ fn rotary_twins_stamp_apart_and_with_their_stepover() {
     };
     let parallel = |stepover: Option<f64>| OpParams::RotaryParallel {
         tolerance: 0.05,
+        chord_tolerance: None,
         stepover,
         clearance_z: Height::fixed(25.0),
         retract_z: None,
         top_z: Height::fixed(10.0),
         bottom_z: Height::fixed(-5.0),
+        clearance_r: None,
+        retract_r: None,
+        top_r: None,
+        bottom_r: None,
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,
@@ -399,6 +411,8 @@ fn rotary_offset_stamp_moves_with_its_wrap_numbers() {
             clearance_z: Height::fixed(25.0),
             top_z: Height::fixed(10.0),
             bottom_z: Height::fixed(-5.0),
+            clearance_r: None,
+            top_r: None,
             stepdown,
             feed: 800.0,
             plunge_feed: 150.0,

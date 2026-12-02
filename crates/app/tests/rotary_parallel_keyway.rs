@@ -64,11 +64,16 @@ fn keyed_bar_toolpath() -> Toolpath {
     h.execute(&world, ImportModel::from_mesh("key", Mesh::from_facets(keyway_bar())));
     let op = OpParams::RotaryParallel {
         tolerance: 0.1,
+        chord_tolerance: None,
         stepover: Some(1.5),
         clearance_z: Height::fixed(25.0),
         retract_z: None,
         top_z: Height::fixed(10.2),
         bottom_z: Height::fixed(-10.2),
+        clearance_r: None,
+        retract_r: None,
+        top_r: None,
+        bottom_r: None,
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,

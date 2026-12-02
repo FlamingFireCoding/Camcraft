@@ -52,13 +52,33 @@ Blue shows the operation travel; dashed orange shows approach and retract; gray 
 
 A DXF profile belongs to a setup's stock; it is not a solid model. See
 [Place a DXF profile](@/guide/set-up/setups.md#place-a-dxf-profile).
-A 2D operation can name the profile as its source. **2D Contour, Trace,
-Engrave, Slot, 2D Pocket, 2D Adaptive and 2D Offset generate from picked
-chains or layers.** Other 2D kinds refuse by name and leave no toolpath.
+A 2D operation can name the profile as its source. **2D Contour, 2D
+Chamfer, Trace, Engrave, Slot, Trochoidal slot, 2D Pocket, 2D Adaptive
+and 2D Offset generate from picked chains or layers.** Other 2D kinds,
+including Face, refuse by name and leave no toolpath.
+2D Contour, 2D Chamfer, Trace and Engrave also generate from a whole
+profile. Chamfer requires closed chains; Contour, Trace and Engrave also
+support open chains with their own restrictions.
 A whole profile is refused as the source of 2D Pocket, Adaptive and
-Offset. Pick its closed chains or a layer. Import a solid model for a job
-you need to machine now. A profile has no model top or bottom: use stock
-or fixed height references.
+Offset. Pick the intended closed chains or a layer instead.
+Slot and Trochoidal slot require one picked slot outline or centerline,
+not the whole profile. Wire Contour, outside the milling group, supports
+one picked closed chain subject to its wire and stock checks.
+A profile has no model top or bottom: use stock or fixed height
+references. Tilted 3+2 operations on profiles are refused.
+
+For [2D Chamfer](#2d-chamfer), a drawn chain gives no permission to bevel
+a kept part. The selection-wide overlap check uses the sampled regions,
+with the curve and grid allowance described below. It is not an exact
+intersection test for the original curves. Identical chains and nested
+chains sharing a boundary are also refused. These checks apply before
+generation at every tip offset and material side, including Auto.
+Separate, strictly nested, edge-touching and point-touching sampled
+regions remain eligible, subject to the side, tool and offset-clearance
+checks below. Analytically nested curves closer than their sampling error
+can have crossing sampled boundaries and be refused. Tiny grid aliases
+can also turn a real touch into a coincident-boundary refusal; this is
+not a guarantee that every true touch or nested curve will generate.
 
 ## Face
 
@@ -118,6 +138,84 @@ bosses and bores. Choose it over a pocket when only the wall needs cutting.
 
 **Picks:** faces or closed edge chains for the wall; an open chain can be
 added as an open boundary.
+
+For a placed DXF profile, each open sketch chain has a **Centerline**,
+**Left** or **Right** choice under **Per-chain overrides**. Left and Right
+put the tool center one cutter radius plus **Stock to leave** from the
+chain. The first primitive in import order belonging to the chain defines
+its direction. Direct entities precede expanded INSERTs; a block's own
+items precede nested INSERTs. Mirroring is applied before this choice.
+Mixed primitive directions have no single drawn direction, so check the
+reported endpoints and preview. Left and Right use that direction after **Reverse**;
+changing the operation's climb setting changes cutting direction, not the
+chosen physical side. Centerline keeps the existing ride on the chain.
+An explicit Left/Right choice takes precedence over the operation Side
+setting for that chain. Closed sketch chains keep their Auto, Inside and
+Outside choices.
+
+Re-picking geometry or changing the source removes inherited Left/Right
+choices for chains no longer selected; Undo restores the source and its
+choices together. Old inactive Inside/Outside or Reverse rows have no
+effect. An explicitly supplied Left/Right row must name a selected open
+chain; otherwise it is refused by name, including after opening a project.
+If the selected profile cannot be read, CamCraft keeps its choices and
+reports the read error rather than silently clearing them.
+
+MCP uses the same setting in `set_operation_geometry`: a `sketch_chain`
+pick may carry `"side":"left"` or `"side":"right"`, with optional
+`"reverse":true`. Omit `side`, or give `null`, for an open centerline.
+For an open sketch chain, `list_features` returns `drawn_start` and
+`drawn_end` in world coordinates. Choose Left/Right looking from
+`drawn_start` toward `drawn_end`, then apply Reverse. Both fields are null
+for a closed chain. The older `start` and `end` fields keep their canonical
+order for existing clients and unchanged unset centerline travel; they do
+not identify the drawing direction.
+Inside/Outside on an open chain and Left/Right on a closed chain are
+refused by chain name. These per-chain choices do not change the
+**Boundaries** material-side controls or apply to 2D Chamfer.
+
+A sided sketch chain that self-touches, retraces or has a folded offset
+is refused by chain name. Its main ride, plunge, leads and lead extensions
+must clear the selected closed walls and sided open walls at cutting depth
+by cutter radius plus **Stock to leave**. The grazing allowance is the
+smaller of 0.01 mm and half that offset; actual contact still refuses.
+A lead that crosses another leg of that wall is refused even on stock-only
+jobs. Closed-chain paths are checked against the sided open walls too,
+including their source-top height when carried into the cut. A refusal
+names the wall and the chain being cut, or says it is a group when several
+closed loops are cut in one pass. Unset open centerlines are not walls
+and keep their requested motion, but their final cuts must also clear a
+sided wall in the same operation. Use a separate centerline operation for
+an intentional crossing. With no sided open chain, existing behavior is
+unchanged.
+Unset centerlines also retain their existing refusal messages.
+Tabs and source start/exit picks are also refused for that ride. Existing
+open-chain control/wear compensation checks still apply; leads, depth
+levels, entries and links keep their existing behavior. Inspect the
+preview and generated path before posting.
+
+These added wall checks use chord approximations, not exact curve distance.
+CL arcs request 0.001 mm chord sagitta; DXF chain samples request
+0.0001-0.0005 mm, depending on operation tolerance. Each sampler caps an
+arc at 1024 segments. When those requested errors are achieved, actual
+clearance can be about 0.0015 mm less than the sampled result, beyond the
+grazing allowance. On a very large arc the sampler's limits can make its
+chords less accurate. The check then requires more clearance, so this
+limit still holds. A vertical (XZ or YZ) entry arc can be refused just
+above the material, within twice its own chord error. If the chords of a
+sided open chain are too far off to check its own ride, the chain is
+refused by name. Split that curve into shorter arcs. A closed chain is not
+refused for this alone, only when a sided cut comes near it.
+
+Changing the imported geometry, layers or drawing order in a source
+drawing makes an operation with a Left/Right chain out of date. This
+includes chains you did not select, and changes that keep every chain ID.
+Generate it again.
+
+With **Do not touch**, the preview still shows the nominal ride. It reads
+the protected items to match generation's decision; Generate checks the
+cutting path that remains after protected areas clip it. In a setup with a
+tilted work offset, the preview can show a ride that Generate refuses.
 
 | Tab | Setting | Default |
 |---|---|---|
@@ -789,8 +887,94 @@ stated width on 2D edges.
 **Picks:** the edges or faces whose top edge gets the chamfer. Needs a
 taper (chamfer) tool whose cone matches the angle.
 
-To chamfer only part of an edge loop, pick one or more open chains.
-Connected picks make one run. Separate chains get separate runs.
+On an upright setup with stock, a placed DXF profile or selected closed
+sketch chains can drive the operation without a part model. **Auto** reads
+nesting within each profile: outer loops are boss edges and holes are bore
+edges. **Inside** and **Outside** use the specified material side.
+Every selected chain must be closed and retain a nonempty region on the
+0.000001 mm grid. An open or grid-collapsed chain refuses the entire
+selection by name rather than silently disappearing beside another chain.
+
+A sketch grants no permission to cut a kept part. The existing cone,
+reach, tip-offset, clearance and post checks apply. Circular sketch chains
+use tolerance-bounded XY arc fitting and can post G2/G3; straight sides
+stay linear. Before generating any path, every selected pair is checked
+at all tip offsets and material sides. Coincident chains, conflicting
+sampled boundaries and contained chains sharing an edge refuse by both
+names. Choosing another side does not bypass the check.
+
+The check uses the sampled, grid-rounded outlines, not exact relations
+between the original curves. A connected boundary that is strictly outside
+another region somewhere and farther than the pair allowance inside it
+elsewhere refuses, even if Boolean cleanup loses its thin clipped area.
+The existing intersection-depth and inward-penetration checks also apply.
+Invalid or overflowing checked grid arithmetic refuses by name.
+
+The pair allowance adds both chains' actual chord errors, placement
+arithmetic pads and 0.000016 mm for grid effects. The requested chord
+error is 0.0001 to 0.0005 mm, but the 1,024-step cap can make a large arc's
+actual error greater. At tolerance 0.01, equal R4 circles have an allowance
+of about 0.001012884 mm; equal R200 circles about 0.001898476 mm.
+Some sub-allowance crossings remain accepted; every overlap is not found.
+
+Touching and strict nesting are not universally accepted. In particular:
+
+- R4 circles overlapping by 0.0001 mm can have separate samples and post.
+- A shape drawn inside another, touching it or with a tiny gap, can
+  refuse when sampling any supported curve type into straight segments
+  makes the outlines cross before grid rounding. At tolerance 0.01 mm,
+  R4 at `(0,0)` and R2 at `(1.19994,1.59992)` have a drawn 0.0001 mm gap,
+  yet their sampled outlines cross and refuse. There is no promised
+  largest gap or guarantee that every larger gap works; large curves at
+  the 1,024-step cap can have larger sampling errors.
+- Tiny real straight-edge touches can round to coincident grid boundaries
+  and refuse.
+- A straight-sided shape **as drawn** can touch another from inside or
+  have a positive gap smaller than the grid, then round partly outside.
+  If that same connected outline reaches farther than the allowance
+  inside, it refuses. A small drawn gap can be lost; no exact largest
+  lost gap or guarantee for every touch or nested shape is given. This
+  concerns grid rounding, separately from curve sampling. Outside-only
+  touches and a sampled shape that stays inside after rounding are not
+  newly refused by this rounding limit.
+
+The straight-wall, stay-in slanted-edge, separate and nested grid controls
+can generate and post. The arc/slanted-wall controls also post at default
+and 0.00001 mm join tolerance. An internal axis-touch circle control
+generates but the existing "cross in XY at shared depth" finding blocks
+its post. An off-grid inside slant and a nonsampled-direction internal
+circle touch refuse. These are specific controls, not a promise for every
+drawing with the same broad description. Review the named refusal and
+generated motion; generation alone does not guarantee permission to post.
+
+At a nonzero tip offset, an offset ride that overlaps a neighboring
+selected ride is also refused by chain name; the existing clearance
+check is not relaxed by the sampling allowance.
+The existing offset-band test also has a grid limit: a sub-grid band
+overlap or gap can round away. For walls at X=0 and X=2 and minimum cone
+radius 1.0000002 mm, an ideal 0.0000004 mm band overlap is below that grid.
+The new selection check does not change this existing limit.
+Keep **Boundary**
+settings at their defaults: a chamfer's cone lies on the picked wall, so
+its ride cannot be offset or clipped. This existing refusal applies to
+model and sketch sources alike; select other chains instead.
+
+Through MCP, name the profile as the `add_operation` source, or use
+`list_features` and `set_operation_geometry` to select its chain or layer
+IDs. Side and direction remain operation parameters. Generate and verify
+before posting. Save and reopen preserve the selected chains and path.
+The new sketch-Chamfer-only stamp term makes paths saved by earlier PR
+builds stale, so an old overlapping path cannot post merely because its
+inputs are unchanged. Regenerate it under the new selection checks.
+Sketch Chamfer also fingerprints each used drawing's exact primitive
+geometry once. Replacing a drawing under the same name can no longer
+leave the old path current just because its chain IDs are unchanged.
+Editing any other part of that same drawing can also make the operation
+stale; regenerate it. Chain IDs used for selection stay stable.
+Model Chamfer, Deburr and other operation stamps are unchanged.
+
+To chamfer only part of a solid model's edge loop, pick one or more open
+chains. Connected picks make one run. Separate chains get separate runs.
 The cutter enters and leaves each run on the air side. Each run needs
 a model wall at the chamfer depth. Leave area-shaping **Boundary**
 settings off for open chains.

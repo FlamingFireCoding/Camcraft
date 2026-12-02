@@ -188,7 +188,7 @@ impl<'a> Rest<'_, 'a> {
         r_in: f64,
         r_out: f64,
         h: f64,
-        cut: (usize, Option<&Cut>),
+        cut: (usize, Option<&[Cut]>),
     ) -> bool {
         let (upto, partial) = cut;
         if !(r_out > 0.0 && pc.x.is_finite() && pc.y.is_finite() && tip.x.is_finite() && tip.y.is_finite()) {
@@ -225,7 +225,9 @@ impl<'a> Rest<'_, 'a> {
             .filter(in_ring)
             .any(|q| {
                 self.uncut(&hid, q, h, upto)
-                    && !partial.is_some_and(|c| c.2 <= h + self.cx().z_tol && self.clears(c, q))
+                    && !partial.is_some_and(|cuts| {
+                        cuts.iter().any(|c| c.2 <= h + self.cx().z_tol && self.clears(c, q))
+                    })
             })
     }
 

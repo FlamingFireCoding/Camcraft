@@ -24,7 +24,7 @@ use crate::tools::ToolKind;
 use crate::verify::Mode;
 
 use super::tool_law as tk;
-use super::types::{Height, HeightReference, OpParams, OpType, Tilt};
+use super::types::{Height, HeightReference, OpParams, OpType, RadialHeight, RadialSource, Tilt};
 
 /// The numbers that ride a retype: every kind stores them under the same
 /// name, so the draft rule is one carry, then the row's seed (M1.5.2's
@@ -1176,6 +1176,7 @@ fn seed_finish3d(c: &Carried) -> OpParams {
         // typical R3 ball stays well under the level cap, fine enough
         // that the rings read as a finish.
         tolerance: 0.05,
+        chord_tolerance: None,
         clearance_z: c.clearance,
         // None hops rings to clearance - the pocket family's law.
         retract_z: None,
@@ -1253,6 +1254,7 @@ fn seed_deburr(c: &Carried) -> OpParams {
 fn seed_contour5d(c: &Carried) -> OpParams {
     OpParams::Contour5D {
         tolerance: 0.05,
+        chord_tolerance: None,
         clearance_z: c.clearance,
         retract_z: None,
         top_z: c.top,
@@ -1271,6 +1273,7 @@ fn seed_contour5d(c: &Carried) -> OpParams {
 fn seed_parallel5d(c: &Carried) -> OpParams {
     OpParams::Parallel5D {
         tolerance: 0.05,
+        chord_tolerance: None,
         // None = the stepover cos-law derives spacing from the
         // tolerance, the finish's own law.
         stepover: None,
@@ -1298,6 +1301,7 @@ fn seed_parallel5d(c: &Carried) -> OpParams {
 fn seed_flow5d(c: &Carried) -> OpParams {
     OpParams::Flow5D {
         tolerance: 0.05,
+        chord_tolerance: None,
         // None = the stepover cos-law derives spacing from the
         // tolerance, the finish's own law.
         stepover: None,
@@ -1589,6 +1593,7 @@ fn seed_bore(c: &Carried) -> OpParams {
 fn seed_swarf(c: &Carried) -> OpParams {
     OpParams::Swarf {
         tolerance: 0.05,
+        chord_tolerance: None,
         stepover: None,
         clearance_z: c.clearance,
         retract_z: None,
@@ -1611,6 +1616,7 @@ fn seed_swarf(c: &Carried) -> OpParams {
 fn seed_advanced_swarf(c: &Carried) -> OpParams {
     OpParams::AdvancedSwarf {
         tolerance: 0.05,
+        chord_tolerance: None,
         stepover: None,
         clearance_z: c.clearance,
         retract_z: None,
@@ -1636,10 +1642,22 @@ fn seed_advanced_swarf(c: &Carried) -> OpParams {
 fn seed_rotary_contour(c: &Carried) -> OpParams {
     OpParams::RotaryContour {
         tolerance: 0.05,
+        chord_tolerance: None,
         clearance_z: c.clearance,
         retract_z: None,
         top_z: c.top,
         bottom_z: c.bottom,
+        // #2774 + #3490 review F3: a new rotary contour stands its rapid
+        // cylinders off the bar's axis as radii. The retract hop is SEEDED
+        // BELOW clearance (the #4005 rule): the relink hops at
+        // `min(retract, clearance)`, so a retract seeded above clearance
+        // would be silently clamped away. Clearance ten mm outside the
+        // stock OD, retract five mm. The cut band keeps the author's Z
+        // stations: a standing contour's ladder runs along the axis.
+        clearance_r: Some(RadialHeight::of(RadialSource::StockOd, 10.0)),
+        retract_r: Some(RadialHeight::of(RadialSource::StockOd, 5.0)),
+        top_r: None,
+        bottom_r: None,
         feed: c.feed,
         plunge_feed: c.plunge,
         climb: c.climb,
@@ -1654,11 +1672,22 @@ fn seed_rotary_contour(c: &Carried) -> OpParams {
 fn seed_rotary_parallel(c: &Carried) -> OpParams {
     OpParams::RotaryParallel {
         tolerance: 0.05,
+        chord_tolerance: None,
         stepover: None,
         clearance_z: c.clearance,
         retract_z: None,
         top_z: c.top,
         bottom_z: c.bottom,
+        // #2774 + #3490 review F3: the same radial rapids as the contour
+        // twin, with the retract hop SEEDED BELOW clearance (the #4005
+        // rule) so the relink's `min(retract, clearance)` does not drop it.
+        // The band's Top/Bottom stay the author's planes: a stated radius
+        // there moves the raster's radial window, and that is the author's
+        // choice, not a seed's.
+        clearance_r: Some(RadialHeight::of(RadialSource::StockOd, 10.0)),
+        retract_r: Some(RadialHeight::of(RadialSource::StockOd, 5.0)),
+        top_r: None,
+        bottom_r: None,
         feed: c.feed,
         plunge_feed: c.plunge,
         climb: c.climb,
@@ -1686,6 +1715,7 @@ fn seed_rotary_flow(c: &Carried) -> OpParams {
         feed: c.feed,
         plunge_feed: c.plunge,
         climb: c.climb,
+        link_style: crate::multiaxis::RotaryLinkStyle::Lift,
         lead_deg: 0.0,
         lag_deg: 0.0,
         max_tilt_deg: 90.0,
@@ -1740,6 +1770,14 @@ fn seed_rotary_offset(c: &Carried) -> OpParams {
         clearance_z: c.clearance,
         top_z: c.top,
         bottom_z: c.bottom,
+        // #2774: the wrap ladder's rapids stand five mm outside the stock
+        // OD, about the bar's axis. No retract radius (the kernel names its
+        // own rapids) and no bottom radius (the rho ladder's floor is the
+        // part's own skin). The band's top stays the kernel's stock radius:
+        // the roughing ladder starts at the stock skin, and a stated top
+        // radius there is the author's choice, not a seed's.
+        clearance_r: Some(RadialHeight::of(RadialSource::StockOd, 5.0)),
+        top_r: None,
         stepdown: c.stepdown,
         feed: c.feed,
         plunge_feed: c.plunge,

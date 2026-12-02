@@ -105,6 +105,10 @@ pub enum Record {
     /// hooks is refused by name - a cut posted without its torch is
     /// a dry run at best, and a mill post's spindle words at worst.
     Torch(super::cnc_torch::TorchRec),
+    /// A THC lock or a named signal (#4583): opened before the next
+    /// motion record or closed after the previous one, inside a lit
+    /// torch span. A script without its hooks is refused by name.
+    Signal(super::cnc_signal::SignalRec),
     /// The waterjet header of a section (#1882): abrasive on or off and
     /// the stated dwells (`cnc_jet`). It precedes the section's
     /// `SECTION`, and its properties hold until `ENDSECTION`.
@@ -317,6 +321,7 @@ impl Record {
             Record::Guard(g) => format!("probe protected move → {}", pos(g.to[0], g.to[1], g.to[2])),
             Record::Plasma(p) => p.label(),
             Record::Torch(t) => t.label(),
+            Record::Signal(g) => g.label(),
             Record::Waterjet(w) => w.label(),
             Record::Jet(j) => j.label(),
             Record::Found(f) => match f.set_wcs {
@@ -349,7 +354,16 @@ fn q(v: f64) -> String {
     if !v.is_finite() {
         return "nan".into();
     }
-    ((v * 1000.0).round() as i64).to_string()
+    milli_units(v).to_string()
+}
+
+fn milli_units(v: f64) -> i64 {
+    (v * 1000.0).round() as i64
+}
+
+/// A finite pose angle as it is read back from the serialized stream.
+pub(crate) fn lattice_angle(v: f64) -> f64 {
+    milli_units(v) as f64 / 1000.0
 }
 
 pub use super::arc_start::is_unknown_arc_start_warning;
@@ -497,6 +511,7 @@ pub fn serialize(records: &[Record]) -> String {
             }
             Record::Plasma(p) => s.push_str(&p.line()),
             Record::Torch(t) => s.push_str(&t.line()),
+            Record::Signal(g) => s.push_str(&g.line()),
             Record::Waterjet(w) => s.push_str(&w.line()),
             Record::Jet(j) => s.push_str(&j.line()),
         }
@@ -712,6 +727,10 @@ pub fn parse(text: &str) -> Result<Vec<Record>, CncError> {
             }
             if let Some(w) = t.strip_prefix("TORCH ") {
                 out.push(Record::Torch(super::cnc_torch::parse_torch(w).map_err(fail)?));
+                continue;
+            }
+            if let Some(g) = super::cnc_signal::SignalRec::parse(t).map_err(fail)? {
+                out.push(Record::Signal(g));
                 continue;
             }
             // #1882: the waterjet records, read in both spellings.
@@ -1053,6 +1072,10 @@ pub fn parse(text: &str) -> Result<Vec<Record>, CncError> {
                     Record::Torch(super::cnc_torch::parse_torch(words).map_err(fail)?)
                 });
             }
+            "THC" | "SIGNAL" => match super::cnc_signal::SignalRec::parse(line).map_err(fail)? {
+                Some(g) => out.push(Record::Signal(g)),
+                None => return Err(fail(format!("{head} is not a signal record"))),
+            },
             "WATERJET" | "JET" => {
                 let words = line.trim_start()[head.len()..].trim_start();
                 out.push(if head == "WATERJET" {

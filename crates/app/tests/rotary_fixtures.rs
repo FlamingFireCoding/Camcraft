@@ -69,11 +69,16 @@ fn world() -> (World, History) {
     h.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(laid(16))));
     let params = OpParams::RotaryParallel {
         tolerance: 0.1,
+        chord_tolerance: None,
         stepover: Some(2.0),
         clearance_z: Height::fixed(25.0),
         retract_z: None,
         top_z: Height::fixed(6.0),
         bottom_z: Height::fixed(-8.0),
+        clearance_r: None,
+        retract_r: None,
+        top_r: None,
+        bottom_r: None,
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,

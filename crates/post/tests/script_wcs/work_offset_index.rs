@@ -99,6 +99,7 @@ fn run(file: &str, cps: &str, wcs: Value) -> engine::PostOutput {
             pierce_delay: None,
             auto_feed: true,
             reversed: false,
+            edge_start: false,
         });
         engine::run(cps, &mch, &section(wcs.clone(), Some(header)))
     } else {

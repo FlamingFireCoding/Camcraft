@@ -13,7 +13,9 @@ is correct.
 Cuts and tags stay with the maintainer. Do not start a cut without his
 instruction. Only minor and major versions are cut: there are no patch cuts.
 
-From step 1 to the tag, nothing else merges to `main`.
+From step 1 to the tag, nothing else merges to `main`. Where the merge queue
+runs, a `FREEZE` instruction on the channel and the manual merge hold
+enforce this (step 1, item 6). Use both: an agent may not read the channel.
 
 ## Step 1 - The cut list and the cut line, then review and merge
 
@@ -65,6 +67,16 @@ Review and merge:
 5. `gh pr merge M --merge --delete-branch`. Use merge commits, never squash
    or rebase: the branch commits keep the hashes that the issue comments
    name.
+6. After the last listed item merged, set the hold and announce it:
+   - Hold: `coor queue merge hold --hold true --reason "cut vX.Y.Z"`. Only
+     a `coordinator` or `admin` token sets it. If your token cannot, tell
+     the maintainer in one line and ask him to set it.
+   - Announce on the channel (`coor send`, to all): `FREEZE vX.Y.Z`, the cut
+     line, "no merge to main until the tag". Send it again at each stage
+     (release branch, gate, release PR, tag). Send `UNFREEZE vX.Y.Z` when the
+     cut ends (item 8 of step 4).
+   - While the hold is on, only an admin `fix-hold` override permits a
+     merge. A fix for a red `main` or for the cut gate needs that override.
 
 ## Step 2 - Release branch
 
@@ -125,8 +137,10 @@ Review and merge:
    - The body has the cut list and the UTC time of the cut line (step 1).
    - A comment names each open `P1` / `P2` that is not on the cut list, as
      "Known issues".
-5. When the gate is green and the PR is reviewed: `gh pr merge --merge
-   --delete-branch`.
+5. When the gate is green and the PR is reviewed: clear the hold
+   (`coor queue merge hold --hold false --reason "release PR"`), run
+   `gh pr merge --merge --delete-branch` and start step 4 at once. If step 4
+   does not start at once, set the hold again.
 6. Do not push to the branch after the green gate. The tag stage refuses a
    merge whose tree is not the gated tree.
 
@@ -154,6 +168,9 @@ Review and merge:
 7. Comment `shipped in vX.Y.Z` on each issue closed since the previous tag:
    the merged PRs of the cut and the fix PRs merged since. Remove each
    `in-review` label that is left.
+8. Clear the hold (`coor queue merge hold --hold false --reason "tagged"`).
+   Send `UNFREEZE vX.Y.Z` on the channel: the cut is over and merges
+   continue.
 
 Never move an existing tag and never push it again. Never force-push. A fix
 after a cut merges to `main` and ships in the next minor.

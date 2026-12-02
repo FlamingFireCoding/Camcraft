@@ -21,6 +21,7 @@
 //! cut order and kerf crossings from the CL alone (#671, #672).
 
 use super::moves::{Move, MoveKind};
+use super::torch_signal::{spans_sane, SignalSpan};
 
 /// What a cut contour is: the outer edge of a part (material inside,
 /// waste outside), a hole (waste inside), or an open run (a slit, cut
@@ -78,7 +79,12 @@ pub struct TorchSpan {
 /// the offset, the heights and delay the program states (`None` = the
 /// controller decides), whether the feed is the controller's (no F on
 /// the lit moves), whether the cut direction was reversed from the
-/// outer-CW / inner-CCW default, and the lit spans in cut order.
+/// outer-CW / inner-CCW default, the lit spans in cut order, and the
+/// signal spans (#4583: THC locks and named signals) inside them, in
+/// canonical order (`torch_signal::canonical`). `edge_start` says that
+/// each cut starts off the plate edge (#4586): the pierce point stands
+/// where there is no plate, so a post that probes the plate there must
+/// refuse the path.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlasmaCut {
     pub kerf: f64,
@@ -88,7 +94,9 @@ pub struct PlasmaCut {
     pub pierce_delay: Option<f64>,
     pub auto_feed: bool,
     pub reversed: bool,
+    pub edge_start: bool,
     pub torches: Vec<TorchSpan>,
+    pub signals: Vec<SignalSpan>,
 }
 
 impl PlasmaCut {
@@ -125,12 +133,13 @@ impl PlasmaCut {
             }
             next = t.off + 1;
         }
-        true
+        let lit: Vec<(usize, usize)> = self.torches.iter().map(|t| (t.on, t.off)).collect();
+        spans_sane(&self.signals, &lit)
     }
 
     /// The `; PLASMA` header line of the dump (no newline): kerf in
     /// µm, then the stated words - `CONTROL`, `PIERCE<µm>`,
-    /// `CUTH<µm>`, `DELAY<ms>`, `AUTOFEED`, `REVERSED`.
+    /// `CUTH<µm>`, `DELAY<ms>`, `AUTOFEED`, `REVERSED`, `EDGESTART`.
     #[must_use]
     pub fn header_line(&self) -> String {
         let q = |mm: f64| (mm * 1000.0).round() as i64;
@@ -152,6 +161,9 @@ impl PlasmaCut {
         }
         if self.reversed {
             s.push_str(" REVERSED");
+        }
+        if self.edge_start {
+            s.push_str(" EDGESTART");
         }
         s
     }
@@ -189,6 +201,7 @@ pub fn parse_header(words: &str) -> Result<PlasmaCut, String> {
             "CONTROL" => p.control_comp = true,
             "AUTOFEED" => p.auto_feed = true,
             "REVERSED" => p.reversed = true,
+            "EDGESTART" => p.edge_start = true,
             _ => {
                 let (k, v) = split_word(w);
                 let v = milli(v)?;

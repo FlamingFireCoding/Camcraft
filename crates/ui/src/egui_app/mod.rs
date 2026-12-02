@@ -150,6 +150,7 @@ mod tool_undercut_row;
 mod tool_taper_tip_row;
 // #3369: a form mill's preset list, number rows and pilot length.
 mod tool_form_mill_row;
+mod tool_hole_kind_row;
 // #898: the tool editor's catalog rows (part number, vendor, ...).
 mod tool_catalog_rows;
 mod tool_settings;
@@ -192,6 +193,7 @@ mod locate_form;
 mod setup_align_pick;
 pub(crate) use setup_align_pick::align_text;
 // #330: the Setups page's lay-on-a-plane row.
+mod model_align_row;
 mod setup_plane_pick;
 mod setup_axis_pick;
 mod setup_orient_pick;
@@ -316,6 +318,8 @@ mod world_verts;
 mod tests;
 #[cfg(test)]
 mod heights_tests;
+#[cfg(test)]
+mod radial_rows_tests;
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]

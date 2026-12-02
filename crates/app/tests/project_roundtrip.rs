@@ -5761,6 +5761,64 @@ fn v82_file_and_the_rotary_flow_grammar_round_trips() {
     );
 }
 
+/// #5084, the review pin: `link_style` rides the file only when it is
+/// not the default. A Lift op writes no key (an older build opens the
+/// file unchanged); a Spiral op writes the word. Both reload to the
+/// style they saved.
+#[test]
+fn the_link_style_rides_the_file_only_for_spiral() {
+    let tool = r#"{ "kind": "ball_nose", "diameter": 6.0, "corner_r": 3.0,
+                    "flute_len": 15.0, "shank_d": 6.0, "shank_len": 40.0,
+                    "holder_d": 44.0, "holder_len": 35.0,
+                    "material_group": "general", "rpm": 9000.0, "feed": 1500.0"#;
+    let doc = |link: &str| {
+        format!(
+            r#"{{
+            "version": {},
+            "entities": [
+                {{"name": "T1", "translation": [0.0, 0.0, 0.0], "kind": "tool",
+                  "tool": {tool}}}}},
+                {{"name": "RF1", "translation": [0.0, 0.0, 0.0], "kind": "operation",
+                 "operation": {{"tool": "T1", "src": "stock", "params": {{"rotary_flow": {{
+                     "tolerance": 0.05,
+                     "clearance_z": {{"reference": "fixed", "offset": 25.0}},
+                     "feed": 500.0, "plunge_feed": 120.0, "climb": true,
+                     "lead_deg": 0.0, "lag_deg": 0.0, "max_tilt_deg": 60.0{link}}}}}}}}}
+            ]
+        }}"#,
+            project::PROJECT_VERSION
+        )
+    };
+    let style_of = |text: &str| {
+        let world = new_world();
+        project::open(&world, text).expect("the flow grammar must read");
+        let e = model::find_by_name(&world, "RF1").expect("op");
+        let o = model::operation_of(&world, &e).expect("operation");
+        let OpParams::RotaryFlow { link_style, .. } = &o.params else {
+            panic!("rotary_flow params expected, got {:?}", o.params);
+        };
+        *link_style
+    };
+
+    // Lift: the key is absent on the wire, and reads back the hop.
+    let lift = doc("");
+    assert_eq!(style_of(&lift), camcraft_app::multiaxis::RotaryLinkStyle::Lift);
+    let world = new_world();
+    project::open(&world, &lift).expect("lift");
+    let saved = project::save_text(&world).expect("save");
+    assert!(!saved.contains("\"link_style\""), "the default writes no key: {saved}");
+    assert_eq!(style_of(&saved), camcraft_app::multiaxis::RotaryLinkStyle::Lift);
+
+    // Spiral: the word rides, and reads back the spiral.
+    let spiral = doc(",\n                 \"link_style\": \"spiral\"");
+    assert_eq!(style_of(&spiral), camcraft_app::multiaxis::RotaryLinkStyle::Spiral);
+    let world = new_world();
+    project::open(&world, &spiral).expect("spiral");
+    let saved = project::save_text(&world).expect("save");
+    assert!(saved.contains("\"link_style\": \"spiral\""), "{saved}");
+    assert_eq!(style_of(&saved), camcraft_app::multiaxis::RotaryLinkStyle::Spiral);
+}
+
 /// #3368: a flat or ball taper tip rides the project file, and only such a
 /// file stepped to `TIP_FORM_PROJECT_VERSION` while the tip-form rung led
 /// the ladder, so an older build refused it instead of reading the tip as

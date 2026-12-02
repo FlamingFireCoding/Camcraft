@@ -251,7 +251,8 @@ pub struct GeomPrintMemo {
 /// it is shared (`Arc`) and freed when the last holder goes. Written only
 /// by `ImportDxf`, `InsertText` (#2679: typed text as engraving strokes),
 /// `MoveSketch`, `CreateSketchRecipe` and `EditSketchRecipe` (#3194),
-/// `DeleteEntity` and the project loader. `recipe` is the shape a
+/// `MoveChainsToLayer` and `SplitSketch` (#4581), `DeleteEntity` and the
+/// project loader. `recipe` is the shape a
 /// recipe profile was made from; `data` is always that recipe's outline.
 /// A drawing or a text has no recipe.
 #[derive(Component, Debug, Clone, PartialEq)]

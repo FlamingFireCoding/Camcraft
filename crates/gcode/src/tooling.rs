@@ -107,7 +107,7 @@ impl<'a> Interpreter<'a> {
         let cycle_after = match b.group1 {
             Some(Group1G::Cycle(_)) => true,
             Some(_) => false,
-            None => matches!(self.modal.motion, MotionMode::Cycle(_)),
+            None => !b.cycle_cancel && matches!(self.modal.motion, MotionMode::Cycle(_)),
         };
         if cycle_after {
             return Err(GcodeError::UnsupportedCode {

@@ -210,26 +210,55 @@ use super::*;
 /// the `BREAKING CHANGE` footer of the commit that stepped the ladder).
 /// A v83 reader would drop the table and the stacks, and the next
 /// component edit could not update the tools built from them.
+/// v87 (#2774): a rotary operation may state its heights as radii about
+/// the fitted axis (`clearance_r`, `retract_r`, `top_r`, `bottom_r`).
+/// Absent is the Z-plane law every older file ran, so a v85 file steps
+/// up unchanged. This step is a compatibility break: every file this
+/// build writes says v87, and a v85 reader refuses the new files (see
+/// the `BREAKING CHANGE` footer of the commit that stepped the ladder).
+/// An old reader must refuse a v87 file rather than read only the Z
+/// fields and post a clearance shape that does not match the stored
+/// radii. Upstream main holds v85 for #3194's DXF recipe and the
+/// conditional v86 for #3406's part-in-spindle sub-format; this rung
+/// stands above both so no main reader can open a file with stated
+/// radii and drop them on resave.
 /// v85 (#3194): a DXF profile row may hold the `recipe` it was made
 /// from (a rectangle, circle, obround or polygon by its dimensions).
 /// Absent is no recipe, what every v84 profile was, so a v84 file steps
-/// up unchanged. This step is a compatibility break: every file this
-/// build writes says v85, and a v84 reader refuses the new files (see
-/// the `BREAKING CHANGE` footer of the commit that stepped the ladder).
-/// A v84 reader would drop the recipe, and the profile could no longer
-/// be edited by its dimensions.
-pub const PROJECT_VERSION: u32 = 85;
-
+/// up unchanged. This step is a compatibility break: a v84 reader
+/// refuses the new files (see the `BREAKING CHANGE` footer of the commit
+/// that stepped the ladder). A v84 reader would drop the recipe, and
+/// the profile could no longer be edited by its dimensions.
 /// v86 (#3406), conditional: a setup holds the part in its spindle.
 /// Older readers must refuse these files rather than discard the mode
 /// and post an axial Drill with milling offsets and spindle direction.
-/// Files without the mode keep the unconditional project version (v85).
-/// A v86 file is the v85 shape plus the mode, so this build reads it as
-/// v85 (`apply.rs`), and a v85 reader refuses it.
+/// This is a SUB-FORMAT step, not a ladder rung: a file that states
+/// the mode writes v86, while the unconditional ladder stands above it.
+/// A v85 reader refuses it either way.
+/// v88 (#4627): the 3D and rotary finish kinds may state their chord
+/// tolerance (`chord_tolerance`); absent is Auto - the quarter of the
+/// cusp height every v84 file already fit its lines and arcs with,
+/// byte for byte. No file below v88 states a chord, so nothing moves:
+/// pure step-up, #2772's rung. The step is still a compatibility break:
+/// an old reader would silently drop a stated chord and post moves
+/// different from the ones the file's author saw, so every file this
+/// build writes says v88 and a v87 reader refuses the new files (see
+/// the `BREAKING CHANGE` footer of the commit that stepped the ladder).
+/// The earlier draft of this PR took the v85 rung; main then took v85
+/// (#3194), the conditional v86 (#3406) and #4379's v87 (radial
+/// heights) - all three would read a stated chord away on resave, so
+/// the merge-time refresh steps this field to v88, the next rung above
+/// all of them.
+pub const PROJECT_VERSION: u32 = 88;
+
+/// The part-in-spindle step is a sub-format, not a ladder rung: a file
+/// that states the mode writes v86, and `part_in_spindle_wire` still
+/// writes it at this version or above. The unconditional ladder stands
+/// at 88, above main's v87 radial-heights rung.
 pub const PART_IN_SPINDLE_PROJECT_VERSION: u32 = 86;
 const _: () = assert!(
-    PROJECT_VERSION < PART_IN_SPINDLE_PROJECT_VERSION,
-    "v86 is the part-in-spindle step of #3406: step it past PROJECT_VERSION, or fold part-in-spindle mode into the unconditional ladder"
+    PART_IN_SPINDLE_PROJECT_VERSION < PROJECT_VERSION,
+    "v86 is the part-in-spindle sub-format of #3406: the merged v88 ladder must stand above it"
 );
 
 /// v79 (#3368), a conditional step of the release it shipped in: only
@@ -741,6 +770,12 @@ pub enum ToolKindDto {
     /// it by name, so it never reads the outline as another tool. The
     /// outline rides the `form` key.
     FormMill,
+    /// The reamer and the counterbore (#3573): additive words - an older
+    /// build refuses them by name. They read the shared keys: a reamer
+    /// `tip_angle` and `tip_diameter` (its lead chamfer), a counterbore
+    /// `tip_diameter` and `width` (its pilot).
+    Reamer,
+    Counterbore,
 }
 
 impl ToolDto {
@@ -771,6 +806,8 @@ impl ToolDto {
                 ToolKind::Dovetail => ToolKindDto::Dovetail,
                 ToolKind::Lollipop => ToolKindDto::Lollipop,
                 ToolKind::FormMill => ToolKindDto::FormMill,
+                ToolKind::Reamer => ToolKindDto::Reamer,
+                ToolKind::Counterbore => ToolKindDto::Counterbore,
             },
             diameter: t.diameter,
             corner_r: t.corner_r,
@@ -860,6 +897,8 @@ impl ToolDto {
                 ToolKindDto::Dovetail => ToolKind::Dovetail,
                 ToolKindDto::Lollipop => ToolKind::Lollipop,
                 ToolKindDto::FormMill => ToolKind::FormMill,
+                ToolKindDto::Reamer => ToolKind::Reamer,
+                ToolKindDto::Counterbore => ToolKind::Counterbore,
             },
             diameter: self.diameter,
             corner_r: self.corner_r,

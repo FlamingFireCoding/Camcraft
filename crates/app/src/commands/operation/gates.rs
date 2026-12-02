@@ -267,6 +267,7 @@ pub(super) fn tool_gate(world: &World, params: &OpParams, tool: &str) -> Result<
         return Err(CommandError::Invalid(msg));
     }
     thread_gate(world, params, tool)?;
+    operation::plasma_op::torch_gate(world, params, tool).map_err(CommandError::Invalid)?;
     rest_gate(world, params, tool)
 }
 
@@ -354,6 +355,23 @@ pub(super) fn heights_gate(
         return Err(CommandError::Invalid(why));
     }
     Ok(())
+}
+
+/// The rotary radial door (#2774): a clearance or retract radius that stands
+/// inside the stock's or the part's own radius about the fitted axis is
+/// refused when the parameters are made or edited, in the generator's own
+/// words. Open for every other kind and for a rotary op that still uses the
+/// Z planes; the generator's own law stays the backstop.
+pub(super) fn rotary_radial_gate(
+    world: &World,
+    setup: Option<&str>,
+    src: &SrcRef,
+    params: &OpParams,
+) -> Result<(), CommandError> {
+    match operation::radial_gate(world, setup, src, params) {
+        Some(why) => Err(CommandError::Invalid(why)),
+        None => Ok(()),
+    }
 }
 
 /// The flat-area door: a pocket-family selection that collapses to a

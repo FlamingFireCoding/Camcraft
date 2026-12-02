@@ -191,6 +191,18 @@ impl OpParams {
                         None => h.write_u8(0),
                     }
                 }
+                // #4583: the path rules, only when any is set - a cut
+                // without rules keeps the stamp it always had.
+                if !p.rules.is_empty() {
+                    h.write(format!("{:?}", p.rules).as_bytes());
+                    h.write_u8(0xfe);
+                }
+                // #4586: the lead plan, only when it is not the default -
+                // a cut with the default plan keeps the stamp it had.
+                if !p.leads.is_default() {
+                    h.write(format!("{:?}", p.leads).as_bytes());
+                    h.write_u8(0xfd);
+                }
             }
             // The waterjet profile (#1883): every stored number, the
             // optional ones and the tabs with a presence byte.

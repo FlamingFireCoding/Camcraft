@@ -252,7 +252,7 @@ pub(super) fn resolve(base: Region, ctx: &AreaCtx) -> Result<AreaApplied, GenErr
             outer = Some(reach);
             // Separate chains name their Inside themselves (between them).
             let left_inside = laid.is_some() || pick_side_left(&base, &left, &right)?;
-            let keep_left = (*side == ChainSide::Inside) == left_inside;
+            let keep_left = super::boundary_turn::material_inside(*side)? == left_inside;
             let (keep, drop) = if keep_left { (left, right) } else { (right, left) };
             if let Some(theta) = dir {
                 // Rows parallel to the chain, the machined side below it:

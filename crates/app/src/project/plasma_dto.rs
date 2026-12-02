@@ -1,13 +1,18 @@
 //! The plasma profile's file mirror (#670): the op's parameters as
 //! plain keys (blank options absent), and the cached path's plasma
 //! record (kerf, torch spans, nesting) beside the moves - the additive
-//! law of the comps / threads / probes keys: absent is none.
+//! law of the comps / threads / probes keys: absent is none. The path
+//! rules, action points and signal spans (#4583) and the lead plan
+//! (#4586, `plasma_leads_dto`) follow the same law.
 //! Provenance: our own file format (`project/mod.rs`); the names are ours.
 
 use super::*;
 
+use super::plasma_leads_dto::{number, ContourLeadDto, LeadStyleDto};
+use super::plasma_rules_dto::{ActionPointDto, CornerRuleDto, EndRuleDto, LeadInRuleDto, SignalSpanDto};
 use crate::cl::{ContourRole, Move, PlasmaCut, TorchSpan};
 use crate::operation::{PlasmaComp, PlasmaOp};
+use crate::plasma::{LeadPlan, PathRules};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -41,6 +46,34 @@ pub struct PlasmaDto {
     pub pierce_delay: Option<f64>,
     #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
     pub picks: PathPicksDto,
+    /// #4583: lock the THC over each small hole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub small_hole_thc_lock: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_rule: Option<CornerRuleDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_end_rule: Option<EndRuleDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_in_rule: Option<LeadInRuleDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub action_points: Vec<ActionPointDto>,
+    /// #4586: the shape of each lead; absent is the arc.
+    #[serde(default, skip_serializing_if = "LeadStyleDto::is_arc")]
+    pub lead_in_style: LeadStyleDto,
+    #[serde(default, skip_serializing_if = "LeadStyleDto::is_arc")]
+    pub lead_out_style: LeadStyleDto,
+    /// #4586: start each contour at an outside corner when one has room.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub corner_start: bool,
+    /// #4586: start each contour off the plate edge, with no pierce.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edge_start: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contour_leads: Vec<ContourLeadDto>,
+    /// #4586: the manual cut sequence, contour numbers from 1; absent
+    /// is the automatic inner-first order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_sequence: Vec<u32>,
 }
 
 impl PlasmaDto {
@@ -65,6 +98,17 @@ impl PlasmaDto {
             cut_height: p.cut_height,
             pierce_delay: p.pierce_delay,
             picks: PathPicksDto::from_picks(&p.picks),
+            small_hole_thc_lock: p.rules.small_hole_thc_lock,
+            corner_rule: p.rules.corner.as_ref().map(CornerRuleDto::from_rule),
+            cut_end_rule: p.rules.cut_end.as_ref().map(EndRuleDto::from_rule),
+            lead_in_rule: p.rules.lead_in.as_ref().map(LeadInRuleDto::from_rule),
+            action_points: p.rules.actions.iter().map(ActionPointDto::from_point).collect(),
+            lead_in_style: LeadStyleDto::from_style(p.leads.style_in),
+            lead_out_style: LeadStyleDto::from_style(p.leads.style_out),
+            corner_start: p.leads.corner_start,
+            edge_start: p.leads.edge_start,
+            contour_leads: p.leads.contours.iter().map(ContourLeadDto::from_lead).collect(),
+            cut_sequence: p.leads.order.iter().map(|&n| number(n)).collect(),
         }
     }
 
@@ -89,6 +133,21 @@ impl PlasmaDto {
             cut_height: self.cut_height,
             pierce_delay: self.pierce_delay,
             picks: self.picks.to_picks(),
+            rules: PathRules {
+                small_hole_thc_lock: self.small_hole_thc_lock,
+                corner: self.corner_rule.as_ref().map(CornerRuleDto::to_rule),
+                cut_end: self.cut_end_rule.as_ref().map(EndRuleDto::to_rule),
+                lead_in: self.lead_in_rule.as_ref().map(LeadInRuleDto::to_rule),
+                actions: self.action_points.iter().map(ActionPointDto::to_point).collect(),
+            },
+            leads: LeadPlan {
+                style_in: self.lead_in_style.to_style(),
+                style_out: self.lead_out_style.to_style(),
+                corner_start: self.corner_start,
+                edge_start: self.edge_start,
+                contours: self.contour_leads.iter().map(ContourLeadDto::to_lead).collect(),
+                order: self.cut_sequence.iter().map(|&n| n as usize).collect(),
+            },
         })
     }
 }
@@ -123,7 +182,12 @@ pub struct PlasmaCutDto {
     pub auto_feed: bool,
     #[serde(default)]
     pub reversed: bool,
+    /// #4586: each cut starts off the plate edge (absent when off).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edge_start: bool,
     pub torches: Vec<TorchSpanDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<SignalSpanDto>,
 }
 
 impl PlasmaCutDto {
@@ -136,6 +200,7 @@ impl PlasmaCutDto {
             pierce_delay: p.pierce_delay,
             auto_feed: p.auto_feed,
             reversed: p.reversed,
+            edge_start: p.edge_start,
             torches: p
                 .torches
                 .iter()
@@ -148,6 +213,7 @@ impl PlasmaCutDto {
                     small: t.small,
                 })
                 .collect(),
+            signals: p.signals.iter().map(SignalSpanDto::from_span).collect(),
         }
     }
 
@@ -177,7 +243,13 @@ impl PlasmaCutDto {
             pierce_delay: self.pierce_delay,
             auto_feed: self.auto_feed,
             reversed: self.reversed,
+            edge_start: self.edge_start,
             torches,
+            signals: {
+                let mut v = self.signals.iter().map(SignalSpanDto::to_span).collect::<Option<Vec<_>>>()?;
+                crate::cl::canonical_signals(&mut v);
+                v
+            },
         };
         cut.is_sane(moves).then_some(cut)
     }

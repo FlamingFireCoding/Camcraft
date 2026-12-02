@@ -89,8 +89,8 @@ impl OpParams {
         if let Some(why) = self.pick_refusal() {
             return Some(why);
         }
-        // #3745: the approach distance outside the stock, by name.
-        if let Some(why) = self.links().and_then(|l| l.approach.approach_distance_refusal()) {
+        // #3745 / #4720: the approach distance and the plunge's feed-start height, by name.
+        if let Some(why) = self.links().and_then(|l| l.approach.approach_distance_refusal().or_else(|| l.approach.feed_start.validate().err())) {
             return Some(why.into());
         }
         match self {
@@ -101,7 +101,8 @@ impl OpParams {
             OpParams::SinkerSideBurn(p) => p.refusal(),
             OpParams::SlotUndercut(p) => p.refusal(),
             // #3334: an exit pick beside control compensation.
-            OpParams::PlasmaProfile(p) => p.pick_refusal(),
+            // #4583: the path rules' numbers, in the generator's words.
+            OpParams::PlasmaProfile(p) => p.pick_refusal().or_else(|| p.rules_refusal()).or_else(|| p.leads_refusal()),
             OpParams::Pocket { corner_relief, .. }
             | OpParams::Offset2D { corner_relief, .. } => corner_relief.validate().err().map(|e| e.to_string()),
             OpParams::Adaptive2D { method, troch, corner_relief, pass_start, .. } => troch.refusal().or_else(|| {
@@ -531,6 +532,7 @@ impl OpParams {
                 steep_stepover,
                 pencil_reference,
                 fill_openings,
+                chord_tolerance,
                 ..
             } => {
                 // No stepdown to check: the scallop law derives it from
@@ -540,6 +542,10 @@ impl OpParams {
                 pos(*tolerance)
                     && crate::finishing3d::parallel_angle_refusal(*direction_angle).is_none()
                     && stepover.is_none_or(pos)
+                    // #4627: a stated chord tolerance is a spacing like
+                    // the raster's - finite and positive, or absent
+                    // (Auto, riding the cusp height's quarter split).
+                    && chord_tolerance.is_none_or(pos)
                     // M2.5 A: the flank's own number is a spacing
                     // like the raster's - finite and positive, or absent.
                     && steep_stepover.is_none_or(pos)
@@ -801,11 +807,42 @@ impl OpParams {
                         }
                         _ => true,
                     })
+                    // #2774 review: the radial fields are part of the
+                    // door - a radius whose offset is not finite (or an
+                    // absolute one under the axis) is refused before it
+                    // is stored, on create, edit, paste and retype alike.
+                    && (match self {
+                        OpParams::RotaryContour { clearance_r, retract_r, top_r, bottom_r, .. }
+                        | OpParams::RotaryParallel { clearance_r, retract_r, top_r, bottom_r, .. } => {
+                            let radial = |h: &Option<crate::operation::RadialHeight>| h.as_ref().is_none_or(crate::operation::RadialHeight::is_sane);
+                            radial(clearance_r) && radial(retract_r) && radial(top_r) && radial(bottom_r)
+                        }
+                        OpParams::RotaryOffset { clearance_r, top_r, .. } => {
+                            clearance_r.as_ref().is_none_or(crate::operation::RadialHeight::is_sane)
+                                && top_r.as_ref().is_none_or(crate::operation::RadialHeight::is_sane)
+                        }
+                        _ => true,
+                    })
                     && (match self {
                         OpParams::Parallel5D { stepover, .. }
                         | OpParams::Swarf { stepover, .. }
                         | OpParams::RotaryParallel { stepover, .. }
                         | OpParams::Flow5D { stepover, .. } => stepover.is_none_or(pos),
+                        _ => true,
+                    })
+                    // #4627: a stated chord tolerance is its own number,
+                    // so it carries its own finite-positive check; the
+                    // read-back again, because the or-pattern shares the
+                    // verify-only kinds, which state no chord.
+                    && (match self {
+                        OpParams::Contour5D { chord_tolerance, .. }
+                        | OpParams::Parallel5D { chord_tolerance, .. }
+                        | OpParams::Swarf { chord_tolerance, .. }
+                        | OpParams::RotaryContour { chord_tolerance, .. }
+                        | OpParams::RotaryParallel { chord_tolerance, .. }
+                        | OpParams::Flow5D { chord_tolerance, .. } => {
+                            chord_tolerance.is_none_or(pos)
+                        }
                         _ => true,
                     })
             }
@@ -822,6 +859,7 @@ impl OpParams {
                 feed,
                 plunge_feed,
                 climb: _,
+                link_style: _,
                 lead_deg,
                 lag_deg,
                 max_tilt_deg,
@@ -953,6 +991,7 @@ impl OpParams {
                 lag_deg,
                 max_tilt_deg,
                 passes,
+                chord_tolerance,
                 ..
             } => {
                 // The swarf door, plus the ladder count: 1..4 is the
@@ -963,6 +1002,8 @@ impl OpParams {
                 let angle = |v: &f64| v.is_finite() && v.abs() <= 90.0;
                 pos(*tolerance)
                     && stepover.is_none_or(pos)
+                    // #4627: the stated chord, finite and positive or absent.
+                    && chord_tolerance.is_none_or(pos)
                     && clearance_z.is_sane()
                     && retract_z.is_none_or(|r| r.is_sane())
                     && top_z.is_sane()
