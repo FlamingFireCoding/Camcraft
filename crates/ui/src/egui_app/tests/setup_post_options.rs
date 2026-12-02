@@ -104,7 +104,7 @@ fn the_tool_list_page_exports_the_sheet_job_report_by_extension() {
     ] {
         let path = std::env::temp_dir().join(format!("camcraft-4590-ui-{}.{ext}", std::process::id()));
         let state = &mut harness.state_mut().state;
-        run(state, CommandKind::SheetReportExportFile { setup: Some("Setup1".into()), path: path.clone() });
+        run(state, CommandKind::SheetReportExport { setup: Some("Setup1".into()), path: Some(path.clone()) });
         let text = std::fs::read_to_string(&path).expect("written");
         let _ = std::fs::remove_file(&path);
         assert!(text.starts_with(head), "{ext}: {text}");
