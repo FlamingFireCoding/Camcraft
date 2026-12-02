@@ -19,6 +19,7 @@ use flecs_ecs::prelude::{Entity, World};
 
 use crate::egui_app::colorvision::Semantic;
 use crate::interact::MAX_OVERLAY_VERTICES;
+use crate::overlay_parts::Overlay;
 use crate::state::State;
 
 /// Unselected operations under "Show all toolpaths" draw behind the
@@ -177,8 +178,13 @@ impl PathLineCache {
 /// reconstitution that can drift from what the viewport actually paints.
 #[must_use]
 pub fn toolpath_lines(state: &State) -> Vec<[f32; 6]> {
+    toolpath_parts(state).flat()
+}
+
+/// [`toolpath_lines`] as shared parts: no cached line is copied (#2653).
+pub(crate) fn toolpath_parts(state: &State) -> Overlay {
     let cache = &state.frame_cache.paths;
-    let mut out = Vec::new();
+    let mut out = Overlay::default();
     let arm = cache.arm(&state.world);
     // M13.4: the move kinds wear the viewer's colour-vision palette.
     let pal = crate::egui_app::colorvision::palette_of(&state.world);
@@ -215,15 +221,19 @@ pub fn toolpath_lines(state: &State) -> Vec<[f32; 6]> {
     cache.keep_only(&drawn);
     // #261 part 3: and draws the moves it had built as a dashed ghost
     // (crate::refusal_ghost) - off the refusal, never off the operation.
+    let used = out.len();
+    let mut marks = Vec::new();
     if let Some(g) = state.refusal_ghost()
-        && !crate::refusal_ghost::ghost_lines(&mut out, g, pal, arm)
+        && !crate::refusal_ghost::ghost_lines(&mut marks, used, g, pal, arm)
     {
+        out.own(marks);
         return out;
     }
     // #261 part 2: a standing generate refusal marks the spot it names.
     if let Some(at) = state.refusal_focus() {
-        crate::path_lines::refusal_mark(&mut out, at, pal, arm);
+        crate::path_lines::refusal_mark(&mut marks, used, at, pal, arm);
     }
+    out.own(marks);
     out
 }
 
@@ -256,13 +266,13 @@ fn turned(
 
 /// Append one path's lines within the vertex budget. False (logged)
 /// when the budget is spent: the caller draws no further path.
-fn append(out: &mut Vec<[f32; 6]>, lines: &[[f32; 6]]) -> bool {
+fn append(out: &mut Overlay, lines: &Arc<Vec<[f32; 6]>>) -> bool {
     let room = MAX_OVERLAY_VERTICES.saturating_sub(out.len()) & !1;
     if lines.len() <= room {
-        out.extend_from_slice(lines);
+        out.share(lines, lines.len());
         return true;
     }
-    out.extend_from_slice(lines.get(..room).unwrap_or(&[]));
+    out.share(lines, room);
     diag_warn!(
         "overlay: the cached paths outgrew the {MAX_OVERLAY_VERTICES}-vertex \
          display budget; the rest is truncated (the full path still posts)"
@@ -272,4 +282,4 @@ fn append(out: &mut Vec<[f32; 6]>, lines: &[[f32; 6]]) -> bool {
 
 #[cfg(test)]
 #[path = "path_overlay_tests.rs"]
-mod tests;
+pub(crate) mod tests;

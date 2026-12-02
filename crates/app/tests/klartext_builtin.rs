@@ -74,6 +74,8 @@ fn generated_contour_and_face() -> flecs_ecs::prelude::World {
     let contour = OpParams::Contour {
         floor_stock: 0.0,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(25.0),

@@ -75,7 +75,6 @@ impl Section {
 pub(crate) fn open(state: &mut State) {
     state.settings_open = true;
     state.ribbon_more = None;
-    state.ribbon_mode_open = false;
     state.ribbon_view_open = false;
     state.ribbon_theme_open = false;
     state.ribbon_recent_open = None;

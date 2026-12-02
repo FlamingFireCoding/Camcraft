@@ -183,6 +183,7 @@ fn slot_params(blend: bool, radius: Option<f64>) -> OpParams {
         tilt: None,
         extend_start: 0.0,
         extend_end: 0.0,
+        floor_radius: 0.0,
         picks: Default::default(),
     }
 }
@@ -287,6 +288,8 @@ fn contour_params(blend: bool, radius: Option<f64>) -> OpParams {
     OpParams::Contour {
         floor_stock: 0.0,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(25.0),

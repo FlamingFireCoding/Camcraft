@@ -70,7 +70,7 @@ fn every_command_has_a_label_a_tip_and_an_enabled_rule() {
         all.extend(panes::menu_cmds(machine));
     }
     for c in all {
-        assert!(!panes::text_of(c, state).is_empty(), "{c:?}: no label");
+        assert!(!panes::text_of(c).is_empty(), "{c:?}: no label");
         assert!(!panes::tip_of(c, state).trim().is_empty(), "{c:?}: no tip");
         let _ = panes::enabled(c, state);
     }
@@ -223,7 +223,7 @@ fn file_and_edit_menus_list_their_groups_in_order() {
 fn file_menu_text_and_generate_in_ribbon_and_menu() {
     let mut h = shell_harness();
     h.run();
-    assert_eq!(panes::text_of(Cmd::Run, &h.state().state), "Generate", "the ribbon's word");
+    assert_eq!(panes::text_of(Cmd::Run), "Generate", "the ribbon's word");
     assert_eq!(h.query_all_by_role_and_label(Role::Button, panes::GENERATE_NAME).count(), 1, "the ribbon cell");
     assert!(h.query_by_role_and_label(Role::Button, "Run").is_none(), "no cell says Run");
     open_menu(&mut h, "File");

@@ -288,6 +288,36 @@ fn two_part_in_spindle_setups_with_different_stations_at_one_work_offset_are_ref
 }
 
 #[test]
+fn two_part_in_spindle_setups_at_one_word_with_different_zeros_are_refused_by_name() {
+    use camcraft_app::commands::{SetSetupWorkOffset, SetWcsOrigin};
+    let (world, mut h) = bench();
+    h.execute(&world, SetTableStation::put(&world, "Setup1", station(LEFT, 2)).expect("-X station"));
+    face(&world, &mut h, "F1", LEFT);
+    // A second part-in-spindle setup on the same bar, the same station and
+    // the same work offset word.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), None).expect("Setup2"));
+    let at = Location { pos: Point3::new(0.0, 0.0, -16.0), ..Location::default() };
+    let stock = SetStock::new(&world, camcraft_app::stock::StockShape::Cylinder { diameter: 12.0, height: 32.0 }, at);
+    h.execute(&world, stock.expect("Setup2 bar stock"));
+    h.execute(&world, SetPartInSpindle::new(&world, "Setup2", Some(holding())).expect("mode on"));
+    h.execute(&world, SetSetupWorkholdingRpm::new(&world, "Setup2", Some(4000.0)).expect("collet rating"));
+    h.execute(&world, SetTableStation::put(&world, "Setup2", station(LEFT, 2)).expect("the same station"));
+    h.execute(&world, SetSetupWorkOffset::new(&world, "Setup2", Some(1)).expect("Setup2 at work offset 2"));
+    // The same station and word, but Setup2's zero is 5 mm away: one G55
+    // cannot hold both zeros.
+    let zero = Location { pos: Point3::new(0.0, 0.0, -5.0), ..Location::default() };
+    h.execute(&world, SetWcsOrigin::for_setup(&world, Some("Setup2"), zero).expect("Setup2 zero at Z-5"));
+    face(&world, &mut h, "F2", LEFT);
+    let shared = |lines: &[String]| {
+        lines.iter().any(|l| l.contains("work offset 2") && l.contains("Setup1") && l.contains("Setup2"))
+    };
+    let lines = gate(&world);
+    assert!(shared(&lines), "the gate names the word and the two setups: {lines:?}");
+    let why = post(&world, "two-zeros").err().unwrap_or_default();
+    assert!(shared(std::slice::from_ref(&why)), "the post refuses: {why}");
+}
+
+#[test]
 fn a_mill_post_that_does_not_voice_the_mode_is_refused_by_name() {
     let (world, mut h) = bench();
     h.execute(&world, SetTableStation::put(&world, "Setup1", station(LEFT, 2)).expect("-X station"));

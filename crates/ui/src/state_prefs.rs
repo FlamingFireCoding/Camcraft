@@ -38,6 +38,7 @@ impl State {
         self.import_tool_holders = !stored.skip_tool_holders;
         self.ai_chat.offline_only = stored.ai_offline_only;
         self.check_for_updates = stored.check_for_updates;
+        self.show_start_tip = stored.show_start_tip;
         self.last_update_check_utc = stored.last_update_check_utc;
         if !self.check_for_updates {
             self.update_available = None;
@@ -63,16 +64,21 @@ impl State {
 
     pub(crate) fn persist_prefs(&self) {
         let Some(path) = &self.prefs_store else { return };
+        // #1873, #3812: no control sets the cadmpeg path (#1876) or the external
+        // MCP servers yet, so a save keeps what the file states: the
+        // external MCP servers as its text, refused entries included.
+        let stated = prefs::load(path).0;
         let now = ViewPrefs {
             theme: theme_of(&self.world),
             color_vision: color_vision_of(&self.world),
             skip_tool_holders: !self.import_tool_holders,
             ai_offline_only: self.ai_chat.offline_only,
-            // #1873: no control sets this path yet (#1876), so a save keeps
-            // the path that the file states.
-            cadmpeg_path: prefs::load(path).0.cadmpeg_path,
+            cadmpeg_path: stated.cadmpeg_path,
             check_for_updates: self.check_for_updates,
+            show_start_tip: self.show_start_tip,
             last_update_check_utc: self.last_update_check_utc,
+            external_mcp_servers: stated.external_mcp_servers,
+            external_mcp_servers_stated: stated.external_mcp_servers_stated,
         };
         // The refusal is logged where it happens (app::prefs::save); the
         // choice in force stays right for this session either way.

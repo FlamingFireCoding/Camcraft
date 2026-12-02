@@ -8,6 +8,9 @@
 
 #[path = "project_roundtrip/row_checks.rs"]
 mod row_checks;
+// #4303: the 2D Contour finish records and their conditional version step.
+#[path = "project_roundtrip/contour_finish.rs"]
+mod contour_finish;
 
 use std::path::PathBuf;
 
@@ -358,7 +361,7 @@ fn floor_stock_project_version_is_conditional_and_round_trips() {
     use operation::OpType;
 
     const TOOL: &str = "EM-0400-2FL";
-    assert_eq!(project::FLOOR_STOCK_PROJECT_VERSION, 90);
+    assert_eq!(project::FLOOR_STOCK_PROJECT_VERSION, 92);
     for kind in [OpType::Face, OpType::Contour, OpType::Pocket] {
         for allowance in [0.0, -0.0, 0.5, -0.5] {
             let world = new_world();
@@ -553,6 +556,8 @@ fn arc_move_round_trips() {
                 blend_turns: false, blend_radius: None,
                 links: camcraft_app::links::Links::PLANAR,
                 chain_overrides: Vec::new(),
+                finish: None,
+                finish_feed: None,
                 picks: Default::default(),
             },
         )
@@ -1236,6 +1241,8 @@ fn a_selection_round_trips_and_stays_ok() {
         blend_turns: false, blend_radius: None,
         links: camcraft_app::links::Links::PLANAR,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         picks: Default::default(),
     };
     history.execute(
@@ -2751,6 +2758,8 @@ fn level_link_choice_round_trips_and_the_default_writes_no_key() {
             blend_turns: false, blend_radius: None,
             links,
             chain_overrides: Vec::new(),
+            finish: None,
+            finish_feed: None,
             picks: Default::default(),
         };
         history.execute(
@@ -2841,6 +2850,8 @@ fn side_choice_round_trips_and_a_hand_edited_inside_refuses_at_generate() {
                 blend_turns: false, blend_radius: None,
                 links: camcraft_app::links::Links::PLANAR,
                 chain_overrides: Vec::new(),
+                finish: None,
+                finish_feed: None,
                 picks: Default::default(),
             },
         )
@@ -2917,6 +2928,8 @@ fn side_choice_round_trips_and_a_hand_edited_inside_refuses_at_generate() {
                 blend_turns: false, blend_radius: None,
                 links: camcraft_app::links::Links::PLANAR,
                 chain_overrides: Vec::new(),
+                finish: None,
+                finish_feed: None,
                 picks: Default::default(),
             },
         )

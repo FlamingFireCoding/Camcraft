@@ -41,10 +41,11 @@ fn an_axial_drill_only_file_has_a_version_barrier_for_older_readers() {
     );
     project::open(&new_world(), &file.to_string()).expect("current reader keeps the mode");
     let mut newer = file.clone();
-    newer["version"] = serde_json::Value::from(project::NEWEST_PROJECT_VERSION + 1);
+    // The first version beyond all supported formats stays refused.
+    newer["version"] = serde_json::Value::from(u64::from(project::NEWEST_PROJECT_VERSION) + 1);
     assert!(
         project::open(&new_world(), &newer.to_string()).is_err(),
-        "a version past the newest known step stays refused"
+        "a version past the newest step stays refused"
     );
 }
 

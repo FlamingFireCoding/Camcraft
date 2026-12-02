@@ -67,11 +67,28 @@ impl DNumberRule {
     }
 }
 
+/// The Haas control generation stated by a machine file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HaasControl {
+    Classic,
+    Ngc,
+}
+
+pub(crate) fn haas_control(v: &Value) -> Result<Option<HaasControl>, String> {
+    v.pointer("/controller/haas_control")
+        .filter(|value| !value.is_null())
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()
+        .map_err(|e| format!("machine file: controller.haas_control: {e}"))
+}
+
 /// The installation facts of the file form, by JSON pointer. A file-form
 /// input with one of them is parsed and mirrored, so the script sees each
 /// stated limit.
-pub(crate) const FACT_KEYS: [&str; 5] = [
+pub(crate) const FACT_KEYS: [&str; 6] = [
     "/controller/identity",
+    "/controller/haas_control",
     "/tooling/tool_change",
     "/tooling/d_number",
     "/tooling/max_tool_number",

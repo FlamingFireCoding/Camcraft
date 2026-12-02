@@ -274,6 +274,16 @@ impl OpParams {
                     None => h.write_u8(0),
                 }
             }
+            // The center punch (#4587): the two planes, the band, the
+            // dwell and the head.
+            OpParams::CenterPunch(p) => {
+                wh(h, p.clearance_z);
+                wh(h, p.top_z);
+                for v in [p.min_diameter, p.max_diameter, p.dwell] {
+                    w(h, v);
+                }
+                h.write_u8(p.head as u8);
+            }
             _ => {}
         }
     }

@@ -105,6 +105,10 @@ pub enum Record {
     /// hooks is refused by name - a cut posted without its torch is
     /// a dry run at best, and a mill post's spindle words at worst.
     Torch(super::cnc_torch::TorchRec),
+    /// A mark (#4587): made at the point the previous motion record
+    /// ends at, for the time the plasma header states. A script
+    /// without `onMark` is refused by name.
+    Mark,
     /// A THC lock or a named signal (#4583): opened before the next
     /// motion record or closed after the previous one, inside a lit
     /// torch span. A script without its hooks is refused by name.
@@ -321,6 +325,7 @@ impl Record {
             Record::Guard(g) => format!("probe protected move → {}", pos(g.to[0], g.to[1], g.to[2])),
             Record::Plasma(p) => p.label(),
             Record::Torch(t) => t.label(),
+            Record::Mark => "mark".to_owned(),
             Record::Signal(g) => g.label(),
             Record::Waterjet(w) => w.label(),
             Record::Jet(j) => j.label(),
@@ -511,6 +516,7 @@ pub fn serialize(records: &[Record]) -> String {
             }
             Record::Plasma(p) => s.push_str(&p.line()),
             Record::Torch(t) => s.push_str(&t.line()),
+            Record::Mark => s.push_str("MARK\n"),
             Record::Signal(g) => s.push_str(&g.line()),
             Record::Waterjet(w) => s.push_str(&w.line()),
             Record::Jet(j) => s.push_str(&j.line()),
@@ -727,6 +733,13 @@ pub fn parse(text: &str) -> Result<Vec<Record>, CncError> {
             }
             if let Some(w) = t.strip_prefix("TORCH ") {
                 out.push(Record::Torch(super::cnc_torch::parse_torch(w).map_err(fail)?));
+                continue;
+            }
+            if t.split_whitespace().next() == Some("MARK") {
+                if t != "MARK" {
+                    return Err(fail("MARK takes no words".into()));
+                }
+                out.push(Record::Mark);
                 continue;
             }
             if let Some(g) = super::cnc_signal::SignalRec::parse(t).map_err(fail)? {
@@ -1071,6 +1084,12 @@ pub fn parse(text: &str) -> Result<Vec<Record>, CncError> {
                 } else {
                     Record::Torch(super::cnc_torch::parse_torch(words).map_err(fail)?)
                 });
+            }
+            "MARK" => {
+                if line.trim() != "MARK" {
+                    return Err(fail("MARK takes no words".into()));
+                }
+                out.push(Record::Mark);
             }
             "THC" | "SIGNAL" => match super::cnc_signal::SignalRec::parse(line).map_err(fail)? {
                 Some(g) => out.push(Record::Signal(g)),

@@ -258,6 +258,12 @@ pub struct Machine {
     /// tool with no holder body, as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_holder: Option<String>,
+    /// The marking head of a 2D sheet machine (#4587):
+    /// `tooling.marking_head`, its offset from the cutting head (mm)
+    /// and its on / off M codes. `None` = the machine states none, and
+    /// a path that marks with one is refused by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marking_head: Option<super::marking_head::MarkingHead>,
     /// Controller pockets and names reserved for probes or tool setters (#2604).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reserved_tools: Vec<super::reservations::ReservedTool>,
@@ -270,6 +276,9 @@ pub struct Machine {
     /// Installed controller and NC software release, exactly as recorded at the machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub controller_identity: Option<super::ControllerIdentity>,
+    /// Optional control generation for the Haas post.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub haas_control: Option<super::HaasControl>,
     /// Tool-changing procedure supported by this particular installation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_change: Option<super::ToolChangeMode>,
@@ -331,6 +340,7 @@ impl Machine {
     pub fn tooling_refusal(&self, lookup: Option<super::HolderLookup>) -> Option<String> {
         super::mount_check(self.spindle_mount.as_deref(), self.default_holder.as_deref(), lookup).err()
             .or_else(|| super::reservations::validate(&self.reserved_tools).err())
+            .or_else(|| super::marking_head::refusal(self))
     }
 
     fn limits_sane(&self) -> bool {

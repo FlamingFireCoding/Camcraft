@@ -85,6 +85,7 @@ pub mod tool_gate;
 mod params;
 mod hole_digest;
 mod slot_fit;
+pub mod slot_floor;
 mod trochoid_op;
 pub use trochoid_op::TROCHOIDAL_SLOT_NO_PASS_ORDER;
 mod stamp;
@@ -128,6 +129,8 @@ pub mod plasma_op;
 pub mod waterjet_op;
 // #4081: the laser profile's seed and generation glue.
 pub mod laser_op;
+// #4587: the center punch's seed and generation glue.
+pub mod punch_op;
 // #894: the thread-milling operation's door, kernel plan and its two verdict readings.
 pub mod thread_op;
 mod thread_entry;

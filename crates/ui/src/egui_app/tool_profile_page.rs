@@ -16,7 +16,6 @@
 use egui::{Align2, Color32, FontId, Pos2, Sense, Shape, Stroke, Ui, Vec2};
 
 use camcraft_app::spun::{SpunPoint, SpunProfile};
-use camcraft_app::tool_body_view;
 use camcraft_app::tools::Tool;
 use camcraft_app::units::{self, Unit};
 
@@ -195,7 +194,8 @@ fn profile_view(ui: &mut Ui, state: &mut State, u: Unit) {
     points_table(ui, state, u);
     let tool = state.tool_ui.to_tool();
     let points = state.tool_profile_ui.points.clone();
-    let check = if points.is_empty() { Err("No holder: the tool has none.".to_owned()) } else { tool_body_view::spun_preview(&tool, &points) };
+    // #2685: the same memoised check the preview reads - one per changed draft.
+    let check = if points.is_empty() { Err("No holder: the tool has none.".to_owned()) } else { super::tool_preview_inputs::holder_check(&tool, &points) };
     let cutter = camcraft_app::tool_cutter::shown(&tool, state.editor_tool_cutter().as_ref()).map(|c| c.outline()).unwrap_or_default();
     let holder: Vec<(f64, f64)> = check.as_ref().map_or_else(|_| points.iter().map(|p| (p.z, p.r)).collect(), SpunProfile::outline);
     side_view(ui, &tool, (&cutter, true), (&holder, check.is_ok()), u);

@@ -264,6 +264,7 @@ pub fn header(p: &PlasmaParams) -> PlasmaCut {
         reversed: p.reversed,
         edge_start: p.leads.edge_start,
         torches: Vec::new(),
+        marks: None,
         signals: Vec::new(),
     }
 }

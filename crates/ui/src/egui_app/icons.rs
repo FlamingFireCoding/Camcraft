@@ -109,6 +109,9 @@ icon_table! {
     /// A laser profile (#4081): the laser head, its thin beam and the
     /// kerf it burns through the sheet.
     LaserProfile => "op-laser-profile", "icon-laser-profile";
+    /// A center punch (#4587): the torch tip over a circle and the
+    /// mark at its centre.
+    CenterPunch => "op-center-punch", "icon-center-punch";
     // Holes and probing:
     Drill => "op-drill", "icon-drill";
     Bore => "op-bore", "icon-bore";

@@ -129,7 +129,10 @@ fn the_plasma_family_lives_on_a_plasma_table_only() {
     assert_eq!(OpType::PlasmaProfile.info().family(), Family::Plasma);
     assert_eq!(OpType::PlasmaProfile.info().tool_kinds, &[ToolKind::Torch]);
     assert_eq!(operation::shown_for(Kind::Plasma), vec![Section::Plasma]);
-    assert_eq!(Section::Plasma.kinds_for(Kind::Plasma), vec![OpType::PlasmaProfile.ordinal()]);
+    // #4587: the Center Punch joins the plasma section behind the profile.
+    assert_eq!(Section::Plasma.kinds_for(Kind::Plasma), vec![OpType::PlasmaProfile.ordinal(), OpType::CenterPunch.ordinal()]);
+    assert_eq!(OpType::CenterPunch.info().family(), Family::Plasma);
+    assert_eq!(OpType::CenterPunch.info().tool_kinds, &[ToolKind::Torch]);
     for m in [Kind::Mill, Kind::Lathe, Kind::MillTurn] {
         assert!(!operation::shown_for(m).contains(&Section::Plasma), "{m:?}");
         assert!(!KindInfo::ALL[OpType::PlasmaProfile.ordinal()].admits(m), "{m:?}");

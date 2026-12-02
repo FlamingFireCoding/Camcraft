@@ -239,9 +239,7 @@ fn row_label(r: ViewRow) -> &'static str {
     }
 }
 
-/// The door's rows, pure geometry in the strip's global frame (the
-/// machine door's law): hung under the button, pulled left so the last
-/// cell's list never runs off the strip's right edge.
+/// The View dropdown rows sit under the button and fit within the strip.
 pub(super) fn view_rows(
     button: Rect,
     strip: Rect,

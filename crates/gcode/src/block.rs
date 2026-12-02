@@ -80,6 +80,8 @@ pub struct DecodedBlock {
     pub tsc: Option<bool>,
     /// Listed passive M codes on the block, in written order.
     pub passive_m: Vec<u16>,
+    /// The A word, read only with `ParseOptions::indexed_a` (#5091).
+    pub a: Option<f64>,
     pub x: Option<f64>,
     pub y: Option<f64>,
     pub z: Option<f64>,
@@ -130,6 +132,7 @@ impl DecodedBlock {
     #[must_use]
     pub fn has_any_param_or_axis(&self) -> bool {
         self.x.is_some()
+            || self.a.is_some()
             || self.y.is_some()
             || self.z.is_some()
             || self.i.is_some()
@@ -177,6 +180,7 @@ pub fn decode_block(parsed: &ParsedLine, options: &crate::types::ParseOptions) -
             'T' => set_unique_int(line, 'T', &mut b.t, w)?,
             'H' => set_unique_int(line, 'H', &mut b.h, w)?,
             'L' => set_unique_int(line, 'L', &mut b.l, w)?,
+            'A' if options.indexed_a.is_some() => set_unique(line, 'A', &mut b.a, w.value)?,
             'A' | 'B' | 'C' => {
                 return Err(GcodeError::UnsupportedCode {
                     line,

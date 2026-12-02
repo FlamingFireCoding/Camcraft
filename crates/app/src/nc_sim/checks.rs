@@ -72,6 +72,7 @@ pub(super) fn verify_sections(
     fixtures: &[FixtureBox],
     spindle: Option<(f64, f64)>,
     tol: f64,
+    travel: crate::cl::RotaryTravel,
 ) -> Vec<NcFinding> {
     let mut out = Vec::new();
     for s in sections {
@@ -79,7 +80,7 @@ pub(super) fn verify_sections(
         let mut warns = Vec::new();
         if !target.is_empty() {
             let cutter = Cutter::judged(&geom, Some(Cutter::of(&s.tool.tool)));
-            let law = SolidLaw { step: SOLID_STEP, allow: tol, hole_walls: false };
+            let law = SolidLaw { step: SOLID_STEP, allow: tol, hole_walls: false, travel };
             warns.extend(verify::solid_hits(&s.path, target, &cutter, &law));
         }
         if !fixtures.is_empty() {
@@ -87,8 +88,8 @@ pub(super) fn verify_sections(
             // electrode reaches its farthest corner, a lollipop its pole.
             let holder = HolderStack::cylinder(&geom);
             let steel = crate::undercut::fixture_geom(&s.tool.tool);
-            warns.extend(verify::bands_vs_fixtures_held(&s.path, &steel, &holder, fixtures, spindle, tol));
-            warns.extend(verify::rapids_vs_fixtures_held(&s.path, &steel, &holder, fixtures, spindle));
+            warns.extend(verify::bands_vs_fixtures_held(&s.path, &steel, &holder, fixtures, spindle, tol, travel));
+            warns.extend(verify::rapids_vs_fixtures_held(&s.path, &steel, &holder, fixtures, spindle, travel));
         }
         for w in warns {
             let (kind, at) = kind_at(&w);

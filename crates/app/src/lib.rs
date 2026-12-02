@@ -91,6 +91,8 @@ pub use camcraft_motion::plasma;
 pub use camcraft_motion::{sheet, waterjet};
 // #4081: the laser profile generator (the waterjet's laws, its own voice).
 pub use camcraft_motion::laser;
+// #4587: the center punch generator (marks at circle centres).
+pub use camcraft_motion::sheet::punch as center_punch;
 pub use camcraft_motion::wire_edm;
 pub use camcraft_motion::probing;
 // #541: sinker EDM burn to depth.
@@ -115,12 +117,16 @@ pub mod raster;
 // #877: the theme and colour-vision mode, kept per user (not per project).
 pub mod prefs;
 mod prefs_setups;
+// #3812: the external MCP servers of prefs.json.
+mod prefs_mcp;
 // #2428: startup update check against GitHub Releases (native only for HTTP).
 pub mod update_check;
 pub mod recent;
 pub mod rest;
 pub mod ribbon;
 pub mod rotary_stack;
+// #3592: a setup's trunnion pivot and work datum.
+pub mod setup_trunnion;
 // #2772 parts 1-2: the stated rotation-axis resolver (the op's own
 // direction, else the machine's stated rotary line, through the WCS).
 pub mod rotary_stated;

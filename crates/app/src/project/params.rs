@@ -224,6 +224,13 @@ pub enum ParamsDto {
         /// sketch contours; absent on every pre-v74 file.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         chain_overrides: Vec<ChainOverrideDto>,
+        /// #4303: the radial finish sequence; absent is the single pass
+        /// of every earlier file. A file that holds it says v90.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        finish: Option<ContourFinishDto>,
+        /// #4303: the finish feed override; absent follows `feed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        finish_feed: Option<f64>,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
     },
@@ -561,6 +568,9 @@ pub enum ParamsDto {
         extend_start: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         extend_end: f64,
+        /// #4741: absent is the flat floor of every earlier file.
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        floor_radius: f64,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
     },
@@ -1571,6 +1581,8 @@ pub enum ParamsDto {
     },
     /// The laser profile (#4081): additive - no older file names it.
     LaserProfile(LaserDto),
+    /// The center punch (#4587): additive - no older file names it.
+    CenterPunch(CenterPunchDto),
 }
 
 /// The angle an absent `ramp_angle` means: 45°, the ground the

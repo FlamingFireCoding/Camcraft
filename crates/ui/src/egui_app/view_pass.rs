@@ -30,7 +30,7 @@ pub(crate) fn sync_scene(
     if d != *scene_digest {
         view.set_document(device, queue, &scene.parts);
         view.set_shade(device, queue, &scene.shade);
-        view.set_overlay(device, queue, &scene.overlay);
+        view.set_overlay(device, queue, &scene.overlay.flat());
         *scene_digest = d;
     }
 }

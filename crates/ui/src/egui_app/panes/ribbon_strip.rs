@@ -13,7 +13,7 @@ use crate::egui_app::theme::Tokens;
 
 use super::cmd::{Cmd, ribbon_plan, text_of, tip_of};
 use super::gates::{enabled, follow_gate, icon_of, toggled};
-use super::mode_tabs::{machine_drop, ribbon_tabs};
+use super::mode_tabs::ribbon_tabs;
 use super::ribbon_layout::{ribbon_cells, view_rows_of};
 use super::run::{run_cmd, toggle_pin};
 use super::section_drop::section_drop;
@@ -43,13 +43,14 @@ pub fn ribbon(
     let donate_left = crate::egui_app::donate::draw(ui, state, pal, icons, band);
     let home_left = crate::egui_app::home::button(ui, state, pal, icons, band, donate_left - pal.item_spacing_x);
     let settings_left = crate::egui_app::settings_drop::button(ui, state, pal, band, home_left - pal.item_spacing_x);
+    let help_left = crate::egui_app::tips::help_button(ui, state, pal, band, settings_left - pal.item_spacing_x);
     crate::egui_app::update_notice::draw(
         ui,
         state,
         pal,
         band,
         tabs_right + pal.item_spacing_x,
-        settings_left - pal.item_spacing_x,
+        help_left - pal.item_spacing_x,
     );
     let body = Rect::from_min_max(egui::Pos2::new(rect.left(), band.bottom()), rect.max);
     // The plan is read fresh every frame from the two facts it is a
@@ -74,11 +75,11 @@ pub fn ribbon(
             ui,
             base.with(cell.salt),
             cell.rect,
-            &text_of(c, state),
+            &text_of(c),
             pal,
             enabled(c, state),
             toggled(c, state),
-            icon_of(c, state).and_then(|i| icons.and_then(|s| s.texture(i))),
+            icon_of(c).and_then(|i| icons.and_then(|s| s.texture(i))),
         );
         // The pin gesture lives at the cell, not in a command: the
         // right-click that answers it names itself in every live tip
@@ -124,7 +125,6 @@ pub fn ribbon(
         painted::divider(ui.painter(), dx, body, pal);
     }
     section_drop(ui, state, pal, base, &drops, before);
-    machine_drop(ui, state, pal, base, &cells, rect);
     // The View door's dropdown (layout.rs): the panel toggles and the
     // layout reset, same popup law as the doors above.
     if state.ribbon_view_open {

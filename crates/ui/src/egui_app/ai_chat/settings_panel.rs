@@ -144,6 +144,7 @@ fn provider_help(ui: &mut Ui, name: KeyName) {
             ui.label("3. Copy the key now. It starts with sk-ant- and appears only once.");
         }
         KeyName::OpenAi => {
+            ui.label("A ChatGPT subscription does not include API access. The key needs its own billing at platform.openai.com.");
             ui.label("1. Sign in to the OpenAI platform. Open API keys.");
             ui.label("2. Create a new secret key. Name it CamCraft on my Mac.");
             ui.label("3. Copy the secret key now. You cannot view it again.");
