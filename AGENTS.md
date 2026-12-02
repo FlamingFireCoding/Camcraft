@@ -909,7 +909,14 @@ tests are in `crates/ui/tests/`; they start the real app through
 - **The cut runner**, **The post-merge gate** and **The PR test runner**
   are self-hosted. The `runners` skill has their installation, labels and
   safety rules.
-  - `cut.yml` runs the release tier of a cut on `[self-hosted, camcraft-cut]`: only a runner given that label takes it, never a post-merge or PR-test runner (#3253).
+  - `cut.yml` runs the release tier of a cut in lanes. Each lane names its
+    runner class in the repository variable `CUT_GATE_RUNNERS`, a JSON list
+    of label lists (default: `[["self-hosted","camcraft-cut"]]`). A lane may
+    name `camcraft-cut` or `camcraft-post-merge`, never `camcraft-pr-test`
+    and never a GitHub-hosted runner (#3253). The post-merge gate yields
+    while a cut is queued or running. The verdict job and the tag stage stay
+    on `camcraft-cut`, so a cut needs a cut runner. Only the maintainer sets
+    the variable.
   - `post-merge.yml` runs the batch tier on each push to `main`, on the
     runner label `camcraft-post-merge`.
   - `pr-test.yml` (`workflow_dispatch` only) builds and tests a PR for a
@@ -1016,7 +1023,8 @@ has the procedure. Its rules:
     the cut's own release gate.
 - From the cut line to the tag, only the items on the cut list merge to
   `main`. From step 1 of the cut to the tag, nothing else merges.
-- The release tier runs on the cut runner (`cut.yml`). The tagged tree is
+- The release tier runs on the self-hosted lanes of `cut.yml`; the verdict
+  job and the tag stage run on the cut runner. The tagged tree is
   exactly the gated tree.
 - **Local full rerun** (#2569). After a red cut gate, the author runs the
   red steps in full, locally, in release mode: `cargo xtask gate release

@@ -154,3 +154,79 @@ fn the_hsk_a100_and_a50_outlines_are_the_table() {
     let want = [(0.0, 0.0), (0.0, 21.0), (20.0, 21.0), (50.0, 21.0), (54.0, 25.0), (80.0, 25.0), (80.0, 0.0)];
     assert!(close(&zr, &want), "{zr:?}");
 }
+
+/// #3919 slice 7 (docs/decisions/3919-standard-holders-7.md): HSK-A80,
+/// HSK-A125, HSK-A40 and HSK-E25 as recorded (mm): d1, f1, d2; no
+/// standoff.
+#[test]
+fn the_hsk_a80_a125_a40_and_e25_match_the_recorded_table() {
+    let row = |t: Taper| (t.name, t.flange_d, t.flange_t, t.gauge_d, t.standoff, t.ring);
+    assert_eq!(row(HSK_A80), ("HSK-A80", 80.0, 26.0, 60.0, 0.0, "flange"));
+    assert_eq!(row(HSK_A125), ("HSK-A125", 125.0, 29.0, 95.0, 0.0, "flange"));
+    assert_eq!(row(HSK_A40), ("HSK-A40", 40.0, 20.0, 30.0, 0.0, "flange"));
+    assert_eq!(row(HSK_E25), ("HSK-E25", 25.0, 10.0, 19.0, 0.0, "flange"));
+}
+
+/// HSK-A80 and HSK-A125 take the A100 cut (ER16-ER50, every Weldon
+/// bore; A80 at 100 / 90, A125 at 120); HSK-A40 the E40 cut (ER11-ER25
+/// at 70, the bores up to 12 mm and 1/2 in at 65); HSK-E25 ER11, ER16
+/// and the 6 mm and 1/4 in bores, at 50. None has a shrink-fit chuck yet,
+/// and HSK-E50 and HSK-F80 are not in the library.
+#[test]
+fn the_hsk_a80_a125_a40_and_e25_entries_are_listed() {
+    let names = |t: &str| hsk().iter().filter(|e| e.taper.is_some_and(|x| x.name == t)).map(|e| e.name()).collect::<Vec<_>>();
+    let big = [
+        "ER16", "ER20", "ER25", "ER32", "ER40", "ER50", "Weldon 6 mm", "Weldon 8 mm", "Weldon 10 mm", "Weldon 12 mm", "Weldon 16 mm",
+        "Weldon 20 mm", "Weldon 1/4 in", "Weldon 3/8 in", "Weldon 1/2 in", "Weldon 5/8 in", "Weldon 3/4 in",
+    ];
+    assert_eq!(names("HSK-A80"), big.map(|n| format!("HSK-A80 {n}")));
+    assert_eq!(names("HSK-A125"), big.map(|n| format!("HSK-A125 {n}")));
+    let a40 = ["ER11", "ER16", "ER20", "ER25", "Weldon 6 mm", "Weldon 8 mm", "Weldon 10 mm", "Weldon 12 mm", "Weldon 1/4 in", "Weldon 3/8 in", "Weldon 1/2 in"];
+    assert_eq!(names("HSK-A40"), a40.map(|n| format!("HSK-A40 {n}")));
+    let e25 = ["ER11", "ER16", "Weldon 6 mm", "Weldon 1/4 in"];
+    assert_eq!(names("HSK-E25"), e25.map(|n| format!("HSK-E25 {n}")));
+    let er = |e: &HolderEntry| matches!(e.clamp, super::super::Clamp::Er(_));
+    for (t, er_len, weldon_len) in [(HSK_A80, 100.0, 90.0), (HSK_A125, 120.0, 120.0), (HSK_A40, 70.0, 65.0), (HSK_E25, 50.0, 50.0)] {
+        for e in hsk().iter().filter(|e| e.taper == Some(t)) {
+            assert_eq!(e.gauge_len, if er(e) { er_len } else { weldon_len }, "{}", e.name());
+            assert!(e.min_gauge() <= e.gauge_len, "{} draws at its default length", e.name());
+        }
+    }
+    for gone in [
+        "HSK-A80 ER11",
+        "HSK-A125 ER11",
+        "HSK-A40 ER32",
+        "HSK-A40 Weldon 16 mm",
+        "HSK-A40 Weldon 5/8 in",
+        "HSK-E25 ER20",
+        "HSK-E25 Weldon 8 mm",
+        "HSK-E25 Weldon 3/8 in",
+        "HSK-A80 Shrink 12 mm",
+        "HSK-E50 ER16",
+        "HSK-F80 ER32",
+    ] {
+        assert!(find(gone).is_err(), "{gone}");
+    }
+}
+
+/// HSK-A80 ER40, HSK-A125 ER50, HSK-A40 ER20 and HSK-E25 ER11, point by
+/// point: nut, body, 45-degree flare to the collar's front face (f1
+/// below the plane face), the collar at d1 up to the plane face - the
+/// gauge line.
+#[test]
+fn the_hsk_a80_a125_a40_and_e25_outlines_are_the_table() {
+    let zr = |name: &str, gauge: f64| -> Vec<(f64, f64)> { entry(name).points(0.0, gauge).expect("draws").iter().map(|p| (p.z, p.r)).collect() };
+    let a80 = zr("HSK-A80 ER40", 100.0);
+    let want = [(0.0, 0.0), (0.0, 31.5), (29.0, 31.5), (65.5, 31.5), (74.0, 40.0), (100.0, 40.0), (100.0, 0.0)];
+    assert!(close(&a80, &want), "{a80:?}");
+    assert!((entry("HSK-A80 ER40").min_gauge() - (26.0 + 29.0 + 8.5)).abs() < 1e-9);
+    let a125 = zr("HSK-A125 ER50", 120.0);
+    let want = [(0.0, 0.0), (0.0, 39.0), (40.0, 39.0), (67.5, 39.0), (91.0, 62.5), (120.0, 62.5), (120.0, 0.0)];
+    assert!(close(&a125, &want), "{a125:?}");
+    let a40 = zr("HSK-A40 ER20", 70.0);
+    let want = [(0.0, 0.0), (0.0, 17.5), (19.5, 17.5), (47.5, 17.5), (50.0, 20.0), (70.0, 20.0), (70.0, 0.0)];
+    assert!(close(&a40, &want), "{a40:?}");
+    let e25 = zr("HSK-E25 ER11", 50.0);
+    let want = [(0.0, 0.0), (0.0, 11.0), (11.5, 11.0), (38.5, 11.0), (40.0, 12.5), (50.0, 12.5), (50.0, 0.0)];
+    assert!(close(&e25, &want), "{e25:?}");
+}

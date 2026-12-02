@@ -158,7 +158,8 @@ usage:
       any gate (not test): --only <step> [--only <step>...]   run only the steps whose name starts with <step> (kernel, clippy, ui, site tests)
       any gate (not test): --failed <gate-logs/run>           run only the steps that failed in that earlier run (#1702)
       any gate: --dry-run (or --plan) prints the plan without running it. Logs: gate-logs/<tier>-<timestamp>/.
-  cargo xtask gate batch --lane N/M                lane N of M of the batch plan: each step is in exactly one lane; writes lane-result.tsv (#2908)
+  cargo xtask gate batch|release --lane N/M        lane N of M of that tier plan: each step is in exactly one lane, and a lane
+                                                   builds only its own crates; writes lane-result.tsv (#2908, #5153)
   cargo xtask gate-verdict <dir>...                one verdict from the lane records under the dirs: lanes, runners, times, red steps (#2908)
   cargo xtask icons [--check | --sheet <out.png> [--px N] [--zoom N]]
                                                    rasterise assets/ui/svg/*.svg to the 32 px PNGs (#661), check
