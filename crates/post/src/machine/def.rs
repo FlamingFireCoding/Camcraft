@@ -276,6 +276,9 @@ pub struct Machine {
     /// Installed controller and NC software release, exactly as recorded at the machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub controller_identity: Option<super::ControllerIdentity>,
+    /// Optional control generation for the Haas post.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub haas_control: Option<super::HaasControl>,
     /// Tool-changing procedure supported by this particular installation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_change: Option<super::ToolChangeMode>,

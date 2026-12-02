@@ -516,6 +516,14 @@ pub struct ToolAssembly(pub Vec<AssemblyLink>);
 /// their own work offsets. `None`, the default and every earlier file,
 /// states none. Read through [`crate::part_in_spindle`]; written only by
 /// `SetPartInSpindle`, `SetTableStation` and the project loader.
+/// `trunnion_pivot` and `work_datum` (#3592) are the setup's trunnion
+/// mount: where the AC trunnion's `A` pivot stands on the table for this
+/// setup (machine coordinates, mm; it wins over the machine file's
+/// `A.pivot`), and the point the work offset is set on. `None`, the
+/// default and every earlier file, states none: the machine file's pivot,
+/// the datum on the `C` platter centre. Read through
+/// [`crate::setup_trunnion`]; written only by `SetSetupTrunnion`, the
+/// datum transfer and the project loader.
 /// `order` (#3447) is the setup's place in the program: `CreateSetup`
 /// writes the next number, so a setup added later posts later whatever
 /// its name. `None`, every earlier file, sorts first and by name
@@ -538,6 +546,8 @@ pub struct SetupDef {
     pub workholding_max_rpm: Option<f64>,
     pub sheet_job: Option<crate::sheet_job::SheetJob>,
     pub part_in_spindle: Option<crate::part_in_spindle::PartInSpindle>,
+    pub trunnion_pivot: Option<[f64; 3]>,
+    pub work_datum: Option<crate::setup_trunnion::WorkDatum>,
     pub order: Option<u32>,
 }
 

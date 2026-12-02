@@ -215,6 +215,11 @@ pub fn mirror(m: &crate::machine::Machine) -> Value {
             if let Some(f) = e.flushing {
                 eo.insert("flushing".to_owned(), json!(f.word()));
             }
+            // #3597: the values this file marks as examples, only when
+            // marked, so the wire posts can warn when they use one.
+            if !e.example_values.is_empty() {
+                eo.insert("example_values".to_owned(), json!(e.example_values));
+            }
             // #2686: the skim passes' flushing, only when stated.
             if let Some(f) = e.skim_flushing {
                 eo.insert("skim_flushing".to_owned(), json!(f.word()));

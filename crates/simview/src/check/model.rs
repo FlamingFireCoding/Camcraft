@@ -134,6 +134,10 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
     let ids: Vec<&str> = spec.parts.iter().map(|p| p.id.as_str()).collect();
     let (mut judged, mut found) = (0usize, 0usize);
     for s in &program.sections {
+        // #5120: the posed machine model is #2592's; an indexed section is named, not judged.
+        if s.index_a.is_some() {
+            continue;
+        }
         let Some((first, last)) = span(&s.lines, &s.skip) else { continue };
         let Some(o) = s.origin else {
             report.not_judged(CHECK, &format!("lines {first}-{last}: no machine position is given for G{} (--wcs)", 53 + s.offset));

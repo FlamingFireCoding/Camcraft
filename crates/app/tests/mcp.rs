@@ -86,6 +86,9 @@ mod setup_guide;
 // #3568: the Multi-Axis Deburr's Axis4 reads the machine's tilting rotary.
 #[path = "mcp/multiaxis_deburr_rotary.rs"]
 mod multiaxis_deburr_rotary;
+// #3592: a setup's trunnion pivot and work datum.
+#[path = "mcp/setup_trunnion.rs"]
+mod setup_trunnion;
 
 use camcraft_app::mcp::{self, Server};
 

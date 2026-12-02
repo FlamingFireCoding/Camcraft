@@ -5,6 +5,7 @@ mod basic;
 mod budget;
 mod delete_confirmation;
 mod model_defaults;
+mod provider_list;
 mod regressions;
 mod replay;
 mod safety;

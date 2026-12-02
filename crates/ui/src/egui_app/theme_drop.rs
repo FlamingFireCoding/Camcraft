@@ -7,8 +7,7 @@
 //! the same actions the old page combo queued. The pick is a user
 //! preference (#877): kept per user across restarts, never on the undo
 //! history; opening and closing the list is view state.
-//! Provenance: our own code, the hand-drawn dropdown law of the View
-//! and machine doors (panes.rs, layout/mod.rs); no HSMWorks material.
+//! Provenance: our own code, based on the View dropdown; no HSMWorks material.
 
 use camcraft_app::commands::{color_vision_of, theme_of};
 use camcraft_app::schema::{ColorVision, ThemeRef};

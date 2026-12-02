@@ -81,6 +81,20 @@ pub(crate) enum TransportOutput {
 
 /// Boundary between the background chat worker and network/scripted transports.
 pub(crate) trait ChatTransport: Send + Sync {
+    /// The mode of one whole turn (#3783). The worker asks on its own thread,
+    /// before it builds the tools payload. An error stops the turn.
+    // The browser build runs no turn.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    fn mode_for(
+        &self,
+        preset: &ProviderPreset,
+        _model: &str,
+        _offline_only: bool,
+        _cancel: &AtomicBool,
+    ) -> Result<FallbackMode, String> {
+        Ok(preset.fallback_mode)
+    }
+
     fn complete(
         &self,
         req: &TransportRequest,
@@ -125,18 +139,10 @@ pub(crate) fn default_presets() -> Vec<ProviderPreset> {
         },
         ProviderPreset {
             id: "openai-responses".to_owned(),
-            label: "OpenAI Responses (Cloud)".to_owned(),
+            label: "OpenAI (ChatGPT models)".to_owned(),
             provider: Provider::OpenAiResponses,
             endpoint_kind: EndpointKind::Cloud,
             default_model: camcraft_app::ai::presets::default_model(Provider::OpenAiResponses).to_owned(),
-            fallback_mode: FallbackMode::Native,
-        },
-        ProviderPreset {
-            id: "openai-chat".to_owned(),
-            label: "OpenAI Chat (Cloud)".to_owned(),
-            provider: Provider::OpenAiChat,
-            endpoint_kind: EndpointKind::Cloud,
-            default_model: camcraft_app::ai::presets::default_model(Provider::OpenAiChat).to_owned(),
             fallback_mode: FallbackMode::Native,
         },
         ProviderPreset {

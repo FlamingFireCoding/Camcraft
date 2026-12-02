@@ -13,7 +13,7 @@ use crate::egui_app::theme::Tokens;
 
 use super::cmd::{Cmd, ribbon_plan, text_of, tip_of};
 use super::gates::{enabled, follow_gate, icon_of, toggled};
-use super::mode_tabs::{machine_drop, ribbon_tabs};
+use super::mode_tabs::ribbon_tabs;
 use super::ribbon_layout::{ribbon_cells, view_rows_of};
 use super::run::{run_cmd, toggle_pin};
 use super::section_drop::section_drop;
@@ -74,11 +74,11 @@ pub fn ribbon(
             ui,
             base.with(cell.salt),
             cell.rect,
-            &text_of(c, state),
+            &text_of(c),
             pal,
             enabled(c, state),
             toggled(c, state),
-            icon_of(c, state).and_then(|i| icons.and_then(|s| s.texture(i))),
+            icon_of(c).and_then(|i| icons.and_then(|s| s.texture(i))),
         );
         // The pin gesture lives at the cell, not in a command: the
         // right-click that answers it names itself in every live tip
@@ -124,7 +124,6 @@ pub fn ribbon(
         painted::divider(ui.painter(), dx, body, pal);
     }
     section_drop(ui, state, pal, base, &drops, before);
-    machine_drop(ui, state, pal, base, &cells, rect);
     // The View door's dropdown (layout.rs): the panel toggles and the
     // layout reset, same popup law as the doors above.
     if state.ribbon_view_open {

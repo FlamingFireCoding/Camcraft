@@ -68,7 +68,7 @@ fn every_live_tool_maps_without_schema_loss() {
                             .contains(&tool["name"].as_str().expect("name"))
                 })
                 .collect();
-            for name in ["rename_operation", "edit_tool", "set_work_material"] {
+            for name in ["rename_operation", "edit_tool", "set_work_material", "set_model_link"] {
                 assert!(
                     live.iter().any(|tool| tool["name"] == name),
                     "{set:?} lacks {name}"

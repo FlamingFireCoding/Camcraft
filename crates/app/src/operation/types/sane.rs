@@ -89,9 +89,9 @@ impl OpParams {
         if let Some(why) = self.pick_refusal() {
             return Some(why);
         }
-        // #3745 / #4720: the approach distance and the plunge's feed-start height, by name.
-        if let Some(why) = self.links().and_then(|l| l.approach.approach_distance_refusal().or_else(|| l.approach.feed_start.validate().err())) {
-            return Some(why.into());
+        // #3745 / #4720 / #5098: the approach distance and the plunge's feed-start height, by name.
+        if let Some(why) = self.approach_or_feed_start_refusal() {
+            return Some(why);
         }
         match self {
             OpParams::Finish3D { direction_angle, .. } => {
@@ -154,7 +154,7 @@ impl OpParams {
         // The level transitions and links (M11.2) answer at the door for
         // every ladder kind at once: the ramp angle where it is read, a
         // pitch and a stay-down limit that are zero or positive.
-        let links_ok = self.links().is_none_or(|l| l.validate().is_ok());
+        let links_ok = self.links_sane();
         // #1449: pre-drilled entry is read by the 2-D Pocket only - set
         // on another kind it would be a silently dropped choice.
         let links_ok = links_ok && !self.predrilled_elsewhere();

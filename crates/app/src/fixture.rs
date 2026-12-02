@@ -287,21 +287,9 @@ pub fn rotary_axis_of(
         }
         _ => return None,
     };
-    let of = |ax: crate::multiaxis::axis::Axis| {
-        Some(camcraft_sim::verify::RotaryAxis { origin: ax.origin, dir: [ax.dir.x, ax.dir.y, ax.dir.z] })
-    };
-    match crate::rotary_stated::axis_lines(world, op.setup.as_deref(), &op.params) {
-        // A stated line the model's faces hold: the very line the
-        // generator turned about (a garbled one left no path at all).
-        Some(Ok(lines)) => {
-            let axes: Vec<_> = lines.iter().map(|(_, l)| *l).collect();
-            crate::multiaxis::axis_stated::holds_any(&facets, &axes).and_then(of)
-        }
-        // Garbled: nothing to judge about, and no path exists.
-        Some(Err(_)) => None,
-        // Nothing stated: today's free fit.
-        None => crate::multiaxis::axis::fit(&facets).ok().and_then(of),
-    }
+    let resolved = crate::rotary_stated::resolve_axis(world, op.setup.as_deref(), &op.params, &facets)?;
+    let ax = resolved.line;
+    Some(camcraft_sim::verify::RotaryAxis { origin: ax.origin, dir: [ax.dir.x, ax.dir.y, ax.dir.z] })
 }
 
 /// Every name that occupies the context: the tagged models, then the

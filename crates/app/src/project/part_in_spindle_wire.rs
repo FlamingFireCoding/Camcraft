@@ -14,10 +14,20 @@ pub(super) fn written_version(entities: &[EntityDto]) -> u32 {
         .iter()
         .filter_map(|entity| entity.setup.as_ref())
         .any(|setup| setup.part_in_spindle.is_some());
-    if holds_part_in_spindle {
+    let spindle = if holds_part_in_spindle {
         ordinary.max(PART_IN_SPINDLE_PROJECT_VERSION)
     } else {
         ordinary
+    };
+    // #3592: a setup that states its trunnion pivot or work datum.
+    let holds_trunnion_mount = entities
+        .iter()
+        .filter_map(|entity| entity.setup.as_ref())
+        .any(|setup| setup.trunnion_pivot.is_some() || setup.work_datum.is_some());
+    if holds_trunnion_mount {
+        spindle.max(TRUNNION_MOUNT_PROJECT_VERSION)
+    } else {
+        spindle
     }
 }
 

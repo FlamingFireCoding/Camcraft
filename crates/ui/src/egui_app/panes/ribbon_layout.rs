@@ -5,8 +5,6 @@ use egui::{Rect, Vec2};
 
 use camcraft_app::operation;
 
-use crate::machine_modes;
-
 use crate::egui_app::layout;
 use crate::egui_app::theme::Tokens;
 
@@ -49,43 +47,6 @@ pub(in crate::egui_app) struct Drop {
 /// What one layout pass answers: cells to draw, group captions (mid x,
 /// title), divider x's, and the doors with their dropdown rows.
 pub(in crate::egui_app) type RibbonGeom = (Vec<Cell>, Vec<(f32, f32, &'static str)>, Vec<f32>, Vec<Drop>);
-
-/// The machine door's dropdown rows, pure geometry (the section doors'
-/// `Drop` law, worn by the switcher): the modes in table order, one
-/// theme row tall each, `width` wide, hung under the door button in the
-/// strip's global frame. The tests click the switch through exactly
-/// these rects - one source of truth for where each mode lives.
-pub(in crate::egui_app) fn machine_rows(
-    button: Rect,
-    bounds: Rect,
-    row_h: f32,
-    width: f32,
-    g: &crate::egui_app::theme::DropGeom,
-) -> Vec<(camcraft_app::machine::Kind, Rect)> {
-    let left = g.fit_left(button.left(), bounds, width);
-    machine_modes::MACHINE_MODES
-        .iter()
-        .enumerate()
-        .map(|(k, (kind, _, _))| {
-            (
-                *kind,
-                Rect::from_min_size(
-                    egui::Pos2::new(
-                        left,
-                        button.bottom() + g.gap + k as f32 * row_h,
-                    ),
-                    Vec2::new(width, row_h),
-                ),
-            )
-        })
-        .collect()
-}
-
-/// The machine dropdown's width: as wide as its longest row (text is
-/// never cut), and never narrower than the theme menu width.
-pub(in crate::egui_app) fn machine_menu_width(longest_px: f32, pal: &Tokens) -> f32 {
-    pal.dropdown().machine_width(longest_px)
-}
 
 /// The ribbon's layout math, pure: a plan (ribbon_plan's groups) and the
 /// strip give back cell rects, group captions (centre x, title), the

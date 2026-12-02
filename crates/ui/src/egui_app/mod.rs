@@ -184,6 +184,8 @@ mod guided_setup;
 mod setup_settings_page;
 mod setup_post_page;
 mod setup_rotary_page;
+// #3592: the trunnion-mount rows of a setup's Machine page.
+mod setup_trunnion_page;
 // #509: one fixture's row on the Fixtures page, sized to the pane.
 mod fixture_rows;
 mod fixtures_page;

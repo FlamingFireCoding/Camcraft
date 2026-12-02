@@ -47,12 +47,12 @@ fn the_plasma_profile_shows_on_a_plasma_tables_ribbon_only() {
     let state = mounted("Tormach 1300PL", Kind::Plasma);
     assert!(panes::enabled(Cmd::Create(plasma), &state), "the plasma cell is lit on the 1300PL");
     assert!(!panes::enabled(Cmd::Create(OpType::Contour.ordinal()), &state), "no milling on a plasma table");
-    assert!(icon_of(Cmd::More(Section::Plasma), &state).is_some(), "the plasma door wears a glyph");
-    assert!(icon_of(Cmd::Create(plasma), &state).is_some());
+    assert!(icon_of(Cmd::More(Section::Plasma)).is_some(), "the plasma door wears a glyph");
+    assert!(icon_of(Cmd::Create(plasma)).is_some());
     for group in ribbon_plan(Kind::Plasma, &[]) {
         for cell in group.cells {
             if !matches!(cell, Cmd::View | Cmd::Theme) {
-                assert!(icon_of(cell, &state).is_some(), "{cell:?} in '{}' has no glyph", group.title);
+                assert!(icon_of(cell).is_some(), "{cell:?} in '{}' has no glyph", group.title);
             }
         }
     }

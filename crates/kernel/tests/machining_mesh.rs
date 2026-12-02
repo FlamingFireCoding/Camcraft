@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use camcraft_kernel::machining_mesh::{MeshRefusal, judge_stats, machining_mesh};
+use camcraft_kernel::machining_mesh::{MeshRefusal, judge_stats, judge_stats_within, machining_mesh};
 use camcraft_kernel::mesh_deviation::{self, analytic_distance};
 use camcraft_kernel::solidcore_impl::SolidcoreKernel;
 use camcraft_kernel::solidcore_step::{StepSolid, import_step};
@@ -358,6 +358,71 @@ fn every_planner_shortfall_is_a_refusal_or_a_note() {
         Ok(notes) => assert_eq!(notes.len(), 3, "{notes:?}"),
         Err(e) => panic!("{e}"),
     }
+}
+
+/// A plan made finer than the tolerance asked for is judged against the
+/// tolerance asked: a face or an edge over the finer tolerance it was
+/// planned to is a note where it lies within the one asked, and a refusal
+/// where it does not, or where a middle could not be measured.
+#[test]
+fn a_finer_plan_is_judged_against_the_tolerance_asked() {
+    // Planned to 0.01 mm for a mesh asked at 0.02 mm; 0.012 mm off.
+    let (planned, asked) = (0.01, 0.02);
+    let face = |sag, unmeasured| OverTolerance {
+        face: 2,
+        sag,
+        unmeasured,
+        tol: planned,
+        within: false,
+        caps: vec![],
+    };
+    let edge = |sag| CappedEdge {
+        edge: 5,
+        cap: EdgeCap::Nodes,
+        sag,
+        excess: 4.0,
+        tol: planned,
+        within: false,
+    };
+    let of_face = |o| PlanStats {
+        over_tolerance: vec![o],
+        ..PlanStats::default()
+    };
+    let of_edge = |c| PlanStats {
+        edges_capped: vec![c],
+        ..PlanStats::default()
+    };
+    // Judged at its own plan tolerance, each is the refusal it always was.
+    assert!(matches!(judge_stats(&of_face(face(0.012, 0))), Err(MeshRefusal::FaceCapped { face: 2, .. })));
+    assert!(matches!(judge_stats(&of_edge(edge(0.012))), Err(MeshRefusal::EdgeCapped { edge: 5, .. })));
+    // Within the tolerance asked: a note that names the face, its sag, the
+    // chord it was planned to and the tolerance asked.
+    match judge_stats_within(&of_face(face(0.012, 0)), asked) {
+        Ok(notes) => assert_eq!(
+            notes,
+            ["face 2: 1.200e-2 mm off at the 1e-2 mm chord it was planned finer to, within the 2e-2 mm asked"]
+        ),
+        Err(e) => panic!("{e}"),
+    }
+    match judge_stats_within(&of_edge(edge(0.012)), asked) {
+        Ok(notes) => assert_eq!(notes.len(), 1, "{notes:?}"),
+        Err(e) => panic!("{e}"),
+    }
+    // Exactly the tolerance asked is within it.
+    assert!(judge_stats_within(&of_face(face(asked, 0)), asked).is_ok());
+    // Past the tolerance asked, or with a middle not measured: refused by
+    // name, with the tolerance asked - never the finer one of the plan.
+    assert!(matches!(
+        judge_stats_within(&of_face(face(0.0201, 0)), asked),
+        Err(MeshRefusal::FaceCapped { face: 2, sag, tol }) if sag == 0.0201 && tol == asked
+    ));
+    assert!(matches!(
+        judge_stats_within(&of_edge(edge(0.0201)), asked),
+        Err(MeshRefusal::EdgeCapped { edge: 5, sag, tol }) if sag == 0.0201 && tol == asked
+    ));
+    assert!(matches!(judge_stats_within(&of_face(face(0.012, 1)), asked), Err(MeshRefusal::FaceCapped { .. })));
+    // A NaN sag is never within.
+    assert!(matches!(judge_stats_within(&of_face(face(f64::NAN, 0)), asked), Err(MeshRefusal::FaceCapped { .. })));
 }
 
 /// The deviation measure sees a moved edge node (parametric) and a surface

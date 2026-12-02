@@ -2,6 +2,8 @@
 //! Provenance: our own code over our own shell, app MCP inbox, and egui; no vendor material involved.
 
 pub(crate) mod budget;
+pub(crate) mod model_mode;
+pub(crate) mod model_picker;
 mod panel;
 pub(crate) mod settings;
 #[cfg(not(target_arch = "wasm32"))]

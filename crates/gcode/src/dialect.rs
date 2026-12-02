@@ -107,11 +107,26 @@ impl Dialect {
         }
     }
 
-    /// Tormach PathPilot 3-axis profile (`G91.1`, `P` in seconds).
+    /// Tormach PathPilot 3-axis profile (`G91.1`, `P` in seconds). `G84` takes an
+    /// optional bottom dwell `P` in seconds (LinuxCNC G-code reference, `G84`;
+    /// Tormach "PathPilot Post Processor Guidelines"), as `tormach.cps` writes it (#5183).
     #[must_use]
     pub fn tormach() -> Self {
         Self {
             name: "tormach".to_string(),
+            tap_dwell: true,
+            ..Self::rs274()
+        }
+    }
+
+    /// LinuxCNC 3-axis profile (`G91.1`, `P` in seconds). `G84` takes an optional
+    /// bottom dwell `P` in seconds (LinuxCNC G-code reference, `G84`), as
+    /// `linuxcnc.cps` writes it (#5195). `rs274` stays the strict RS-274/NGC reader.
+    #[must_use]
+    pub fn linuxcnc() -> Self {
+        Self {
+            name: "linuxcnc".to_string(),
+            tap_dwell: true,
             ..Self::rs274()
         }
     }
@@ -189,9 +204,20 @@ impl ReferencePositions {
     }
 }
 
+/// An indexed 4th axis (#5091): A about X through the work offset's Y0 Z0. An A word alone
+/// on a block turns the part; each later move is stated in the part frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IndexedA {
+    /// A positive A turns the part the other way: the machine file states the A axis as
+    /// `[-1, 0, 0]` (ISO 841 sense reversed).
+    pub reversed: bool,
+}
+
 /// Caller configuration for parsing a 3-axis NC program.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParseOptions {
+    /// The machine's indexed A axis (#5091). `None`: every A, B or C word is refused by line.
+    pub indexed_a: Option<IndexedA>,
     /// Machine M codes that move no axis (a clamp, a door, a conveyor signal).
     /// Each listed code on a block is kept as a [`crate::types::PassiveMEvent`] and moves nothing.
     /// A code that the parser reads itself, or M98/M99, is refused as a value.

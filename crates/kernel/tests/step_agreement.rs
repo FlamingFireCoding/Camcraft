@@ -37,6 +37,10 @@ const BENCH_DIRS: &[&str] = &["edm"];
 /// The subdirectories whose STEP files another bench pins: edge_gap is
 /// `step_edge_gap`'s (its files are made to stress one tolerance law).
 const OTHER_BENCH_DIRS: &[&str] = &["edge_gap"];
+/// Single files of another bench's folder that this bench reads as well,
+/// named by their path in ROWS (#5175 review: a new STEP fixture has its
+/// row here; its tolerance law stays in `step_edge_gap`).
+const BENCH_FILES: &[&str] = &["edge_gap/rim_0p009_inside_wall.step"];
 
 /// The `.step` / `.stp` file names in `dir` (relative to testdata/models,
 /// "" for the top), each with its directory prefix.
@@ -56,12 +60,13 @@ fn step_files_in(dir: &str) -> Vec<String> {
 }
 
 /// Every `.step` / `.stp` file at the top of testdata/models and in
-/// `BENCH_DIRS`, sorted by path.
+/// `BENCH_DIRS`, and the single files of `BENCH_FILES`, sorted by path.
 fn step_files() -> Vec<String> {
     let mut names = step_files_in("");
     for d in BENCH_DIRS {
         names.extend(step_files_in(d));
     }
+    names.extend(BENCH_FILES.iter().map(|f| f.to_string()));
     names.sort();
     names
 }
@@ -193,6 +198,7 @@ per_file! {
     step_box => "box.step",
     step_bspline_discontinuous => "bspline_discontinuous.step",
     step_bspline_dome => "bspline_dome.step",
+    step_edge_gap_rim_0p009_inside_wall => "edge_gap/rim_0p009_inside_wall.step",
     step_edm_test_2axis => "edm/edm-test-2axis.step",
     step_edm_test_square => "edm/edm-test-square.step",
     step_edm_test_taper => "edm/edm-test-taper.step",
