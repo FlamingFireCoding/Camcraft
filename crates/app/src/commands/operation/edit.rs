@@ -147,8 +147,12 @@ impl EditOperationParams {
         // #3631: a Slot width or wall stock edit that leaves the mounted
         // tool wider than the slot, by the #3475 door. Other edits keep
         // an older document editable.
-        if let (OpParams::Slot { width, stock_to_leave, .. }, OpParams::Slot { width: w0, stock_to_leave: l0, .. }) = (&params, &prev.params)
-            && (width != w0 || stock_to_leave != l0)
+        // #4741: a floor radius edit asks the floor law by the same door.
+        if let (
+            OpParams::Slot { width, stock_to_leave, floor_radius, .. },
+            OpParams::Slot { width: w0, stock_to_leave: l0, floor_radius: f0, .. },
+        ) = (&params, &prev.params)
+            && (width != w0 || stock_to_leave != l0 || floor_radius != f0)
         {
             slot_gate(world, prev.setup.as_deref(), &prev.src, &params, &prev.tool)?;
         }

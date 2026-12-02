@@ -241,6 +241,9 @@ pub fn area_unsupported(kind: OpType) -> Option<String> {
         OpType::PlasmaProfile | OpType::WaterjetProfile | OpType::LaserProfile => {
             format!("a {kind} cuts its picked contours through the plate - pick the contours instead of a boundary")
         }
+        OpType::CenterPunch => {
+            format!("a {kind} marks the centres of its picked circles - pick the circles instead of a boundary")
+        }
         OpType::WireContour => {
             format!("a {kind} cuts its picked profile through the workpiece - pick the profile instead of a boundary")
         }

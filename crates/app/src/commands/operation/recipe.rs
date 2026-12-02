@@ -129,6 +129,8 @@ fn has_saved_geometry(params: &OpParams) -> bool {
         | OpParams::MultiPassTurning { .. }
         | OpParams::FormTurning { .. }
         | OpParams::BoringTurning { .. }
-        | OpParams::PlasmaProfile(_) => false,
+        | OpParams::PlasmaProfile(_)
+        // #4587: the band, the dwell and the head carry no coordinate.
+        | OpParams::CenterPunch(_) => false,
     }
 }

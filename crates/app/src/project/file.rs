@@ -261,6 +261,19 @@ const _: () = assert!(
     "v86 is the part-in-spindle sub-format of #3406: the merged v88 ladder must stand above it"
 );
 
+/// v89 (#3592), conditional: a setup states its trunnion pivot or its
+/// work datum. Older readers must refuse these files rather than discard
+/// the mount and post the setup on the machine file's pivot, with the
+/// work offset on the C platter centre: every coordinate in the wrong
+/// place. Files without a mount keep the unconditional version. A v89
+/// file is the v88 shape plus the two keys, which this build reads
+/// natively (`apply.rs`).
+pub const TRUNNION_MOUNT_PROJECT_VERSION: u32 = 89;
+const _: () = assert!(
+    PROJECT_VERSION < TRUNNION_MOUNT_PROJECT_VERSION,
+    "v89 is the trunnion-mount step of #3592: step it past the other steps, or fold the mount into the unconditional ladder"
+);
+
 /// v79 (#3368), a conditional step of the release it shipped in: only
 /// a file that held a flat or ball taper tip said 79, and an older
 /// reader had to refuse such a file rather than read the tip as sharp
@@ -278,7 +291,8 @@ pub const TIP_FORM_PROJECT_VERSION: u32 = 79;
 /// The newest version this build reads, including conditional steps.
 pub const NEWEST_PROJECT_VERSION: u32 = {
     let ordinary = if TIP_FORM_PROJECT_VERSION > PROJECT_VERSION { TIP_FORM_PROJECT_VERSION } else { PROJECT_VERSION };
-    if PART_IN_SPINDLE_PROJECT_VERSION > ordinary { PART_IN_SPINDLE_PROJECT_VERSION } else { ordinary }
+    let spindle = if PART_IN_SPINDLE_PROJECT_VERSION > ordinary { PART_IN_SPINDLE_PROJECT_VERSION } else { ordinary };
+    if TRUNNION_MOUNT_PROJECT_VERSION > spindle { TRUNNION_MOUNT_PROJECT_VERSION } else { spindle }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,

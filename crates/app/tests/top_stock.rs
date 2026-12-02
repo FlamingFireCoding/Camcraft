@@ -158,6 +158,7 @@ fn a_slot_does_not_carry_the_stock_and_keeps_the_note_and_the_rapid_gate() {
         tilt: None,
         extend_start: 0.0,
         extend_end: 0.0,
+        floor_radius: 0.0,
         picks: Default::default(),
     };
     history.execute(&world, CreateOperation::new(&world, "Op3Slot", "mill", SrcRef::Stock, slot).expect("slot"));

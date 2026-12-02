@@ -1608,6 +1608,7 @@ function onProbeResult() {
   var org = [orgX, orgY, orgZ];
   var axes = p.Axes || [];
   var dev = 190;  // #190.. hold each axis's deviation, found - expected
+  var setOffset = has(p.SetWorkOffset) && p.SetWorkOffset >= 0;
   for (var i = 0; i < axes.length; i++) {
     var a = axes[i];
     var ai = probeAxis(a.Axis);
@@ -1621,16 +1622,18 @@ function onProbeResult() {
     var op = ex < 0 ? "+" : "-";
     block(["#" + (dev + i) + "=[" + mean + op + fu(Math.abs(ex)) + "]"]);
     var o = nextO();
-    block([o, "if", "[ABS[#" + (dev + i) + "] GT " + fu(p.Tolerance) + "]"]);
+    block([o, "if", "[[#<_task> EQ 1] AND [ABS[#" + (dev + i) + "] GT " + fu(p.Tolerance) + "]]"]);
     block(["(MSG, PROBE " + a.Axis + " OUT OF TOLERANCE)"]);
     block(["M2"]);
     block([o, "endif"]);
-    // #575: the deviation that passed is reported before it is written,
-    // in the program's own unit (the G20/G21 onOpen wrote), named so the
-    // operator never reads an inch value as mm.
-    block(["(DEBUG, PROBE " + a.Axis + " ERROR #" + (dev + i) + (inch ? " IN" : " MM") + ")"]);
+    if (!setOffset) {
+      // #575: the deviation that passed is reported before the measure-only stop,
+      // in the program's own unit (the G20/G21 onOpen wrote), named so the
+      // operator never reads an inch value as mm.
+      block(["(DEBUG, PROBE " + a.Axis + " ERROR #" + (dev + i) + (inch ? " IN" : " MM") + ")"]);
+    }
   }
-  if (has(p.SetWorkOffset) && p.SetWorkOffset >= 0) {
+  if (setOffset) {
     // #2683: the write is exact (target = active offset + deviation) only
     // in unrotated systems. With an XY rotation (R of G10 L2, parameter
     // 5210 + 20 x the system number) the deviation lies along rotated
@@ -1655,11 +1658,22 @@ function onProbeResult() {
       block(["M2"]);
       block([g, "endif"]);
     }
+    // #4521: guard the deviation DEBUG lines and G10 L20 offset write with
+    // #<_task> EQ 1 so the UI preview interpreter does not emit unprobed
+    // deviations or write a work offset.
+    var t = nextO();
+    block([t, "if", "[#<_task> EQ 1]"]);
+    for (var d = 0; d < axes.length; d++) {
+      // #575: the deviation that passed is reported before it is written,
+      // in the program's own unit (the G20/G21 onOpen wrote).
+      block(["(DEBUG, PROBE " + axes[d].Axis + " ERROR #" + (dev + d) + (inch ? " IN" : " MM") + ")"]);
+    }
     var words = ["G10", "L20", "P" + (Number(p.SetWorkOffset) + 1)];
     for (var j = 0; j < axes.length; j++) {
       words.push(axes[j].Axis + "[#" + (5420 + probeAxis(axes[j].Axis)) + "-#" + (dev + j) + "]");
     }
     block(words);
+    block([t, "endif"]);
   } else {
     block(["(MSG, CHECK PROBE RESULT #" + dev + "..)"]);
     block(["M0"]);

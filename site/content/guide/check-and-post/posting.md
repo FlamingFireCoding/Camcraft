@@ -22,7 +22,7 @@ or machine configuration. Check its travel, tools and clearance before use.
 | Post choice | Script | Control | Supplied machine files |
 |---|---|---|---|
 | Fanuc | `fanuc.cps` | Fanuc milling | No control-specific file; generic `vmc.mch` and `3axis-vmc.mch` templates |
-| Haas | `haas.cps` | Haas milling | `haas-vf2.mch`, `haas-vf2ss.mch`, `haas-vf2ssyt.mch`, `haas-mini-mill.mch`, `haas-dt1.mch`, `haas-dm1.mch` |
+| Haas | `haas.cps` | Haas milling | `haas-vf2.mch`, `haas-vf2ss.mch`, `haas-vf2ssyt.mch`, `haas-mini-mill.mch`, `haas-dt1.mch`, `haas-dm1.mch`, `haas-vf7-classic.mch` |
 | Siemens 840D | `sinumerik.cps` | Siemens Sinumerik 840D | None dedicated |
 | Siemens 810M | `sinumerik-810m.cps` | Siemens Sinumerik 810M / WinNC 810M | `emco-vmc-200.mch` (EMCO VMC-200) |
 | Heidenhain | `heidenhain.cps` | Heidenhain TNC DIN/ISO | None dedicated |
@@ -111,6 +111,13 @@ path in the label. Check this path when two scripts have similar names.
   before M30. The G53 retract cancels the tool length offset (G49) and
   brings Y home. A reverse spindle starts with M4. Each coolant option
   stops with its own off code (M89, M84, M74).
+  **Control generation** defaults to **From machine**. The Haas VF-7
+  Classic machine selects Classic automatically. Machines that omit the
+  control generation use NGC. An explicit NGC or Classic selection
+  overrides the machine default. Classic output always writes the O word
+  (`O00001` when the document states no number). It refuses a positive
+  smoothing tolerance because the post cannot enforce the bound for the
+  selected classic control. It refuses the coolant codes M7 and M73 by name.
 - **Siemens 840D:** the opening block states G94. The tool call selects
   the first cutting edge, for example `T12 D1 M6`. Each G53 retract, the
   program end included, is `G0 G53 Z.. D0`.

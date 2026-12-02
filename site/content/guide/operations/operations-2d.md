@@ -22,6 +22,7 @@ with a tool.
 
 Every kind checks its tool. Face, Contour, Pocket, Adaptive, Offset, Slot,
 Trochoidal slot, Circular and Bore cut with a flat end mill or bull-nose;
+a Slot with a **Floor radius** (a round-bottom slot) cuts with a ball end mill;
 Trace and Engrave take any mill or a taper tool; V-Carve takes a chamfer
 mill (V-bit) only; Slot Undercut takes a
 T-slot, keyseat, dovetail or lollipop cutter only. A wrong tool is refused by
@@ -630,6 +631,7 @@ typed in or seeded from suitable picked slot geometry;
 | Geometry | A X, A Y / B X, B Y | (-20, 0) / (20, 0) |
 | Geometry | Slot width | 4 |
 | Geometry | Extend past A / Extend past B | 0 / 0 |
+| Geometry | Floor radius | 0 (flat floor) |
 | Passes | Stepover / Stock to leave | 3 / 0 |
 | Passes | Pass starts at | Auto (fixed) |
 | Heights | Stepdown | 5 |
@@ -657,6 +659,28 @@ the committed edit is the undoable parameter change.
 
 **Common refusals:** "slot is narrower than the tool"; "slot width must be
 positive".
+
+**Floor radius** makes a round-bottom slot (a radius groove), cut with a
+ball end mill. Zero is a flat floor. Bottom Z is the lowest point of the
+round floor: the ball tip reaches it on the centreline, and the ball
+centre is one ball radius above it. A floor radius equal to the ball
+radius gives one pass along the centreline at each depth. A larger floor
+radius gives rows no more than the **Stepover** apart. One row is always
+on the centreline, and the rows on the two sides mirror it. Each row is
+cut to the depth where the ball touches the floor, and the tool lifts to
+the clearance height between rows. A smaller stepover leaves lower cusps
+on the floor. **Stock to leave** stays on the walls and on the round
+floor, measured normal to the floor.
+
+At the two ends, each row runs at its full depth to the round end wall.
+The round cross-section therefore continues to the end wall: the end of
+the floor is not a revolved (spherical) shape. Use a 3D operation if the
+part needs a spherical end.
+
+Refused by name: a ball end mill on a flat floor (the floor corners stay
+uncut), a flat end mill or bull-nose on a round floor, a floor radius
+smaller than the ball radius, a floor radius smaller than half the slot
+width, and a slot too shallow for its round floor.
 
 **Extend past A** and **Extend past B** run the pass beyond each end,
 along the slot's length. Values must be finite and non-negative.

@@ -206,6 +206,12 @@ pub struct VerifyContext<'a> {
     /// law silent and every stored verdict byte-identical, the same
     /// discipline as `finish_tol` and `model`.
     pub plunge_stepdown: Option<f64>,
+    /// The machine's stated rotary strokes (#5013), in the program
+    /// letters' own sense: the letter walk behind `letter_poses`
+    /// prefers an in-stroke branch exactly as the post's record does,
+    /// so the laws judge the branch the NC commands. Unstated - the
+    /// default - reads letter travel alone.
+    pub rotary_travel: crate::cl::RotaryTravel,
 }
 
 /// The inert tool of [`VerifyContext::default`].
@@ -248,6 +254,7 @@ impl Default for VerifyContext<'_> {
             lathe_axis: None,
             corner_reliefs: &[],
             plunge_stepdown: None,
+            rotary_travel: crate::cl::RotaryTravel::unstated(),
         }
     }
 }

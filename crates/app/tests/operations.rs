@@ -20,6 +20,8 @@ mod chord_tolerance;
 mod rotary_contact;
 #[path = "operations/rotary_flow_spiral.rs"]
 mod rotary_flow_spiral;
+#[path = "operations/slot_round_floor.rs"]
+mod slot_round_floor;
 
 use flecs_ecs::prelude::World;
 
@@ -119,6 +121,7 @@ fn slot_params() -> OpParams {
         tilt: None,
         extend_start: 0.0,
         extend_end: 0.0,
+        floor_radius: 0.0,
         picks: Default::default(),
     }
 }

@@ -279,12 +279,12 @@ time. The current, authoritative tool list is whatever the client's
 | Engraving text | `insert_text` |
 | Quick ops (shapes by dimensions) | `add_sketch_recipe`, `edit_sketch_recipe`, `add_quick_op` |
 | Outline-font text (closed shapes) | `insert_outline_text` |
-| Setups and work offsets | `add_setup`, `finish_setup_guide`, `activate_setup`, `set_wcs`, `set_wcs_from_features`, `set_wcs_circle_centre`, `place_setup_origin`, `set_work_offset`, `load_machine`, `set_workholding_max_rpm`, `set_sheet_job`, `set_part_in_spindle`, `set_table_station`, `set_stock`, `fit_stock`, `set_raw_stock_only`, `set_operation_setup`, `delete_setup`, `set_program`, `set_setup_post`, `set_wcs_flip`, `edit_machine`, `get_rotary_stack`, `set_setup_nose_to_axis` |
+| Setups and work offsets | `add_setup`, `finish_setup_guide`, `activate_setup`, `set_wcs`, `set_wcs_from_features`, `set_wcs_circle_centre`, `place_setup_origin`, `set_work_offset`, `load_machine`, `set_workholding_max_rpm`, `set_sheet_job`, `set_part_in_spindle`, `set_table_station`, `get_setup_trunnion`, `set_setup_trunnion`, `set_stock`, `fit_stock`, `set_raw_stock_only`, `set_operation_setup`, `delete_setup`, `set_program`, `set_setup_post`, `set_wcs_flip`, `edit_machine`, `get_rotary_stack`, `set_setup_nose_to_axis` |
 | Fixtures and workholding | `add_fixture`, `remove_fixture`, `move_fixture`, `locate_part`, `get_fixture_findings`, `add_builtin_vise`, `set_vise`, `add_mod_vise_pair`, `set_mod_jaw`, `refit_mod_vise`, `add_accessory`, `set_accessory`, `add_fixture_plate`, `set_fixture_plate`, `place_on_plate`, `detect_plate_grid`, `get_plate_grid`, `turn_fixture`, `import_dxf_fixture`, `set_fixture_profile`, `derive_fixture_profile`, `get_fixture_profile`, `export_fixture_dxf` |
 | Tools and holders | `list_tool_catalog`, `add_tool`, `set_tool`, `import_tool_library`, `export_tool_library`, `list_holder_library`, `set_tool_holder`, `get_tool_cutter_profile`, `set_tool_cutter_profile`, `set_tool_cutter_params`, `edit_tool`, `delete_tool`, `duplicate_tool`, `rename_tool`, `import_tool_holder_dxf`, `export_tool_holder_dxf`, `convert_tool_step_to_profile` |
 | Materials and cutting data | `set_work_material`, `set_stock_material`, `suggest_cutting_data`, `apply_cutting_data` |
 | Tool bodies and numbers | `set_tool_number`, `get_tool_body`, `set_tool_body`, `set_lathe_tool_body`, `attach_tool_body_piece`, `remove_tool_body_piece`, `set_lathe_insert_zone`, `clear_tool_body` |
-| Tool components and assemblies | `list_tool_components`, `get_tool_assembly`, `set_tool_assembly`, `upsert_tool_component`, `delete_tool_component`, `sync_tool_component`, `save_library_component`, `delete_library_component`, `edit_user_holder`, `export_holders`, `import_holders`, `convert_tools_to_components` |
+| Tool components and assemblies | `list_tool_components`, `get_tool_assembly`, `set_tool_assembly`, `upsert_tool_component`, `set_tool_component_mesh`, `delete_tool_component`, `sync_tool_component`, `save_library_component`, `delete_library_component`, `edit_user_holder`, `export_holders`, `import_holders`, `convert_tools_to_components` |
 | Operations | `list_operation_types`, `add_operation`, `face_to_size`, `edit_operation`, `delete_operation`, `rename_operation`, `reorder_operation`, `set_operation_coolant`, `get_thread_infeed`, `set_thread_infeed`, `mark_operation_reviewed`, `electrode_from_faces`, `save_cut_recipe`, `list_cut_recipes`, `apply_cut_recipe` |
 | Pattern folders | `create_pattern_folder`, `edit_pattern_folder`, `set_pattern_members`, `set_pattern_instance_enabled`, `delete_pattern_folder` |
 | Hole patterns from numbers (no model) | `add_hole_pattern` |
@@ -391,7 +391,9 @@ take an insert. `set_tool_assembly` stacks document components on a
 tool, and the tool's diameter, corner radius and holder body follow
 from the stack. `get_tool_assembly` reads the stack back.
 `upsert_tool_component` edits a shared component, and every tool built
-from it changes in the same undo step. `edit_user_holder` edits a
+from it changes in the same undo step. `set_tool_component_mesh` gives
+a component its body from a STEP, STL or OBJ file, placed by its
+mounting frame, as a spindle or a lathe body. `edit_user_holder` edits a
 holder by its shape (taper, clamp, bore, gauge length, nose and largest
 diameter), as the holder form does, in one undo step.
 `sync_tool_component` takes the
@@ -430,21 +432,21 @@ undoable command with the same checks.
 
 What the pane offers:
 
-- **Provider** and **Model**. The presets are Anthropic (Cloud), OpenAI
-  Responses (Cloud), OpenAI Chat (Cloud), Gemini (Cloud), Offline local
-  (Ollama), Local Prompt-JSON and Local Q&A (Read-Only). A line under the
-  boxes shows the mode and whether the endpoint is Cloud or Local.
+- **Provider** and **Model**. The providers are Anthropic (Cloud), OpenAI
+  (ChatGPT models), Gemini (Cloud), Offline local (Ollama), Local Prompt-JSON
+  and Local Q&A (Read-Only). **Choose model** lists the provider's models. The
+  lines under it say where the provider runs and what the model can do.
 - **Offline only** refuses any cloud preset before anything is sent.
 - **Attach selection** sends your current selection with the prompt. It is
   off until you tick it. **Attach screenshot** is disabled: the pane says
   viewport screenshot capture is unavailable.
 - A **Prompt** box with **Send** and **Cancel**. Each tool the model calls
   shows as a card with its status.
-- **Native tools** mode runs tools directly, but asks first for **post**,
+- A model with tools runs them directly, but asks first for **post**,
   **open_project**, **save_project**, **import_model**,
-  **import_tool_library** and **export_tool_library**. **Prompt JSON
-  (confirm every edit)** mode asks before every tool that changes the
-  document. **Read-only Q&A** mode runs no tools and shows a banner. A
+  **import_tool_library** and **export_tool_library**. A local model without
+  tools, and **Local Prompt-JSON**, ask before every tool that changes the
+  document. **Local Q&A (Read-Only)** runs no tools and shows a banner. A
   prompt shows **Confirmation required**, the tool and its arguments, with
   **Allow** and **Deny**. Deny tells the model the user refused.
 - **Undo Turn** reverts all the changes of one chat turn in one click. It

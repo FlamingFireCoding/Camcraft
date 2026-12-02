@@ -342,7 +342,8 @@ pub fn simulate_nc(world: &World, program: &ParsedProgram, opts: &NcSimOptions) 
             flip: s.frame.flip,
         })
         .collect();
-    let mut findings = checks::verify_sections(&resolved, &target, &fixtures, spindle, tol);
+    let travel = prep.machine.as_ref().map_or(Default::default(), |m| m.rotary_travel());
+    let mut findings = checks::verify_sections(&resolved, &target, &fixtures, spindle, tol, travel);
     let mut program_problems = Vec::new();
     match &prep.machine {
         Some(m) => {

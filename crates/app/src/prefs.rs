@@ -25,6 +25,9 @@
 //! converts native CAD files to STEP: where a program is installed is a
 //! fact of this machine, not of the part (written only when set).
 //!
+//! #3812 adds the external MCP servers (`prefs_mcp`): the programs that
+//! this person lets CamCraft start (written only when there is one).
+//!
 //! Provenance: our own design, specced from issue #877; the folder and
 //! the atomic write are `app::recent`'s (#662).
 
@@ -56,6 +59,13 @@ pub struct ViewPrefs {
     pub check_for_updates: bool,
     /// #2428: UTC Unix timestamp (seconds) of the last startup update check.
     pub last_update_check_utc: Option<u64>,
+    /// #3812: external MCP servers; each is off until the person enables it.
+    pub external_mcp_servers: Vec<ExternalMcpServer>,
+    /// #3812: `externalMcpServers` as the file states it, refused entries
+    /// included. While `external_mcp_servers` is what this value reads as,
+    /// a save writes this value back: a save never removes text of the key
+    /// that the app did not change. `None`: the file has no such key.
+    pub external_mcp_servers_stated: Option<serde_json::Value>,
 }
 
 impl Default for ViewPrefs {
@@ -68,6 +78,8 @@ impl Default for ViewPrefs {
             cadmpeg_path: None,
             check_for_updates: true,
             last_update_check_utc: None,
+            external_mcp_servers: Vec::new(),
+            external_mcp_servers_stated: None,
         }
     }
 }
@@ -106,6 +118,9 @@ struct OnDisk {
     /// #2428: written only when set (epoch seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_update_check_utc: Option<serde_json::Value>,
+    /// #3812: written only when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external_mcp_servers: Option<serde_json::Value>,
 }
 
 fn vision_word(c: ColorVision) -> &'static str {
@@ -143,6 +158,10 @@ impl ViewPrefs {
             cadmpeg_path,
             check_for_updates,
             last_update_check_utc,
+            external_mcp_servers: crate::prefs_mcp::to_value(
+                &self.external_mcp_servers,
+                self.external_mcp_servers_stated.as_ref(),
+            ),
         };
         serde_json::to_string_pretty(&disk).unwrap_or_else(|e| {
             tracing::warn!("preferences not serialised: {e}");
@@ -196,6 +215,8 @@ impl ViewPrefs {
                 }
             },
         };
+        let external_mcp_servers_stated = disk.external_mcp_servers.filter(|v| !v.is_null());
+        let external_mcp_servers = crate::prefs_mcp::from_value(external_mcp_servers_stated.clone(), &mut notes);
         Ok((
             Self {
                 theme,
@@ -205,6 +226,8 @@ impl ViewPrefs {
                 cadmpeg_path,
                 check_for_updates,
                 last_update_check_utc,
+                external_mcp_servers,
+                external_mcp_servers_stated,
             },
             notes,
         ))
@@ -256,6 +279,7 @@ pub fn save(path: &Path, prefs: &ViewPrefs) -> Result<(), String> {
     })
 }
 
+pub use crate::prefs_mcp::ExternalMcpServer;
 pub use crate::prefs_setups::{
     PanelSetups, SETUP_NAME_MAX, SETUPS_FILE_NAME, SETUPS_FORMAT, SavedSetup, load_setups,
     save_setups, setup_name, setups_path,

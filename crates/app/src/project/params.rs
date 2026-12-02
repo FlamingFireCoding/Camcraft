@@ -555,6 +555,9 @@ pub enum ParamsDto {
         extend_start: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         extend_end: f64,
+        /// #4741: absent is the flat floor of every earlier file.
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        floor_radius: f64,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
     },
@@ -1565,6 +1568,8 @@ pub enum ParamsDto {
     },
     /// The laser profile (#4081): additive - no older file names it.
     LaserProfile(LaserDto),
+    /// The center punch (#4587): additive - no older file names it.
+    CenterPunch(CenterPunchDto),
 }
 
 /// The angle an absent `ramp_angle` means: 45°, the ground the

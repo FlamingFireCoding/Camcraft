@@ -10,6 +10,7 @@ pub mod frames;
 pub mod inputs;
 mod limits;
 mod model;
+mod posed;
 pub mod program;
 pub mod report;
 mod sat;
@@ -55,7 +56,11 @@ fn judge(a: &Args) -> Result<Report, String> {
     let dialect = inputs::choose_dialect(a.dialect.as_deref(), post.as_ref())?;
     let dialect_name = dialect.name.clone();
     let text = std::fs::read_to_string(&a.program).map_err(|e| format!("cannot read {}: {e}", a.program))?;
-    let program = program::read_with(&text, dialect, &a.wcs, a.start, &a.passive_m).map_err(|e| format!("{}: {e}", a.program))?;
+    let program = program::read_with(&text, dialect, &a.wcs, a.start, &a.passive_m, a.indexed_a).map_err(|e| {
+        // #5091: an A word refused for want of the flag names the flag.
+        let hint = if a.indexed_a.is_none() && e.contains("rotary axis word 'A'") { " (state an indexed A axis with --indexed-a +X or -X)" } else { "" };
+        format!("{}: {e}{hint}", a.program)
+    })?;
     // An unmapped T refuses: a guessed tool gives a wrong verdict (#2213).
     for s in &program.sections {
         if let Some(n) = s.tool
@@ -85,6 +90,17 @@ fn judge(a: &Args) -> Result<Report, String> {
                 "lines {}: a G28, G30 or G53 move (or the move after it) in a work offset with no --wcs has no known position",
                 list.join(", ")
             ),
+        );
+    }
+    // #5091 (review of #5094): the part turns about X while the tool stands
+    // still; no check here reads that motion, so each turn is named by line.
+    for (line, from, to) in &program.turns {
+        r.not_judged("indexed A", &format!("line {line}: A{from} to A{to} (an indexed A turn): the turn of the part is not judged"));
+    }
+    for (first, last, index) in program.indexed() {
+        r.not_judged(
+            "indexed A",
+            &format!("lines {first}-{last}: cut at A{index} (indexed A axis); the fixtures and the machine model are not judged on these moves (which fixtures turn with the A axis is not known)"),
         );
     }
     stock::check(&program, a.stock, &a.tools, a.cell, &mut r);

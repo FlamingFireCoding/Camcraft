@@ -223,7 +223,7 @@ impl Shell {
         self.scene_digest = scene.digest();
         view.set_document(&device, &queue, &scene.parts);
         view.set_shade(&device, &queue, &scene.shade);
-        view.set_overlay(&device, &queue, &scene.overlay);
+        view.set_overlay(&device, &queue, &scene.overlay.flat());
         // The eye lands on a later frame; until then the sheet stands in.
         self.eye_rx = eye_boot::spawn(device.clone(), VIEW3D_FORMAT, Arc::clone(&window));
         if self.eye_rx.is_none() {

@@ -42,11 +42,19 @@ AGENTS.md is correct.
 2. If `coor` is absent or a check fails, tell the user one time. Use the
    GitHub rules and skip the other steps. Never install or build `coor`
    without the maintainer's word.
-3. Start one background monitor that appends to a log. Start the filtered
-   wait. Restart each one when it ends. Stop the two when the session ends.
+3. Start one filtered background monitor (coor skill, section 3) that
+   appends to a log. Start the filtered wait. Restart each one when it
+   ends. Stop the two when the session ends.
 4. Check that `coor who` lists this session.
 5. While this monitor runs, arm no second monitor. This includes the monitor
    step of the `second-session` skill.
+
+**New session.** Send each session that you start the sections "Reach the
+maintainer", "Setup of a session" and "Admin orders" of the `coor` skill:
+the long agent id, the test `ASK:`, one filtered monitor for each settings
+folder, the host label `camcraft-local`, and the recovery of a `413`. Tell
+it: an event of a different agent is not its task. Send an order to each
+session as one direct message under 200 characters.
 
 **Queue.** If `coor queue review list` answers, AGENTS.md "Review slots" and
 "Merge queue" apply.

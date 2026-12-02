@@ -386,18 +386,31 @@ pub struct DocumentComponent {
     /// frame) for a turning stack. A spindle stack refuses a row that
     /// has one by name; it is never dropped in silence.
     pub lathe_body: Option<camcraft_tools::lathe_assembly::LatheBody>,
+    /// #3643: the mesh file the row's body was read from. The body itself
+    /// is in `geometry` (spindle) or `lathe_body` (lathe); this record
+    /// only says where it came from, and holds while those are unchanged.
+    pub mesh: Option<ComponentMesh>,
 }
 
 impl DocumentComponent {
-    /// A row with no library link, no cutter facts, no running data and
-    /// no lathe body.
+    /// A row with no library link, no cutter facts, no running data, no
+    /// lathe body and no mesh record.
     #[must_use]
     pub fn new(
         component: camcraft_tools::component::ToolComponent,
         geometry: camcraft_tools::component_geometry::ComponentGeometry,
     ) -> Self {
-        Self { component, geometry, library_ref: None, milling: None, running: None, lathe_body: None }
+        Self { component, geometry, library_ref: None, milling: None, running: None, lathe_body: None, mesh: None }
     }
+}
+
+/// #3643: where a component's body came from: the mesh file's name (for
+/// display only; the file is not read again) and the frames the user
+/// stored for an STL or OBJ (none for a STEP, which states its own).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComponentMesh {
+    pub source: String,
+    pub frames: Vec<(String, camcraft_tools::frame::Frame)>,
 }
 
 /// #3645: a document component's link to the user component library:
@@ -503,6 +516,14 @@ pub struct ToolAssembly(pub Vec<AssemblyLink>);
 /// their own work offsets. `None`, the default and every earlier file,
 /// states none. Read through [`crate::part_in_spindle`]; written only by
 /// `SetPartInSpindle`, `SetTableStation` and the project loader.
+/// `trunnion_pivot` and `work_datum` (#3592) are the setup's trunnion
+/// mount: where the AC trunnion's `A` pivot stands on the table for this
+/// setup (machine coordinates, mm; it wins over the machine file's
+/// `A.pivot`), and the point the work offset is set on. `None`, the
+/// default and every earlier file, states none: the machine file's pivot,
+/// the datum on the `C` platter centre. Read through
+/// [`crate::setup_trunnion`]; written only by `SetSetupTrunnion`, the
+/// datum transfer and the project loader.
 /// `order` (#3447) is the setup's place in the program: `CreateSetup`
 /// writes the next number, so a setup added later posts later whatever
 /// its name. `None`, every earlier file, sorts first and by name
@@ -525,6 +546,8 @@ pub struct SetupDef {
     pub workholding_max_rpm: Option<f64>,
     pub sheet_job: Option<crate::sheet_job::SheetJob>,
     pub part_in_spindle: Option<crate::part_in_spindle::PartInSpindle>,
+    pub trunnion_pivot: Option<[f64; 3]>,
+    pub work_datum: Option<crate::setup_trunnion::WorkDatum>,
     pub order: Option<u32>,
 }
 

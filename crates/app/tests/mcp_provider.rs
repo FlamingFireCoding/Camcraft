@@ -1,7 +1,13 @@
 //! Provider schemas, calls, and local fallbacks for the live MCP surface.
 //! Provenance: public provider API formats and the issue #1943 contract.
 //! Gate map: covers app::mcp::provider, app::mcp::provider_calls,
-//! app::mcp::fallback, app::mcp::schema_validation, app::mcp::tools.
+//! app::mcp::fallback, app::mcp::schema_validation, app::mcp::tools,
+//! app::mcp::external_tools, app::mcp::external_client, app::mcp::external_child (#3812).
+
+#[path = "mcp_provider/external_client.rs"]
+mod external_client;
+#[path = "mcp_provider/external_tools.rs"]
+mod external_tools;
 
 use camcraft_app::mcp::Server;
 use camcraft_app::mcp::provider::{
@@ -62,7 +68,7 @@ fn every_live_tool_maps_without_schema_loss() {
                             .contains(&tool["name"].as_str().expect("name"))
                 })
                 .collect();
-            for name in ["rename_operation", "edit_tool", "set_work_material"] {
+            for name in ["rename_operation", "edit_tool", "set_work_material", "set_model_link"] {
                 assert!(
                     live.iter().any(|tool| tool["name"] == name),
                     "{set:?} lacks {name}"

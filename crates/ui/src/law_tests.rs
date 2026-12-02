@@ -14,8 +14,8 @@ use camcraft_app::{model, operation};
 
 use crate::egui_app::world;
 use crate::interact::{
-    CLEARANCE_RGB, CUT_RGB, FEED_RGB, MAX_OVERLAY_VERTICES, PLUNGE_RGB, RAPID_RGB,
-    REGION_RGB, RETRACT_RGB, anchor_hit, anchor_points, anchor_reference, capped, chevrons,
+    CLEARANCE_RGB, CUT_RGB, FEED_RGB, PLUNGE_RGB, RAPID_RGB,
+    REGION_RGB, RETRACT_RGB, anchor_hit, anchor_points, anchor_reference, chevrons,
     collect_overlay, ftoz, ground_grid_lines, height_plane_lines, height_planes,
     gizmo_segments, hover_features, is_axis_label, row_hover_segments, overlay_labels, plane_corner, plane_rect, project_uv, queue_feature_pick,
     region_lines, selection_feature_lines, shown_regions, toolpath_lines,
@@ -727,14 +727,6 @@ mod path_tests {
             feed > 8 * 2 * arcs,
             "{feed} feed vertices for {arcs} arc moves: arcs must draw as chord runs"
         );
-    }
-
-    #[test]
-    fn the_cap_truncates_on_whole_lines() {
-        let over = vec![[0.0f32; 6]; MAX_OVERLAY_VERTICES + 3];
-        let out = capped(over);
-        assert_eq!(out.len(), MAX_OVERLAY_VERTICES & !1);
-        assert_eq!(out.len() % 2, 0, "never half a line");
     }
 
     #[test]

@@ -240,6 +240,23 @@ pub(super) fn params_fields(ui: &mut Ui, state: &mut State, tab: usize) {
         .and_then(|t| model::tool_of(&state.world, t));
     let tool_diameter = tool.as_ref().map(|t| t.diameter);
     let draft_src = state.op_ui.src();
+    if tab == SEC_PASSES
+        && matches!(
+            state.op_ui.params,
+            OpParams::RotaryContour { .. }
+                | OpParams::RotaryParallel { .. }
+                | OpParams::RotaryOffset { .. }
+                | OpParams::RotaryFlow { .. }
+        )
+    {
+        let axis = state.frame_cache.rotary_axis.read(
+            &state.world,
+            op_ctx.as_deref(),
+            draft_src.clone(),
+            &state.op_ui.params,
+        );
+        super::rotary_page::axis_readback(ui, u, axis);
+    }
     let picks = if matches!(state.op_ui.params, OpParams::Deburr { .. } | OpParams::MultiAxisDeburr { .. }) { state.op_ui.geo.clone() } else { Vec::new() };
     let mut cx = Cx {
         u,
@@ -269,6 +286,7 @@ pub(super) fn params_fields(ui: &mut Ui, state: &mut State, tab: usize) {
     super::plasma_page::fields(ui, world, params, &mut cx);
     super::waterjet_page::fields(ui, world, params, &mut cx);
     super::laser_page::fields(ui, world, params, &mut cx);
+    super::punch_page::fields(ui, world, params, &mut cx);
     super::wire_page::fields(ui, world, params, &mut cx);
     super::sinker_page::fields(ui, world, params, &mut cx);
     super::trochoid_page::fields(ui, world, params, &mut cx);

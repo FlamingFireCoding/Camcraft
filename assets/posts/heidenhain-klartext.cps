@@ -348,14 +348,17 @@ function onCircular() {
   closeHole();
   axialOnly("arc");
   var p = motion();
-  if (p.CircularPlane !== "XY" || p.Z !== p.StartZ) refuse("only constant-Z XY arcs are supported");
+  if (p.CircularPlane !== "XY") refuse("only XY arcs are supported (the arc is in the " + p.CircularPlane + " plane)");
   var centre = p.IJKIncrement || {};
   var centreWords = coord("X", centre.I) + " " + coord("Y", centre.J);
   var endWords = coord("X", p.X) + " " + coord("Y", p.Y);
   var cx = local(centre.I, "X"), cy = local(centre.J, "Y");
   var startX = local(p.StartX, "X"), startY = local(p.StartY, "Y");
   var endX = local(p.X, "X"), endY = local(p.Y, "Y");
-  if (startX === endX && startY === endY && (p.StartX !== p.X || p.StartY !== p.Y)) {
+  // #4095: a Z that changes on the written grid makes the arc a helix (CP
+  // below). A Z change under the grid writes the C block at the start Z.
+  var helix = local(p.Z, "Z") !== local(p.StartZ, "Z");
+  if (!helix && startX === endX && startY === endY && (p.StartX !== p.X || p.StartY !== p.Y)) {
     refuse("rounding would turn the XY arc into a full circle");
   }
   var radius = Math.hypot(startX - cx, startY - cy);
@@ -377,8 +380,46 @@ function onCircular() {
   }
   if (p.CircularDirection !== "CW" && p.CircularDirection !== "CCW") refuse("unknown arc direction");
   var direction = p.CircularDirection === "CW" ? "DR-" : "DR+";
+  if (helix) {
+    helixBlocks(p, centreWords, [cx, cy], [startX, startY], [endX, endY], arcTolerance, direction);
+    return;
+  }
   block("CC " + centreWords);
   block("C " + endWords + " " + direction + " F" + rate(p.FeedRate, machine.feedRateMax, "arc feed"));
+}
+// #4095: a helix (an XY arc whose Z changes) in polar coordinates, iTNC 530
+// Klartext manual 533 190-22, helical interpolation (p. 3-52 per
+// docs/research/heidenhain/picomax-55-review.md): CC sets the pole, then
+// CP IPA (the incremental total angle) IZ (the incremental height) DR.
+// The research table gives this form for each control (dialects.md, "Helix:
+// CC + CP IPA.. IZ.. DR± always"), so no profile flag gates it. IPA and DR
+// have the same sign. The control computes the end point from the written
+// start, the pole and IPA; the post computes the same point and refuses the
+// helix when it differs from the path's end by more than the arc tolerance
+// (MP 7431), the limit that the C block above has. One record is at most one
+// turn: ends that are equal in the stream are a full turn.
+// docs/decisions/4095-klartext-helix.md records the choices.
+function helixBlocks(p, centreWords, c, s, e, tolerance, direction) {
+  var sweep = _arcSweep(arcShapeOf(p), "X", "Y");
+  if (!(sweep > 0)) sweep = 2 * Math.PI;
+  var degrees = Number((sweep * 180 / Math.PI).toFixed(4));
+  if (!(degrees > 0) || degrees > 360) refuse("helix sweep " + degrees + " degrees is outside IPA 0.0001 to 360");
+  var ipa = direction === "DR-" ? -degrees : degrees;
+  var ipaWord = "IPA" + (ipa < 0 ? "" : "+") + ipa;
+  var places = dialect ? dialect.decimals : 4;
+  var iz = Number((local(p.Z, "Z") - local(p.StartZ, "Z")).toFixed(places));
+  if (iz === 0) refuse("helix height rounds to IZ0");
+  var r = Math.hypot(s[0] - c[0], s[1] - c[1]);
+  var a = Math.atan2(s[1] - c[1], s[0] - c[0]) + ipa * Math.PI / 180;
+  var ex = c[0] + r * Math.cos(a), ey = c[1] + r * Math.sin(a);
+  var off = Math.hypot(ex - e[0], ey - e[1]);
+  if (off > tolerance + 1e-6) {
+    refuse("helix end point: CP " + ipaWord + " ends " + off.toFixed(6) + " mm from the path end X" + e[0] +
+      " Y" + e[1] + ", limit " + tolerance + " mm");
+  }
+  block("CC " + centreWords);
+  block("CP " + ipaWord + " IZ" + (iz < 0 ? "" : "+") + iz + " " + direction +
+    " F" + rate(p.FeedRate, machine.feedRateMax, "arc feed"));
 }
 function onSectionEnd() {
   if (!inSection || !moved) refuse("operation section is empty or has no start");

@@ -77,6 +77,7 @@ pub fn verify_bodies(
             step: 0.0, // only straight rapids enter this check
             allow: cx.tightened(cx.gouge_tol),
             hole_walls: false,
+            travel: cx.rotary_travel,
         };
         warns.extend(super::solid::envelope_rapid_hits(path, facets, &cutter, &law, cx.finish_tol));
     }
@@ -132,3 +133,4 @@ pub fn verify_bodies(
 
     warns
 }
+

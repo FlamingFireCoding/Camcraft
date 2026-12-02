@@ -741,11 +741,8 @@ function onCircular() {
     verticalArc(p);
     return;
   }
-  // TNC 640 ISO manual 892909-25, pp. 271-272: a helix uses polar
-  // interpolation. This post has no polar helix output; Cartesian
-  // G02/G03 must stay in the working plane, including under a mirror.
-  if (!has(p.StartZ) || !has(p.Z) || p.Z !== p.StartZ) {
-    msg(coolantWho() + "Heidenhain helix requires polar interpolation - Cartesian G02/G03 with changing Z is not supported");
+  if (!has(p.StartZ) || !has(p.Z)) {
+    msg(coolantWho() + "arc without a start or end Z - refused, not guessed");
     return;
   }
   // #49: in this dialect I/J are the circle centre's Cartesian
@@ -763,11 +760,74 @@ function onCircular() {
     msg("arc without an XY centre - refused, not guessed");
     return;
   }
+  // #4095: a Z that changes on the written grid makes the arc a helix,
+  // which this dialect writes only in polar coordinates (helixBlocks).
+  // A Z change under the grid writes the G02/G03 at the start Z.
+  if (wo("Z", p.Z, orgZ) !== wo("Z", p.StartZ, orgZ)) {
+    helixBlocks(p, c);
+    return;
+  }
   block([wo("I", c.I, orgX), wo("J", c.J, orgY)]);
   motion(p.CircularDirection === "CW" ? "G02" : "G03", [
     wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ),
     fw(p.FeedRate),
   ]);
+}
+
+// #4095: a helix (an XY arc whose Z changes) in polar coordinates. TNC
+// 640 ISO manual 892909-25 (9/2016) pp. 271-274 and iTNC 530 ISO manual
+// 340 490-xx (12/2005) pp. 216-217: "A helix is programmed only in polar
+// coordinates." The pole is set like a circle centre (`I.. J..`, p. 269),
+// then `G12` (CW) / `G13` (CCW) `G91 H..` (the incremental total angle,
+// the same sign as the direction) and the incremental height `Z..`.
+// G91 is modal: it holds into later blocks until a G90 (TNC 640 manual
+// p. 324: `N150 G91 X+20 M99*` / `N160 Y+20 M99*` / `N170 X-20 G90 M99*`;
+// p. 257: `N90 G90 X+60 G91 Y-10*`). So the block after the helix is `G01 G90` to the
+// path end in absolute words: no later word is read incrementally, and the
+// tool ends on the written end point. The control computes the helix end
+// from the written start, pole and H. The post computes the same point and
+// refuses the helix by name when it lies farther from the path end than
+// HELIX_END_TOL. One record is at most one turn: ends that are equal in
+// the stream are a full turn (the reading of arcFate, PRELUDE).
+// docs/decisions/4095-din-iso-helix.md records the choices.
+var HELIX_END_TOL = 0.016;  // mm; the machine's arcTolerance when it is smaller
+function helixBlocks(p, c) {
+  var tol = HELIX_END_TOL;
+  if (typeof machine !== "undefined" && machine && typeof machine.arcTolerance === "number" &&
+      machine.arcTolerance > 0 && machine.arcTolerance < tol) tol = machine.arcTolerance;
+  var cx = Number(fu(c.I - orgX)), cy = Number(fu(c.J - orgY));
+  var sx = Number(fu(p.StartX - orgX)), sy = Number(fu(p.StartY - orgY));
+  var ex = Number(fu(p.X - orgX)), ey = Number(fu(p.Y - orgY));
+  var dz = Number(fu(Number(fu(p.Z - orgZ)) - Number(fu(p.StartZ - orgZ))));
+  var sweep = _arcSweep(arcShapeOf(p), "X", "Y");
+  if (!(sweep > 0)) sweep = 2 * Math.PI;
+  var deg = Number((sweep * 180 / Math.PI).toFixed(4));
+  var cw = p.CircularDirection === "CW";
+  var h = cw ? -deg : deg;
+  var hWord = "H" + (h < 0 ? "" : "+") + h;
+  var r = Math.sqrt((sx - cx) * (sx - cx) + (sy - cy) * (sy - cy));
+  if (!(deg > 0) || deg > 360 || !(r > 0) || dz === 0 || !has(dz)) {
+    msg(coolantWho() + "helix with sweep " + deg + " degrees, radius " + fu(r) + " mm, height " + fu(dz) +
+      " mm cannot be written as one G91 H turn - refused, not guessed");
+    return;
+  }
+  var a = Math.atan2(sy - cy, sx - cx) + h * Math.PI / 180;
+  var qx = cx + r * Math.cos(a), qy = cy + r * Math.sin(a);
+  var off = Math.sqrt((qx - ex) * (qx - ex) + (qy - ey) * (qy - ey));
+  if (off > tol + 1e-9) {
+    msg(coolantWho() + "helix end point: G91 " + hWord + " ends " + off.toFixed(6) + " mm from the path end X" +
+      fu(ex) + " Y" + fu(ey) + ", limit " + tol + " mm - refused, not posted");
+    return;
+  }
+  // The helix block never carries the section's G40 G90 (modalWait): G90
+  // and G91 in one block have no defined reading. They ride a positioning
+  // block of their own at the helix start, which is where the tool stands.
+  if (modalWait) {
+    motion("G01", [wo("X", p.StartX, orgX), wo("Y", p.StartY, orgY), wo("Z", p.StartZ, orgZ), fw(p.FeedRate)]);
+  }
+  block([wo("I", c.I, orgX), wo("J", c.J, orgY)]);
+  block([cw ? "G12" : "G13", "G91", hWord, sgn("Z", dz), fw(p.FeedRate)]);
+  block(["G01", "G90", wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), fw(p.FeedRate)]);
 }
 
 // ------------------------------------------------------------ drilling

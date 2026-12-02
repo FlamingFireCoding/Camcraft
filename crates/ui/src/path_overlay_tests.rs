@@ -20,7 +20,7 @@ use crate::state::{CommandKind, State};
 const MOVES: usize = 8200;
 
 /// A Face path, repeated layer by layer past [`MOVES`], on "Face1".
-fn state_with_large_path() -> State {
+pub(crate) fn state_with_large_path() -> State {
     let mut state = State::new();
     state.pending.push_back(CommandKind::SetStock {
         shape: StockShape::Box { dx: 60.0, dy: 60.0, dz: 20.0 },
@@ -67,7 +67,7 @@ fn state_with_large_path() -> State {
     state
 }
 
-fn select(state: &mut State, name: Option<&str>) {
+pub(crate) fn select(state: &mut State, name: Option<&str>) {
     state.pending.push_back(CommandKind::Select(name.map(str::to_owned)));
     state.drain_actions();
 }
@@ -77,7 +77,7 @@ fn builds(state: &State) -> (u64, u64) {
 }
 
 /// The selected path's lines, built fresh with no cache.
-fn fresh(state: &State) -> Vec<[f32; 6]> {
+pub(crate) fn fresh(state: &State) -> Vec<[f32; 6]> {
     let e = model::find_by_name(&state.world, "Face1").expect("op");
     let tp = model::toolpath_of(&state.world, &e).expect("path");
     let arm = state.frame_cache.paths.arm(&state.world);
@@ -163,4 +163,50 @@ fn a_hidden_or_deleted_path_frees_its_lines() {
     state.hidden_paths.push("Face1".to_owned());
     assert!(toolpath_lines(&state).is_empty(), "a hidden path does not draw");
     assert_eq!(state.frame_cache.paths.entries(), 0, "a hidden path frees its lines");
+}
+
+/// #2653: the spans of a still scene with the large path, selected and
+/// shown. Counts are asserted; the times print (`--nocapture`, release).
+#[test]
+fn a_still_large_path_scene_names_its_costs() {
+    const N: u32 = 200;
+    for (what, shown) in [("selected", false), ("shown, not selected", true)] {
+        let mut state = state_with_large_path();
+        state.show_all_paths = shown;
+        select(&mut state, (!shown).then_some("Face1"));
+        let first = crate::egui_app::world::collect(&state);
+        let e = model::find_by_name(&state.world, "Face1").expect("op");
+        let moves = model::toolpath_of(&state.world, &e).expect("path").path.moves.len();
+        let ((), mut costs) = crate::frame_cost::record(|| {
+            for _ in 0..N {
+                let scene = crate::frame_cost::time("scene/collect", || crate::egui_app::world::collect(&state));
+                crate::frame_cost::time("scene/digest", || std::hint::black_box(scene.digest()));
+                crate::frame_cost::time("scene/drop", || drop(scene));
+            }
+        });
+        println!("== {what}: {moves} moves, {} overlay vertices", first.overlay.len());
+        costs.sort_by_key(|c| std::cmp::Reverse(c.total));
+        for c in &costs {
+            println!("   {:<34} {:>8.4} ms", c.name, c.total.as_secs_f64() * 1000.0 / f64::from(N));
+        }
+        for name in ["scene/collect", "scene/overlay", "scene/overlay.toolpaths"] {
+            assert_eq!(costs.iter().find(|c| c.name == name).map(|c| c.count), Some(N), "{what}: {name}");
+        }
+    }
+}
+
+/// #2653: a still frame copies no path line. Each held scene holds the
+/// cached allocation itself, so its strong count rises by one a scene.
+#[test]
+fn a_still_scene_shares_the_cached_path_lines() {
+    let mut state = state_with_large_path();
+    select(&mut state, Some("Face1"));
+    drop(crate::egui_app::world::collect(&state));
+    let cached = super::lock(&state.frame_cache.paths).lines.first().map(|e| std::sync::Arc::clone(&e.lines)).expect("a cached path");
+    let unshared = std::sync::Arc::strong_count(&cached);
+    let first = crate::egui_app::world::collect(&state);
+    let second = crate::egui_app::world::collect(&state);
+    assert_eq!(std::sync::Arc::strong_count(&cached), unshared + 2, "both scenes share the cached lines");
+    drop((first, second));
+    assert_eq!(std::sync::Arc::strong_count(&cached), unshared, "a dropped scene lets go of them");
 }

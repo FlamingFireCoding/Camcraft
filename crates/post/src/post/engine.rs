@@ -157,6 +157,9 @@ pub fn run_program_with(
     // #3477: a section that opens upright after a tilted section, on a
     // script that does not declare the return - refused by name below.
     let upright = super::upright_after_tilt::refusal(&mut s, &records)?;
+    // #3592: a setup's trunnion pivot or work datum on a script that does
+    // not read it would post on the machine file's datum - refused by name.
+    let mount = super::trunnion_mount::refusal(&mut s, mch, &records)?;
     s.set_machine(&machine::flatten(mch))?;
     // #1882: the cut XY box, published before `onOpen`.
     s.eval_src(&format!("programBounds = {};", super::program_bounds::bounds(&records)))?;
@@ -379,6 +382,14 @@ pub fn run_program_with(
                     s.set_properties(&merged(&base, &t.props(), pos))?;
                     s.set_current(pos.0, pos.1, pos.2)?;
                     super::cnc_torch::fire(&mut s, t)?;
+                }
+            }
+            Record::Mark => {
+                // #4587: a mark at the point the last motion ended at.
+                if torch.mark(&s, &base, &mut warnings) {
+                    s.set_properties(&merged(&base, &BTreeMap::new(), pos))?;
+                    s.set_current(pos.0, pos.1, pos.2)?;
+                    s.call("onMark", "")?;
                 }
             }
             Record::Signal(g) => {
@@ -675,6 +686,7 @@ pub fn run_program_with(
     let (out, msgs) = s.drain()?;
     warnings.extend(msgs);
     warnings.extend(upright);
+    warnings.extend(mount);
     if fail_on_warning && !warnings.is_empty() {
         return Err(PostError::Refused(warnings.join("; ")));
     }

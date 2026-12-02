@@ -281,7 +281,12 @@ pub(super) fn slot_gate(world: &World, setup: Option<&str>, src: &SrcRef, params
     let OpParams::Slot { width, stock_to_leave, .. } = params else {
         return Ok(());
     };
-    if !operation::slot_width_is_stated(world, setup, src, params) {
+    let stated = operation::slot_width_is_stated(world, setup, src, params);
+    // #4741: a flat floor takes a flat tool, a round floor a ball that fits it.
+    if let Some(msg) = operation::slot_floor::door(world, params, tool, stated) {
+        return Err(CommandError::Invalid(msg));
+    }
+    if !stated {
         return Ok(());
     }
     match model::find_by_name(world, tool).and_then(|e| model::tool_of(world, &e)) {

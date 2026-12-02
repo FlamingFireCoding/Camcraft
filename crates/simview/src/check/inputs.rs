@@ -10,13 +10,17 @@ use camcraft_post::machine::{kind, parse_mch, parse_mch_tree, Kind, Machine, Mac
 use camcraft_post::post::{dialect, engine, js::Script, work_offset};
 
 /// The dialect names that `--dialect` and a post's file name can give.
-pub const DIALECTS: &[&str] = &["rs274", "fanuc", "haas", "tormach", "grblhal", "tinyg", "carvera"];
+pub const DIALECTS: &[&str] = &[
+    "rs274", "linuxcnc", "fanuc", "haas", "tormach", "grblhal", "tinyg", "carvera",
+];
 
 /// The profile of a dialect name, or `None` for a name this reader does not know.
 #[must_use]
 pub fn dialect_named(name: &str) -> Option<Dialect> {
     match name.to_ascii_lowercase().as_str() {
-        "rs274" | "linuxcnc" => Some(Dialect::rs274()),
+        "rs274" => Some(Dialect::rs274()),
+        // #5195: LinuxCNC reads `P` on `G84` as the tap dwell; `rs274` refuses it.
+        "linuxcnc" => Some(Dialect::linuxcnc()),
         "fanuc" => Some(Dialect::fanuc()),
         "haas" => Some(Dialect::haas()),
         "tormach" => Some(Dialect::tormach()),

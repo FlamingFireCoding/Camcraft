@@ -85,10 +85,30 @@ refusal only under the two speed fields, not under the spindle power field.
 The Machines file editor adds, moves and removes the axes of a machine.
 It also reverses a linear axis and sets the direction of a rotary axis.
 
-A machine file can state more limits of the control. The post reads them:
+For a trunnion or a tilting head, the **Rotaries and limits** group has the
+fields of each rotary: **pivot** and **offset** (three numbers, for example
+`0, 0, -80`), **zero offset** in degrees, and **rollover** (true or false).
+**Offset** is measured from the rotary that carries it, so only a rotary
+that a rotary carries has it. A machine with a rotary also has **Tool-tip
+control (RTCP)**: true when the control keeps the tool tip in place as the
+rotaries turn. An empty field means not stated.
 
+The post reads these control and tooling settings from the machine file.
+
+- `controller.haas_control` selects `classic` or `ngc` for the Haas post
+  when **Control generation** is set to **From machine**. The Haas VF-7
+  Classic template selects `classic`. If the field is absent, the post
+  uses NGC.
 - `controller.work_offset_max` is the last preset row of the control. The
   post refuses a higher work offset and names the setup.
+- `tooling.marking_head` states the marking head of a plasma, waterjet or
+  laser machine: `{ "dx": 2.0, "dy": -1.0, "on_code": 110, "off_code": 111 }`.
+  `dx` and `dy` are the position of the marking head from the cutting head,
+  in the length unit of the file. `on_code` and `off_code` are M code
+  numbers from 1 to 999. A code that the control already uses (M0-M9, M30,
+  M60, M200-M213) is refused by name, and so are two equal codes, an
+  offset of zero, and a marking head on a different machine kind. A Center
+  Punch that marks with the marking head needs this block.
 - `tooling.max_tool_number` is the highest tool number of the tool table.
   Both Heidenhain posts refuse a higher tool number by name.
 - `tooling.d_number: "tool-number"` makes the Siemens 840D post write a

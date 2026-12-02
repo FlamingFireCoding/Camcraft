@@ -24,6 +24,9 @@ use camcraft_app::tool_assembly as ta;
 
 use crate::state::{ComponentAction, ComponentDraft, ErrorScope, State, draft_of, gauge_of, holder_entry};
 
+/// #3643: the mesh body group (Body from file…).
+pub(crate) mod mesh;
+
 /// The way back to the page the editor was opened from: since #4334 the
 /// frame's header button.
 #[cfg(test)]
@@ -149,6 +152,7 @@ pub(super) fn draw(ui: &mut Ui, state: &mut State) {
             users.join(", ")
         ));
     }
+    mesh::draw(ui, state, &row);
     ui.separator();
     // #4334: Apply component stands in the frame's footer.
     ui.horizontal_wrapped(|ui| {

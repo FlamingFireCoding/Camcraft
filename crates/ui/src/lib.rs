@@ -94,6 +94,7 @@ pub mod operations;
 pub mod update_check;
 pub mod path_lines;
 pub(crate) mod path_overlay;
+pub mod overlay_parts;
 pub mod pick_line_memo;
 pub(crate) mod refusal_ghost;
 pub mod post_file;
