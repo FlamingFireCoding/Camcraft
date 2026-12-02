@@ -303,6 +303,12 @@ unstated capability into existence.
   A file that states no `urdf` reads as before. `parse_mch_tree` reads
   the block into `MachineTree.urdf` (`UrdfSpec`); `parse_mch` and
   `Machine` do not read it. This reader opens no URDF file.
+  `camcraft-sim check --machine` (#3641) loads the URDF file from the
+  folder of the `.mch` file, and each mesh from the folder of the URDF
+  file. A missing or bad URDF file or mesh refuses (exit 1); it never
+  falls back to a generated model. The machine-part collision is judged
+  on the URDF bodies. The `travel` stays the program limit; a move past
+  a URDF joint `<limit>` fails as "mechanical limits".
 
       "urdf": {
         "file": "cell/mill.urdf",

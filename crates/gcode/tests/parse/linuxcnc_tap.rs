@@ -16,11 +16,11 @@ fn opts(dialect: Dialect) -> ParseOptions {
     }
 }
 
-/// The words of the golden's preamble line 3 that the reader does not know yet (#5214).
+/// The words of the golden's preamble line 3 that change no reader state (#5214).
 const PREAMBLE_GAP: [&str; 2] = [" G92.1", " G97"];
 
 /// The golden with the `PREAMBLE_GAP` words removed (line 3 stays, so the
-/// line numbers do not move). This pin is about `P` on `G84`.
+/// line numbers do not move).
 fn cycle_text() -> String {
     let mut g = LINUXCNC_TAP_DWELL.replace("\r\n", "\n");
     let line3 = g.lines().nth(2).unwrap_or_default().to_string();
@@ -32,14 +32,15 @@ fn cycle_text() -> String {
 }
 
 #[test]
-fn the_full_linuxcnc_golden_is_refused_at_its_preamble() {
-    // #5214: when the reader learns G92.1 and G97, this becomes a read-back test.
-    let e = parse_in_time(LINUXCNC_TAP_DWELL, &opts(Dialect::linuxcnc()))
-        .expect_err("G92.1 is not known to the reader yet (#5214)");
-    assert!(
-        matches!(&e, GcodeError::UnsupportedCode { line: 3, code, .. } if code == "G92.1"),
-        "{e:?}"
-    );
+fn the_full_linuxcnc_golden_reads_back_through_its_preamble() {
+    // #5214: `G92.1` and `G97` on line 3 are read, and they change no state.
+    let golden = LINUXCNC_TAP_DWELL.replace("\r\n", "\n");
+    let full = parse_in_time(&golden, &opts(Dialect::linuxcnc()))
+        .unwrap_or_else(|e| panic!("own LinuxCNC output must read back: {e:?}"));
+    assert_eq!(dwells(&full), vec![2.0, 0.0]);
+    let without = parse_in_time(&cycle_text(), &opts(Dialect::linuxcnc()))
+        .unwrap_or_else(|e| panic!("the golden without G92.1 and G97 must read back: {e:?}"));
+    assert_eq!(full, without, "G92.1 and G97 must change no state");
 }
 
 fn dwells(p: &camcraft_gcode::ParsedProgram) -> Vec<f64> {
@@ -61,8 +62,20 @@ fn linuxcnc_tap_dwell_golden_reads_back_with_the_linuxcnc_dialect() {
 }
 
 #[test]
-fn the_strict_rs274_dialect_still_refuses_the_linuxcnc_tap_dwell_golden() {
-    let e = parse_in_time(&cycle_text(), &opts(Dialect::rs274()))
+fn the_strict_rs274_dialect_refuses_g97_in_the_linuxcnc_golden() {
+    let golden = LINUXCNC_TAP_DWELL.replace("\r\n", "\n");
+    let e = parse_in_time(&golden, &opts(Dialect::rs274()))
+        .expect_err("G97 is not part of strict RS-274/NGC");
+    assert!(
+        matches!(&e, GcodeError::UnsupportedCode { line: 3, code, .. } if code == "G97"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn the_strict_rs274_dialect_still_refuses_linuxcnc_tap_dwell_without_g97() {
+    let golden = LINUXCNC_TAP_DWELL.replace("\r\n", "\n").replacen(" G97", "", 1);
+    let e = parse_in_time(&golden, &opts(Dialect::rs274()))
         .expect_err("rs274 stays the strict RS-274/NGC reader");
     // Before #5195 the name `linuxcnc` read with `rs274`: this refusal at
     // the `G84 ... P2` line is the bug.
@@ -71,13 +84,15 @@ fn the_strict_rs274_dialect_still_refuses_the_linuxcnc_tap_dwell_golden() {
 }
 
 #[test]
-fn linuxcnc_differs_from_rs274_only_by_the_tap_dwell_and_the_name() {
+fn linuxcnc_differs_from_rs274_in_tap_dwell_rpm_mode_and_name() {
     let l = Dialect::linuxcnc();
     assert!(l.tap_dwell);
+    assert!(l.g97_rpm_mode);
     assert_eq!(l.name, "linuxcnc");
     let as_rs274 = Dialect {
         name: "rs274".to_string(),
         tap_dwell: false,
+        g97_rpm_mode: false,
         ..l
     };
     assert_eq!(as_rs274, Dialect::rs274());

@@ -24,11 +24,12 @@ pub(super) fn written_version(entities: &[EntityDto]) -> u32 {
         .iter()
         .filter_map(|entity| entity.setup.as_ref())
         .any(|setup| setup.trunnion_pivot.is_some() || setup.work_datum.is_some());
-    if holds_trunnion_mount {
-        spindle.max(TRUNNION_MOUNT_PROJECT_VERSION)
-    } else {
-        spindle
-    }
+    let mounted = if holds_trunnion_mount { spindle.max(TRUNNION_MOUNT_PROJECT_VERSION) } else { spindle };
+    // #4303: a Contour finish sequence or finish feed steps above every other step.
+    let holds_contour_finish = entities.iter().filter_map(|entity| entity.operation.as_ref()).any(|op| {
+        matches!(&op.params, ParamsDto::Contour { finish, finish_feed, .. } if finish.is_some() || finish_feed.is_some())
+    });
+    if holds_contour_finish { mounted.max(super::file::CONTOUR_FINISH_PROJECT_VERSION) } else { mounted }
 }
 
 pub(super) fn check(file: &ProjectFile) -> Result<(), ProjectError> {

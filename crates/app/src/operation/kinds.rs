@@ -799,6 +799,8 @@ fn seed_contour(c: &Carried) -> OpParams {
         links: crate::links::Links::PLANAR,
         tilt: c.tilt,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         picks: crate::path_picks::PathPicks::default(),
     }
 }

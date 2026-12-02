@@ -100,6 +100,8 @@ impl KindInfo {
             OpType::Thread | OpType::Drill | OpType::Bore => PickCapability::HoleOrder,
             // #3331 slice 1: the pick is a point in the lathe (Z, X) plane.
             OpType::Facing | OpType::ProfileRough | OpType::ProfileFinish => PickCapability::Meridian,
+            // #3331 slice 2: the nose-insert rides of the outer diameter.
+            OpType::Chamfering | OpType::TaperTurning | OpType::MultiPassTurning => PickCapability::Meridian,
             OpType::Threading => PickCapability::NotTaken(PICK_THREAD_LAW),
             // #3325: the end where the pass starts, and where it stops.
             OpType::Slot | OpType::TrochoidalSlot => PickCapability::Ends,
@@ -133,9 +135,6 @@ impl KindInfo {
             | OpType::GrooveRough
             | OpType::GrooveFinish
             | OpType::Part
-            | OpType::Chamfering
-            | OpType::TaperTurning
-            | OpType::MultiPassTurning
             | OpType::FormTurning
             | OpType::BoringTurning
             // #1883: the waterjet's lead picks are owed (the plasma's: #3334).

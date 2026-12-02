@@ -89,7 +89,9 @@ Safety:
 - Its jobs use the runner label `camcraft-post-merge` (the Linux runner
   `uma`). That runner does not have `camcraft-pr-test`, thus a PR test never
   waits for a gate.
-- A group of merges tests only the newest head (`cancel-in-progress`).
+- Each push to `main` has a separate run, and runs do not cancel one another.
+- Changes under `site/` keep the post-merge gate because the site test step
+  reads those paths (`site_step::INPUTS`).
 - It gives way to the cut. It skips itself (green, with a notice) while a
   `cut.yml` run is queued or in progress, or while an open `release/vX.Y.Z`
   PR from this repository exists (`.github/scripts/post-merge-skip.sh`).

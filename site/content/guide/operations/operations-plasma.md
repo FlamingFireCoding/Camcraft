@@ -93,6 +93,7 @@ line, with no kerf side and no leads.
 | Passes | Small hole below | 32 |
 | Passes | Small hole feed | 65 % |
 | Passes | Overburn | 0 |
+| Passes | Hold with tabs | off |
 | Lead in / Lead out | Lead-in length / Lead-out length | 5 / 3 |
 | Feeds | Cut feed / Pierce delay | AutoFS (blank: the controller's material table) |
 
@@ -113,6 +114,22 @@ stated ... mm found no room beside the part").
 the plate thickness, leads in from near its centre, takes no lead-out
 (the **Overburn** runs past the start instead) and is cut at **Small hole
 feed** of the cut feed.
+
+**Tabs.** **Hold with tabs** leaves uncut gaps of **Tab width** that hold
+a part in the plate, so that it cannot tip up into the torch.
+**Automatic tabs** lays a count of tabs, or a tab each spacing, evenly
+around each outer contour, clear of sharp corners. With a spacing, no
+cut between two tabs is longer than the spacing: if a tab must move off
+a corner, CamCraft adds one more tab. A tab position holds
+the contour nearest its X, Y. A contour override gives the contour
+nearest its point its own automatic tabs, or none. A tabbed contour is
+cut in stretches: the torch goes out at each tab and is struck again
+after it, with straight leads. A tab on a small hole, or on a contour
+with a start or exit point, is refused by name. Each stretch takes the
+lead lengths of its contour, the lead override included; a lead style
+that would run over the tab is laid square to the cut. With an edge
+start, each stretch starts off the plate edge on its own, and a stretch
+that no straight path from the plate edge reaches is refused by name.
 
 **Heights and feeds.** One through-cut at the plate top; there are no
 depth steps. Blank heights, feed and pierce delay are left to the

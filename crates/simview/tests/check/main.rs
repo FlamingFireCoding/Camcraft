@@ -9,6 +9,9 @@ mod exits;
 mod findings;
 mod g10_frame;
 mod linuxcnc_dialect;
+// #3641: a `.mch` that states a URDF machine model.
+mod urdf;
+mod urdf_mill;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

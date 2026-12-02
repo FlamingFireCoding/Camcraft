@@ -57,7 +57,7 @@ pub use dwell::MAX_DWELL_S;
 pub use height::{Height, HeightReference, RadialHeight, RadialSource};
 pub use params::{OpParams, Tilt};
 pub use plasma::{PlasmaComp, PlasmaOp};
-pub use waterjet::{JetLead, JetSide, JetTabsOp, WaterjetOp};
+pub use waterjet::{JetLead, JetSide, JetTabsOp, TabOverrideOp, WaterjetOp};
 pub use laser::LaserOp;
 pub use punch::{CenterPunchOp, MarkHead};
 pub use sinker::{

@@ -110,6 +110,7 @@ pub(super) fn all() -> impl Iterator<Item = &'static Tool> {
         .chain(super::holder_dxf_tools::TOOLS)
         .chain(super::recipe_tools::TOOLS)
         .chain(super::component_tools::all())
+        .chain(super::tips::TOOLS)
 }
 
 /// The `tools/list` rows (#4445: with the `outputSchema` of a fixed answer).

@@ -280,7 +280,7 @@ fn save_tip_up(path: &Path) {
         for &(x, y) in &pts[1..] {
             b.push(MoveKind::Feed, Point3::new(x, y, 0.0), Some(2500.0));
         }
-        torches.push(TorchSpan { contour, role: ContourRole::Outer, parent: None, on, off: b.moves_len() - 1, small: None });
+        torches.push(TorchSpan { contour, role: ContourRole::Outer, parent: None, on, off: b.moves_len() - 1, small: None, tabbed: false });
     }
     b.push(MoveKind::Rapid, Point3::new(b.at().x, b.at().y, 25.0), None);
     let mut t = b.finish();
@@ -322,5 +322,7 @@ fn plasma_mcp_verify_lists_a_tip_up_as_a_finding_and_an_operation_warning() {
 #[path = "mcp_plasma/path_rules.rs"]
 mod path_rules;
 
+#[path = "mcp_plasma/tabs.rs"]
+mod tabs;
 #[path = "mcp_plasma/lead_plan.rs"]
 mod lead_plan;

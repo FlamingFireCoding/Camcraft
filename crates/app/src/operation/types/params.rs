@@ -182,6 +182,12 @@ pub enum OpParams {
         /// sketch contours; empty by default so legacy operations stamp
         /// identically.
         chain_overrides: Vec<super::sel::ChainOverride>,
+        /// #4303: the radial finish sequence (rough, finishing and spring
+        /// passes); `None` is the single pass every earlier file holds.
+        finish: Option<crate::machining2d::ContourFinish>,
+        /// #4303: the wall feed of the finishing and spring passes; `None`
+        /// follows `feed`.
+        finish_feed: Option<f64>,
         picks: crate::path_picks::PathPicks,
     },
     Pocket {

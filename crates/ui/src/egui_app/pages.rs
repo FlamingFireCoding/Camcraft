@@ -499,7 +499,7 @@ pub(crate) fn tool_shape_editor_window(ctx: &egui::Context, state: &mut State) {
     let mut open = true;
     let mut close_clicked = false;
     super::window_chrome::window(ctx, title)
-        .id(Id::new("tool-shape-editor"))
+        .id(Id::unique("tool-shape-editor"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)

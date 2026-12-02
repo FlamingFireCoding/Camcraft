@@ -13,6 +13,8 @@
 //! app::commands::align_model, app::mcp::model_align_tools (#4565).
 
 mod common;
+#[path = "mcp/tips.rs"]
+mod tips;
 #[path = "mcp/add_tool_spindle_warning.rs"]
 mod add_tool_spindle_warning;
 #[path = "mcp/background_generate.rs"]
@@ -83,6 +85,9 @@ mod part_in_spindle;
 // #4608: the New setup guide's Finish as one undo step.
 #[path = "mcp/setup_guide.rs"]
 mod setup_guide;
+// #4303: the 2D Contour finish sequence and finish feed.
+#[path = "mcp/contour_finish.rs"]
+mod contour_finish;
 // #3568: the Multi-Axis Deburr's Axis4 reads the machine's tilting rotary.
 #[path = "mcp/multiaxis_deburr_rotary.rs"]
 mod multiaxis_deburr_rotary;

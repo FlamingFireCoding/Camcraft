@@ -72,7 +72,7 @@ pub(super) fn turning_rows(ui: &mut Ui, state: &mut State) {
     });
     let mut capped = t.max_rpm.is_some();
     prop_row(ui, "Max rpm", |ui| {
-        checkbox(ui, &mut capped, "");
+        super::fields::named(checkbox(ui, &mut capped, ""), "Limit max rpm");
         if capped {
             let m = t.max_rpm.get_or_insert(3000.0);
             turning_value(ui, m, 1.0, MAX_RPM_CLAMP, 10.0, 0, " rpm");

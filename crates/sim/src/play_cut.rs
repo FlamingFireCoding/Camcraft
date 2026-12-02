@@ -154,7 +154,7 @@ impl FieldPlay {
                 (_, Some(l), None) => self.cur.simulate_lathe_profile(moves, &l.profile, &l.axis),
                 (Some(ax), None, None) => {
                     let tol = rotary_pose_tol(self.cur.cell());
-                    simulate_rotary_slice(&mut self.cur, &sim, &op.moves, a - op.start, ax, tol, self.rotary_travel).map(|_| ())
+                    simulate_rotary_slice(&mut self.cur, &sim, &op.moves, a - op.start, ax, tol).map(|_| ())
                 }
                 (None, None, None) => {
                     if op.drill {
@@ -170,4 +170,3 @@ impl FieldPlay {
         Ok(())
     }
 }
-

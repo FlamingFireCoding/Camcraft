@@ -63,7 +63,7 @@ pub(super) fn picker(ui: &mut Ui, state: &mut State, name: &str) {
         // #1119: the row's label is the combo's accessible name.
         let _ = r.labelled_by(lab.id);
     });
-    let id = ui.id().with(("setup_relative_draft", name));
+    let id = ui.scope_id().with(("setup_relative_draft", name));
     let held = setup_relative::angles(&state.world, name);
     let mut draft: [f64; 3] = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(id, || held));
     ui.horizontal(|ui| {

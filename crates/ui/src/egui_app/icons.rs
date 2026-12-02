@@ -246,7 +246,7 @@ pub(crate) struct IconSet {
 /// pixels) for panes that are not handed one: the property pages draw the
 /// tool kind glyphs through it (#661).
 fn ctx_key() -> egui::Id {
-    egui::Id::new("camcraft-icon-set")
+    egui::Id::unique("camcraft-icon-set")
 }
 
 impl IconSet {

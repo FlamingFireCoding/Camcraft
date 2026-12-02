@@ -307,12 +307,12 @@ pub(super) fn solid(
     warns: &mut Vec<Warning>,
 ) {
     if let Some(f) = cx.model {
-        let law = super::SolidLaw::new(
-            SOLID_STEP,
+        let law = super::SolidLaw {
+            step: SOLID_STEP,
             // #864: tightened by a coarse model's excess, as (b) is.
-            cx.tightened(cx.gouge_tol) + (-cx.stock_to_leave).max(0.0),
-            false,
-        );
+            allow: cx.tightened(cx.gouge_tol) + (-cx.stock_to_leave).max(0.0),
+            hole_walls: false,
+        };
         let zones: Vec<_> = super::corner_relief::valid_zones(
             cx.corner_reliefs,
             cx.tool.radius,
@@ -400,5 +400,3 @@ mod tests {
         ]), vec![Warning::Gouge { at: 0 }, Warning::Gouge { at: 1 }]);
     }
 }
-
-

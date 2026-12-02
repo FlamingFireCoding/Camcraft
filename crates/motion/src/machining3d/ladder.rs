@@ -122,6 +122,7 @@ pub(super) fn ladder(
     let mut last_z = None;
     level_seam::say_z(&mut b, picks);
     for &z in zs {
+        crate::cancel::check()?; // #3035: a cancelled job stops at the next level
         if tr.on() {
             prev_state = None;
             prev_passes.clear();

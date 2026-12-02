@@ -179,6 +179,8 @@ impl ParamsDto {
                 links,
                 tilt,
                 chain_overrides,
+                finish,
+                finish_feed,
                 picks,
             } => ParamsDto::Contour {
                 stock_to_leave: *stock_to_leave,
@@ -228,6 +230,8 @@ impl ParamsDto {
                         reverse: o.reverse,
                     })
                     .collect(),
+                finish: finish.map(Into::into),
+                finish_feed: *finish_feed,
                 picks: PathPicksDto::from_picks(picks),
             },
             OpParams::Pocket {
@@ -1683,6 +1687,8 @@ impl ParamsDto {
                 links,
                 tilt,
                 chain_overrides,
+                finish,
+                finish_feed,
                 picks,
             } => OpParams::Contour {
                 stock_to_leave: *stock_to_leave,
@@ -1734,6 +1740,8 @@ impl ParamsDto {
                         reverse: o.reverse,
                     })
                     .collect(),
+                finish: finish.map(Into::into),
+                finish_feed: *finish_feed,
                 picks: legacy_picks(picks, links.as_ref()),
             },
             ParamsDto::Pocket {

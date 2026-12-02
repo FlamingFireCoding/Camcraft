@@ -98,6 +98,7 @@ fn torch() -> PlasmaParams {
         model_excess: 0.0,
         file_tolerance: false,
         rules: Default::default(),
+        tabs: None,
         leads: Default::default(),
     }
 }
