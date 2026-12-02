@@ -197,6 +197,24 @@ impl OpParams {
                         w(h, *c);
                     }
                 }
+                // #4627: only a stated chord tolerance digests (a tag
+                // byte, then the number), so every op from before it and
+                // every op at Auto keeps the stamp it had. Read back the
+                // stepover's way: the or-pattern above cannot bind it
+                // (MultiAxisContour has no such field - it is verify-only
+                // and states nothing).
+                if let Some(c) = match self {
+                    OpParams::Contour5D { chord_tolerance, .. }
+                    | OpParams::Parallel5D { chord_tolerance, .. }
+                    | OpParams::Swarf { chord_tolerance, .. }
+                    | OpParams::RotaryContour { chord_tolerance, .. }
+                    | OpParams::RotaryParallel { chord_tolerance, .. }
+                    | OpParams::Flow5D { chord_tolerance, .. } => *chord_tolerance,
+                    _ => None,
+                } {
+                    h.write_u8(0x51);
+                    w(h, c);
+                }
             }
             // The flow band's digest (#2826, tag 48): the or-pattern
             // above cannot take it - the picks replaced the station
@@ -244,7 +262,8 @@ impl OpParams {
             }
             // The wrap ladder, the stamped ladder and the advanced
             // swarf: the pocket door's arms, split by the 400-line law
-            // (`multiaxis_pocket`).
+            // (`multiaxis_pocket`; the #4627 split's bytes moved there,
+            // with the stated chord tolerance of the swarf arm).
             OpParams::RotaryOffset { .. } | OpParams::MultiAxisRough { .. } | OpParams::AdvancedSwarf { .. } => {
                 super::multiaxis_pocket::pocket_arms(self, world, setup, src, h);
             }

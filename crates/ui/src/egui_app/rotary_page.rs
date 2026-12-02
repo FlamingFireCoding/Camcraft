@@ -27,6 +27,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
         // it in as data, the twins' law.
         OpParams::RotaryContour {
             tolerance,
+            chord_tolerance,
             clearance_z,
             retract_z,
             top_z,
@@ -51,6 +52,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 u,
                 tab,
                 tolerance,
+                chord_tolerance,
                 None,
                 clearance_z,
                 retract_z,
@@ -76,6 +78,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
         }
         OpParams::RotaryParallel {
             tolerance,
+            chord_tolerance,
             stepover,
             clearance_z,
             retract_z,
@@ -101,6 +104,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 u,
                 tab,
                 tolerance,
+                chord_tolerance,
                 Some(stepover),
                 clearance_z,
                 retract_z,

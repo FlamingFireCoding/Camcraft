@@ -1046,7 +1046,7 @@ pub(crate) mod headless {
         .map_err(|_| "View3D pipeline panicked on validation".to_string())?;
         let scene = world::collect(&state);
         view.set_document(&device, &queue, &scene.parts);
-        view.set_overlay(&device, &queue, &scene.overlay);
+        view.set_overlay(&device, &queue, &scene.overlay.flat());
 
         let (w, h) = view.extent();
         let mvp = cam.mvp(f64::from(w.max(1)) / f64::from(h.max(1)));

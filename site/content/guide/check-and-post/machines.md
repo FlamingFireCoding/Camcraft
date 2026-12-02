@@ -89,6 +89,14 @@ A machine file can state more limits of the control. The post reads them:
 
 - `controller.work_offset_max` is the last preset row of the control. The
   post refuses a higher work offset and names the setup.
+- `tooling.marking_head` states the marking head of a plasma, waterjet or
+  laser machine: `{ "dx": 2.0, "dy": -1.0, "on_code": 110, "off_code": 111 }`.
+  `dx` and `dy` are the position of the marking head from the cutting head,
+  in the length unit of the file. `on_code` and `off_code` are M code
+  numbers from 1 to 999. A code that the control already uses (M0-M9, M30,
+  M60, M200-M213) is refused by name, and so are two equal codes, an
+  offset of zero, and a marking head on a different machine kind. A Center
+  Punch that marks with the marking head needs this block.
 - `tooling.max_tool_number` is the highest tool number of the tool table.
   Both Heidenhain posts refuse a higher tool number by name.
 - `tooling.d_number: "tool-number"` makes the Siemens 840D post write a

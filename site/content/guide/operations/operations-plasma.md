@@ -152,3 +152,42 @@ lead-in of at least the kerf radius (... mm) - the control builds the
 offset over it; the lead-in is ... mm"; "the clearance plane (...) must
 stand above the cut plane (...)"; "plasma profile: the plate's bottom
 (...) stands above its top (...)".
+
+## Center Punch
+
+<!-- catalog:examples:start -->
+**Example cases**
+
+No catalog case yet.
+<!-- catalog:examples:end -->
+
+{{ <icon name="op-center-punch" /> }} ![Top view of the head at the centre of each small circle, with one mark at each centre and no mark in the large circle.](../../../operation-paths.svg#CenterPunch)
+
+Center Punch marks the centre of each hole that is too small for a clean
+pierce. A drill follows the mark later. The operation cuts nothing.
+
+- **Geometry.** Pick the circles, or use the model: each closed circle of
+  the model's outline is a candidate. **Minimum diameter** and **Maximum
+  diameter** make a band. A circle with a diameter in the band gets one
+  mark at its centre. Other circles and other contours get no mark. If no
+  circle is in the band, the operation is refused by name.
+- **Dwell.** The time of each mark, from 0.001 s to 60 s.
+- **Mark with.** **Torch** fires the torch for the dwell: the post writes
+  `M200`, `M209 P<dwell>`, `G15`, `G16` and `M205`, with no cutting move.
+  **Marking head** uses the second head of the machine. The machine file
+  states that head (see [Machines](../../check-and-post/machines/)). The
+  post sends the torch to the mark minus the head's offset, and writes
+  the head's on code, `G4 P<dwell>` and its off code. The torch does not
+  fire.
+
+Put Center Punch before the cuts of its setup. The program posts in the
+order of the tree. A Center Punch that is after a Plasma Profile is
+refused by name at the post gate: the cut has freed the part, so a later
+mark is not safe.
+
+The machine check judges where the torch goes for each mark, with the
+head's offset applied. A mark that puts the torch outside the X or Y
+travel is refused by name. A marking head that the machine file does not
+state is refused by name too.
+
+Waterjet and laser setups do not have this operation yet (issue #5101).

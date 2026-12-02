@@ -226,6 +226,8 @@ mod plasma_page;
 mod waterjet_page;
 // #4081: the Laser Profile's page.
 mod laser_page;
+// #4587: the Center Punch's page.
+mod punch_page;
 mod wire_page;
 // #541: the Sinker Burn's fields.
 mod sinker_page;

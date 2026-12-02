@@ -94,6 +94,7 @@ pub fn params(kind: Kind) -> OpParams {
     match kind {
         Kind::Contour => OpParams::RotaryContour {
             tolerance: 0.1,
+            chord_tolerance: None,
             clearance_z: Height::fixed(25.0),
             retract_z: None,
             top_z: Height::fixed(16.0),
@@ -113,6 +114,7 @@ pub fn params(kind: Kind) -> OpParams {
         },
         Kind::Parallel => OpParams::RotaryParallel {
             tolerance: 0.1,
+            chord_tolerance: None,
             stepover: Some(2.0),
             clearance_z: Height::fixed(25.0),
             retract_z: None,

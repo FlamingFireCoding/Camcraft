@@ -330,3 +330,18 @@ post { "output": "plate.nc", "post": "Tormach PathPilot Plasma" }
 This `post` argument applies to this call; it does not change the stored post selection. For a declared setup, `set_setup_post` can store the plasma post for later calls that omit `post`.
 
 Refusals return `isError: true` with a named reason. Assigning an end mill with `set_tool` is refused because Plasma Profile requires a plasma torch. `edit_tool { "name": "PT-KERF-150", "patch": { "rpm": 3000 } }` is refused because a torch turns no spindle. A milling post such as `Fanuc` refuses the plasma machine. A cached path that cuts an outline before its hole produces a `plasma cut order` problem in `verify` and blocks `post`; a refused post writes no NC file. These cases are pinned by `crates/app/tests/mcp_plasma.rs`. The tests run headlessly, not on a physical plasma table.
+
+### Center Punch (#4587)
+
+`Center Punch` marks the centre of each circle in a diameter band. It cuts nothing. Add it before the Plasma Profile of its setup:
+
+```text
+add_operation { "kind": "Center Punch", "name": "Punch1", "tool": "PT-KERF-150", "source": "plate", "params": { "clearance_z": 25, "top_z": 5, "min_diameter": 3, "max_diameter": 12, "dwell": 0.25 } }
+```
+
+- `min_diameter`, `max_diameter` (mm): the band, ends included. If no circle is in the band, `generate` refuses by name.
+- `dwell` (s): 0.001 to 60. A different value is refused by name by `add_operation` and `edit_operation`.
+- `head`: `"torch"` (default: a short timed fire) or `"marker"` (the machine file's `tooling.marking_head`). `"marker"` on a machine with no marking head is refused by name at `generate`.
+- `verify` and `post` refuse a Center Punch that is after a Plasma Profile of the same setup. They also refuse a mark that puts the torch outside the X or Y travel with the head's offset applied.
+
+These cases are pinned by `crates/app/tests/mcp_plasma/center_punch.rs`.

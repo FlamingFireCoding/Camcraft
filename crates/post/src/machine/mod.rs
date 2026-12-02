@@ -16,6 +16,8 @@ pub mod envelope;
 mod operator_side;
 pub use operator_side::OperatorSide;
 mod kind;
+pub mod marking_head;
+pub use marking_head::MarkingHead;
 pub(crate) mod installation;
 pub use installation::{ControllerIdentity, DNumberRule, ToolChangeMode};
 mod no_spindle;

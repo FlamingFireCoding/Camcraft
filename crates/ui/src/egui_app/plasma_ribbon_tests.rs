@@ -35,7 +35,10 @@ fn mounted(machine: &str, kind: Kind) -> State {
 fn the_plasma_profile_shows_on_a_plasma_tables_ribbon_only() {
     let plasma = OpType::PlasmaProfile.ordinal();
     assert_eq!(sections(Kind::Plasma), vec![Section::Plasma], "a plasma table shows its own section alone");
-    assert_eq!(Section::Plasma.kinds_for(Kind::Plasma), vec![plasma]);
+    // #4587: the Center Punch stands behind the profile in the section.
+    let punch = OpType::CenterPunch.ordinal();
+    assert_eq!(Section::Plasma.kinds_for(Kind::Plasma), vec![plasma, punch]);
+    assert!(panes::enabled(Cmd::Create(punch), &mounted("Tormach 1300PL", Kind::Plasma)), "the center punch cell is lit on the 1300PL");
     for kind in [Kind::Mill, Kind::Lathe, Kind::MillTurn] {
         assert!(!sections(kind).contains(&Section::Plasma), "{kind:?} shows no plasma section");
         assert!(ribbon_plan(kind, &[plasma]).iter().all(|g| !g.cells.contains(&Cmd::Create(plasma))), "{kind:?}: a plasma pin stands nowhere");

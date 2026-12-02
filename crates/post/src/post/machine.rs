@@ -151,6 +151,13 @@ pub fn mirror(m: &crate::machine::Machine) -> Value {
     {
         o.insert("arcTolerance".to_owned(), json!(tol));
     }
+    // #4587: a sheet machine's marking head (offset in mm, M code
+    // numbers), only when the file states one.
+    if let Some(h) = m.marking_head
+        && let Some(o) = out.as_object_mut()
+    {
+        o.insert("markingHead".to_owned(), json!({ "dx": h.dx, "dy": h.dy, "on": h.on_code, "off": h.off_code }));
+    }
     // #671: a declared plasma table says so, for the plasma post's
     // machine check; every other mirror is unchanged.
     if crate::machine::kind(Some(m)) == crate::machine::Kind::Plasma
@@ -377,6 +384,11 @@ pub(super) fn flatten(m: &Value) -> Value {
         // length), so the raw door needs no unit scaling here.
         "edm": get(m, &["edm"]).filter(|e| e.is_object()).cloned().unwrap_or(Value::Null),
         "invertedAxes": super::invert::stated(m).map(|(_, l)| l).unwrap_or_default(),
+        // #4587: the marking head, through the mirror's door only (its
+        // offset is mm there); null when unstated, and for a raw file,
+        // whose lengths this door does not scale - a post then refuses
+        // a marking-head mark by name.
+        "markingHead": get(m, &["markingHead"]).filter(|h| h.is_object()).cloned().unwrap_or(Value::Null),
     });
     super::machine_installation::script_props(m, &mut props);
     props

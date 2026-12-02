@@ -53,7 +53,7 @@ use crate::machining2d::GenError;
 use super::ladder::levels;
 use super::march::emit_runs;
 use super::params::{
-    Finish3DParams, dirs, refinement_floor, scallop_stepdown, validate,
+    Finish3DParams, chord_budget, dirs, refinement_floor, scallop_stepdown, validate,
 };
 use super::rings::emit_rings;
 use super::scan::level_region;
@@ -228,7 +228,7 @@ pub fn morph(facets: &[Triangle], p: &Finish3DParams) -> Result<Toolpath, GenErr
                     &sup,
                     delta0,
                     p.tolerance,
-                    p.tolerance * 0.25,
+                    chord_budget(p),
                     refinement_floor(delta0, p.min_step),
                 ));
             }

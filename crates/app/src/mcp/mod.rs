@@ -37,6 +37,12 @@ mod cutter_tools;
 mod cutting_tools;
 mod do_not_touch;
 mod edit;
+// #3812: external stdio MCP servers - their tools' names, and the client.
+pub mod external_tools;
+#[cfg(not(target_arch = "wasm32"))]
+mod external_child;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod external_client;
 mod features;
 mod fixture_profile_tools;
 mod fixture_tools;
@@ -127,6 +133,7 @@ mod recipe_tools;
 mod assembly_tools;
 mod component_library_tools;
 mod component_tools;
+mod component_mesh_tools;
 // #4391: edit a user holder by its shape fields (the holder form's door).
 mod holder_shape_tools;
 // #4389: holder files.

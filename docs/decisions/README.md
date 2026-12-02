@@ -16,3 +16,10 @@ At a minor or major cut, `cargo xtask decisions --version X.Y.Z` (or its
 wrappers `scripts/collect-decisions.ps1` / `.sh`) appends every file here, in issue-number
 order, to `RECOMMENDED.md` under a `## vX.Y.Z` heading, then deletes those
 files. This file, `README.md`, stays.
+
+## Decision index
+
+| Issue | Decision | File |
+|---|---|---|
+| #4095 | Klartext post: helix as CC + CP IPA IZ DR | [4095-klartext-helix.md](4095-klartext-helix.md) |
+| #4627 | Separate chord tolerance from cusp height | [4627-chord-tolerance.md](4627-chord-tolerance.md) |

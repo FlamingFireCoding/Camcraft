@@ -381,6 +381,14 @@ pub fn run_program_with(
                     super::cnc_torch::fire(&mut s, t)?;
                 }
             }
+            Record::Mark => {
+                // #4587: a mark at the point the last motion ended at.
+                if torch.mark(&s, &base, &mut warnings) {
+                    s.set_properties(&merged(&base, &BTreeMap::new(), pos))?;
+                    s.set_current(pos.0, pos.1, pos.2)?;
+                    s.call("onMark", "")?;
+                }
+            }
             Record::Signal(g) => {
                 // #4583: a THC lock or a named signal inside a lit span.
                 if torch.signal(g, &s, &base, &mut warnings) {

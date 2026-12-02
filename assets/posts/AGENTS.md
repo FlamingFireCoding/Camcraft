@@ -368,7 +368,12 @@ call; the words stay in the post. The refusals, each by name:
   outer contour of the same operation are refused);
 - a `resumeFrom` or a `skipCuts` number larger than the number of cuts;
 - a malformed `resumeFrom` or `skipCuts`;
-- a program in which each cut is skipped.
+- a program in which each cut is skipped;
+- a Center Punch mark in the Tormach plasma post when `resumeFrom` is
+  greater than 1 or `skipCuts` names a cut. This applies to the torch and
+  the marking head. The post cannot tell if material remains under the
+  mark. Suppress the Center Punch operation to post the partial program,
+  or post the full program.
 
 A restart in the middle of a contour (a new pierce with its own
 lead-in) is not written by these posts. The decision record is

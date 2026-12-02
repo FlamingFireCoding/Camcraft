@@ -127,7 +127,7 @@ fn paint_and_capture(h: &mut Harness<'static, ShellUi>) -> Vec<u8> {
     let mut view = View3D::new(&gpu.device, super::super::shell::VIEW3D_FORMAT, w, height);
     let scene = world::collect(&sh.state);
     view.set_document(&gpu.device, &gpu.queue, &scene.parts);
-    view.set_overlay(&gpu.device, &gpu.queue, &scene.overlay);
+    view.set_overlay(&gpu.device, &gpu.queue, &scene.overlay.flat());
 
     let (vw, vh) = view.extent();
     let mvp = sh.state.cam.mvp(f64::from(vw.max(1)) / f64::from(vh.max(1)));

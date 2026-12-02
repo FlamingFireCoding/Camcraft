@@ -386,18 +386,31 @@ pub struct DocumentComponent {
     /// frame) for a turning stack. A spindle stack refuses a row that
     /// has one by name; it is never dropped in silence.
     pub lathe_body: Option<camcraft_tools::lathe_assembly::LatheBody>,
+    /// #3643: the mesh file the row's body was read from. The body itself
+    /// is in `geometry` (spindle) or `lathe_body` (lathe); this record
+    /// only says where it came from, and holds while those are unchanged.
+    pub mesh: Option<ComponentMesh>,
 }
 
 impl DocumentComponent {
-    /// A row with no library link, no cutter facts, no running data and
-    /// no lathe body.
+    /// A row with no library link, no cutter facts, no running data, no
+    /// lathe body and no mesh record.
     #[must_use]
     pub fn new(
         component: camcraft_tools::component::ToolComponent,
         geometry: camcraft_tools::component_geometry::ComponentGeometry,
     ) -> Self {
-        Self { component, geometry, library_ref: None, milling: None, running: None, lathe_body: None }
+        Self { component, geometry, library_ref: None, milling: None, running: None, lathe_body: None, mesh: None }
     }
+}
+
+/// #3643: where a component's body came from: the mesh file's name (for
+/// display only; the file is not read again) and the frames the user
+/// stored for an STL or OBJ (none for a STEP, which states its own).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComponentMesh {
+    pub source: String,
+    pub frames: Vec<(String, camcraft_tools::frame::Frame)>,
 }
 
 /// #3645: a document component's link to the user component library:

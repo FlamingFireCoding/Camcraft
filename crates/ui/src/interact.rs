@@ -14,7 +14,7 @@
 //! rides `State::pending` as a command - picking queues, it never writes
 //! (AGENTS.md).
 //!
-//! The 3D overlay (`collect_overlay` and its producers) and the screen
+//! The 3D overlay (`overlay_parts` and its producers) and the screen
 //! space chips belong here for the same reason: they read the camera and
 //! the drafts every frame, and the two shells must show one truth.
 //! Provenance: our own code, from our own imgui app (M1-era, specced from
@@ -437,7 +437,7 @@ const AXES: [([f32; 3], [f64; 3]); 3] = [
 
 /// How much the neutral world axes are dimmed against a work offset's
 /// triad (#195: was 0.55 for the lines - too dark to read).
-const WORLD_DIM: f32 = 0.8;
+pub(crate) const WORLD_DIM: f32 = 0.8;
 
 /// #727: the name the dimmed world axes carry, and the gray they wear it
 /// in - neutral, because no axis color belongs to the world as a whole.
@@ -793,7 +793,7 @@ pub(crate) fn overlay_labels(state: &State, aspect: f64) -> Vec<([f32; 2], [f32;
 
 /// The origin gizmos as screen-space segments (#195): (uv start, uv end,
 /// linear rgb) per axis, for the shell to stroke at [`GIZMO_STROKE_PX`]
-/// over the 1 px GPU lines of [`collect_overlay`] (a wgpu line has no
+/// over the 1 px GPU lines of [`overlay_parts`] (a wgpu line has no
 /// width). An axis with an end behind the camera is skipped.
 pub(crate) fn gizmo_segments(state: &State, aspect: f64) -> Vec<([f32; 2], [f32; 2], [f32; 3])> {
     let len = gizmo_len(state);
@@ -950,61 +950,19 @@ pub(crate) fn is_axis_label(text: &str) -> bool {
 
 // ---------------------------------------------------- overlay builders
 
-pub(crate) fn collect_overlay(state: &State) -> Vec<[f32; 6]> {
-    let len = gizmo_len(state);
-    let mut out: Vec<[f32; 6]> = Vec::new();
-    let shown = crate::view_frame::axes_shown(state);
-    for gizmo in gizmos(state) {
-        let (px, py, pz) = (ftoz(gizmo.pos[0]), ftoz(gizmo.pos[1]), ftoz(gizmo.pos[2]));
-        for (axis, (rgb, dir)) in axes().iter().enumerate() {
-            if !shown[axis] {
-                continue;
-            }
-            let dir = gizmo.axis_dir(axis, dir);
-            let p = transform_point(
-                Point3::new(dir[0] * len, dir[1] * len, dir[2] * len),
-                Point3::new(gizmo.pos[0], gizmo.pos[1], gizmo.pos[2]),
-                gizmo.rot,
-            );
-            let c = if gizmo.world_axes {
-                [rgb[0] * WORLD_DIM, rgb[1] * WORLD_DIM, rgb[2] * WORLD_DIM]
-            } else {
-                *rgb
-            };
-            out.push([px, py, pz, c[0], c[1], c[2]]);
-            out.push([ftoz(p.x), ftoz(p.y), ftoz(p.z), c[0], c[1], c[2]]);
-        }
-    }
-    if state.wcs_ui.pick_anchor {
-        // Virtual vertices (feedback): a small 3-axis cross per anchor of
-        // the chosen level, so the box points can be picked where they
-        // actually are; the pane-highlighted one is drawn brighter.
-        let arm = (gizmo_len(state) * 0.09).max(0.5);
-        for (k, (pt, _)) in anchor_points(state).iter().enumerate() {
-            let c = if k == state.wcs_ui.anchor_xy.min(8) {
-                [0.98, 0.98, 0.60]
-            } else {
-                [0.82, 0.68, 0.22]
-            };
-            for axis in 0..3 {
-                let (mut a, mut b) = (*pt, *pt);
-                a[axis] -= arm;
-                b[axis] += arm;
-                out.push([ftoz(a[0]), ftoz(a[1]), ftoz(a[2]), c[0], c[1], c[2]]);
-                out.push([ftoz(b[0]), ftoz(b[1]), ftoz(b[2]), c[0], c[1], c[2]]);
-            }
-        }
-    }
+pub(crate) fn overlay_parts(state: &State) -> crate::overlay_parts::Overlay {
     use crate::frame_cost::time;
-    out.extend(time("scene/overlay.toolpaths", || toolpath_lines(state)));
-    out.extend(time("scene/overlay.regions", || region_lines(state)));
-    out.extend(time("scene/overlay.height_planes", || height_plane_lines(state)));
+    let mut out = crate::overlay_parts::Overlay::default();
+    out.own(crate::overlay_parts::furniture_lines(state));
+    out.append(time("scene/overlay.toolpaths", || crate::path_overlay::toolpath_parts(state)));
+    out.own(time("scene/overlay.regions", || region_lines(state)));
+    out.own(time("scene/overlay.height_planes", || height_plane_lines(state)));
     // #1863: the active setup's DXF profiles on its stock top.
-    out.extend(time("scene/overlay.sketches", || crate::sketch_overlay::sketch_lines(state)));
-    out.extend(time("scene/overlay.radial_rings", || crate::radial_view::ring_lines(state)));
-    out.extend(time("scene/overlay.envelope", || crate::work_envelope::overlay_lines(state)));
-    out.extend(time("scene/overlay.selection_features", || selection_feature_lines(state)).iter().copied());
-    capped(out)
+    out.append(time("scene/overlay.sketches", || crate::sketch_overlay::sketch_parts(state)));
+    out.own(time("scene/overlay.radial_rings", || crate::radial_view::ring_lines(state)));
+    out.own(time("scene/overlay.envelope", || crate::work_envelope::overlay_lines(state)));
+    out.share_slice(time("scene/overlay.selection_features", || selection_feature_lines(state)));
+    out
 }
 
 /// Overlay palette for cached paths: feed green, rapid blue, plunge red.
@@ -1036,6 +994,8 @@ pub(crate) fn ftoz(v: f64) -> f32 {
 
 /// #2201: the path lines moved to their cached home.
 pub use crate::path_overlay::toolpath_lines;
+#[cfg(test)]
+pub(crate) use crate::overlay_parts::collect_overlay;
 
 /// An arc move as displayed 3-D chords - `Move::segments3`, the one
 /// plane-aware law (M11.2 A). A helical XY arc (the helix entry's half
@@ -1091,21 +1051,6 @@ pub(crate) fn chevrons(out: &mut Vec<[f32; 6]>, from: Point3, to: Point3, c: [f3
             push_line(out, q, tip, c);
         }
     }
-}
-
-/// The whole overlay's hard ceiling, enforced at the one place every line
-/// producer passes through: truncate on even pairs (never half a line)
-/// and say so in the log.
-pub(crate) fn capped(mut lines: Vec<[f32; 6]>) -> Vec<[f32; 6]> {
-    if lines.len() > MAX_OVERLAY_VERTICES {
-        diag_warn!(
-            "overlay: {} vertices exceed the display budget; the rest of this frame's \
-             lines are dropped",
-            lines.len()
-        );
-        lines.truncate(MAX_OVERLAY_VERTICES & !1);
-    }
-    lines
 }
 
 /// The selected operation's cutting region, in warning orange (our own
@@ -1386,6 +1331,8 @@ pub(crate) fn height_planes(state: &State) -> Vec<HeightPlane> {
         // so does the torch between contours (#670).
         | operation::OpParams::Probe { .. }
         | operation::OpParams::PlasmaProfile(_)
+        // #4587: the center punch travels at its clearance plane only.
+        | operation::OpParams::CenterPunch(_)
         // The jet travels at its clearance plane only too (#1883).
         | operation::OpParams::WaterjetProfile(_) | operation::OpParams::LaserProfile(_)
         // The wire never lifts out of the work (#532): no hop plane.
@@ -1565,6 +1512,20 @@ pub(crate) fn height_planes(state: &State) -> Vec<HeightPlane> {
         // The probe draws only its clearance plane (#108): its touches
         // are points, not a window.
         operation::OpParams::Probe { .. } => {}
+        // #4587: the center punch draws its Top - the plane a mark
+        // stands on; nothing goes below it.
+        operation::OpParams::CenterPunch(operation::CenterPunchOp { top_z, .. }) => {
+            if let Some(z) = resolve(*top_z) {
+                out.push(HeightPlane {
+                    z,
+                    src: *top_z,
+                    rgb: overlay(Overlay::Region),
+                    name: "Top",
+                    corner: 2,
+                    skip_rect: stands(z),
+                });
+            }
+        }
         // Parting draws one plane: the parting station itself, the
         // kerf's only promise (M5.2 C). Its Top of Part bound is a
         // sanity gate on the parameter, not geometry - the column the
@@ -1673,7 +1634,7 @@ pub(crate) fn plane_corner(rect: [f64; 4], corner: usize) -> (f64, f64) {
 
 /// The height planes as overlay geometry: one rectangle each, at the
 /// plane's level. Under the same document/draft gates as the rest of
-/// `collect_overlay` - `draft_key` folds the draft heights, so a spinbox
+/// `overlay_parts` - `draft_key` folds the draft heights, so a spinbox
 /// edit walks its plane without touching the document.
 pub(crate) fn height_plane_lines(state: &State) -> Vec<[f32; 6]> {
     let planes = height_planes(state);
@@ -1710,7 +1671,7 @@ pub(crate) fn height_plane_lines(state: &State) -> Vec<[f32; 6]> {
 /// runs in the solid's skin, not at some level's offset). The hover
 /// highlight is screen-space and evaporates under camera moves; this is
 /// overlay-buffer geometry, rebuilt under the same document and
-/// selection gates as the rest of `collect_overlay`, so picks hold their
+/// selection gates as the rest of `overlay_parts`, so picks hold their
 /// place while orbiting. A vanished pick - hidden model, deleted entity,
 /// stale id - draws nothing rather than a ghost, the hover rule again.
 ///

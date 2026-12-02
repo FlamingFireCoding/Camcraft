@@ -164,6 +164,9 @@ pub use waterjet_dto::*;
 // #4081: the laser profile's file mirror.
 mod laser_dto;
 pub use laser_dto::*;
+// #4587: the center punch's file mirror.
+mod punch_dto;
+pub use punch_dto::*;
 mod wire_edm_dto;
 pub use wire_edm_dto::*;
 // #541: the sinker burn's file mirror.

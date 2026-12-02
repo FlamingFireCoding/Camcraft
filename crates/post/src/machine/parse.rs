@@ -236,6 +236,12 @@ pub fn parse_mch_with(text: &str, holders: Option<super::HolderLookup>) -> Resul
         m.units = Some("inch".to_owned());
     }
 
+    // #4587: the marking head of a sheet machine, lengths in the file's unit.
+    m.marking_head = super::marking_head::parse(&v, f).map_err(|e| format!("machine file: {e}"))?;
+    if let Some(why) = super::marking_head::refusal(&m) {
+        return Err(format!("machine file: {why}"));
+    }
+
     // #530: the EDM section - only an EDM kind states one, and only
     // its own kind's keys; anything else refuses the file by name.
     m.edm = super::edm::parse_edm(v.get("edm"), f, declared.map(|(k, _)| k))?;

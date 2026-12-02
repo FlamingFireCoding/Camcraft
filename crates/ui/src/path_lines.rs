@@ -117,9 +117,14 @@ const REFUSAL_ARMS: f64 = 3.0;
 /// gouge colour. Nothing was generated, so this is the only thing the
 /// refusal draws - no path, nothing that could post. A non-finite spot
 /// draws nothing.
-pub(crate) fn refusal_mark(out: &mut Vec<[f32; 6]>, at: [f64; 3], pal: &Semantic, arm: f64) -> bool {
+pub(crate) fn refusal_mark(out: &mut Vec<[f32; 6]>, used: usize, at: [f64; 3], pal: &Semantic, arm: f64) -> bool {
     if !at.iter().all(|v| v.is_finite()) {
         return true;
+    }
+    // `used` vertices of the budget are drawn before `out`.
+    if used + out.len() + 6 > MAX_OVERLAY_VERTICES {
+        over_budget(out);
+        return false;
     }
     push_cross(out, Point3::new(at[0], at[1], at[2]), arm * REFUSAL_ARMS, pal.gouge)
 }
@@ -208,14 +213,14 @@ mod tests {
     fn a_refused_spot_draws_one_wide_gouge_cross_and_nothing_when_non_finite() {
         let pal = &Semantic::RED_GREEN;
         let mut out = Vec::new();
-        assert!(refusal_mark(&mut out, [10.0, -55.5, 0.0], pal, 0.6));
+        assert!(refusal_mark(&mut out, 0, [10.0, -55.5, 0.0], pal, 0.6));
         assert_eq!(out.len(), 6, "three arms, two vertices each");
         assert!(out.iter().all(|v| v[3..6] == pal.gouge), "the palette's gouge colour");
         // The X arm spans 3 chevron arms each way (1.8 at arm 0.6):
         // twice a warned move's cross, so the two never read alike.
         assert_eq!(colours_at(&out, p(10.0 - 1.8, -55.5, 0.0)), vec![pal.gouge]);
         let mut none = Vec::new();
-        assert!(refusal_mark(&mut none, [f64::NAN, 0.0, 0.0], pal, 0.6));
+        assert!(refusal_mark(&mut none, 0, [f64::NAN, 0.0, 0.0], pal, 0.6));
         assert!(none.is_empty(), "a non-finite spot draws nothing");
     }
 

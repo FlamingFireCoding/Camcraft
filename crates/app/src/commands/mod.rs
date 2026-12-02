@@ -95,6 +95,8 @@ pub mod tool_assembly;
 pub mod tool_convert;
 // #3645: the undoable pull of a user library component.
 pub mod component_sync;
+// #3643: a component's body from a mesh file.
+pub mod component_mesh;
 // #4389: holder files - export, and the import as one undo step.
 pub mod holder_file;
 // #93 slice 2: a milling tool's drawn cutter outline.
@@ -189,6 +191,7 @@ pub use tool::{AddTool, ChangeTool, DeleteTool, DuplicateTool, HolderPick, Renam
 pub use tool_body::{LatheBodySpec, SetToolBody, ToolBodySpec};
 pub use tool_assembly::{DeleteDocumentComponent, EditDocumentComponent, SetToolAssembly, UpsertDocumentComponent};
 pub use component_sync::SyncDocumentComponent;
+pub use component_mesh::{ComponentMeshFile, MeshJudge, SetComponentMesh};
 pub use holder_file::{ImportHolders, export_holders};
 pub use tool_convert::ConvertToComponents;
 pub use tool_cutter::{ReshapeTool, SetToolCutter};
