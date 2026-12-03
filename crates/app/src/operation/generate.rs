@@ -2910,8 +2910,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // not a boundary line). A V-bit cuts wider than the kerf's claim;
         // that tooling question is M10.1's.
         // #1869: a sketch pick rides its own analytic strokes.
-        OpParams::Trace { stepdown, feed, plunge_feed, climb, .. }
-        | OpParams::Engrave { stepdown, feed, plunge_feed, climb, .. } => {
+        OpParams::Trace { stepdown, feed, plunge_feed, climb, picks, .. }
+        | OpParams::Engrave { stepdown, feed, plunge_feed, climb, picks, .. } => {
             let trace = TraceParams {
                 clearance_z: hl.clearance,
                 retract_z: hl.retract,
@@ -2924,6 +2924,13 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stock_top: lk.approach.stock_top,
             };
             if let Some(strokes) = &sketch_mark {
+                // #3325: a pick re-seats a closed loop; a sketch stroke is
+                // not one, so the pick is refused by name, never dropped.
+                if matches!(&params, OpParams::Trace { .. }) && !picks.is_empty() {
+                    return Err(GenError::Invalid(
+                        "Trace: a start or exit point is not taken on a sketch pick yet - its strokes are cut in their drawn order; clear the point on this operation".into(),
+                    ));
+                }
                 // #1869 with #3349: the strokes are not loops, so no
                 // keep-out is planned into them. A "Do not touch" spec
                 // judges them after fixture routing (`protect_path`).
@@ -2934,6 +2941,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // Trace keeps its line; `protect_path` judges it below.
                 let path = match (&avoid_spec, &params) {
                     (Some(spec), OpParams::Engrave { .. }) => machining2d::trace_avoid(&region, &trace, spec)?,
+                    // #3325: the loop cut first and the loop cut last, each
+                    // seated at its pick; a pick may sit 1.5 tool diameters
+                    // from the line (the contour's reach law). No pick is
+                    // `trace` itself.
+                    (_, OpParams::Trace { .. }) => machining2d::trace_picked(&region, &trace, picks, d * 1.5)?,
                     _ => machining2d::trace(&region, &trace)?,
                 };
                 (region, path)

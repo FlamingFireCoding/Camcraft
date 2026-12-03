@@ -93,6 +93,24 @@ view appears while a Pick button is armed for a tip or axis pick.
 A **Waterjet nozzle** is a tool kind for waterjet machines (see
 [Machine types](@/guide/check-and-post/machines.md)).
 
+**T-slot, keyseat and dovetail cutters** cut an undercut, with a
+[Slot Undercut](@/guide/operations/operations-2d.md#slot-undercut)
+operation. The diameter is the head's, the flute length is the head's
+height, and the shank diameter and length are the neck's. A dovetail also
+has a **Flank angle**, the angle between its bottom face and its flank, and
+a **Corner radius**, the radius of its tip corner. The head is widest at
+that corner's equator, one corner radius above the tip; a corner radius of
+0 is a sharp corner. The undercut geometry, the gouge checks and the stock
+simulation read the corner radius, and the tool editor shows it.
+
+A **Lollipop cutter** has a ball head on a narrower neck. The diameter is
+the ball's. The flute length states where the neck leaves the ball, not the
+ball's height: the ball continues to one diameter above the tip. A 10 mm
+ball with a 4 mm neck accepts a flute length from 5 mm to about 9.583 mm; a
+flute length of 10 mm is refused. The shank diameter and length are the
+neck's, and the stated cutter must contain the whole ball. The gouge checks
+and the stock simulation judge the whole ball.
+
 **Centre cutting (may plunge into solid)** states whether the cutter can
 plunge into material. Set it from the real tool's specification. Turning
 tools also have orientation or touched-off corner settings. These describe

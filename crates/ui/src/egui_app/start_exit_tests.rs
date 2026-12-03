@@ -20,6 +20,10 @@ use super::super::op_tabs::{SEC_GEO, SEC_LEADS};
 use super::{EXIT_GROUP, START_GROUP};
 use crate::state::State;
 
+// #3325: the Trace's typed groups (a module of its own, the 400-line law).
+#[path = "start_exit_trace_tests.rs"]
+mod trace;
+
 fn kind(label: &str) -> usize {
     KindInfo::ALL.iter().position(|k| k.label == label).expect("the kind")
 }

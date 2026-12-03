@@ -178,6 +178,8 @@ pub(super) fn operation_page(ui: &mut Ui, state: &mut State, name: &str, pal: &T
             super::sinker_pick_rows::sinker_pick_groups(ui, u, &mut state.op_ui.params);
             // #3328: the hole kinds type their first and last hole here.
             super::start_exit_rows::hole_order_groups(ui, u, &mut state.op_ui.params);
+            // #3325: the Trace types the loop cut first and the loop cut last.
+            super::start_exit_rows::trace_groups(ui, u, &mut state.op_ui.params);
             super::start_exit_rows::not_taken_groups(ui, kind);
             // #3331: a turning kind's picks, typed in the lathe (Z, X) plane.
             super::turning_start_exit_rows::meridian_groups(ui, state.units(), &mut state.op_ui.params);

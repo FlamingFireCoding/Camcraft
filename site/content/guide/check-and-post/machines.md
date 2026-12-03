@@ -171,6 +171,16 @@ Rigid tapping uses G33.1 and requires stated rigid-tapping support and a
 spindle encoder. The generic file makes no such claim. Floating-holder
 tapping uses G84.
 
+The library also includes **Mikron WF3 DCM (LinuxCNC)**
+(`mikron-wf3-dcm-linuxcnc.mch`), a Mikron WF3 DCM retrofitted with
+LinuxCNC and EtherCAT servos, on the same **LinuxCNC** post. It states
+program-coordinate travel X and Y ±500 mm and Z ±350 mm, X and Z at
+3000 mm/min, Y at 2100 mm/min, a 3000 rpm ISO 40 spindle and flood coolant
+(M8). The tool change is manual. It states no rigid tapping: tap with a
+floating holder (G84) or thread mill, or state rigid tapping after you
+connect the spindle index. It states no safe retract, so the retract choice
+above applies to it too.
+
 ## Router
 
 A router declares `router` in its machine file. It follows the mill's

@@ -23,6 +23,8 @@
 //! motion::sinker_picks, app::operation (sinker_op, sinker_side_op).
 //! #3329 (`start_exit_shared/finish3d.rs`): app::operation (generate,
 //! the 3D Finish arm; pick_kinds) and motion::finishing3d (finish_seam).
+//! Gate map (#3325, `start_exit_shared/trace.rs`): covers app::operation
+//! (generate: the Trace arm; pick_kinds), motion::machining2d (trace_picks).
 
 // #3333: the sinker kinds' orbit picks and side-move picks.
 #[path = "start_exit_shared/sinker.rs"]
@@ -68,7 +70,8 @@ fn job() -> Server {
 #[test]
 fn a_pick_on_a_kind_that_does_not_take_it_names_the_kind_and_the_reason() {
     let mut s = job();
-    for (kind, label) in [("2D Offset", "2D Offset"), ("2D Pocket", "2D Pocket"), ("Trace", "Trace")] {
+    // #3325: the Trace takes its picks now (`start_exit_shared/trace.rs`).
+    for (kind, label) in [("2D Offset", "2D Offset"), ("2D Pocket", "2D Pocket")] {
         let (err, r) = call(&mut s, "add_operation", json!({ "kind": kind, "tool": "EM-1000-4FL", "name": "Op" }));
         assert!(!err, "{kind}: {r}");
         for (role, what) in [("start", "start point"), ("exit", "exit point")] {
@@ -98,6 +101,8 @@ fn every_kind_has_one_pick_capability_and_only_the_taken_ones_take_a_pick() {
             OpType::Finish3D => assert_eq!(cap, PickCapability::Raster, "the 3D finish takes a raster corner"),
             // #3329: the Deburr's chain cut first and its chain cut last.
             OpType::Deburr => assert_eq!(cap, PickCapability::Chain, "the deburr takes an edge chain pick"),
+            // #3325: the Trace's loop cut first and its loop cut last.
+            OpType::Trace => assert_eq!(cap, PickCapability::Chain, "the trace takes a pick on one of its loops"),
             // #3329: the 3D Pocket's descent place and the end of its last pass.
             OpType::Pocket3D => assert_eq!(cap, PickCapability::Region, "the 3D pocket takes a region pick"),
             OpType::WireContour => assert_eq!(cap, PickCapability::Threading, "the wire takes its threading point"),
@@ -223,6 +228,10 @@ mod finish3d;
 // #3329: the Deburr takes a start and an exit pick.
 #[path = "start_exit_shared/deburr.rs"]
 mod deburr;
+
+// #3325: the Trace takes a start and an exit pick on its closed loops.
+#[path = "start_exit_shared/trace.rs"]
+mod trace;
 
 // #3329: the 3D Pocket takes a start and an exit pick.
 #[path = "start_exit_shared/pocket3d.rs"]
