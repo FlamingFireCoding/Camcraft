@@ -11,7 +11,7 @@ fn reviewed_ui_modules_do_not_grow_past_their_existing_budgets() {
         ("state.rs", include_str!("../../state.rs"), 5_252),
         ("shell.rs", include_str!("../shell.rs"), 1_230),
         ("mod.rs", include_str!("../mod.rs"), 536),
-        ("tests.rs", include_str!("../tests.rs"), 5_525),
+        ("tests.rs", include_str!("../tests.rs"), 5_524),
         ("frame.rs", include_str!("../shell_window/frame.rs"), 440),
     ];
     for (name, source, limit) in existing {

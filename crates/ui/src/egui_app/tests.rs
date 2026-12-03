@@ -5499,7 +5499,6 @@ fn a_lathe_over_a_mill_post_offers_the_lathe_post_and_rides_undo() {
     );
 }
 
-
 #[test]
 fn clipboard_keeps_review_notes_after_source_is_deleted() {
     let mut shell = ShellUi::seeded();

@@ -617,9 +617,11 @@ pub fn script<'a>(
     // #4500: the machine's JOINT words alongside them - the same solve
     // the post's `chainAngles` and the travel check run over the walk's
     // letters (`cl::tilt_chain`), with the same fresh per-section held
-    // the check's `JointTrack` starts with. The connector draws the
-    // return turn in the joint words the last program ended holding.
-    let mut last_words = [0.0f64; 3];
+    // the check's `JointTrack` starts with. One held state, one law:
+    // the words carry across the ops like the letters, and a seg whose
+    // letters hold holds its words too - no seg draws a turn that no
+    // word commands, and none charges a rotary leg for one.
+    let mut words = [0.0f64; 3];
     for (name, t) in ops {
         let Some(path_start) = t.start() else {
             continue; // an empty path contributes no time and no name
@@ -656,20 +658,19 @@ pub fn script<'a>(
                 abc: (held, held),
                 pl: secs,
                 rl: 0.0,
-                rot: tr.chain.has_pair().then_some((last_words, [0.0; 3])),
+                rot: tr.chain.has_pair().then_some((words, words)),
                 work: None,
             });
             cum += secs;
             sc.cum.push(cum);
         }
-        // #4500: the machine's joint words alongside the letters - the
-        // same solve the post's `chainAngles` and the travel check run
-        // over the stream's letters (`cl::tilt_chain`), with the same
-        // fresh per-section held the check's `JointTrack` starts with.
-        // The connector draws the return turn in the joint words the
-        // last program ended holding.
-        let mut words = [0.0f64; 3];
+        // The walk's branch state: a fresh per-section held, as the
+        // check's `JointTrack` starts one and the post clears
+        // `_tiltHeld` at each section's start. The joint words
+        // themselves never reset: they carry across the sections with
+        // the letters.
         let mut chain_held: Option<[f64; 2]> = None;
+        let mut warned_refusal = false;
         // One seg per move, index-aligned with the move list: the
         // dwell pass below addresses segments by move index.
         let seg0 = sc.segs.len();
@@ -719,10 +720,25 @@ pub fn script<'a>(
                         chain_held = s.held;
                         jnext = Some(s.joints);
                     }
-                    Err(why) => tracing::warn!("sim: {name}: the pose's joint angles are unsolved: {why}"),
+                    Err(why) => {
+                        if !warned_refusal {
+                            // One line per path: a refused nest refuses
+                            // every two-turn move of it, and one move's
+                            // line says as much as each one's would.
+                            tracing::warn!(
+                                "sim: {name}: the pose's joint angles are unsolved (further refusals of this path stay silent): {why}"
+                            );
+                            warned_refusal = true;
+                        }
+                    }
                 }
             }
-            let words1 = jnext.unwrap_or(next);
+            // The words follow the letters' own modal law: a move whose
+            // letters hold holds its words too, so no move charges a
+            // rotary leg for a turn that no word commands (the round-5
+            // probe: op 2's first move at the last program's lean
+            // charged 0.59049 s where the letters held [10, 20]).
+            let words1 = if next == held { words } else { jnext.unwrap_or(next) };
             let dabc = [words1[0] - words[0], words1[1] - words[1], words1[2] - words[2]];
             let (pl, rl) = if m.is_finite() {
                 move_legs(m, tr, dabc)
@@ -745,7 +761,7 @@ pub fn script<'a>(
                 abc: (held, next),
                 pl,
                 rl,
-                rot: jnext.map(|j| (words, j)),
+                rot: jnext.map(|_| (words, words1)),
                 work: None,
             });
             held = next;
@@ -787,7 +803,6 @@ pub fn script<'a>(
             }
         }
         last = Some(here); // the last finite point the timeline saw
-        last_words = words; // the joint words the program ended holding (#4500)
     }
     sc.total = cum;
     sc
