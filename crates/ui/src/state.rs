@@ -172,6 +172,8 @@ pub use tool_cutter_ui::ToolCutterUi;
 mod recent_ui;
 #[path = "state_read_only.rs"]
 mod read_only_ui;
+#[path = "state_save.rs"]
+mod save_ui;
 #[path = "state_wcs.rs"]
 mod wcs_ui;
 #[path = "state_view.rs"]
@@ -4944,44 +4946,6 @@ impl State {
         // #1997: the orbit pivot is the new document's part and stock, never
         // the old document's target (the envelope is not in the bounds).
         self.frame_all();
-    }
-
-    pub(crate) fn save_project_path(&mut self, path: PathBuf) {
-        if self.refuse_read_only_save(&path) {
-            return;
-        }
-        // #3608: when the file on disk changed after the open or the last
-        // save, the save waits for the Overwrite prompt; nothing is written.
-        if !self.may_save_over(&path) {
-            return;
-        }
-        // #3691: a save into another folder keeps relative model links on
-        // their files (one history step, undone when the save fails).
-        let (saved, rebased) = camcraft_app::commands::model_link_rebase::save_rebased(
-            &self.world,
-            &mut self.history,
-            self.project_path.as_deref(),
-            &path,
-            |w| project::save(w, &path),
-        );
-        if rebased > 0 {
-            self.doc_version += 1;
-        }
-        match saved {
-            Ok(()) => {
-                // What is on disk now matches the history position (#107).
-                self.history.mark_clean();
-                self.save_guard.stamp = camcraft_app::project::DiskStamp::of(&path);
-                self.status = match rebased {
-                    0 => format!("saved {}", path.display()),
-                    n => format!("saved {} - {n} relative model link(s) written again for the new folder", path.display()),
-                };
-                self.note_recent(camcraft_app::recent::RecentKind::Project, &path);
-                self.project_path = Some(path);
-                self.project_read_only = false;
-            }
-            Err(err) => self.status = format!("save failed: {err}"),
-        }
     }
 
     #[must_use]
