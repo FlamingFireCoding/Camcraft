@@ -246,7 +246,6 @@ pub(super) fn band_reach_reference(
             let columns = super::hidden_span::Columns::new(None);
             let sweeps = super::sweep::mid_turn_sweeps(
                 path,
-                &cx.rotary_travel,
                 &bands,
                 r,
                 (kerf_tol, grow),

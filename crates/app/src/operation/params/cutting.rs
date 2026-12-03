@@ -197,6 +197,12 @@ impl OpParams {
                     h.write(format!("{:?}", p.rules).as_bytes());
                     h.write_u8(0xfe);
                 }
+                // #4585: the tabs, only when stated - an untabbed cut
+                // keeps the stamp it always had.
+                if let Some(t) = &p.tabs {
+                    h.write(b"tabs");
+                    sheet_tabs(h, t);
+                }
                 // #4586: the lead plan, only when it is not the default -
                 // a cut with the default plan keeps the stamp it had.
                 if !p.leads.is_default() {
@@ -229,12 +235,7 @@ impl OpParams {
                 match &p.tabs {
                     Some(t) => {
                         h.write_u8(1);
-                        h.write_u32(t.count);
-                        w(h, t.width);
-                        for q in &t.at {
-                            w(h, q[0]);
-                            w(h, q[1]);
-                        }
+                        sheet_tabs(h, t);
                     }
                     None => h.write_u8(0),
                 }
@@ -264,12 +265,7 @@ impl OpParams {
                 match &p.tabs {
                     Some(t) => {
                         h.write_u8(1);
-                        h.write_u32(t.count);
-                        w(h, t.width);
-                        for q in &t.at {
-                            w(h, q[0]);
-                            w(h, q[1]);
-                        }
+                        sheet_tabs(h, t);
                     }
                     None => h.write_u8(0),
                 }
@@ -285,6 +281,41 @@ impl OpParams {
                 h.write_u8(p.head as u8);
             }
             _ => {}
+        }
+    }
+}
+
+/// The sheet tabs of a plasma, laser or waterjet profile (#1883, #4585):
+/// the count, the width and the positions as they were always written,
+/// then the automatic tabs and the overrides only when one is stated -
+/// so the stamp of an older tabbed cut does not move.
+fn sheet_tabs(h: &mut std::hash::DefaultHasher, t: &crate::operation::JetTabsOp) {
+    use crate::waterjet::AutoTabs;
+    h.write_u32(t.count);
+    w(h, t.width);
+    for q in &t.at {
+        w(h, q[0]);
+        w(h, q[1]);
+    }
+    let auto = |h: &mut std::hash::DefaultHasher, a: Option<AutoTabs>| match a {
+        None => h.write_u8(0),
+        Some(AutoTabs::Count(n)) => {
+            h.write_u8(1);
+            h.write_u32(n);
+        }
+        Some(AutoTabs::Spacing(s)) => {
+            h.write_u8(2);
+            w(h, s);
+        }
+    };
+    if t.auto.is_some() || !t.overrides.is_empty() {
+        h.write(b"auto");
+        auto(h, t.auto);
+        h.write_usize(t.overrides.len());
+        for o in &t.overrides {
+            w(h, o.near[0]);
+            w(h, o.near[1]);
+            auto(h, o.auto);
         }
     }
 }

@@ -105,7 +105,15 @@ impl OpParams {
             OpParams::SlotUndercut(p) => p.refusal(),
             // #3334: an exit pick beside control compensation.
             // #4583: the path rules' numbers, in the generator's words.
-            OpParams::PlasmaProfile(p) => p.pick_refusal().or_else(|| p.rules_refusal()).or_else(|| p.leads_refusal()),
+            // #4585: the tabs' numbers, in the generator's words.
+            // #4586: the lead plan's numbers, in the generator's words.
+            OpParams::PlasmaProfile(p) => p
+                .pick_refusal()
+                .or_else(|| p.rules_refusal())
+                .or_else(|| p.tabs_refusal())
+                .or_else(|| p.leads_refusal()),
+            OpParams::WaterjetProfile(p) => p.tabs.as_ref().and_then(|t| t.refusal(camcraft_motion::sheet::Voice::WATERJET)),
+            OpParams::LaserProfile(p) => p.tabs.as_ref().and_then(|t| t.refusal(camcraft_motion::sheet::Voice::LASER)),
             // #4587: a band or a dwell the mark cannot mean.
             OpParams::CenterPunch(p) => p.refusal(),
             OpParams::Pocket { corner_relief, .. }

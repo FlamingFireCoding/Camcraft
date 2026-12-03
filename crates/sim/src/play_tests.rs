@@ -57,7 +57,6 @@ fn inputs() -> PlayInputs {
         tol: Ok(crate::stock_sim::DEV_TOL),
         rest: Vec::new(),
         clock: test_clock,
-        rotary_travel: Default::default(),
     }
 }
 

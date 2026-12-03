@@ -239,6 +239,61 @@ fn a_probe_keeps_going_to_an_over_tolerance_face_after_a_boundary_face() {
     assert_eq!(d.worst_face, Some(5), "the probe must reach the over-tolerance face");
 }
 
+/// #4200 (review round 2): the probe's break on an error is the serial
+/// sweep's break condition. An error at plan index `k` is returned unless
+/// the faces before `k` already trip the acceptance expression. A face
+/// that errors at index 0 can never be absorbed by a later face's trip:
+/// the serial sweep would have met the error first. Without this, a probe
+/// could hand back `Deviation::default()` for a plan it never finished -
+/// an unmeasured mesh accepted.
+#[test]
+fn a_probe_returns_the_error_of_the_first_plan_face_even_when_a_later_face_trips() {
+    let s = solid("spline_revolved.step");
+    let (mut plan, _) = solidcore_tess::plan(&s.record, &MeshTolerance::chord(TOL), 1.8)
+        .expect("spline_revolved.step must plan at the app chord");
+    // The error face goes to plan index 0. The cheapest face to measure is
+    // picked, so its error is in hand long before the later faces reach
+    // their trip.
+    let err_at = plan
+        .faces
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, f)| f.uv.len())
+        .map(|(i, _)| i)
+        .expect("the fixture has faces");
+    plan.faces.swap(0, err_at);
+    let bad = plan.faces[0].face;
+    // Premise: on the clean plan, a later face trips the acceptance
+    // expression at this tolerance, and it is not the error face.
+    let tol = TOL;
+    let snap = camcraft_kernel::mesh_weld::SNAP_MOVE_MM;
+    let stop = CancelToken::new();
+    let trip = mesh_deviation::measure_probe(&plan, &s.record, tol, snap, &stop)
+        .expect("the clean plan must measure");
+    assert!(
+        mesh_deviation::probe_is_over(trip.largest(), tol, snap),
+        "premise: a later face must trip at this tolerance: {:?}",
+        trip
+    );
+    assert_ne!(
+        trip.worst_face,
+        Some(bad),
+        "premise: the tripping face must not be the error face"
+    );
+    // A triangle that names a node the face does not have: `BadIndex`, met
+    // at the face's first triangle, before any over flag can matter.
+    plan.faces[0].triangles[0] = [u32::MAX, 0, 1];
+    let probe = mesh_deviation::measure_probe(&plan, &s.record, tol, snap, &stop)
+        .expect_err("the probe must return the first face's error, not a partial figure");
+    let full = mesh_deviation::measure_within(&plan, &s.record, tol, &stop)
+        .expect_err("the full sweep must refuse the same plan");
+    assert_eq!(probe, full, "the probe's error is the full sweep's error");
+    assert!(
+        matches!(probe, mesh_deviation::Unmeasured::BadIndex { face } if face == bad),
+        "the error is the first plan face's BadIndex: {probe:?}"
+    );
+}
+
 /// Move one face's plane along its normal by `mm`, leaving the plan and the
 /// other record faces untouched (the analytic measure reads the record).
 fn offset_plane(record: &mut solidcore_record::brep::Brep, face: usize, mm: f64) {

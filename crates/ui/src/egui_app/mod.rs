@@ -227,6 +227,7 @@ mod probe_page;
 // #670: the Plasma Profile's page.
 mod plasma_page;
 mod waterjet_page;
+mod sheet_tabs_page;
 // #4081: the Laser Profile's page.
 mod laser_page;
 // #4587: the Center Punch's page.
@@ -322,6 +323,8 @@ mod world_verts;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+pub(crate) mod test_harness;
+#[cfg(test)]
 mod heights_tests;
 #[cfg(test)]
 mod radial_rows_tests;
@@ -391,6 +394,8 @@ mod ribbon_icon_tests;
 mod plasma_ribbon_tests;
 #[cfg(test)]
 mod waterjet_ribbon_tests;
+#[cfg(test)]
+mod sheet_tabs_page_tests;
 #[cfg(test)]
 mod machine_mode_tests;
 #[cfg(test)]

@@ -94,6 +94,7 @@ pub fn plate(control: bool) -> Toolpath {
         model_excess: 0.0,
         file_tolerance: false,
         rules: Default::default(),
+        tabs: None,
         leads: Default::default(),
     };
     plasma_profile(&loops, &[], &part, &p).unwrap()
@@ -291,6 +292,7 @@ fn a_plasma_document_posts_through_the_app_gate() {
         pierce_delay: None,
         picks: Default::default(),
         rules: Default::default(),
+        tabs: None,
         leads: Default::default(),
     };
     let src = SrcRef::Entity("plate".into());

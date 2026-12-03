@@ -178,6 +178,7 @@ mod wcs_ui;
 mod view_prefs_ui;
 #[path = "state_prefs.rs"]
 mod prefs_ui;
+pub use prefs_ui::theme_label;
 #[path = "state_setups.rs"]
 mod setups_ui;
 #[path = "state_step_budget.rs"]
@@ -5184,19 +5185,6 @@ fn pick_post_file() -> Option<PathBuf> {
     crate::file_dialog::FileDialog::new()
         .add_filter("Post Script", &["cps"])
         .pick_file()
-}
-
-/// What the status line calls the document's theme: built-ins by name,
-/// a file by path - the `post_label` law, one truth for what the screen
-/// wears. (The switcher's row labels may read richer for a discovered
-/// file; the reference is the law, the label is furniture.)
-#[must_use]
-pub fn theme_label(world: &World) -> String {
-    match theme_of(world) {
-        ThemeRef::Dark => "Dark".to_owned(),
-        ThemeRef::Named(name) => titled(&name),
-        ThemeRef::File(path) => path,
-    }
 }
 
 fn titled(s: &str) -> String {

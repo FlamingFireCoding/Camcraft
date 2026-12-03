@@ -17,6 +17,8 @@
 //!   than the tool radius; kerf is about 1.5x the nozzle orifice.
 //! - The path rules and action points (#4583, `crate::sheet::rules`):
 //!   the Primer's THC lock where the torch slows, SheetCam's rule set.
+//! - Holding tabs (#4585, `crate::sheet::tabs`): a tabbed contour is cut
+//!   as stretches, the torch struck once for each.
 //! - The kerf offset is the textbook offset curve (clipper2's polygon
 //!   buffer, `geo2d::Region::offset`), the leads plain circle geometry.
 //!
@@ -33,6 +35,7 @@
 mod emit;
 mod path_rules;
 mod picks;
+mod tabbed;
 mod seat;
 
 use crate::cl::{PlasmaCut, Toolpath};
@@ -44,6 +47,7 @@ use crate::sheet::{nest, order, Voice};
 pub use crate::sheet::lead::LeadStyle;
 pub use crate::sheet::lead_plan::{ContourLead, LeadPlan};
 pub use crate::sheet::rules::{ActionPoint, CornerRule, EndRule, LeadInRule, PathRules};
+pub use crate::sheet::tabs::{AutoTabs, SheetTabs, TabOverride};
 pub use crate::sheet::Contour;
 /// The plasma voice of the refusals (for the app's command door).
 pub const PLASMA_VOICE: Voice = Voice::PLASMA;
@@ -107,6 +111,8 @@ pub struct PlasmaParams {
     pub file_tolerance: bool,
     /// The path rules and action points (#4583); the default is none.
     pub rules: PathRules,
+    /// The holding tabs (#4585); `None` is no tabs.
+    pub tabs: Option<SheetTabs>,
     /// The lead styles, the corner and edge starts, the lead overrides
     /// and the manual cut sequence (#4586); the default is none.
     pub leads: LeadPlan,
@@ -170,6 +176,9 @@ impl PlasmaParams {
         }
         self.leads.door(Voice::PLASMA, self.control_comp.then_some(self.kerf * 0.5))?;
         self.rules.door(Voice::PLASMA)?;
+        if let Some(t) = &self.tabs {
+            t.door(Voice::PLASMA)?;
+        }
         if self.control_comp && !self.rules.is_empty() {
             return bad(
                 "path rules and action points need the computer's kerf offset - under control compensation (G41/G42) the post writes the part contour, so the slowed and locked stretches would not reach the program; compensate in the computer or clear the rules".into(),
@@ -279,5 +288,9 @@ mod picks_tests;
 mod rules_tests;
 #[cfg(test)]
 mod refusal_tests;
+#[cfg(test)]
+mod tab_lead_tests;
+#[cfg(test)]
+mod tab_tests;
 #[cfg(test)]
 mod tests;

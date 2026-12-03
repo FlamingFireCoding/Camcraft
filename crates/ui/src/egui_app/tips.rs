@@ -51,7 +51,7 @@ fn entry(ui: &mut Ui, state: &State, tip: &Tip) {
     ui.strong(&tip.title);
     layout::list_row(ui, &tip.text);
     if let Some(url) = &tip.guide_link {
-        let id = egui::Id::new(("tip-guide", &tip.id));
+        let id = egui::Id::unique(("tip-guide", &tip.id));
         if layout::button(ui, format!("Show me: {}", tip.title))
             .on_hover_text(url)
             .clicked()

@@ -52,23 +52,6 @@ pub struct SolidLaw {
     /// hole's axis, is the rim, not a gouge ([`super::hole_wall`],
     /// #1205). With no holes named nothing is excused.
     pub hole_walls: bool,
-    /// The mounted machine's stated rotary strokes (#5013), in the
-    /// program letters' own sense: the letter walk behind the stack
-    /// intervals prefers an in-stroke branch exactly as the post's
-    /// record does. Unstated: letter travel alone.
-    pub travel: crate::cl::RotaryTravel,
-}
-
-impl SolidLaw {
-    /// The machine-less law (#5013): no rotary stroke stated, so the
-    /// stack intervals resolve branches on letter travel alone, exactly
-    /// as before the travel law existed. A caller that holds a mounted
-    /// machine's strokes builds the literal with them instead, so every
-    /// future field is closed in this one place.
-    #[must_use]
-    pub fn new(step: f64, allow: f64, hole_walls: bool) -> Self {
-        Self { step, allow, hole_walls, travel: crate::cl::RotaryTravel::unstated() }
-    }
 }
 
 /// Sagitta of the chords an XY arc is swept along, mm; every atom is
@@ -246,9 +229,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
     // The pose along each move by the modal rule (M13.7, mid-move):
     // a move whose pose CHANGES is also judged at the poses between
     // its ends, interval by interval; every other move pays nothing.
-    // The letters lerp branch-continuous as the replay holds them
-    // (#5013).
-    let letters = midpose::letter_poses(path, &law.travel);
+    let poses = midpose::poses(path);
     let reach = atoms.iter().map(|a| a.z1).fold(0.0, f64::max);
     let stopped = super::fine_bore::stopped_rapids(path, cutter.radius, cutter.shank_radius);
     let mut out = Vec::new();
@@ -260,10 +241,10 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
             continue; // the NonFinite law owns it
         }
         let axis = m.axis.and_then(normalize_axis).filter(|a| !is_upright(a));
-        let mid = letters
+        let mid = poses
             .get(i)
-            .filter(|p| p.0 != p.1)
-            .map(|&(la, lb)| midpose::intervals(m, la, lb, reach, ARC_SAG))
+            .and_then(|&(f, t)| midpose::change(f, t))
+            .map(|(a, b)| midpose::intervals(m, a, b, reach, ARC_SAG))
             .unwrap_or_default();
         let grow_mid = if m.arc.is_some() { ARC_SAG } else { 0.0 };
         let mut hits = |set: &[Atom], allow: f64| {

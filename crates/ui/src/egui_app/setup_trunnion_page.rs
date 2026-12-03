@@ -40,7 +40,7 @@ fn xyz_rows(ui: &mut Ui, u: Unit, setup: &str, what: &str, value: [f64; 3]) -> O
     let mut out = None;
     for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
         ui.horizontal(|ui| {
-            let id = Id::new(("setup_trunnion", setup, what, i));
+            let id = Id::unique(("setup_trunnion", setup, what, i));
             let mut d = ui.data(|m| m.get_temp::<f64>(id)).unwrap_or_else(|| units::to_display(value[i], u));
             let speed = if u == Unit::Millimeters { 0.1 } else { 0.1 / 25.4 };
             let label = ui.label(format!("{what} {axis}"));

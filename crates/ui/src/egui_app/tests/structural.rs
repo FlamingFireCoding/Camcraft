@@ -20,6 +20,9 @@ mod tips;
 #[path = "structural/corner_relief.rs"]
 mod corner_relief;
 
+#[path = "structural/pocket_fit.rs"]
+mod pocket_fit;
+
 #[path = "structural/finish3d_direction.rs"]
 mod finish3d_direction;
 
