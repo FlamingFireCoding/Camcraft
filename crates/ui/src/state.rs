@@ -4625,7 +4625,9 @@ impl State {
                     Some((linked, link)) => {
                         let mut command = if linked == command.name { command } else { command.renamed(&linked) };
                         if let Some(source) = command.source.as_mut() {
-                            source.path = link;
+                            // #3691: the folder the text is read against rides too.
+                            source.path = link.path;
+                            source.base = link.base;
                         }
                         command
                     }
@@ -4953,12 +4955,27 @@ impl State {
         if !self.may_save_over(&path) {
             return;
         }
-        match project::save(&self.world, &path) {
+        // #3691: a save into another folder keeps relative model links on
+        // their files (one history step, undone when the save fails).
+        let (saved, rebased) = camcraft_app::commands::model_link_rebase::save_rebased(
+            &self.world,
+            &mut self.history,
+            self.project_path.as_deref(),
+            &path,
+            |w| project::save(w, &path),
+        );
+        if rebased > 0 {
+            self.doc_version += 1;
+        }
+        match saved {
             Ok(()) => {
                 // What is on disk now matches the history position (#107).
                 self.history.mark_clean();
                 self.save_guard.stamp = camcraft_app::project::DiskStamp::of(&path);
-                self.status = format!("saved {}", path.display());
+                self.status = match rebased {
+                    0 => format!("saved {}", path.display()),
+                    n => format!("saved {} - {n} relative model link(s) written again for the new folder", path.display()),
+                };
                 self.note_recent(camcraft_app::recent::RecentKind::Project, &path);
                 self.project_path = Some(path);
                 self.project_read_only = false;
