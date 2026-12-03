@@ -110,7 +110,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         is_mill,
         machine_kind,
         machine_rotaries,
-        rotary_travel,
         spindle,
         fixtures,
         fixture_names,
@@ -173,7 +172,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // with a body, the same bands above the shank, never the cylinder
     // enclosing them (#842: drill reach and the cross drill too).
     let cutter = verify::Cutter::of(&tool).with_body(&geom, &holder);
-    let mut avoid_spec = avoid_ok.map(|(items, cl)| super::avoid::spec_of(items, cl, &params, cutter, rotary_travel));
+    let mut avoid_spec = avoid_ok.map(|(items, cl)| super::avoid::spec_of(items, cl, &params, cutter));
     // The probe (#108) cuts nothing: its own protected-move law judges
     // the stylus against the model, and no cutting law or region applies.
     if matches!(params, OpParams::Probe { .. }) {
@@ -627,6 +626,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             helix_radius,
             blend_turns, blend_radius,
             picks,
+            finish,
+            finish_feed,
             ..
         } => {
             // Backstop for a committed file that carries Inside on a
@@ -658,6 +659,30 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 return Err(GenError::Invalid(format!(
                     "{comp_name} compensation does not ride a 3+2 tilt - choose In computer"
                 )));
+            }
+            // #4303: the finish sequence rides picked closed rings cut in
+            // computer, without tabs; every other form is refused by name.
+            if finish.is_some() {
+                let why = if sketch_contour.is_some() {
+                    Some("a DXF sketch source".to_string())
+                } else if contour_open {
+                    Some("an open boundary".into())
+                } else if !matches!(&src, SrcRef::Selection(_)) {
+                    Some("a whole-model source - pick the closed rings".into())
+                } else if control_comp {
+                    Some(format!("{comp_name} compensation - choose In computer"))
+                } else if *tab_count > 0 {
+                    Some("tabs - set the tab count to 0".into())
+                } else if avoid_spec.as_ref().is_some_and(|s| !s.is_empty()) {
+                    Some("'Do not touch' items".into())
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    return Err(GenError::Invalid(format!(
+                        "the finish sequence cuts picked closed rings only, not {why}; turn the finish sequence off"
+                    )));
+                }
             }
             let cp = ContourParams {
                 tool_diameter: d,
@@ -768,9 +793,18 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                                         && m.ends_with("no safe cutting room remains")
                             )
                     };
+                    if finish.is_some() && !runs.is_empty() {
+                        return Err(GenError::Invalid(
+                            "the finish sequence cuts picked closed rings only, not open runs; turn the finish sequence off".into(),
+                        ));
+                    }
                     let rings = |cp: &ContourParams| {
                         if region.is_empty() {
                             Ok(Toolpath::new(Vec::new()))
+                        } else if let Some(f) = finish {
+                            // #4303: one fresh contour for each radial band.
+                            let part = part_solid.then_some((&m_gen.facets[..], &m_gen.bodies[..]));
+                            machining2d::contour_finish_bands(&region, part, cp, f, *finish_feed)
                         } else if part_solid {
                             // Picked rings of a part: each walked only down
                             // to the floor of the wall it trims - the part
@@ -3799,6 +3833,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 },
                 turn_stock,
             )?;
+            // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
+            let law = crate::turning::PickLaw { kind: "Chamfering", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
+            let path = crate::turning::with_picks(path, &material.facets, stock_facets.as_deref(), &params.path_picks(), &law)?;
             (region, path)
         }
         OpParams::TaperTurning {
@@ -3838,6 +3875,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 },
                 turn_stock,
             )?;
+            // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
+            let law = crate::turning::PickLaw { kind: "Taper Turning", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
+            let path = crate::turning::with_picks(path, &material.facets, stock_facets.as_deref(), &params.path_picks(), &law)?;
             (region, path)
         }
         // Multi-pass spends stage B's ladder law verbatim: the same
@@ -3882,6 +3922,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 },
                 turn_stock,
             )?;
+            // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
+            let law = crate::turning::PickLaw { kind: "Multi-Pass Turning", nose: tool.nose_radius, leave: *stock_to_leave, tolerance: *tolerance };
+            let path = crate::turning::with_picks(path, &material.facets, stock_facets.as_deref(), &params.path_picks(), &law)?;
             (region, path)
         }
         // M5.2 stage E2: form turning. The tool door names the form
@@ -4085,7 +4128,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         // posts exactly when the gate would pass it.
         let wh = verify::Workholding { turning: &workholding.0, fixed: &workholding.1, axis: rotary_axis };
         super::fixture_route::plan_links(path, &steel, |p| {
-            !crate::fixture_struck::path_hits(p, (&steel_geom, &holder), &wh, spindle, mesh_steel, rotary_travel).is_empty()
+            !crate::fixture_struck::path_hits(p, (&steel_geom, &holder), &wh, spindle, mesh_steel).is_empty()
         })?
     } else {
         path
@@ -4242,10 +4285,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // stepdown; None keeps the kinds that cut no levels
                 // silent.
                 plunge_stepdown: crate::cutting_rows::plunge_stepdown(&params),
-                // #5013: the mounted machine's strokes - the letter
-                // walk behind every law prefers the branch the NC
-                // commands.
-                rotary_travel,
             };
             // The picks' touching bodies, read as their union
             // (M13.11); empty for one body.
@@ -4355,7 +4394,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // the revolved stock standing at each instant.
             super::turning_holder::judge(&params, &path, &meridian, lathe_body.as_deref(), &tool, &mut verify_prior, &mut warns)
                 .map_err(GenError::Invalid)?;
-            warns.extend(workholding_warnings(&path, (&steel_geom, &holder), &fixture_boxes, &workholding, rotary_axis, spindle, mesh_steel, rotary_travel));
+            warns.extend(workholding_warnings(&path, (&steel_geom, &holder), &fixture_boxes, &workholding, rotary_axis, spindle, mesh_steel));
             // ...and the lathe holder against that steel (#1037): the chuck
             // revolved, the tailstock standing.
             if let Some(b) = lathe_body.as_deref() {
@@ -4545,7 +4584,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     &cutter,
                     (tol, material.excess),
                     rotary_axis.as_ref(),
-                    rotary_travel,
                 );
             }
             // The all-air verdict (M13.8): a finish that provably cuts
@@ -4671,7 +4709,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // law, not to the column - so the law stays silent
                     // here.
                     plunge_stepdown: None,
-                    rotary_travel,
                 },
                 &m_gen.bodies,
             );
@@ -4729,7 +4766,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 rotary_axis,
                 spindle,
                 mesh_steel,
-                rotary_travel,
             ));
             if let Some(spec) = &avoid_spec {
                 let (av_warns, av_notes) = super::avoid::verify_avoid(&path, spec);
@@ -4761,14 +4797,13 @@ fn workholding_warnings(
     axis: Option<verify::RotaryAxis>,
     spindle: Option<(f64, f64)>,
     meshes: &[crate::fixture::MeshedFixture],
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
     if all.is_empty() {
         return Vec::new();
     }
     let wh = verify::Workholding { turning, fixed, axis };
     // The post gate's own per-op law (#339 slice 5): one law, one verdict.
-    let warns = crate::fixture_struck::path_hits(path, (geom, holder), &wh, spindle, meshes, travel);
+    let warns = crate::fixture_struck::path_hits(path, (geom, holder), &wh, spindle, meshes);
     crate::fixture::log_mesh_refusals(meshes);
     warns
 }
@@ -4916,12 +4951,12 @@ pub(super) fn contain_into(
     params: &OpParams,
     bores: &[verify::ThreadBore],
 ) {
-    let law = verify::SolidLaw::new(
-        CONTAIN_STEP,
+    let law = verify::SolidLaw {
+        step: CONTAIN_STEP,
         // #864: less a coarse model's excess, while that is honest.
-        verify::excess_floor_for(GOUGE_TOL, excess, file_tolerance).unwrap_or(GOUGE_TOL) + (-stl).max(0.0),
-        law == DepthLaw::Contain,
-    );
+        allow: verify::excess_floor_for(GOUGE_TOL, excess, file_tolerance).unwrap_or(GOUGE_TOL) + (-stl).max(0.0),
+        hole_walls: law == DepthLaw::Contain,
+    };
     let holes = match params {
         OpParams::Drill { holes, .. } | OpParams::Bore { holes, .. } | OpParams::Thread { holes, .. } => holes.as_slice(),
         _ => &[],

@@ -71,17 +71,20 @@ pub fn serves(post: &PostManifest, k: Kind) -> bool {
     post.serves.as_ref().map_or(k == Kind::Mill, |list| list.contains(&k))
 }
 
-/// The machine of a `.mch` file: its limits and its part tree.
+/// The machine of a `.mch` file: its limits, its part tree and, where
+/// the file states a `urdf` block, its URDF model (#3641).
 #[derive(Clone, Debug)]
 pub struct MachineFile {
     pub name: String,
     pub machine: Machine,
     pub tree: MachineTree,
     pub kind: Kind,
+    pub urdf: Option<super::urdf::UrdfModel>,
 }
 
 /// Read the machine file at `path`. A machine that is not a mill
-/// refuses: this slice judges 3-axis milling only.
+/// refuses: this slice judges 3-axis milling only. A `urdf` block loads
+/// its URDF model here, so a bad URDF file or mesh refuses as bad input.
 pub fn read_machine(path: &str) -> Result<MachineFile, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read machine {path}: {e}"))?;
     let machine = parse_mch(&text).map_err(|e| format!("machine {path}: {e}"))?;
@@ -91,7 +94,8 @@ pub fn read_machine(path: &str) -> Result<MachineFile, String> {
         return Err(format!("machine {path} is a {k:?} machine: this check judges 3-axis milling programs only"));
     }
     let name = std::path::Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path).to_owned();
-    Ok(MachineFile { name, machine, tree, kind: k })
+    let urdf = super::urdf::load(path, &tree).map_err(|e| format!("machine {path}: {e}"))?;
+    Ok(MachineFile { name, machine, tree, kind: k, urdf })
 }
 
 /// The dialect for the run: `--dialect` first, then the post's file name.

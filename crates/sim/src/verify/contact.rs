@@ -46,7 +46,7 @@ use super::probe::{Cutter, Frame};
 use super::solid_index::SolidIndex;
 use super::types::Warning;
 use super::upright::is_upright;
-use crate::cl::{angles_to_axis, normalize_axis, MoveKind, Toolpath};
+use crate::cl::{normalize_axis, MoveKind, Toolpath};
 use crate::geometry::{Point3, Triangle};
 use crate::stock_sim::dist_seg_tri;
 use crate::tools::ToolGeom;
@@ -66,7 +66,6 @@ pub fn posed_contact(
     r: f64,
     tol: f64,
     leave: f64,
-    travel: &crate::cl::RotaryTravel,
 ) -> Option<Warning> {
     if facets.is_empty() || !(r.is_finite() && r > 0.0) {
         return None;
@@ -76,9 +75,7 @@ pub fn posed_contact(
     let atoms = Cutter::flat(tool).atoms();
     let body: Vec<_> = atoms.iter().copied().filter(|a| a.z0 >= tool.flute_len).collect();
     let reach = atoms.iter().map(|a| a.z1).fold(0.0, f64::max);
-    // The letters each move lerps between, branch-continuous as the
-    // replay holds them (#5013); a pose reads upright off its letters.
-    let letters = midpose::letter_poses(path, travel);
+    let poses = midpose::poses(path);
     let mut index: Option<Option<SolidIndex>> = None;
     let mut worst: Option<(usize, f64)> = None;
     // The gap a leaning ball at `tip` under unit pose `a` stands off
@@ -124,12 +121,11 @@ pub fn posed_contact(
         // descends 20 mm, and the end-pose reading rightly passes
         // it). Constant poses pay nothing.
         if m.kind == MoveKind::Feed
-            && let Some(&(la, lb)) = letters.get(i)
-            && la != lb
-            && !angles_to_axis(la).is_some_and(|a| is_upright(&a))
-            && !angles_to_axis(lb).is_some_and(|a| is_upright(&a))
+            && let Some((fa, fb)) = poses.get(i).and_then(|&(f, t)| midpose::change(f, t))
+            && !is_upright(&fa)
+            && !is_upright(&fb)
         {
-            for iv in midpose::intervals(m, la, lb, reach, CONTACT_BAND) {
+            for iv in midpose::intervals(m, fa, fb, reach, CONTACT_BAND) {
                 if let Some(g) = judge(iv.pm, iv.am)
                     && gap.is_none_or(|w| g > w)
                 {

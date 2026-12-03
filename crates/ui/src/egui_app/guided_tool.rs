@@ -24,7 +24,7 @@ pub(super) fn window(ctx: &egui::Context, state: &mut State) {
     };
     let width = (ctx.viewport_rect().width() - 32.0).clamp(220.0, 680.0);
     let height = (ctx.viewport_rect().height() - 176.0).max(100.0);
-    let response = super::window_chrome::modal(ctx, Id::new("guided-new-tool")).show(ctx, |ui| {
+    let response = super::window_chrome::modal(ctx, Id::unique("guided-new-tool")).show(ctx, |ui| {
         ui.set_width(width);
         guide::modal_title(ui, "Guided setup: New tool");
         let name = match step {

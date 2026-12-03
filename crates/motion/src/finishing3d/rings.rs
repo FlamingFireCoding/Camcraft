@@ -269,6 +269,7 @@ pub(super) fn emit_rings_seamed(
     let mut any = false;
     let mut refused = 0usize;
     for &z_tip in zs {
+        crate::cancel::check()?; // #3035: a cancelled job stops at the next level
         let region = level_region(facets, r, z_tip + r, ds)?;
         if region.is_empty() {
             continue; // no surface reaches this plane within a ball

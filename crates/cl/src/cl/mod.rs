@@ -60,14 +60,9 @@ pub use torch::{parse_header as parse_plasma_header, parse_off as parse_torch_of
 pub use touch::ProbeTouch;
 pub use rotary::{stamp_c, unwrap_near};
 pub use rotary_unwind::unwind_c;
-pub use pose::{
-    angles_to_axis, axis_to_angles, is_vertical, letters, nearest_letters, nearest_letters_in_travel, normalize_axis,
-    pose_walk, RotaryTravel, Step,
-};
+pub use pose::{angles_to_axis, axis_to_angles, is_vertical, normalize_axis};
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod plane_tests;
-#[cfg(test)]
-mod pose_tests;

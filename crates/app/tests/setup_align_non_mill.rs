@@ -110,6 +110,7 @@ fn plasma_params() -> OpParams {
         pierce_height: None, cut_height: None, pierce_delay: None,
         picks: Default::default(),
         rules: Default::default(),
+        tabs: None,
         leads: Default::default(),
     })
 }

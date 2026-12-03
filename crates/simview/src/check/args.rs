@@ -19,7 +19,8 @@ USAGE:
                `shank=<diameter>x<length>`, `holder=<diameter>x<length>`
     --post     the post's manifest gives the dialect, units, work offsets and kinds served
     --dialect  rs274, linuxcnc, fanuc, haas, tormach, grblhal, tinyg or carvera (overrides the post's)
-    --machine  the machine file: travel limits and the generated machine model
+    --machine  the machine file: travel limits and the machine model (its URDF model
+               where the file states kinematics.default.urdf, else a generated one)
     --wcs      the machine position of a work offset (one for each offset)
     --fixture  a fixture box, in the frame of the stock
     --cell     the stock grid cell in mm (default: from the smallest tool)

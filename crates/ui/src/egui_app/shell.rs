@@ -209,6 +209,7 @@ pub(crate) fn shell_layout(
     // #1696: the Report an issue window - same window law (closed on a
     // fresh State, opened from the status strip's Report door).
     super::report::window(ui.ctx(), state);
+    super::tips::window(ui.ctx(), state);
     super::post_dialog::window(ui.ctx(), state);
     // #339 slice 6: the fixture library dialogs (None on a fresh State).
     super::fixture_library_dialog::window(ui.ctx(), state);
@@ -259,7 +260,7 @@ impl TabViewer for ShellTabs<'_> {
     fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
         // Title-derived: stable across frames, collision-free while the
         // dockspace holds one tab per title (true for the whole migration).
-        egui::Id::new(tab.title())
+        egui::Id::unique(tab.title())
     }
 
     fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {

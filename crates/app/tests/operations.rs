@@ -20,6 +20,9 @@ mod chord_tolerance;
 mod rotary_contact;
 #[path = "operations/rotary_flow_spiral.rs"]
 mod rotary_flow_spiral;
+// #4303: the 2D Contour finish sequence.
+#[path = "operations/contour_finish.rs"]
+mod contour_finish;
 #[path = "operations/slot_round_floor.rs"]
 mod slot_round_floor;
 
@@ -93,6 +96,8 @@ fn contour_params() -> OpParams {
         blend_turns: false, blend_radius: None,
         links: camcraft_app::links::Links::PLANAR,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         picks: Default::default(),
     }
 }
@@ -2539,6 +2544,8 @@ fn a_closed_chain_routes_the_boundary_path_not_a_centerline() {
         blend_turns: false, blend_radius: None,
         links: camcraft_app::links::Links::PLANAR,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         picks: Default::default(),
     };
     history.execute(
@@ -3362,6 +3369,8 @@ fn selection_notes_report_stitching_and_extension() {
         blend_turns: false, blend_radius: None,
         links: camcraft_app::links::Links::PLANAR,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         picks: Default::default(),
     };
     let notes = operation::selection_notes(&world, None, &items, &contour);
@@ -3411,6 +3420,8 @@ fn contour_at(side: Side, z: f64) -> OpParams {
         blend_turns: false, blend_radius: None,
         links: camcraft_app::links::Links::PLANAR,
         chain_overrides: Vec::new(),
+        finish: None,
+        finish_feed: None,
         picks: Default::default(),
     }
 }

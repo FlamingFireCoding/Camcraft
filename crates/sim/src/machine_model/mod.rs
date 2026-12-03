@@ -236,6 +236,13 @@ impl MachineModel {
         self.links.iter().map(|l| l.id.as_str())
     }
 
+    /// The index of the parent of part `part` (lower than `part`); `None`
+    /// on a root and for an index that is not a part.
+    #[must_use]
+    pub fn part_parent(&self, part: usize) -> Option<usize> {
+        self.links.get(part).and_then(|l| l.parent)
+    }
+
     /// The index of the part that carries the spindle (URDF `tool_link`).
     #[must_use]
     pub fn tool_part(&self) -> Option<usize> {

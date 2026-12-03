@@ -13,7 +13,9 @@
 //! untouched. Inside the pass, the stream's A/B/C angles are read as the
 //! part-frame tool axis (`cl::angles_to_axis`); a zero-motion duplicate is
 //! dropped; a solved pose outside the stated linear travel, an arc, a canned cycle, cutter compensation or a probing,
-//! threading, torch or jet record is refused by name, never guessed.
+//! threading, torch or jet record is refused by name, never guessed. So is
+//! a section whose work offset origin (`OriginX/Y/Z`) is not at the world
+//! origin: the pass solves about the world origin (#5223).
 //!
 //! Each move is chord-subdivided, rapids included, so the tip stays on the
 //! stated straight line while A or C turns. A section starts where the
@@ -31,7 +33,7 @@ use super::js::Script;
 use super::js_host::is_true;
 use super::section_mode::read_section_mode;
 use super::trunnion_config::{ac_trunnion, machine_of, TrunnionOverrides};
-use super::wcs_rotate::chunk_bounds;
+use super::wcs_rotate::{chunk_bounds, read_finite};
 use super::PostError;
 use crate::cl::angles_to_axis;
 use crate::kinematics::{
@@ -73,8 +75,10 @@ pub fn apply(records: Vec<Record>, mch: &Value, script: &mut Script) -> Result<(
     let mut out = Vec::with_capacity(records.len());
     let mut extra = Vec::with_capacity(records.len());
     let mut start = None;
+    let mut origin = [0.0_f64; 3];
     for (&(a, b), sim) in spans.iter().zip(simultaneous) {
         let chunk = records.get(a..b).unwrap_or(&[]);
+        work_origin(chunk, &mut origin, sim)?;
         let end = if sim {
             section(chunk, &machine, start, &mut out, &mut extra)?
         } else {
@@ -177,6 +181,36 @@ fn foreign(r: &Record) -> Option<&'static str> {
         Record::Waterjet(_) | Record::Jet(_) => "a jet record",
         _ => return None,
     })
+}
+
+/// Read the chunk's work offset origin into the modal `origin` (world
+/// coordinates, mm; `OriginX/Y/Z` stay until a section states them again).
+/// The pass solves each record about the world origin, and the trunnion
+/// stands the work offset on the C line, so a simultaneous section
+/// (`sim`) whose origin is elsewhere is refused by name (#5223).
+fn work_origin(chunk: &[Record], origin: &mut [f64; 3], sim: bool) -> Result<(), PostError> {
+    const TOL: f64 = 1e-6;
+    let mut op = None;
+    for r in chunk {
+        let Record::Param { name, value } = r else { continue };
+        match name.as_str() {
+            "OriginX" => origin[0] = read_finite(value, name)?,
+            "OriginY" => origin[1] = read_finite(value, name)?,
+            "OriginZ" => origin[2] = read_finite(value, name)?,
+            "OperationName" => op = op.or(value.as_str()),
+            _ => {}
+        }
+    }
+    if !sim || origin.iter().all(|v| v.abs() <= TOL) {
+        return Ok(());
+    }
+    Err(PostError::Refused(format!(
+        "operation {}: the work offset origin of the simultaneous 5-axis section is at X {:.4} Y {:.4} Z {:.4} mm, not at the world origin; the non-RTCP AC trunnion pass solves about the world origin and would turn the part about the wrong point - put the setup's work offset origin on the world origin, or post with RTCP",
+        op.unwrap_or("(unnamed)"),
+        origin[0],
+        origin[1],
+        origin[2]
+    )))
 }
 
 /// Post one simultaneous section from `start`; returns where it ends.

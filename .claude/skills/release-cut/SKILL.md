@@ -1,6 +1,6 @@
 ---
 name: release-cut
-description: Cut a CamCraft minor or major release, step by step - the cut list and the cut line (the maintainer names what the cut includes; an open P1/P2 that is not listed goes under Known issues), review and merge of the waiting feat PRs, the release branch with decisions, release notes and changelog rows, the release gate on the cut runner (`cut.yml` stage gate), the release PR, the tag (`cut.yml` stage tag), `release.yml`, the `shipped in` comments and the documentation site check. Use when the maintainer asks for a cut, a release, a tag or "ship X.Y.0", or when you must know what an issue or PR that is not on the cut list does to a cut.
+description: Cut a CamCraft minor or major release, step by step - the cut list and the cut line (the maintainer names what the cut includes; an open P1/P2 that is not listed goes under Known issues), review and merge of the waiting breaking PRs, the release branch with decisions, release notes and changelog rows, the release gate on the cut runner (`cut.yml` stage gate), the release PR, the tag (`cut.yml` stage tag), `release.yml`, the `shipped in` comments and the documentation site check. Use when the maintainer asks for a cut, a release, a tag or "ship X.Y.0", or when you must know what an issue or PR that is not on the cut list does to a cut.
 ---
 
 # release-cut - PR review, merge to main, tag
@@ -27,7 +27,8 @@ condition of #1424):
 2. List the candidates one time:
    - each open `P1` and `P2` issue
      (`gh issue list --state open --search 'label:P1,P2' --limit 200`);
-   - each open `feat` or breaking PR that waits for the cut.
+   - each open breaking PR that waits for the cut. A `feat` PR is not a
+     candidate: it merges when it is reviewed (AGENTS.md "When PRs merge").
 3. Ask the maintainer one time, in the question dialog (`AskUserQuestion`):
    each candidate with "in" or "out" recommended and one line of reason.
    Recommend "in" only for an item that has a PR open or a fix that takes
@@ -52,7 +53,7 @@ condition of #1424):
 
 Review and merge:
 
-1. Each open `in-review` `feat` or breaking PR gets a review by a subagent
+1. Each open `in-review` breaking PR gets a review by a subagent
    that did not write it (`/code-review` on the PR, or a reviewer that gets
    the diff and not the author's conclusion). Fix the findings on that
    branch and push.
@@ -64,7 +65,8 @@ Review and merge:
    (AGENTS.md "Overlapping issues stack"). Then merge the parent first.
 4. Remove a worktree that holds the branch before the merge. The local
    branch delete fails if you do not.
-5. `gh pr merge M --merge --delete-branch`. Use merge commits, never squash
+5. `gh pr merge M --merge --match-head-commit <full sha of the check>
+   --delete-branch`. Use merge commits, never squash
    or rebase: the branch commits keep the hashes that the issue comments
    name.
 6. After the last listed item merged, set the hold and announce it:
@@ -139,7 +141,8 @@ Review and merge:
      "Known issues".
 5. When the gate is green and the PR is reviewed: clear the hold
    (`coor queue merge hold --hold false --reason "release PR"`), run
-   `gh pr merge --merge --delete-branch` and start step 4 at once. If step 4
+   `gh pr merge --merge --match-head-commit <full sha of the gated head>
+   --delete-branch` and start step 4 at once. If step 4
    does not start at once, set the hold again.
 6. Do not push to the branch after the green gate. The tag stage refuses a
    merge whose tree is not the gated tree.

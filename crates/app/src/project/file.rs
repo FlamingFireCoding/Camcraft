@@ -274,6 +274,21 @@ const _: () = assert!(
     "v89 is the trunnion-mount step of #3592: step it past the other steps, or fold the mount into the unconditional ladder"
 );
 
+/// v90 (#4303), conditional: a 2D Contour holds a finish sequence
+/// (`finish`) or a finish feed override (`finish_feed`). Older readers
+/// must refuse these files rather than drop the records and post one
+/// pass that takes the whole finish allowance at the rough feed. Files
+/// without them keep the version they had. A finish file has the current
+/// PROJECT_VERSION shape plus these records, and may also hold #3592's
+/// trunnion keys (`apply.rs`). The step stands above v89 so that a v89
+/// (trunnion-mount) reader refuses a finish file.
+pub const CONTOUR_FINISH_PROJECT_VERSION: u32 = 90;
+const _: () = assert!(
+    CONTOUR_FINISH_PROJECT_VERSION > PROJECT_VERSION
+        && CONTOUR_FINISH_PROJECT_VERSION > TRUNNION_MOUNT_PROJECT_VERSION,
+    "the contour finish step of #4303 must stand above the unconditional project version and every other conditional step"
+);
+
 /// v79 (#3368), a conditional step of the release it shipped in: only
 /// a file that held a flat or ball taper tip said 79, and an older
 /// reader had to refuse such a file rather than read the tip as sharp
@@ -292,7 +307,8 @@ pub const TIP_FORM_PROJECT_VERSION: u32 = 79;
 pub const NEWEST_PROJECT_VERSION: u32 = {
     let ordinary = if TIP_FORM_PROJECT_VERSION > PROJECT_VERSION { TIP_FORM_PROJECT_VERSION } else { PROJECT_VERSION };
     let spindle = if PART_IN_SPINDLE_PROJECT_VERSION > ordinary { PART_IN_SPINDLE_PROJECT_VERSION } else { ordinary };
-    if TRUNNION_MOUNT_PROJECT_VERSION > spindle { TRUNNION_MOUNT_PROJECT_VERSION } else { spindle }
+    let trunnion = if TRUNNION_MOUNT_PROJECT_VERSION > spindle { TRUNNION_MOUNT_PROJECT_VERSION } else { spindle };
+    if CONTOUR_FINISH_PROJECT_VERSION > trunnion { CONTOUR_FINISH_PROJECT_VERSION } else { trunnion }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,

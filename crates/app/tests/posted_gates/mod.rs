@@ -104,7 +104,6 @@ fn region_law(t: &Toolpath, region: &Region, tool: &ToolGeom, mode: Mode, top: f
             // #3679: this fixture states no stepdown, so the plunge
             // law stays silent.
             plunge_stepdown: None,
-            rotary_travel: Default::default(),
         },
     )
 }
@@ -311,5 +310,3 @@ pub fn sinker_gouge_cells() -> usize {
     let sim = camcraft_app::stock_sim::simulate_document(&world).expect("the program verdict judges a sinker burn");
     sim.dev.gouge_cells
 }
-
-

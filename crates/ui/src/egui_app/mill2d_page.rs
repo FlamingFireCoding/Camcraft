@@ -126,6 +126,8 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             tilt,
             chain_overrides,
             picks,
+            // #4303: the finish controls arrive with #4310.
+            ..
         } => {
             if tab == SEC_GEO {
                 let mut s_idx = match side {
