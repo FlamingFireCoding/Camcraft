@@ -29,3 +29,11 @@ Shifting the generated path alone would leave earlier checks at the
 wrong depth. Keeping the default at zero preserves existing paths and
 stamps. A future change to this rule would need to review the protected
 floor checks and the path stamps again.
+
+### Native missing-file fixture
+
+The Windows check found the same model-link test failure on the base.
+Build its missing-file path from native components, rather than one
+slash-containing suffix. Keep the absolute-path assertion and all
+slash-separated relative-path assertions unchanged. This corrects the
+fixture spelling without changing model-link behavior.
