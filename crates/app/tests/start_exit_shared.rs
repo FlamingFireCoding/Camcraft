@@ -14,6 +14,8 @@
 //! (tools schema) and motion::finishing3d (raster_seam).
 //! Gate map (#3331): covers app::operation (generate: the Facing, Profile
 //! Rough and Profile Finish picks), app::commands (EditOperationParams).
+//! Slice 2 (`start_exit_shared/turning_od.rs`): app::operation (generate:
+//! the Chamfering, Taper Turning and Multi-Pass Turning arms; pick_kinds).
 //! Gate map (#3329, `start_exit_shared/pocket3d.rs`): covers
 //! app::operation (generate: the 3D Pocket arm, pick_kinds), app::mcp
 //! (tools schema), motion::machining3d (level_seam, picked).
@@ -43,6 +45,9 @@ use serde_json::{json, Value};
 // #3331: the turning kinds' picks, in the lathe (Z, X) plane.
 #[path = "start_exit_shared/turning.rs"]
 mod turning;
+// #3331 slice 2: Chamfering, Taper Turning and Multi-Pass Turning.
+#[path = "start_exit_shared/turning_od.rs"]
+mod turning_od;
 
 fn call(s: &mut Server, name: &str, args: Value) -> (bool, Value) {
     let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
@@ -102,8 +107,13 @@ fn every_kind_has_one_pick_capability_and_only_the_taken_ones_take_a_pick() {
             OpType::Face => assert_eq!(cap, PickCapability::Raster, "the face takes a raster pick"),
             // #3328: the first hole and the last hole of the list.
             OpType::Drill | OpType::Bore | OpType::Thread => assert_eq!(cap, PickCapability::HoleOrder, "{}: a hole order pick", k.label),
-            // #3331 slice 1: a point in the lathe (Z, X) plane.
-            OpType::Facing | OpType::ProfileRough | OpType::ProfileFinish => {
+            // #3331 slices 1 and 2: a point in the lathe (Z, X) plane.
+            OpType::Facing
+            | OpType::ProfileRough
+            | OpType::ProfileFinish
+            | OpType::Chamfering
+            | OpType::TaperTurning
+            | OpType::MultiPassTurning => {
                 assert_eq!(cap, PickCapability::Meridian, "{} takes a lathe-plane pick", k.label)
             }
             // #3325: both slot kinds take endpoint picks.

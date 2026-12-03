@@ -55,6 +55,7 @@ fn every_shipped_machine_mounts_and_speaks_its_declaration() {
         ("Sienci AltMill 4x4", Kind::Mill),
         ("Sienci AltMill 4x8", Kind::Mill),
         ("Ooznest WorkBee 1000x1500 (Estlcam)", Kind::Mill),
+        ("Maxicam S0609", Kind::Mill),
         ("Carbide 3D Shapeoko 5 Pro 4x4", Kind::Mill),
         ("Carbide 3D Shapeoko 5 Pro 4x2", Kind::Mill),
         ("Carbide 3D Shapeoko 5 Pro 2x2", Kind::Mill),

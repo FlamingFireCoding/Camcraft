@@ -132,6 +132,25 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+### Patched egui 0.37 family and winit (#658)
+
+Since #658 the egui crates (`egui`, `egui-winit`, `egui-wgpu`, `eframe`,
+`egui_glow`, `epaint`, `epaint_default_fonts`, `emath`, `ecolor`) are
+0.37.0 from SolidCraft's patched `vendor/egui` tree, and `winit` is 0.30.13
+from its patched `vendor/winit` tree. Cargo takes them as git dependencies
+from SolidCraft (https://github.com/tangency-labs/solidcraft), rev
+93b055fe32389f43c3dcffe5593ed1097a174eed (`[patch.crates-io]` in the root
+Cargo.toml), unchanged: no CamCraft commit is on that rev. SolidCraft marks
+each of its changes in the source and lists it in that tree's
+`vendor/README.md`. No source is copied into this repository. Decision:
+`docs/decisions/658-egui-037.md`.
+
+The patched egui crates keep egui's licence: MIT OR Apache-2.0, and the egui
+notice above applies. The dev-only `egui_kittest` is the unchanged
+crates.io 0.37.0 (MIT OR Apache-2.0); it is not in the shipped binary. The patched winit is Apache-2.0, copyright the winit
+contributors; the Apache License 2.0 text is in the solidcore section below.
+`egui_dock` stays the unchanged crates.io 0.22.0 (MIT, notice above).
+
 ## tracing stack (terminal diagnostics, crates/app/src/logging.rs - #163)
 
 `tracing` and `tracing-subscriber` (with their `tracing-core`,

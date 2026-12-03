@@ -58,6 +58,7 @@ fn plate_world() -> flecs_ecs::prelude::World {
         pierce_delay: None,
         picks: Default::default(),
         rules: Default::default(),
+        tabs: None,
         leads: Default::default(),
     };
     let src = SrcRef::Entity("plate".into());

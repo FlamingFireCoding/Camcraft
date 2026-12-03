@@ -9,13 +9,14 @@
 //! Provenance: our own wiring over our own `app::prefs`, shaped like
 //! `state_recent.rs` (#662); no HSMWorks material.
 
+use flecs_ecs::prelude::World;
 use std::path::{Path, PathBuf};
 
 use camcraft_app::commands::{check_theme, color_vision_of, color_vision_set, theme_of, theme_set};
 use camcraft_app::prefs::{self, ViewPrefs};
 use camcraft_app::schema::{ColorVision, ThemeRef};
 
-use super::{ErrorScope, State, theme_label};
+use super::{ErrorScope, State, titled};
 use crate::egui_app::{colorvision, theme, theme_files};
 
 impl State {
@@ -38,6 +39,7 @@ impl State {
         self.import_tool_holders = !stored.skip_tool_holders;
         self.ai_chat.offline_only = stored.ai_offline_only;
         self.check_for_updates = stored.check_for_updates;
+        self.show_start_tip = stored.show_start_tip;
         self.last_update_check_utc = stored.last_update_check_utc;
         if !self.check_for_updates {
             self.update_available = None;
@@ -74,6 +76,7 @@ impl State {
             ai_offline_only: self.ai_chat.offline_only,
             cadmpeg_path: stated.cadmpeg_path,
             check_for_updates: self.check_for_updates,
+            show_start_tip: self.show_start_tip,
             last_update_check_utc: self.last_update_check_utc,
             external_mcp_servers: stated.external_mcp_servers,
             external_mcp_servers_stated: stated.external_mcp_servers_stated,
@@ -156,5 +159,18 @@ impl State {
         rx: std::sync::mpsc::Receiver<crate::update_check::CheckOutcome>,
     ) {
         self.update_watcher.install_rx_for_test(rx);
+    }
+}
+
+/// What the status line calls the document's theme: built-ins by name,
+/// a file by path - the `post_label` law, one truth for what the screen
+/// wears. (The switcher's row labels may read richer for a discovered
+/// file; the reference is the law, the label is furniture.)
+#[must_use]
+pub fn theme_label(world: &World) -> String {
+    match theme_of(world) {
+        ThemeRef::Dark => "Dark".to_owned(),
+        ThemeRef::Named(name) => titled(&name),
+        ThemeRef::File(path) => path,
     }
 }

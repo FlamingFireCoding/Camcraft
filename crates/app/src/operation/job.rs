@@ -269,6 +269,13 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     // The 3+2 wrap (M5.1 B), read through the seam: the same refusal,
     // the same words, at the same statement - one construction site.
     let frame = opframe.checked_frame()?;
+    // #4303: name this unsupported finish form before the general
+    // tilted-selection refusal, for every generation entry point.
+    if matches!(&op.params, OpParams::Contour { finish: Some(_), tilt: Some(_), .. }) {
+        return Err(GenError::Invalid(
+            "the finish sequence cuts picked closed rings only, not a 3+2 tilt; turn the finish sequence off".into(),
+        ));
+    }
     // The one refusal the wrap owes (M5.1 B): a picked selection is
     // read as world geometry by the selection walk - projecting a pick
     // onto a tilted plane is not implemented, and a shadow of the pick

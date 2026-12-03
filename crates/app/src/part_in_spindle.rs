@@ -265,7 +265,9 @@ fn used_stations(world: &World, name: &str) -> Vec<TableStation> {
 /// posts at: the control holds one zero for the word, and the two zeros
 /// differ (a tool tip on the table, a part datum). Another part-in-spindle
 /// setup clashes where it posts a different station at the offset (another
-/// tool, side or spindle word); the same station is the same zero.
+/// tool, side or spindle word), or the same station from a different work
+/// zero (a moved WCS origin, #5124); the same station at the same zero is
+/// the same zero.
 fn shared_offset(world: &World, name: &str, station: &TableStation) -> Option<String> {
     let offset = u32::try_from(station.work_offset).ok()?;
     let other = setup::setups(world).into_iter().map(|(n, _)| n).find(|n| {
@@ -273,7 +275,10 @@ fn shared_offset(world: &World, name: &str, station: &TableStation) -> Option<St
             return false;
         }
         if active(world, Some(n)) {
-            return used_stations(world, n).iter().any(|s| s.work_offset == station.work_offset && s != station);
+            return used_stations(world, n).iter().any(|s| {
+                s.work_offset == station.work_offset
+                    && (s != station || !crate::posting::same_placement(world, Some(name), Some(n.as_str())))
+            });
         }
         crate::setup_offsets::index(world, Some(n)) == offset && ops_of(world, n).iter().any(|(_, op)| !op.suppressed)
     })?;

@@ -11,8 +11,11 @@ mod degenerate_input;
 mod dialects_and_planes;
 mod fanuc_g80;
 mod frames;
+mod linuxcnc_tap;
 mod numeric_domain;
 mod passive_m;
+// #5214: G97 and G92.1 in a safety line.
+mod preamble_modes;
 mod sections;
 mod three_axis;
 mod tormach_tap;

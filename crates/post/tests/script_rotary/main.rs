@@ -15,6 +15,7 @@ mod g93_feed;
 mod mach4_trunnion;
 mod opening_rotary_pose;
 mod rotary_sign;
+mod setup_trunnion_mount;
 mod tilt_chain_held;
 mod tilt_chain_joints;
 mod tormach_no_a_word;

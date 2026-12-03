@@ -402,6 +402,7 @@ fn torch_job_in(two_setups: bool, acknowledge: bool) -> World {
         pierce_delay: None,
         picks: Default::default(),
         rules: Default::default(),
+        tabs: None,
         leads: Default::default(),
     });
     let setups: &[&str] = if two_setups { &["Setup1", "Setup2"] } else { &[""] };

@@ -57,6 +57,7 @@ mod contour_avoid_open;
 mod contour_avoid_piece;
 mod contour_avoid_whole;
 mod contour_region;
+mod contour_finish;
 mod contour_auto;
 mod contour_bore;
 mod contour_chain;
@@ -192,6 +193,10 @@ pub use contour_avoid::{contour_avoid, contour_on_bodies_avoid, contour_on_part_
 pub use contour_avoid_open::{contour_along_chain_avoid, contour_open_run_avoid, contour_open_run_sided_avoid};
 pub use contour_avoid_whole::contour_whole_bodies_with_avoid;
 pub use contour_whole::{contour_whole_bodies, contour_whole_bodies_with};
+pub use contour_finish::{
+    BandKind, ContourFinish, MAX_CONTOUR_SPRING_PASSES, MAX_FINISH_PASSES, PickedPart, RadialBand, contour_finish_bands,
+    finish_feed_refusal, finish_schedule,
+};
 pub use contour_auto::{auto_side, AutoSide, AUTO_BAND, AUTO_PROBE_DZ};
 pub use contour_chain::contour_along_chain;
 pub use contour_chain_room::{

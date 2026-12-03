@@ -230,6 +230,10 @@ fn file_menu_text_and_generate_in_ribbon_and_menu() {
     for row in ["Open\u{2026}", "Save As\u{2026}", "Import model\u{2026}", "Post\u{2026}", "Settings\u{2026}", "Quit"] {
         assert!(h.query_by_role_and_label(Role::Button, row).is_some(), "File menu row {row:?}");
     }
+    // egui 0.37: a click on another title while a menu is open only
+    // closes the open menu, so the test closes File first.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
     open_menu(&mut h, "Operation");
     assert_eq!(
         h.query_all_by_role_and_label(Role::Button, panes::GENERATE_NAME).count(),

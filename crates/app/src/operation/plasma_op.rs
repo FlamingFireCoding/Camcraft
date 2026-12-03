@@ -45,6 +45,7 @@ pub(super) fn seed_plasma_profile(c: &Carried) -> OpParams {
         pierce_delay: None,
         picks: crate::path_picks::PathPicks::default(),
         rules: crate::plasma::PathRules::default(),
+        tabs: None,
         leads: crate::plasma::LeadPlan::default(),
     })
 }
@@ -90,6 +91,7 @@ pub fn plasma_params(op: &PlasmaOp, tool: &Tool, hs: &ResolvedHeights, model_exc
         model_excess,
         file_tolerance,
         rules: op.rules.clone(),
+        tabs: op.tabs.as_ref().map(super::types::JetTabsOp::to_sheet),
         leads: op.leads.clone(),
     })
 }

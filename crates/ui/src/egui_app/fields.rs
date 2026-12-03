@@ -102,8 +102,8 @@ fn num_prec(ui: &mut Ui, u: Unit, v: &mut f64, prec: usize, unit: &str) -> egui:
 /// A narrow length field without a unit suffix, for a row of several
 /// under one caption that states the unit (a point's X, Y, Z - #361):
 /// the same lens as [`num`].
-pub(crate) fn num_narrow(ui: &mut Ui, u: Unit, v: &mut f64) {
-    num_sized(ui, u, v, 4, "", NARROW_W);
+pub(crate) fn num_narrow(ui: &mut Ui, u: Unit, v: &mut f64) -> egui::Response {
+    num_sized(ui, u, v, 4, "", NARROW_W)
 }
 
 /// Width of a [`num_narrow`] field, logical px.
@@ -134,11 +134,10 @@ fn num_lens(ui: &mut Ui, u: Unit, v: &mut f64, prec: usize, suffix: &str, width:
     } else {
         let mut d = units::to_display(*v, u);
         let resp = ui.allocate_ui_with_layout([width, h].into(), layout, |ui| {
-            numeric::add(ui,
-                DragValue::new(&mut d)
-                    .speed(0.1 / 25.4)
-                    .custom_formatter(move |n, _| format!("{n:.prec$}"))
-                    .suffix(suffix), None,
+            numeric::add_formatted(ui,
+                DragValue::new(&mut d).speed(0.1 / 25.4).suffix(suffix),
+                move |n, _| format!("{n:.prec$}"),
+                None,
             )
         })
         .inner;

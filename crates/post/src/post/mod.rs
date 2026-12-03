@@ -62,6 +62,7 @@ mod program;
 mod tool_change;
 pub mod trunnion_config;
 mod trunnion_ik;
+pub mod trunnion_mount;
 pub mod rotary_cap;
 pub mod arc_fit;
 pub mod arc_guard;

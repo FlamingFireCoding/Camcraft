@@ -147,6 +147,8 @@ impl CreateSetup {
                 workholding_max_rpm: None,
                 sheet_job: None,
                 part_in_spindle: None,
+                trunnion_pivot: None,
+                work_datum: None,
                 // #3447: the program order is the creation order.
                 order: Some(order),
             }
@@ -185,6 +187,10 @@ impl CreateSetup {
                 // numbers do not describe it.
                 sheet_job: None,
                 part_in_spindle: None,
+                // #3592: the trunnion mount rides the machine with the
+                // datum transfer (the same clamping system, the same G54).
+                trunnion_pivot: datum_from.and_then(|f| setup::def_of(world, f)).and_then(|d| d.trunnion_pivot),
+                work_datum: datum_from.and_then(|f| setup::def_of(world, f)).and_then(|d| d.work_datum),
                 // #3447: a setup added later posts later, whatever its name.
                 order: Some(order),
             }

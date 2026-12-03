@@ -172,6 +172,8 @@ pub use wire_edm_dto::*;
 // #541: the sinker burn's file mirror.
 mod sinker_dto;
 pub use sinker_dto::*;
+mod contour_finish_dto;
+pub use contour_finish_dto::*;
 mod trochoid_dto;
 pub use trochoid_dto::*;
 // #1444: the Slot Undercut's file mirror.
@@ -209,6 +211,7 @@ pub use component_wire::*;
 mod assembly_wire;
 pub use assembly_wire::{assembly_from_dto, assembly_to_dto, stack_from_dto, LinkDto, MountDto};
 mod apply;
+mod feed_start_settle;
 mod fidelity_migrate;
 mod pocket_adaptive_migrate;
 use apply::*;

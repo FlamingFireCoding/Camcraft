@@ -161,3 +161,46 @@ fn a_first_positioning_feed_is_kept_without_inverse_time() {
     assert!(close(next.xyz, POINTS[1].0, 1e-6), "{}", out.program);
     assert!(next.fi.is_some_and(|f| f > 0.0 && f.is_finite()), "{}", out.program);
 }
+
+/// The stream with `params` ahead of its section and each record's Y
+/// moved by `dy` mm: the same program motion at a work offset origin that
+/// stands `dy` from the world origin (the stream carries world coordinates).
+fn at_origin(params: &str, dy: f64) -> String {
+    let mut s = stream("simultaneous 5-axis").replacen("SECTION\n", &format!("{params}SECTION\n"), 1);
+    for (p, abc) in POINTS {
+        s = s.replace(&word(&p, &abc), &word(&[p[0], p[1] + dy, p[2]], &abc));
+    }
+    s
+}
+
+fn refused(source: &str) -> String {
+    match engine::run_with(OPT_IN, &mirror(Some(false)), source, &Value::Null) {
+        Err(camcraft_post::post::PostError::Refused(why)) => why,
+        other => panic!("expected a refusal, got {:?}", other.map(|o| o.program)),
+    }
+}
+
+/// #5223: the pass solves about the world origin, so a section whose work
+/// offset origin stands elsewhere is refused by name, never solved about
+/// the wrong point.
+#[test]
+fn a_simultaneous_section_at_a_shifted_work_offset_origin_is_refused_by_name() {
+    let why = refused(&at_origin("PARAM OriginX 0.000000\nPARAM OriginY 80.000000\nPARAM OriginZ 0.000000\n", 80.0));
+    for part in ["operation S5", "work offset origin", "X 0.0000 Y 80.0000 Z 0.0000", "world origin", "RTCP"] {
+        assert!(why.contains(part), "{part:?} not in {why}");
+    }
+    // The origin is modal: an earlier section states it, this one does not.
+    let before = "; HSMW-CNC v1\nPARAM OperationName Face\nPARAM OriginZ -12.500000\nTOOL 1 BALL6\nSECTION\n\
+                  Rapid X 0 Y 0 Z 30000\nFeed X 5000 Y 0 Z 30000 F 500000\nENDSECTION\n";
+    let two = stream("simultaneous 5-axis").replacen("; HSMW-CNC v1\n", before, 1);
+    let why = refused(&two);
+    assert!(why.contains("operation S5") && why.contains("Z -12.5000"), "{why}");
+}
+
+/// The zero-origin program is unchanged when the stream states the origin.
+#[test]
+fn a_stated_zero_work_offset_origin_posts_the_same_program() {
+    let post = |s: &str| engine::run_with(OPT_IN, &mirror(Some(false)), s, &Value::Null).expect("posts").program;
+    let stated = at_origin("PARAM OriginX 0.000000\nPARAM OriginY 0.000000\nPARAM OriginZ 0.000000\n", 0.0);
+    assert_eq!(post(&stated), post(&stream("simultaneous 5-axis")));
+}
