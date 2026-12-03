@@ -118,9 +118,20 @@ The post reads these control and tooling settings from the machine file.
 - `tooling.tool_change` can state a manual tool change: `manual` or
   `manual-retract-top`. A post that does not write that manual tool change
   refuses such a machine by name.
+- `tooling.manual_change_verified` states that a `manual-retract-top`
+  machine is checked for that procedure:
+  `{ "m92_is_change_position": true, "halts_on_m0": true }`. The first flag
+  says that the M92 Z datum is the upper tool change position. The second
+  flag says that the control stops the program at M0. Set each flag only
+  after you check it at the machine. The two Heidenhain posts refuse a
+  `manual-retract-top` machine unless both flags are true, and the message
+  names each missing flag. A project saved before this field keeps an older
+  copy of the machine without it, and the posts refuse that copy too. Load
+  the machine again from the machine library or its `.mch` file, then post.
 
 The **Fehlmann Picomax 55** file states its travel limits, rigid tapping,
-5 preset rows and tool numbers up to 254. The library also has the
+5 preset rows, tool numbers up to 254 and the two flags of its manual tool
+change. The library also has the
 **Haas VF-2SS YT** (`haas-vf2ssyt.mch`), with -508 to 508 mm of Y travel.
 
 In the browser's View controls, select **Show work envelope** to draw the

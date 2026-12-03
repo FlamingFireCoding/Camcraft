@@ -57,7 +57,7 @@ named field.
 | The message says | What it means | What to do |
 |---|---|---|
 | `the open area is too narrow for the ... tool and ... stock to leave at every level` | 3D Pocket has no cutter-centre space after tool clearance and allowance. | Use a smaller tool, review the allowance, or pick a larger machinable area. |
-| A stock band is narrower than the tool | A stock-source Pocket, Adaptive or Offset cannot enter that strip between the part and stock edge. | Use a smaller tool or change the stock or operation source. Inspect each named band. |
+| `the stock band around the part ... is narrower than the tool (<d> diameter, <leave> stock to leave per wall): no cutter position fits.` | A stock-source 2D Pocket, 2D Adaptive or 2D Offset around kept part material has no room where the cutter fits. On a rectangular stock-and-part band, the message also names `minimum side width`; curved, concave or multi-island bands omit that width. All lengths use the document units. | Use a smaller tool, a wider stock margin, or cut the outside with a **2D Contour**. When another pocket in the same operation can still be cut, generation succeeds and lists each unreached band in the notes instead. |
 | `stock-source chamfer breaks into a part; chamfer with the part as source` | The chamfer cut on stock crosses the kept part. | Set the part as the chamfer source and generate again. |
 | `the entry ramp angle must be 0 (one chord) or between 0 and 90 degrees` | The entry angle is outside its allowed range. | Use a finite entry angle below 90 degrees. Zero requests one chord. |
 | `the ramp angle must be between 0 and 90 degrees` | A link ramp needs a positive angle strictly below 90 degrees. | Correct the link angle. The entry and link settings are separate. |

@@ -454,9 +454,9 @@ What the pane offers:
   is disabled, and refuses, once you have made a later edit by hand.
 
 The native desktop pane connects to the cloud providers and local Ollama.
-Keys come from environment variables or the OS keychain; there is no key
-entry form. All local panel presets use Ollama, and the panel has no
-endpoint field. See [Use AI with CamCraft](@/guide/automate/ai.md) for
+Keys come from environment variables first, or from the OS keychain through
+**Set API key...** in the panel. All local panel presets use Ollama, and the
+panel has no endpoint field. See [Use AI with CamCraft](@/guide/automate/ai.md) for
 provider setup, external clients, current limits and four worked CAM tasks.
 
 ## Undo and redo

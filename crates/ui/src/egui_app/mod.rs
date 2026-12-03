@@ -245,6 +245,7 @@ mod deburr_page;
 mod mill2d_more_page;
 mod vcarve_page;
 mod mill2d_page;
+mod contour_finish_rows;
 // #1815: 2D Pocket's "Rest machining" group on the Passes tab.
 mod rest_pocket_page;
 mod mill3d_page;

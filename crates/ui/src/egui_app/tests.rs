@@ -125,6 +125,8 @@ mod pocket_climb;
 // #4601: Contour Feeds -> Climb milling through the kit checkbox.
 mod contour_climb;
 mod contour_plunge_feed;
+// #4310: the Contour finish sequence and the finish feed override.
+mod contour_finish;
 // #1119: the census of unnamed widgets, run from the layout tests.
 mod name_census;
 // #1119 slice 6: the setup rows with their own label name each control.

@@ -75,14 +75,13 @@ function onOpen() {
     refuse("unsupported or missing controller profile; select iTNC 530 NC 340490-03");
   }
   dialectCheck(controller);
-  // #4114/#4095: the manual quill procedure (M140, M0 stops) is verified on
-  // one installation and NC software only, the same check as the DIN/ISO post.
+  // #4095: the Klartext words of this post (TOOL CALL, FUNCTION DWELL, the
+  // drill cycles and the options) are specced for one NC software release
+  // only. The other releases wait for their own dialect flags, so they are
+  // refused by name here. This is a dialect limit, not an installation one.
   if (controller.model !== "iTNC 530" || controller.nc_software !== "340490-03") {
     refuse("controller profile " + dialect.profile + " (" + controller.model + " NC " + controller.nc_software +
-      ") is not verified for the manual quill procedure; select iTNC 530 NC 340490-03");
-  }
-  if (machine.model !== "Fehlmann Picomax 55 (iTNC 530)") {
-    refuse("the manual quill procedure requires the Fehlmann Picomax 55 (iTNC 530) installation");
+      ") is not a release this post is specced for; select iTNC 530 NC 340490-03");
   }
   var axes = Array.isArray(machine.linearAxes) ? machine.linearAxes.slice().sort() : [];
   if (machine.kind !== "mill" || axes.length !== 3 ||
@@ -92,6 +91,24 @@ function onOpen() {
   }
   if (machine.toolChangeMode !== "manual-retract-top") {
     refuse("requires the manual-retract-top tool change configuration");
+  }
+  // #4114, #5258: the manual quill procedure (M140, M0 stops) is safe only
+  // where the installation is verified for it. The machine file states the
+  // two facts (tooling.manual_change_verified, the owners' decision on #4095
+  // of 2026-12-02); each missing one is refused by name, the same check as
+  // the DIN/ISO post. A project saved before #5258 keeps a copy of the
+  // machine without the field: it is refused too (no flag is assumed), and
+  // the message says how to load the machine again.
+  var verified = machine.manualChangeVerified;
+  var missing = [];
+  ["m92_is_change_position", "halts_on_m0"].forEach(function (flag) {
+    if (!verified || verified[flag] !== true) missing.push("tooling.manual_change_verified." + flag);
+  });
+  if (missing.length) {
+    refuse("the manual quill procedure needs the machine file to state " + missing.join(" and ") +
+      " as true; the machine " + String(machine.model || machine.name || "") + " does not. If its machine file" +
+      " states them, the project holds an older copy of the machine: load the machine again from the machine" +
+      " library or its .mch file. Else verify the installation, or choose a post that is verified for it");
   }
   var minimum = required(machine.spindleMin, "minimum spindle speed");
   var maximum = required(machine.spindleMax, "maximum spindle speed");
