@@ -147,9 +147,7 @@ fn load_other_starts_in_the_user_machines_folder_when_it_exists() {
 fn properties_pane(h: &H) -> egui::Rect {
     h.state()
         .dock
-        .iter_leaves()
-        .find(|(_, l)| l.tabs.contains(&Tab::Properties))
-        .map(|(_, l)| l.viewport)
+        .body_of(&Tab::Properties)
         .expect("the properties leaf")
 }
 

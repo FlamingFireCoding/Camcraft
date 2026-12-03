@@ -11,6 +11,7 @@
 //! stands. #4483: a setup also keeps which panes are folded (the leaf's
 //! collapsed flag) and, for a folded side pane, its open share; a setup
 //! that an older build saved loads with every pane unfolded.
+//! #5228: behind the workspace seam; `Workspace::save` and `load` call it.
 //! Provenance: our own code, specced from the egui_dock 0.21 docs and
 //! vendored sources; no HSMWorks material involved.
 
@@ -18,24 +19,18 @@ use egui_dock::{DockState, SurfaceIndex};
 
 use crate::state::{PanelSetupAsk, State};
 
-use super::build_dock;
-use super::fold::{self, PaneFolds};
+use super::dock::build_dock;
+use super::fold;
 use crate::egui_app::shell::Tab;
 
-/// The arrangement inside this frame's dock, as the file keeps it. A node
-/// that has never been laid out carries an infinite rect (and a fresh
-/// split an infinite fraction); JSON spells either one `null`, which
-/// cannot be read back. They are saved as a placeholder instead - the
-/// dock computes the real rect on the next frame - so a save of a fresh
-/// float or a split always reads back.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn encode(dock: &DockState<Tab>) -> Result<serde_json::Value, String> {
-    encode_folded(dock, &PaneFolds::new())
-}
-
-/// `encode`, with the open share of each folded side pane (#4483) and the
-/// mark that this setup carries fold state.
-pub(crate) fn encode_folded(dock: &DockState<Tab>, folds: &PaneFolds) -> Result<serde_json::Value, String> {
+/// The arrangement inside this frame's dock, as the file keeps it, with
+/// the open share of each folded side pane (#4483) and the mark that this
+/// setup carries fold state. A node that has never been laid out carries
+/// an infinite rect (and a fresh split an infinite fraction); JSON spells
+/// either one `null`, which cannot be read back. They are saved as a
+/// placeholder instead - the dock computes the real rect on the next
+/// frame - so a save of a fresh float or a split always reads back.
+pub(super) fn encode_folded(dock: &DockState<Tab>, folds: &[(Tab, f32, f32)]) -> Result<serde_json::Value, String> {
     let mut copy = dock.clone();
     fold::write_open_shares(&mut copy, folds);
     for (_, node) in copy.iter_all_nodes_mut() {
@@ -80,7 +75,7 @@ fn known(rect: egui::Rect) -> egui::Rect {
 
 /// Read a saved arrangement back. A shape this build does not know, or a
 /// dock that breaks the permanence law, is refused by name.
-pub(crate) fn decode(value: &serde_json::Value) -> Result<DockState<Tab>, String> {
+pub(super) fn decode(value: &serde_json::Value) -> Result<DockState<Tab>, String> {
     let mut value = value.clone();
     let folds_kept = value
         .as_object_mut()
@@ -138,7 +133,7 @@ fn validate(dock: &DockState<Tab>) -> Result<(), String> {
 /// The dock the window starts with: the last setup the user saved or
 /// loaded, when auto-load is on and it decodes; otherwise the default
 /// three-pane layout, with the refusal on the status line.
-pub(crate) fn start_dock(state: &mut State) -> DockState<Tab> {
+pub(super) fn start_dock(state: &mut State) -> DockState<Tab> {
     let default = build_dock();
     if !state.panel_setups.auto_load {
         return default;
@@ -165,7 +160,7 @@ pub(crate) fn start_dock(state: &mut State) -> DockState<Tab> {
 /// belongs to the shell, so the window only files the ask and this reads
 /// it, writes it, or swaps it. A load that fails puts the default layout
 /// back and says why - the saved file stays untouched.
-pub(crate) fn apply_ask(state: &mut State, dock: &mut DockState<Tab>, ask: PanelSetupAsk) {
+pub(super) fn apply_ask(state: &mut State, dock: &mut DockState<Tab>, ask: PanelSetupAsk) {
     match ask {
         PanelSetupAsk::Save(raw) => {
             state.status = match camcraft_app::prefs::setup_name(&raw) {

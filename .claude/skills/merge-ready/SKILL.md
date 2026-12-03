@@ -5,6 +5,8 @@ description: Merge the open pull requests labelled `merge-ready`, as the merger 
 
 # merge-ready - merge the `merge-ready` PRs
 
+Read first: `docs/process/merge.md`, `docs/process/review.md` (AGENTS.md **Process layers**).
+
 Part of the repository (`.claude/skills/merge-ready/`), so every agent and
 every fork runs the same procedure and gets the same order. It needs
 `gh`, `git`, `cargo xtask merge-plan` (AGENTS.md "Refresh only at merge
@@ -618,7 +620,7 @@ PR counts in the batch of four, and the post-merge hold applies as above:
   new `main`, open and merge the one-line PR `chore(process): PROCESS_VERSION
   <n>`, then post the `PROCESS_VERSION <n>` · PR #M (each process PR of the
   batch) · what changed · what a fork must do · reload (each running
-  session reloads `AGENTS.md`, `.claude/agents/` and `.claude/skills/`; a
+  session reloads `AGENTS.md`, `docs/process/`, `.claude/agents/` and `.claude/skills/`; a
   fork runs `fork-sync`) comment on the pinned issue #681, as AGENTS.md
   says. Never bump the file inside a PR (#1153).
 - **Don't refresh the rest.** Open PRs this batch turned `CONFLICTING` and

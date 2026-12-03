@@ -275,7 +275,7 @@ time. The current, authoritative tool list is whatever the client's
 |---|---|
 | Document and history | `open_project`, `save_project`, `get_job`, `get_selection`, `set_units`, `undo`, `redo` |
 | Help | `list_tips` |
-| Models | `import_model`, `move_model`, `align_model_to_z_plane`, `repair_model`, `set_part_axes`, `lay_part_on_points`, `lay_part_on_face`, `align_part_cylinder`, `delete_model`, `set_model_link`, `vouch_model_fidelity` |
+| Models and model groups | `import_model`, `move_model`, `align_model_to_z_plane`, `repair_model`, `set_part_axes`, `lay_part_on_points`, `lay_part_on_face`, `align_part_cylinder`, `delete_model`, `set_model_link`, `vouch_model_fidelity`, `create_model_group`, `rename_model_group`, `set_model_group_members`, `delete_model_group`, `move_model_to_group`, `remove_model_from_group` |
 | DXF and SVG profiles | `import_dxf`, `import_svg`, `move_dxf_profile`, `move_profile_chains`, `split_profile` |
 | Engraving text | `insert_text` |
 | Quick ops (shapes by dimensions) | `add_sketch_recipe`, `edit_sketch_recipe`, `add_quick_op` |
@@ -403,6 +403,44 @@ library copy of a component into the document.
 component library file. They are file edits and have no undo. Built-in
 components are read only.
 
+### Background generation and cancellation
+
+In **Headless** mode (`camcraft-cli mcp`), `generate` runs on a background
+worker thread (one operation at a time in program order for unnamed
+`generate {}`, skipping operations that are already current or were removed
+before their turn). Attached mode (`--connect`) remains synchronous.
+
+While a headless `generate` worker runs:
+
+- Other calls answer immediately on the session thread, so JSON-RPC replies
+  can arrive out of request order (matched by `id`).
+- `get_job` reads the live document immediately and reports the operation's
+  current status (`"never"` or `"stale"`) until the worker finishes and
+  lands the path (`"ok"`).
+- `save_project` answers immediately and writes the document as it currently
+  stands without the unlanded toolpath (normal read-only and stale-file
+  `overwrite` rules still apply).
+- A second `generate` is refused while a worker is active, including while a
+  cancelled worker is still stopping
+  (`generate: another generate is running (<name>) - wait for its worker to finish`).
+- `open_project` is refused while a worker runs
+  (`open_project: refused while generate runs (<name>) - wait for its worker to finish`).
+- Editing or undoing the target operation while its worker runs is allowed,
+  but when the worker finishes CamCraft checks that the operation and cached
+  path still match what was staged; if they changed, the result is discarded
+  and `generate` answers with an error
+  (`generate: <name> - discarded: the operation changed while it generated - generate it again`).
+- Sending the JSON-RPC notification `notifications/cancelled` with
+  `{ "requestId": <id> }` cancels a matching headless `generate`: remaining
+  queued operations are cleared, no response is sent for the notification or
+  the cancelled request id, and any in-flight result is dropped without
+  touching the document or undo history. Supported generators (such as 3D
+  Pocket and waterline finishing Z levels, and the start and post-rest
+  boundaries of a generation job) check cancellation cooperatively to stop
+  early and free the worker slot; other passes finish their current step
+  before releasing the slot. On standard input EOF, the server waits for a
+  non-cancelled active worker to finish and write its reply before exiting.
+
 ## Example session
 
 Each call is a `tools/call`; the answers below are shortened.
@@ -481,6 +519,16 @@ CamCraft window, a `git pull` or a colleague in a shared folder wrote it.
 The error names the file. Save to a different path, or call the tool again
 with `overwrite: true` to replace the file. In the window, Save shows a
 prompt for the same case.
+
+Some edits succeed with a top-level `warning` field rather than a refusal.
+For a **2D Pocket**, `add_operation`, `edit_operation`, `set_tool` and
+`set_operation_area` include `"warning"` when the tool has no position
+inside the exact region that `generate` will cut (after subtracting tool
+radius and `stock_to_leave`), warning that `generate` will refuse it as
+narrower than the tool. By contrast, a **Slot** `edit_operation` that
+changes `width`, `stock_to_leave` or `floor_radius` so the tool is wider
+than `width - 2 * stock_to_leave` is refused outright and leaves the
+document unchanged.
 
 ## Safety
 

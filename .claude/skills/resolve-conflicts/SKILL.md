@@ -5,6 +5,8 @@ description: Re-check open pull requests that conflict with main and get them me
 
 # resolve-conflicts - get conflicting PRs mergeable again
 
+Read first: `docs/process/merge.md` (AGENTS.md **Process layers**).
+
 Part of AGENTS.md's Autonomous Work Law ("Conflicted PRs are re-merged by
 their author; the maintainer re-checks"). Merging other PRs moves `main`,
 and a reviewed PR that merged cleanly yesterday can conflict today. Most

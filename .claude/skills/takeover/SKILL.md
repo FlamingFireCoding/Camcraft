@@ -5,6 +5,8 @@ description: Continue another author's stalled CamCraft PR only with recorded ap
 
 # takeover - continue a PR without competing with its author
 
+Read first: `docs/process/merge.md`, `docs/process/pull-requests.md` (AGENTS.md **Process layers**).
+
 Use this skill for one named PR, not a sweep of old PRs. Read
 [AGENTS.md](../../../AGENTS.md), [gh-issues](../gh-issues/SKILL.md),
 [issue-claims](../issue-claims/SKILL.md) and the

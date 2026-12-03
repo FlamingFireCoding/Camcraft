@@ -5,6 +5,8 @@ description: Find open pull requests on NeoTech/Camcraft that need a review (thi
 
 # Review open pull requests
 
+Read first: `docs/process/review.md`, `docs/process/pull-requests.md` (AGENTS.md **Process layers**).
+
 The `PR-reviewer` agent (`.claude/agents/PR-reviewer.md`) does the review of
 one PR. This skill decides which PRs need it and dispatches it. Nothing here
 approves, merges or pushes: the merger merges under AGENTS.md "Merge law",
@@ -383,7 +385,7 @@ number once per merge batch (`cargo xtask process-bump`)
 and comments on the pinned issue #681 (Process changes):
 `PROCESS_VERSION <n>` · PR #M · what changed · what a fork must do (usually
 "pull the process files", the command in the issue body) · reload: each
-running session reloads `AGENTS.md`, `.claude/agents/` and
+running session reloads `AGENTS.md`, `docs/process/`, `.claude/agents/` and
 `.claude/skills/`, and a fork runs `fork-sync`. That comment is
 how fork maintainers subscribed to #681 hear about it.
 

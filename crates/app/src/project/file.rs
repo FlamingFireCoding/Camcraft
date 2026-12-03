@@ -289,6 +289,19 @@ const _: () = assert!(
     "the contour finish step of #4303 must stand above the unconditional project version and every other conditional step"
 );
 
+/// v91 (#4596), conditional: the document holds a persistent model group
+/// (an entity of kind `model_group`). Older readers must refuse these
+/// files with a version refusal, not fail on the unknown kind. Files
+/// without a group keep the version they had. A group file has the
+/// current PROJECT_VERSION shape plus the group rows, and may also hold
+/// the v89 and v90 records (`apply.rs`). The step stands above v90 so
+/// that each reader of an earlier step refuses a group file.
+pub const MODEL_GROUP_PROJECT_VERSION: u32 = 91;
+const _: () = assert!(
+    MODEL_GROUP_PROJECT_VERSION > CONTOUR_FINISH_PROJECT_VERSION,
+    "the model group step of #4596 must stand above every other conditional step"
+);
+
 /// v92 (#4718), conditional: an operation has nonzero floor stock.
 /// An older reader must refuse the file, since dropping the allowance
 /// changes the regenerated cut depth. Zero keeps the earlier format. A
@@ -299,7 +312,8 @@ const _: () = assert!(
 pub const FLOOR_STOCK_PROJECT_VERSION: u32 = 92;
 const _: () = assert!(
     FLOOR_STOCK_PROJECT_VERSION > CONTOUR_FINISH_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > TRUNNION_MOUNT_PROJECT_VERSION,
+        && FLOOR_STOCK_PROJECT_VERSION > TRUNNION_MOUNT_PROJECT_VERSION
+        && FLOOR_STOCK_PROJECT_VERSION > MODEL_GROUP_PROJECT_VERSION,
     "the floor stock step of #4718 must stand above every other conditional step"
 );
 // v92 is not the next ladder number. If PROJECT_VERSION moves, a v92 file
@@ -330,7 +344,8 @@ pub const NEWEST_PROJECT_VERSION: u32 = {
     let spindle = if PART_IN_SPINDLE_PROJECT_VERSION > ordinary { PART_IN_SPINDLE_PROJECT_VERSION } else { ordinary };
     let trunnion = if TRUNNION_MOUNT_PROJECT_VERSION > spindle { TRUNNION_MOUNT_PROJECT_VERSION } else { spindle };
     let finish = if CONTOUR_FINISH_PROJECT_VERSION > trunnion { CONTOUR_FINISH_PROJECT_VERSION } else { trunnion };
-    if FLOOR_STOCK_PROJECT_VERSION > finish { FLOOR_STOCK_PROJECT_VERSION } else { finish }
+    let grouped = if MODEL_GROUP_PROJECT_VERSION > finish { MODEL_GROUP_PROJECT_VERSION } else { finish };
+    if FLOOR_STOCK_PROJECT_VERSION > grouped { FLOOR_STOCK_PROJECT_VERSION } else { grouped }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,
@@ -542,6 +557,9 @@ pub enum EntityKind {
     Entry,
     /// A pattern folder of the operation list (#3012).
     Pattern,
+    /// A persistent Browser group over ordinary part models (#4596).
+    #[serde(rename = "model_group")]
+    ModelGroup,
     /// A DXF profile placed on a setup's stock (#1862).
     Sketch,
 }

@@ -99,6 +99,9 @@ pub(crate) fn v_import(env: &mut Env, args: Vec<Value>) -> Result<Value, String>
         picks = cmd.follow_report().to_json();
         env.history.execute(&env.world, cmd);
     } else {
+        if !model::name_is_free(&env.world, &name) {
+            return Err(format!("name conflict: '{name}'"));
+        }
         env.history.execute(&env.world, imp.renamed(&name));
     }
     let entity = model::find_by_name(&env.world, &name);

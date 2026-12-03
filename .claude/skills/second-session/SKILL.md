@@ -5,6 +5,8 @@ description: Hand work to a second session (another session of any tool and any 
 
 # second-session - hand work to a second session
 
+Read first: `docs/process/roles.md` (AGENTS.md **Process layers**).
+
 The rules are in AGENTS.md: "A second session", "Who acts" (**Orders over
 coor**), "Pull Request Law", "Autonomous Work Law". If this skill and AGENTS.md disagree, AGENTS.md is
 correct.

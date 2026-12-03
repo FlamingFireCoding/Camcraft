@@ -246,9 +246,7 @@ fn layout_window_machines() {
     let _g = snapshot_guard();
     let mut h = shell_harness();
     h.state_mut().state.machines_pane.user_dir = Some(None);
-    super::super::layout::apply(
-        &mut h.state_mut().dock,
-        crate::state::LayoutRequest::Toggle(crate::state::Panel::Machines),
+    h.state_mut().dock.apply(crate::state::LayoutRequest::Toggle(crate::state::Panel::Machines),
     );
     h.run_steps(3);
     let screen = h.ctx.content_rect();

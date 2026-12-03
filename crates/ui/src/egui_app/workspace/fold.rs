@@ -11,6 +11,8 @@
 //!   it), and puts the share back on unfold. The shell draws the kit's
 //!   title chip in the folded leaf; a click on it unfolds.
 //! - The viewport never folds (the permanence law).
+//!
+//! #5228: behind the workspace seam; only `workspace` calls it.
 //! Folds are view state: immediate-mode, never a command, never in the
 //! project file. Only the main area folds side panes: a float keeps
 //! egui_dock's own behaviour.
@@ -23,19 +25,24 @@ use std::cmp::max;
 use camcraft_ui_kit::fold::{self as kit, FoldSide};
 use egui_dock::{DockState, Node, NodeIndex, Tree};
 
-use super::{BROWSER_FRAC, REOPEN_PROPS_FRAC};
+use super::dock::{BROWSER_FRAC, REOPEN_PROPS_FRAC};
 use crate::egui_app::shell::Tab;
 use crate::egui_app::theme::Tokens;
 
 /// Each folded side pane, keyed by the first tab of its leaf: the open
 /// split fraction to put back on unfold, and the split's width when the
 /// fold law last held it (a change asks for one more frame).
-pub(crate) type PaneFolds = Vec<(Tab, f32, f32)>;
+pub(super) type PaneFolds = Vec<(Tab, f32, f32)>;
 
 /// The key marker of a saved setup that carries fold state (#4483). A
 /// setup without it is from an older build, and loads with every pane
 /// unfolded.
-pub(crate) const FOLD_MARK: &str = "camcraft_pane_folds";
+pub(super) const FOLD_MARK: &str = "camcraft_pane_folds";
+
+/// The split share a folded side pane is held at (#5228): the chip, plus
+/// the half of the card gap that the dock takes from the pane's side of
+/// the split. The folded pane is then exactly a chip wide.
+const HOLD_WIDTH: f32 = kit::CHIP_WIDTH + super::cards::CARD_GAP * 0.5;
 
 fn key(tree: &Tree<Tab>, i: NodeIndex) -> Option<Tab> {
     tree[i].get_leaf().and_then(|l| l.tabs.first().cloned())
@@ -68,7 +75,7 @@ fn split_mut(tree: &mut Tree<Tab>, i: NodeIndex) -> Option<&mut egui_dock::Split
 /// The parents' fold counts after leaf `i` changed its flag. egui_dock's
 /// own fix-up (`Tree::node_update_collapsed`) is crate-private; this is the
 /// same walk, over the splits only.
-pub(crate) fn fix_counts(tree: &mut Tree<Tab>, i: NodeIndex) {
+pub(super) fn fix_counts(tree: &mut Tree<Tab>, i: NodeIndex) {
     let mut up = i.parent();
     while let Some(p) = up {
         up = p.parent();
@@ -106,8 +113,7 @@ fn set_folded(tree: &mut Tree<Tab>, i: NodeIndex, folded: bool) {
 /// The viewport refuses. Returns whether the leaf is folded now. The shell
 /// folds through the dock's arrow; this is the seam for tests and a later
 /// fold command.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn fold(dock: &mut DockState<Tab>, tab: &Tab) -> bool {
+pub(super) fn fold(dock: &mut DockState<Tab>, tab: &Tab) -> bool {
     let tree = dock.main_surface_mut();
     let Some(i) = find(tree, tab) else { return false };
     if tree[i].iter_tabs().any(|t| matches!(t, Tab::Viewport)) {
@@ -118,7 +124,7 @@ pub(crate) fn fold(dock: &mut DockState<Tab>, tab: &Tab) -> bool {
 }
 
 /// Unfold the main-area leaf that holds `tab` and put its open share back.
-pub(crate) fn unfold(dock: &mut DockState<Tab>, folds: &mut PaneFolds, tab: &Tab) {
+pub(super) fn unfold(dock: &mut DockState<Tab>, folds: &mut PaneFolds, tab: &Tab) {
     let tree = dock.main_surface_mut();
     let Some(i) = find(tree, tab) else { return };
     set_folded(tree, i, false);
@@ -139,8 +145,7 @@ fn restore(tree: &mut Tree<Tab>, folds: &mut PaneFolds, i: NodeIndex) -> bool {
 }
 
 /// Whether the main-area leaf that holds `tab` is folded.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn is_folded(dock: &DockState<Tab>, tab: &Tab) -> bool {
+pub(super) fn is_folded(dock: &DockState<Tab>, tab: &Tab) -> bool {
     let tree = dock.main_surface();
     find(tree, tab).is_some_and(|i| tree[i].is_collapsed())
 }
@@ -153,7 +158,7 @@ pub(crate) fn is_folded(dock: &DockState<Tab>, tab: &Tab) -> bool {
 /// and is not a change by itself. Returns whether a fold started or ended,
 /// or a folded split changed width (a window resize), so the shell asks for
 /// one more frame.
-pub(crate) fn settle(dock: &mut DockState<Tab>, folds: &mut PaneFolds) -> bool {
+pub(super) fn settle(dock: &mut DockState<Tab>, folds: &mut PaneFolds) -> bool {
     // A closed pane forgets its fold: a reopened one starts open.
     folds.retain(|(t, _, _)| dock.find_tab(t).is_some());
     let tree = dock.main_surface_mut();
@@ -184,7 +189,7 @@ pub(crate) fn settle(dock: &mut DockState<Tab>, folds: &mut PaneFolds) -> bool {
                 moved = true;
             }
         }
-        if let Some(target) = kit::chip_fraction(side, kit::CHIP_WIDTH, span) {
+        if let Some(target) = kit::chip_fraction(side, HOLD_WIDTH, span) {
             s.fraction = target;
         }
     }
@@ -208,7 +213,7 @@ fn folded_side_panes(dock: &DockState<Tab>) -> Vec<(Tab, egui::Rect)> {
 /// the dock drew, with the pane's safety state under the title
 /// (`fold_state`). A click on a chip unfolds that pane. Only a folded pane
 /// reads the state, so an open dock pays nothing here.
-pub(crate) fn chips(ui: &mut egui::Ui, dock: &mut DockState<Tab>, state: &mut crate::state::State, pal: &Tokens, tab_bar: f32) {
+pub(super) fn chips(ui: &mut egui::Ui, dock: &mut DockState<Tab>, state: &mut crate::state::State, pal: &Tokens, tab_bar: f32) {
     let mut ask: Option<Tab> = None;
     for (tab, pane) in folded_side_panes(dock) {
         let Some(rect) = kit::chip_rect(pane, tab_bar) else { continue };
@@ -226,7 +231,7 @@ pub(crate) fn chips(ui: &mut egui::Ui, dock: &mut DockState<Tab>, state: &mut cr
 
 /// A saved copy of the dock holds each folded side pane's OPEN share, so
 /// a load can unfold it to the width it had.
-pub(crate) fn write_open_shares(copy: &mut DockState<Tab>, folds: &PaneFolds) {
+pub(super) fn write_open_shares(copy: &mut DockState<Tab>, folds: &[(Tab, f32, f32)]) {
     let tree = copy.main_surface_mut();
     for i in leaves(tree) {
         if !tree[i].is_collapsed() {
@@ -244,7 +249,7 @@ pub(crate) fn write_open_shares(copy: &mut DockState<Tab>, folds: &PaneFolds) {
 
 /// Unfold every pane of every surface: the load of a setup that an older
 /// build saved, before panes could fold.
-pub(crate) fn unfold_all(dock: &mut DockState<Tab>) {
+pub(super) fn unfold_all(dock: &mut DockState<Tab>) {
     for (_, node) in dock.iter_all_nodes_mut() {
         match node {
             Node::Leaf(leaf) => leaf.collapsed = false,

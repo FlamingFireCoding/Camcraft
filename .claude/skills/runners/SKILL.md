@@ -5,6 +5,8 @@ description: The self-hosted GitHub Actions runners and workflows of NeoTech/Cam
 
 # runners - self-hosted runners and the workflows on them
 
+Read first: `docs/process/testing.md` (AGENTS.md **Process layers**).
+
 The rules are in AGENTS.md: "GitHub Actions minutes are budgeted", "The cut
 runner", "The post-merge gate", "The PR test runner". This skill has the
 details. If the two disagree, AGENTS.md is correct.

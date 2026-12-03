@@ -5,6 +5,8 @@ description: Guide and reference for driving CamCraft headlessly via its Model C
 
 # CamCraft MCP Agent Guide
 
+Read first: `docs/process/code.md` (AGENTS.md **Process layers**).
+
 CamCraft exposes a Model Context Protocol (MCP) server on stdio (`camcraft-cli mcp`, #128), allowing an AI agent to drive a complete CAM programming session headlessly: importing models, defining setups and stock, selecting tools, creating and editing operations, selecting geometric features, simulating/verifying, and posting NC programs.
 
 ## Live MCP idle window

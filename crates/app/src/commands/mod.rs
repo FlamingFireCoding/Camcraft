@@ -111,6 +111,7 @@ pub mod update_model;
 // #3915: picks follow their faces by SolidCraft name at a re-import.
 pub mod update_model_follow;
 // #2463: link a model to its source file, or unlink it.
+pub mod model_group;
 pub mod model_link;
 // #3691: a save into another folder keeps relative model links on their files.
 pub mod model_link_rebase;
@@ -133,6 +134,7 @@ pub use fixture_turn::TurnFixture;
 pub use fixture_plate::{InsertPlate, PlaceOnPlate, PlatePlacement, SetPlate, SetPlateGrid};
 pub use mod_vise::PlaceModVisePair;
 pub use mod_vise_edit::{RefitModVise, SetModJaw};
+pub use model_group::{CreateModelGroup, DeleteModelGroup, RenameModelGroup, SetModelGroupMembers};
 pub use import_fixture::ImportFixture;
 pub use import_dxf::{DxfOptions, ImportDxf};
 pub use import_svg::ImportSvg;
