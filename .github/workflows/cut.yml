@@ -31,6 +31,8 @@
 # is the cut runner alone: one lane, as before. A lane may name
 # camcraft-post-merge, whose post-merge gate yields while a cut is queued or
 # running; only the maintainer sets a repository variable.
+# The guard job refuses a list with any other runner class, or more than 16
+# lanes, before a lane starts (cargo xtask cut-runners, #5153).
 # Provenance: our own release law (AGENTS.md "Commits and Releases"); GitHub's
 # public Actions documentation for the workflow syntax.
 name: Cut
@@ -68,8 +70,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  guard:
+    # #5153: a lane may name camcraft-post-merge (the looser #3253 rule), and
+    # nothing else. This job refuses a list with another runner class, or more
+    # lanes than the plan can use, before any lane starts. The gate waits for
+    # it, and the verdict job names a refused list.
+    if: ${{ inputs.stage == 'gate' }}
+    runs-on: [self-hosted, camcraft-cut]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: The runner list is allowed
+        shell: bash
+        env:
+          LANES: ${{ vars.CUT_GATE_RUNNERS }}
+        run: |
+          set -o pipefail
+          printf '%s' "$LANES" | cargo xtask cut-runners --max 16
+
   gate:
     if: ${{ inputs.stage == 'gate' }}
+    needs: guard
     # One job for each entry of CUT_GATE_RUNNERS (see the header). The gate
     # commands are byte-identical to a single run: `--lane k/n` deals the same
     # release plan, and a lane that fails does not stop the other lanes, so
@@ -199,7 +225,7 @@ jobs:
           shopt -s nullglob
           files=(lanes/cut-lane-*/lane-tip.txt)
           if [ ${#files[@]} -eq 0 ]; then
-            echo "::error::no lane recorded a tip: the gate did not reach its last step"; exit 1
+            echo "::error::no lane artifact was downloaded: the gate did not reach its last step, or the runner guard refused the list"; exit 1
           fi
           tips=$(for f in "${files[@]}"; do tr -d '[:space:]' < "$f"; echo; done | sort -u)
           if [ "$(printf '%s\n' "$tips" | grep -c . || true)" -ne 1 ]; then

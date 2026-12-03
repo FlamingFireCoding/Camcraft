@@ -1507,7 +1507,9 @@ tests are in `crates/ui/tests/`; they start the real app through
     runner class in the repository variable `CUT_GATE_RUNNERS`, a JSON list
     of label lists (default: `[["self-hosted","camcraft-cut"]]`). A lane may
     name `camcraft-cut` or `camcraft-post-merge`, never `camcraft-pr-test`
-    and never a GitHub-hosted runner (#3253). The post-merge gate yields
+    and never a GitHub-hosted runner (#3253). A guard job refuses any other
+    entry and more than 16 lanes before a lane starts (`cargo xtask
+    cut-runners`, #5153). The post-merge gate yields
     while a cut is queued or running. The verdict job and the tag stage stay
     on `camcraft-cut`, so a cut needs a cut runner. Only the maintainer sets
     the variable.

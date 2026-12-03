@@ -142,8 +142,11 @@ Review and merge:
    - The `dry_run` input prints the plan of each lane only. Use it to try a
      new runner.
 3. Red: nothing is tagged. Fix on the release branch, push, and start the
-   gate again. After a limited fix, `--only` / `--failed` (`gate` skill) run
-   only the red steps locally before the next full gate.
+   gate again as a new run (`gh workflow run cut.yml`). Do not use "re-run
+   failed jobs": the lane artifacts of the first attempt stay in the run,
+   and the verdict would then read two records for a lane. After a limited
+   fix, `--only` / `--failed` (`gate` skill) run only the red steps locally
+   before the next full gate.
 4. While the gate runs: `gh pr create --base main --title "chore(release):
    X.Y.Z"`. It is reviewed as each PR is.
    - The body has the cut list and the UTC time of the cut line (step 1).

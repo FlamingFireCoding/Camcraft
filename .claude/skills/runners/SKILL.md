@@ -94,16 +94,15 @@ variable is unset, the list is the cut runner alone: one job, as before.
 - Setting it: Settings -> Secrets and variables -> Actions -> Variables ->
   New repository variable. Name: `CUT_GATE_RUNNERS`. Value, for example:
   `[["self-hosted","camcraft-cut"],["self-hosted","camcraft-post-merge"]]`.
-  Only the maintainer sets it. The order fixes the lane number: lane 1 is the
-  first entry.
+  The order fixes the lane number: lane 1 is the first entry.
+- The allowed runner classes, the maintainer-only variable and the `guard`
+  job are in AGENTS.md "The cut runner". The guard refuses any other entry
+  before a lane starts.
 - Each lane runs `cargo xtask gate release --no-snapshots --lane k/n`. The
   release plan is the same, and every step is in exactly one lane.
 - A lane is one job on one machine. Each machine builds its own `target/`,
   so the two builds of the plan (about 10 and 9 min on the v0.29.0 gate) are
   made in each lane. The steps after them are divided.
-- A lane may name `camcraft-post-merge`. `post-merge.yml` yields while a cut
-  is queued or running, so the post-merge gate does not compete with the
-  cut. Never name `camcraft-pr-test`: a review runner must stay free.
 - The `verdict` job runs on `camcraft-cut`. It needs one green lane record
   from each lane (`cargo xtask gate-verdict`), and it records the tested tip
   only when every lane tested the same commit. The tag stage also stays on
