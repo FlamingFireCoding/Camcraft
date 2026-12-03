@@ -387,9 +387,12 @@ Each missed corner is named once, even across several levels. The
 material remains at that corner. Inspect the path and change the tool,
 boundary or relief choice as needed; regenerate and verify before posting.
 
-**Common refusals:** "pocket is narrower than the tool"; "stepover leaves
-bands the tool cannot reach"; a pick that "projects to a line from above
-and bounds no area".
+**Common refusals:** "pocket is narrower than the tool" (for a stock-source
+band around a part, the refusal names the stock band, tool diameter, stock
+to leave per wall and, on a rectangular band, the minimum side width, and
+suggests a smaller tool, a wider stock margin or a 2D Contour); "stepover
+leaves bands the tool cannot reach"; a pick that "projects to a line from
+above and bounds no area".
 
 Pocket, 2D Adaptive and 2D Offset can also use two open part edges as the
 walls of a band. The stock outline closes its ends. Both walls must be
@@ -594,6 +597,43 @@ file keeps the value. Agents set it as
 `links.approach.approach_distance` with `edit_operation` or
 `add_operation`. A negative value is refused by name: "the approach
 distance outside the stock must be zero or a positive length in mm".
+
+**In-plane ring links and named lifts:** for Waterline and Offset rings
+passes around a part (on 2D Offset, 2D Pocket and 2D Adaptive ring
+fallback) with **Pass starts at** set to **Inside**, **Outside** or
+**Auto**, rings stay at depth and link in the cut plane. CamCraft proves
+either a straight feed chord through air or already-cut material, or a
+walk along the edge of the area within **Max stay-down distance** that
+does not cut the full tool width. The tool lifts only when no in-plane
+link can be proved: it lifts to the clearance height when **Between
+passes** is **Clearance plane**, or to the retract plane otherwise. Lifts
+are grouped by reason and plane. Each group adds one note that names the plane,
+lift count, first lift position and the reason (leaving the clear area, hitting a Do not touch fixture,
+crossing a planned cut, cutting uncut stock at full tool width, exceeding
+the maximum stay-down distance, or no certified area). Closed pockets,
+Zigzag rows and Adaptive spirals keep their own links.
+
+**Arc entry in air:** on ring passes around a part with **Pass starts at**
+set to **Inside** or **Outside** (or **Auto** once resolved), choosing
+**Entry > Type = Arc** gives an **Arc** entry that plunges in air outside
+the stock box by tool radius plus **Approach distance**, feeds down to cut
+depth, and moves in the cut plane onto the first ring with a tangent G17
+arc. **Arc radius** defaults to the tool diameter (`Auto`) and **Arc
+sweep** defaults to 90 degrees (`Auto`, up to 90 degrees); if the nominal
+radius does not fit, CamCraft tries up to four successive halvings and
+adds a note when it uses a smaller radius. The nominal radius and these
+four smaller radii give at most five trials. On 2D Offset,
+switching **Pass starts at** from Auto to Inside or Outside while Entry is
+still the default Helix switches Entry to **Arc** automatically (an
+explicit Helix, Ramp or Plunge stays and raises an advisory warning
+recommending Arc). When no air entry fits on **Outside** with **Arc**,
+generation refuses by name (`entry refused: no air room for an Outside
+entry...`) instead of falling back to a helix or ramp; on a re-entry after
+a lift onto material, it tries an air lead first, then plunging onto the
+floor already cut at that depth, and refuses by name if neither fits. On
+**Inside** with **Arc**, when no air entry fits, CamCraft uses a named
+Helix or Ramp stand-in (advisory warning `entry_stand_in`) or refuses by
+name if neither fits.
 
 **Do not touch** (Geometry tab, **Boundaries**): pick faces or edge chains
 to protect from every cut, plunge, ramp, helix, keep-down and rapid link

@@ -161,6 +161,49 @@ fn changing_controller_or_tool_procedure_keeps_the_previous_nc_file() {
     std::fs::remove_file(destination).unwrap();
 }
 
+/// Removes each `key` member in the JSON tree, returns how many it removed.
+fn strip_key(value: &mut serde_json::Value, key: &str) -> usize {
+    match value {
+        serde_json::Value::Object(map) => {
+            let own = usize::from(map.remove(key).is_some());
+            own + map.values_mut().map(|v| strip_key(v, key)).sum::<usize>()
+        }
+        serde_json::Value::Array(items) => items.iter_mut().map(|v| strip_key(v, key)).sum(),
+        _ => 0,
+    }
+}
+
+/// #5258: a project saved before `tooling.manual_change_verified` keeps a
+/// copy of the Picomax without the field. No flag is assumed: the post
+/// refuses it, names both flags and says how to load the machine again.
+/// A load of the library machine through the undoable command posts the
+/// same program as before.
+#[test]
+fn an_old_project_picomax_refuses_until_the_library_machine_is_loaded_again() {
+    let world = generated_contour_and_face();
+    let nc = posting::post_setup_unwritten(&world).unwrap().program;
+    let mut saved = serde_json::to_value(project::collect(&world)).unwrap();
+    assert!(strip_key(&mut saved, "manual_change_verified") >= 1, "{saved}");
+
+    let old = new_world();
+    project::open_noted(&old, &saved.to_string()).expect("an old project opens");
+    let why = match posting::post_setup_unwritten(&old) {
+        Ok(out) => panic!("an unstated verification must not post: {}", out.program),
+        Err(why) => why,
+    };
+    for part in [
+        "tooling.manual_change_verified.m92_is_change_position",
+        "tooling.manual_change_verified.halts_on_m0",
+        "load the machine again from the machine library or its .mch file",
+    ] {
+        assert!(why.contains(part), "{part}: {why}");
+    }
+
+    let mut history = History::default();
+    history.execute(&old, SetSetupMachine::builtin(&old, "Setup1", MILL).unwrap());
+    assert_eq!(posting::post_setup_unwritten(&old).unwrap().program, nc);
+}
+
 #[test]
 fn the_klartext_post_is_only_offered_for_mills() {
     assert!(posting::post_serves(POST, Kind::Mill));

@@ -184,6 +184,7 @@ use stitch::*;
 mod stitch_cross;
 use stitch_cross::*;
 mod open_band;
+mod open_edge;
 mod run_out;
 use run_out::*;
 mod area;

@@ -183,14 +183,16 @@ fn each_tool_swap_gets_its_own_stop_and_retract() {
 
 #[test]
 fn an_unknown_software_or_unconfirmed_change_mode_cannot_inherit_the_profile() {
+    // #5258: the machine model is no longer a condition; an unverified
+    // manual change (one flag false) is.
     for (field, value) in [
-        ("/controller/identity/nc_software", "340490-04"),
-        ("/controller/identity/model", "TNC 640"),
-        ("/general/model", "Another XYZ mill"),
-        ("/tooling/tool_change", "automatic"),
+        ("/controller/identity/nc_software", Value::from("340490-04")),
+        ("/controller/identity/model", Value::from("TNC 640")),
+        ("/tooling/manual_change_verified/halts_on_m0", Value::from(false)),
+        ("/tooling/tool_change", Value::from("automatic")),
     ] {
         let mut machine: Value = serde_json::from_str(MCH).unwrap();
-        *machine.pointer_mut(field).unwrap() = Value::from(value);
+        *machine.pointer_mut(field).unwrap() = value.clone();
         assert!(
             post(&machine.to_string(), STREAM, &Value::Null).is_err(),
             "{field} = {value}"
@@ -423,6 +425,9 @@ mod dialect_tests;
 
 #[path = "../klartext/helix_tests.rs"]
 mod helix_tests;
+
+#[path = "../klartext/manual_change_tests.rs"]
+mod manual_change_tests;
 
 #[path = "../klartext/smoothing_tests.rs"]
 mod smoothing_tests;

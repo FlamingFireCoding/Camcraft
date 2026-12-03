@@ -19,7 +19,9 @@ mod kind;
 pub mod marking_head;
 pub use marking_head::MarkingHead;
 pub(crate) mod installation;
-pub use installation::{ControllerIdentity, DNumberRule, HaasControl, ToolChangeMode};
+pub use installation::{
+    ControllerIdentity, DNumberRule, HaasControl, ManualChangeVerified, ToolChangeMode,
+};
 mod no_spindle;
 mod parse;
 mod plasma;

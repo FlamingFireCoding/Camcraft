@@ -236,6 +236,17 @@ edits `.mch` machine files. The pane's kind filter offers **All** and every
 machine kind: Mill, Lathe, Mill-turn, Plasma, Waterjet, Laser, Wire EDM and
 Sinker EDM. New blank takes its kind from the same list, and is off under **All**. See [Machine types](@/guide/check-and-post/machines.md) for what each kind allows.
 
+In the **Machines** pane, the assignment row sits outside the list and
+detail scroll areas, so it stays visible while you scroll machine
+properties or edit fields. Single-click selects a machine to inspect
+without changing the setup; when it differs from the mounted machine, the
+pane shows `Selected: <name> - not yet this setup's machine`. Click
+**Use for this setup** or double-click a valid, unmounted row in the list
+to assign that machine in one undo step (Ctrl+Z or Cmd+Z restores the
+previous machine). If a machine is already mounted or fails validation,
+the pane disables the button, shows `Cannot assign:` with the reason, and
+ignores a double-click on that row.
+
 A machine file states facts such as axis travel, spindle speed range and
 rigid-tapping support. CamCraft checks a program against the facts the
 mounted machine states before it posts. A machine file is not a guarantee

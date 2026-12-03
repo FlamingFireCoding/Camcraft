@@ -661,7 +661,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 )));
             }
             // #4303: the finish sequence rides picked closed rings cut in
-            // computer, without tabs; every other form is refused by name.
+            // computer, without tabs (#4308: or picked open runs, below);
+            // every other form is refused by name.
             if finish.is_some() {
                 let why = if sketch_contour.is_some() {
                     Some("a DXF sketch source".to_string())
@@ -793,9 +794,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                                         && m.ends_with("no safe cutting room remains")
                             )
                     };
-                    if finish.is_some() && !runs.is_empty() {
+                    // #4308: open runs take the finish sequence alone;
+                    // rings and runs in one pick list are not banded yet.
+                    if finish.is_some() && !runs.is_empty() && !region.is_empty() {
                         return Err(GenError::Invalid(
-                            "the finish sequence cuts picked closed rings only, not open runs; turn the finish sequence off".into(),
+                            "the finish sequence cuts picked closed rings or picked open runs, not the two in one operation; pick one kind, or turn the finish sequence off".into(),
                         ));
                     }
                     let rings = |cp: &ContourParams| {
@@ -864,8 +867,33 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // no tilt frame: world facets are the job's frame).
                     let stock_at = |z: f64| stock_facets.as_deref().map_or(Ok(None), |f| cut(f, &[], z));
                     let part_at = |z: f64| if keep_parts.is_empty() { Ok(None) } else { cut(&keep_parts, &[], z) };
+                    let banded = finish.is_some() && !runs.is_empty();
+                    if let Some(f) = finish.as_ref().filter(|_| banded) {
+                        // #4308: every run at one radial band, then the
+                        // next band. The gate above leaves no rings, no
+                        // tabs, no 'Do not touch' and no control comp here.
+                        path = machining2d::contour_finish_each(&cp, f, *finish_feed, |bp| {
+                            let mut band = Toolpath::new(Vec::new());
+                            for run in &runs {
+                                let next = if part_solid {
+                                    machining2d::contour_open_run(run, bp, &section_at)
+                                } else {
+                                    machining2d::contour_open_run_sided(run, bp, *side, &stock_at, &part_at)
+                                };
+                                let next = next.map_err(|e| e.after_moves(&band.moves))?;
+                                let said = next.notes.clone();
+                                band = stitch(band, next);
+                                for n in said {
+                                    if !band.notes.contains(&n) {
+                                        band.notes.push(n);
+                                    }
+                                }
+                            }
+                            Ok(band)
+                        })?;
+                    }
                     let multi_items = !region.is_empty() || runs.len() > 1;
-                    for run in &runs {
+                    for run in runs.iter().filter(|_| !banded) {
                         // #1015: a run refused shows the rings and runs before it.
                         let res = if part_solid {
                             match avoid_active {
