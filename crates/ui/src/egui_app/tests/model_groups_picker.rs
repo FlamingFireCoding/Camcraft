@@ -8,7 +8,6 @@ use camcraft_app::commands::{
 use camcraft_app::{model, model_group};
 use crate::state::{CommandKind, ModelGroupAction, ModelGroupPicker, State};
 
-use super::super::layout;
 use super::super::shell::Tab;
 use super::super::browser_tree::BrowserSection;
 use super::*;
@@ -168,12 +167,14 @@ fn rename_reveals_a_collapsed_models_section_and_closed_browser() {
     harness.run_steps(4);
     harness.state_mut().state.model_groups.rename_model_group = None;
     harness.state_mut().state.browser_expanded = [false; 3];
-    layout::apply(
-        &mut harness.state_mut().dock,
-        crate::state::LayoutRequest::Toggle(crate::state::Panel::Browser),
-    );
+    harness
+        .state_mut()
+        .dock
+        .apply(crate::state::LayoutRequest::Toggle(
+            crate::state::Panel::Browser,
+        ));
     harness.run_steps(2);
-    assert!(!layout::is_open(&harness.state().dock, &Tab::Browser));
+    assert!(!harness.state().dock.is_open(&Tab::Browser));
 
     harness
         .state_mut()
@@ -184,7 +185,7 @@ fn rename_reveals_a_collapsed_models_section_and_closed_browser() {
         )));
     harness.run_steps(4);
     assert!(harness.state().state.browser_expanded[BrowserSection::Models.index()]);
-    assert!(layout::is_open(&harness.state().dock, &Tab::Browser));
+    assert!(harness.state().dock.is_open(&Tab::Browser));
     assert!(harness.state().state.model_groups.rename_model_group.is_some());
     assert!(
         harness
