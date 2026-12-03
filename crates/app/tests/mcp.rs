@@ -10,7 +10,8 @@
 //! app::operation (detect_holes, #312), app::mcp::pockets (detect_pockets, #35),
 //! app::pattern_folder, app::commands::pattern_folder, app::mcp::pattern_tools (#3012),
 //! app::commands::face_to_size, app::mcp::face_to_size_tools (#3196),
-//! app::commands::align_model, app::mcp::model_align_tools (#4565).
+//! app::commands::align_model, app::mcp::model_align_tools (#4565),
+//! app::sheet_report, app::mcp::sheet_report_tools, app::tool_list (#4590).
 
 mod common;
 #[path = "mcp/tips.rs"]
@@ -85,6 +86,8 @@ mod part_in_spindle;
 // #4608: the New setup guide's Finish as one undo step.
 #[path = "mcp/setup_guide.rs"]
 mod setup_guide;
+#[path = "mcp/sheet_report.rs"]
+mod sheet_report;
 // #4303: the 2D Contour finish sequence and finish feed.
 #[path = "mcp/contour_finish.rs"]
 mod contour_finish;

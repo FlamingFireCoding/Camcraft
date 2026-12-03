@@ -5,11 +5,13 @@
 //! generated waterjet profile reports its two pierces at the stated
 //! pierce time, in JSON, CSV and HTML, the same each time; a bad setup
 //! or format is refused by name.
-//! Gate map: covers app::sheet_report, app::mcp::sheet_report_tools,
-//! app::tool_list.
+//! Part of the `mcp` suite (AGENTS.md "New tests join a directory
+//! suite"); its Gate map names app::sheet_report,
+//! app::mcp::sheet_report_tools and app::tool_list.
 //! Provenance: our own tests; the holed plate and the waterjet machine
 //! follow mcp_waterjet.rs.
 
+#[path = "../pocket_support/mod.rs"]
 mod pocket_support;
 
 use camcraft_app::cl::text::from_text;
@@ -21,7 +23,7 @@ use camcraft_app::tool_list::RAPID_MM_S;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const PLASMA: &str = include_str!("golden/plasma_plate_with_holes.cl");
+const PLASMA: &str = include_str!("../golden/plasma_plate_with_holes.cl");
 
 const WATERJET: &str = r#"{"general":{"model":"Waterjet test","kind":"waterjet"},"kinematics":{"default":{"parts":[{"name":"X","type":"linear","travel":{"min":-100,"max":360}},{"name":"Y","type":"linear","travel":{"min":-150,"max":150}},{"name":"Z","type":"linear","travel":{"min":-20,"max":60}},{"name":"nozzle","type":"head"}]}},"controller":{"synced_configuration":{"parts":{"X":{"coordinate":0,"max_normal_speed":1000},"Y":{"coordinate":1,"max_normal_speed":700},"Z":{"coordinate":2,"max_normal_speed":500}}}}}"#;
 
