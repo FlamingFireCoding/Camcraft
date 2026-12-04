@@ -950,11 +950,21 @@ pub(crate) fn is_axis_label(text: &str) -> bool {
 
 // ---------------------------------------------------- overlay builders
 
-pub(crate) fn overlay_parts(state: &State) -> crate::overlay_parts::Overlay {
+/// The overlay lines; the paths' direction arrows go into `arrows` and
+/// their warning marks into `marks` (#2261: the viewport draws them over
+/// the lines, in that order).
+pub(crate) fn overlay_parts(
+    state: &State,
+    arrows: &mut crate::overlay_parts::Overlay,
+    marks: &mut crate::overlay_parts::Overlay,
+) -> crate::overlay_parts::Overlay {
     use crate::frame_cost::time;
     let mut out = crate::overlay_parts::Overlay::default();
     out.own(crate::overlay_parts::furniture_lines(state));
-    out.append(time("scene/overlay.toolpaths", || crate::path_overlay::toolpath_parts(state)));
+    let paths = time("scene/overlay.toolpaths", || crate::path_overlay::toolpath_overlay(state));
+    out.append(paths.lines);
+    *arrows = paths.arrows;
+    *marks = paths.marks;
     out.own(time("scene/overlay.regions", || region_lines(state)));
     out.own(time("scene/overlay.height_planes", || height_plane_lines(state)));
     // #1863: the active setup's DXF profiles on its stock top.
@@ -971,8 +981,6 @@ pub(crate) fn overlay_parts(state: &State) -> crate::overlay_parts::Overlay {
 pub(crate) const FEED_RGB: [f32; 3] = [0.20, 0.85, 0.35];
 pub(crate) const RAPID_RGB: [f32; 3] = [0.30, 0.50, 0.95];
 pub(crate) const PLUNGE_RGB: [f32; 3] = [0.92, 0.30, 0.25];
-/// One direction chevron per this much feed travel.
-const CHEVRON_SPACING: f64 = 10.0;
 /// Vertex budget for the overlay buffer (24 bytes each, ~25 MB). Past it
 /// the line list is truncated with a logged diagnostic - never silently,
 /// and never by refusing to draw at all.
@@ -993,7 +1001,7 @@ pub(crate) fn ftoz(v: f64) -> f32 {
 }
 
 /// #2201: the path lines moved to their cached home.
-pub use crate::path_overlay::toolpath_lines;
+pub use crate::path_overlay::{PathOverlay, toolpath_lines, toolpath_overlay};
 #[cfg(test)]
 pub(crate) use crate::overlay_parts::collect_overlay;
 
@@ -1005,52 +1013,6 @@ pub(crate) use crate::overlay_parts::collect_overlay;
 /// XZ / YZ arc draws its own vertical chords.
 pub(crate) fn arc_segments(m: &camcraft_app::cl::Move) -> Vec<(Point3, Point3)> {
     m.segments3(DISPLAY_CHORD_TOL)
-}
-
-/// Two trailing wings at each mark: the apex sits on the path and the
-/// wings sweep backwards, so the pair reads as motion, not a diamond.
-/// A feed too short to hold legible wings gets no chevrons at all.
-pub(crate) fn chevrons(out: &mut Vec<[f32; 6]>, from: Point3, to: Point3, c: [f32; 3], arm: f64) {
-    let d = to - from;
-    let len2 = d.dot(d);
-    let min2 = (2.0 * arm) * (2.0 * arm);
-    if !len2.is_finite() || len2 <= min2 {
-        return;
-    }
-    let len = len2.sqrt();
-    let dir = Point3::new(d.x / len, d.y / len, d.z / len);
-    // Any perpendicular works for the wing spread; a steep feed can't use
-    // Z as the helper, so it takes X.
-    let refv = if dir.z.abs() > 0.99 {
-        Point3::new(1.0, 0.0, 0.0)
-    } else {
-        Point3::new(0.0, 0.0, 1.0)
-    };
-    let n0 = refv.cross(dir);
-    let n2 = n0.dot(n0);
-    if !n2.is_finite() || n2 <= f64::EPSILON {
-        return;
-    }
-    let nl = n2.sqrt();
-    let n = Point3::new(n0.x / nl, n0.y / nl, n0.z / nl);
-    let count = ((len / CHEVRON_SPACING).floor().max(1.0) as usize).min(10_000);
-    let (back, spread) = (arm * 0.8, arm * 0.45);
-    for i in 0..count {
-        let t = len * (i as f64 + 0.5) / count as f64;
-        let q = Point3::new(
-            from.x + dir.x * t,
-            from.y + dir.y * t,
-            from.z + dir.z * t,
-        );
-        for s in [-1.0, 1.0] {
-            let tip = Point3::new(
-                q.x - dir.x * back + n.x * spread * s,
-                q.y - dir.y * back + n.y * spread * s,
-                q.z - dir.z * back + n.z * spread * s,
-            );
-            push_line(out, q, tip, c);
-        }
-    }
 }
 
 /// The selected operation's cutting region, in warning orange (our own

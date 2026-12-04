@@ -194,16 +194,29 @@ fn steel_box(world: &World, e: &Entity) -> Option<FixtureBox> {
 #[must_use]
 pub fn workholding_for(world: &World, declared: Option<&str>) -> (Vec<FixtureBox>, Vec<FixtureBox>) {
     let (mut turning, mut fixed) = (Vec::new(), Vec::new());
-    for (_, e) in tagged(world, declared) {
-        let Some(b) = steel_box(world, &e) else { continue };
-        if def_of(world, &e).is_some_and(|d| d.fixed) {
+    for_each_workholding_box(world, declared, |_, b, is_fixed| {
+        if is_fixed {
             fixed.push(b);
         } else {
             turning.push(b);
         }
-    }
-    fixed.extend(table_box(world, declared));
+    });
     (turning, fixed)
+}
+
+/// The boxes used by [`workholding_for`], with each box's name and frame.
+pub(crate) fn for_each_workholding_box(
+    world: &World,
+    declared: Option<&str>,
+    mut visit: impl FnMut(&str, FixtureBox, bool),
+) {
+    for (name, e) in tagged(world, declared) {
+        let Some(b) = steel_box(world, &e) else { continue };
+        visit(&name, b, def_of(world, &e).is_some_and(|d| d.fixed));
+    }
+    if let Some(table) = table_box(world, declared) {
+        visit(MACHINE_TABLE, table, true);
+    }
 }
 
 /// The tagged models of the `declared` setup context no collision box

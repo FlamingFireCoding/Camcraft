@@ -5,12 +5,13 @@
 //! already hold.
 //!
 //! One rule, one implementation: this module sits next to the pose law
-//! it solves for ([`super::pose`]). Every consumer - the post's
-//! `G43.4` prelude (`chainAngles`, through the host call in
-//! `post::tilt_chain`), the machine travel check (`post::machine`
-//! `JointTrack`) and the simulation's replay timeline (#4500) - calls
-//! the same [`Chain::solve`] with the same held state, so the replay
-//! turns the angles the post writes and the check judges.
+//! it solves for ([`super::pose`]). Every consumer - the post's `G43.4`
+//! prelude (`chainAngles`, through the host call in `post::tilt_chain`
+//! over the `post::machine` facade), the machine travel check
+//! (`post::machine::tilt_chain`'s `JointTrack`) and the simulation's
+//! replay timeline (#4500) - calls the same [`Chain::solve`] with the
+//! same held state, so the replay turns the angles the post writes and
+//! the check judges.
 //!
 //! Provenance: the product of rotations along a serial chain (J. J.
 //! Craig, "Introduction to Robotics", ch. 2-3) and our own pose law
@@ -24,7 +25,7 @@
 use serde_json::Value;
 
 /// Below this, an angle (degrees) or a component is zero.
-pub(crate) const DUST: f64 = 1e-9;
+const DUST: f64 = 1e-9;
 
 /// The largest turn (deg) of either tilt rotary between two poses of one
 /// cut, beyond the angle between their tool axes. The two joint
@@ -64,7 +65,7 @@ pub struct Rotary {
 /// Y. None when the machine does not state both.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chain {
-    pub(super) pair: Option<(Rotary, Rotary)>,
+    pair: Option<(Rotary, Rotary)>,
 }
 
 /// A finite number out of a JSON value, or nothing.
@@ -104,6 +105,103 @@ fn tilting(rotaries: &[Value], letter: &str, k: usize) -> Option<Rotary> {
         turns_part: r.get("turnsPart").and_then(Value::as_bool),
         table_rh: r.get("signConvention").and_then(Value::as_str) == Some("table_rh"),
     })
+}
+
+/// A finite pose angle as it is read back from the serialized stream:
+/// the word's 0.001 deg lattice, the same rounding the post's stream
+/// dump applies to every angle it writes.
+#[must_use]
+pub fn lattice_angle(v: f64) -> f64 {
+    (v * 1000.0).round() as i64 as f64 / 1000.0
+}
+
+/// The nest of the pair: see [`TiltNest`].
+#[must_use]
+pub fn tilt_nest(a: &Rotary, b: &Rotary) -> TiltNest {
+    let b_on_a = b.parent.as_deref() == Some("A");
+    let a_on_b = a.parent.as_deref() == Some("B");
+    let outer_a = match (a.turns_part, b.turns_part) {
+        // A head chain: the parent is the outer factor.
+        (Some(false), Some(false)) if b_on_a => true,
+        (Some(false), Some(false)) if a_on_b => false,
+        // A table chain: the rotary nearest the work is the outer factor.
+        (Some(true), Some(true)) if b_on_a => false,
+        (Some(true), Some(true)) if a_on_b => true,
+        // A table under a head: the table is the outer factor.
+        (Some(true), Some(false)) => true,
+        (Some(false), Some(true)) => false,
+        _ => return TiltNest::Unstated,
+    };
+    if outer_a { TiltNest::AOuter } else { TiltNest::Letters }
+}
+
+/// The solution of one pose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    /// The joint angles [A, B, C] the post writes (unsigned, at the
+    /// word's 0.001 deg).
+    pub joints: [f64; 3],
+    /// True when the joints are the letters as they come (no branch was
+    /// chosen): the post keeps its own record of the pose.
+    pub letters: bool,
+    /// The held state after this pose.
+    pub held: Option<[f64; 2]>,
+    /// The refusal of a cut that has no continuous branch from the held
+    /// angles to this pose. The joints are still the nearest solution.
+    pub broken: Option<String>,
+}
+
+fn snap(v: f64) -> f64 {
+    if v.abs() < DUST { 0.0 } else { v }
+}
+
+fn wrap(v: f64) -> f64 {
+    let mut x = v % 360.0;
+    if x > 180.0 {
+        x -= 360.0;
+    } else if x <= -180.0 {
+        x += 360.0;
+    }
+    x
+}
+
+/// The word the control reads for `angle`: signed, at 0.001 deg.
+fn word(r: &Rotary, angle: f64) -> f64 {
+    lattice_angle(if r.table_rh { -angle } else { angle })
+}
+
+fn in_travel(r: &Rotary, angle: f64) -> bool {
+    let w = word(r, angle);
+    r.travel.is_none_or(|(lo, hi)| (lo..=hi).contains(&w))
+}
+
+/// The principal solution [A, B] (B in -90..90) of Rx(A)·Ry(B)·Z for the
+/// axis of the pose-law letters `a`, `b`, at the word's 0.001 deg.
+fn principal(a: f64, b: f64) -> [f64; 2] {
+    if a.abs() <= DUST || b.abs() <= DUST {
+        // One factor is the identity: the two products are equal.
+        return [a, b];
+    }
+    let (sa, ca) = a.to_radians().sin_cos();
+    let (sb, cb) = b.to_radians().sin_cos();
+    let v = [sb * ca, -sa, cb * ca];
+    let b1 = v[0].clamp(-1.0, 1.0).asin();
+    let a1 = if b1.cos() < 1e-12 { 0.0 } else { (-v[1]).atan2(v[2]) };
+    [lattice_angle(snap(a1.to_degrees())), lattice_angle(snap(b1.to_degrees()))]
+}
+
+/// The tool axis of the joints [A, B] on the chain Rx(A)·Ry(B)·Z.
+fn chain_axis(j: [f64; 2]) -> [f64; 3] {
+    let (sa, ca) = j[0].to_radians().sin_cos();
+    let (sb, cb) = j[1].to_radians().sin_cos();
+    [sb, -sa * cb, ca * cb]
+}
+
+/// The angle (deg) between the tool axes of two joint poses.
+fn axis_change(from: [f64; 2], to: [f64; 2]) -> f64 {
+    let (u, v) = (chain_axis(from), chain_axis(to));
+    let dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    dot.clamp(-1.0, 1.0).acos().to_degrees()
 }
 
 impl Chain {
@@ -217,102 +315,4 @@ impl Chain {
         });
         Ok(Step { joints: [chosen[0], chosen[1], c], letters: false, held: Some(chosen), broken })
     }
-}
-
-/// The nest of the pair: see [`TiltNest`].
-#[must_use]
-pub fn tilt_nest(a: &Rotary, b: &Rotary) -> TiltNest {
-    let b_on_a = b.parent.as_deref() == Some("A");
-    let a_on_b = a.parent.as_deref() == Some("B");
-    let outer_a = match (a.turns_part, b.turns_part) {
-        // A head chain: the parent is the outer factor.
-        (Some(false), Some(false)) if b_on_a => true,
-        (Some(false), Some(false)) if a_on_b => false,
-        // A table chain: the rotary nearest the work is the outer factor.
-        (Some(true), Some(true)) if b_on_a => false,
-        (Some(true), Some(true)) if a_on_b => true,
-        // A table under a head: the table is the outer factor.
-        (Some(true), Some(false)) => true,
-        (Some(false), Some(true)) => false,
-        _ => return TiltNest::Unstated,
-    };
-    if outer_a { TiltNest::AOuter } else { TiltNest::Letters }
-}
-
-/// The solution of one pose.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Step {
-    /// The joint angles [A, B, C] the post writes (unsigned, at the
-    /// word's 0.001 deg).
-    pub joints: [f64; 3],
-    /// True when the joints are the letters as they come (no branch was
-    /// chosen): the post keeps its own record of the pose.
-    pub letters: bool,
-    /// The held state after this pose.
-    pub held: Option<[f64; 2]>,
-    /// The refusal of a cut that has no continuous branch from the held
-    /// angles to this pose. The joints are still the nearest solution.
-    pub broken: Option<String>,
-}
-
-fn snap(v: f64) -> f64 {
-    if v.abs() < DUST { 0.0 } else { v }
-}
-
-fn wrap(v: f64) -> f64 {
-    let mut x = v % 360.0;
-    if x > 180.0 {
-        x -= 360.0;
-    } else if x <= -180.0 {
-        x += 360.0;
-    }
-    x
-}
-
-/// A finite pose angle as it is read back from the serialized stream:
-/// the word's 0.001 deg lattice. The serialized stream carries this
-/// word (the post's `milli_units`), so a solve that reads the letters
-/// rounds them the way the machine reads them.
-#[must_use]
-pub fn lattice_angle(v: f64) -> f64 {
-    (v * 1000.0).round() as i64 as f64 / 1000.0
-}
-
-/// The word the control reads for `angle`: signed, at 0.001 deg.
-fn word(r: &Rotary, angle: f64) -> f64 {
-    lattice_angle(if r.table_rh { -angle } else { angle })
-}
-
-fn in_travel(r: &Rotary, angle: f64) -> bool {
-    let w = word(r, angle);
-    r.travel.is_none_or(|(lo, hi)| (lo..=hi).contains(&w))
-}
-
-/// The principal solution [A, B] (B in -90..90) of Rx(A)·Ry(B)·Z for the
-/// axis of the pose-law letters `a`, `b`, at the word's 0.001 deg.
-fn principal(a: f64, b: f64) -> [f64; 2] {
-    if a.abs() <= DUST || b.abs() <= DUST {
-        // One factor is the identity: the two products are equal.
-        return [a, b];
-    }
-    let (sa, ca) = a.to_radians().sin_cos();
-    let (sb, cb) = b.to_radians().sin_cos();
-    let v = [sb * ca, -sa, cb * ca];
-    let b1 = v[0].clamp(-1.0, 1.0).asin();
-    let a1 = if b1.cos() < 1e-12 { 0.0 } else { (-v[1]).atan2(v[2]) };
-    [lattice_angle(snap(a1.to_degrees())), lattice_angle(snap(b1.to_degrees()))]
-}
-
-/// The tool axis of the joints [A, B] on the chain Rx(A)·Ry(B)·Z.
-fn chain_axis(j: [f64; 2]) -> [f64; 3] {
-    let (sa, ca) = j[0].to_radians().sin_cos();
-    let (sb, cb) = j[1].to_radians().sin_cos();
-    [sb, -sa * cb, ca * cb]
-}
-
-/// The angle (deg) between the tool axes of two joint poses.
-fn axis_change(from: [f64; 2], to: [f64; 2]) -> f64 {
-    let (u, v) = (chain_axis(from), chain_axis(to));
-    let dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
-    dot.clamp(-1.0, 1.0).acos().to_degrees()
 }

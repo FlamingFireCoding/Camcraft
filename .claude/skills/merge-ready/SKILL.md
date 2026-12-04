@@ -1,9 +1,11 @@
 ---
 name: merge-ready
-description: Merge the open pull requests labelled `merge-ready`, as the merger of the base branch. Lists every open `merge-ready` PR, checks the counted review of each, plans the merge order with `cargo xtask merge-plan` (so as few PRs as possible need a refresh and a delta review), then merges through the `coor` merge queue in batches of at most four, with the six merge loop conditions read at GitHub before each merge and a wait for a green post-merge run after each batch. A safety-floor PR or a breaking PR merges alone. It asks the maintainer only where AGENTS.md says that he decides (a PR that changes stock simulation, a collision or gouge check or posted G-code, a `P1` PR, a breaking PR, an outside PR, a `.github` / scripts / new-dependency change) and merges the others without a question. Use when the user says "/merge-ready", "merge the ready PRs", "go through the merge-ready PRs", "which PRs can we merge", asks for a merge order, or when the merger runs its merge loop.
+description: Merge the open pull requests labelled `merge-ready`, as the merger of the base branch. Lists every open `merge-ready` PR, checks the counted review of each, plans the merge order with `cargo xtask merge-plan` (so as few PRs as possible need a refresh and a delta review), then merges through the `coor` merge queue in batches of at most four, with the six merge loop conditions read at GitHub before each merge and a wait for a green post-merge run after each batch. A safety-floor PR or a breaking PR merges alone, unless a maintainer bulk-merge line is in force. It asks the maintainer only where AGENTS.md says that he decides (a PR that changes stock simulation, a collision or gouge check or posted G-code, a `P1` PR, a breaking PR, an outside PR, a `.github` / scripts / new-dependency change) and merges the others without a question. Use when the user says "/merge-ready", "merge the ready PRs", "go through the merge-ready PRs", "which PRs can we merge", asks for a merge order, or when the merger runs its merge loop.
 ---
 
 # merge-ready - merge the `merge-ready` PRs
+
+Read first: `docs/process/merge.md`, `docs/process/review.md` (AGENTS.md **Process layers**).
 
 Part of the repository (`.claude/skills/merge-ready/`), so every agent and
 every fork runs the same procedure and gets the same order. It needs
@@ -34,7 +36,7 @@ zero:
 
 1. **Batch, don't trickle.** Collect the whole set first, then merge it in
    the planned order, in batches of at most four (AGENTS.md **Merge batches
-   are small**).
+   are small**), or in one bulk under AGENTS.md **Maintainer bulk merge**.
 2. **A PR that merges cleanly needs nothing.** GitHub's merge commit of an
    unchanged, reviewed head is not a new head: no refresh, no delta. Merge
    the largest cleanly-merging set first (wave 1).
@@ -337,6 +339,13 @@ set before merging: the plan changes.
 
 **Batches** (AGENTS.md **Merge batches are small**, **Post-merge hold**):
 
+- **Bulk first.** Before the first batch, read the newest `Maintainer:`
+  lines on #681 at GitHub. If a bulk-merge line is in force, AGENTS.md
+  **Maintainer bulk merge** says what it lifts, its scope and what stays.
+  Read that rule; do not work from a copy here. Merge the bulk in the
+  planned order, still through the queue, with the merge loop conditions
+  before each merge. Name the line in each merge comment.
+
 - A batch is at most four PRs on one base branch, in the planned order.
 - A PR under the safety floor (posted G-code, a collision or gouge check,
   stock simulation, geometry) merges alone, as a batch of one. A breaking
@@ -450,7 +459,7 @@ merge, and the report says which one.
    `PROCESS_VERSION` PR of a batch needs no counted review and no quick
    gate (conditions 2 and 4): you read its one-line diff.
 6. The red main hold, the post-merge hold and the batch size permit it
-   (step 0 and "Batches" above). Read the `main is red` issues again now.
+   (step 0 and "Batches" above; AGENTS.md **Maintainer bulk merge**). Read the `main is red` issues again now.
 
 **The merge comment.** After each merge, post one PR comment: `Merged by the
 merge loop · class <SAME | MECHANICAL | DELTA | reviewed head> · relies on
@@ -611,7 +620,7 @@ PR counts in the batch of four, and the post-merge hold applies as above:
   new `main`, open and merge the one-line PR `chore(process): PROCESS_VERSION
   <n>`, then post the `PROCESS_VERSION <n>` · PR #M (each process PR of the
   batch) · what changed · what a fork must do · reload (each running
-  session reloads `AGENTS.md`, `.claude/agents/` and `.claude/skills/`; a
+  session reloads `AGENTS.md`, `docs/process/`, `.claude/agents/` and `.claude/skills/`; a
   fork runs `fork-sync`) comment on the pinned issue #681, as AGENTS.md
   says. Never bump the file inside a PR (#1153).
 - **Don't refresh the rest.** Open PRs this batch turned `CONFLICTING` and

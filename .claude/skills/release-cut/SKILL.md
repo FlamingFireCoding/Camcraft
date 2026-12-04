@@ -5,6 +5,8 @@ description: Cut a CamCraft minor or major release, step by step - the cut list 
 
 # release-cut - PR review, merge to main, tag
 
+Read first: `docs/process/release.md` (AGENTS.md **Process layers**).
+
 The rules are in AGENTS.md "Commits and Releases": "Versioning is semantic",
 "When to cut", "A cut goes PR review -> merge to main -> tag", "Every cut tag
 is published". This skill has the procedure. If the two disagree, AGENTS.md

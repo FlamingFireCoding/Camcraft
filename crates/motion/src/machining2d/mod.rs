@@ -70,6 +70,7 @@ mod contour_entry;
 mod contour_link;
 mod contour_params;
 mod contour_peck;
+mod contour_run_pick;
 mod contour_run_side;
 mod contour_run_stock;
 mod contour_start;
@@ -141,6 +142,7 @@ mod sketch_trace;
 mod slots;
 mod slot_band;
 mod trace_avoid;
+mod trace_picks;
 mod slot_ends;
 mod slot_lap;
 mod slot_picks;
@@ -194,7 +196,7 @@ pub use contour_avoid_open::{contour_along_chain_avoid, contour_open_run_avoid, 
 pub use contour_avoid_whole::contour_whole_bodies_with_avoid;
 pub use contour_whole::{contour_whole_bodies, contour_whole_bodies_with};
 pub use contour_finish::{
-    BandKind, ContourFinish, MAX_CONTOUR_SPRING_PASSES, MAX_FINISH_PASSES, PickedPart, RadialBand, contour_finish_bands,
+    BandKind, ContourFinish, MAX_CONTOUR_SPRING_PASSES, MAX_FINISH_PASSES, PickedPart, RadialBand, contour_finish_bands, contour_finish_each,
     finish_feed_refusal, finish_schedule,
 };
 pub use contour_auto::{auto_side, AutoSide, AUTO_BAND, AUTO_PROBE_DZ};
@@ -252,6 +254,7 @@ pub use slot_band::slot_centre_band;
 pub use pocket_plan::pocket_tool_fits;
 pub use slots::{chord_clears, slot, trace, SlotParams, TraceParams};
 pub use trace_avoid::trace_avoid;
+pub use trace_picks::trace_picked;
 pub use slot_ends::extended_ends as slot_extended_ends;
 pub use slot_picks::picked_ends as slot_picked_ends;
 pub use slot_picks::trochoidal_slot_starts_at_a;

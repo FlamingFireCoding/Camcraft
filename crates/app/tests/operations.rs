@@ -14,6 +14,11 @@
 //! -- --ignored`).
 
 mod common;
+// #5189 and its duplicate #5158: an opening under a declared hole is not a wall of it.
+#[path = "operations/hole_over_opening.rs"]
+mod hole_over_opening;
+#[path = "operations/coaxial_hole.rs"]
+mod coaxial_hole;
 #[path = "operations/chord_tolerance.rs"]
 mod chord_tolerance;
 #[path = "operations/rotary_contact.rs"]

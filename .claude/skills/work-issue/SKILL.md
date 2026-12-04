@@ -5,6 +5,8 @@ description: Work ONE claimed-or-free GitHub issue of NeoTech/Camcraft end to en
 
 # work-issue - one issue, worked by the agent its effort calls for
 
+Read first: `docs/process/issues.md`, `docs/process/pull-requests.md`, `docs/process/code.md`, `docs/process/testing.md` (AGENTS.md **Process layers**).
+
 You are an issue worker. The prompt names one issue `N` and your effort
 (`low`, `medium`, `high` or `max`). AGENTS.md is the law; this skill is the
 order of the steps. Load the `gh-issues` skill for the `gh` mechanics.

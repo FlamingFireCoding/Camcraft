@@ -394,6 +394,7 @@ impl Script {
             } else {
                 1.0
             };
+            let g = leg_frac(s.rl, f, s.secs);
             Frame {
                 pos: at_seg(s, leg_frac(s.pl, f, s.secs)),
                 op: Some(s.op),
@@ -402,9 +403,8 @@ impl Script {
                     None => Readout::Rapid,
                 },
                 done: false,
-                axis: seg_axis(s, leg_frac(s.rl, f, s.secs)),
+                axis: seg_axis(s, g),
                 rot: s.rot.map(|(w0, w1)| {
-                    let g = leg_frac(s.rl, f, s.secs);
                     [w0[0] + (w1[0] - w0[0]) * g, w0[1] + (w1[1] - w0[1]) * g, w0[2] + (w1[2] - w0[2]) * g]
                 }),
                 work: s.work,
@@ -580,8 +580,8 @@ fn delta(a: Point3, b: Point3) -> Point3 {
 /// through the machine's deg/min rates (the tilt chain's joints on a
 /// chain machine, the letters on every other - #4500), and a move with
 /// nothing to say (no usable feed where a feed belongs) falls back to
-/// the rapid law on its linear legs - never zero, never a hang. The
-/// move takes the longer leg and waits for it: coordinated motion.
+/// the rapid law on its linear legs - never zero, never a hang. The move
+/// takes the longer leg and waits for it: coordinated motion.
 fn move_legs(m: &Move, tr: &Traverse, dabc: [f64; 3]) -> (f64, f64) {
     let rl = match m.kind {
         MoveKind::Rapid => tr.rot_secs(dabc, true),
@@ -615,12 +615,12 @@ pub fn script<'a>(
     // and `verify` reads an unposed move as vertical with.
     let mut held = [0.0f64; 3];
     // #4500: the machine's JOINT words alongside them - the same solve
-    // the post's `chainAngles` and the travel check run over the walk's
-    // letters (`cl::tilt_chain`), with the same fresh per-section held
-    // the check's `JointTrack` starts with. One held state, one law:
-    // the words carry across the ops like the letters, and a seg whose
-    // letters hold holds its words too - no seg draws a turn that no
-    // word commands, and none charges a rotary leg for one.
+    // the post's `chainAngles` and the travel check run over the
+    // commanded letters (`cl::tilt_chain`). The words ride the modal
+    // law `held` rides: they carry through rapids and connectors, and
+    // each leaning feed solves from the held state the check keeps.
+    // A machine without the chain never solves: the words are the
+    // letters, and the timeline is the letter law bit for bit.
     let mut words = [0.0f64; 3];
     for (name, t) in ops {
         let Some(path_start) = t.start() else {
@@ -664,16 +664,14 @@ pub fn script<'a>(
             cum += secs;
             sc.cum.push(cum);
         }
-        // The walk's branch state: a fresh per-section held, as the
-        // check's `JointTrack` starts one and the post clears
-        // `_tiltHeld` at each section's start. The joint words
-        // themselves never reset: they carry across the sections with
-        // the letters.
-        let mut chain_held: Option<[f64; 2]> = None;
-        let mut warned_refusal = false;
         // One seg per move, index-aligned with the move list: the
         // dwell pass below addresses segments by move index.
         let seg0 = sc.segs.len();
+        // The check's held state, fresh for this program (the post's
+        // engine resets it at each SECTION): each lean solves from the
+        // last leaning pose of this program alone (#4500).
+        let mut chain_held: Option<[f64; 2]> = None;
+        let mut warned_refusal = false;
         let mut here = path_start;
         for m in &t.moves {
             if sc.segs.len() >= MAX_SIM_SEGS {
@@ -707,18 +705,31 @@ pub fn script<'a>(
             } else {
                 held
             };
-            // #4500: the machine's joint words for this pose - the same
+            // #4500: the machine's joint words for this move - the same
             // `Chain::solve` the prelude's `chainAngles` and the travel
-            // check run over the canonical letters. A machine without a
+            // check run over the commanded letters. A machine without a
             // tilt chain never solves, and a pose the solve refuses
             // (the post refuses the whole program there) falls back to
             // the letters - the display invents no word and no wait.
-            let mut jnext = None;
-            if tr.chain.has_pair() {
-                match tr.chain.solve(next, chain_held, m.kind != MoveKind::Rapid) {
+            // A rapid or a corrupt move commands no angle: the words
+            // hold, as the letters do.
+            let (jnext, words1) = if !m.is_finite() || m.kind == MoveKind::Rapid {
+                (tr.chain.has_pair().then_some(words), words)
+            } else if m.rotary.is_some() || !tr.chain.has_pair() {
+                (None, next)
+            } else if next == held {
+                // The words follow the letters' own modal law: a move
+                // whose letters hold holds its words too, so no move
+                // charges a rotary leg for a turn that no word commands
+                // (the round-5 probe: op 2's first move at the last
+                // program's lean charged 0.59049 s where the letters
+                // held [10, 20]).
+                (Some(words), words)
+            } else {
+                match tr.chain.solve(next, chain_held, true) {
                     Ok(s) => {
                         chain_held = s.held;
-                        jnext = Some(s.joints);
+                        (Some(s.joints), s.joints)
                     }
                     Err(why) => {
                         if !warned_refusal {
@@ -730,15 +741,10 @@ pub fn script<'a>(
                             );
                             warned_refusal = true;
                         }
+                        (None, next)
                     }
                 }
-            }
-            // The words follow the letters' own modal law: a move whose
-            // letters hold holds its words too, so no move charges a
-            // rotary leg for a turn that no word commands (the round-5
-            // probe: op 2's first move at the last program's lean
-            // charged 0.59049 s where the letters held [10, 20]).
-            let words1 = if next == held { words } else { jnext.unwrap_or(next) };
+            };
             let dabc = [words1[0] - words[0], words1[1] - words[1], words1[2] - words[2]];
             let (pl, rl) = if m.is_finite() {
                 move_legs(m, tr, dabc)
@@ -761,7 +767,7 @@ pub fn script<'a>(
                 abc: (held, next),
                 pl,
                 rl,
-                rot: jnext.map(|_| (words, words1)),
+                rot: jnext.map(|j| (words, j)),
                 work: None,
             });
             held = next;
@@ -1444,3 +1450,7 @@ mod tests {
         assert_eq!(sc.at(f64::NAN).work, None);
     }
 }
+
+#[cfg(test)]
+#[path = "sim_tests.rs"]
+mod sim_tests;

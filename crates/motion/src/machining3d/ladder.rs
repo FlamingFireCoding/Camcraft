@@ -218,8 +218,8 @@ pub(super) fn ladder(
             first_pass,
             prev_z,
             prev_cut: prev_state.as_ref().map(|(q, _)| *q),
-            // #1950: non-centre-cutting tool keeps own entry law.
-            air: lp.air_entry && p.links.approach.center_cutting,
+            // #1950: every tool takes the air entry, proved at the seated start.
+            air: hsm::air_at(&mut b, lp.air_entry, stock, entry, r),
             restart: false,
         };
         let mut lvl = LevelCtx {

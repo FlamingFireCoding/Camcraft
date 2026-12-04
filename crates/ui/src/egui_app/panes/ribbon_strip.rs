@@ -114,15 +114,19 @@ pub fn ribbon(
         }
     }
     // Group captions (#948): under each group's cells when they fit the
-    // group's span. A single-door group (Milling 2D, Drilling ...) is one
+    // group's span and its GAP / 2 bleed (ribbon_layout). A single-door group (Milling 2D, Drilling ...) is one
     // narrow cell that already names its section, so its caption is
     // skipped rather than run under the neighbour's.
     let caption_top = body.top() + pal.ribbon_cell_top_gap + pal.cell_h + pal.ribbon_caption_gap;
     for (mid, width, title) in captions {
         painted::caption(ui, mid, width, title, body, pal, caption_top);
     }
+    // The dividers part the cells and stop above the caption row: a
+    // caption may bleed GAP / 2 past its span (ribbon_layout, #659).
+    // `divider` ends its line 4 px above the rect's bottom.
+    let cells_band = Rect::from_min_max(body.min, egui::Pos2::new(body.right(), caption_top + 4.0));
     for dx in dividers {
-        painted::divider(ui.painter(), dx, body, pal);
+        painted::divider(ui.painter(), dx, cells_band, pal);
     }
     section_drop(ui, state, pal, base, &drops, before);
     // The View door's dropdown (layout.rs): the panel toggles and the
@@ -184,7 +188,7 @@ pub fn ribbon(
             egui::Align2::RIGHT_CENTER,
             top,
             egui::FontId::proportional(pal.font_row),
-            pal.text_faint,
+            pal.text_dim,
         );
         if !bottom.is_empty() {
             painter.text(
@@ -192,7 +196,7 @@ pub fn ribbon(
                 egui::Align2::RIGHT_CENTER,
                 bottom,
                 egui::FontId::proportional(pal.font_row),
-                pal.text_faint,
+                pal.text_dim,
             );
         }
     }

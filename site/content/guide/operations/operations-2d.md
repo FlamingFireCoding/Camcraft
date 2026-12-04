@@ -116,13 +116,19 @@ arcs with a straight move outside the facing area.
 **Do not touch** is on **Geometry > Boundary > Boundaries**. Choose
 **Pick protected**, pick model faces or edge chains, then choose **Done**
 and **Apply**. **Clearance** adds space around the full tool assembly
-(flutes, shank and holder). Facing rows stop short of protected items;
-the material there stays unfaced. CamCraft refuses a cut with no safe
-facing room. Protected items stay highlighted while the operation is selected.
+(flutes, shank and holder). Facing rows stop short of protected items when
+every level keeps safe room; the material there stays unfaced. When a
+protected item blocks one or more lower facing levels so the face would stop
+above **Cut Z**, CamCraft refuses the operation by name
+(`cannot face down to Cut Z <floor> clear of protected 'Do not touch' <names>: <n> lower facing level(s) have no safe room, so the face would stop at Z <reached> - set Cut Z to <reached>, use a smaller clearance, or remove the item`)
+instead of stopping short with a note alone. When no level has safe facing
+room, CamCraft refuses with
+`cannot face clear of protected 'Do not touch' <names>: no safe facing room remains`.
+Protected items stay highlighted while the operation is selected.
 
 **Common refusals:** "staged facing needs a positive stepdown";
 "staged top below the finished height"; "clearance plane not above the
-first cut level".
+first cut level"; "cannot face down to Cut Z ... clear of protected 'Do not touch' ...".
 
 ## 2D Contour
 
@@ -275,9 +281,16 @@ the ramp angle, the path instead uses a grazing dive at the lead-in and
 names the reason. Inspect these notes and the generated descent. This does
 not promise a ramp between every ring at the same depth.
 
-With control or wear compensation, Ramp and Helix entries or level
-transitions are refused. Use a supported entry and transition instead;
-do not remove the compensation check to obtain a path.
+With control or wear compensation (**In control (G41/G42)** or
+**Wear (G41/G42)** under **Lead in / Lead out > Cutter compensation >
+Compensation**), Ramp and Helix entries (**Entry > Type**) or level
+transitions (**Linking > Level to level**) are refused by name
+(`<control|wear> compensation does not ride a <Ramp|Helix> <entry|level transition> - its descent runs on the lead-in and the ring before G41/G42 engages, so the register does not apply to it; pick the Plunge or Arc <entry|level transition>, or Computer compensation`).
+Because the ramp descends along the lead-in and the ring before G41/G42
+engages, the control's cutter-radius or wear register does not apply to that
+descent and could cut into the finished wall. Use a **Plunge** or **Arc**
+entry and transition, or switch to **In computer** compensation; do not
+remove the compensation check to obtain a path.
 
 <div class="guide-pair">
 
@@ -292,7 +305,7 @@ do not remove the compensation check to obtain a path.
 **Common refusals:** "the bore is narrower than the tool - switch Side to
 Outside or pick a smaller tool"; "cannot cut the gap at (x, y): it is
 narrower than the tool's ... diameter"; "a Contour's open boundary must be
-an open chain".
+an open chain"; "<control|wear> compensation does not ride a <Ramp|Helix> <entry|level transition>".
 
 2D Contour takes **Do not touch** faces and edges (Geometry tab,
 **Boundaries**). The full tool stays clear of them on cuts, leads, links
@@ -367,9 +380,17 @@ It is the same option as on 2D Offset:
   Outside containment, the outer edge is the stock edge.
 - **Inside** starts at the island or part wall and works out.
 
-Only the ring strategies (Waterline, Offset rings) have a ring order.
-Zigzag rows and rest machining keep their own order. When you set Inside
-or Outside on them, the path notes say that the option is not used.
+Only the ring strategies (Waterline, Offset rings) have a ring order. For
+ring passes around a part, a ring link that cannot stay at depth lifts to
+the **Between passes** plane (**Lead in / Lead out > Linking > Between
+passes**): **Clearance plane** lifts to the clearance height, and **Retract
+plane** or **Keep down** lifts to the retract plane, with the plane named in
+the grouped lift note. Selecting **Helix**, **Ramp** or **Plunge** with
+**Inside** or **Outside** on Waterline or Offset rings keeps that entry and
+raises one advisory warning (`entry_not_recommended`) recommending **Arc**.
+Zigzag rows and rest machining keep their own order and their earlier links.
+When you set Inside or Outside on them, the path notes say that the option
+is not used.
 
 **Do not touch** also applies to 2D Pocket, including rest machining.
 On **Geometry > Boundary > Boundaries**, choose **Pick protected** and
@@ -387,9 +408,25 @@ Each missed corner is named once, even across several levels. The
 material remains at that corner. Inspect the path and change the tool,
 boundary or relief choice as needed; regenerate and verify before posting.
 
-**Common refusals:** "pocket is narrower than the tool"; "stepover leaves
-bands the tool cannot reach"; a pick that "projects to a line from above
-and bounds no area".
+**Edit-time tool fit warning:** when a 2D Pocket's tool has no position
+inside the exact region that Generate will cut (after subtracting tool
+radius and **Stock to leave**), CamCraft warns at edit time instead of
+waiting for a generation refusal. The same advice appears on the operation's
+**Geometry** tab in the app and as a top-level `warning` field on MCP
+`add_operation`, `edit_operation`, `set_tool` and `set_operation_area`
+replies (`<op>: the tool '<tool>' is <d> wide and has no position inside the pocket[ with <leave> left on each wall]; Generate will refuse it as narrower than the tool - choose a smaller tool or less stock to leave`).
+The edit still succeeds and stays undoable. No warning is raised when the
+tool fits (for example with **Outside** containment that cuts from air),
+when rest machining is on, or when the generator region cannot be built at
+edit time (such as a tilted 3+2 frame, a rotated WCS or a sketch contour),
+so a legal pocket is never warned by a rough estimate.
+
+**Common refusals:** "pocket is narrower than the tool" (for a stock-source
+band around a part, the refusal names the stock band, tool diameter, stock
+to leave per wall and, on a rectangular band, the minimum side width, and
+suggests a smaller tool, a wider stock margin or a 2D Contour); "stepover
+leaves bands the tool cannot reach"; a pick that "projects to a line from
+above and bounds no area".
 
 Pocket, 2D Adaptive and 2D Offset can also use two open part edges as the
 walls of a band. The stock outline closes its ends. Both walls must be
@@ -595,6 +632,68 @@ file keeps the value. Agents set it as
 `add_operation`. A negative value is refused by name: "the approach
 distance outside the stock must be zero or a positive length in mm".
 
+**In-plane ring links and named lifts:** for Waterline and Offset rings
+passes around a part (on 2D Offset, 2D Pocket and 2D Adaptive ring
+fallback) with **Pass starts at** set to **Inside**, **Outside** or
+**Auto**, rings stay at depth and link in the cut plane. On **Inside** and
+**Outside**, where the stock edge sits near a curved part wall, CamCraft
+reads the part wall as one wall (using a 10 um boundary tolerance that
+covers arc-flattening differences on both sides) instead of splitting off
+tiny wall stretches; this avoids lifting across the part to tiny stretches
+and plunging into material there. CamCraft proves either a straight feed
+chord through air or already-cut material, or a walk along the edge of the
+area within **Max stay-down distance** that does not cut the full tool
+width. The tool lifts only when no in-plane link can be proved, following
+**Lead in / Lead out > Linking > Between passes**: it lifts to the
+clearance height when **Between passes** is **Clearance plane**, or to the
+retract plane when **Between passes** is **Retract plane** or **Keep down**.
+Lifts are grouped by reason and plane. Each group adds one note that names
+the plane (`the tool lifted to the clearance height` or
+`the tool lifted to the retract plane`), lift count, first lift position and
+the reason (leaving the clear area, hitting a Do not touch fixture, crossing
+a planned cut, cutting uncut stock at full tool width, exceeding the maximum
+stay-down distance, or no certified area). Closed pockets, Zigzag rows and
+Adaptive spirals keep their earlier links.
+
+**Arc entry in air:** on ring passes around a part with **Pass starts at**
+set to **Inside** or **Outside** (or **Auto** once resolved), choosing
+**Entry > Type = Arc** gives an **Arc** entry that plunges in air outside
+the stock box by tool radius plus **Approach distance**, feeds down to cut
+depth, and moves in the cut plane onto the first ring with a tangent G17
+arc. **Arc radius** defaults to the tool diameter (`Auto`) and **Arc
+sweep** defaults to 90 degrees (`Auto`, up to 90 degrees); if the nominal
+radius does not fit, CamCraft tries up to four successive halvings and
+adds a note when it uses a smaller radius. The nominal radius and these
+four smaller radii give at most five trials. When no air entry fits on
+**Outside** with **Arc**, generation refuses by name
+(`entry refused: no air room for an Outside entry...`) instead of falling
+back to a helix or ramp; on a re-entry after a lift onto material, it tries
+an air lead first, then plunging onto the floor already cut at that depth,
+and refuses by name if neither fits. On **Inside** with **Arc**, when no air
+entry fits, CamCraft uses a named Helix or Ramp stand-in (advisory warning
+`entry_stand_in`) or refuses by name if neither fits.
+
+**Automatic switch to Arc on 2D Offset:** changing **Pass starts at** from
+**Auto** to **Inside** or **Outside** while **Entry > Type** is still the
+default **Helix** switches **Entry** to **Arc** automatically when you
+choose **Apply** or **Generate** (one Undo step restores both **Auto** and
+**Helix**). The same switch applies on MCP `add_operation` and
+`edit_operation` when `"entry"` is omitted. CamCraft keeps your chosen entry
+when `"entry"` is set explicitly in the same MCP call, when a cut recipe is
+applied, when **Plunge** or **Ramp** was already chosen, when you switch
+back to **Auto**, or when you select **Helix** again after moving to
+**Inside** or **Outside**.
+
+**Explicit Helix, Ramp or Plunge entry:** all four entry types (**Plunge**,
+**Ramp**, **Helix** and **Arc**) stay selectable on **Lead in / Lead out >
+Entry > Type**. When **Pass starts at** is **Inside** or **Outside** and you
+keep **Helix**, **Ramp** or **Plunge**, CamCraft runs the selected entry as
+chosen (there is no automatic dead-end ramp fallback), shows the Arc
+recommendation directly below **Type** on the **Lead in / Lead out** page of
+**2D Offset**, and raises one non-blocking advisory warning at generation
+(`entry_not_recommended`: `Pass starts at <Inside|Outside>: the <Plunge|Ramp|Helix> entry is used as selected, but Arc is recommended, because an Arc entry starts in the air outside the stock where it fits and never plunges into the material`).
+The post is not held for this advisory warning once the cut is verified.
+
 **Do not touch** (Geometry tab, **Boundaries**): pick faces or edge chains
 to protect from every cut, plunge, ramp, helix, keep-down and rapid link
 across the full tool assembly (flutes, shank and holder). **Clearance**
@@ -657,8 +756,21 @@ the viewport marks A and B with crosses and draws the line between them.
 The marks follow each edit before you choose Apply. They are display only;
 the committed edit is the undoable parameter change.
 
+**Edit-time width and allowance check:** changing **Slot width**, **Stock to
+leave** or **Floor radius** checks tool fit when you commit the edit (in the
+app on **Apply** and through MCP `edit_operation`), leaving the document
+unchanged if the tool cannot fit. The available room is
+`width - 2 * stock_to_leave`; a full-width centreline cut where the tool
+diameter equals that room is allowed, and any wider tool is refused by name
+(`the tool '<tool>' is <d> wide and the slot is <w> wide[ with <leave> left on each wall]: choose a tool of <room> or less`,
+or `no tool fits - make the stock to leave smaller` when
+`width - 2 * stock_to_leave <= 0`). Editing unrelated fields such as feeds
+or heights on an existing narrow slot still succeeds so older operations
+stay editable.
+
 **Common refusals:** "slot is narrower than the tool"; "slot width must be
-positive".
+positive"; "the tool '...' is ... wide and the slot is ... wide: choose a
+tool of ... or less".
 
 **Floor radius** makes a round-bottom slot (a radius groove), cut with a
 ball end mill. Zero is a flat floor. Bottom Z is the lowest point of the

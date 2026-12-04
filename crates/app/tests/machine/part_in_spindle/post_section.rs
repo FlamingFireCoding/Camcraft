@@ -6,12 +6,12 @@
 use super::*;
 
 const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/nc/tormach/part_in_spindle_stations.nc");
-const LEFT: &str = "TURN-LEFT";
+pub(super) const LEFT: &str = "TURN-LEFT";
 const RIGHT: &str = "TURN-RIGHT";
 
 /// The bar on a mill that states its safe Z, in part-in-spindle mode
 /// with a rated collet, and two fixed-rpm inserts in the library.
-fn bench() -> (World, History) {
+pub(super) fn bench() -> (World, History) {
     let world = new_world();
     let mut h = History::default();
     // A 32 mm long bar of stock; the part ends 2 mm below its free end,
@@ -43,12 +43,12 @@ fn bench() -> (World, History) {
     (world, h)
 }
 
-fn face(world: &World, h: &mut History, name: &str, tool: &str) {
+pub(super) fn face(world: &World, h: &mut History, name: &str, tool: &str) {
     h.execute(world, create(world, name, tool, facing()).expect("turning is admitted"));
     h.execute(world, GenerateOperation::new(world, name).expect("generate"));
 }
 
-fn post(world: &World, tag: &str) -> Result<String, String> {
+pub(super) fn post(world: &World, tag: &str) -> Result<String, String> {
     let out = std::env::temp_dir().join(format!("camcraft-4486-{tag}-{}.nc", std::process::id()));
     let posted = posting::post_script(world, &out, TORMACH_MILL);
     let _ = std::fs::remove_file(&out);

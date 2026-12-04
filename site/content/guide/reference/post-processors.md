@@ -59,6 +59,7 @@ tests that behavior. A declaration does not implement controller support.
 | `floatingTapping` | Implements explicitly requested floating-holder tapping. It does not change rigid tapping into floating tapping. |
 | `fineBoring` | Implements a fine-boring cycle with its measured lateral shift. |
 | `millSpindleReverse` | Implements M04 for a left-hand-cut milling tool. |
+| `leftHandTapping` | Reads `TapHand left` and writes a left-hand tapping cycle (G74 under M04 on the Haas post). Without it, a left-hand tap is refused. |
 | `wcsRotation` | Implements control-side WCS rotation. The machine must also state coordinate rotation support. |
 | `toolChangeMacros` | Optional `{before: "...", after: "..."}` NC strings around the first tool change and each different tool number. Repeated tool numbers still call the hook. |
 

@@ -93,6 +93,8 @@ pub mod mcp_host;
 pub mod operations;
 pub mod update_check;
 pub mod path_lines;
+// #2261: the filled direction arrows of a cached path.
+mod path_arrows;
 pub(crate) mod path_overlay;
 pub mod overlay_parts;
 pub mod pick_line_memo;

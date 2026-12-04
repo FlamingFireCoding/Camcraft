@@ -15,6 +15,8 @@
 //! the same stock box, the tool library's own rank for `T..`/`H..` -
 //! so the posted numbers are the machined ones.
 
+use crate::cl::Toolpath as ClPath;
+use crate::fixture::{FixtureBox, MeshedFixture};
 use crate::model;
 use crate::operation::{self, Height, OpStatus, OpParams};
 use crate::post::{
@@ -22,7 +24,8 @@ use crate::post::{
     options::{self, DeclaredOption, OptionValue},
     Dump,
 };
-use crate::schema::{EndUnits, PostOptions, PostRef, ThreadingOutput};
+use crate::schema::{EndUnits, Operation, PostOptions, PostRef, ThreadingOutput};
+use crate::verify::Warning;
 use flecs_ecs::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -1014,17 +1017,21 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     GateReport { problems, not_judged, warnings: plasma.warnings }
 }
 
-/// The gate's fixture walk: one problem string per operation with a
-/// live collision, naming the op, the move, and the struck element.
+/// The gate's fixture walk: one problem string per live collision,
+/// naming the op, the move, and the struck steel.
 /// Ops that lost their tool or path mid-session are skipped here -
 /// `stream_records` refuses those by name before this ever releases
 /// metal; the gate's job is the steel, not the bookkeeping.
 fn fixture_problems(world: &World) -> Vec<String> {
-    let Ok(f) = fixture_findings(world) else {
+    let mut collisions = Vec::new();
+    let Ok(mut problems) = walk_fixtures(world, |name, op, path, boxes, meshes, hits| {
+        let messages = crate::fixture_struck::live_messages(world, op, path, op.setup.as_deref(), boxes, meshes, &hits);
+        collisions.extend(messages.into_iter().map(|message| format!("{name}: {message}")));
+    }) else {
         return Vec::new();
     };
-    let hits = f.hits.into_iter().map(|(name, hit)| format!("{name}: {hit}"));
-    f.unjudged.into_iter().chain(hits).collect()
+    problems.extend(collisions);
+    problems
 }
 
 /// Review refusal for one operation whose migration dropped un-carriable parameters (#1517).
@@ -1054,7 +1061,7 @@ fn review_problems(world: &World) -> Vec<String> {
 #[derive(Debug, Default)]
 pub struct FixtureFindings {
     /// `(operation key, warning)` per live collision, in program order.
-    pub hits: Vec<(String, crate::verify::Warning)>,
+    pub hits: Vec<(String, Warning)>,
     /// Operations the walk could not judge, by name and reason (#368: a
     /// modelled tool body that no longer fits its tool) - each a problem
     /// in its own right, never read as clear.
@@ -1064,10 +1071,20 @@ pub struct FixtureFindings {
 /// The fixture walk (#181). `Err` is the program-order refusal (a stale
 /// op): no verdict, never "clear".
 pub fn fixture_findings(world: &World) -> Result<FixtureFindings, String> {
-    let mut out = FixtureFindings::default();
+    let mut hits = Vec::new();
+    let unjudged = walk_fixtures(world, |name, _, _, _, _, warnings| {
+        hits.extend(warnings.into_iter().map(|hit| (name.to_owned(), hit)));
+    })?;
+    Ok(FixtureFindings { hits, unjudged })
+}
+
+fn walk_fixtures(
+    world: &World,
+    mut record_hits: impl FnMut(&str, &Operation, &ClPath, (&[FixtureBox], &[FixtureBox]), &[MeshedFixture], Vec<Warning>),
+) -> Result<Vec<String>, String> {
+    let mut unjudged = Vec::new();
     let ops = program_ops(world)?;
-    let mut mesh_cache: std::collections::HashMap<Option<String>, Vec<crate::fixture::MeshedFixture>> =
-        std::collections::HashMap::new();
+    let mut mesh_cache: std::collections::HashMap<Option<String>, Vec<MeshedFixture>> = std::collections::HashMap::new();
     for (name, e) in ops {
         let Some(op) = model::operation_of(world, &e) else {
             continue;
@@ -1089,14 +1106,15 @@ pub fn fixture_findings(world: &World) -> Result<FixtureFindings, String> {
         // is #368's tool body that no longer fits its tool: unjudged,
         // by name, never read as clear.
         match crate::fixture_struck::op_hits(world, &op, &cache.path, &turning, &fixed, meshes) {
-            Ok(hits) => out.hits.extend(hits.into_iter().map(|hit| (name.clone(), hit))),
-            Err(why) => out.unjudged.push(format!("{name}: {why}")),
+            Ok(hits) if !hits.is_empty() => record_hits(&name, &op, &cache.path, (&turning, &fixed), meshes, hits),
+            Ok(_) => {}
+            Err(why) => unjudged.push(format!("{name}: {why}")),
         }
     }
     for meshes in mesh_cache.values() {
         crate::fixture::log_mesh_refusals(meshes);
     }
-    Ok(out)
+    Ok(unjudged)
 }
 
 /// The stream we would feed the engine: every operation's records,
@@ -1345,6 +1363,11 @@ pub(crate) fn op_streams_by(world: &World, by_post: bool) -> Result<Vec<(String,
         // (#4031: the request, not the post, decides).
         if operation::tool_gate::requests_reverse(&op.params) {
             post::ask_reverse_spindle(&mut records);
+        }
+        // #5137: a left-hand tap states its hand; a post that cannot
+        // write a left-hand tapping cycle refuses it by name.
+        if tool.kind == crate::tools::ToolKind::Tap && tool.thread_hand == crate::tools::ThreadHand::Left {
+            post::tap_hand::ask_left(&mut records);
         }
         if unit.last {
             setup_change::ask(&changes, name, &mut records);

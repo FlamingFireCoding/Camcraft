@@ -168,7 +168,13 @@ pub(in crate::egui_app) fn ribbon_cells(strip: Rect, pal: &Tokens, plan: &[Group
             x += cell_w + GAP;
         }
         x -= GAP;
-        captions.push(((start + x) * 0.5, (x - start).max(0.0), group.title));
+        // The caption owns its group's span and GAP / 2 of each divider gap
+        // (the gap is GAP + 2, so two neighbours keep 2 px apart). The
+        // dividers stop above the caption row (ribbon_strip), so the bleed
+        // meets no hairline. With the SolidCraft caption face, DRILLING
+        // needs that bleed under its one cell at 1366 px (#659, PR 4); the
+        // cell labels bleed the same way (`ribbon_cell::CAPTION_BLEED`).
+        captions.push(((start + x) * 0.5, (x - start).max(0.0) + GAP, group.title));
         if gi + 1 < n_groups {
             x += GAP + 2.0;
             dividers.push(x - (GAP + 2.0) / 2.0 - 1.0);
