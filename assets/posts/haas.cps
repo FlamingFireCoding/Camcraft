@@ -2030,9 +2030,11 @@ function skipVar(ai) {
 var probeArmed = false;
 // The probeLinkSections option (an A B trunnion): a touch-probe operation with the tool and work offset of the last
 // one, starting where that one was planned to end with the table at the words it left, runs on from it - no G53
-// lift, no index, no move to its first point - and the probe stays on through the run. The planned end, not the
-// real one: a back-off is incremental from wherever the stylus tripped. Nothing checks for a jog at a stop between
-// two linked operations: the next one starts from wherever the tool was left.
+// lift, no index, no move to its first point - and the probe stays on through the run. The planned end is known
+// only after an absolute move that ends at its target (a rapid, a feed, a protected move that alarms on a trip):
+// a touch ends wherever the stylus tripped and its back-off is incremental from there, so after them the end is
+// unknown and the next operation lifts, indexes and moves to its first point (#5629). Nothing checks for a jog
+// at a stop between two linked operations: the next one starts from wherever the tool was left.
 var LINK_TOL = 0.005;  // mm: a first point this near the last planned end is at it (the stream's words are 0.001)
 var planEnd = null;    // the planned end of the last move, posted X Y Z (null: unknown, or the tool moved since)
 var planOp = "";       // the touch-probe operation it was in: tool, work offset ("": none)
@@ -2120,7 +2122,10 @@ function onProbeMove() {
   probeArm();
   var mcode = optStr("probeSkipAlarm", "position") === "mcode";
   block(["G31", wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), f, mcode ? "M79" : ""]);
-  planEnd = planAt(p.ExpectX, p.ExpectY, p.ExpectZ);  // planned: where it should trip
+  // #5629: the touch ends where the stylus tripped, which only the control knows (anywhere the trip
+  // check accepts), so the end stays unknown (block() cleared it): no section links from here, nor from
+  // the incremental back-off after it, until an absolute move states a position again.
+  planEnd = null;
   if (!mcode) {
     var ai = travelAxis(p);
     var tgt = [p.X - orgX, p.Y - orgY, p.Z - orgZ][ai];
@@ -2142,7 +2147,7 @@ function onProbeRetreat() {
   var f = fw(p.Feed);
   if (f === null) return;
   probeSeat();               // #1028
-  var from = planEnd;
+  var from = planEnd;        // null after a touch (#5629): a back-off from an unknown point ends unknown
   block(["G91", "G1", w("X", p.DeltaX), w("Y", p.DeltaY), w("Z", p.DeltaZ), f]);
   block(["G90"]);
   planEnd = from && [from[0] + (Number(p.DeltaX) || 0), from[1] + (Number(p.DeltaY) || 0), from[2] + (Number(p.DeltaZ) || 0)];
@@ -2169,7 +2174,7 @@ function onProbeGuard() {
   // The probeSkipAlarm option mcode: M78, the control alarms on a trip.
   var mcode = optStr("probeSkipAlarm", "position") === "mcode";
   block(["G31", wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), f, mcode ? "M78" : ""]);
-  planEnd = planAt(p.X, p.Y, p.Z);
+  planEnd = planAt(p.X, p.Y, p.Z);  // a trip alarms (M78, or the check below), so a run on ends at the target
   if (mcode) return;
   var to = [p.X, p.Y, p.Z], from = [p.StartX, p.StartY, p.StartZ], org = [orgX, orgY, orgZ];
   for (var ai = 0; ai < 3; ai++) {

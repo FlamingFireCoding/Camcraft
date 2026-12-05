@@ -180,6 +180,24 @@ fn linked_a_probe_operation_where_the_last_ended_runs_on_with_the_probe_on() {
 }
 
 #[test]
+fn linked_never_runs_on_from_a_back_off_whose_start_is_where_the_stylus_tripped() {
+    // #5629: the touch is expected at Z18, but the trip check accepts a trip 0.5 mm off (Z17.75 say), and the
+    // back-off is +2 from there (Z19.75). With no protected move after it, the tool's Z is not known: the turn
+    // planned from Z20 must lift, index and move to its first point, not run on.
+    let first = stop("Probe1", 10, 5).replace("GUARD 10000 5000 30000 F 120000\n", "");
+    let next = turn("Turn", &[[0, 20, -90], [0, 0, 0]]).replace("Z 30000", "Z 20000");
+    let p = post(&format!("; HSMW-CNC v1\n{first}{next}"), json!({ "probeLinkSections": true })).expect("posts");
+    let t = section(&p, "Turn");
+    let at = |h: &str| t.iter().position(|l| l.starts_with(h)).unwrap_or_else(|| panic!("{h}: {t:#?}"));
+    assert!(at("G53 G0 Z") < at("G93 G1"), "{t:#?}");
+    // The run ends at the touch-probe operation: the probe goes off before the turn's operation starts.
+    let b = blocks(&p);
+    assert_eq!((count(&b, &["G65", "P9832"]), count(&b, &["G65", "P9833"])), (1, 1), "{p}");
+    let off = p.find("G65 P9833").expect("probe off");
+    assert!(off < p.find("(OPERATION: Turn ").expect("turn"), "{p}");
+}
+
+#[test]
 fn linked_a_touch_after_a_turn_that_leaves_the_platter_turned_indexes_first() {
     // Back upright at C-90 the platter stays turned, so the upright touch at B0 is not where the turn ended.
     let text = format!("; HSMW-CNC v1\n{}{}{}", stop("Probe1", 10, 5), turn("Turn", &[[0, 20, -90], [0, 0, -90]]), stop("Probe2", 10, 5));
