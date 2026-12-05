@@ -92,9 +92,9 @@ fn without_the_option_the_same_stream_is_refused_as_a_stopped_spindle() {
 
 #[test]
 fn a_tool_change_or_a_spindle_start_refuses_the_air_test() {
-    let tool = post("TOOL 20 PROBE\n", true).err().expect("a tool change is refused");
+    let tool = post("TOOL 20 PROBE\n", true).expect_err("a tool change is refused");
     assert!(tool.contains("air test") && tool.contains("T20"), "{tool}");
-    let spin = post("PARAM SpindleSpeed 1000\n", true).err().expect("a spindle start is refused");
+    let spin = post("PARAM SpindleSpeed 1000\n", true).expect_err("a spindle start is refused");
     assert!(spin.contains("nothing turns"), "{spin}");
 }
 
