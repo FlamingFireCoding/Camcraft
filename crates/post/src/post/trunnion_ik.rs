@@ -17,9 +17,19 @@
 //! turn the letters give the part (`stated_platter`), and a move that only
 //! turns it is a turn; otherwise the solver keeps its winding. A
 //! zero-motion duplicate is dropped; a solved pose outside the stated linear travel, an arc, a canned cycle, cutter compensation or a probing,
-//! threading, torch or jet record is refused by name, never guessed. So is
-//! a section whose work offset origin (`OriginX/Y/Z`) is not at the world
-//! origin: the pass solves about the world origin (#5223).
+//! threading, torch or jet record is refused by name, never guessed.
+//!
+//! The pass solves in the part's own frame about the section's work
+//! offset origin (#5223): a tip comes back as `R^T (tip - origin)` and a
+//! tool axis as `R^T axis`, `R` the setup's part turn (`PARAM PartTurn`,
+//! document frame to setup frame; a section that states none is
+//! unturned). So a setup may turn the part and put its work offset
+//! anywhere, and the origin it states is taken as the point the trunnion
+//! turns the part about: the work datum's point (the platter centre at A0
+//! and C0, unless the stream states `TrunnionWcsOffset`), where a 3+2 index
+//! stands it too. The part itself may sit anywhere on the platter. A
+//! turned setup's letters state its own frame, not the platter, so a
+//! stated platter at the pole is refused there.
 //!
 //! Each move is chord-subdivided, rapids included, so the tip stays on the
 //! stated straight line while A or C turns. A section starts where the
@@ -47,8 +57,9 @@ use super::cnc::{MoveRec, Record};
 use super::js::Script;
 use super::js_host::is_true;
 use super::section_mode::read_section_mode;
+use super::trunnion_frame::{frame_of, Frame};
 use super::trunnion_config::{ac_trunnion, machine_of, TrunnionOverrides};
-use super::wcs_rotate::{chunk_bounds, read_finite};
+use super::wcs_rotate::chunk_bounds;
 use super::PostError;
 use crate::cl::angles_to_axis;
 use crate::kinematics::{
@@ -103,13 +114,13 @@ pub fn apply(records: Vec<Record>, mch: &Value, script: &mut Script) -> Result<(
     let mut origin = [0.0_f64; 3];
     for (&(a, b), sim) in spans.iter().zip(simultaneous) {
         let chunk = records.get(a..b).unwrap_or(&[]);
-        work_origin(chunk, &mut origin, sim)?;
+        let frame = frame_of(chunk, &mut origin)?;
         let end = if sim {
-            section(chunk, &machine, start, index_at_start, &g93, &mut out, &mut extra)?
+            section(chunk, &frame, &machine, start, index_at_start, &g93, &mut out, &mut extra)?
         } else {
             out.extend(chunk.iter().cloned());
             extra.resize(out.len(), None);
-            stream_end(chunk)
+            stream_end(chunk, &frame)
         };
         start = end.or(start);
     }
@@ -123,15 +134,20 @@ enum Start {
     /// datum added (a datum change between sections keeps the pose), and
     /// the machine A and C.
     Solved { abs: [f64; 3], a: f64, c: f64 },
-    /// The last move of a section that the pass left alone: the stream's
-    /// tool tip and stated rotary angles (absent angles mean zero).
-    Stream { tip: [f64; 3], abc: [f64; 3] },
+    /// The last move of a section that the pass left alone: the tool tip
+    /// in the part's own frame (see [`Frame`]), the stated rotary angles
+    /// (absent angles mean zero) and whether its setup turns the part.
+    Stream { tip: [f64; 3], abc: [f64; 3], turned: bool },
 }
 
 /// The last move of a section that the pass posts unchanged.
-fn stream_end(chunk: &[Record]) -> Option<Start> {
+fn stream_end(chunk: &[Record], frame: &Frame) -> Option<Start> {
     chunk.iter().rev().find_map(|r| match r {
-        Record::Move(m) => Some(Start::Stream { tip: [m.x, m.y, m.z], abc: m.abc.unwrap_or([0.0; 3]) }),
+        Record::Move(m) => Some(Start::Stream {
+            tip: frame.tip([m.x, m.y, m.z]),
+            abc: m.abc.unwrap_or([0.0; 3]),
+            turned: frame.turned(),
+        }),
         _ => None,
     })
 }
@@ -147,12 +163,14 @@ fn entry(start: Option<Start>, cfg: &AcTrunnionConfig) -> Result<(Option<Machine
             let p = forward_part(cfg, m).map_err(|e| e.to_string())?;
             Ok((Some(m), Some((p.tip, p.axis))))
         }
-        // A vertical tool axis alone does not establish the table's C.
-        Some(Start::Stream { tip, abc }) if abc == [0.0; 3] => {
+        // A vertical tool axis alone does not establish the table's C, and
+        // a setup that turns the part stands the table where the post put it.
+        Some(Start::Stream { tip, abc, turned: false }) if abc == [0.0; 3] => {
             Ok((None, Some((tip, [0.0, 0.0, 1.0]))))
         }
-        Some(Start::Stream { tip, abc }) => Err(format!(
-            "the section starts after a rotated move (tip {tip:?}, rotary angles {abc:?}) of a section that the non-RTCP AC trunnion pass did not solve; the machine pose there is not known - end that section with A, B and C all zero, or post with RTCP"
+        Some(Start::Stream { tip, abc, turned }) => Err(format!(
+            "the section starts after a rotated move (tip {tip:?}, rotary angles {abc:?}{}) of a section that the non-RTCP AC trunnion pass did not solve; the machine pose there is not known - end that section unturned with A, B and C all zero, or post with RTCP",
+            if turned { ", in a setup that turns the part" } else { "" }
         )),
     }
 }
@@ -244,39 +262,11 @@ fn foreign(r: &Record) -> Option<&'static str> {
     })
 }
 
-/// Read the chunk's work offset origin into the modal `origin` (world
-/// coordinates, mm; `OriginX/Y/Z` stay until a section states them again).
-/// The pass solves each record about the world origin, and the trunnion
-/// stands the work offset on the C line, so a simultaneous section
-/// (`sim`) whose origin is elsewhere is refused by name (#5223).
-fn work_origin(chunk: &[Record], origin: &mut [f64; 3], sim: bool) -> Result<(), PostError> {
-    const TOL: f64 = 1e-6;
-    let mut op = None;
-    for r in chunk {
-        let Record::Param { name, value } = r else { continue };
-        match name.as_str() {
-            "OriginX" => origin[0] = read_finite(value, name)?,
-            "OriginY" => origin[1] = read_finite(value, name)?,
-            "OriginZ" => origin[2] = read_finite(value, name)?,
-            "OperationName" => op = op.or(value.as_str()),
-            _ => {}
-        }
-    }
-    if !sim || origin.iter().all(|v| v.abs() <= TOL) {
-        return Ok(());
-    }
-    Err(PostError::Refused(format!(
-        "operation {}: the work offset origin of the simultaneous 5-axis section is at X {:.4} Y {:.4} Z {:.4} mm, not at the world origin; the non-RTCP AC trunnion pass solves about the world origin and would turn the part about the wrong point - put the setup's work offset origin on the world origin, or post with RTCP",
-        op.unwrap_or("(unnamed)"),
-        origin[0],
-        origin[1],
-        origin[2]
-    )))
-}
-
 /// Post one simultaneous section from `start`; returns where it ends.
+#[allow(clippy::too_many_arguments)]
 fn section(
     chunk: &[Record],
+    frame: &Frame,
     machine: &Machine,
     start: Option<Start>,
     index_at_start: bool,
@@ -301,7 +291,8 @@ fn section(
             )));
         }
     }
-    let (cfg, limits) = ac_trunnion(machine, &ov).map_err(refuse)?;
+    let (mut cfg, limits) = ac_trunnion(machine, &ov).map_err(refuse)?;
+    cfg.pole_sin_tol = cfg.pole_sin_tol.max(frame.pole_tol());
     let (seed, mut prev) = match (index_at_start, start) {
         // The post lifts, turns and approaches the first move itself.
         (true, Some(Start::Solved { .. })) => (entry(start, &cfg).map_err(refuse)?.0, None),
@@ -325,8 +316,13 @@ fn section(
         }
         let axis = angles_to_axis(m.abc.unwrap_or([0.0; 3]))
             .ok_or_else(|| refuse(format!("move {ordinal} states a non-finite tool axis")))?;
-        let now = ([m.x, m.y, m.z], axis);
-        let turn = m.abc.filter(|_| by_c).and_then(|abc| stated_platter(&cfg, axis, abc));
+        let now = (frame.tip([m.x, m.y, m.z]), frame.axis(axis));
+        let turn = m.abc.filter(|_| by_c).and_then(|abc| stated_platter(&cfg, now.1, abc));
+        if turn.is_some() && frame.turned() {
+            return Err(refuse(format!(
+                "move {ordinal} states C at the platter's pole in a setup that turns the part; the pass reads a stated platter only in an unturned setup"
+            )));
+        }
         let from = match prev {
             // The first move is kept: it positions the machine for the section.
             Some(p) if same(p, now) && turn == prev_turn && !path.is_empty() => continue,

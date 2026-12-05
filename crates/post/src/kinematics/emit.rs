@@ -14,7 +14,7 @@ use super::travel::{check_in_travel, travel_err_c};
 use super::types::{KinematicsError, MachinePose, PartPose, PathOptions, SectionBoundary, SolvedMove};
 use crate::cl::unwrap_near;
 
-pub(super) const MAX_SUBDIV_DEPTH: u8 = 14;
+const MAX_SUBDIV_DEPTH: u8 = 14;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_continuous_segment(

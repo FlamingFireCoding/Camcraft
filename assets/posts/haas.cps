@@ -896,13 +896,8 @@ function trunFor(p, what) {
       if (typeof sol === "string") return aRefuse("part turn" + inOp() + " - " + sol);
       words = sol;
     }
-    var sh = tShift || [0, 0, 0];
-    var P = tTvec(R, [orgX - sh[0], orgY - sh[1], orgZ - sh[2]]);
-    var held = tPivots[wcsWord];
-    if (!held) tPivots[wcsWord] = [P, coolantOp];
-    else if (!(dist3(P, held[0]) <= PIVOT_TOL)) {
-      return aRefuse("work offset " + wcsWord + inOp() + " stands " + fu(dist3(P, held[0])) + " from where it stood in operation " + held[1] + " - one " + wcsWord + " sits on the A B pivot, so each setup's offset must be the pivot's image");
-    }
+    var why = trunPivot(R);
+    if (why) return aRefuse(why);
   }
   if (linkOn() && tLast) words = [words[0], tNear(words[1], t.b, tLast[1])];
   if (linkJudge(p.command === "Rapid" ? planAt(p.X, p.Y, p.Z) : null, words)) {
@@ -925,6 +920,17 @@ function trunFor(p, what) {
   }
   tSection = true;
   return true;
+}
+// The document point this section's work offset stands on (its origin
+// turned back by the part turn R): every section on that offset shares
+// it, one offset on the A B pivot. null when it does, else why not.
+function trunPivot(R) {
+  var sh = tShift || [0, 0, 0];
+  var P = tTvec(R, [orgX - sh[0], orgY - sh[1], orgZ - sh[2]]);
+  var held = tPivots[wcsWord];
+  if (!held) { tPivots[wcsWord] = [P, coolantOp]; return null; }
+  if (dist3(P, held[0]) <= PIVOT_TOL) return null;
+  return "work offset " + wcsWord + inOp() + " stands " + fu(dist3(P, held[0])) + " from where it stood in operation " + held[1] + " - one " + wcsWord + " sits on the A B pivot, so each setup's offset must be the pivot's image";
 }
 // Both words on one line, the brakes released around it when asked.
 function trunTurn(words) {
@@ -958,9 +964,14 @@ function trunTurn(words) {
 // Refused, the whole post (thrown, never a program with the motion left
 // out): a machine with no A along X carrying B along Z; a rapid that
 // turns A or B mid-section on a machine that states no A or B rate (a G0
-// lets each axis arrive in its own time, off the solved line); and a mirrored, G68-turned or shifted work
-// offset (WcsFlip, WcsRotation control, OriginX/Y/Z), which the pass's
-// machine X Y Z do not take.
+// lets each axis arrive in its own time, off the solved line); a mirrored or G68-turned work offset
+// (WcsFlip, WcsRotation control), which the pass's machine X Y Z do not
+// take; a setup that turns the part unless trunnionSetups is index (the
+// pass solves in the part's own frame, the trunnion's A0 B0 only when the
+// trunnion turns the part); and a work offset whose pivot image is not
+// another section's on the same offset. The pass solves a turned or
+// shifted setup's section about its work offset origin (#5223), so that
+// origin is the A B pivot's image, as a 3+2 index has it.
 var trunnionInverseKinematics = true;
 // ... so the pass starts each section at its first move, linked from nowhere: a solved section may follow a
 // turned setup's section (trunnionSetups index), whose moves end in that setup's own turned frame.
@@ -975,9 +986,6 @@ function solvedMove(p) {
   var who = "simultaneous A B move" + inOp() + ": ";
   if (!trunnion()) throw new Error(who + mName() + " has no A along X carrying B along Z, the only trunnion the Haas post writes solved moves for");
   if (wcsFlip || wcsRotControl()) throw new Error(who + "the work offset is " + (wcsFlip ? "mirrored" : "turned by G68") + " - the trunnion pass's X Y Z are the machine's");
-  if (Math.abs(orgX) > 1e-9 || Math.abs(orgY) > 1e-9 || Math.abs(orgZ) > 1e-9) {
-    throw new Error(who + "the work offset origin is not the stream's own origin - the trunnion pass's X Y Z stand on its work datum (TrunnionWorkDatum)");
-  }
   if (has(p.C) && Math.abs(Number(p.C)) > A_EPS) throw new Error(who + "it states C" + fa(p.C) + ", which " + mName() + " has not");
   // probeLinkSections: the section starts at the B 360s from its own nearest the table's - on a platter with no
   // stated travel only, where every word of the section stays a word it can take.
@@ -995,6 +1003,14 @@ function solvedMove(p) {
     return;
   }
   if (!tSection) {
+    if (tTurn === "bad") throw new Error(who + "the part turn is unreadable (PartTurn / PartShift) - refused rather than solved unturned");
+    var I = [1, 0, 0, 0, 1, 0, 0, 0, 1], R = tTurn || I, turned = false;
+    for (var i = 0; i < 9; i++) if (Math.abs(R[i] - I[i]) > 1e-9) turned = true;
+    if (turned && optStr("trunnionSetups", "refuse") !== "index") {
+      throw new Error(who + "the setup turns the part - the pass solves the section in the part's own frame, the trunnion's A0 B0 only when the trunnion turns the part: set the post option trunnionSetups to index");
+    }
+    var why = trunPivot(R);
+    if (why) throw new Error(who + why);
     if (typeof machine === "undefined" || !has(machine.safeRetractZ)) throw new Error(who + mName() + " states no safe Z retract; the post lifts Z with G53 G0 to it before the table turns");
     g94();
     block(["G53", "G0", w("Z", machine.safeRetractZ)]);  // straight up before the table turns

@@ -59,7 +59,7 @@ fn trunnion_rated(letter: &str, sign: &str, rotary_rates: bool) -> Value {
 }
 
 /// The AC pass tests' section, with a spindle speed for the Haas post.
-fn haas_text(body: &str) -> String {
+pub(crate) fn haas_text(body: &str) -> String {
     body.replace("TOOL 1 BALL6\n", "TOOL 1 BALL6\nPARAM SpindleSpeed 8000\n")
 }
 
@@ -155,7 +155,7 @@ fn haas_writes_a_solved_ab_section_in_g93() {
 }
 
 /// The turn right-handed about unit `k` by `phi` radians.
-fn rot(k: [f64; 3], phi: f64) -> [[f64; 3]; 3] {
+pub(crate) fn rot(k: [f64; 3], phi: f64) -> [[f64; 3]; 3] {
     let (c, s, v) = (phi.cos(), phi.sin(), 1.0 - phi.cos());
     let [x, y, z] = k;
     [
@@ -165,7 +165,7 @@ fn rot(k: [f64; 3], phi: f64) -> [[f64; 3]; 3] {
     ]
 }
 
-fn apply(m: [[f64; 3]; 3], p: [f64; 3]) -> [f64; 3] {
+pub(crate) fn apply(m: [[f64; 3]; 3], p: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2])
 }
 
@@ -243,13 +243,6 @@ fn haas_refuses_a_rapid_that_turns_a_or_b_with_no_stated_rate() {
     let m = trunnion_rated("B", "tool_rh", false);
     let err = engine::run_with(HAAS, &m, &turning_rapid(), &json!({ "Units": "mm" })).expect_err("refused");
     assert!(err.to_string().contains("a rapid turns A or B"), "{err}");
-}
-
-#[test]
-fn haas_refuses_a_solved_section_off_the_streams_origin() {
-    let text = haas_text(&stream("simultaneous 5-axis")).replacen("\nSECTION\n", "\nPARAM OriginX 5\nSECTION\n", 1);
-    let err = engine::run_with(HAAS, &trunnion("B", "tool_rh"), &text, &json!({ "Units": "mm" })).expect_err("refused");
-    assert!(err.to_string().contains("work offset origin"), "{err}");
 }
 
 #[test]

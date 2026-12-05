@@ -4,7 +4,7 @@
 
 use camcraft_cl::cl::{MoveKind, Toolpath};
 
-use super::emit::{at_pole, emit_continuous_segment, emit_pole_c_reorient, platter_turn, MAX_SUBDIV_DEPTH};
+use super::emit::{at_pole, emit_continuous_segment, emit_pole_c_reorient, platter_turn};
 use super::math::{
     dot, ensure_finite_scalar, ensure_finite_vec, forward_machine_validated, forward_part_validated, norm,
     normalize_finite, sub,
