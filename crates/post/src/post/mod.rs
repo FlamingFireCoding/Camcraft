@@ -69,6 +69,7 @@ pub mod arc_guard;
 pub mod cut_resume;
 pub mod section_mode;
 pub mod table_station;
+pub mod tap_hand;
 pub mod tilt_chain;
 mod upright_after_tilt;
 pub mod work_offset;

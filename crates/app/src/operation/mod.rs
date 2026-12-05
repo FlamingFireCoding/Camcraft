@@ -82,6 +82,7 @@ pub mod tool_law;
 pub mod tool_gate;
 mod params;
 mod hole_digest;
+mod hole_openings;
 mod slot_fit;
 pub mod slot_floor;
 mod trochoid_op;
@@ -127,11 +128,14 @@ pub mod plasma_op;
 pub mod waterjet_op;
 // #4081: the laser profile's seed and generation glue.
 pub mod laser_op;
+// #4081: the laser profile's contours from a whole placed DXF profile.
+mod laser_sketch;
 // #4587: the center punch's seed and generation glue.
 pub mod punch_op;
 // #894: the thread-milling operation's door, kernel plan and its two verdict readings.
 pub mod thread_op;
 mod thread_entry;
+mod tap_entry;
 mod thread_r_plane;
 // #985: external threads - the boss door, the crest region, the neighbour law.
 mod thread_boss;
@@ -184,6 +188,7 @@ use stitch::*;
 mod stitch_cross;
 use stitch_cross::*;
 mod open_band;
+mod open_edge;
 mod run_out;
 use run_out::*;
 mod area;
@@ -247,6 +252,7 @@ mod wcs_yaw;
 pub(crate) mod corner_relief;
 mod pass_start_stock;
 mod corner_relief_sim;
+mod contour_stock;
 mod job;
 pub use job::*;
 mod generate;
@@ -269,6 +275,8 @@ mod carried_stock;
 pub use carried_stock::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, carried_problems};
 pub(crate) use drill_prior::reads_prior;
 mod plunge_solid;
+mod predrilled_typed;
+pub use predrilled_typed::{TYPED_HOLE_NEEDS_ENTRY, TYPED_HOLE_POCKET_ONLY, TYPED_HOLE_POSED};
 mod predrilled_entry;
 pub mod rest_op;
 pub use rest_op::REST_PREDRILLED;

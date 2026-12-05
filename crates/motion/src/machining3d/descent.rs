@@ -94,7 +94,10 @@ pub(super) fn feed_down(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, xy: Point2
         b.push(MoveKind::Rapid, Point3::new(xy.x, xy.y, hz), None);
     }
     let ap = &lvl.p.links.approach;
-    plunge_law::guard(b, ap.center_cutting, lvl.p.tool_diameter * 0.5, xy, z_tip, top, "a plunge");
+    // `a.air`: the disc is proved clear of the stock here (`hsm::air_at`), which the cleared columns cannot show.
+    if !a.air {
+        plunge_law::guard(b, ap.center_cutting, lvl.p.tool_diameter * 0.5, xy, z_tip, top, "a plunge");
+    }
     b.push(MoveKind::Plunge, Point3::new(xy.x, xy.y, z_tip), Some(feed));
 }
 

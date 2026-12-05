@@ -19,7 +19,9 @@ mod kind;
 pub mod marking_head;
 pub use marking_head::MarkingHead;
 pub(crate) mod installation;
-pub use installation::{ControllerIdentity, DNumberRule, HaasControl, ToolChangeMode};
+pub use installation::{
+    ControllerIdentity, DNumberRule, HaasControl, ManualChangeVerified, ToolChangeMode,
+};
 mod no_spindle;
 mod parse;
 mod plasma;
@@ -32,7 +34,6 @@ mod rows;
 mod stated_travel;
 mod swing;
 pub mod tilt_chain;
-mod tilt_solve;
 pub use swing::{turns_work, work_length_refusals, WORK_LENGTHS};
 mod tooling;
 pub mod reservations;

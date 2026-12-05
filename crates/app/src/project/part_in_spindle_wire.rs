@@ -29,7 +29,10 @@ pub(super) fn written_version(entities: &[EntityDto]) -> u32 {
     let holds_contour_finish = entities.iter().filter_map(|entity| entity.operation.as_ref()).any(|op| {
         matches!(&op.params, ParamsDto::Contour { finish, finish_feed, .. } if finish.is_some() || finish_feed.is_some())
     });
-    if holds_contour_finish { mounted.max(super::file::CONTOUR_FINISH_PROJECT_VERSION) } else { mounted }
+    let finished = if holds_contour_finish { mounted.max(super::file::CONTOUR_FINISH_PROJECT_VERSION) } else { mounted };
+    // #4596: a persistent model group steps above every other step.
+    let holds_model_group = entities.iter().any(|entity| matches!(entity.kind, Some(EntityKind::ModelGroup)));
+    if holds_model_group { finished.max(super::file::MODEL_GROUP_PROJECT_VERSION) } else { finished }
 }
 
 pub(super) fn check(file: &ProjectFile) -> Result<(), ProjectError> {

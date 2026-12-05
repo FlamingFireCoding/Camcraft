@@ -40,8 +40,13 @@ use camcraft_app::tools::{Tool, ToolKind, catalog};
 use camcraft_app::units::{self, Unit};
 use camcraft_app::{machine, model, posting, project, world::new_world};
 
+#[path = "state_model_group.rs"]
+mod model_group_ui;
 #[path = "state_per_op.rs"]
 mod per_op;
+#[path = "state_paste.rs"]
+mod paste;
+pub use model_group_ui::{ModelGroupAction, ModelGroupPicker, ModelGroupViewState};
 #[path = "state_stock_pose.rs"]
 mod stock_pose;
 pub use stock_pose::SIM_NOTE_TILTED;
@@ -65,6 +70,8 @@ mod tool_library_dialog;
 #[path = "state_tool_rename.rs"]
 mod tool_rename;
 pub use tool_rename::RenameDraft;
+#[path = "state_tool_drafts.rs"]
+mod tool_drafts;
 pub use tool_library_dialog::{
     EditorFace, HoldersView, LibraryPage, PreviewMode, ToolCategory, ToolEditorTab, ToolLibraryView, ToolSource,
 };
@@ -178,6 +185,8 @@ mod save_ui;
 mod wcs_ui;
 #[path = "state_view.rs"]
 mod view_prefs_ui;
+#[path = "state_components_location.rs"]
+mod components_location_ui;
 #[path = "state_prefs.rs"]
 mod prefs_ui;
 pub use prefs_ui::theme_label;
@@ -237,6 +246,7 @@ pub enum CommandKind {
     DeleteSelected,
     DeleteByName(String),
     Select(Option<String>),
+    ModelGroup(ModelGroupAction),
     FrameAll,
     Quit,
     /// The answer to the unsaved-changes prompt (#107): New, Open or Quit
@@ -860,8 +870,14 @@ pub enum CommandKind {
     ImportDxf { source: DxfSource, units: Option<camcraft_app::units::Unit> },
     /// #1863: the units prompt's answer (`None` - Cancel).
     ResolveDxfUnits(Option<camcraft_app::units::Unit>),
+    /// #2679: place typed text on the setup's stock top - one `InsertText`.
+    InsertTextProfile { setup: Option<String>, options: camcraft_app::commands::TextOptions },
     /// #1863: move and turn a DXF profile on its stock top - one `MoveSketch`.
     MoveSketch { name: String, x: f64, y: f64, angle_deg: f64 },
+    /// #5049: move chains of a DXF or SVG profile to a layer - one `MoveChainsToLayer`.
+    MoveChainsToLayer { name: String, chains: Vec<camcraft_app::geometry::sketch_chains::ChainId>, layer: String },
+    /// #5049: split a profile into one profile for each part - one `SplitSketch`.
+    SplitSketch { name: String },
     /// #4464: place a recipe profile and a 2D Contour in one undo step. Depth is in mm below stock top.
     AddQuickOp { recipe: Result<SketchRecipe, CommandError>, tool: String, depth: f64 },
     /// #4464: give an existing recipe profile new dimensions.
@@ -1762,6 +1778,7 @@ pub enum TreeMenuTarget {
     /// clicked row's index, so the menu anchors on the row clicked even
     /// when the name stands in the tree twice.
     Model { name: String, row: usize },
+    ModelGroup { name: String, row: usize },
     /// A tool row, anchored on the clicked occurrence.
     Tool { name: String, row: usize },
     /// A setup's Fixtures node (`""` - the implicit setup): "Import
@@ -1801,6 +1818,13 @@ pub struct State {
     /// Viewport image rect in logical screen coords; the shell publishes it
     /// each frame, `interact` hit-tests pointer events against it.
     pub viewport_rect: ([f32; 2], [f32; 2]),
+    /// #5354: the workspace ground in logical screen coords - the whole
+    /// central area the 3D target covers, under the cards. Only drawing
+    /// reads it (`egui_app::view_lens`); picks read `viewport_rect`.
+    pub ground_rect: ([f32; 2], [f32; 2]),
+    /// #5354 review: the frame's one lens decision, made right after the
+    /// 3D target is sized; the 3D pass and the viewport pane both read it.
+    pub(crate) view_cut: crate::egui_app::view_lens::Cut,
     /// Live viewport drag (orbit/pan/zoom), driven by the shell's pointer layer.
     pub drag: Option<DragMode>,
     /// The nav tool latched on the viewport's control ribbon: `None`
@@ -1832,6 +1856,7 @@ pub struct State {
     /// computed from it keeps running - hiding geometry must never
     /// silently change what the machine does).
     pub hidden_models: Vec<String>,
+    pub model_groups: ModelGroupViewState,
     /// #1863: a DXF drawing that states no unit, held for the units prompt.
     pub dxf_units_prompt: Option<DxfUnitsPrompt>,
     /// #1863: the Stock page's DXF profile placement drafts.
@@ -1944,7 +1969,7 @@ pub struct State {
     /// click or command writes over that line; this keeps the reason.
     pub post_refusal: Option<crate::egui_app::post_refusal::PostRefusal>,
     /// #157, #2262: the Debug info panel is in the dock (docked or
-    /// floating). Mirrored from the dock each frame by `layout::settle`;
+    /// floating). Mirrored from the dock each frame by `Workspace::settle`;
     /// view state - never a command.
     pub debug_info_open: bool,
     /// #1696: the Report an issue window is open. View state - never a
@@ -2009,6 +2034,8 @@ pub struct State {
     /// The Theme door's open flag (#441): the same dropdown law as
     /// `ribbon_view_open` - a frame fact, one door open at a time.
     pub ribbon_theme_open: bool,
+    /// #5500: the ribbon's workflow tab and mode list (view state).
+    pub ribbon_view: crate::ribbon_tabs::RibbonView,
     /// #2384: the start page is up, opened over this `doc_version`; a
     /// changed document closes it (`egui_app::home::is_open`). View state.
     pub home_page: Option<u64>,
@@ -2064,8 +2091,12 @@ pub struct State {
     /// The window's pending dock ask (see [`PanelSetupAsk`]).
     pub panel_setup_ask: Option<PanelSetupAsk>,
     /// #4483: each folded side pane, its open share and its split width
-    /// (`layout::fold::PaneFolds`). View state, like the dock it belongs to.
+    /// (`workspace::fold::PaneFolds`). View state, like the dock it belongs to.
     pub(crate) pane_folds: Vec<(crate::egui_app::shell::Tab, f32, f32)>,
+    /// #5231 on #5230: the bottom edge (screen y) of the lowest fold pill
+    /// at the view's left, as the last frame drew it; `None` when no pill
+    /// stands there. The heights key card starts below it. View state.
+    pub(crate) left_pill_bottom: Option<f32>,
     /// The browser row whose retype menu stands open (M9.1): the op's
     /// name, anchored to its row and recomputed per frame like the
     /// ribbon's dropdowns - a frame fact, not a document fact; the
@@ -2383,6 +2414,7 @@ pub enum UiTarget {
     Wcs,
     /// A model entity: the info page.
     Model(String),
+    ModelGroup(String),
     /// A tool entity, or the empty name for the tool page as destination
     /// (the catalog / new-draft form, e.g. CAM > Tool Library).
     Tool(String),
@@ -2422,6 +2454,7 @@ impl UiTarget {
             UiTarget::Model(name) => model::model_entities(world)
                 .into_iter()
                 .any(|(n, _)| *name == n),
+            UiTarget::ModelGroup(name) => model::find_by_name(world, name).is_some_and(|entity| camcraft_app::model_group::is_group(world, &entity)),
             UiTarget::Tool(name) => {
                 name.is_empty()
                     || model::find_by_name(world, name).is_some_and(|e| model::is_tool(world, &e))
@@ -2468,6 +2501,8 @@ impl State {
             doc_version: 0,
             selection_version: 0,
             viewport_rect: ([0.0, 0.0], [0.0, 0.0]),
+            ground_rect: ([0.0, 0.0], [0.0, 0.0]),
+            view_cut: crate::egui_app::view_lens::Cut::default(),
             drag: None,
             nav_tool: None,
             pick_box: None,
@@ -2496,6 +2531,7 @@ impl State {
             geo_row_marked: Vec::new(),
             op_tab: 0,
             hidden_models: Vec::new(),
+            model_groups: ModelGroupViewState::default(),
             dxf_units_prompt: None,
             sketch_ui: SketchUi::default(),
             hidden_stocks: Vec::new(),
@@ -2544,6 +2580,7 @@ impl State {
             ribbon_more: None,
             ribbon_view_open: false,
             ribbon_theme_open: false,
+            ribbon_view: crate::ribbon_tabs::RibbonView::default(),
             settings_open: false,
             settings_section: crate::egui_app::settings_window::Section::Appearance,
             home_page: None,
@@ -2567,6 +2604,7 @@ impl State {
             setup_name_draft: String::new(),
             panel_setup_ask: None,
             pane_folds: Vec::new(),
+            left_pill_bottom: None,
             tree_menu: None,
             retype_confirm: None,
             rename_draft: None,
@@ -3199,7 +3237,7 @@ impl State {
                     }
                 };
                 if !missing && let Some(k) = stitched.get(gi).copied().flatten() {
-                    label.push_str(&format!(" · → ring {}", k + 1));
+                    label.push_str(&format!(" · -> ring {}", k + 1));
                 }
                 GeoChip {
                     sel: g.clone(),
@@ -3259,6 +3297,7 @@ impl State {
         self.boundary_view.shown = false;
         self.op_ui.start_exit_pick = None;
         self.rename_draft = None;
+        self.close_model_group_editors();
     }
 
     pub(crate) fn close_operation_editor(&mut self, name: &str) {
@@ -3293,31 +3332,6 @@ impl State {
         self.status = format!("copied operation {label}");
     }
 
-    pub(crate) fn paste_operation(&mut self) {
-        let Some(clip) = self.operation_clipboard.clone() else {
-            self.status = String::from("nothing to paste: copy an operation first");
-            return;
-        };
-        let base = format!("{} Copy", clip.label);
-        let mut suffix = 1usize;
-        let name = loop {
-            let candidate = if suffix == 1 { base.clone() } else { format!("{base} {suffix}") };
-            let taken = model::find_by_name(&self.world, &candidate).is_some()
-                || camcraft_app::setup::operation_order(&self.world)
-                    .into_iter()
-                    .any(|(key, entity)| model::operation_label(&self.world, &key, &entity) == candidate);
-            if !taken {
-                break candidate;
-            }
-            let Some(next) = suffix.checked_add(1) else {
-                self.status = String::from("paste failed: too many copies of this operation");
-                return;
-            };
-            suffix = next;
-        };
-        self.pending.push_back(CommandKind::PasteOperation { name, operation: clip.operation, needs_review: clip.needs_review });
-    }
-
     /// Names of the tool entities, in document order.
     #[must_use]
     pub fn tool_names(&self) -> Vec<String> {
@@ -3338,7 +3352,7 @@ impl State {
 
     #[must_use]
     pub(crate) fn hidden_in_view(&self, name: &str) -> bool {
-        self.hidden_models.iter().any(|n| n == name)
+        self.model_hidden_in_view(name)
             || self.hidden_stocks.iter().any(|n| n == name)
             || self.fixture_hidden_by_setup(name)
     }
@@ -3439,9 +3453,12 @@ impl State {
         self.ai_mcp_inbox = Some(inbox);
     }
 
-    fn reset_ai_document(&mut self) {
+    /// Retire pending work and drafts for the document being replaced.
+    fn reset_document_work(&mut self) {
         self.ai_chat.invalidate_document();
         self.reset_ai_inbox();
+        self.abandon_imports();
+        self.sketch_ui.text = None;
     }
 
     fn project_snapshot_json(&mut self) -> serde_json::Value {
@@ -3492,7 +3509,7 @@ impl State {
         // #31: a file the browser's picker has read since the last frame.
         self.take_picked_files();
         // #2428: non-blocking check for the one-shot startup update result.
-        self.poll_update_check();
+        self.poll_update_check(); self.sync_model_group_view();
         drop(s);
         // A refusal that no longer describes the page retires, with its
         // status-strip mirror (crate::feedback).
@@ -3533,11 +3550,7 @@ impl State {
     }
 
     pub(crate) fn run(&mut self, action: CommandKind) {
-        let before_entries = self.history.done_entry_ids();
-        self.run_action(action);
-        if self.history.in_group() && self.history.done_entry_ids() != before_entries {
-            self.history.cancel_group();
-        }
+        self.run_action_with_model_groups(action);
     }
 
     fn run_action(&mut self, action: CommandKind) {
@@ -3562,8 +3575,7 @@ impl State {
             CommandKind::ImportFile(path) => self.import_path(path),
             CommandKind::NewDocument => {
                 self.guided_tool = None;
-                self.reset_ai_document();
-                self.abandon_imports();
+                self.reset_document_work();
                 self.setups_ui.guide = None;
                 self.project_path = None;
                 self.project_read_only = false;
@@ -3600,6 +3612,7 @@ impl State {
                 self.post_last_dir = None;
                 self.post_last_name = None;
                 self.rename_draft = None;
+                self.reset_model_group_view();
                 self.dragging_op = None;
                 // #3608: a new document has no file; a held Save is dropped.
                 self.save_guard = crate::save_guard::SaveGuard::default();
@@ -3677,6 +3690,7 @@ impl State {
                 );
                 self.selection_version = self.selection_version.wrapping_add(1);
             }
+            CommandKind::ModelGroup(action) => self.run_model_group_action(action),
             CommandKind::FrameAll => self.frame_all(),
             CommandKind::Quit => self.request_quit = true,
             CommandKind::ResolveUnsaved(choice) => self.resolve_unsaved(choice),
@@ -4287,6 +4301,7 @@ impl State {
                 }
             }
             CommandKind::TagFixture { name, setup } => {
+                if self.refuse_grouped_fixture(&name) { return; }
                 match TagFixture::new(&self.world, &name, setup.as_deref()) {
                     Ok(command) => {
                         self.history.execute(&self.world, command);
@@ -4440,7 +4455,10 @@ impl State {
             CommandKind::AddDxfProfileDialog => self.add_dxf_profile_dialog(),
             CommandKind::ImportDxf { source, units } => self.import_dxf(source, units),
             CommandKind::ResolveDxfUnits(units) => self.resolve_dxf_units(units),
+            CommandKind::InsertTextProfile { setup, options } => self.insert_text_profile(setup.as_deref(), &options),
             CommandKind::MoveSketch { name, x, y, angle_deg } => self.move_sketch(&name, x, y, angle_deg),
+            CommandKind::MoveChainsToLayer { name, chains, layer } => self.move_chains_to_layer(&name, &chains, &layer),
+            CommandKind::SplitSketch { name } => self.split_sketch(&name),
             CommandKind::AddQuickOp { recipe, tool, depth } => self.add_quick_op(recipe, &tool, depth),
             CommandKind::EditSketchRecipe { name, recipe } => self.edit_sketch_recipe(&name, recipe),
             CommandKind::InsertBuiltinVise { setup, params, fit_stock, pos, yaw_deg } => {
@@ -4685,7 +4703,7 @@ impl State {
                         }
                         Err(err) => self.status = format!("import refused: {err}"),
                     }
-                } else {
+                } else if self.refuse_model_group_name(&name) {} else {
                     // Fresh model: the spawn path, unchanged.
                     self.history.execute(&self.world, command);
                     self.doc_version += 1;
@@ -4915,8 +4933,7 @@ impl State {
         use camcraft_app::commands::{color_vision_of, color_vision_set, theme_set};
         theme_set(&loaded, &theme_of(&self.world));
         color_vision_set(&loaded, color_vision_of(&self.world));
-        self.reset_ai_document();
-        self.abandon_imports();
+        self.reset_document_work();
         self.setups_ui.guide = None;
         self.project_path = None;
         self.project_read_only = false;
@@ -4936,6 +4953,7 @@ impl State {
         self.post_last_dir = None;
         self.post_last_name = None;
         self.rename_draft = None;
+        self.reset_model_group_view();
         self.dragging_op = None;
         // #3608: the old document's stamp and a held Save are dropped; a
         // desktop open stamps its own file after this.

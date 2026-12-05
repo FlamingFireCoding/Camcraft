@@ -5,6 +5,8 @@ description: Run and select the CamCraft test gates with `cargo xtask gate` - th
 
 # gate - run the correct tests, and no more
 
+Read first: `docs/process/testing.md` (AGENTS.md **Process layers**).
+
 The rules are in AGENTS.md: "Three gate tiers", "Test the change, not
 everything", "Pixel snapshots are release-lane", "Fixes are tested in the
 background". This skill has the mechanics. If the two disagree, AGENTS.md is

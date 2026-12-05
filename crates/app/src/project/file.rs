@@ -289,6 +289,19 @@ const _: () = assert!(
     "the contour finish step of #4303 must stand above the unconditional project version and every other conditional step"
 );
 
+/// v91 (#4596), conditional: the document holds a persistent model group
+/// (an entity of kind `model_group`). Older readers must refuse these
+/// files with a version refusal, not fail on the unknown kind. Files
+/// without a group keep the version they had. A group file has the
+/// current PROJECT_VERSION shape plus the group rows, and may also hold
+/// the v89 and v90 records (`apply.rs`). The step stands above v90 so
+/// that each reader of an earlier step refuses a group file.
+pub const MODEL_GROUP_PROJECT_VERSION: u32 = 91;
+const _: () = assert!(
+    MODEL_GROUP_PROJECT_VERSION > CONTOUR_FINISH_PROJECT_VERSION,
+    "the model group step of #4596 must stand above every other conditional step"
+);
+
 /// v79 (#3368), a conditional step of the release it shipped in: only
 /// a file that held a flat or ball taper tip said 79, and an older
 /// reader had to refuse such a file rather than read the tip as sharp
@@ -308,7 +321,8 @@ pub const NEWEST_PROJECT_VERSION: u32 = {
     let ordinary = if TIP_FORM_PROJECT_VERSION > PROJECT_VERSION { TIP_FORM_PROJECT_VERSION } else { PROJECT_VERSION };
     let spindle = if PART_IN_SPINDLE_PROJECT_VERSION > ordinary { PART_IN_SPINDLE_PROJECT_VERSION } else { ordinary };
     let trunnion = if TRUNNION_MOUNT_PROJECT_VERSION > spindle { TRUNNION_MOUNT_PROJECT_VERSION } else { spindle };
-    if CONTOUR_FINISH_PROJECT_VERSION > trunnion { CONTOUR_FINISH_PROJECT_VERSION } else { trunnion }
+    let finish = if CONTOUR_FINISH_PROJECT_VERSION > trunnion { CONTOUR_FINISH_PROJECT_VERSION } else { trunnion };
+    if MODEL_GROUP_PROJECT_VERSION > finish { MODEL_GROUP_PROJECT_VERSION } else { finish }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,
@@ -520,6 +534,9 @@ pub enum EntityKind {
     Entry,
     /// A pattern folder of the operation list (#3012).
     Pattern,
+    /// A persistent Browser group over ordinary part models (#4596).
+    #[serde(rename = "model_group")]
+    ModelGroup,
     /// A DXF profile placed on a setup's stock (#1862).
     Sketch,
 }
