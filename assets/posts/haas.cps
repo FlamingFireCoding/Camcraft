@@ -1715,9 +1715,9 @@ function onLinear() {
   }
   if (!motionFor(properties, "") || chainCut()) return;
   if (spindleStopped("feed move G1")) return;
-  if (aNext !== null) { turnMove(properties, false); return; }  // #5191: a feed that turns A
   var f = fw(properties.FeedRate);
   if (f === null) return;
+  if (aNext !== null) { turnMove(properties, false); return; }  // #5191: a feed that turns A
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   if (armed()) compRefuse("a protected probe move");  // 96-8000 rev V, G31: "Do not use Cutter Compensation with a G31"
   // The pending comp word rides this straight block (#39).
