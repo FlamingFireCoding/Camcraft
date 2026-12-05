@@ -319,6 +319,22 @@ impl OpParams {
                         w(h, v);
                     }
                 }
+                // #4719: explicit vertical retract feed - bytes only when stated,
+                // so None keeps the digest.
+                if let Some(rf) = a.retract_feed {
+                    h.write_u8(0xCD);
+                    w(h, rf);
+                }
+                // #1449: a typed pre-drilled entry point moves the entry
+                // - bytes only when set, so every earlier approach keeps
+                // its digest.
+                if let Some(t) = a.typed_hole {
+                    h.write_u8(0xDB);
+                    for v in [t.x, t.y, t.diameter, t.bottom_z] {
+                        w(h, v);
+                    }
+                    h.write_u8(u8::from(t.exists));
+                }
                 match a.lead_out {
                     None => h.write_u8(0xFF),
                     Some(Lead::None) => h.write_u8(0),

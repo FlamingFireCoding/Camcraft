@@ -22,6 +22,7 @@ use std::path::PathBuf;
 use camcraft_app::view::{self, Antialias, FILE_NAME, LineWidth};
 use egui_kittest::kittest::{NodeT, Queryable};
 
+use super::display_mode_pick::pick_mode;
 use super::*;
 use crate::display_quality::QualityPreset;
 use crate::egui_app::display_menu as menu;
@@ -47,6 +48,12 @@ fn checked(h: &Harness<'static, ShellUi>, label: &str) -> Option<Toggled> {
 }
 
 fn press(h: &mut Harness<'static, ShellUi>, label: &str) {
+    // #655: with IBM Plex the menu's rows pass the room above the Display
+    // button and scroll (#4491); the last row sits half under the edge. The
+    // row scrolls into view first, and egui 0.37's scroll settles over
+    // several frames.
+    h.get_by_label(label).scroll_to_me();
+    h.run_steps(10);
     h.get_by_label(label).click();
     h.run_steps(2);
 }
@@ -108,13 +115,13 @@ fn wireframe_disables_the_two_switches_and_keeps_their_values() {
     assert!(!disabled(&h, menu::GROUND_SHADOW) && !disabled(&h, menu::AMBIENT_OCCLUSION));
     // Both wireframe modes, "Wireframe, see-through" (#2636) included.
     for mode in [DisplayMode::Wireframe, DisplayMode::WireframeSeeThrough] {
-        press(&mut h, mode.label());
+        pick_mode(&mut h, mode);
         assert!(disabled(&h, menu::GROUND_SHADOW), "{mode:?} draws no shadow, and the menu says so");
         assert!(disabled(&h, menu::AMBIENT_OCCLUSION), "{mode:?} draws no lit face, and the menu says so");
         assert_eq!(switches(&h), (true, true), "the values stay for the next shaded mode");
         assert_eq!(checked(&h, menu::GROUND_SHADOW), Some(Toggled::True));
     }
-    press(&mut h, DisplayMode::Shaded.label());
+    pick_mode(&mut h, DisplayMode::Shaded);
     assert!(!disabled(&h, menu::GROUND_SHADOW) && !disabled(&h, menu::AMBIENT_OCCLUSION));
 }
 

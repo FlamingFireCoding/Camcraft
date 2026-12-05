@@ -160,6 +160,15 @@ pub fn consequence(ui: &mut Ui, text: &str) {
     });
 }
 
+/// As `consequence`, for a note of several sentences that stands under a
+/// tab bar, not under one row: it wraps across the full form width. In the
+/// value column alone, a long note at the SolidCraft type sizes takes
+/// twice the lines and pushes the next section header out of the pane
+/// (#659, PR 4 at 1366 px).
+pub fn consequence_wide(ui: &mut Ui, text: &str) {
+    ui.add(Label::new(RichText::new(text).small().weak()).wrap());
+}
+
 /// A two-column property grid (label | control) for pages that draw
 /// their rows inside one `egui::Grid`: `add` calls `ui.end_row()` after
 /// each row. The label column keeps [`LABEL_W`].
@@ -201,6 +210,28 @@ pub fn group_open<R>(
     default_open: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> GroupOut<R> {
+    group_inner(ui, title, enabled, default_open, None, add)
+}
+
+/// [`group`] whose header switch carries a custom hover tooltip.
+pub fn group_tip<R>(
+    ui: &mut Ui,
+    title: &str,
+    enabled: Option<&mut bool>,
+    switch_tip: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> GroupOut<R> {
+    group_inner(ui, title, enabled, true, Some(switch_tip), add)
+}
+
+fn group_inner<R>(
+    ui: &mut Ui,
+    title: &str,
+    enabled: Option<&mut bool>,
+    default_open: bool,
+    switch_tip: Option<&str>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> GroupOut<R> {
     let id = ui.make_persistent_id(("camcraft.group", title));
     let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
     let mut toggled = false;
@@ -208,7 +239,8 @@ pub fn group_open<R>(
     let mut title_clicked = false;
     let mut header = state.show_header(ui, |ui| {
         if let Some(e) = enabled {
-            let r = ui.checkbox(e, "").on_hover_text(format!("use {title}"));
+            let tip = switch_tip.map_or_else(|| format!("use {title}"), str::to_owned);
+            let r = ui.checkbox(e, "").on_hover_text(tip);
             // #1122: the switch has no visible caption (the title beside
             // it is the group's), so it takes its name here: a screen
             // reader read only "check box".

@@ -22,7 +22,7 @@ or machine configuration. Check its travel, tools and clearance before use.
 | Post choice | Script | Control | Supplied machine files |
 |---|---|---|---|
 | Fanuc | `fanuc.cps` | Fanuc milling | No control-specific file; generic `vmc.mch` and `3axis-vmc.mch` templates |
-| Haas | `haas.cps` | Haas milling | `haas-vf2.mch`, `haas-vf2ss.mch`, `haas-vf2ssyt.mch`, `haas-mini-mill.mch`, `haas-dt1.mch`, `haas-dm1.mch`, `haas-vf7-classic.mch` |
+| Haas | `haas.cps` | Haas milling | `haas-vf2.mch`, `haas-vf2-hrt210.mch`, `haas-vf2ss.mch`, `haas-vf2ssyt.mch`, `haas-mini-mill.mch`, `haas-dt1.mch`, `haas-dm1.mch`, `haas-vf7-classic.mch` |
 | Siemens 840D | `sinumerik.cps` | Siemens Sinumerik 840D | None dedicated |
 | Siemens 810M | `sinumerik-810m.cps` | Siemens Sinumerik 810M / WinNC 810M | `emco-vmc-200.mch` (EMCO VMC-200) |
 | Heidenhain | `heidenhain.cps` | Heidenhain TNC DIN/ISO | None dedicated |
@@ -38,7 +38,7 @@ or machine configuration. Check its travel, tools and clearance before use.
 | Mach4 | `mach4.cps` | Mach4 Mill | None dedicated |
 | RichAuto DSP A11 | `richauto.cps` | RichAuto DSP A11 router | None dedicated |
 | Mach3 | `mach3.cps` | Mach3 Mill | Mach3-era templates: `tormach-pcnc770.mch`, `tormach-pcnc770-s3.mch`, `tormach-pcnc1100-s1.mch`, `tormach-pcnc1100-s2.mch`, `tormach-pcnc1100-s3.mch`; select the post manually and check the installed control |
-| Heidenhain Klartext | `heidenhain-klartext.cps` | iTNC 530, NC software 340490-03 | `fehlmann-picomax55.mch` |
+| Heidenhain Klartext | `heidenhain-klartext.cps` | iTNC 530, each NC software release that the dialect table knows, from 340422 (the Picomax has 340490-03), and TNC 640 (NC 34059x) on a manual tool change machine; an unknown release is refused | `fehlmann-picomax55.mch` |
 | Fanuc Lathe | `fanuc-lathe.cps` | Fanuc turning | No control-specific file; generic `lathe.mch` template |
 | Tormach PathPilot Lathe | `tormach-lathe.cps` | PathPilot turning | `tormach-8l.mch`, `tormach-15l-slant-pro.mch`, `tormach-15lx-slant-pro.mch` |
 | Tormach PathPilot Plasma | `tormach-plasma.cps` | PathPilot plasma | `tormach-1300pl.mch` |
@@ -123,7 +123,19 @@ path in the label. Check this path when two scripts have similar names.
 - **Haas:** the safe-start block states G94. The program end restores G90
   before M30. The G53 retract cancels the tool length offset (G49) and
   brings Y home. A reverse spindle starts with M4. Each coolant option
-  stops with its own off code (M89, M84, M74).
+  stops with its own off code (M89, M84, M74). On a machine with an A
+  rotary about X (`haas-vf2-hrt210.mch`), each operation starts with
+  `G53 G0 Z0.`, then `G0 A..` on its own line, and is written in the
+  turned frame (3+1): WCS Y0 Z0 must lie on the A centerline. The lift is
+  G53, never G28, which would cancel the tool length offset. The **Use
+  rotary brake codes** option writes M11 before the turn and M10 after it.
+  An A that changes inside an operation (a wrapped or Rotary Parallel
+  path) is written in G93 inverse time, as on Tormach: each move's time
+  is the longer of the tip's path at the feed and the turn at the A
+  rate the machine file states. A rapid that turns A is a G93 G1 at the
+  machine's linear feed, never a G0. F stays at or under 45000. G94
+  comes back before any other motion. With the brake option, M11 comes
+  before the first G93 move and M10 after the G94.
   **Control generation** defaults to **From machine**. The Haas VF-7
   Classic machine selects Classic automatically. Machines that omit the
   control generation use NGC. An explicit NGC or Classic selection
@@ -262,8 +274,19 @@ The DIN/ISO post:
   retracts with M92, writes M6 and stops with M0 at each tool change.
 
 The Klartext post writes drilling (cycle 200), rigid tapping (cycle
-207), floating tapping (cycle 206) and the dwell (cycle 9) for the iTNC
-530 NC 340490-03. Peck and deep holes post as explicit moves. An arc
+207), floating tapping (cycle 206) and the dwell (cycle 9) for each iTNC
+530 release from NC 340422. On NC 60642x-04, cycle 200 also gets
+`Q395=+0` (depth to the tool tip). The post refuses NC 340420 (cycle 247
+sets a datum there) and a release that the dialect table does not know.
+It also writes these cycles for a TNC 640 on a machine with the manual
+quill change. Cycle 200 gets `Q395=+0` from NC 34059x-04. Cycle 247 is
+`247 PRESETTING` from 34059x-08 (`247 DATUM SETTING` before). Cycles 206
+and 207 are `206 TAPPING` and `207 RIGID TAPPING` from 34059x-11
+(`.. NEW` before). On 34059x-09 and -10 the post refuses a tapping
+cycle, because the manuals of these releases show two name forms. The
+post refuses the TNC 320, the TNC 620 and the TNC7, and a TNC 640 with
+an automatic tool changer.
+Peck and deep holes post as explicit moves. An arc
 whose radii differ inside the arc tolerance of machine parameter MP 7431
 is accepted. Both posts refuse a tool number above the
 `tooling.max_tool_number` of the machine (254 on the Fehlmann Picomax 55).
