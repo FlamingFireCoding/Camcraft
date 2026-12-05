@@ -87,6 +87,8 @@ declaredOptions = {
     ],
     default: "refuse",
   },
+  // #5320: an air test - the program run once with nothing in the spindle, to watch the axes first.
+  airTest: { type: "boolean", title: "Air test, spindle empty", group: "Behavior", description: "Move the machine with nothing in the spindle and nothing cut: no tool change and no G43 (Z is the spindle's gauge line), no coolant, the spindle stated stopped (M5). A stream that changes tools or starts the spindle is refused, not posted", default: false },
   rotaryBrake: { type: "boolean", title: "Use rotary brake codes", group: "Rotary & 4th axis", description: "Write M11 (release the 4th-axis brake) before and M10 (engage it) after each A index (on an A B trunnion also M13 and M12 for B)", default: false },
   // A touch probe's control: the skip Z it reports, the codes that arm it and
   // the macro variables free for its trips. Each is the machine's own; the
@@ -337,8 +339,9 @@ var spindleOn = false;
 var probeSection = false;
 var kindProbe = false;    // this section's PARAM ToolKind names a touch probe
 var spindleRefused = false;
+var airSection = false;   // the airTest option: an empty spindle moves, stopped on purpose
 function spindleStopped(what) {  // true: refused, nothing is posted
-  if (spindleOn || probeSection) return false;
+  if (spindleOn || probeSection || airSection) return false;
   if (!spindleRefused) {
     spindleRefused = true;
     msg(what + " with the spindle stopped - no spindle start (S.. M3) precedes it; state the operation's spindle speed");
@@ -1248,6 +1251,7 @@ function onOpen() {
   // comment text, so `Tormach 770MX (ML)` never nests.
   rawBlock([oWord(), "(" + (progComment() || clean(nm) || "CAMCRAFT") + ")"]);
   writeHeaderExtras();
+  if (optBool("airTest", false)) note("AIR TEST - SPINDLE EMPTY AND STOPPED - NOTHING CUTS");
   invertedNotes();
   unitBlock();
 }
@@ -1377,6 +1381,14 @@ function startPreamble() {
   // #574: a touch probe (a stated speed of 0) states its spindle
   // stopped before its first move, whatever the tool change did.
   var probeStop = spindleWait && !(sRpm > 0);
+  // The airTest option: nothing is in the spindle, so no T.. M6 and no G43
+  // (the safe-start G49 leaves Z the spindle's gauge line), M5 before the
+  // first move, no coolant, and feeds with the spindle stopped as a touch
+  // probe's (#574). A stream that changes tools or starts the spindle was
+  // made for a tool: the whole program is refused, never posted without them.
+  var air = optBool("airTest", false);
+  if (air && toolWait) throw new Error("air test: the stream changes to tool T" + ni(tNo) + " - nothing is in the spindle in an air test (no T.. M6, no G43); post the stream made for the empty spindle, or turn airTest off");
+  if (air && spindleWait && sRpm > 0) throw new Error("air test: the stream starts the spindle at " + sRpm + " rpm - nothing turns in an air test");
   opNotes();
   // #1649: the operator reads why every sign on a flipped axis is the other one.
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
@@ -1407,11 +1419,12 @@ function startPreamble() {
     spindleOn = true;
     spindleWait = false;
   }
-  if (probeStop) { block(["M5"]); spindleOn = false; }
+  if (probeStop || air) { block(["M5"]); spindleOn = false; }
   probeSection = probeStop && kindProbe;
+  airSection = air;
   // #995: a touch probe section starts no coolant, whatever its ask -
   // fluid on the stylus and the measured faces spoils the reading.
-  coolant = probeStop ? "" : classicCoolant(coolantFor(coolantAsk));  // #5083
+  coolant = (probeStop || air) ? "" : classicCoolant(coolantFor(coolantAsk));  // #5083
   if (coolant) block([coolant]);
   smoothOn();
   if (wcsRotControl()) {
@@ -1475,6 +1488,7 @@ function endPreamble() {
   block(["M5"]);
   spindleOn = false;
   probeSection = false;
+  airSection = false;
   kindProbe = false;         // the next section states its own tool kind
   afterOp();
 }
