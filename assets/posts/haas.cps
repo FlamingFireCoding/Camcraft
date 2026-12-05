@@ -88,6 +88,16 @@ declaredOptions = {
     default: "refuse",
   },
   rotaryBrake: { type: "boolean", title: "Use rotary brake codes", group: "Rotary & 4th axis", description: "Write M11 (release the 4th-axis brake) before and M10 (engage it) after each A index (on an A B trunnion also M13 and M12 for B)", default: false },
+  // A touch probe's control: the skip Z it reports, the codes that arm it and
+  // the macro variables free for its trips. Each is the machine's own; the
+  // defaults are the behaviour this post always had.
+  probeSkipZ: { type: "enum", title: "Probe skip Z (#5063)", group: "Probing", description: "work - the stylus tip in work coordinates, as the operator's manual states; length - the control reports it with the active tool length added (the spindle gauge line), so the post takes off that tool's length and wear (#2000+H, #2200+H)", choices: [{ id: "work", title: "The tip, in work coordinates" }, { id: "length", title: "Tool length added" }], default: "work" },
+  probeOn: { type: "string", title: "Probe on block", group: "Probing", description: "Written before a section's first probe move: the probe's own on code or macro call (empty: the operator arms the probe)", default: "" },
+  probeOff: { type: "string", title: "Probe off block", group: "Probing", description: "Written at the end of a section that switched the probe on; required with a probe on block", default: "" },
+  probeTouchVar: { type: "integer", title: "First probe touch variable", group: "Probing", description: "Touch k keeps its trip X Y Z in #(n+3k) to #(n+3k+2)", min: 100, max: 997, default: 100 },
+  probeSkipAlarm: { type: "enum", title: "Probe trip checks", group: "Probing", description: "position - after each G31 the program compares #5061-#5063 with the move's end (a protected move that stopped short hit something, a touch that reached its end touched nothing); mcode - the control alarms by itself: M78 on a protected move (a trip), M79 on a touch (no trip). The classic control's manual (96-8000 rev V) states #5061-#5069 hold the last skip signal's position, not a move's end", choices: [{ id: "position", title: "Compare the skip position" }, { id: "mcode", title: "M78 / M79" }], default: "position" },
+  toolInSpindle: { type: "integer", title: "Tool loaded by hand", group: "Probing", description: "The tool number the operator has put in the spindle by hand (a probe kept out of the magazine): no T.. M6, the program alarms unless the spindle holds it (#3026); 0 changes tools as usual", min: 0, max: 200, default: 0 },
+  probeResultVar: { type: "integer", title: "First probe result variable", group: "Probing", description: "A result's deviations, found less expected, go to #n, #n+1, #n+2", min: 100, max: 997, default: 190 },
 };
 
 // #1388: optional explanations; conservative house budgets, not control maxima.
@@ -1379,7 +1389,13 @@ function startPreamble() {
     if (secStarted > 0 && optBool("optionalStop", false)) block(["M1"]);
     toolNote();
     if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
-    block(["T" + ni(tNo), "M6"]);
+    var loaded = optInt("toolInSpindle", 0);
+    if (loaded > 0) {
+      // The toolInSpindle option: the tool was put in by hand, so the
+      // program checks it is there instead of calling it.
+      if (tNo !== loaded) throw new Error("toolInSpindle: T" + loaded + " is in the spindle by hand, the stream calls T" + tNo + " - a program run that way uses that one tool");
+      block(["IF[#3026NE" + ni(tNo) + "]THEN#3000=101(T" + ni(tNo) + " NOT IN THE SPINDLE)"]);
+    } else block(["T" + ni(tNo), "M6"]);
     block(["G43", "H" + ni(tNo)]);
     xyUnknown = true;          // #1633: the first traverse states its height again
     toolWait = false;
@@ -1464,7 +1480,7 @@ function endPreamble() {
 }
 
 function onSection() { seatKnown = false; startPreamble(); }
-function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; tTurn = null; tShift = null; }  // #1028, #1633: the next section states its own planes
+function onSectionEnd() { probeDisarm(); endPreamble(); hopZ = null; clearZ = null; tTurn = null; tShift = null; }  // #1028, #1633: the next section states its own planes
 
 // ------------------------------------------------------------- motions
 // While a canned-cycle group is open its expanded hole chain is the
@@ -1863,17 +1879,48 @@ function onCycle() {
 // slot + axis (the G54..G59 work offsets) and G10 L2 P1..P6 (set a work
 // offset). A G31 that never trips ends at its target, so that is checked
 // at once and alarms - a probe that never touched must not back off and
-// measure air. A measured trip k is kept in #(100+3k)..#(102+3k); the
+// measure air. A measured trip k is kept in #(100+3k)..#(102+3k) (the
+// probeTouchVar option moves the 100); the
 // back-off after a trip is incremental (G91), so a part nearer than the
 // model is never driven into. Arming the probe (its M-code output) is
-// the machine's own, stated by no stream record: the operator arms it.
+// the machine's own, stated by no stream record: the operator arms it,
+// or the probeOn / probeOff options write it.
 // On an inverted X / Y (#392) the engine hands these hooks the stream
 // already mirrored (target, trip, back-off delta and expected values
 // negated on that axis): every word below then reads in the controller's
 // own frame, where the offset register holds the datum negated too, so
 // the written correction is the physical one. Nothing here is
 // inversion-aware; inverted_probe runs it on a simulated inverted machine.
-var probeBase = 100;
+// #(n+3k).. keep touch k's trip; n is the probeTouchVar option.
+function probeBase() { return optInt("probeTouchVar", 100); }
+// The skip position on axis ai (0 X, 1 Y, 2 Z) as the stylus tip in work
+// coordinates. With probeSkipZ "length" the control's Z carries the active
+// tool's length and wear, which are taken off (G43 states H = the tool).
+function skipVar(ai) {
+  var v = "#" + (5061 + ai);
+  if (ai !== 2 || optStr("probeSkipZ", "work") !== "length") return v;
+  if (!(tNo >= 1 && tNo <= 200)) throw new Error("probe: probeSkipZ length reads H" + tNo + "'s length from #2001-#2200 and its wear from #2201-#2400, tools 1 to 200 only");
+  return "[" + v + "-#" + (2000 + tNo) + "-#" + (2200 + tNo) + "]";
+}
+// The probeOn / probeOff options: the probe is switched on before a
+// section's first probe move and off at that section's end.
+var probeArmed = false;
+function probeWords(k) {
+  var t = optStr(k, "").trim();
+  if (!/^[A-Za-z0-9 .\-]+$/.test(t)) throw new Error("probe: the " + k + " block \"" + t + "\" must be plain words (letters, numbers, points, spaces)");
+  return t.split(/\s+/);
+}
+function probeArm() {
+  if (probeArmed || optStr("probeOn", "").trim() === "") return;
+  if (optStr("probeOff", "").trim() === "") throw new Error("probe: a probe on block (probeOn) needs its probe off block (probeOff), or the probe stays on after the section");
+  block(probeWords("probeOn"));
+  probeArmed = true;
+}
+function probeDisarm() {
+  if (!probeArmed) return;
+  block(probeWords("probeOff"));
+  probeArmed = false;
+}
 function axisIx(a) { return a === "X" ? 0 : (a === "Y" ? 1 : 2); }
 function travelAxis(p) {  // where the target and the nominal trip differ most
   var d = [Math.abs(p.X - p.ExpectX), Math.abs(p.Y - p.ExpectY), Math.abs(p.Z - p.ExpectZ)];
@@ -1891,15 +1938,20 @@ function onProbeMove() {
   compRefuse("a probing move");
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   var p = properties;
-  block(["G31", wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), fw(p.Feed)]);
-  var ai = travelAxis(p);
-  var tgt = [p.X - orgX, p.Y - orgY, p.Z - orgZ][ai];
-  block(["IF[ABS[" + minusU("#" + (5061 + ai), tgt) + "]LT" + eps() + "]THEN#3000=2(PROBE NO CONTACT)"]);
+  probeArm();
+  var mcode = optStr("probeSkipAlarm", "position") === "mcode";
+  block(["G31", wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), fw(p.Feed), mcode ? "M79" : ""]);
+  if (!mcode) {
+    var ai = travelAxis(p);
+    var tgt = [p.X - orgX, p.Y - orgY, p.Z - orgZ][ai];
+    block(["IF[ABS[" + minusU(skipVar(ai), tgt) + "]LT" + eps() + "]THEN#3000=2(PROBE NO CONTACT)"]);
+  }
   if (has(p.Measure) && p.Measure >= 0) {
-    var b = probeBase + 3 * p.Measure;
-    block(["#" + b + "=#5061"]);
-    block(["#" + (b + 1) + "=#5062"]);
-    block(["#" + (b + 2) + "=#5063"]);
+    var b = probeBase() + 3 * p.Measure, r = optInt("probeResultVar", 190);
+    if (b + 2 > 999 || (b <= r + 2 && b + 2 >= r)) throw new Error("probe: touch " + p.Measure + inOp() + " would keep its trip in #" + b + "-#" + (b + 2) + ", past #999 or over the result variables from #" + r);
+    block(["#" + b + "=" + skipVar(0)]);
+    block(["#" + (b + 1) + "=" + skipVar(1)]);
+    block(["#" + (b + 2) + "=" + skipVar(2)]);
   }
 }
 function onProbeRetreat() {
@@ -1923,23 +1975,27 @@ function onProbeGuard() {
   compRefuse("a protected probe move");
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   var p = properties;
-  block(["G31", wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), fw(p.Feed)]);
+  probeArm();
+  // The probeSkipAlarm option mcode: M78, the control alarms on a trip.
+  var mcode = optStr("probeSkipAlarm", "position") === "mcode";
+  block(["G31", wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), fw(p.Feed), mcode ? "M78" : ""]);
+  if (mcode) return;
   var to = [p.X, p.Y, p.Z], from = [p.StartX, p.StartY, p.StartZ], org = [orgX, orgY, orgZ];
   for (var ai = 0; ai < 3; ai++) {
     if (has(from[ai]) && Math.abs(to[ai] - from[ai]) < 1e-6) continue;  // an axis that holds still
-    block(["IF[ABS[" + minusU("#" + (5061 + ai), to[ai] - org[ai]) + "]GT" + eps() + "]THEN#3000=3(PROBE HIT ON POSITIONING)"]);
+    block(["IF[ABS[" + minusU(skipVar(ai), to[ai] - org[ai]) + "]GT" + eps() + "]THEN#3000=3(PROBE HIT ON POSITIONING)"]);
   }
 }
 function onProbeResult() {
   var p = properties;
   var org = [orgX, orgY, orgZ];
   var axes = p.Axes || [];
-  var dev = 190;  // #190.. hold each axis's deviation, found - expected
+  var dev = optInt("probeResultVar", 190);  // #190.. (the option) hold each axis's deviation, found - expected
   for (var i = 0; i < axes.length; i++) {
     var a = axes[i];
     var ai = axisIx(a.Axis);
     var sum = [];
-    for (var k = 0; k < a.Measures.length; k++) sum.push("#" + (probeBase + 3 * a.Measures[k] + ai));
+    for (var k = 0; k < a.Measures.length; k++) sum.push("#" + (probeBase() + 3 * a.Measures[k] + ai));
     var mean = a.Measures.length > 1 ? "[[" + sum.join("+") + "]/" + a.Measures.length + "]" : sum[0];
     // The sign is folded into the operator so a negative expected value
     // (edge, outside corner) never writes a doubled sign like `--`.
