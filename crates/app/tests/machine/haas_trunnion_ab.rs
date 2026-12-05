@@ -91,9 +91,6 @@ fn apply(r: M3, p: [f64; 3]) -> [f64; 3] {
 fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
 
 /// The A B pivot in the document frame (the part as clamped at A0 B0).
 const PIVOT: [f64; 3] = [10.0, 20.0, -30.0];
