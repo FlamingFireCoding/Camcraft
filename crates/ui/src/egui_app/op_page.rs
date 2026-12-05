@@ -14,9 +14,10 @@
 use egui::{RichText, ScrollArea, Ui};
 
 use camcraft_app::model;
-use camcraft_app::operation::{self, OpStatus};
+use camcraft_app::operation;
 use camcraft_app::schema::Operation;
 use camcraft_app::verify::Warning;
+use crate::operation_state::{OperationState, Word};
 
 use crate::operations::{fold_warnings, unresolved_note};
 use crate::start_exit_pick::{self, StartExitAct, act_id, armed_id};
@@ -210,35 +211,40 @@ pub(super) fn operation_page(ui: &mut Ui, state: &mut State, name: &str, pal: &T
 pub(super) fn status_text(state: &State, target: &str) -> (String, super::layout::Tone, Vec<String>) {
     use super::layout::Tone;
     let ent = model::find_by_name(&state.world, target);
-    let (moves, warnings, notes): (usize, Vec<Warning>, Vec<String>) = ent
+    let (warnings, notes): (Vec<Warning>, Vec<String>) = ent
         .as_ref()
         // #2201: read in place - a clone of the whole path each frame.
-        .and_then(|e| model::with_toolpath(&state.world, e, |tp| (tp.path.len(), tp.warnings.clone(), tp.path.notes.clone())))
-        .unwrap_or((0, Vec::new(), Vec::new()));
-    let blocked = ent.as_ref().and_then(|e| operation::tool_gate::tool_problem_of(&state.world, e));
-    let st = ent.as_ref().map(|e| operation::status_of(&state.world, e));
+        .and_then(|e| model::with_toolpath(&state.world, e, |tp| (tp.warnings.clone(), tp.path.notes.clone())))
+        .unwrap_or_default();
+    // #5488: the one operation state; the count and the word are shared
+    // with the pills, the Browser row and the status line.
+    let os = ent.as_ref().map(|e| OperationState::of(&state.world, e));
+    let moves = os.as_ref().map_or(0, |o| o.moves);
     let mut details: Vec<String> = fold_warnings(&warnings);
     details.extend(super::approach_page::entry_status_lines(&notes));
     // #339 slice 4: who the fixture warnings strike, or that no single
     // fixture reproduces them - said, never guessed.
     details.extend(state.struck_lines(target));
-    let n = details.len();
-    let tail = match n {
-        0 => String::new(),
-        1 => " · 1 warning".to_owned(),
-        n => format!(" · {n} warnings"),
-    };
-    let (line, tone) = match (blocked, st) {
-        (Some(why), _) => (format!("Blocked · {why} · {moves} moves cached"), Tone::Error),
-        (None, Some(OpStatus::Never) | None) => ("Status: never generated".to_owned(), Tone::Quiet),
-        (None, Some(OpStatus::Ok)) => (format!("OK · {moves} moves{tail}"), if n > 0 { Tone::Warn } else { Tone::Ok }),
-        (None, Some(OpStatus::Stale)) => {
+    // Last, so that the lines before it stay aligned with `warning_focus`.
+    details.extend(os.as_ref().and_then(OperationState::refusal_line));
+    let tail = os
+        .as_ref()
+        .map(OperationState::warning_count_text)
+        .filter(|t| !t.is_empty())
+        .map_or_else(String::new, |t| format!(" \u{b7} {t}"));
+    let (line, tone) = match os.as_ref().map(|o| (o.word, o.blocked.clone())) {
+        Some((Word::Blocked, why)) => (format!("Blocked \u{b7} {} \u{b7} {moves} moves cached", why.unwrap_or_default()), Tone::Error),
+        None | Some((Word::Never, _)) => ("Status: never generated".to_owned(), Tone::Quiet),
+        Some((Word::PostRefused, _)) => (format!("Post refused \u{b7} {moves} moves{tail}"), Tone::Error),
+        Some((Word::Review, _)) => (format!("Review \u{b7} {moves} moves{tail}"), Tone::Warn),
+        Some((Word::UpToDate, _)) => (format!("OK \u{b7} {moves} moves{tail}"), Tone::Ok),
+        Some((Word::Stale, _)) => {
             // M3.1 C: say which input moved, not just that one did.
             let reason = ent
                 .as_ref()
                 .and_then(|e| operation::stale_reason(&state.world, e))
                 .unwrap_or_else(|| "inputs moved since generation".to_owned());
-            (format!("Stale · {reason} · {moves} moves cached{tail}"), Tone::Warn)
+            (format!("Stale \u{b7} {reason} \u{b7} {moves} moves cached{tail}"), Tone::Warn)
         }
     };
     (line, tone, details)

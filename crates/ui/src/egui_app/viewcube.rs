@@ -97,7 +97,7 @@ const FACE_QUADS: [[usize; 4]; 6] = [
 /// the ribbon, plus the margin on each side.
 #[must_use]
 pub(crate) fn min_width() -> f32 {
-    CUBE_PX.max(viewport_bar::BAR_W) + 2.0 * MARGIN
+    CUBE_PX.max(viewport_bar::COMPACT_W) + 2.0 * MARGIN
 }
 
 pub(crate) struct Hud {

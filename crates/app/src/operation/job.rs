@@ -52,6 +52,12 @@ pub struct GenJob {
     pub(super) radial: super::radial_heights::ResolvedRadial,
     pub(super) stock_facets: Option<Vec<Triangle>>,
     pub(super) stock_aabb: Option<(Point3, Point3)>,
+    /// Declared stock mesh error; None cannot prove an axial drop is in air.
+    pub(super) stock_cover_allowance: Option<f64>,
+    /// A contour in a setup entered with carried stock (#5438): the facets
+    /// its dive cover hulls in place of `stock_facets` - the judged stock
+    /// and the uncut incoming block, in the frame of `stock_facets`.
+    pub(super) stock_cover_carried: Option<Vec<Triangle>>,
     // Sampled mesh stock can miss narrow features; only analytic stock credits this advisory.
     pub(super) analytic_stock: bool,
     /// #1091 review: the stock's mesh fidelity is known (`model_fidelity::stock_fidelity_known`).
@@ -254,6 +260,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         }
     };
     let mut stock_aabb = model::stock_world_aabb_for(world, setup).map(|b| (b.min, b.max));
+    let mut stock_cover_allowance = super::contour_stock::allowance(world, setup);
     let mut analytic_stock = model::find_by_name(world, &crate::setup::stock_entity_name(world, setup))
         .and_then(|e| model::stock_def_of(world, &e))
         .is_some_and(|s| matches!(s, crate::stock::StockShape::Box { .. } | crate::stock::StockShape::Cylinder { .. }));
@@ -404,6 +411,18 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     // #319: where the carried body stands outside the declared stock,
     // every stock-reading law judges the box enclosing both.
     let carried = super::carried_stock::judged(world, op_name, setup, tool.diameter * 0.5)?;
+    // #5438: on EVERY carried path the contour's dive cover holds the
+    // uncut incoming block and keeps the larger mesh error of the declared
+    // and the incoming stock - also where the declared box holds the
+    // incoming mesh and nothing is substituted. An unknown bound gives no
+    // allowance, and the dive is refused.
+    let mut stock_cover_carried = None;
+    if let Some(incoming) = &carried.incoming {
+        let judged = carried.stock.as_ref().map(|(facets, _)| facets.as_slice());
+        let (facets, allowance) = super::contour_stock::carried_cover(world, setup, incoming, judged, stock_cover_allowance);
+        stock_cover_allowance = allowance;
+        stock_cover_carried = facets.filter(|_| matches!(op.params, OpParams::Contour { .. }));
+    }
     if let Some((facets, aabb)) = carried.stock {
         stock_facets = Some(facets);
         stock_aabb = Some(aabb);
@@ -459,8 +478,11 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     // The axial pilots ahead (#103): a bore pass's approach runs down
     // the hole the drill made, which the facing-only prior cannot read.
     let turned = op.params.kind().info().section == super::kinds::Section::Turning;
-    // #1449: a pocket, a 2D Adaptive or a slot entering down pre-drilled holes reads them too.
-    let predrilled = matches!(op.params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Slot { .. })
+    // #1449: a pocket (2D or 3D), a 2D Adaptive or a slot entering down pre-drilled holes reads them too.
+    let predrilled = matches!(
+        op.params,
+        OpParams::Pocket { .. } | OpParams::Pocket3D { .. } | OpParams::Adaptive2D { .. } | OpParams::Slot { .. }
+    )
         && op.params.links().is_some_and(|l| l.approach.predrilled);
     let drills_ahead =
         if turned || predrilled { crate::rest::drills_ahead(world, op_name, setup) } else { Vec::new() };
@@ -559,8 +581,10 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         radial,
         stock_facets,
         stock_aabb,
+        stock_cover_allowance,
+        stock_cover_carried,
         analytic_stock,
-        stock_fidelity_known: crate::model_fidelity::stock_fidelity_known(world, setup),
+        stock_fidelity_known:crate::model_fidelity::stock_fidelity_known(world, setup),
         section_z,
         picked_region,
         contour_sel,

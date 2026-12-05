@@ -122,6 +122,7 @@ pub const MACHINES: &[(&str, AssetFile)] = &[
     ("Tormach 1100M+", AssetFile("tormach-1100m-plus.mch")),
     // #710: a generic grbl-family router / mill; pairs with the "grblHAL" post.
     ("grblHAL 3-axis", AssetFile("grblhal-3axis.mch")),
+    ("grblHAL 4-axis", AssetFile("grblhal-4axis.mch")),
     // A generic TinyG router / mill; pairs with the "TinyG" post.
     ("TinyG 3-axis", AssetFile("tinyg-3axis.mch")),
     // #2303: a generic LinuxCNC mill; pairs with the "LinuxCNC" post. It states no
@@ -437,6 +438,7 @@ fn embedded(kind: &str, file: &str) -> Option<&'static str> {
         ("machines", "tormach-770m-plus.mch") => Some(include_str!("../../../assets/machines/tormach-770m-plus.mch")),
         ("machines", "tormach-1100m-plus.mch") => Some(include_str!("../../../assets/machines/tormach-1100m-plus.mch")),
         ("machines", "grblhal-3axis.mch") => Some(include_str!("../../../assets/machines/grblhal-3axis.mch")),
+        ("machines", "grblhal-4axis.mch") => Some(include_str!("../../../assets/machines/grblhal-4axis.mch")),
         ("machines", "tinyg-3axis.mch") => Some(include_str!("../../../assets/machines/tinyg-3axis.mch")),
         ("machines", "linuxcnc-3axis.mch") => Some(include_str!("../../../assets/machines/linuxcnc-3axis.mch")),
         ("machines", "mikron-wf3-dcm-linuxcnc.mch") => Some(include_str!("../../../assets/machines/mikron-wf3-dcm-linuxcnc.mch")),

@@ -16,6 +16,9 @@
 //! Anything else is named on the path and left out, so the pocket keeps
 //! its asked helix or ramp there: an unproved hole is never air.
 //!
+//! The 3D Pocket reads the same proof ([`rough3d`], fifth slice) on its
+//! plain ladder; its other ladders are named and keep their entry.
+//!
 //! Provenance: machine-tool handbook practice (a start hole drilled
 //! oversize for the end mill that plunges down it; the 118-degree twist
 //! drill point); the prior-grid proof is our own design. No vendor
@@ -117,6 +120,30 @@ pub(super) fn proved_holes(drills: &[DrillAhead], tool_r: f64, prior: Option<&De
         }
     }
     (out, notes)
+}
+
+/// The proved holes for the 3D Pocket's plain ladder (#1449, fifth
+/// slice), by [`proved_holes`]. `on` is the operation's choice. `unread`
+/// names each ladder variant that does not read holes yet, with whether
+/// the operation runs it: the first that runs is named on the path and
+/// no hole is handed over, so that ladder keeps its asked entry.
+/// `prior` is read only when the proof runs: off, or on a ladder that
+/// does not read holes, the program ahead is never replayed.
+pub(super) fn rough3d<'a>(
+    on: bool,
+    unread: &[(bool, &str)],
+    drills: &[DrillAhead],
+    tool_r: f64,
+    prior: impl FnOnce() -> Option<&'a Dexel>,
+    posed: bool,
+) -> (Vec<PreHole>, Vec<String>) {
+    if !on {
+        return (Vec::new(), Vec::new());
+    }
+    if let Some((_, what)) = unread.iter().find(|(runs, _)| *runs) {
+        return (Vec::new(), vec![format!("entry: pre-drilled entry is not read with {what} on the 3D Pocket yet - the asked entry stands")]);
+    }
+    proved_holes(drills, tool_r, prior(), posed)
 }
 
 /// The notes laid on the generated path, each once.

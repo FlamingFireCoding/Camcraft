@@ -341,14 +341,6 @@ fn start_exit(k: &KindInfo) -> Value {
     out
 }
 
-pub(super) fn list_tool_catalog(_env: &mut Env, _a: &Map<String, Value>) -> Result<Value, String> {
-    let tools: Vec<Value> = crate::tools::catalog()
-        .iter()
-        .map(|(n, t)| json!({ "name": n, "definition": project::tool_to_json(t) }))
-        .collect();
-    Ok(json!({ "tools": tools }))
-}
-
 /// One verifier warning as data. Exhaustive on purpose: a new warning
 /// kind fails to compile here until it says what it is called.
 pub(super) fn finding(op: &str, w: &Warning) -> Value {

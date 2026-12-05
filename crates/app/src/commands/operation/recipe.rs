@@ -98,8 +98,8 @@ fn has_saved_geometry(params: &OpParams) -> bool {
         OpParams::Pocket { corner_relief, .. }
         | OpParams::Adaptive2D { corner_relief, .. }
         | OpParams::Offset2D { corner_relief, .. } => !corner_relief.overrides.is_empty(),
-        // A tab position or a tab override is a world X, Y of the source
-        // contour (#1883, #4585). Automatic tabs by count or spacing and
+        // A tab position, a tab override or a suppressed tab is a world
+        // X, Y of the source contour (#1883, #4585, #5169). Automatic tabs by count or spacing and
         // the other fields carry no coordinate.
         OpParams::WaterjetProfile(op) => op.tabs.as_ref().is_some_and(|t| t.carries_xy()),
         OpParams::LaserProfile(op) => op.tabs.as_ref().is_some_and(|t| t.carries_xy()),

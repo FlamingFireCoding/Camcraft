@@ -242,6 +242,7 @@ pub use pocket_avoid::{
     pocket_avoid_started_on, pocket_avoid_with_relief,
 };
 pub use predrilled::PreHole;
+pub(crate) use predrilled::reseat as reseat_on_hole;
 pub use rest2d::{
     rest_plan, rest_pocket, rest_pocket_avoid_with_relief, rest_pocket_with_relief, rest_strategy, RestParams,
     RestPlan, RestSource, REST_FILM, REST_MARGIN, REST_NEEDS_STOCK, REST_REACH,

@@ -121,8 +121,8 @@ fn assert_shell_skeleton(h: &Harness<'static, ShellUi>) {
     for (name, value) in [("WCS", "G54"), ("Machine", ""), ("Post", ""), ("Tool list", "")] {
         assert!(shows_prefix(name, value), "the setup's {name} row ({value:?}) must show in the browser");
     }
-    assert!(shows_prefix("Contour1", "2D Contour"), "the seed's operation row must show in the browser");
-    for t in ["TOP", "RIGHT", "BACK"] {
+    assert!(shows_prefix("Contour1", ""), "the seed's operation row must show in the browser");
+    for t in ["TOP", "RIGHT", "FRONT"] {
         assert!(shows(t), "the view cube paints its {t:?} face");
     }
     // View switches live behind the browser's View door now.

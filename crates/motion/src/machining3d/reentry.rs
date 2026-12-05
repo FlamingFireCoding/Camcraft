@@ -7,7 +7,7 @@
 //! crate's own geometry. No vendor material.
 
 use super::descent::{Ask, descend, fallback, mat_top, push_zig3, zig_fallback};
-use super::level_ctx::LevelCtx;
+use super::level_ctx::{LevelCtx, rest_top};
 use super::params::Entry3D;
 
 use crate::cl::{Move, MoveKind, PathBuilder};
@@ -59,7 +59,7 @@ fn disc_into_solid(moves: &[Move], xy: Point2, z: f64, top: f64) -> bool {
 pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry3D) -> Option<Option<Point2>> {
     const WHY: &str = "a pass start inside the level";
     let (top, tip) = (mat_top(lvl, a), lvl.tip(a.entry, 0.0));
-    if !disc_into_solid(b.moves(), a.entry, tip, top) {
+    if !disc_into_solid(b.moves(), a.entry, tip, rest_top(lvl, a.entry, tip, top)) {
         return None;
     }
     // Each candidate runs on a copy and is kept only if it is clean: no
@@ -72,12 +72,12 @@ pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry
         !crate::machining2d::moves_cross_prior(&mv[n0..], &mv[..n0])
             && !(n0..mv.len()).any(|i| {
                 let m = &mv[i];
-                m.kind == MoveKind::Plunge
-                    && disc_into_solid(&mv[..i], Point2::new(m.to.x, m.to.y), m.to.z, top)
+                let q = Point2::new(m.to.x, m.to.y);
+                m.kind == MoveKind::Plunge && disc_into_solid(&mv[..i], q, m.to.z, rest_top(lvl, q, m.to.z, top))
             })
     };
     if !lvl.p.links.approach.center_cutting {
-        if crate::plunge_law::into_solid(b, a.entry, tip, top, lvl.p.tool_diameter * 0.5) {
+        if crate::plunge_law::into_solid(b, a.entry, tip, rest_top(lvl, a.entry, tip, top), lvl.p.tool_diameter * 0.5) {
             return Some(fallback(b, lvl, a, WHY, false));
         }
         let mut trial = b.clone();
@@ -180,6 +180,8 @@ mod tests {
             hop_z: 2.0,
             p: &p,
             field: None,
+            rest: None,
+            rest_whole: false,
             tz: 2.0,
             kept: false,
             settle: std::cell::Cell::new(0.0),

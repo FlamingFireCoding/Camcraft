@@ -104,7 +104,7 @@ pub(super) fn assert_shell_layout(h: &H) {
         texts.iter().any(|(t, q)| t.starts_with("Contour1") && in_browser(*q)),
         "shell: the seed's operation row is in the browser"
     );
-    for t in ["TOP", "RIGHT", "BACK"] {
+    for t in ["TOP", "RIGHT", "FRONT"] {
         let q = at(&texts, t);
         assert!(q.x > v.x && q.x < p.x, "shell: view cube face {t:?} belongs to the viewport");
     }
@@ -137,15 +137,14 @@ fn layout_page_viewport() {
     let mut h = shell_harness();
     h.run();
     super::viewport_overlays::assert_overlay_layout(&h);
-    let nav = hud(h.state()).nav_rect(viewcube::Nav::Move).center();
-    click_viewport(&mut h, nav);
+    press_nav(&mut h, viewcube::Nav::Move);
     let pane = super::layout::leaf_rect(&h.state().dock, &Tab::Viewport).expect("viewport leaf");
     let move_choice = h.get_by_label("Move value").rect();
     let turn_choice = h.get_by_label("Rotate value").rect();
     let field = h.get_by_label("Move distance").rect();
     assert!(pane.contains(move_choice.min) && pane.contains(turn_choice.max), "value selectors fit inside the viewport");
     assert!(move_choice.bottom() <= field.top(), "the editor sits below the value selectors");
-    assert!(field.bottom() <= hud(h.state()).nav_rect(viewcube::Nav::Move).top(), "the editor clears the icon bar");
+    assert!(field.bottom() <= hud(h.state()).nav_rect(viewcube::Nav::Display).top(), "the editor clears the icon bar");
     h.get_by_label("Rotate value").click();
     h.run();
     let angle = h.get_by_label("Rotate angle").rect();
@@ -176,7 +175,7 @@ fn layout_page_stock() {
     assert_page_layout(
         &h,
         "Stock",
-        &["Shape", "Size", "Position and rotation", "Stock axis", "Fit to models", "Apply", "DXF profiles", "Quick op", "Add quick op"],
+        &["Shape", "Size", "Position and rotation", "Stock axis", "Fit to models", "Apply", "Profiles", "Add text…", "Quick op", "Add quick op"],
     );
 }
 

@@ -35,6 +35,7 @@ fn every_shipped_machine_mounts_and_speaks_its_declaration() {
         ("Tormach 770M+", Kind::Mill),
         ("Tormach 1100M+", Kind::Mill),
         ("grblHAL 3-axis", Kind::Mill),
+        ("grblHAL 4-axis", Kind::Mill),
         ("TinyG 3-axis", Kind::Mill),
         ("LinuxCNC 3-axis", Kind::Mill),
         ("Mikron WF3 DCM (LinuxCNC)", Kind::Mill),

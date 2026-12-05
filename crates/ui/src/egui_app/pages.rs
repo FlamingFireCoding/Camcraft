@@ -215,7 +215,8 @@ pub(super) fn post_section(ui: &mut Ui, state: &mut State) {
     // #2380: the folder as last scanned - a removed file has no entry,
     // an added `.cps` has one (loaded as a file, like "Load post").
     let scan = super::post_pick::scan();
-    ui.horizontal(|ui| {
+    // Keep the actions reachable when a selected file uses most of the row.
+    ui.horizontal_wrapped(|ui| {
         // The registry by name; the combo OFFERS only the dialects
         // that serve the mounted machine's kind (M13.5: a lathe lists
         // its turning post, a mill-turn lists both), while the
@@ -225,7 +226,8 @@ pub(super) fn post_section(ui: &mut Ui, state: &mut State) {
         let mut pick: Option<String> = None;
         let mut pick_file: Option<std::path::PathBuf> = None;
         let r = egui::ComboBox::from_id_salt("post_registry")
-            .selected_text(text)
+            .truncate()
+            .selected_text(text.as_str())
             .show_ui(ui, |ui| {
                 for (i, n) in names.iter().enumerate() {
                     if !posting::post_serves(n, kind) && sel != Some(i) {
@@ -242,7 +244,7 @@ pub(super) fn post_section(ui: &mut Ui, state: &mut State) {
                 }
             });
         // #1119: the "Post" caption above names the combo.
-        let _ = super::fields::named(r.response, "Post");
+        let _ = super::fields::named(r.response.on_hover_text(text.as_str()), "Post");
         let refresh = ui.button("Refresh").on_hover_text("Read the post folder again");
         if super::fields::named(refresh, REFRESH_POSTS).clicked() {
             posting::rescan();
