@@ -9,8 +9,10 @@
 #               (cut-tip-vX.Y.0) for the tag stage. It tags nothing.
 #   stage=tag   before the release PR merges: takes the tip of the newest green
 #               gate run for the version, checks that release/vX.Y.0 is still
-#               at that tip and that its open PR into main has that head
-#               (it does not read the review), tags it vX.Y.0, tags its split point
+#               at that tip, that its open PR into main has that head and
+#               that the PR has a counted clean review of that tip from a
+#               collaborator (#5727, .github/scripts/cut-review-check.sh),
+#               tags it vX.Y.0, tags its split point
 #               split/vX.Y.0 and starts release.yml on vX.Y.0. The head of
 #               main does not matter. The release branch goes back to main
 #               through its PR after the tag.
@@ -165,7 +167,7 @@ jobs:
     permissions:
       contents: write   # push the tag
       actions: write    # read the gate run's artifact, start release.yml
-      pull-requests: read   # the head of the release PR
+      pull-requests: read   # the head of the release PR, its reviews and comments
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -213,14 +215,20 @@ jobs:
           fi
           # The release PR is where the tip is reviewed, and it merges after
           # the tag: it must be open, into main, from this repository, with the
-          # tip as its head. The review itself is not read here.
-          pr_head=$(gh pr list -R "$REPO" --state open --base main --head "release/v$VERSION" --limit 100 \
-            --json headRefOid,isCrossRepository \
-            --jq '[.[] | select(.isCrossRepository | not)][0].headRefOid // empty')
+          # tip as its head.
+          pr=$(gh pr list -R "$REPO" --state open --base main --head "release/v$VERSION" --limit 100 \
+            --json number,headRefOid,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0] | select(. != null) | "\(.number) \(.headRefOid)"')
+          read -r pr_number pr_head <<<"$pr" || true
           if [ "$pr_head" != "$tip" ]; then
             echo "::error::no open release PR of release/v$VERSION into main with the gated tip $tip as its head (found '${pr_head:-none}')"; exit 1
           fi
-          # HEAD is main here: the check and its script are main's newest.
+          # HEAD is main here: the checks and their scripts are main's newest.
+          # A tag is never moved (#5727): no tag without a counted clean
+          # review of exactly this tip on the release PR - the marker of the
+          # tip, from a collaborator, with a clean verdict and an Agent: line.
+          # The evidence rows of the review level stay with the merger.
+          bash .github/scripts/cut-review-check.sh "$REPO" "$pr_number" "$tip"
           split=$(bash .github/scripts/cut-branch-check.sh "$tip" origin/main)
           ver=$(git show "$tip:Cargo.toml" | sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p')
           if [ "$ver" != "$VERSION" ]; then
