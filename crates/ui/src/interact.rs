@@ -100,7 +100,7 @@ pub(crate) fn ray_at(state: &State, p: [f32; 2]) -> Option<([f64; 3], [f64; 3])>
 /// command (selection changes stay undoable commands).
 pub fn op_pick_locked(state: &State) -> bool {
     !state.op_ui.name.is_empty()
-        && state.op_tab != 0
+        && !state.section_shown(0)
         && state.boundary_pick.is_none()
         && state.locate_pick.is_none()
         && state.points_pick.is_none()

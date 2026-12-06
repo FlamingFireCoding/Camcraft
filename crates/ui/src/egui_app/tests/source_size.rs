@@ -29,6 +29,15 @@ fn reviewed_ui_modules_do_not_grow_past_their_existing_budgets() {
         ("trace/eye.rs", include_str!("../../trace/eye.rs")),
         ("trace/eye/pending.rs", include_str!("../../trace/eye/pending.rs")),
         ("trace/turn.rs", include_str!("../../trace/turn.rs")),
+        ("op_groups.rs", include_str!("../../op_groups.rs")),
+        ("heights_row.rs", include_str!("../heights_row.rs")),
+        ("op_page.rs", include_str!("../op_page.rs")),
+        ("op_page/plan_b.rs", include_str!("../op_page/plan_b.rs")),
+        ("op_page/band.rs", include_str!("../op_page/band.rs")),
+        ("op_page/groups.rs", include_str!("../op_page/groups.rs")),
+        ("op_page/summary.rs", include_str!("../op_page/summary.rs")),
+        ("op_page/menu.rs", include_str!("../op_page/menu.rs")),
+        ("op_page/actions.rs", include_str!("../op_page/actions.rs")),
     ];
     for (name, source) in extracted {
         assert!(source.lines().count() <= 400, "{name} exceeds 400 lines");

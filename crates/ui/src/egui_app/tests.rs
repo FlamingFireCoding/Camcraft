@@ -94,7 +94,9 @@ mod raw_stock_row;
 mod layout;
 mod pane_fold;
 mod operation_state;
-mod fold_pill;
+mod fold_card;
+mod fold_shots;
+mod page_layout_fold;
 mod issues_card;
 mod panel_setups;
 mod machines_pane;
@@ -146,6 +148,8 @@ mod page_layout_setup;
 mod pocket_climb;
 // #4601: Contour Feeds -> Climb milling through the kit checkbox.
 mod contour_climb;
+mod contour_page;
+mod page_layout_contour;
 mod contour_plunge_feed;
 // #4310: the Contour finish sequence and the finish feed override.
 mod contour_finish;
@@ -1018,7 +1022,8 @@ fn drag_and_type_edit_the_same_staged_number() {
     // "Stock to leave" is on the Passes tab - navigate there first; the
     // helper still pins the DragValue by its field label's row, and the
     // scroll brings it on screen before measuring.
-    harness.get_by_label("Passes").click();
+    let st = &mut harness.state_mut().state; // #5502: open only the Passes group
+    st.op_groups.show_only(camcraft_app::operation::OpType::Contour, super::op_tabs::SEC_PASSES);
     harness.run();
     harness.get_by_label("Stock to leave").scroll_to_me();
     harness.run();
@@ -1135,25 +1140,9 @@ fn every_field_lives_on_exactly_one_section() {
                 ("Feeds", vec!["Feed", "Plunge feed", "Climb milling"]),
             ],
         ),
-        (
-            "Contour",
-            vec![
-                ("Geometry", vec!["Click selects:", "Side", "Tolerance"]),
-                (
-                    "Heights",
-                    vec![
-                        "Clearance Z",
-                        "Retract Z (between passes)",
-                        "Top Z",
-                        "Bottom Z",
-                        "Stepdown",
-                    ],
-                ),
-                ("Passes", vec!["Stock to leave"]),
-                ("Lead in / Lead out", vec!["Lead in/out", "Entry", "Level to level", "Between levels", "Between passes", "Plunge", "Ramp / helix / arc feed", "Entry plunge feed", "Lead-in feed", "Engagement", "Lead out", "Before lead-in", "After lead-out", "Vertical lead-in height", "Overlap past the start", "Start point", "Exit point", "Compensation", "Tab count", "Tab width", "Tab height"]),
-                ("Feeds", vec!["Feed", "Plunge feed", "Climb milling"]),
-            ],
-        ),
+        // #5502: the Contour is plan B (fold groups); its placement table
+        // is contour_page::a_folded_group_draws_none_of_its_rows_...
+        ("Contour", vec![]),
         (
             "Pocket",
             vec![
@@ -1437,6 +1426,7 @@ fn every_field_lives_on_exactly_one_section() {
     for (ki, (kind_name, sections)) in table.iter().enumerate() {
         let cur = harness.state().state.op_ui.params.clone();
         let retyped = crate::operations::retype(&cur, ki);
+        if crate::op_groups::plan_b(retyped.kind()) { continue; }
         harness.state_mut().state.op_ui.params = retyped;
         let mut placement: Vec<(&str, usize)> = Vec::new();
         for (sname, labels) in sections {
@@ -1481,7 +1471,11 @@ fn every_field_lives_on_exactly_one_section() {
 fn tab_click_navigates_and_queues_nothing() {
     let mut harness = shell_harness();
     harness.run();
-    assert!(harness.query_by_label("Side").is_some(), "Geometry opens by default");
+    // #5502: the Contour draws fold groups; the tab bar is a Pocket's.
+    let cur = harness.state().state.op_ui.params.clone();
+    harness.state_mut().state.op_ui.params = crate::operations::retype(&cur, 2);
+    harness.run();
+    assert!(harness.query_by_label("Click selects:").is_some(), "Geometry opens by default");
     assert!(harness.query_by_label("Clearance Z").is_none(), "Heights waits behind its tab");
     harness.get_by_label("Heights").click();
     harness.run();
@@ -1491,7 +1485,7 @@ fn tab_click_navigates_and_queues_nothing() {
         assert!(st.pending.is_empty(), "opening a section must not queue a command");
     }
     assert!(harness.query_by_label("Clearance Z").is_some());
-    assert!(harness.query_by_label("Side").is_none(), "the closed tab's fields leave the tree");
+    assert!(harness.query_by_label("Click selects:").is_none(), "the closed tab's fields leave the tree");
 
     // Reselecting the same op: the drafts resync, the tab stays.
     harness.state_mut().state.sync_ops_ui();
@@ -1499,7 +1493,7 @@ fn tab_click_navigates_and_queues_nothing() {
     assert_eq!(harness.state().state.op_tab, 1, "a resync must not reset the open tab");
     assert!(harness.query_by_label("Clearance Z").is_some());
 
-    // Lead in / Lead out is the level-ladder kinds': open it on the Contour, then show
+    // Lead in / Lead out is the level-ladder kinds': open it on the Pocket, then show
     // a Face (no ladder to link) - the tab falls back to Geometry; Heights stays.
     harness.get_by_label("Lead in / Lead out").click();
     harness.run();
@@ -1583,6 +1577,7 @@ fn every_registry_kind_gets_its_tab_bar() {
                 k.label,
             );
         }
+        if crate::op_groups::plan_b(kind) { continue; } // #5502: no tab bar
         let mut per_tab: Vec<(usize, Vec<String>)> = Vec::new();
         for (si, sname) in secs.iter().enumerate() {
             harness.state_mut().state.op_tab = si;
@@ -5022,8 +5017,8 @@ fn a_deleted_tool_marks_the_row_and_the_page_blocked() {
     harness.run();
     let suffix = row_suffix(&harness.state().state);
     assert!(suffix.contains("blocked") && suffix.contains(why), "{suffix}");
-    let page = format!("Blocked · {why}");
-    assert!(harness.query_by_label_contains(&page).is_some(), "the page names the block");
+    // #5502: the Contour band shows the word, the reason in its sub line.
+    assert!(harness.query_by_label("Blocked").is_some() && harness.query_by_label_contains(why).is_some(), "the page names the block");
 
     harness.state_mut().state.pending.push_back(CommandKind::Undo);
     harness.run();
@@ -5312,6 +5307,7 @@ fn operation_menu_suppresses_and_sets_the_after_action() {
 fn rename_button_edits_the_browser_label_through_the_command() {
     let mut harness = shell_harness();
     harness.run();
+    harness.get_by_label(super::op_page::MENU_NAME).click(); harness.run(); // #5502: the more-menu
     harness.get_by_label("Rename").click();
     harness.run();
     assert_eq!(harness.state().state.rename_draft.as_ref().map(|(key, _)| key.as_str()), Some("Contour1"));
