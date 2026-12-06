@@ -101,6 +101,9 @@ has the procedure. Its rules:
   --failed gate-logs/<run>` (the logs of the red run), or `--only "<step>"`.
   They must pass before the cut gate starts again. A local run never
   replaces the cut gate.
+- **Tested branch tip.** The tag `vX.Y.0` is on the gated tip of the release
+  branch. The tagged tree is exactly the gated tree. A push to the branch
+  after the green gate needs a new gate run.
 - Cuts and tags stay with the maintainer.
 
 **Every cut tag is published.** A cut is not complete until its tag is on
