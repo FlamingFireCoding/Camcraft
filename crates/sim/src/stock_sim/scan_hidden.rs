@@ -30,7 +30,7 @@
 
 use super::dexel::fy0;
 use super::scan_arc::{seg_dist, ScanArc};
-use super::scan_hidden_stock::{recess_thickness, StockGrid};
+use super::scan_hidden_stock::StockGrid;
 use super::scan_near::SegGrid;
 use super::scan_turned::TurnedBand;
 
@@ -178,11 +178,11 @@ pub(super) fn hidden_rest(
         return Err(HiddenRest::OverBudget { cells, claims: 0 }); // no ground to judge on
     }
     let grid = SegGrid::new(segs, arcs, r.max(cell * 4.0));
-    let stock = stock.filter(|s| !s.is_empty()).map(|s| StockGrid::new(s, (x0, y0, cell), nx, ny));
+    let stock = stock.and_then(|s| StockGrid::new(s, (x0, y0, cell), nx, ny));
     let f = Frame { facets, segs, arcs, grid, part, x0, y0, cell, nx, ny, r, floor, band, stock };
     let spans: Vec<Span> = facets.iter().map(|t| f.span(t)).collect();
     let mut work = 0usize;
-    let held_cells = if f.stock.is_some() { cells.saturating_mul(2) } else { cells };
+    let held_cells = if f.stock.is_some() { cells.saturating_mul(3) } else { cells };
     if held_cells <= budget.cells {
         let all: Vec<usize> = (0..facets.len()).filter(|&k| spans[k].is_some()).collect();
         let s_all = f.stock.as_ref().map(StockGrid::all_active).unwrap_or_default();
@@ -205,7 +205,7 @@ fn banded(
 ) -> Result<(f64, Point2), HiddenRest> {
     let cells = f.nx.saturating_mul(f.ny);
     let over = |claims| HiddenRest::OverBudget { cells, claims };
-    let rows_cap = budget.cells / f.nx.saturating_mul(if f.stock.is_some() { 2 } else { 1 });
+    let rows_cap = budget.cells / f.nx.saturating_mul(if f.stock.is_some() { 3 } else { 1 });
     if rows_cap == 0 {
         return Err(over(0)); // one row of bin headers cannot be held
     }
@@ -357,9 +357,9 @@ fn judge_rows(
                 if f.band.is_some_and(|b| b.excuses(p, roof)) {
                     continue;
                 }
-                let stock_cap = stock_bins
-                    .as_ref()
-                    .and_then(|sb| recess_thickness(&sb[ix + (iy - ja) * nx], hi, roof));
+                let stock_cap = f.stock.as_ref().zip(stock_bins.as_ref()).and_then(|(sg, sb)| {
+                    sg.recess_thickness(sb, ix + (iy - ja) * nx, (ix, iy), (hi, roof), f.facets, spans, active, stock_active, work)
+                });
                 if stock_cap.is_some_and(|cap| cap <= best) {
                     continue;
                 }

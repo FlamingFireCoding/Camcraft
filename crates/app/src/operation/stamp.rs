@@ -90,6 +90,11 @@ fn stamp_at(
     if kind.mode == crate::verify::Mode::Envelope && kind.section != Section::Turning {
         h.write(b"vertical-rapid-part-4062");
     }
+    // #5617: 3D Finish hidden-rest now reads the setup stock solid; pre-fix
+    // saved caches can hold a stale blocking Envelope warning until regenerated.
+    if kind.mode == crate::verify::Mode::Envelope && kind.section == Section::Mill3D {
+        h.write(b"finish-envelope-hidden-rest-stock-5617");
+    }
     // Closed model chamfers now verify the arcs that will post.
     if matches!(params, OpParams::Chamfer2D { .. }) {
         h.write(b"closed-model-chamfer-arcs-4411");

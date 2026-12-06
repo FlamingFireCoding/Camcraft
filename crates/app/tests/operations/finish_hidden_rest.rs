@@ -11,15 +11,18 @@
 
 use flecs_ecs::prelude::World;
 
-use camcraft_app::commands::{AddTool, History, ImportModel, SetStock};
+use camcraft_app::commands::{
+    AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock,
+};
 use camcraft_app::finishing3d::{FinishPattern, GapLink};
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube};
-use camcraft_app::operation::{self, Height, OpParams, SrcRef};
+use camcraft_app::operation::{self, GenStamp, Height, OpParams, OpStatus, SrcRef};
 use camcraft_app::schema::{Location, Operation};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, ToolKind, catalog};
 use camcraft_app::verify::Warning;
 use camcraft_app::world::new_world;
+use camcraft_app::{model, project};
 
 const TOOL: &str = "T3 BALL D12";
 
@@ -184,4 +187,111 @@ fn finish3d_overhang_with_thin_residual_stock_on_base_still_blocks_post() {
         "0.5 mm residual stock on the base under the overhang must still trigger a blocking Envelope warning, got: {warns:?}"
     );
     assert!(env.unwrap().blocks_post());
+}
+
+#[test]
+fn finish3d_narrow_stock_rib_under_overhang_blocks_at_both_grid_positions() {
+    for (label, cx) in [("aligned", 25.0), ("half-cell shifted", 25.1875)] {
+        let stock = mesh_from_boxes(&[
+            (Point3::new(-40.0, -20.0, 0.0), Point3::new(40.0, 20.0, 5.0)),
+            (Point3::new(-10.0, -20.0, 5.0), Point3::new(10.0, 20.0, 30.0)),
+            (Point3::new(-40.0, -20.0, 30.0), Point3::new(40.0, 20.0, 40.0)),
+            (Point3::new(-40.0, -20.0, 39.9), Point3::new(40.0, 20.0, 40.3)),
+            // 0.2 mm wide rib standing 2.0 mm above the base under the overhang.
+            (Point3::new(cx - 0.1, -18.0, 4.9), Point3::new(cx + 0.1, 18.0, 7.0)),
+        ]);
+        let warns = run_finish(stock);
+        let env = warns
+            .iter()
+            .find(|w| matches!(w, Warning::Envelope { rest_mm, .. } if *rest_mm > 1.5));
+        assert!(
+            env.is_some(),
+            "0.2 mm rib ({label}, cx={cx}) must trigger a blocking Envelope warning, got: {warns:?}"
+        );
+        assert!(env.unwrap().blocks_post());
+    }
+}
+
+#[test]
+fn finish3d_open_side_wall_stock_shell_still_blocks_post() {
+    let (x0, y0, z0, x1, y1, z1) = (-40.0, -20.0, 0.0, 40.0, 20.0, 40.3);
+    let p = Point3::new;
+    let quad = |q: [Point3; 4]| [Triangle::new(q[0], q[1], q[2]), Triangle::new(q[0], q[2], q[3])];
+    let mut walls = Vec::new();
+    walls.extend(quad([p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1)]));
+    walls.extend(quad([p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), p(x1, y0, z1)]));
+    walls.extend(quad([p(x1, y1, z0), p(x0, y1, z0), p(x0, y1, z1), p(x1, y1, z1)]));
+    walls.extend(quad([p(x0, y1, z0), p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1)]));
+    let warns = run_finish(Mesh::from_facets(walls));
+    let env = warns
+        .iter()
+        .find(|w| matches!(w, Warning::Envelope { rest_mm, .. } if *rest_mm > 10.0));
+    assert!(
+        env.is_some(),
+        "uncapped side-wall stock must fail closed and keep the blocking warning, got: {warns:?}"
+    );
+    assert!(env.unwrap().blocks_post());
+}
+
+#[test]
+fn finish3d_overlapping_stock_boxes_still_block_post() {
+    let stock = mesh_from_boxes(&[
+        (Point3::new(-40.0, -20.0, 0.0), Point3::new(40.0, 20.0, 40.3)),
+        (Point3::new(-38.0, -18.0, 0.0), Point3::new(38.0, 18.0, 40.3)),
+    ]);
+    let warns = run_finish(stock);
+    let env = warns
+        .iter()
+        .find(|w| matches!(w, Warning::Envelope { rest_mm, .. } if *rest_mm > 10.0));
+    assert!(
+        env.is_some(),
+        "overlapping closed stock boxes must union and keep the blocking warning, got: {warns:?}"
+    );
+    assert!(env.unwrap().blocks_post());
+}
+
+#[test]
+fn finish3d_saved_pre_fix_cache_reads_stale_on_reopen_and_clears_on_regenerate() {
+    let (world, mut h) = setup_world(ibar_top_slab_stock());
+    let op = finish_top_op();
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Top finish", &op.tool, op.src, op.params).expect("create op"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Top finish").expect("generate op"));
+    let entity = model::find_by_name(&world, "Top finish").expect("op entity");
+    assert_eq!(operation::status_of(&world, &entity), OpStatus::Ok);
+
+    // Simulate a pre-#5617 saved cache holding the old stamp and blocking warning.
+    let current = model::operation_of(&world, &entity).expect("op").stamp.expect("stamp").0;
+    let legacy = current.wrapping_sub(1);
+    let mut cached_tp = model::toolpath_of(&world, &entity).expect("toolpath");
+    cached_tp.warnings.push(Warning::Envelope { at: 0, gouge_mm: 0.0, rest_mm: 34.9576 });
+    entity.entity_view(&world).set(cached_tp);
+    let mut legacy_op = model::operation_of(&world, &entity).expect("op");
+    legacy_op.stamp = Some(GenStamp(legacy));
+    entity.entity_view(&world).set(legacy_op);
+
+    let path = std::env::temp_dir().join(format!("camcraft-5617-reopen-{}.camproj", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    project::save(&world, &path).expect("save");
+    let reopened = new_world();
+    project::load(&reopened, &path).expect("load");
+    let _ = std::fs::remove_file(&path);
+
+    let reopened_e = model::find_by_name(&reopened, "Top finish").expect("reopened op");
+    assert_eq!(
+        operation::status_of(&reopened, &reopened_e),
+        OpStatus::Stale,
+        "pre-#5617 saved 3D Finish cache must open as Stale, not Ok with its old blocking warning"
+    );
+    let mut h2 = History::default();
+    h2.execute(&reopened, GenerateOperation::new(&reopened, "Top finish").expect("regenerate"));
+    assert_eq!(operation::status_of(&reopened, &reopened_e), OpStatus::Ok);
+    let fresh_tp = model::toolpath_of(&reopened, &reopened_e).expect("fresh toolpath");
+    assert!(
+        fresh_tp.warnings.iter().all(|w| !w.blocks_post()),
+        "regenerated 3D Finish clears the stale blocking warning, got: {:?}",
+        fresh_tp.warnings
+    );
 }

@@ -1,44 +1,62 @@
 //! Stock-solid reading for the milling hidden-rest scan (#5617).
-//! Provenance: ray-crossing parity (`solid_rest`) applied to the setup stock
-//! mesh on the hidden-rest lattice; nothing from vendor binaries.
+//! Provenance: closed-solid component verification, ray-crossing parity
+//! (`solid_rest`), interval union across components, and 2-D cell witness
+//! clipping applied to the setup stock mesh on the hidden-rest lattice;
+//! nothing from vendor binaries.
 //!
 //! ## The law here
 //!
-//! - **No stock in the recess, no rest.** For a hidden part top `hi` under an
-//!   overhang whose open recess reaches `roof`, the residual stock standing
-//!   over `hi` inside `(hi, roof)` is the total Z-overlap of the stock solid's
-//!   paired intervals with `(hi, roof)`. When that overlap is zero (the recess
-//!   was already cleared or the stock holds no material there), the hidden
-//!   surface is not residual stock of a top-down finish pass.
-//! - **Unknown stock never excuses.** When no stock solid is given, or when a
-//!   column's stock crossings are odd (`Crossings::Open`, an open shell or
-//!   knife-edge boundary), [`recess_thickness`] returns `None` and the hidden
-//!   top is judged conservatively against the swept ball distance as before.
+//! - **Closed solids only.** The stock mesh is partitioned into edge-connected
+//!   components and verified as closed, outward-oriented 2-manifolds before any
+//!   column may be capped (`scan_hidden_solid::verified_components`). An open
+//!   shell (including side-walls without caps), a non-manifold edge, a flipped
+//!   facet, or a non-positive volume component fails closed to `None` so the
+//!   conservative ball-distance verdict stands.
+//! - **Union across components.** Each verified component's ray crossings are
+//!   paired independently and combined by 1-D interval union inside `(hi, roof)`
+//!   so overlapping stock bodies never cancel material.
+//! - **Whole-cell occupancy.** Any stock triangle whose XY footprint intersects
+//!   a sampled cell `[x0, x1] x [y0, y1]` away from the cell center produces an
+//!   interior witness `(wx, wy)` inside `triangle_xy ∩ cell_xy`, so narrow ribs
+//!   standing between sample centers are never treated as empty space.
 
 use super::dexel::fy0;
 use super::scan_hidden::{ScanBudget, Span, Stop};
+use super::scan_hidden_solid::{
+    StockClaim, cell_witness, intervals_length, subtract_part_intervals, union_intervals,
+    verified_components,
+};
 
 use crate::geometry::Triangle;
 use crate::solid_rest::{Claim, Crossings, crossings_from_claims, plane_claim};
 
-/// Stock mesh indexed against the hidden-rest scan's `(x0, y0, cell, nx, ny)` lattice.
+/// Per-cell stock center claims and off-center cell witnesses for one row band.
+pub(super) struct StockBins {
+    claims: Vec<Vec<StockClaim>>,
+    witnesses: Vec<Vec<(f64, f64)>>,
+}
+
+/// Verified closed-solid stock mesh indexed against the hidden-rest lattice.
 pub(super) struct StockGrid<'a> {
     facets: &'a [Triangle],
+    comp: Vec<u32>,
     spans: Vec<Span>,
 }
 
 impl<'a> StockGrid<'a> {
+    /// Build a stock grid only when `facets` passes closed-solid verification.
     pub(super) fn new(
         facets: &'a [Triangle],
         (x0, y0, cell): (f64, f64, f64),
         nx: usize,
         ny: usize,
-    ) -> Self {
+    ) -> Option<Self> {
+        let comp = verified_components(facets)?;
         let spans = facets
             .iter()
             .map(|t| stock_span(t, (x0, y0, cell), nx, ny))
             .collect();
-        Self { facets, spans }
+        Some(Self { facets, comp, spans })
     }
 
     pub(super) fn all_active(&self) -> Vec<usize> {
@@ -57,7 +75,7 @@ impl<'a> StockGrid<'a> {
         self.spans.get(k).copied().flatten()
     }
 
-    /// Add each row's stock plane claims into `per_row`, respecting `budget.work`.
+    /// Add each row's stock plane claims and cell witnesses into `per_row`.
     pub(super) fn count_rows(
         &self,
         (x0, y0, cell): (f64, f64, f64),
@@ -69,11 +87,15 @@ impl<'a> StockGrid<'a> {
         for (t, sp) in self.facets.iter().zip(&self.spans) {
             let Some((i0, i1, j0, j1)) = *sp else { continue };
             for (iy, row) in per_row.iter_mut().enumerate().take(j1 + 1).skip(j0) {
+                let ya = y0 + iy as f64 * cell;
+                let cy = ya + 0.5 * cell;
                 for ix in i0..=i1 {
                     *work = work.saturating_add(1);
-                    let cx = x0 + (ix as f64 + 0.5) * cell;
-                    let cy = y0 + (iy as f64 + 0.5) * cell;
-                    if plane_claim(&t.a, &t.b, &t.c, cx, cy).is_some() {
+                    let xa = x0 + ix as f64 * cell;
+                    let cx = xa + 0.5 * cell;
+                    if plane_claim(&t.a, &t.b, &t.c, cx, cy).is_some()
+                        || cell_witness(&t.a, &t.b, &t.c, xa, ya, xa + cell, ya + cell).is_some()
+                    {
                         *row += 1;
                         *total += 1;
                     }
@@ -86,7 +108,7 @@ impl<'a> StockGrid<'a> {
         Ok(())
     }
 
-    /// Bin `active` stock facets over rows `ja..jb` into `nx * (jb - ja)` column bins.
+    /// Bin `active` stock facets over rows `ja..jb` into center claims and cell witnesses.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn bin_rows(
         &self,
@@ -97,24 +119,37 @@ impl<'a> StockGrid<'a> {
         budget: ScanBudget,
         claims: &mut usize,
         work: &mut usize,
-    ) -> Result<Vec<Vec<Claim>>, Stop> {
-        let mut bins: Vec<Vec<Claim>> = (0..nx * (jb - ja)).map(|_| Vec::new()).collect();
+    ) -> Result<StockBins, Stop> {
+        let len = nx * (jb - ja);
+        let mut claims_bins: Vec<Vec<StockClaim>> = (0..len).map(|_| Vec::new()).collect();
+        let mut witness_bins: Vec<Vec<(f64, f64)>> = (0..len).map(|_| Vec::new()).collect();
         for &k in active {
-            let (Some(t), Some(Some((i0, i1, j0, j1)))) = (self.facets.get(k), self.spans.get(k))
+            let (Some(t), Some(&cid), Some(Some((i0, i1, j0, j1)))) =
+                (self.facets.get(k), self.comp.get(k), self.spans.get(k))
             else {
                 continue;
             };
             for iy in (*j0).max(ja)..=(*j1).min(jb.saturating_sub(1)) {
+                let ya = y0 + iy as f64 * cell;
+                let cy = ya + 0.5 * cell;
                 for ix in *i0..=*i1 {
                     *work = work.saturating_add(1);
-                    let cx = x0 + (ix as f64 + 0.5) * cell;
-                    let cy = y0 + (iy as f64 + 0.5) * cell;
-                    if let Some(cl) = plane_claim(&t.a, &t.b, &t.c, cx, cy) {
-                        bins[ix + (iy - ja) * nx].push(cl);
+                    let xa = x0 + ix as f64 * cell;
+                    let cx = xa + 0.5 * cell;
+                    let idx = ix + (iy - ja) * nx;
+                    if let Some(claim) = plane_claim(&t.a, &t.b, &t.c, cx, cy) {
+                        claims_bins[idx].push(StockClaim { comp: cid, claim });
                         *claims += 1;
-                        if *claims > budget.claims {
-                            return Err(Stop::Claims);
-                        }
+                    } else if let Some(w) =
+                        cell_witness(&t.a, &t.b, &t.c, xa, ya, xa + cell, ya + cell)
+                    {
+                        witness_bins[idx].push(w);
+                        *claims += 1;
+                    } else {
+                        continue;
+                    }
+                    if *claims > budget.claims {
+                        return Err(Stop::Claims);
                     }
                 }
                 if *work > budget.work {
@@ -122,8 +157,73 @@ impl<'a> StockGrid<'a> {
                 }
             }
         }
-        Ok(bins)
+        Ok(StockBins { claims: claims_bins, witnesses: witness_bins })
     }
+
+    /// Maximum stock Z-thickness standing in the open recess `(hi, roof)` over
+    /// cell `(ix, iy)` (center ray and any off-center cell witnesses minus part
+    /// material). Returns `None` if `roof` is non-finite or any component is open.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn recess_thickness(
+        &self,
+        bins: &StockBins,
+        idx: usize,
+        (ix, iy): (usize, usize),
+        (hi, roof): (f64, f64),
+        part_facets: &[Triangle],
+        part_spans: &[Span],
+        part_active: &[usize],
+        stock_active: &[usize],
+        work: &mut usize,
+    ) -> Option<f64> {
+        let center_iv = union_intervals(&bins.claims[idx], hi, roof)?;
+        let mut cap = intervals_length(&center_iv);
+        let max_recess = (roof - hi).max(0.0);
+        if max_recess == 0.0 || cap >= max_recess || bins.witnesses[idx].is_empty() {
+            return Some(cap);
+        }
+        let mut s_claims: Vec<StockClaim> = Vec::new();
+        let mut p_claims: Vec<Claim> = Vec::new();
+        for &(wx, wy) in &bins.witnesses[idx] {
+            if cap >= max_recess {
+                break;
+            }
+            s_claims.clear();
+            for &k in stock_active {
+                *work = work.saturating_add(1);
+                if span_contains(self.spans[k], ix, iy) {
+                    let t = &self.facets[k];
+                    if let Some(claim) = plane_claim(&t.a, &t.b, &t.c, wx, wy) {
+                        s_claims.push(StockClaim { comp: self.comp[k], claim });
+                    }
+                }
+            }
+            let stock_iv = union_intervals(&s_claims, hi, roof)?;
+            if stock_iv.is_empty() {
+                continue;
+            }
+            p_claims.clear();
+            for &k in part_active {
+                *work = work.saturating_add(1);
+                if span_contains(part_spans[k], ix, iy) {
+                    let t = &part_facets[k];
+                    if let Some(claim) = plane_claim(&t.a, &t.b, &t.c, wx, wy) {
+                        p_claims.push(claim);
+                    }
+                }
+            }
+            let w_thick = match crossings_from_claims(&p_claims) {
+                Crossings::Paired(pz) => subtract_part_intervals(&stock_iv, &pz),
+                Crossings::Open { .. } => intervals_length(&stock_iv),
+            };
+            cap = cap.max(w_thick);
+        }
+        Some(cap)
+    }
+}
+
+fn span_contains(sp: Span, ix: usize, iy: usize) -> bool {
+    sp.is_some_and(|(i0, i1, j0, j1)| ix >= i0 && ix <= i1 && iy >= j0 && iy <= j1)
 }
 
 /// Column span of a stock facet on the part lattice; `None` if non-finite or wholly outside.
@@ -147,31 +247,10 @@ fn stock_span(t: &Triangle, (x0, y0, cell): (f64, f64, f64), nx: usize, ny: usiz
     (i0 < nx && j0 < ny && i0 <= i1 && j0 <= j1).then_some((i0, i1, j0, j1))
 }
 
-/// Total stock Z-thickness standing in the open recess `(hi, roof)` at one column.
-/// Returns `None` if `roof` is non-finite/empty or the stock column is open (`Crossings::Open`).
-pub(super) fn recess_thickness(claims: &[Claim], hi: f64, roof: f64) -> Option<f64> {
-    if !roof.is_finite() {
-        return None;
-    }
-    if roof <= hi {
-        return Some(0.0);
-    }
-    let Crossings::Paired(sz) = crossings_from_claims(claims) else {
-        return None;
-    };
-    let thickness: f64 = sz
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| (c[1].min(roof) - c[0].max(hi)).max(0.0))
-        .sum();
-    Some(thickness)
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::kernel::part_surface;
-    use super::super::scan_hidden::{hidden_rest, ScanBudget};
+    use super::super::scan_hidden::{ScanBudget, hidden_rest};
     use crate::geometry::{Point3, Triangle};
 
     fn p(x: f64, y: f64, z: f64) -> Point3 {
