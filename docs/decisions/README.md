@@ -57,6 +57,7 @@ files. This file, `README.md`, stays.
 | #5417 | DIN/ISO post: NC 340 420 writes G62 P01 only with software option 2 | [5417-itnc420-option2.md](5417-itnc420-option2.md) |
 | #5439 | 2D Contour ramps in the lead-in air first and posts arc leads as helical arcs | [5439-contour-arc-lead-ramp.md](5439-contour-arc-lead-ramp.md) |
 | #5441 | A DXF profile in a 3+2 setup lies on the setup's own top plane | [5441-dxf-3plus2-plane.md](5441-dxf-3plus2-plane.md) |
+| #5446 | A flat floor level cuts that floor plus the tool band; a near ladder plane gives the band up | [5446-flat-floor-band.md](5446-flat-floor-band.md) |
 | #4882 | Path-kernel contributor rules on main | [4882-path-kernel-contributor-rules.md](4882-path-kernel-contributor-rules.md) |
 | #1511 | Stock soft-jaw presets, slice 1: a bundled data file, `JawSpec` on the soft jaw, MCP and script | [1511-soft-jaw-presets.md](1511-soft-jaw-presets.md) |
 | #5497 | The Display pill holds Display and four view buttons and never hides; the other view tools are rows of the Display menu | [5497-display-pill.md](5497-display-pill.md) |

@@ -128,6 +128,17 @@ pub(super) fn ladder(
     // #3329: the plane of the last level that cut (the exit's law).
     let mut last_z = None;
     level_seam::say_z(&mut b, picks);
+    // #5446: a flat's level cuts that face plus the tool band. Computed
+    // once. A ladder whose planes are all regular (the rotary air split,
+    // which does not discover flats) pays nothing and changes nothing.
+    let regular = super::floor_levels::regular_planes(p, zs)?;
+    let bands = if !regular.is_empty()
+        && zs.iter().any(|z| regular.iter().all(|q| (q - z).abs() > super::rest::EPS))
+    {
+        super::floor_levels::flat_bands(facets, p, r)?
+    } else {
+        Vec::new()
+    };
     crate::progress::expect(zs.len()); // #4444: one progress step per level
     for &z in zs {
         crate::cancel::check()?; // #3035: a cancelled job stops at the next level
@@ -150,6 +161,17 @@ pub(super) fn ladder(
             None => full.clone(),
             Some(dex) => full.intersect(&dex.above(z)?)?,
         };
+        // #5446: after the rest mask, before the empty skip. A flat-only
+        // plane intersects its band; a regular plane within one allowance
+        // under a flat gives that band up.
+        let target = super::floor_levels::limit_flats(
+            target,
+            z,
+            p.stock_to_leave,
+            &bands,
+            &regular,
+            facets,
+        )?;
         if target.is_empty() {
             continue; // nothing above this plane: model material across
                       // the whole footprint, or nothing standing at all

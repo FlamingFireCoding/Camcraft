@@ -52,11 +52,12 @@ this on the committed program.
 
 ## What to look at
 
-- NC line 1573 starts `3D Pocket D6 rest`. It has no level at `Z16`: the
-  12 mm tool cleared it. Its first level is at `Z14`, in the channel only.
-  Its last level, at `Z4.2`, starts at NC line 2580.
-- The 6 mm program is 1,421 mm of cut, about 1.7 minutes. The 12 mm program
-  is 7,581 mm, about 7.8 minutes. The rest pass does not cut the large open
+- NC line 1595 starts `3D Pocket D6 rest`. It has no level at `Z16` or
+  `Z14`: the 12 mm tool cleared `Z16`, and the rib-top flat at `Z14.2`
+  takes the band `Z14` would have cut. Its first level is at `Z12`, in
+  the channel only. Its last level, at `Z4.2`, starts at NC line 2180.
+- The 6 mm program is 999 mm of cut, about 1.4 minutes. The 12 mm program
+  is 7,032 mm, about 7.4 minutes. The rest pass does not cut the large open
   areas again.
 - The two operations report `entry:` notes. The helix and the ramp do not
   fit at some pass starts, so they ramp along the pass.

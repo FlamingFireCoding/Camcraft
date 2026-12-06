@@ -1,8 +1,17 @@
 //! Provenance: our own flat-floor discovery over the public triangle mesh and depth ladder (#2088).
+//! #5446 keeps each of those levels on the face that asked for it.
 
 use super::params::Pocket3DParams;
+use crate::geo2d::{GeoError, Loop, Point2, Region};
 use crate::geometry::Triangle;
 use crate::machining2d::{GenError, MAX_PASSES, cut_levels_under, ladder_stepdown};
+
+/// Same closeness the islands law uses: a flat and a ladder plane within
+/// this are one level, and a flat no further than one axial allowance
+/// above a plane takes that plane's place on the face.
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= super::rest::EPS
+}
 
 /// Keep the regular ladder and include flat floors above its first lower
 /// plane (or across `[bottom_z, top_z)` when `stock_to_leave > 0`, so
@@ -21,13 +30,9 @@ pub(super) fn cut_levels(
     };
     for t in facets {
         // Exact horizontal faces only: a sloped triangle is not a flat floor.
-        if t.a.z == t.b.z && t.a.z == t.c.z && t.normal().z > 0.0 {
-            let z = t.a.z + p.stock_to_leave;
-            let in_band = if p.stock_to_leave > 0.0 { z >= p.bottom_z } else { z > first };
-            // These finite bounds also exclude NaN and overflowing sums.
-            if in_band && z < p.top_z {
-                zs.push(z);
-            }
+        // The finite bounds also exclude NaN and overflowing sums.
+        if let Some(z) = flat_cut_z(t, p, first) {
+            zs.push(z);
         }
     }
     zs.sort_by(|a, b| b.total_cmp(a));
@@ -44,4 +49,216 @@ pub(super) fn cut_levels(
 /// (#2012) applied to the operation's stepdown over its own span.
 pub(super) fn coarse_step(p: &Pocket3DParams) -> f64 {
     ladder_stepdown(&p.links.approach, p.top_z, p.bottom_z, p.stepdown)
+}
+
+/// One flat floor's cut. `z` is the level [`cut_levels`] adds
+/// (`face + stock_to_leave`). `cover` is that face grown by the tool's
+/// radial reach (`radius + stock_to_leave`), which [`super::tool_fit`]
+/// insets back off, so the cutter centre fills the face and the tool
+/// covers the band around it.
+pub(super) struct FlatBand {
+    pub z: f64,
+    pub cover: Region,
+}
+
+/// The regular ladder planes inside `zs`: the coarse step, or half of
+/// it when `zs` is a rest ladder (that list is the larger subset).
+/// Empty when `zs` matches neither, and the caller then leaves every
+/// level alone.
+pub(super) fn regular_planes(p: &Pocket3DParams, zs: &[f64]) -> Result<Vec<f64>, GenError> {
+    let coarse = coarse_step(p);
+    let mut best = Vec::new();
+    for step in [coarse, coarse * 0.5] {
+        if !(step.is_finite() && step > 0.0) {
+            continue;
+        }
+        let planes = cut_levels_under(p.top_z, p.links.approach.stock_top, p.bottom_z, step)?;
+        let subset = planes.iter().all(|q| zs.iter().any(|z| close(*z, *q)));
+        if subset && planes.len() > best.len() {
+            best = planes;
+        }
+    }
+    Ok(best)
+}
+
+/// Flats [`cut_levels`] would add, each as one band. The first-plane
+/// test uses the coarse step: with a positive allowance the test does
+/// not read it, and with none the coarse plane is the deeper of the two
+/// ladders, so every flat either ladder posts is here. A band no level
+/// list contains is unused.
+pub(super) fn flat_bands(
+    facets: &[Triangle],
+    p: &Pocket3DParams,
+    radius: f64,
+) -> Result<Vec<FlatBand>, GenError> {
+    let ladder = cut_levels_under(
+        p.top_z,
+        p.links.approach.stock_top,
+        p.bottom_z,
+        coarse_step(p),
+    )?;
+    let Some(first) = ladder.into_iter().find(|z| *z < p.top_z) else {
+        return Ok(Vec::new());
+    };
+    let reach = radius + p.stock_to_leave;
+    if !reach.is_finite() || reach < 0.0 {
+        return Err(GenError::Invalid("flat floor band is not finite".into()));
+    }
+    let mut groups: Vec<(f64, Vec<Loop>)> = Vec::new();
+    for t in facets {
+        let Some(z) = flat_cut_z(t, p, first) else {
+            continue;
+        };
+        let Some(face) = face_loop(t)? else { continue };
+        let slot = groups.iter().position(|(gz, _)| (gz - z).abs() <= 1e-9);
+        match slot {
+            Some(i) => {
+                // `cut_levels` keeps the higher of a 1e-9 cluster.
+                if z > groups[i].0 {
+                    groups[i].0 = z;
+                }
+                groups[i].1.push(face);
+            }
+            None => groups.push((z, vec![face])),
+        }
+    }
+    let mut bands = Vec::with_capacity(groups.len());
+    for (z, faces) in groups {
+        let cover = Region::union_all(faces)
+            .map_err(GenError::Geo)?
+            .offset(reach)
+            .map_err(GenError::Geo)?;
+        if !cover.is_empty() {
+            bands.push(FlatBand { z, cover });
+        }
+    }
+    Ok(bands)
+}
+
+/// Axis-aligned bounds of the part section just under `z - leave` (the
+/// face that asked for this level). A flat level keeps target area
+/// outside that box: stock past the part, and the air an entry starts
+/// in. An open notch is inside the box, so it stays on the stepdown.
+/// `None` when the section encloses no area.
+fn face_box(facets: &[Triangle], z: f64, leave: f64) -> Result<Option<Region>, GenError> {
+    let face = z - leave;
+    if !face.is_finite() {
+        return Err(GenError::Invalid("flat floor face is not finite".into()));
+    }
+    // Two lattice steps under the face, so the section probe (it adds one
+    // step of its own) cuts the solid under the face and not the air above it.
+    let body = super::rest::material_above(facets, face - 2.0 * super::rest::EPS)?;
+    let Some((lo, hi)) = body.bounds() else {
+        return Ok(None);
+    };
+    if !(lo.x < hi.x && lo.y < hi.y) {
+        return Ok(None);
+    }
+    let loop_ = Loop::new(vec![
+        Point2::new(lo.x, lo.y),
+        Point2::new(hi.x, lo.y),
+        Point2::new(hi.x, hi.y),
+        Point2::new(lo.x, hi.y),
+    ])
+    .map_err(GenError::Geo)?;
+    Ok(Some(Region::new(vec![loop_]).map_err(GenError::Geo)?))
+}
+
+/// `target` is one level's area after the rest mask. A flat-only plane
+/// keeps the intersection with its band (no band: nothing, never a full
+/// lap) and also whatever of `target` lies outside [`face_box`]: stock
+/// and air the stepdown and the air entry still have to reach. A regular
+/// plane within one axial allowance under a flat gives that band up and
+/// keeps the rest of the region. Leave 0 does not replace a plane. A
+/// flat that lands on a plane stays that full level.
+pub(super) fn limit_flats(
+    mut target: Region,
+    z: f64,
+    leave: f64,
+    bands: &[FlatBand],
+    regular: &[f64],
+    facets: &[Triangle],
+) -> Result<Region, GenError> {
+    if bands.is_empty() || target.is_empty() {
+        return Ok(target);
+    }
+    if !regular.iter().any(|q| close(*q, z)) {
+        let mut cover: Option<Region> = None;
+        for b in bands {
+            if close(b.z, z) {
+                cover = Some(match cover {
+                    None => b.cover.clone(),
+                    Some(have) => have.union(&b.cover)?,
+                });
+            }
+        }
+        let Some(cover) = cover else {
+            return Ok(Region::empty());
+        };
+        let on_face = target.intersect(&cover)?;
+        let Some(box_) = face_box(facets, z, leave)? else {
+            return Ok(on_face);
+        };
+        let outside = target.difference(&box_)?;
+        return Ok(on_face.union(&outside)?);
+    }
+    if leave <= 0.0 {
+        return Ok(target);
+    }
+    for b in bands {
+        let gap = b.z - z;
+        if gap > super::rest::EPS && gap <= leave + super::rest::EPS {
+            target = target.difference(&b.cover)?;
+        }
+    }
+    Ok(target)
+}
+
+/// The cut height of one up-facing horizontal face, or none when
+/// [`cut_levels`] would not push it. Same predicate, so the Z list and
+/// the bands cannot disagree.
+fn flat_cut_z(t: &Triangle, p: &Pocket3DParams, first: f64) -> Option<f64> {
+    if t.a.z != t.b.z || t.a.z != t.c.z || t.normal().z <= 0.0 {
+        return None;
+    }
+    let z = t.a.z + p.stock_to_leave;
+    let in_band = if p.stock_to_leave > 0.0 {
+        z >= p.bottom_z
+    } else {
+        z > first
+    };
+    if in_band && z < p.top_z {
+        Some(z)
+    } else {
+        None
+    }
+}
+
+/// One triangle as a CCW material loop. A degenerate face is no band.
+/// A non-finite vertex is still a refusal.
+fn face_loop(t: &Triangle) -> Result<Option<Loop>, GenError> {
+    let pts = vec![
+        Point2::new(t.a.x, t.a.y),
+        Point2::new(t.b.x, t.b.y),
+        Point2::new(t.c.x, t.c.y),
+    ];
+    let forward = match Loop::new(pts.clone()) {
+        Ok(loop_) => loop_,
+        Err(GeoError::Invalid(_)) => return Ok(None),
+        Err(e) => return Err(GenError::Geo(e)),
+    };
+    let area = forward.area();
+    if area.abs() <= 1e-9 {
+        return Ok(None);
+    }
+    if area > 0.0 {
+        return Ok(Some(forward));
+    }
+    let mut rev = pts;
+    rev.reverse();
+    match Loop::new(rev) {
+        Ok(loop_) => Ok(Some(loop_)),
+        Err(GeoError::Invalid(_)) => Ok(None),
+        Err(e) => Err(GenError::Geo(e)),
+    }
 }
