@@ -1,0 +1,138 @@
+//! #5617: stock-aware milling hidden-rest verification
+//! (`stock_sim::envelope_scan_with_stock`).
+//!
+//! Provenance: our own overhang fixtures derived from #5617; no vendor
+//! material.
+//!
+//! Gate map: covers camcraft_sim::stock_sim (scan, scan_hidden,
+//! scan_hidden_stock) and camcraft_sim::verify (finish, types).
+
+use camcraft_sim::cl::{Move, MoveKind};
+use camcraft_sim::geometry::{Point3, Triangle};
+use camcraft_sim::stock_sim::{self, HiddenRest};
+
+fn p(x: f64, y: f64, z: f64) -> Point3 {
+    Point3::new(x, y, z)
+}
+
+fn feed(from: Point3, to: Point3) -> Move {
+    Move {
+        kind: MoveKind::Feed,
+        from,
+        to,
+        feed: Some(500.0),
+        arc: None,
+        axis: None,
+        rotary: None,
+    }
+}
+
+fn closed_box(lo: Point3, hi: Point3) -> Vec<Triangle> {
+    let (x0, y0, z0, x1, y1, z1) = (lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
+    let quad = |q: [Point3; 4]| [Triangle::new(q[0], q[1], q[2]), Triangle::new(q[0], q[2], q[3])];
+    let mut f = Vec::new();
+    f.extend(quad([p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1)]));
+    f.extend(quad([p(x0, y0, z0), p(x0, y1, z0), p(x1, y1, z0), p(x1, y0, z0)]));
+    f.extend(quad([p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1)]));
+    f.extend(quad([p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), p(x1, y0, z1)]));
+    f.extend(quad([p(x1, y1, z0), p(x0, y1, z0), p(x0, y1, z1), p(x1, y1, z1)]));
+    f.extend(quad([p(x0, y1, z0), p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1)]));
+    f
+}
+
+fn slab(z0: f64, z1: f64) -> Vec<Triangle> {
+    closed_box(p(-6.0, -6.0, z0), p(6.0, 6.0, z1))
+}
+
+fn overhang_part() -> Vec<Triangle> {
+    let mut f = slab(0.0, 2.0);
+    f.extend(slab(9.0, 10.0));
+    f
+}
+
+fn raster(z: f64) -> Vec<Move> {
+    (0..9)
+        .map(|k| feed(p(-8.0, -5.3 + 1.4 * k as f64, z), p(8.0, -5.3 + 1.4 * k as f64, z)))
+        .collect()
+}
+
+#[test]
+fn hidden_surface_without_stock_in_recess_reports_no_hidden_rest() {
+    let part = overhang_part();
+    let mut stock = slab(0.0, 2.0);
+    stock.extend(slab(9.0, 10.3));
+    let rep = stock_sim::envelope_scan_with_stock(&part, Some(&stock), &raster(10.0), 3.0, 0.1)
+        .expect("scan");
+    assert_eq!(rep.hidden, HiddenRest::Judged);
+    assert!(rep.gouge_mm < 1e-9, "flush ride gouge: {}", rep.gouge_mm);
+    assert!(
+        rep.rest_mm <= 0.2,
+        "no stock stands in the recess (2..9), expected near-zero rest, got {}",
+        rep.rest_mm
+    );
+}
+
+#[test]
+fn hidden_surface_with_block_stock_in_recess_reports_recess_rest() {
+    let part = overhang_part();
+    let block = slab(0.0, 10.3);
+    let rep = stock_sim::envelope_scan_with_stock(&part, Some(&block), &raster(10.0), 3.0, 0.1)
+        .expect("scan");
+    assert_eq!(rep.hidden, HiddenRest::Judged);
+    assert!(
+        rep.rest_mm > 6.5 && rep.rest_mm <= 7.01,
+        "block fills the 7 mm recess (2..9), got {}",
+        rep.rest_mm
+    );
+}
+
+#[test]
+fn hidden_surface_with_thin_residual_stock_reports_residual_thickness() {
+    let part = overhang_part();
+    let mut stock = slab(0.0, 2.6);
+    stock.extend(slab(9.0, 10.3));
+    let rep = stock_sim::envelope_scan_with_stock(&part, Some(&stock), &raster(10.0), 3.0, 0.1)
+        .expect("scan");
+    assert_eq!(rep.hidden, HiddenRest::Judged);
+    assert!(
+        (rep.rest_mm - 0.6).abs() < 0.05,
+        "0.6 mm residual stock on hidden floor should read ~0.6 mm, got {}",
+        rep.rest_mm
+    );
+}
+
+#[test]
+fn open_shell_stock_never_excuses_hidden_rest() {
+    let part = overhang_part();
+    let open_sheet = vec![
+        Triangle::new(p(-6.0, -6.0, 10.3), p(6.0, -6.0, 10.3), p(6.0, 6.0, 10.3)),
+        Triangle::new(p(-6.0, -6.0, 10.3), p(6.0, 6.0, 10.3), p(-6.0, 6.0, 10.3)),
+    ];
+    let rep =
+        stock_sim::envelope_scan_with_stock(&part, Some(&open_sheet), &raster(10.0), 3.0, 0.1)
+            .expect("scan");
+    assert!(
+        rep.rest_mm > 7.0,
+        "open-shell stock is unknown and must never excuse hidden rest, got {}",
+        rep.rest_mm
+    );
+}
+
+#[test]
+fn none_or_empty_stock_matches_envelope_scan_bit_for_bit() {
+    let part = overhang_part();
+    let moves = raster(10.0);
+    let base = stock_sim::envelope_scan(&part, &moves, 3.0, 0.1).expect("base");
+    let none = stock_sim::envelope_scan_with_stock(&part, None, &moves, 3.0, 0.1).expect("none");
+    let empty =
+        stock_sim::envelope_scan_with_stock(&part, Some(&[]), &moves, 3.0, 0.1).expect("empty");
+    assert_eq!(none.rest_mm.to_bits(), base.rest_mm.to_bits());
+    assert_eq!(empty.rest_mm.to_bits(), base.rest_mm.to_bits());
+}
+
+#[test]
+fn non_finite_stock_vertex_is_refused() {
+    let part = overhang_part();
+    let bad = vec![Triangle::new(p(f64::NAN, 0.0, 0.0), p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0))];
+    assert!(stock_sim::envelope_scan_with_stock(&part, Some(&bad), &raster(10.0), 3.0, 0.1).is_err());
+}

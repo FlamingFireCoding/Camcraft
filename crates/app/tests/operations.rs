@@ -47,6 +47,9 @@ mod contour_arc_lead_ramp;
 // #1449 (third slice): the Slot's pre-drilled entry.
 #[path = "operations/predrilled_slot.rs"]
 mod predrilled_slot;
+// #5617: 3D Finish envelope hidden-rest check against the setup stock solid.
+#[path = "operations/finish_hidden_rest.rs"]
+mod finish_hidden_rest;
 
 use flecs_ecs::prelude::World;
 
