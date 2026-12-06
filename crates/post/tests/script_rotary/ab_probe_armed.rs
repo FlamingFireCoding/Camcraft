@@ -68,6 +68,13 @@ fn chain() -> String {
 }
 
 fn post(text: &str, extra: Value) -> Result<String, String> {
+    let (program, warnings) = run(text, extra)?;
+    assert!(warnings.is_empty(), "{warnings:?}\n{program}");
+    Ok(program)
+}
+
+/// The program and the post's warnings.
+fn run(text: &str, extra: Value) -> Result<(String, Vec<String>), String> {
     let mut o = json!({
         "Units": "mm", "probeSkipZ": "length", "probeOn": "G65 P9832", "probeOff": "G65 P9833",
         "probeTouchVar": 800, "probeResultVar": 890, "probeSkipAlarm": "mcode", "toolInSpindle": 7,
@@ -79,8 +86,7 @@ fn post(text: &str, extra: Value) -> Result<String, String> {
         }
     }
     let out = engine::run_with(HAAS, &trunnion("B", "tool_rh"), text, &o).map_err(|e| e.to_string())?;
-    assert!(out.warnings.is_empty(), "{:?}\n{}", out.warnings, out.program);
-    Ok(out.program)
+    Ok((out.program, out.warnings))
 }
 
 fn head(w: &[String], h: &[&str]) -> bool {
@@ -222,4 +228,43 @@ fn linked_an_upright_operation_after_a_turn_to_b360_stays_at_b360() {
     let s = section(&on, "Probe2");
     let home = s.iter().position(|l| l.starts_with("G91 G28")).unwrap_or(s.len());
     assert!(!s[..home].iter().any(|l| l.starts_with("G0 ") || l.starts_with("G53")), "{on}");
+}
+
+#[test]
+fn linked_a_solved_section_on_a_moved_pivot_is_refused_as_unlinked() {
+    // Review of #5629: the turn states OriginX 1 and starts at X11, so its solved first point is (10, 5, 30), where
+    // the touch ended, but G54's pivot image stands 1 from where it stood in the touch's operation. Unlinked, the
+    // post refuses that; a link skips only the lift, the turn and the approach.
+    let next = turn("Turn", &[[0, 20, -90], [0, 0, 0]])
+        .replace("PARAM OriginX 0.000000", "PARAM OriginX 1.000000")
+        .replace("X 10000 Y 5000", "X 11000 Y 5000");
+    let text = format!("; HSMW-CNC v1\n{}{next}", stop("Probe1", 10, 5));
+    let off = post(&text, json!({})).expect_err("unlinked, the moved pivot is refused");
+    assert!(off.contains("from where it stood in operation"), "{off}");
+    assert_eq!(post(&text, json!({ "probeLinkSections": true })), Err(off));
+}
+
+#[test]
+fn linked_a_solved_section_that_turns_the_setup_keeps_trunnion_setups_refuse() {
+    // Review of #5629: a part turn of 90 degrees about Z and the first point at (-5, 10) in the part's frame, so the
+    // solved first point is again where the touch ended. trunnionSetups refuse refuses the turned setup, linked or not.
+    let next = turn("Turn", &[[0, 20, -90], [0, 0, 0]])
+        .replace("PARAM SectionMode", "PARAM PartTurn 0 -1 0 1 0 0 0 0 1\nPARAM PartShift 0 0 0\nPARAM SectionMode")
+        .replace("X 10000 Y 5000", "X -5000 Y 10000");
+    let text = format!("; HSMW-CNC v1\n{}{next}", stop("Probe1", 10, 5));
+    let off = post(&text, json!({ "trunnionSetups": "refuse" })).expect_err("unlinked, the turned setup is refused");
+    assert!(off.contains("set the post option trunnionSetups to index"), "{off}");
+    assert_eq!(post(&text, json!({ "probeLinkSections": true, "trunnionSetups": "refuse" })), Err(off));
+}
+
+#[test]
+fn linked_an_indexed_section_on_a_moved_pivot_is_refused_as_unlinked() {
+    // The other way into a link (trunFor) judges the frame first too: an upright touch on OriginX 1 that starts at
+    // X11, planned at (10, 5, 30) where the last touch ended, names the moved pivot, linked or not.
+    let next = stop("Probe2", 11, 5).replace("PARAM OriginX 0.000000", "PARAM OriginX 1.000000");
+    let text = format!("; HSMW-CNC v1\n{}{next}", stop("Probe1", 10, 5));
+    let (_, off) = run(&text, json!({})).expect("posts, the section refused by name");
+    assert!(off.iter().any(|w| w.contains("from where it stood in operation")), "{off:?}");
+    let (_, on) = run(&text, json!({ "probeLinkSections": true })).expect("posts");
+    assert_eq!(on, off);
 }

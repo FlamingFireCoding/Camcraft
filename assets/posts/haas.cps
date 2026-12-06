@@ -1012,6 +1012,18 @@ function solvedMove(p) {
   var words = [Number(p.A), Number(p.B) + bShift], f = p.InverseTimeFeed;
   var xw = "X" + fu(p.X), yw = "Y" + fu(p.Y), zw = "Z" + fu(p.Z), at = [Number(p.X), Number(p.Y), Number(p.Z)];
   seatKnown = true;
+  // The section's own frame is judged before it may run on from the last (review of #5629): a link skips the
+  // lift, the turn and the approach, never a check of the setup the section is solved in.
+  if (!tSection) {
+    if (tTurn === "bad") throw new Error(who + "the part turn is unreadable (PartTurn / PartShift) - refused rather than solved unturned");
+    var I = [1, 0, 0, 0, 1, 0, 0, 0, 1], R = tTurn || I, turned = false;
+    for (var i = 0; i < 9; i++) if (Math.abs(R[i] - I[i]) > 1e-9) turned = true;
+    if (turned && optStr("trunnionSetups", "refuse") !== "index") {
+      throw new Error(who + "the setup turns the part - the pass solves the section in the part's own frame, the trunnion's A0 B0 only when the trunnion turns the part: set the post option trunnionSetups to index");
+    }
+    var why = trunPivot(R);
+    if (why) throw new Error(who + why);
+  }
   if (!tSection && linkJudge(at, words)) {  // probeLinkSections: it runs on from the last section
     tNow = words;
     xyUnknown = false;
@@ -1022,14 +1034,6 @@ function solvedMove(p) {
     return;
   }
   if (!tSection) {
-    if (tTurn === "bad") throw new Error(who + "the part turn is unreadable (PartTurn / PartShift) - refused rather than solved unturned");
-    var I = [1, 0, 0, 0, 1, 0, 0, 0, 1], R = tTurn || I, turned = false;
-    for (var i = 0; i < 9; i++) if (Math.abs(R[i] - I[i]) > 1e-9) turned = true;
-    if (turned && optStr("trunnionSetups", "refuse") !== "index") {
-      throw new Error(who + "the setup turns the part - the pass solves the section in the part's own frame, the trunnion's A0 B0 only when the trunnion turns the part: set the post option trunnionSetups to index");
-    }
-    var why = trunPivot(R);
-    if (why) throw new Error(who + why);
     if (typeof machine === "undefined" || !has(machine.safeRetractZ)) throw new Error(who + mName() + " states no safe Z retract; the post lifts Z with G53 G0 to it before the table turns");
     g94();
     block(["G53", "G0", w("Z", machine.safeRetractZ)]);  // straight up before the table turns
@@ -2048,6 +2052,8 @@ function movesIn(words) {  // the block moves the tool or the table
 }
 function planAt(x, y, z) { return [Number(x) - orgX, Number(y) - orgY, Number(z) - orgZ]; }
 // At a section's first motion: true when it runs on from the last (`at` its first point, posted; `words` its A B).
+// Call it only after the section's frame checks (part turn, trunnionSetups, the pivot): a link skips the lift, the
+// turn and the approach, never a check (review of #5629). trunFor and solvedMove both judge first.
 function linkJudge(at, words) {
   if (!linkWait) return false;
   linkWait = false;

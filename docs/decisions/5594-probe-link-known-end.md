@@ -30,3 +30,17 @@ program, so a refusal would only take a working output away.
 ends a probe operation on a back-off now lifts before the next operation
 (as with `probeLinkSections` off); a stream that ends on a protected
 move (the test streams of `ab_probe_armed.rs` do) links as before.
+
+## Review 6208241254 of #5629: a link never skips a frame check
+
+**Decided.** `solvedMove` judges the section's frame before `linkJudge` may run it on from the last section: an
+unreadable part turn, a turned setup under `trunnionSetups` refuse, and the work offset's pivot image. A link skips
+the lift, the turn and the approach, and nothing else. `trunFor`, the other way into a link, judged first already.
+Tests pin both ways in.
+
+**Why.** Blocker 1 of the review: linked, a section on a moved pivot (OriginX 1, its solved first point where the
+touch ended) and a turned setup under refuse posted without the refusals they get unlinked. The class is "a shortcut
+skips a check of the section".
+
+**Dropped.** The checks inside `linkJudge`: its two callers refuse differently (`trunFor` warns and drops the record,
+`solvedMove` throws), so each keeps its own checks and runs them first.
