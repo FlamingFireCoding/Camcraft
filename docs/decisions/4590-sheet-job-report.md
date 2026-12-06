@@ -55,6 +55,15 @@
     list page already holds the setup's paperwork exports.
 - **Wire EDM operations are left out**, as in the tool list (they mount no
   tool and are not sheet cuts).
+- **Suppressed operations are left out**, as the post leaves them out
+  (#110): a report must not state pierces and time for a cut the program
+  does not make (review audit of PR #5075).
+- **A stale path is marked, not hidden.** A path generated before the
+  operation's last edit is still counted, as the tool list counts it (an
+  estimate), but its row reads `stale` (CSV/HTML Generated cell, JSON
+  `"stale": true`) and the summary names it under "Stale paths": its
+  numbers are the old path's while its pierce delay is the current
+  parameters'. Generating again clears the mark.
 
 **Cost to change later:** small. The writers are three functions over
 one struct. A nest, a per-part row or a consumable cost is a new field and

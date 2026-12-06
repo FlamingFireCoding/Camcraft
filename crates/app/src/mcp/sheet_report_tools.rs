@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 pub(super) const TOOLS: &[Tool] = &[Tool {
     name: "get_sheet_report",
-    description: "Read one setup's sheet job report (plasma, waterjet, laser or router): the sheet size and material, and per operation in program order the pierce count, cut and rapid length (mm), motion time, pierce delays and cycle time (s), with the totals. A pierce is each torch on, jet open, beam on or cutter entry. Times are estimates: each move's length over its feed, rapids at the rapid rate, plus the operation's pierce delay at each pierce. An operation with no generated path counts as zero and has \"generated\": false. \"format\": \"json\" (default) returns the report as the result; \"csv\" or \"html\" returns {\"format\", \"text\"} with the text the GUI export writes. No undo step.",
+    description: "Read one setup's sheet job report (plasma, waterjet, laser or router): the sheet size and material, and per operation in program order the pierce count, cut and rapid length (mm), motion time, pierce delays and cycle time (s), with the totals. A pierce is each torch on, jet open, beam on or cutter entry. Times are estimates: each move's length over its feed, rapids at the rapid rate, plus the operation's pierce delay at each pierce. An operation with no generated path counts as zero and has \"generated\": false; a path generated before the operation's last edit is still counted but has \"stale\": true. A suppressed operation is not in the program and not in the report. \"format\": \"json\" (default) returns the report as the result; \"csv\" or \"html\" returns {\"format\", \"text\"} with the text the GUI export writes. No undo step.",
     schema: s_sheet_report,
     run: get_sheet_report,
 }];

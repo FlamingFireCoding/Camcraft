@@ -42,6 +42,10 @@ fn summary(r: &SheetReport, t: &SheetTotals) -> Vec<(&'static str, String)> {
         rows.push(("Sheets", n.sheet_count.to_string()));
         rows.push(("Material use %", pct(n.utilization_pct)));
     }
+    let stale = r.stale();
+    if !stale.is_empty() {
+        rows.push(("Stale paths", stale.join(", ")));
+    }
     rows.push(("Pierces", t.pierces.to_string()));
     rows.push(("Cut mm", mm(t.cut_mm)));
     rows.push(("Rapid mm", mm(t.rapid_mm)));
@@ -51,12 +55,22 @@ fn summary(r: &SheetReport, t: &SheetTotals) -> Vec<(&'static str, String)> {
     rows
 }
 
+/// The Generated cell: "yes", "stale" for a path that predates an edit
+/// of its operation, or "no".
+fn generated_cell(o: &SheetOp) -> &'static str {
+    match (o.generated, o.stale) {
+        (true, false) => "yes",
+        (true, true) => "stale",
+        (false, _) => "no",
+    }
+}
+
 fn op_cells(o: &SheetOp) -> [String; 10] {
     [
         o.name.clone(),
         o.kind.clone(),
         o.tool.clone(),
-        if o.generated { "yes" } else { "no" }.to_owned(),
+        generated_cell(o).to_owned(),
         o.pierces.to_string(),
         mm(o.cut_mm),
         mm(o.rapid_mm),
@@ -175,11 +189,12 @@ pub fn to_json(r: &SheetReport) -> String {
         out.push_str(if i == 0 { "\n" } else { ",\n" });
         let _ = write!(
             out,
-            "    {{\"name\": {}, \"kind\": {}, \"tool\": {}, \"generated\": {}, \"pierces\": {}, \"cut_mm\": {}, \"rapid_mm\": {}, \"motion_s\": {}, \"pierce_s\": {}, \"delay_s\": {}, \"cycle_s\": {}}}",
+            "    {{\"name\": {}, \"kind\": {}, \"tool\": {}, \"generated\": {}, \"stale\": {}, \"pierces\": {}, \"cut_mm\": {}, \"rapid_mm\": {}, \"motion_s\": {}, \"pierce_s\": {}, \"delay_s\": {}, \"cycle_s\": {}}}",
             json_str(&o.name),
             json_str(&o.kind),
             json_str(&o.tool),
             o.generated,
+            o.generated && o.stale,
             o.pierces,
             mm(o.cut_mm),
             mm(o.rapid_mm),
@@ -241,6 +256,10 @@ pub fn to_html(r: &SheetReport) -> String {
     let missing = r.not_generated();
     if !missing.is_empty() {
         let _ = writeln!(out, "<p>Not generated, counted as zero: {}.</p>", html_text(&missing.join(", ")));
+    }
+    let stale = r.stale();
+    if !stale.is_empty() {
+        let _ = writeln!(out, "<p>Stale, the numbers are those of the path before the last edit: {}. Generate again for current numbers.</p>", html_text(&stale.join(", ")));
     }
     if let Some(n) = &r.nest {
         out.push_str("<h2>Parts</h2>\n<table>\n");

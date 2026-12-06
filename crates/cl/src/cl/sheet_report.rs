@@ -63,6 +63,11 @@ pub struct SheetOp {
     /// False when the operation has no generated path: its numbers are
     /// zero and the report says so.
     pub generated: bool,
+    /// True when the path is on record but the operation changed after
+    /// it was generated: its numbers are those of the old path, and the
+    /// report marks the row "stale" instead of presenting it as current.
+    /// The totals still count it, as the tool list does (an estimate).
+    pub stale: bool,
     pub pierces: usize,
     /// The delay at each pierce (pierce delay or dwell, plus a waterjet's
     /// abrasive delay), seconds.
@@ -180,6 +185,12 @@ impl SheetReport {
     #[must_use]
     pub fn not_generated(&self) -> Vec<&str> {
         self.ops.iter().filter(|o| !o.generated).map(|o| o.name.as_str()).collect()
+    }
+
+    /// The operations whose path is stale, in report order.
+    #[must_use]
+    pub fn stale(&self) -> Vec<&str> {
+        self.ops.iter().filter(|o| o.generated && o.stale).map(|o| o.name.as_str()).collect()
     }
 }
 

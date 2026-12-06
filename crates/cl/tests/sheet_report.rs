@@ -2,6 +2,7 @@
 //! counts of the recorded plasma, waterjet and router paths are exact;
 //! the writers give the same bytes for the same report, quote CSV by
 //! RFC 4180, escape HTML text, and keep the JSON keys in their order.
+//! A stale path is marked stale in each format, never "yes".
 //! Provenance: our own tests over our own report model; the recorded
 //! paths are this repo's goldens.
 //! Gate map: covers cl::sheet_report, cl::sheet_report_write.
@@ -108,7 +109,7 @@ fn report() -> SheetReport {
             parts: vec![NestPart { name: "Bracket \"A\"".to_owned(), requested: 4, placed: 3 }],
         }),
         ops: vec![
-            SheetOp { name: "Plasma1".to_owned(), kind: "Plasma Profile".to_owned(), tool: "Torch".to_owned(), generated: true, pierces: 5, pierce_s: 0.5, cut_mm: 1234.5678, rapid_mm: 432.1, motion_s: 120.04 },
+            SheetOp { name: "Plasma1".to_owned(), kind: "Plasma Profile".to_owned(), tool: "Torch".to_owned(), generated: true, stale: false, pierces: 5, pierce_s: 0.5, cut_mm: 1234.5678, rapid_mm: 432.1, motion_s: 120.04 },
             SheetOp { name: "Cut <2>".to_owned(), kind: "Plasma Profile".to_owned(), tool: "Torch".to_owned(), ..SheetOp::default() },
         ],
     }
@@ -156,6 +157,26 @@ fn the_html_is_one_page_with_escaped_text_and_no_script() {
     assert!(html.contains("<td>Cut &lt;2&gt;</td>"), "escaped: {html}");
     assert!(html.contains("<p>Not generated, counted as zero: Cut &lt;2&gt;.</p>"), "{html}");
     assert!(!html.contains("<script") && !html.contains("src=") && !html.contains("href="), "self-contained");
+}
+
+#[test]
+fn a_stale_path_is_marked_stale_in_every_format_and_still_counted() {
+    let mut r = report();
+    r.ops[0].stale = true;
+    assert_eq!(r.stale(), ["Plasma1"]);
+    assert_eq!(r.totals().pierces, 5, "a stale path is counted, as the tool list counts it");
+    let csv = to_csv(&r);
+    assert!(csv.contains("\r\nPlasma1,Plasma Profile,Torch,stale,5,"), "{csv}");
+    assert!(csv.contains("\r\nStale paths,Plasma1\r\n"), "{csv}");
+    assert!(!to_csv(&report()).contains("Stale paths"), "no stale row when none is stale");
+    let json = to_json(&r);
+    assert!(json.contains("\"name\": \"Plasma1\", \"kind\": \"Plasma Profile\", \"tool\": \"Torch\", \"generated\": true, \"stale\": true,"), "{json}");
+    let html = to_html(&r);
+    assert!(html.contains("<td>stale</td>") && html.contains("<p>Stale, the numbers are those of the path before the last edit: Plasma1."), "{html}");
+    // A row with no path is "no", whatever its stale flag says.
+    r.ops[1].stale = true;
+    assert_eq!(r.stale(), ["Plasma1"]);
+    assert!(to_csv(&r).contains("\r\nCut <2>,Plasma Profile,Torch,no,"));
 }
 
 #[test]

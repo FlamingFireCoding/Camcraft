@@ -14,6 +14,11 @@
 //! laser's pierce time; other kinds state none. The document holds no
 //! nest yet (#2160), so the nest section is absent.
 //!
+//! A suppressed operation is not in the program, so it is not in the
+//! report: the post's law (#110). A stale path is still counted, as the
+//! tool list counts it, but its row is marked stale: its numbers are the
+//! old path's, and the pierce delay is the current parameters'.
+//!
 //! Provenance: our own design over this repo's document; see the cl
 //! module for the report fields and the pierce law.
 
@@ -73,7 +78,7 @@ pub fn for_setup(world: &World, setup_name: Option<&str>) -> SheetReport {
     let mut ops = Vec::new();
     for (name, e) in setup::operation_order(world) {
         let Some(op) = model::operation_of(world, &e) else { continue };
-        if setup::rank(&order, op.setup.as_deref()) != want || !op.params.kind().info().mounts_tool() {
+        if op.suppressed || setup::rank(&order, op.setup.as_deref()) != want || !op.params.kind().info().mounts_tool() {
             continue;
         }
         ops.push(row_of(world, &name, &e, &op));
@@ -84,8 +89,10 @@ pub fn for_setup(world: &World, setup_name: Option<&str>) -> SheetReport {
 fn row_of(world: &World, name: &str, e: &flecs_ecs::prelude::Entity, op: &Operation) -> SheetOp {
     let kind = op.params.kind().info().label;
     let delay = pierce_delay_of(&op.params);
-    model::with_toolpath(world, e, |cache| op_row(name, kind, &op.tool, Some(&cache.path), delay))
-        .unwrap_or_else(|| op_row(name, kind, &op.tool, None, delay))
+    let mut row = model::with_toolpath(world, e, |cache| op_row(name, kind, &op.tool, Some(&cache.path), delay))
+        .unwrap_or_else(|| op_row(name, kind, &op.tool, None, delay));
+    row.stale = row.generated && crate::operation::status_of(world, e) == crate::operation::OpStatus::Stale;
+    row
 }
 
 /// The sheet: the setup's sheet job record when it has one, else the
