@@ -106,6 +106,12 @@ fn operation_row(state: &State, name: &str, e: &flecs_ecs::prelude::Entity) -> O
             let line = st.refusal_line().unwrap_or_default();
             row(Level::Failed, format!("{name}: the post refuses it - {line}."), Fix::Open(name))
         }
+        // #4480: a refused generation stands as a failure of the operation,
+        // with the generator's own reason; generating again is the fix.
+        Word::Failed => {
+            let why = st.failure.unwrap_or_else(|| "its generation was refused".to_owned());
+            row(Level::Failed, format!("{name} failed: {why}"), Fix::Regenerate(name))
+        }
         Word::Stale => {
             let why = operation::stale_reason(w, e).unwrap_or_else(|| "its inputs changed".to_owned());
             row(Level::Stale, format!("{name} is stale: {why}. The old path shows as not current."), Fix::Regenerate(name))
@@ -169,8 +175,9 @@ pub(crate) fn collect(state: &State) -> Vec<IssueRow> {
 /// The counts of each level: the pill's text and the tab's number.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Counts {
-    /// Failed operations (blocked or post refused): the number the Browser
-    /// pill shows as blocked plus post refused.
+    /// Failed operations: blocked, post refused, or Failed (a stored
+    /// generation failure, #4480). The Browser chip shows the first two as
+    /// blocked and post refused, and Failed as its own "N failed" part.
     pub(crate) failed: usize,
     /// A standing "Post refused" window, its own item: it is not one more
     /// failed operation, and it is never left out of the pill.

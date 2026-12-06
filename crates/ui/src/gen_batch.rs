@@ -121,11 +121,15 @@ impl State {
     #[must_use]
     pub(crate) fn batch_progress(&self) -> Option<GenProgress> {
         let run = self.gen_jobs.batch.as_ref()?;
+        // #4444: a batch round has no live counter and installs no progress
+        // sink; its name is the round's label, and no amount is shown.
         Some(GenProgress {
+            name: run.label.clone(),
             label: run.label.clone(),
             index: 1,
             total: 1,
             secs: run.started.elapsed().as_secs_f64(),
+            ..GenProgress::default()
         })
     }
 

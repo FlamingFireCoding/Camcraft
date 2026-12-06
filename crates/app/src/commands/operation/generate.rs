@@ -18,6 +18,8 @@ pub struct GenerateOperation {
     name: String,
     prev_operation: Operation,
     prev_cache: Option<Toolpath>,
+    /// #4480: a success removes the failure record; undo puts it back.
+    prev_failure: Option<operation::GenFailure>,
     next_operation: Operation,
     output: Toolpath,
 }
@@ -33,6 +35,7 @@ pub(super) struct Staged {
     pub(super) name: String,
     prev_operation: Operation,
     prev_cache: Option<Toolpath>,
+    prev_failure: Option<operation::GenFailure>,
     job: operation::GenJob,
     stamp: Option<operation::GenStamp>,
 }
@@ -71,6 +74,7 @@ pub(super) fn stage_generation(world: &World, name: &str) -> Result<Staged, Comm
         name: name.to_string(),
         prev_operation,
         prev_cache,
+        prev_failure: operation::failure_of(world, &entity),
         job,
         stamp,
     })
@@ -93,6 +97,7 @@ impl Staged {
             name: self.name,
             prev_operation: self.prev_operation,
             prev_cache: self.prev_cache,
+            prev_failure: self.prev_failure,
             next_operation,
             output: Toolpath::new(path, warnings),
         })
@@ -114,11 +119,15 @@ impl GenerateOperation {
     /// when the generation was staged. A background generation that lands
     /// after an edit, an undo or a delete of its operation is discarded:
     /// applying it would write old parameters over the user's newer ones.
+    /// #4480: the failure record too - a refusal that was undone, then
+    /// redone while the run was out, would otherwise be lost to the undo
+    /// of this success (it restores the record as it was at staging).
     #[must_use]
     pub fn still_current(&self, world: &World) -> bool {
         model::find_by_name(world, &self.name).is_some_and(|e| {
             model::operation_of(world, &e).as_ref() == Some(&self.prev_operation)
                 && model::toolpath_of(world, &e) == self.prev_cache
+                && operation::failure_of(world, &e) == self.prev_failure
         })
     }
 }
@@ -140,6 +149,13 @@ impl StagedGeneration {
         &self.0.name
     }
 
+    /// The stamp of the inputs this generation read, when it staged. A
+    /// failure of the run is a record about these inputs (#4480).
+    #[must_use]
+    pub fn inputs_stamp(&self) -> Option<operation::GenStamp> {
+        self.0.stamp
+    }
+
     /// Run the generator, verification and stamp on the staged job.
     pub fn finish(self) -> Result<GenerateOperation, CommandError> {
         self.0.finish()
@@ -152,6 +168,23 @@ impl StagedGeneration {
         let _scope = camcraft_motion::cancel::Scope::install(cancel);
         self.0.finish()
     }
+
+    /// #4444: [`finish_cancellable`](Self::finish_cancellable) that also
+    /// counts its steps into `progress`, which another thread reads live.
+    /// Only a result marks the progress complete: a refusal or a cancel
+    /// leaves it below 100 %.
+    pub fn finish_watched(
+        self,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        progress: std::sync::Arc<camcraft_motion::progress::Progress>,
+    ) -> Result<GenerateOperation, CommandError> {
+        let _sink = camcraft_motion::progress::Scope::install(std::sync::Arc::clone(&progress));
+        let result = self.finish_cancellable(cancel);
+        if result.is_ok() {
+            progress.complete();
+        }
+        result
+    }
 }
 
 impl Command for GenerateOperation {
@@ -163,6 +196,7 @@ impl Command for GenerateOperation {
         entity
             .entity_view(world)
             .set(self.output.clone());
+        entity.entity_view(world).remove(operation::GenFailure::entity_id(world));
     }
 
     fn invert(&self, world: &World) {
@@ -170,6 +204,14 @@ impl Command for GenerateOperation {
             return;
         };
         entity.entity_view(world).set(self.prev_operation.clone());
+        match &self.prev_failure {
+            Some(f) => {
+                entity.entity_view(world).set(f.clone());
+            }
+            None => {
+                entity.entity_view(world).remove(operation::GenFailure::entity_id(world));
+            }
+        }
         match &self.prev_cache {
             Some(cache) => {
                 entity.entity_view(world).set(cache.clone());

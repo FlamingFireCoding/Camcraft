@@ -192,7 +192,7 @@ fn cancel_drops_a_running_regenerate_all() {
 
 #[test]
 fn the_overlay_text_counts_a_batch() {
-    let one = GenProgress { label: "Adaptive1".into(), index: 1, total: 1, secs: 3.2 };
+    let one = GenProgress { label: "Adaptive1".into(), index: 1, total: 1, secs: 3.2, ..GenProgress::default() };
     assert_eq!(overlay_text(&one), "Generating Adaptive1 - 3 s");
     let many = GenProgress { index: 2, total: 5, ..one };
     assert_eq!(overlay_text(&many), "Generating Adaptive1 (2 of 5) - 3 s");

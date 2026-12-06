@@ -321,11 +321,11 @@ fn display_menu_at(size: Vec2) -> (H, egui::Rect, egui::Rect) {
 /// #2818: the Display menu of the viewport toolbar. It opens above its
 /// button, inside the viewport, with its groups from top to bottom.
 /// #4491: at 1280 x 720 (the menu bar of #4484 takes room) the menu also
-/// stays above its button; its rows scroll there.
+/// stays above its button.
 #[test]
 fn layout_window_display_menu() {
     // The plan's smallest screen (#4245, 1366 x 768).
-    let (mut h, pane, button) = display_menu_at(Vec2::new(1366.0, 768.0));
+    let (h, pane, button) = display_menu_at(Vec2::new(1366.0, 768.0));
     // #5497: the Tools group is first, Move and Rotate on top.
     let tools = crate::egui_app::viewport_bar::MENU_TOOLS.map(crate::egui_app::viewport_bar::label);
     let mut anchors: Vec<&str> = tools.to_vec();
@@ -341,15 +341,9 @@ fn layout_window_display_menu() {
         "Orthographic view",
     ]);
     assert_stack_in(&h, pane, "Display menu", &anchors);
-    // #5497: the mode is one drop-down, to save rows. About 65 px (three
-    // rows) still scroll at 1366 x 768, below the Tools, mode and Look at rows.
-    // The rows below the Tools group scroll into view.
-    for _ in 0..4 {
-        h.get_by_label("Grid").scroll_down();
-        h.run_steps(2);
-    }
-    assert_stack_in(&h, pane, "Display menu, bottom", &["Performance", "Quality", "Ground shadow", "Ambient occlusion"]);
-    let last = h.get_by_label("Ambient occlusion").rect();
+    // #5534: the graphics rows left the menu, so every row above (Orthographic
+    // view is the last) shows at 1366 x 768 with no scroll, above the button.
+    let last = h.get_by_label("Orthographic view").rect();
     assert!(last.bottom() <= button.top(), "the menu stands above the Display button");
     // #4491: a low window. The first group shows from the top of the menu.
     let (h, pane, _) = display_menu_at(Vec2::new(1280.0, 720.0));

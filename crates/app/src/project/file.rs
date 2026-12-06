@@ -325,6 +325,33 @@ const _: () = assert!(
     "v93 (#4719) reads as the v88 shape: map the retract-feed step again when PROJECT_VERSION moves"
 );
 
+/// v94 (#1449), conditional: an operation asks "pre-drilled only"
+/// (`links.approach.predrilled_only`). An older reader accepts v88 to v91
+/// and v93, and ignores the unknown key: it would keep the pre-drilled
+/// entry, drop the strict choice, and regenerate a helix, ramp or plunge in
+/// material where the saved operation was refused. It must refuse the file
+/// by its version instead. Files without the choice keep the version they
+/// had. A v94 file has the current PROJECT_VERSION shape plus the key, and
+/// may also hold the v89, v90, v91 and v93 records (`apply.rs`). The step
+/// stands above v93 so that each reader of an earlier step, the retract-feed
+/// reader included, refuses it. v92 is not a version of this build: no
+/// release wrote it, and a v92 file is refused.
+pub const PREDRILLED_ONLY_PROJECT_VERSION: u32 = 94;
+const _: () = assert!(
+    PREDRILLED_ONLY_PROJECT_VERSION > RETRACT_FEED_PROJECT_VERSION
+        && PREDRILLED_ONLY_PROJECT_VERSION > MODEL_GROUP_PROJECT_VERSION
+        && PREDRILLED_ONLY_PROJECT_VERSION > CONTOUR_FINISH_PROJECT_VERSION
+        && PREDRILLED_ONLY_PROJECT_VERSION > TRUNNION_MOUNT_PROJECT_VERSION,
+    "the pre-drilled only step of #1449 must stand above every other conditional step"
+);
+// v94 is not the next ladder number either. If PROJECT_VERSION moves, a v94
+// file (the v88 shape plus the key) would read as the new version and skip
+// its migrations. Stop the build so that a person maps v94 again.
+const _: () = assert!(
+    PROJECT_VERSION == 88,
+    "v94 (#1449) reads as the v88 shape: map the pre-drilled only step again when PROJECT_VERSION moves"
+);
+
 /// v79 (#3368), a conditional step of the release it shipped in: only
 /// a file that held a flat or ball taper tip said 79, and an older
 /// reader had to refuse such a file rather than read the tip as sharp
@@ -346,7 +373,8 @@ pub const NEWEST_PROJECT_VERSION: u32 = {
     let trunnion = if TRUNNION_MOUNT_PROJECT_VERSION > spindle { TRUNNION_MOUNT_PROJECT_VERSION } else { spindle };
     let finish = if CONTOUR_FINISH_PROJECT_VERSION > trunnion { CONTOUR_FINISH_PROJECT_VERSION } else { trunnion };
     let group = if MODEL_GROUP_PROJECT_VERSION > finish { MODEL_GROUP_PROJECT_VERSION } else { finish };
-    if RETRACT_FEED_PROJECT_VERSION > group { RETRACT_FEED_PROJECT_VERSION } else { group }
+    let retract = if RETRACT_FEED_PROJECT_VERSION > group { RETRACT_FEED_PROJECT_VERSION } else { group };
+    if PREDRILLED_ONLY_PROJECT_VERSION > retract { PREDRILLED_ONLY_PROJECT_VERSION } else { retract }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,

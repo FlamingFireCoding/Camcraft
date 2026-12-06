@@ -18,6 +18,7 @@ use camcraft_app::view::{Antialias, LineWidth, UiScale};
 use egui::{ComboBox, Ui};
 
 use super::layout;
+use crate::display_quality::QualityPreset;
 use crate::state::{CommandKind, State};
 
 /// The window title and its AccessKit name.
@@ -277,11 +278,17 @@ fn graphics(ui: &mut Ui, state: &mut State) {
             }
         },
     );
+    super::settings_graphics::rows(ui, state);
     super::settings_moved::origin_names_row(ui, state);
     if reset_button(
         ui,
-        "Use a 1.5 pt line width and 4x anti-aliasing, and show the origin names. If 4x is unavailable, use the highest offered count.",
+        "Use a 1.5 pt line width and 4x anti-aliasing, show the origin names, and use the Performance preset (ground shadow and ambient occlusion off). If 4x is unavailable, use the highest offered count.",
     ) {
+        // The shading rows live in this section, so the reset covers them.
+        if QualityPreset::active(state.effects()) != Some(QualityPreset::Performance) {
+            QualityPreset::Performance.apply(state);
+            state.persist_view();
+        }
         if !state.show_gizmo_names {
             state.set_gizmo_names(true);
         }

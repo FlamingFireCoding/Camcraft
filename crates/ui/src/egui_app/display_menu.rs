@@ -5,19 +5,14 @@
 //! display mode and the grid switch are kept preferences (`state_view`).
 //! #4493: the overlay line width and the anti-aliasing (#2958) moved to
 //! the Settings window (`settings_window.rs`), and the group that held
-//! them here is now "View options".
-//!
-//! Each setting here draws through the one wgpu pass that the native window
-//! and the browser shell share (`view_pass`), so no entry is hidden on wasm.
-//! That holds for the ground shadow and the ambient occlusion too (#2834):
-//! they are vertex buffers and alpha blending, with no texture (`shade_pass`).
-//! The two wireframe modes draw neither, so the two switches are disabled
-//! there and say so.
+//! them here is now "View options". #5534: the presets, the ground shadow
+//! and the ambient occlusion (#2834) moved there too
+//! (`settings_graphics.rs`): the menu keeps what a user changes while
+//! working, so it fits a 1366 x 768 window without a scroll.
 //!
 //! Provenance: our own menu, written from the group list of issue #2818 and
 //! published CAD viewport practice; our own wording. No vendor material.
 
-use crate::display_quality::QualityPreset;
 use crate::state::{DisplayMode, State};
 use crate::viewport::ProjectionMode;
 
@@ -35,8 +30,6 @@ pub(crate) const SHOW_AXES: &str = "Origin axes";
 pub(crate) const PERSPECTIVE: &str = "Perspective view";
 pub(crate) const ORTHOGRAPHIC: &str = "Orthographic view";
 pub(crate) const LOOK_AT_PLANE: &str = "Look at a work plane";
-pub(crate) const GROUND_SHADOW: &str = "Ground shadow";
-pub(crate) const AMBIENT_OCCLUSION: &str = "Ambient occlusion";
 
 /// The id of the display-mode drop-down, and its least width.
 pub(crate) const MODE_DROPDOWN: &str = "viewport-display-mode";
@@ -143,40 +136,9 @@ fn entries(ui: &mut egui::Ui, state: &mut State, compact: bool) {
         .on_hover_text("Far objects look smaller, as the eye sees them.");
     ui.radio_value(&mut state.cam.projection, ProjectionMode::Orthographic, ORTHOGRAPHIC)
         .on_hover_text("Parallel edges stay parallel. Sizes do not change with distance.");
-    ui.separator();
-    kept |= quality(ui, state);
     if kept {
         state.persist_view();
     }
-}
-
-/// The quality rows of the View options group (#2834): the two presets (one
-/// choice, or none after a switch changed by hand) and the two shading
-/// switches. True when a kept value changed.
-fn quality(ui: &mut egui::Ui, state: &mut State) -> bool {
-    let mut kept = false;
-    let active = QualityPreset::active(state.effects());
-    for preset in QualityPreset::ALL {
-        if ui.radio(active == Some(preset), preset.label()).on_hover_text(preset.tooltip()).clicked() {
-            preset.apply(state);
-            kept = true;
-        }
-    }
-    // The two wireframe modes draw no lit face and no shadow of one. The
-    // switches keep their values for the next shaded mode.
-    let shaded = !state.display.is_wireframe();
-    const NOT_IN_WIREFRAME: &str = "The wireframe modes do not draw this. Select a shaded mode.";
-    kept |= ui
-        .add_enabled(shaded, egui::Checkbox::new(&mut state.ground_shadow, GROUND_SHADOW))
-        .on_hover_text("Draw a soft shadow of the model on the floor.")
-        .on_disabled_hover_text(NOT_IN_WIREFRAME)
-        .changed();
-    kept |= ui
-        .add_enabled(shaded, egui::Checkbox::new(&mut state.ambient_occlusion, AMBIENT_OCCLUSION))
-        .on_hover_text("Make the faces of the model darker in their corners.")
-        .on_disabled_hover_text(NOT_IN_WIREFRAME)
-        .changed();
-    kept
 }
 
 /// One row for each button kind: the button's own accessible name, its

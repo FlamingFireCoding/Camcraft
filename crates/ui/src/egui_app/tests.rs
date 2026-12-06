@@ -69,6 +69,7 @@ mod harness_check;
 mod geo_row_hover;
 mod selection_frame_cost;
 mod generate_progress;
+mod generate_cancel;
 mod frame_cost_caches;
 mod frame_cost_probe;
 mod display_mode_pick;
@@ -241,9 +242,10 @@ mod pick_through;
 mod display_menu;
 // #5231: revD slice 5 - the Display pill, the hint line, the heights key.
 mod viewport_overlays;
-// #2834 and #2958: the Display menu's quality, line width and
-// anti-aliasing entries.
+// #2834 and #2958: the Display menu's Look at entries, and the line width
+// and anti-aliasing of the Settings window.
 mod display_quality;
+mod settings_graphics;
 mod see_through;
 // #1198 b: move handles drag a body - one undo step per drag.
 mod body_drag;
