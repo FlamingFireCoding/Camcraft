@@ -44,3 +44,16 @@ skips a check of the section".
 
 **Dropped.** The checks inside `linkJudge`: its two callers refuse differently (`trunFor` warns and drops the record,
 `solvedMove` throws), so each keeps its own checks and runs them first.
+
+## Review 6208241254 of #5629: a G93 block too slow for the least F is refused
+
+**Decided.** `solve_g93_segment` refuses a block whose `1 / dt_min` is under `f_min`, the least F the word takes
+(`G93Error::BlockTooSlow`), in the timed-rapid branch and in the shared feed branch. It never raises F to `f_min`.
+F over `f_max` still comes down to `f_max`, which only slows the block.
+
+**Why.** Blocker 2 of the review: a timed rapid that turns A 1 degree at a stated 0.0001 deg/min (10000 min) got
+F0.001, which turns it in 1000 min, ten times the stated rate. The feed branch did the same to a slow feed (5000 mm at
+1 mm/min ran five times faster than its feed). Raising F to the floor makes the move faster than its limit.
+
+**Dropped.** Splitting the move into pieces short enough for `f_min`: the solver judges one segment, and a block over
+1000 minutes is not a real program. The refusal names the block's time and the floor.
