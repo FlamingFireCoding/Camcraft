@@ -35,6 +35,7 @@ use super::deburr_clear;
 pub use super::deburr_params::AxisDeburrParams;
 use super::deburr_params::Steel;
 use super::deburr_pose::{add, ang, cross, dot, scale, sub, unit, Cross, Lean, Pose};
+use super::deburr_unreached::Unreached;
 
 /// The largest tilt cap, degrees: the escape cone of stage F.
 pub const MAX_TILT_CAP_DEG: f64 = 85.0;
@@ -126,9 +127,7 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
 
     // Pose every segment; cut a run where a segment is unreachable or
     // the pose or plane changes: no unchecked interpolation at contact.
-    // #5637: `alone` counts the blocked segments that a pose reaches with
-    // the cone only: there the shank or holder is the one cause.
-    let (mut no_pose, mut holder, mut alone) = (0usize, 0usize, 0usize);
+    let mut miss = Unreached::default();
     let mut pieces: Vec<Vec<Station>> = Vec::new();
     for run in &runs {
         let mut cur: Vec<Station> = Vec::new();
@@ -136,6 +135,9 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
         let mut plane: Option<Point3> = None;
         for (probe, t) in stretches(run, &book, w, p.tool_diameter, &lean) {
             let cands = lean.candidates(&probe.cr, t, probe.cr.chord(probe.s));
+            // #5637: a blocked segment that a pose reaches with the cone
+            // only: there the shank or holder is the one cause.
+            let mut alone = false;
             let pick = match cands.first() {
                 None => None,
                 Some(first) if clear(&probe, first).is_some() => clear(&probe, first),
@@ -144,13 +146,13 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
                     let toward = prev.unwrap_or(cands[0].a);
                     rest.sort_by(|x, y| ang(x.a, toward).total_cmp(&ang(y.a, toward)));
                     let got = rest.into_iter().find_map(|c| clear(&probe, &c));
-                    holder += usize::from(got.is_none());
-                    alone += usize::from(got.is_none() && steel.is_some() && cands.iter().any(|c| clear_with(&probe, c, None).is_some()));
+                    alone = got.is_none() && steel.is_some() && cands.iter().any(|c| clear_with(&probe, c, None).is_some());
                     got
                 }
             };
-            no_pose += usize::from(cands.is_empty());
             let Some(probe) = pick else {
+                miss.add(cands.is_empty(), probe.p);
+                miss.alone = miss.alone.saturating_add(usize::from(alone));
                 pieces.extend((!cur.is_empty()).then(|| std::mem::take(&mut cur)));
                 prev = None;
                 plane = None;
@@ -175,26 +177,19 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
         pieces.extend((!cur.is_empty()).then_some(cur));
     }
 
-    let unreachable = no_pose + holder;
-    let why = blocked(no_pose, holder, alone);
-    if unreachable > 0 && b0.unreachable == UnreachableEdges::Refuse {
-        return Err(GenError::Invalid(format!(
-            "multi-axis deburr: {unreachable} edge segments have no clear pose ({why}), and Unreachable edges is set to Refuse; raise Max tilt, use Axis5, or set it to Skip with note"
-        )));
+    if miss.total() > 0 && b0.unreachable == UnreachableEdges::Refuse {
+        return Err(miss.refuse());
     }
     if pieces.is_empty() {
-        // #5637: edges were kept and none has a clear pose. The cause is
-        // the pose or the steel, not the edge pick: that comes first.
-        if unreachable > 0 {
-            return Err(GenError::Empty(format!(
-                "multi-axis deburr: each of the {unreachable} kept edge segments has no clear pose ({why}) - check the holder and its projection, raise Max tilt or use Axis5"
-            )));
+        // Kept edges that no pose reaches are not "no exposed edge" (#5635).
+        if miss.total() > 0 {
+            return Err(miss.nothing_reached(!edges.include.is_empty(), p.max_tilt_deg));
         }
         if let Some(why) = filter.empty() {
             return Err(why);
         }
         return Err(GenError::Empty(
-            "multi-axis deburr found no edge it can break inside the programmed window - an exposed edge is an open mesh's rim or a convex crease".into(),
+            "multi-axis deburr found no edge it can break inside the programmed window (0 edge segments have no clear pose) - an exposed edge is an open mesh's rim or a convex crease".into(),
         ));
     }
 
@@ -204,9 +199,9 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
         (manifold, "edges touch more than two facets and were skipped"),
         (degenerate, "edges have degenerate faces and were skipped"),
         (out_of_size, "edges have a wedge angle outside the break size's range and were skipped"),
-        (no_pose, "edge segments have no pose inside the max tilt, the rotary plane or the cone's flank and were skipped"),
-        (holder, "edge segments where every pose touches the cone, shank or holder, crosses the bottom window or has an unsafe entry/exit sweep were skipped"),
-        (alone, "of the skipped edge segments are blocked by the shank or holder alone (the cone has a clear pose there) - check the holder and its projection"),
+        (miss.no_pose, "edge segments have no pose inside the max tilt, the rotary plane or the cone's flank and were skipped"),
+        (miss.blocked, "edge segments where every pose touches the cone, shank or holder, crosses the bottom window or has an unsafe entry/exit sweep were skipped"),
+        (miss.alone, "of the skipped edge segments are blocked by the shank or holder alone (the cone has a clear pose there) - check the holder and its projection"),
     ] {
         if n > 0 {
             b.note(format!("multi-axis deburr: {n} {what}"));
@@ -345,13 +340,6 @@ fn declared(piece: &[Station]) -> Option<EdgeBreak> {
         slope: 0.0,
         volume: Some(EdgeBreakVolume { width: first.cr.chord(first.s), frames, profile: crate::cl::BreakProfile::Flat }),
     })
-}
-
-/// Why edge segments have no clear pose, by count. #5637: the segments
-/// that the shank or holder alone blocks are named apart.
-fn blocked(no_pose: usize, holder: usize, alone: usize) -> String {
-    let named = if alone > 0 { format!(", {alone} of them by the shank or holder alone") } else { String::new() };
-    format!("{no_pose} outside the max tilt, the rotary plane or the cone's flank; {holder} blocked by the shank or holder, cone, bottom window or entry/exit sweep{named}")
 }
 
 fn pair<K: Ord>(a: K, b: K) -> (K, K) {

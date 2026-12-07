@@ -87,7 +87,7 @@ fn a_holder_that_reaches_the_part_is_refused_by_the_holder_not_by_the_pick() {
         { "z": 11.0, "r": 0.0 }, { "z": 11.0, "r": 25.0 }, { "z": 80.0, "r": 25.0 }, { "z": 80.0, "r": 0.0 },
     ] }));
     let why = c.refused("generate", json!({ "name": "Corner" }));
-    assert!(why.contains("kept edge segments has no clear pose"), "{why}");
+    assert!(why.contains("no pose reaches the picked edges"), "{why}");
     assert!(why.contains("of them by the shank or holder alone"), "{why}");
     assert!(why.contains("check the holder and its projection"), "{why}");
     assert!(!why.contains("no exposed edge"), "the pick is not the cause: {why}");

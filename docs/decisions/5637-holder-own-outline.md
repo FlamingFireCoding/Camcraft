@@ -15,10 +15,13 @@
    holder foot that stands beside the shank, the shank band has the stated
    shank radius (#2199). From the foot up, each band is the holder outline.
 3. When edges were kept and no pose is clear, the refusal says so and
-   gives the counts. It comes before the refusal of the edge filter. A
-   segment that a pose reaches with the cone alone, but not with the shank
-   and holder, is counted apart ("by the shank or holder alone"), in the
-   refusal and in the skip note.
+   gives the counts. It comes before the refusal of the edge filter. #5635
+   landed the same order on `main` first (`deburr_unreached::Unreached`);
+   the merge of `main` keeps its wording and adds to it. A segment that a
+   pose reaches with the cone alone, but not with the shank and holder, is
+   counted apart (`Unreached::alone`, "by the shank or holder alone"), in
+   the refusal and in the skip note, and the "no pose reaches" refusal
+   then adds "check the holder and its projection".
 4. A scoped cache stamp salt, `multiaxis-deburr-holder-outline-5637`
    (`stamp_deburr_holder.rs`). It applies to a Multi-Axis Deburr whose tool
    carries a spindle-frame body. `GENERATOR_OUTPUT_VERSION` stays at 4.

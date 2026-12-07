@@ -96,7 +96,7 @@ fn a_picked_edge_that_only_the_holder_blocks_is_refused_by_the_holder_not_by_the
     let edges = DeburrEdges { include: &include, exclude: &[] };
     let err = multiaxis_deburr(&block(), &held(11.0), &edges).expect_err("no pose clears the holder");
     let GenError::Empty(msg) = &err else { panic!("an empty ride, by name: {err:?}") };
-    assert!(msg.contains("kept edge segments has no clear pose"), "{msg}");
+    assert!(msg.contains("no pose reaches the picked edges"), "{msg}");
     assert!(msg.contains("of them by the shank or holder alone"), "{msg}");
     assert!(msg.contains("check the holder and its projection"), "{msg}");
     assert!(!msg.contains("no exposed edge"), "{msg}");

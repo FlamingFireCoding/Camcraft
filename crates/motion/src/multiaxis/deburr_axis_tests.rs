@@ -219,3 +219,6 @@ mod degenerate;
 // #5637: a holder outline swept band by band; the refusal names it.
 #[path = "deburr_bands_tests.rs"]
 mod bands;
+
+#[path = "deburr_unreached_tests.rs"]
+mod unreached;
