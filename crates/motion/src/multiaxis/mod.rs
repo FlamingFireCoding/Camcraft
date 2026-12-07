@@ -102,7 +102,7 @@ pub use rough::{multiaxis_rough, multiaxis_rough_prev};
 pub use radial::RadialHeights;
 pub use rotary::{rotary_contour, rotary_contour_radial, rotary_contour_stated, rotary_parallel, rotary_parallel_in, rotary_parallel_over, rotary_parallel_over_stated, rotary_parallel_radial};
 pub use rotary_bar::{revolved_bar, revolved_bar_stated};
-pub use rotary_flow::{rotary_flow, RotaryFlowParams, RotaryLinkStyle};
+pub use rotary_flow::{rotary_flow, RotaryFlowParams, RotaryLinkStyle, side_turns};
 pub use rotary_offset::{rotary_offset, rotary_offset_developed, rotary_offset_in, rotary_offset_radial, rotary_offset_stated};
 pub use stamp_link::{guard_turns, link_swings, LINK_TURN_DEG};
 pub use swarf::{swarf5d, swarf5d_advanced};

@@ -2861,6 +2861,22 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 Some(ls) => crate::multiaxis::axis_stated::judged_any_scoped(&material.facets, ls)?,
                 None => crate::multiaxis::axis::fit(&material.facets)?,
             };
+            // #6076: closure is the ANGULAR EXTENT, not the endpoints -
+            // each side must wind a whole number of turns about the
+            // axis the band turns about (the spiral's own turns law).
+            // The read runs before the cut, so a partial side refuses
+            // the full wrap by name and the notes carry the fallback
+            // the band then takes - never a silent partial wrap.
+            let closure_notes = super::side_chains::closure_notes(&chains, &ax);
+            // The sides are then walked at the pose-safe azimuth step:
+            // the flow pass's pose is the radial, so a move's pose
+            // swing is its own azimuth span, and the swept-ball guard
+            // charges that swing against the chord budget. A side
+            // whose points wind farther apart (a straight wall's two
+            // endpoints) is filled at the step, on the mesh edges the
+            // picks already ride.
+            let mut chains = chains;
+            super::side_chains::densify(&mut chains, &ax, d * 0.5);
             let axis = crate::multiaxis::AxisControl {
                 lead_deg: *lead_deg,
                 lag_deg: *lag_deg,
@@ -2899,7 +2915,19 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                      machine whose C turns without limit"
                 )));
             }
-            let path = crate::multiaxis::rotary_flow(&chains, &material.facets, &ax, &fp, &axis)?;
+            let mut path = crate::multiaxis::rotary_flow(&chains, &material.facets, &ax, &fp, &axis)?;
+            // #6076: the program states its sides - the grouped picks
+            // (the same names the panel reads) and every side whose
+            // winding refused the full wrap, with the lap-band
+            // fallback it then takes.
+            let sides: Vec<String> = (0..chains.len()).map(super::side_chains::side_label).collect();
+            path.notes.push(format!(
+                "Rotary Flow: the picked chains group into {} side{} - {}",
+                chains.len(),
+                if chains.len() == 1 { "" } else { "s" },
+                sides.join(", "),
+            ));
+            path.notes.extend(closure_notes);
             super::plunge_solid::audit_posed(
                 "Rotary Flow", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,
             )?;

@@ -181,6 +181,8 @@ pub use probe_pick::{PROBE_AXIS_TOL_DEG, ProbeSeed, probe_account, probe_from_pi
 pub(crate) use probe::*;
 mod selection;
 mod deburr_picks;
+mod side_chains;
+pub use side_chains::{rotary_flow_sides, side_label};
 mod contour_auto_pick;
 pub use selection::*;
 mod picks;

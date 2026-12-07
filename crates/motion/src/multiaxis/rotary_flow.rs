@@ -410,3 +410,33 @@ pub fn rotary_flow(
     Ok(path)
 }
 
+/// One guide chain's winding about the stated axis, in TURNS (#6076):
+/// the unwrap's own azimuth span, read end to end over one turn - the
+/// same unwinding the band cut walks, so a closure read and the
+/// machined band can never disagree. A side that closes about the
+/// axis winds a whole number of turns: a closed ring reads exactly
+/// one, a helical edge that runs one pitch reads one, and a partial
+/// arc reads its own fraction. `None` when the chain cannot be
+/// unwrapped here - a non-finite point, a point on the axis line, or
+/// no points at all; the kernel's own generation refusals name each
+/// of those at its own vertex, so this read never guesses past one.
+pub fn side_turns(ch: &[Point3], ax: &Axis) -> Option<f64> {
+    if ch.is_empty() || ch.iter().any(|q| !q.is_finite()) {
+        return None;
+    }
+    let b = rotary_flow_unwrap::basis(ax).ok()?;
+    let mut first: Option<f64> = None;
+    let mut last = 0.0f64;
+    for q in ch {
+        super::retip::radial_at(ax, *q)?;
+        let d = *q - ax.origin;
+        let s = d.dot(ax.dir);
+        let w = d - Point3::new(ax.dir.x * s, ax.dir.y * s, ax.dir.z * s);
+        let raw = w.dot(b.e2).atan2(w.dot(b.e1));
+        let t = first.map_or(raw, |p| rotary_flow_unwrap::unwrap_near(raw, p));
+        first.get_or_insert(t);
+        last = t;
+    }
+    Some((last - first.unwrap_or(0.0)) / TAU)
+}
+
