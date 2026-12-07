@@ -8,7 +8,7 @@
 //! and the axis turns about the plane's normal - the one freedom that
 //! leaves the cut the same. On it the ride takes the nominal lean
 //! (`lead - lag`); where the shank or holder would touch the part
-//! (`avoid::shank_hits_at`, the stage F test), it takes the clear pose
+//! (`avoid::bands_hit_at`, the stage F test), it takes the clear pose
 //! nearest the previous one inside `max_tilt_deg`, so the axis moves
 //! as little as it can. An edge segment that no admitted pose reaches
 //! follows the 3D Deburr's unreachable-edge policy: skipped with a
@@ -31,73 +31,15 @@ use crate::finishing3d::{crease, DeburrParams, UnreachableEdges};
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::GenError;
 
-use super::avoid::Shank;
 use super::deburr_clear;
-use super::deburr_pose::{add, ang, cross, dot, scale, sub, unit, Cross, DeburrAxisMode, Lean, Pose};
+pub use super::deburr_params::AxisDeburrParams;
+use super::deburr_params::Steel;
+use super::deburr_pose::{add, ang, cross, dot, scale, sub, unit, Cross, Lean, Pose};
 
 /// The largest tilt cap, degrees: the escape cone of stage F.
 pub const MAX_TILT_CAP_DEG: f64 = 85.0;
 /// The most posed stretches one edge segment is cut into.
 const MAX_STRETCHES: usize = 256;
-
-/// One multi-axis Deburr ride's numbers.
-#[derive(Clone, Copy, Debug)]
-pub struct AxisDeburrParams {
-    /// The 3D Deburr's numbers: width, cone, window, feeds, filters,
-    /// the unreachable-edge policy and the break size.
-    pub base: DeburrParams,
-    pub mode: DeburrAxisMode,
-    /// Forward lean of the axis along the travel, degrees.
-    pub lead_deg: f64,
-    /// Backward lean of the axis along the travel, degrees.
-    pub lag_deg: f64,
-    /// The most the axis may turn off the edge's natural pose, degrees.
-    pub max_tilt_deg: f64,
-    /// The cone's largest diameter, mm: it sets the flank length.
-    pub tool_diameter: f64,
-    /// The physical shank and holder; `None` checks the cone only.
-    pub shank: Option<Shank>,
-    /// The line `Axis4` keeps every axis square to, unit, in the facets'
-    /// frame (#3568: the mounted machine's tilting rotary). `Axis5`
-    /// does not read it.
-    pub rotary: Point3,
-}
-
-impl AxisDeburrParams {
-    fn validate(&self, facets: &[Triangle]) -> Result<(), GenError> {
-        self.base.validate(facets)?;
-        let fin = [self.lead_deg, self.lag_deg, self.max_tilt_deg, self.tool_diameter];
-        if fin.iter().any(|v| !v.is_finite()) {
-            return Err(GenError::Invalid("multi-axis deburr angles and tool diameter must be finite".into()));
-        }
-        let len = self.rotary.x.hypot(self.rotary.y).hypot(self.rotary.z);
-        if !(len.is_finite() && (len - 1.0).abs() <= 1e-9) {
-            return Err(GenError::Invalid(format!("multi-axis deburr needs a unit Axis4 rotary axis, not {:?}", self.rotary)));
-        }
-        if self.tool_diameter <= 0.0 {
-            return Err(GenError::Invalid("multi-axis deburr needs a tool diameter above zero".into()));
-        }
-        if !(0.0..=MAX_TILT_CAP_DEG).contains(&self.max_tilt_deg) {
-            return Err(GenError::Invalid(format!(
-                "multi-axis deburr max tilt must be 0 to {MAX_TILT_CAP_DEG} deg, not {}",
-                self.max_tilt_deg
-            )));
-        }
-        for (name, v) in [("lead", self.lead_deg), ("lag", self.lag_deg)] {
-            if !(0.0..=MAX_TILT_CAP_DEG).contains(&v) {
-                return Err(GenError::Invalid(format!("multi-axis deburr {name} must be 0 to {MAX_TILT_CAP_DEG} deg, not {v}")));
-            }
-        }
-        if (self.lead_deg - self.lag_deg).abs() > self.max_tilt_deg {
-            return Err(GenError::Invalid(format!(
-                "multi-axis deburr lead minus lag ({} deg) is more than the max tilt ({} deg) - raise Max tilt or lower the lean",
-                self.lead_deg - self.lag_deg,
-                self.max_tilt_deg
-            )));
-        }
-        Ok(())
-    }
-}
 
 /// The kept edge segments by welded endpoint pair: plane and setback.
 type Book = HashMap<((i64, i64, i64), (i64, i64, i64)), (Cross, f64, Point3, Point3)>;
@@ -127,7 +69,8 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
         max_tilt_deg: p.max_tilt_deg,
         rotary: p.rotary,
     };
-    let air_z = deburr_clear::air_height(&lean, p.shank.as_ref(), facets)
+    let steel = p.steel();
+    let air_z = deburr_clear::air_height(&lean, steel.as_ref(), facets)
         .ok_or_else(|| GenError::Invalid("multi-axis deburr: tool clearance exceeds the finite horizon".into()))?;
     if b0.clearance_z <= air_z {
         return Err(GenError::Invalid(format!(
@@ -169,20 +112,23 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
     let mut runs: Vec<Vec<Point3>> = groups.values().flat_map(|g| crease::chain(g)).collect();
     runs.sort_by(|a, b| crease::cmp_pt(a[0], b[0]));
 
-    let clear = |st: &Station, pose: &Pose| -> Option<Station> {
-        let probe = clipped(st, &lean, pose, b0, p.shank.as_ref())?;
+    let clear_with = |st: &Station, pose: &Pose, steel: Option<&Steel>| -> Option<Station> {
+        let probe = clipped(st, &lean, pose, b0, steel)?;
         b0.sizing
             .pass_setbacks(probe.s)
             .all(|sk| {
                 let tips = (lean.tip(&probe.cr, pose, probe.p, sk), lean.tip(&probe.cr, pose, probe.q, sk));
-                deburr_clear::clear(&lean, pose, &probe.cr, sk, probe.edge, tips, b0.clearance_z, p.shank.as_ref(), facets)
+                deburr_clear::clear(&lean, pose, &probe.cr, sk, probe.edge, tips, b0.clearance_z, steel, facets)
             })
             .then_some(probe)
     };
+    let clear = |st: &Station, pose: &Pose| clear_with(st, pose, steel.as_ref());
 
     // Pose every segment; cut a run where a segment is unreachable or
     // the pose or plane changes: no unchecked interpolation at contact.
-    let (mut no_pose, mut holder) = (0usize, 0usize);
+    // #5637: `alone` counts the blocked segments that a pose reaches with
+    // the cone only: there the shank or holder is the one cause.
+    let (mut no_pose, mut holder, mut alone) = (0usize, 0usize, 0usize);
     let mut pieces: Vec<Vec<Station>> = Vec::new();
     for run in &runs {
         let mut cur: Vec<Station> = Vec::new();
@@ -199,6 +145,7 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
                     rest.sort_by(|x, y| ang(x.a, toward).total_cmp(&ang(y.a, toward)));
                     let got = rest.into_iter().find_map(|c| clear(&probe, &c));
                     holder += usize::from(got.is_none());
+                    alone += usize::from(got.is_none() && steel.is_some() && cands.iter().any(|c| clear_with(&probe, c, None).is_some()));
                     got
                 }
             };
@@ -229,18 +176,26 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
     }
 
     let unreachable = no_pose + holder;
+    let why = blocked(no_pose, holder, alone);
     if unreachable > 0 && b0.unreachable == UnreachableEdges::Refuse {
         return Err(GenError::Invalid(format!(
-            "multi-axis deburr: {unreachable} edge segments have no clear pose ({no_pose} outside the max tilt, the rotary plane or the cone's flank; {holder} blocked by the shank or holder, cone, bottom window or entry/exit sweep), and Unreachable edges is set to Refuse; raise Max tilt, use Axis5, or set it to Skip with note"
+            "multi-axis deburr: {unreachable} edge segments have no clear pose ({why}), and Unreachable edges is set to Refuse; raise Max tilt, use Axis5, or set it to Skip with note"
         )));
     }
     if pieces.is_empty() {
+        // #5637: edges were kept and none has a clear pose. The cause is
+        // the pose or the steel, not the edge pick: that comes first.
+        if unreachable > 0 {
+            return Err(GenError::Empty(format!(
+                "multi-axis deburr: each of the {unreachable} kept edge segments has no clear pose ({why}) - check the holder and its projection, raise Max tilt or use Axis5"
+            )));
+        }
         if let Some(why) = filter.empty() {
             return Err(why);
         }
-        return Err(GenError::Empty(format!(
-            "multi-axis deburr found no edge it can break inside the programmed window ({unreachable} edge segments have no clear pose) - an exposed edge is an open mesh's rim or a convex crease"
-        )));
+        return Err(GenError::Empty(
+            "multi-axis deburr found no edge it can break inside the programmed window - an exposed edge is an open mesh's rim or a convex crease".into(),
+        ));
     }
 
     let mut b = PathBuilder::approached(Point3::new(0.0, 0.0, b0.clearance_z));
@@ -251,6 +206,7 @@ pub fn multiaxis_deburr(facets: &[Triangle], p: &AxisDeburrParams, edges: &Debur
         (out_of_size, "edges have a wedge angle outside the break size's range and were skipped"),
         (no_pose, "edge segments have no pose inside the max tilt, the rotary plane or the cone's flank and were skipped"),
         (holder, "edge segments where every pose touches the cone, shank or holder, crosses the bottom window or has an unsafe entry/exit sweep were skipped"),
+        (alone, "of the skipped edge segments are blocked by the shank or holder alone (the cone has a clear pose there) - check the holder and its projection"),
     ] {
         if n > 0 {
             b.note(format!("multi-axis deburr: {n} {what}"));
@@ -346,8 +302,8 @@ fn above(tip: Point3, a: [f64; 3], clearance_z: f64, lean: &Lean) -> Result<Poin
 /// Trim the edge itself along its line until the lowest tool point
 /// (cone, shank and holder) stays above the bottom on every pass.
 /// No endpoint is lowered.
-fn clipped(st: &Station, lean: &Lean, pose: &Pose, base: &DeburrParams, shank: Option<&Shank>) -> Option<Station> {
-    let floor = deburr_clear::tool_floor(lean, pose, shank)?;
+fn clipped(st: &Station, lean: &Lean, pose: &Pose, base: &DeburrParams, steel: Option<&Steel>) -> Option<Station> {
+    let floor = deburr_clear::tool_floor(lean, pose, steel)?;
     let offset = base.sizing.pass_setbacks(st.s).map(|sk| lean.tip(&st.cr, pose, Point3::ZERO, sk).z + floor).fold(f64::INFINITY, f64::min);
     if !offset.is_finite() {
         return None;
@@ -389,6 +345,13 @@ fn declared(piece: &[Station]) -> Option<EdgeBreak> {
         slope: 0.0,
         volume: Some(EdgeBreakVolume { width: first.cr.chord(first.s), frames, profile: crate::cl::BreakProfile::Flat }),
     })
+}
+
+/// Why edge segments have no clear pose, by count. #5637: the segments
+/// that the shank or holder alone blocks are named apart.
+fn blocked(no_pose: usize, holder: usize, alone: usize) -> String {
+    let named = if alone > 0 { format!(", {alone} of them by the shank or holder alone") } else { String::new() };
+    format!("{no_pose} outside the max tilt, the rotary plane or the cone's flank; {holder} blocked by the shank or holder, cone, bottom window or entry/exit sweep{named}")
 }
 
 fn pair<K: Ord>(a: K, b: K) -> (K, K) {

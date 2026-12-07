@@ -241,6 +241,8 @@ fn stamp_salted(
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
+    // #5637: a Multi-Axis Deburr sweeps a tool body's own outline now.
+    super::stamp_deburr_holder::salt(world, tool_name, params, &mut h);
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.
     if matches!(src, SrcRef::Selection(_))

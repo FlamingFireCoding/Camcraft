@@ -7,7 +7,7 @@ use crate::finishing3d::DeburrParams;
 use crate::geometry::Point3;
 use crate::machine::AxisLimits;
 use crate::machining2d::GenError;
-use crate::multiaxis::{AxisDeburrParams, DeburrAxisMode, Shank};
+use crate::multiaxis::{AxisDeburrParams, DeburrAxisMode, Shank, SteelBands};
 
 use super::kinds::Carried;
 use super::types::OpParams;
@@ -139,8 +139,23 @@ pub fn kernel_params(
         max_tilt_deg: *max_tilt_deg,
         tool_diameter: cone_d,
         shank: Some(shank),
+        bands: None,
         rotary,
     })
+}
+
+/// #5637: the shank and holder of `cutter` as the kernel's bands - the
+/// very bands the verify laws sweep (`Cutter::shank_bands`,
+/// `Cutter::holder_bands`): the stated shank or its drawn neck, stepped
+/// where a holder foot stands beside it, then the holder outline's own
+/// bands. A tool with no body gives its two cylinders. `None` - more
+/// bands than the kernel holds - leaves the two enclosing cylinders of
+/// the kernel's `shank`, which can only over-report.
+#[must_use]
+pub fn steel_bands(cutter: &crate::verify::Cutter) -> Option<SteelBands> {
+    let mut bands = cutter.shank_bands();
+    bands.extend(cutter.holder_bands());
+    SteelBands::new(&bands)
 }
 
 /// The line `Axis4` turns about (#3568), read from the mounted
