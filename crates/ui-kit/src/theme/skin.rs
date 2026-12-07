@@ -52,13 +52,14 @@ const fn mix(a: Color32, b: Color32, num: u16) -> Color32 {
     Color32::from_rgb(ch(a.r(), b.r(), num), ch(a.g(), b.g(), num), ch(a.b(), b.b(), num))
 }
 
-/// The revD ribbon geometry of the built-in tables (#5500): the kit
-/// ribbon's tab row height, and the revD button's height and width cap
-/// (a 64-point pitch with the ribbon's 4-point gap, inside the kit's
-/// 54..76 button widths).
+/// The ribbon geometry of the built-in tables: the SolidCraft kit ribbon's
+/// own numbers (#5889; crates/ui pins them against the kit): the tab row,
+/// the labelled button's height and widest width. The card is 116 points.
 pub const REVD_TAB_ROW: f32 = 30.0;
-pub const REVD_CELL_H: f32 = 40.0;
-pub const REVD_CELL_W: f32 = 60.0;
+pub const REVD_CELL_H: f32 = 60.0;
+pub const REVD_CELL_W: f32 = 76.0;
+/// The kit's labelled group (86) less its button (60): the label row.
+pub const REVD_LABEL_ROW: f32 = 26.0;
 
 /// Map SolidCraft palette `sc` onto CamCraft's token names. `base` is the
 /// classic table of the same ground: it gives every CAM-only colour and
@@ -101,18 +102,17 @@ pub const fn from_solidcraft(sc: &Sc, base: Tokens, dark: bool) -> Tokens {
     t.radius_widget = sc.radius_sm / 2;
     // SolidCraft's window surface (`Container`, `Surface::Window`).
     t.radius_window = sc.radius_xl;
-    // #5500, revD: the ribbon card. The tab row is the kit ribbon's
-    // (`TAB_ROW_HEIGHT`, 30), the button is the revD one (40 tall, a 20
-    // point line glyph over its label, 60 wide at most: revD's pitch),
-    // the group names stand in their own 18-point row under the buttons.
-    // The card is 88 points tall; crates/ui pins these against the kit.
+    // #5889: the ribbon card is the kit ribbon's: the tab row (30), the
+    // labelled button (60 tall, 76 wide at most, a 26-point icon) and the
+    // group label row under it (26), 116 points in all. The ribbon draws
+    // with the kit's constants; these tokens say the same numbers.
     t.ribbon_tab_h = REVD_TAB_ROW;
     t.ribbon_cell_top_gap = 0.0;
     t.cell_h = REVD_CELL_H;
     t.cell_w = REVD_CELL_W;
-    t.glyph_px = 20.0;
+    t.glyph_px = 26.0;
     t.ribbon_caption_gap = 0.0;
-    t.ribbon_caption_row_h = 18.0;
+    t.ribbon_caption_row_h = REVD_LABEL_ROW;
     t.ribbon_bottom_gap = 0.0;
     t.radius_menu = sc.radius_md;
     t
@@ -276,9 +276,9 @@ mod tests {
             assert_eq!(t.overlay_panel, c.overlay_panel);
             assert_eq!(t.control_height, c.control_height);
             assert_eq!(t.row_height, c.row_height);
-            // #5500: the ribbon card is revD's, 88 points tall.
+            // #5889: the ribbon card is the kit ribbon's, 116 points tall.
             assert_eq!(t.cell_h, REVD_CELL_H);
-            assert!((crate::theme::ribbon_h(&t) - 88.0).abs() < f32::EPSILON);
+            assert!((crate::theme::ribbon_h(&t) - 116.0).abs() < f32::EPSILON);
         }
     }
 
