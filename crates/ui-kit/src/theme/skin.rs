@@ -231,6 +231,10 @@ pub fn kit_palette(t: &Tokens) -> Sc {
     k.on_accent = on_accent(t);
     k.form_ink = t.text;
     k.form_dim = t.text_dim;
+    // A theme file has no card fill of its own: SolidCraft's default for a
+    // theme file that omits it, from the ink above and the built-in
+    // `dialog_body` of this ground (no CamCraft surface draws it yet, #5956).
+    k.card_fill = k.derived_card_fill();
     k.font_label = t.font_label;
     k.space_14 = t.style(&egui::Style::default()).spacing.icon_width;
     k.radius_sm = t.radius_widget.min((0.3 * k.space_14).round() as u8);
@@ -245,7 +249,6 @@ pub fn kit_palette(t: &Tokens) -> Sc {
 pub fn publish(t: &Tokens) {
     let dark = !crate::contrast::light_ground(t.ink);
     solidcraft_theme::set_dark(dark);
-    solidcraft_theme::set_accent(None);
     let custom = (!t.is_built_in()).then(|| solidcraft_theme::Custom { dark, tokens: kit_palette(t) });
     solidcraft_theme::set_custom(custom);
 }
@@ -319,7 +322,6 @@ mod tests {
     fn publish_follows_the_ground() {
         publish(&Tokens::LIGHT);
         assert!(!solidcraft_theme::is_dark());
-        assert_eq!(solidcraft_theme::accent(), None);
         assert_eq!(solidcraft_theme::custom(), None);
         let mut file = Tokens::DARK;
         file.accent = Color32::from_rgb(200, 90, 40);
@@ -327,6 +329,7 @@ mod tests {
         assert!(solidcraft_theme::is_dark());
         assert_eq!(Sc::get().accent, file.accent);
         assert_eq!(Sc::get().form_primary_fill, file.accent);
+        assert_eq!(Sc::get().card_fill, kit_palette(&file).derived_card_fill());
         publish(&Tokens::DARK);
         assert_eq!(solidcraft_theme::custom(), None);
     }

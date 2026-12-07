@@ -13,6 +13,12 @@ use super::*;
 use crate::egui_app::issues_card::rows::{self, Counts, Fix, Level};
 use crate::state::PanelSetupAsk;
 
+// #5504: the Jobs and Checks tabs, in their own files.
+mod checks_review;
+mod issues_checks;
+mod issues_jobs;
+mod jobs_agree;
+
 fn rows_of(h: &H) -> Vec<rows::IssueRow> {
     rows::collect(&h.state().state)
 }
@@ -21,10 +27,13 @@ fn pill_label() -> String {
     camcraft_ui_kit::fold::chip_label("Issues")
 }
 
-/// Open the Issues card by its pill, as the user does.
+/// Open the Issues card by its pill, as the user does. A refused
+/// generation opens the card by itself, so a card that stands open stays.
 fn open_card(h: &mut H) {
-    h.get_by_label(&pill_label()).click();
-    h.run_steps(3);
+    if h.state().dock.is_folded(&Tab::Issues) {
+        h.get_by_label(&pill_label()).click();
+        h.run_steps(3);
+    }
     assert!(!h.state().dock.is_folded(&Tab::Issues), "the pill opens the card");
 }
 

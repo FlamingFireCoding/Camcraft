@@ -92,25 +92,17 @@ pub(crate) fn ray_at(state: &State, p: [f32; 2]) -> Option<([f64; 3], [f64; 3])>
 
 /// #1514: is the open operation's selection locked? Picking is a mode: a
 /// viewport click edits an operation's geometry only while its Geometry
-/// tab shows (`op_tab == 0`) or a pick row is armed (a boundary entry; the
-/// setup-page drafts - locate, points, plane, axis, WCS - are their own
-/// modes and are never locked). On any other tab the click does nothing:
-/// the picked geometry stays and the dialog says "Picking off". Ephemeral
-/// view state derived each time from the tab and the drafts; never a
-/// command (selection changes stay undoable commands).
+/// tab shows (`op_tab == 0`) or a pick collector collects (a boundary
+/// entry, a Start/Exit pick, the setup-page drafts: each is its own mode
+/// and owns the click, `pick_collectors`, #5866). On any other tab the
+/// click does nothing: the picked geometry stays and the dialog says
+/// "Picking off". Ephemeral view state derived each time from the tab and
+/// the drafts; never a command (selection changes stay undoable commands).
 pub fn op_pick_locked(state: &State) -> bool {
+    use crate::pick_collectors::{Gesture, owner_accepts};
     !state.op_ui.name.is_empty()
         && !state.section_shown(0)
-        && state.boundary_pick.is_none()
-        && state.locate_pick.is_none()
-        && state.points_pick.is_none()
-        && !state.wcs_ui.pick_circle
-        && !crate::wcs_pick::collecting(state)
-        && !crate::plane_pick::collecting(state)
-        && !crate::model_align_pick::collecting(state)
-        && !crate::axis_pick::collecting(state)
-        && !crate::start_exit_pick::collecting(state)
-        && !state.text_pick_collecting()
+        && owner_accepts(state, Gesture::Click) != Some(true)
 }
 
 /// A click inside the viewport, routed by the pick mode: models,
