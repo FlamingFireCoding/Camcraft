@@ -12,9 +12,12 @@
 //! Provenance: general machine-tool practice; the judgment is
 //! `camcraft_post::machine::MachineCheck`.
 
+use std::collections::BTreeMap;
+
 use camcraft_post::machine::{Extent, MachineCheck, SourceLocation};
 use camcraft_sim::cl::Toolpath;
 
+use super::args::ToolSpec;
 use super::frames::unturned;
 use super::inputs::MachineFile;
 use super::program::Program;
@@ -22,8 +25,20 @@ use super::report::Report;
 
 const CHECK: &str = "machine limits";
 
-/// Judge each move that the run knows against `m`.
-pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
+/// The name and the whole length (flute + shank + holder, mm) of the tool
+/// of a section from the T map, the stack that the fixture law reads. A
+/// tool that the map does not state with a flute and a holder has NaN.
+fn tool_length(tool: Option<u32>, tools: &BTreeMap<u32, ToolSpec>) -> (String, f64) {
+    let name = tool.map_or_else(|| "(no T word)".to_owned(), |n| format!("T{n}"));
+    let length = tool
+        .and_then(|n| tools.get(&n))
+        .and_then(|t| Some(t.flute? + t.shank.map_or(0.0, |s| s.1) + t.holder?.1))
+        .unwrap_or(f64::NAN);
+    (name, length)
+}
+
+/// Judge each move that the run knows against `m`; `tools` is the T map.
+pub fn check(program: &Program, m: Option<&MachineFile>, tools: &BTreeMap<u32, ToolSpec>, report: &mut Report) {
     let Some(m) = m else {
         return report.not_judged(CHECK, "no machine file is given (--machine)");
     };
@@ -60,7 +75,11 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
                 frames.len() - 1
             });
             if let Some(f) = frames.get_mut(at) {
-                f.3.add_path(&path);
+                // #5903: the Z slide reaches the gauge line, tip plus the
+                // tool's whole length from the T map; a length that the map
+                // does not state is NaN, refused by the tool's name.
+                let (name, length) = tool_length(s.tool, tools);
+                f.3.add_path(&path, &name, length);
             }
         }
     }
@@ -80,5 +99,32 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
     if judged > 0 && found == 0 {
         let what = if unstated.is_empty() { "each move is inside the strokes and feed ceilings" } else { "each move is inside the stated strokes and feed ceilings" };
         report.pass(CHECK, &format!("{judged} moves: {what} of {}", m.name));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(flute: Option<f64>, shank: Option<(f64, f64)>, holder: Option<(f64, f64)>) -> ToolSpec {
+        ToolSpec { diameter: 6.0, ball: false, flute, shank, holder }
+    }
+
+    #[test]
+    fn the_z_span_lift_is_the_whole_stack_of_the_t_map_and_nan_where_unstated() {
+        // #6050 (#5903 at the simview caller): flute + shank + holder; a T
+        // map entry without a flute or a holder, or no entry, is not guessed.
+        let tools: BTreeMap<u32, ToolSpec> = [
+            (1, spec(Some(20.0), Some((6.0, 15.0)), Some((40.0, 35.0)))),
+            (2, spec(Some(20.0), None, Some((40.0, 35.0)))),
+            (3, spec(Some(20.0), None, None)),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(tool_length(Some(1), &tools), ("T1".to_owned(), 70.0));
+        assert_eq!(tool_length(Some(2), &tools), ("T2".to_owned(), 55.0));
+        assert!(tool_length(Some(3), &tools).1.is_nan());
+        assert!(tool_length(Some(9), &tools).1.is_nan());
+        assert!(tool_length(None, &tools).1.is_nan());
     }
 }

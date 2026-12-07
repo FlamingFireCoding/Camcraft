@@ -236,7 +236,9 @@ fn program_x_span(world: &World) -> f64 {
     let mut extent = Extent::new();
     for name in ["Face1", "Face2", "Face3"] {
         let e = model::find_by_name(world, name).expect("op");
-        extent.add_path(&model::toolpath_of(world, &e).expect("generated").path);
+        // #5903: the tool length lifts Z only; this reads the X span.
+        let tool = model::operation_of(world, &e).expect("operation").tool;
+        extent.add_path(&model::toolpath_of(world, &e).expect("generated").path, &tool, 1.0);
     }
     extent.span(0).expect("the program reaches X")
 }
