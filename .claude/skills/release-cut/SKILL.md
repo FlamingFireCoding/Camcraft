@@ -155,8 +155,8 @@ Review and merge:
      `cargo xtask gate release --no-snapshots --lane k/n` (`gate` skill,
      "Lanes for separate runners"). With the variable unset it is one lane
      on the cut runner, as before. The `runners` skill has "The gate lanes".
-   - Each lane uploads its own `cut-lane-k` artifact (its `gate-logs/` and
-     its `gate-output.txt`).
+   - Each lane uploads its own `cut-lane-k` artifact (its `gate-logs/`,
+     `gate-output.txt`, and `lane-tip.txt`).
    - The `verdict` job makes one verdict. It reads the lane records with
      `cargo xtask gate-verdict`, and it is green only when every lane
      reports green. It uploads the lane logs as `gate-logs-vX.Y.0-<n>`.

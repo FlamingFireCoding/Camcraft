@@ -42,12 +42,13 @@ fn the_gate_stage_is_one_job_for_each_lane_of_the_variable() {
     let wf = workflow();
     let gate = job_block(&wf, "gate");
     assert!(gate.contains("fail-fast: false"), "a red lane does not cancel the other lanes:\n{gate}");
+    let guard = job_block(&wf, "guard");
     assert!(
-        gate.contains("runner: ${{ fromJSON(vars.CUT_GATE_RUNNERS"),
-        "the matrix reads the variable"
+        gate.contains("runner: ${{ fromJSON(needs.guard.outputs.lanes) }}"),
+        "the matrix reads the validated lanes from guard"
     );
     assert!(
-        gate.contains("[\"self-hosted\",\"camcraft-cut\"]"),
+        guard.contains("[\"self-hosted\",\"camcraft-cut\"]"),
         "the default is the cut runner alone: one lane, as before"
     );
     assert!(gate.contains("runs-on: ${{ matrix.runner }}"), "each lane runs on its own runner:\n{gate}");
@@ -102,10 +103,16 @@ fn the_runner_guard_refuses_a_foreign_runner_before_a_lane_starts() {
 fn nothing_runs_on_a_trigger_that_a_fork_can_start() {
     let wf = workflow();
     let on = top_block(&wf, "on");
-    assert!(on.contains("workflow_dispatch:"), "the manual start is the one trigger:\n{on}");
-    for bad in ["push:", "pull_request:", "pull_request_target:", "schedule:", "workflow_run:"] {
-        assert!(!on.contains(bad), "no {bad} trigger (AGENTS.md, GitHub Actions minutes):\n{on}");
-    }
+    let keys: Vec<&str> = on
+        .lines()
+        .filter(|l| l.starts_with("  ") && !l.starts_with("    "))
+        .filter_map(|l| l.trim().split(':').next())
+        .collect();
+    assert_eq!(
+        keys,
+        vec!["workflow_dispatch"],
+        "only workflow_dispatch is allowed under on:\n{on}"
+    );
 }
 
 #[test]

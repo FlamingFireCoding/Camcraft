@@ -34,8 +34,7 @@
 # in exactly one lane. The verdict job needs a green lane record from every
 # lane, and records the tested tip only then. With the variable unset the list
 # is the cut runner alone: one lane, as before. A lane may name
-# camcraft-post-merge, whose post-merge gate yields while a cut is queued or
-# running; only the maintainer sets a repository variable.
+# camcraft-post-merge; only the maintainer sets a repository variable.
 # The guard job refuses a list with any other runner class, or more than 16
 # lanes, before a lane starts (cargo xtask cut-runners, #5153).
 # Runners (#5684): one runner with camcraft-cut takes the cut; the other
@@ -87,18 +86,27 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      lanes: ${{ steps.check.outputs.lanes }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
           persist-credentials: false
       - name: The runner list is allowed
+        id: check
         shell: bash
         env:
           LANES: ${{ vars.CUT_GATE_RUNNERS }}
         run: |
           set -o pipefail
           printf '%s' "$LANES" | cargo xtask cut-runners --max 16
+          if [ -z "${LANES//[[:space:]]/}" ]; then
+            lanes='[["self-hosted","camcraft-cut"]]'
+          else
+            lanes=$(printf '%s' "$LANES" | tr -d '\n\r')
+          fi
+          echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
 
   gate:
     if: ${{ inputs.stage == 'gate' }}
@@ -110,7 +118,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(vars.CUT_GATE_RUNNERS || '[["self-hosted","camcraft-cut"]]') }}
+        runner: ${{ fromJSON(needs.guard.outputs.lanes) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     permissions:
@@ -208,6 +216,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         uses: actions/download-artifact@v4
         with:
+          pattern: cut-lane-*
           path: lanes
       - name: One verdict from the lanes
         if: ${{ !inputs.dry_run }}
@@ -230,21 +239,25 @@ jobs:
         run: |
           echo "Dry run: each lane printed its plan; no lane record is written and nothing is tagged." >> "$GITHUB_STEP_SUMMARY"
       - name: One tested tip from every lane
-        if: ${{ success() && !inputs.dry_run }}
+        if: ${{ success() && needs.gate.result == 'success' && !inputs.dry_run }}
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
+          result_files=(lanes/cut-lane-*/lane-result.tsv)
           files=(lanes/cut-lane-*/lane-tip.txt)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "::error::no lane artifact was downloaded: the gate did not reach its last step, or the runner guard refused the list"; exit 1
+          if [ ${#files[@]} -eq 0 ] || [ ${#files[@]} -ne ${#result_files[@]} ]; then
+            echo "::error::expected one lane-tip.txt per lane (${#result_files[@]} results, ${#files[@]} tips)"; exit 1
           fi
+          for f in "${files[@]}"; do
+            t=$(tr -d '[:space:]' < "$f")
+            if ! [[ "$t" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::invalid or empty lane tip in $f ('$t')"; exit 1
+            fi
+          done
           tips=$(for f in "${files[@]}"; do tr -d '[:space:]' < "$f"; echo; done | sort -u)
           if [ "$(printf '%s\n' "$tips" | grep -c . || true)" -ne 1 ]; then
             echo "::error::the lanes tested different commits:"; printf '%s\n' "$tips"; exit 1
-          fi
-          if ! printf '%s' "$tips" | grep -Eq '^[0-9a-f]{40}$'; then
-            echo "::error::a lane recorded no commit ('$tips')"; exit 1
           fi
           printf '%s\n' "$tips" > cut-tip.txt
           {
@@ -252,7 +265,7 @@ jobs:
             echo "Next: do not push to the branch. When the release PR has its counted review of this tip, start this workflow with stage=tag, version $VERSION. Merge the release PR after the tag."
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: ${{ success() && !inputs.dry_run }}
+        if: ${{ success() && needs.gate.result == 'success' && !inputs.dry_run }}
         with:
           name: cut-tip-v${{ inputs.version }}
           path: cut-tip.txt
