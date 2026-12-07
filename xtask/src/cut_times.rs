@@ -58,8 +58,8 @@ fn check_step(step: &str) -> Result<(), String> {
     if step.is_empty() {
         return Err("cut-times needs a step name, for example \"cut list\"".into());
     }
-    if step.contains('\t') || step.contains('\n') || step.contains('\r') {
-        return Err(format!("a step name is one line and has no tab, got '{step}'"));
+    if step.contains('\t') || step.contains('\n') || step.contains('\r') || step.contains('|') {
+        return Err(format!("a step name is one line and has no tab or pipe, got '{step}'"));
     }
     Ok(())
 }
@@ -114,6 +114,9 @@ pub fn spans(events: &[Event]) -> Result<(Vec<Span>, Vec<String>), String> {
             Kind::End => match open.iter().position(|(s, _)| *s == e.step) {
                 Some(i) => {
                     let (step, start) = open.remove(i);
+                    if e.at < start {
+                        return Err(format!("step '{step}' ended before it started ({} < {start})", e.at));
+                    }
                     closed.push(Span { step, start, end: e.at });
                 }
                 None => return Err(format!("step '{}' ended without a start", e.step)),
@@ -280,8 +283,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
             }
             a if a.starts_with('-') => return Err(format!("cut-times: unknown option '{a}'")),
             _ => {
-                rest.extend_from_slice(&args[i..]);
-                break;
+                rest.push(args[i].clone());
+                i += 1;
             }
         }
     }
@@ -309,6 +312,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         "table" | "report" => {
+            if !step.is_empty() {
+                return Err(format!("cut-times {cmd}: unexpected argument '{step}'"));
+            }
             let events = read(&path)?;
             if events.is_empty() {
                 return Err(format!(

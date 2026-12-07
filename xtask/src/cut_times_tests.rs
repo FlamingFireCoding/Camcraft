@@ -136,5 +136,19 @@ fn run_appends_start_and_end_and_prints_the_table() {
         "report".to_string(),
     ];
     assert_eq!(crate::cut_times::run(&root, &report).expect("report"), 0);
+    let report_after = vec![
+        "report".to_string(),
+        "--threshold".to_string(),
+        "1s".to_string(),
+        "--file".to_string(),
+        file.clone(),
+    ];
+    assert_eq!(crate::cut_times::run(&root, &report_after).expect("report options after subcommand"), 0);
+    let table_after = vec!["table".to_string(), "--file".to_string(), file.clone()];
+    assert_eq!(crate::cut_times::run(&root, &table_after).expect("table options after subcommand"), 0);
+    let unknown_after = vec!["report".to_string(), "--unknown".to_string()];
+    assert!(crate::cut_times::run(&root, &unknown_after).is_err());
+    let extra_pos = vec!["table".to_string(), "extra".to_string()];
+    assert!(crate::cut_times::run(&root, &extra_pos).is_err());
     let _ = std::fs::remove_file(&path);
 }

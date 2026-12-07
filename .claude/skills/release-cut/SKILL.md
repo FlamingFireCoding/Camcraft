@@ -136,8 +136,9 @@ Review and merge:
 2. Open the release PR: `gh pr create --draft --base main --title
    "chore(release): X.Y.0"`. Add `held-for-merge` and the comment "until the
    tag vX.Y.0" (**The release PR**). Then flag it ready for its review.
-   - The body has the cut list, the UTC time of the cut line and the full
-     sha of the split point.
+   - The body has the cut list, the UTC time of the cut line, the full
+     sha of the split point, and the step table of the cut
+     (`cargo xtask cut-times table`).
    - A comment names each open `P1` / `P2` that is not on the cut list, as
      "Known issues".
    - `main` moves. A `conflicts` label on this PR before the tag is normal.
@@ -175,7 +176,6 @@ Review and merge:
      red steps locally. Then start the gate again on the new tip.
 6. The review of the release PR is on the gated tip. A later push needs a
    new gate run and a delta review.
-   - The release PR body has the step table of the cut: `cargo xtask cut-times table`.
 
 ## Step 4 - Tag the gated tip, on the cut runner
 
@@ -254,7 +254,6 @@ after the tag merges to `main` and ships in the next minor.
    release worktree. The next cut can start now.
 
 ## Step 6 - Check the documentation site (#688)
->>>>>>> upstream/main
 
 - The same tag run makes the Zola site in `site/` from the tagged tree and
   deploys it to GitHub Pages (`release.yml` jobs `site` and `pages`).
