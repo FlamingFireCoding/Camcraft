@@ -43,9 +43,6 @@ use super::theme::{Tokens, clamp};
 /// The full-texel uv of an uploaded image.
 pub(super) const UV_FULL: Rect = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0));
 
-/// The ribbon cell lives in its own module (#2752).
-pub use super::ribbon_cell::cell;
-
 /// Attach an AccessKit `MenuItem` node to a custom-painted dropdown row.
 pub(super) fn menu_item(resp: &Response, label: &str, enabled: bool, checked: Option<bool>) {
     resp.widget_info(|| match checked {
@@ -54,48 +51,6 @@ pub(super) fn menu_item(resp: &Response, label: &str, enabled: bool, checked: Op
     });
     resp.ctx
         .accesskit_node_builder(resp.id, |b| b.set_role(egui::accesskit::Role::MenuItem));
-}
-
-/// A group caption in its own row, its top at `row_top`, centred on
-/// `mid_x`, dim ink. Painted only when it fits inside `width` (the
-/// group's own span and its half of each divider gap): a caption wider than its group would run under the
-/// neighbour's, so single-door groups - whose cell already names the
-/// section - skip it (#948). Returns whether it was painted.
-pub fn caption(
-    ui: &Ui,
-    mid_x: f32,
-    width: f32,
-    title: &str,
-    strip: Rect,
-    pal: &Tokens,
-    row_top: f32,
-) -> bool {
-    let ink = pal.text_dim;
-    let mut job = LayoutJob {
-        wrap: TextWrapping::no_max_width(),
-        ..LayoutJob::default()
-    };
-    job.append(
-        &title.to_uppercase(),
-        0.0,
-        TextFormat::simple(FontId::proportional(clamp::range(pal.font_caption, clamp::FONT)), ink),
-    );
-    let galley = ui.painter().layout_job(job);
-    if galley.size().x > width {
-        return false;
-    }
-    let y = row_top.min(strip.bottom() - galley.size().y);
-    ui.painter()
-        .galley(Pos2::new(mid_x - galley.size().x * 0.5, y), galley, ink);
-    true
-}
-
-/// A group divider: one vertical hairline, ink only.
-pub fn divider(painter: &egui::Painter, x: f32, rect: Rect, pal: &Tokens) {
-    painter.line_segment(
-        [Pos2::new(x, rect.top() + 4.0), Pos2::new(x, rect.bottom() - 4.0)],
-        Stroke::new(1.0, pal.border),
-    );
 }
 
 /// One browser row: what it says, what it is, how it must read. The
@@ -159,6 +114,9 @@ pub struct TreeHit {
     pub radio: Option<usize>,
     /// A model-group disclosure was clicked. The row itself is not a hit.
     pub disclosure: Option<usize>,
+    /// The state word of a failed row was clicked (#5887): it opens the
+    /// Issues card at that row. The row itself is not a hit then.
+    pub state: Option<usize>,
 }
 /// A tree row's (label, suffix) ink (#506); the row's icon takes the
 /// label ink and its eye the suffix ink (#524). The label is body text; the
@@ -193,7 +151,7 @@ pub fn tree(
     pal: &Tokens,
     icons: Option<&IconSet>,
 ) -> TreeHit {
-    let mut hit = TreeHit { row: None, eye: None, menu: None, drag_started: None, radio: None, disclosure: None };
+    let mut hit = TreeHit { row: None, eye: None, menu: None, drag_started: None, radio: None, disclosure: None, state: None };
     let mut eye_resps: Vec<(usize, Response)> = Vec::new();
     let row_h = pal.row_height;
     let glyph_px = clamp::range(pal.tree_glyph_px, clamp::GLYPH);
@@ -356,15 +314,24 @@ pub fn tree(
             ink,
         );
         if let Some(st) = &row.state {
-            st.paint(painter, st.ink(pal, row.selected), icons, Pos2::new(rr.right() - reserve, rr.center().y), font_suffix, glyph_px);
+            st.paint(painter, (st.ink(pal, row.selected), st.glyph_ink(pal, row.selected)), icons, Pos2::new(rr.right() - reserve, rr.center().y), font_suffix, glyph_px);
             if !st.hover.is_empty() {
                 row_resp.clone().on_hover_text(&st.hover);
+            }
+            if st.opens_issues() {
+                let col = st.column(painter, st.ink(pal, row.selected), rr, rr.right() - reserve, font_suffix, glyph_px);
+                let r = ui.interact(col, ui.scope_id().with(("tree-state", ix)), Sense::click());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Show {} in Issues", row.label)));
+                if r.clicked() {
+                    hit.state = Some(ix);
+                }
             }
         }
         if row_resp.clicked()
             && hit.eye != Some(ix)
             && hit.radio != Some(ix)
             && hit.disclosure != Some(ix)
+            && hit.state != Some(ix)
         {
             hit.row = Some(ix);
         }

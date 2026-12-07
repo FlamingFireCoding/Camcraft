@@ -31,6 +31,8 @@ solidcraft-look = { git = "https://github.com/tangency-labs/solidcraft", rev = "
 # The kit's widget registry (already in the lock through the kit): the
 # shell clears it as each frame starts (#5268).
 solidcraft-ui-registry = { git = "https://github.com/tangency-labs/solidcraft", rev = "93b055fe32389f43c3dcffe5593ed1097a174eed" }
+# The view compass reads its hover text from the kit text catalogue (#5963).
+solidcraft-ui-text = { git = "https://github.com/tangency-labs/solidcraft", rev = "93b055fe32389f43c3dcffe5593ed1097a174eed" }
 # #5229: the workspace's panel placement model (already in the lock through
 # the kit, which hosts it in `panel_runtime`). Pure Rust, wasm-safe; the
 # workspace seam builds its layouts, saved setups and the converter of old

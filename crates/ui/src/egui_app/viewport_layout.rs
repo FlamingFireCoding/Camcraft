@@ -176,7 +176,7 @@ pub(crate) fn furniture_with_bar(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::egui_app::viewcube;
+    use crate::egui_app::viewport_hud;
 
     /// The shell's small style, read the same way the shell reads it.
     fn small_font() -> egui::FontId {
@@ -204,12 +204,12 @@ mod tests {
         // and the view cube may share pixels, and every piece stays in the pane.
         let ctx = frame_ctx();
         let font = small_font();
-        let min_w = viewcube::min_width();
+        let min_w = viewport_hud::min_width();
         let panes = [(1600.0_f32, 900.0_f32), (700.0, 600.0), (min_w, 260.0)];
         for (w, h) in panes {
             for has_model in [true, false] {
                 let pane = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(w, h));
-                let cube = viewcube::Hud::new(pane).map(|hud| hud.cube);
+                let cube = viewport_hud::Hud::new(pane).map(|hud| hud.compass);
                 let f = furniture(&ctx, pane, has_model, cube, &font);
                 let mut drawn: Vec<(&str, egui::Rect)> = vec![("ribbon", f.placed.bar)];
                 if let Some(r) = f.placed.legend {
@@ -257,7 +257,7 @@ mod tests {
         let ctx = frame_ctx();
         let font = small_font();
         let pane = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(700.0, 600.0));
-        let cube = viewcube::Hud::with_controls(pane, true).map(|hud| hud.cube);
+        let cube = viewport_hud::Hud::with_controls(pane, true).map(|hud| hud.compass);
         let expanded = super::super::viewport_bar::panel_rect(pane, true);
         let f = furniture_with_bar(&ctx, pane, false, cube, &font, expanded);
         if let Some(r) = f.placed.legend {

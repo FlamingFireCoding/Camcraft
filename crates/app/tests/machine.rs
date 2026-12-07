@@ -1053,3 +1053,5 @@ fn rows_state_each_fact_and_never_a_bare_question_mark() {
     let inch = m.rows(Unit::Inches);
     assert!(inch.iter().any(|(l, v)| *l == "Axes" && v.contains("11.8") && v.contains("in")), "{inch:?}");
 }
+#[path = "machine/shipped_tool_limits.rs"]
+mod shipped_tool_limits;

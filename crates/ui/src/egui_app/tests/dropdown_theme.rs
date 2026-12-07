@@ -141,13 +141,21 @@ fn narrow_window_clamps_dropdown_widths_to_stay_on_screen() {
     assert!(theme_rows.iter().all(|(_, r)| r.width() <= narrow.width() && r.right() <= narrow.right()));
     assert!(theme_rows[0].1.width() >= 80.0);
 
+    // #5889: a group menu (here the 2D Create group's) under a label near
+    // the right edge.
     let plan = panes::tab_plan(crate::ribbon_tabs::WorkTab::Ops(Section::Mill2D), MachineKind::Mill, &[]);
-    let (_, _, _, drops) = panes::ribbon_cells(narrow, &pal, &plan);
-    assert!(!drops.is_empty(), "section drops exist on the narrow ribbon");
-    for d in drops {
-        for (_, r) in d.rows {
-            assert!(r.width() <= narrow.width() && r.right() <= narrow.right(), "section row overflowed {narrow:?}: {r:?}");
-        }
+    let group = panes::GroupDrawn {
+        title: panes::CREATE,
+        key: panes::MenuKey::Section(Section::Mill2D),
+        cmds: plan[0].cells.clone(),
+        rect: Some(near_right),
+        label: Some(near_right),
+        shown: 0,
+    };
+    let d = panes::drop_of(&group, narrow, &pal).expect("a drawn group has a menu");
+    assert!(!d.rows.is_empty(), "the group menu has rows");
+    for (_, r) in d.rows {
+        assert!(r.width() <= narrow.width() && r.right() <= narrow.right(), "group menu row overflowed {narrow:?}: {r:?}");
     }
 
     let recent_narrow = Rect::from_min_size(Pos2::ZERO, Vec2::new(220.0, super::super::shell::RIBBON_H));
@@ -194,7 +202,7 @@ fn all_dropdown_drawers_follow_theme_tokens() {
     let custom_pal = parsed.tokens;
     let path = custom_theme_file("all_drawers", json);
 
-    // #5500: a 900-point window, so that the 2D tab folds behind its door.
+    // #5500: a 900-point window, so that the 2D tab is trimmed.
     const NARROW: f32 = 900.0;
     let mut h = Harness::builder().with_size(Vec2::new(NARROW, 720.0)).build_ui_state(frame, ShellUi::seeded());
     theme_set(&h.state_mut().state.world, &ThemeRef::File(path.to_string_lossy().into_owned()));
@@ -207,30 +215,36 @@ fn all_dropdown_drawers_follow_theme_tokens() {
     let top = 8.0 + panes::menu_bar_h(&pal);
     let panel = Rect::from_min_size(Pos2::new(8.0, top), Vec2::new(NARROW - 16.0, panes::ribbon_panel_h(&pal, 720.0)));
     let strip = panes::card_rect(panel);
+    // #5889: the buttons and the group menu rows are the ones the frame drew.
     use crate::ribbon_tabs::WorkTab;
-    let (cells, _, _, _) = panes::ribbon_cells(strip, &pal, &panes::tab_plan(WorkTab::Setup, MachineKind::Mill, &[]));
-    let (_, _, _, drops) =
-        panes::ribbon_cells(strip, &pal, &panes::tab_plan(WorkTab::Ops(Section::Mill2D), MachineKind::Mill, &[]));
+    panes::select_tab(&mut h.state_mut().state, WorkTab::Setup);
+    h.run_steps(2);
+    // A door's list anchors under the card (its button down to the row's bottom).
+    let cells = super::ribbon_kit_row::drawn(&h).anchors;
     let btn = |cmd: Cmd| cells.iter().find(|c| c.cmd == cmd).expect("ribbon button").rect;
 
-    // 1. panes section dropdown
-    let sec_drop = drops.iter().find(|d| d.section == Section::Mill2D).expect("Mill2D drop");
-    assert!((sec_drop.rows[0].1.width() - 260.0).abs() < 0.01);
-    assert!((sec_drop.rows[0].1.top() - sec_drop.button.bottom() - 10.0).abs() < 0.01);
-    let first_sec_label = match sec_drop.rows[0].0 {
+    // 1. the group menu (the 2D tab's Create group)
+    h.state_mut().state.ribbon_more = Some(Section::Mill2D);
+    h.run_steps(2);
+    let rows = super::ribbon_kit_row::drop_rows(&h);
+    let label = super::ribbon_kit_row::drawn(&h)
+        .group_of(panes::MenuKey::Section(Section::Mill2D))
+        .and_then(|g| g.label)
+        .expect("the Create group's label is drawn");
+    assert!((rows[0].1.width() - 260.0).abs() < 0.01);
+    assert!((rows[0].1.top() - label.bottom() - 10.0).abs() < 0.01);
+    let first_sec_label = match rows[0].0 {
         Cmd::Create(i) => panes::TYPES[i],
         _ => "",
     };
-    h.state_mut().state.ribbon_more = Some(Section::Mill2D);
-    h.run_steps(2);
     let drawn = collect_drawn(&h);
     let panel = popup_panel(&drawn, &pal, first_sec_label);
     assert!((panel.width() - 260.0).abs() < 0.01, "section panel: {panel:?}");
     assert!(
-        (panel.top() - sec_drop.button.bottom() - 10.0).abs() < 0.01,
-        "section top {} vs btn bottom {} + 10",
+        (panel.top() - label.bottom() - 10.0).abs() < 0.01,
+        "section top {} vs label bottom {} + 10",
         panel.top(),
-        sec_drop.button.bottom(),
+        label.bottom(),
     );
     // The shell harness loads the icon set, so the operation row wears
     // its kind icon: the label clears it by the padding (8 + 16 + 16).

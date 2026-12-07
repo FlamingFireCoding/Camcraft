@@ -14,11 +14,11 @@ time") and, where it runs, the `coor` merge queue. The rules are AGENTS.md
 "Merge law". If this skill and `AGENTS.md` disagree, `AGENTS.md` is correct.
 
 **Who runs what.** The merger is the agent that holds the merge lease of the
-base branch (AGENTS.md **One merger for each base branch**). It runs all of
-this skill. Each other agent enters its PRs in the queue (`coor queue merge
-enqueue`) and can run steps 0-2 read-only to see the plan. It never merges
-and never changes a label for that. A worker never merges. Release cuts and
-tags stay with the maintainer.
+base branch (AGENTS.md **One merger for each base branch**, which includes
+**Contributor mergers**). It runs all of this skill. Each other agent enters
+its PRs in the queue (`coor queue merge enqueue`) and can run steps 0-2
+read-only to see the plan. It never merges and never changes a label for
+that. A worker never merges. Release cuts and tags stay with the maintainer.
 
 **Who decides.** The merger decides each merge that AGENTS.md permits, and
 asks no question for it (AGENTS.md **Autonomous always**). It merges a PR
@@ -522,7 +522,9 @@ merge, and the report says which one.
 
 **The merge comment.** After each merge, post one PR comment: `Merged by the
 merge loop · class <SAME | MECHANICAL | DELTA | reviewed head> · relies on
-<review URL> at <sha7>` and the line `Agent: <agent id> · <account>`.
+<review URL> at <sha7>` and the line `Agent: <agent id> · <account>`. A
+merger under **Contributor mergers** also names the audit URL after the
+review URL.
 
 **Review audit** (AGENTS.md). At each batch, give one counted review of the
 batch to a different agent. It reads the review again against the evidence
@@ -634,7 +636,10 @@ counted independent review, `--check` validation, or merge approval.
 Do not re-review, re-gate or refresh anything between wave-1 merges.
 
 **Wave 2**, strictly one PR at a time, in the planned order. Each wave-2
-PR counts in the batch of four, and the post-merge hold applies as above:
+PR counts in the batch of four, and the post-merge hold applies as above.
+A merger under **Contributor mergers** runs no wave 2: it does not refresh
+a PR, and a PR that is not `MERGEABLE` goes back to its author
+(`conflicts`).
 
 1. Refresh it against the main of this moment: our own branch - merge
    `origin/main` into it in a worktree (never rebase or force-push; never in

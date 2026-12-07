@@ -18,14 +18,14 @@ use super::places;
 use crate::egui_app::issues_card;
 use crate::egui_app::shell::Tab;
 use crate::egui_app::theme::Tokens;
-use crate::egui_app::viewcube;
+use crate::egui_app::viewport_hud;
 use crate::state::State;
 
 /// The pill's top edge: at the view's lower left, or just over the view's
 /// control bar when a narrow view would put the pill beside the bar.
 fn pill_top(ui: &egui::Ui, view: egui::Rect, text: &PillText<'_>, pal: &Tokens) -> f32 {
     let low = view.bottom() - PILL_INSET - PILL_HEIGHT;
-    let Some(hud) = viewcube::Hud::with_controls(view, false) else { return low };
+    let Some(hud) = viewport_hud::Hud::with_controls(view, false) else { return low };
     // The width the kit's pill takes: its parts, their gap and its padding.
     let font = egui::FontId::proportional(pal.font_row);
     let lead = ui.painter().layout_no_wrap(text.title.to_owned(), font.clone(), pal.text).size().x;

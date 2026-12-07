@@ -34,6 +34,9 @@ mod mcp_approach_distance;
 // #2443: the drill cycle word `deep` (G83).
 #[path = "mcp/drill_deep.rs"]
 mod drill_deep;
+// #5613: default Drill R plane clearance, MCP R-plane schema and on-face note.
+#[path = "mcp/drill_r_plane.rs"]
+mod drill_r_plane;
 #[path = "mcp/finish3d_direction.rs"]
 mod mcp_finish3d_direction;
 #[path = "mcp/finish3d_pass_start.rs"]
@@ -116,6 +119,9 @@ mod multiaxis_deburr_range;
 // #3592: a setup's trunnion pivot and work datum.
 #[path = "mcp/setup_trunnion.rs"]
 mod setup_trunnion;
+// #5949: set_stock keeps the stock's placement; origin places it.
+#[path = "mcp/set_stock_placement.rs"]
+mod set_stock_placement;
 
 use camcraft_app::mcp::{self, Server};
 
