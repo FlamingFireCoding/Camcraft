@@ -64,7 +64,6 @@ mod gpu_meshes;
 mod source_size;
 mod viewport_placeholder;
 mod faint_ink;
-
 mod face_origin;
 mod harness_check;
 mod geo_row_hover;
@@ -225,6 +224,8 @@ mod ma_deburr_page;
 mod radial_step_field;
 mod auto_input_manual;
 mod numeric_commit;
+// #5956: typed fractions (kit parse_number) in the display unit.
+mod numeric_fraction;
 // #5038: number fields left without typing write nothing.
 pub(super) mod untouched_fields;
 mod untouched_fields_ops;
