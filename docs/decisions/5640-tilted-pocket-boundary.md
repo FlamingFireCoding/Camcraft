@@ -30,7 +30,12 @@
   400-line law); it reads no world. The whole area law (`boundary`,
   `boundary_turn`, `boundary_ctx`) lives in `app::operation` today; moving
   it to a domain crate is a refactor of its own, not part of this fix.
-- `GENERATOR_OUTPUT_VERSION` goes from 3 to 4 (the #3704 law). The refusal
+- `GENERATOR_OUTPUT_VERSION` goes from 4 to 5 (the #3704 law). The first
+  head of this PR took 3 to 4; `main` then took 4 for #5781, so the merge of
+  `main` (commit 89c44578c) made this law 5, and a cache of the #5781 law
+  alone (version 4) also reads Stale. The version 3 and 4 numbers below are
+  the numbers of the first head; the merge recaptured the stamps and
+  restamped the example caches (stamp lines only) at version 5. The refusal
   changes the generator's answer for unchanged inputs, so a cache that the
   old law left (the include on the op, the path over the whole area) must
   not read Fresh after load and post. Every saved cache reads Stale once

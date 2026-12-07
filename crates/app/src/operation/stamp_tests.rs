@@ -354,7 +354,11 @@ fn redundant_include_cache_saved_at_version_reads_stale(saved_version: u64) {
     assert_ne!(op.stamp, op_stamp(&world, &op, "P"), "the bump separates the old cache from a fresh one");
     e.entity_view(&world).set(op);
 
-    let path = std::env::temp_dir().join(format!("camcraft-5640-pre-bump-{}.camproj", std::process::id()));
+    // #6050: one file per saved version. The version 3 and version 4 tests
+    // run in parallel in one process; with one shared name, one test removed
+    // or overwrote the file between the save and the load of the other.
+    let path = std::env::temp_dir()
+        .join(format!("camcraft-5640-pre-bump-v{saved_version}-{}.camproj", std::process::id()));
     let _ = std::fs::remove_file(&path);
     crate::project::save(&world, &path).expect("save");
     let back = crate::world::new_world();
