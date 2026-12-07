@@ -11,7 +11,10 @@ within that same allowance below the flat gives the band to the flat level
 and keeps the stepdown on the rest of the region. A flat that lands on a
 ladder plane stays one full level.
 
-The Z list is unchanged. The area limit lives in the ladder, which already
+The Z list is the floor discovery's list. A refresh onto main keeps the
+#5795 predicate in that discovery: a face whose corners differ by at most
+1e-6 mm, and a floor within 1e-3 mm over Bottom Z when the allowance is 0.
+This issue adds no level of its own. The area limit lives in the ladder, which already
 holds each level's target, so the level-count tests and the rotary
 air-split ladder (it does not discover flats) stay as they are. The band
 is the reach `tool_fit` insets, so the cutter centre fills the face.

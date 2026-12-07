@@ -110,6 +110,8 @@ mod component_views;
 pub use component_views::{
     ComponentRow, ComponentViews, Derived as ComponentDerived, StackValues, StackView, SwapOffer, ViewBuilds, candidates,
 };
+#[cfg(test)]
+pub(crate) use component_views::innermost_overhang;
 #[path = "state_tool_list.rs"]
 mod tool_list;
 pub use tool_list::{ListBuilds, ToolHits, ToolListCache, ToolRow};
@@ -2071,6 +2073,9 @@ pub struct State {
     pub import_tool_holders: bool,
     /// #2428: check GitHub for a newer release once per day on startup.
     pub check_for_updates: bool,
+    /// #5892: the floating viewport toolbar's buttons by command-table id,
+    /// a per-user preference. `None` is the default set.
+    pub viewport_toolbar: Option<Vec<String>>,
     /// #2428: UTC Unix timestamp (seconds) of the last update check.
     pub last_update_check_utc: Option<u64>,
     /// #2428: strictly newer release discovered by the startup check (or test injection).
@@ -2381,6 +2386,8 @@ pub struct State {
     /// Display-only and ephemeral: never cached on the operation, freed
     /// with the refusal it belongs to.
     pub feedback_ghost: Option<camcraft_app::machining2d::Ghost>,
+    /// #5887: the Issues card's marked row and the ask to open it there.
+    pub issues_view: crate::issues_view::IssuesView,
     /// #2201: the resolved pick outlines, keyed by their inputs (the picks,
     /// each body's features and pose), not by a document counter.
     pub(crate) pick_highlight: crate::pick_highlight::HighlightCache,
@@ -2605,6 +2612,7 @@ impl State {
             prefs_store: None,
             import_tool_holders: true,
             check_for_updates: true,
+            viewport_toolbar: None,
             last_update_check_utc: None,
             update_available: None,
             update_watcher: crate::update_check::UpdateWatcher::default(),
@@ -2703,6 +2711,7 @@ impl State {
             feedback_ctx: None,
             feedback_at: None,
             feedback_ghost: None,
+            issues_view: Default::default(),
             pick_highlight: Default::default(),
             frame_cache: Default::default(),
         }

@@ -62,7 +62,11 @@ fn move_and_rotate_head_the_menu_and_a_press_closes_it() {
     use crate::egui_app::viewport_bar::{label, MENU_TOOLS};
     assert_eq!(&MENU_TOOLS[..2], &[viewcube::Nav::Move, viewcube::Nav::Rotate]);
     let mut h = open_menu();
-    let top = |h: &Harness<'static, ShellUi>, l: &str| h.get_by_label(l).rect().min.y;
+    // The menu stands above the pill: the topmost node of a name is its row
+    // (Orbit, Pan and Zoom are also toolbar buttons, #5892).
+    let top = |h: &Harness<'static, ShellUi>, l: &str| {
+        h.query_all_by_label(l).map(|n| n.rect().min.y).fold(f32::MAX, f32::min)
+    };
     let mut prev = f32::MIN;
     for kind in MENU_TOOLS {
         let y = top(&h, label(kind));

@@ -59,6 +59,7 @@ mod settings_about;
 mod settings_drop;
 pub(crate) mod settings_graphics;
 pub(crate) mod settings_moved;
+pub(crate) mod settings_toolbar;
 pub(crate) mod settings_window;
 // #4563: the UI scale (egui zoom) and its keys.
 pub(crate) mod ui_scale;
@@ -126,6 +127,8 @@ mod predrilled_page;
 pub(crate) mod op_tabs;
 mod painted;
 mod sim_steps;
+// #5506: the Simulate playback card at the bottom of the view.
+mod playback_card;
 mod ribbon_cell;
 mod tree_badges;
 pub(crate) mod tree_state;
@@ -338,6 +341,8 @@ pub(crate) mod viewport_layout;
 // #5231 (revD slice 5): the hint line under the Display pill and the
 // heights key card at the view's top-left.
 pub(crate) mod viewport_hint;
+pub(crate) mod viewport_toolbar;
+pub(crate) mod viewport_toolbar_glyphs;
 pub(crate) mod heights_key;
 // #5505 (revD slice 11): the move-type key card, same place as the heights key.
 pub(crate) mod move_key;

@@ -42,7 +42,8 @@ const GAP: f32 = 8.0;
 /// the menu stands above it, and a press on the button is the button's own
 /// (it closes the menu there), not a "click elsewhere".
 pub(crate) fn draw(ui: &egui::Ui, state: &mut State, button: egui::Rect, pane: egui::Rect) {
-    let compact = super::viewport_bar::is_compact(pane);
+    let items = super::viewport_toolbar::items(state);
+    let compact = super::viewport_bar::is_compact_for(pane, items.len());
     if !state.display_menu_open {
         return;
     }
@@ -61,7 +62,7 @@ pub(crate) fn draw(ui: &egui::Ui, state: &mut State, button: egui::Rect, pane: e
         .constrain_to(pane)
         .show(ui.ctx(), |ui| {
             frame.show(ui, |ui| {
-                egui::ScrollArea::vertical().max_height(room).show(ui, |ui| entries(ui, state, compact));
+                egui::ScrollArea::vertical().max_height(room).show(ui, |ui| entries(ui, state, compact, &items));
             });
         });
     let on_button = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| button.contains(p));
@@ -83,7 +84,7 @@ const MIN_ROWS: f32 = 24.0;
 
 /// The groups, Tools first. Radios and check boxes carry the check mark of the
 /// active entry and its AccessKit checked state.
-fn entries(ui: &mut egui::Ui, state: &mut State, compact: bool) {
+fn entries(ui: &mut egui::Ui, state: &mut State, compact: bool, items: &[super::viewport_bar::Nav]) {
     // The part-moving tools come first (#5497): Move and Rotate are one
     // open menu away, without a scroll on a low window.
     ui.strong(GROUP_TOOLS);
@@ -91,7 +92,7 @@ fn entries(ui: &mut egui::Ui, state: &mut State, compact: bool) {
     ui.separator();
     if compact {
         ui.strong(GROUP_PILL);
-        nav_rows(ui, state, &super::viewport_bar::PILL_NAVS[1..]);
+        nav_rows(ui, state, items);
         ui.separator();
     }
     ui.strong(GROUP_MODE);
@@ -145,11 +146,11 @@ fn entries(ui: &mut egui::Ui, state: &mut State, compact: bool) {
 /// lit state as the check, and its own `act` (#5497). The pill's buttons and
 /// the rows share one effect.
 fn nav_rows(ui: &mut egui::Ui, state: &mut State, kinds: &[super::viewport_bar::Nav]) {
-    use super::viewport_bar::{act, is_active, label, tooltip};
+    use super::viewport_bar::{is_active, label, tooltip};
     for &kind in kinds {
         let tip = tooltip(kind, state);
         if ui.selectable_label(is_active(state, kind), label(kind)).on_hover_text(tip).clicked() {
-            act(state, kind);
+            super::viewport_toolbar::press(state, kind);
             // The Move / Rotate controls stand above the pill, where the open
             // menu would cover them: the menu closes after these two rows.
             if matches!(kind, super::viewport_bar::Nav::Move | super::viewport_bar::Nav::Rotate) {

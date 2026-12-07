@@ -19,7 +19,9 @@ fn assert_stack_in(h: &H, container: egui::Rect, who: &str, anchors: &[&str]) {
     super::name_census::census(h, &format!("window: {who}"));
     let mut last: Option<(&str, f32)> = None;
     for a in anchors {
-        let Some(node) = h.query_by_label(a) else {
+        // The topmost node of a name: the window's own row stands above the
+        // toolbar's button of the same name (#5892).
+        let Some(node) = h.query_all_by_label(a).min_by(|x, y| x.rect().top().total_cmp(&y.rect().top())) else {
             panic!("{who}: no widget labelled {a:?}");
         };
         let r = node.rect();

@@ -42,6 +42,7 @@ impl State {
         self.reload_component_library();
         self.check_for_updates = stored.check_for_updates;
         self.show_start_tip = stored.show_start_tip;
+        self.viewport_toolbar = stored.viewport_toolbar;
         self.last_update_check_utc = stored.last_update_check_utc;
         if !self.check_for_updates {
             self.update_available = None;
@@ -81,6 +82,7 @@ impl State {
             check_for_updates: self.check_for_updates,
             show_start_tip: self.show_start_tip,
             last_update_check_utc: self.last_update_check_utc,
+            viewport_toolbar: self.viewport_toolbar.clone(),
             external_mcp_servers: stated.external_mcp_servers,
             external_mcp_servers_stated: stated.external_mcp_servers_stated,
         };
