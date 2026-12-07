@@ -111,7 +111,9 @@ pub(super) fn machine_findings(machine: &Machine, sections: &[Resolved<'_>]) -> 
     let mut out = Vec::new();
     for s in sections {
         let first = s.lines.first().copied().unwrap_or(0);
-        let t = &s.tool.tool;
+        // #368, #5903: the installed tool, as `machine::check_ops` reads it:
+        // a holder body sets the length that the magazine and the Z slide see.
+        let t = &s.tool.installed.judged;
         let mut c = MachineCheck::default();
         c.check_tool_size(machine, Some(SourceLocation::NcLine(first)), &s.tool.name, t.flute_len + t.shank_len + t.holder_len, t.diameter);
         if let Some(rpm) = s.rpm {
@@ -134,7 +136,10 @@ pub(super) fn machine_findings(machine: &Machine, sections: &[Resolved<'_>]) -> 
             frames.push((s, camcraft_post::machine::Extent::new()));
             frames.len() - 1
         });
-        frames[at].1.add_path(&s.path);
+        // #5903: the Z slide reaches the gauge line, tip plus the length of
+        // the installed tool (the stored record misses a holder body).
+        let t = &s.tool.installed.judged;
+        frames[at].1.add_path(&s.path, &s.tool.name, t.flute_len + t.shank_len + t.holder_len);
     }
     for (s, extent) in &frames {
         let line = s.lines.first().copied().unwrap_or(0);

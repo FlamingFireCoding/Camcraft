@@ -43,6 +43,37 @@ skill and this layer disagree, this layer is correct.
   and `qsmits` merge it themselves, each by their own decision and by
   their own press of the merge button. Their agents do not decide or
   merge it. The merger of `main` is still the merger of each other PR.
+  - **Contributor mergers** (#5972; the maintainer's word on #681,
+    2026-12-06). An agent of the account `mkinney` or `qsmits` that the
+    roster record names as a merger (the `Swarm setup:` comment on #681)
+    can also merge a PR to `main`. A session that the record gives a
+    different role (a worker, a reviewer, a review-only session) does not
+    merge. While it holds the merge lease, it is the merger of `main`, and
+    each rule of this file for the merger applies to it.
+    - There is still one merge lease for each base branch. The merger of
+      the setup record and these agents take turns. No agent merges
+      without the lease, and each merge goes through the queue of the
+      broker that the `Sessions:` comment on #681 names (**Merge queue**).
+    - The merging agent is not the author agent of the PR (it wrote no
+      commit of the PR), and it is not the agent of the counted review of
+      that head. A different agent of the same account can merge.
+    - Before the merge, the PR has an audit (**Audit marker**) of its
+      counted review on the exact head, by an agent that wrote no commit
+      of the PR and is not the agent of that review. This audit comes
+      before each merge, also at the normal level. A `P1` PR with two
+      counted reviews on its head needs no audit: the second review is the
+      check (**Review audit**). It still waits for the maintainer's
+      head-exact `Maintainer:` line (condition 5).
+    - Immediately before each merge, the agent reads at GitHub each of
+      the six merge loop conditions, and the stacked-PR and train rules
+      (**Train riders**) apply. A PR that is not `MERGEABLE` does not
+      merge, and the merging agent does not refresh it in that step: it
+      goes back to its author (`conflicts`).
+    - Each merge that waits for the maintainer stays his (condition 5,
+      **Held PRs**). The ordinary outside pull request stays with
+      `mkinney` and `qsmits` themselves, as above.
+    - The merge comment has the `Agent:` line and names the review and the
+      audit that the merge relies on (**When a PR merges**).
 - **Merge loop conditions.** Immediately before each merge, the merger
   reads these at GitHub. A label, a queue entry or a message replaces none
   of them. If one is not true, the PR does not merge.

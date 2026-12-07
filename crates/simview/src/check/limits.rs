@@ -6,10 +6,13 @@
 //! an A index is judged at its program words too, before the part-frame
 //! turn (#5120); the travel of the A axis itself is not judged here. A
 //! stroke that the machine file does not state is named as not judged.
+//! The span of each set-up (one work offset at one origin) is judged
+//! against each stated slide length (#5767, #5817), named at the first NC
+//! line of the set-up.
 //! Provenance: general machine-tool practice; the judgment is
 //! `camcraft_post::machine::MachineCheck`.
 
-use camcraft_post::machine::{MachineCheck, SourceLocation};
+use camcraft_post::machine::{Extent, MachineCheck, SourceLocation};
 use camcraft_sim::cl::Toolpath;
 
 use super::frames::unturned;
@@ -34,6 +37,9 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
         report.not_judged(CHECK, &format!("{} states no stroke for {}: travel is not judged on it", m.name, unstated.join(", ")));
     }
     let (mut judged, mut found) = (0usize, 0usize);
+    // #5817: one set-up is one work offset at one origin (the frame of the
+    // app's NC check); each keeps the NC line of its first move.
+    let mut frames: Vec<(u8, Option<[f64; 3]>, usize, Extent)> = Vec::new();
     for s in &program.sections {
         for ((mv, line), skip) in s.moves.iter().zip(&s.lines).zip(&s.skip) {
             if *skip {
@@ -49,6 +55,26 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
                 report.fail(CHECK, &p.replacen(": move 0 ", ": the move ", 1));
             }
             judged += 1;
+            let at = frames.iter().position(|f| f.0 == s.offset && f.1 == s.origin).unwrap_or_else(|| {
+                frames.push((s.offset, s.origin, *line, Extent::new()));
+                frames.len() - 1
+            });
+            if let Some(f) = frames.get_mut(at) {
+                f.3.add_path(&path);
+            }
+        }
+    }
+    // #5767: the moves of one set-up together, against each stated slide
+    // length; a set-up that fits names the check that remains.
+    for (_, _, line, extent) in &frames {
+        let mut c = MachineCheck::default();
+        c.check_span(&m.machine, &format!("line {line}"), extent);
+        for p in &c.problems {
+            found += 1;
+            report.fail(CHECK, p);
+        }
+        for n in &c.notes {
+            report.note(&format!("{CHECK}: {n}"));
         }
     }
     if judged > 0 && found == 0 {
