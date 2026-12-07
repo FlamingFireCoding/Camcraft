@@ -244,10 +244,10 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          result_files=(lanes/cut-lane-*/lane-result.tsv)
+          mapfile -t result_files < <(find lanes -mindepth 2 -name lane-result.tsv | sort)
           files=(lanes/cut-lane-*/lane-tip.txt)
           if [ ${#files[@]} -eq 0 ] || [ ${#files[@]} -ne ${#result_files[@]} ]; then
-            echo "::error::expected one lane-tip.txt per lane (${#result_files[@]} results, ${#files[@]} tips)"; exit 1
+            echo "::error::expected one lane-tip.txt per lane-result.tsv (${#result_files[@]} results, ${#files[@]} tips)"; exit 1
           fi
           for f in "${files[@]}"; do
             t=$(tr -d '[:space:]' < "$f")
