@@ -79,14 +79,29 @@ fn the_post_gate_convicts_a_footprint_only_air_entry_through_the_skirt() {
         picks: Default::default(),
     };
     h.execute(&world, CreateOperation::new(&world, "Rough", "FM", SrcRef::Entity("part".into()), params).expect("op"));
-    FOOTPRINT_ONLY.store(true, std::sync::atomic::Ordering::SeqCst);
+    let seam = FootprintOnlyGuard::set();
     let g = GenerateOperation::new(&world, "Rough");
     let ran = g.map(|g| h.execute(&world, g));
-    FOOTPRINT_ONLY.store(false, std::sync::atomic::Ordering::SeqCst);
+    drop(seam);
     ran.expect("generate");
     let e = crate::model::find_by_name(&world, "Rough").expect("op");
     let tp = crate::model::toolpath_of(&world, &e).expect("cached path");
     let held: Vec<_> = tp.warnings.iter().filter(|w| matches!(w, crate::verify::Warning::CenterCutPlunge { .. })).collect();
     assert!(!held.is_empty(), "law (d4) convicts the plunge through the skirt: {:?}", tp.warnings);
     assert!(held.iter().all(|w| w.blocks_post()));
+}
+
+/// #5989: the seam is off again after a panic in the guarded test, and a
+/// thread that never set it does not see it on.
+#[test]
+fn the_footprint_only_seam_is_off_after_a_panic_and_per_thread() {
+    let _ = std::panic::catch_unwind(|| {
+        let _seam = FootprintOnlyGuard::set();
+        assert!(footprint_only(), "the guard turns the seam on");
+        panic!("a guarded test that fails");
+    });
+    assert!(!footprint_only(), "a panic in the guarded scope leaves the seam off");
+    let _seam = FootprintOnlyGuard::set();
+    let other = std::thread::spawn(footprint_only).join().expect("thread");
+    assert!(!other, "another thread does not see this thread's seam");
 }
