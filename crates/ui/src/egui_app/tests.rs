@@ -4874,8 +4874,8 @@ fn a_deleted_tool_marks_the_row_and_the_page_blocked() {
     harness.run();
     let suffix = row_suffix(&harness.state().state);
     assert!(suffix.contains("blocked") && suffix.contains(why), "{suffix}");
-    // #5502: the Contour band shows the word, the reason in its sub line.
-    assert!(harness.query_by_label("Blocked").is_some() && harness.query_by_label_contains(why).is_some(), "the page names the block");
+    // #6006: the Contour band shows the word, not the reason (the Issues card has it).
+    assert!(harness.query_by_label("Blocked").is_some() && harness.query_by_label_contains(why).is_none(), "the page names the block");
 
     harness.state_mut().state.pending.push_back(CommandKind::Undo);
     harness.run();
@@ -5365,4 +5365,5 @@ mod guide_projects;
 mod guide_images;
 mod step_units_prompt;
 mod kit_prompts;
+mod kit_windows;
 mod chord_row;
