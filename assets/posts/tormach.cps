@@ -1593,7 +1593,8 @@ function onCycle() {
 //   the value is in the program's unit, and the line says which. In a
 //   set-WCS op it goes after the tolerance test (inside #<_task> EQ 1) and
 //   before G10 L20. In a measure-only op (#6140) it goes before the
-//   tolerance test so an out-of-tolerance M2 stop still shows the value.
+//   tolerance test so an out-of-tolerance M2 stop still shows the value,
+//   inside its own #<_task> EQ 1 test (#6142).
 //   The LinuxCNC G-code reference ("Messages" / "Comments" section): DEBUG
 //   shows its text like MSG - in the operator's status display, without
 //   stopping the program - with each #n / #<name> in it replaced by the
@@ -1652,8 +1653,12 @@ function onProbeResult() {
     if (!setOffset) {
       // #575, #6140: in a measure-only op, report the deviation before the
       // tolerance test so an out-of-tolerance M2 still shows the value, in
-      // the program's own unit (the G20/G21 onOpen wrote).
+      // the program's own unit (the G20/G21 onOpen wrote). #6142: inside
+      // #<_task> EQ 1, so the preview interpreter prints no unprobed value.
+      var m = nextO();
+      block([m, "if", "[#<_task> EQ 1]"]);
       block(["(DEBUG, PROBE " + a.Axis + " ERROR #" + (dev + i) + (inch ? " IN" : " MM") + ")"]);
+      block([m, "endif"]);
     }
     var o = nextO();
     block([o, "if", "[[#<_task> EQ 1] AND [ABS[#" + (dev + i) + "] GT " + fu(p.Tolerance) + "]]"]);

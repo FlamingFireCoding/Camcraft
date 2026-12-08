@@ -7,7 +7,8 @@
 //!   (inside `#<_task> EQ 1`) and before `G10 L20`. In a Tormach
 //!   measure-only op (#6140) each axis's `DEBUG` line sits before its
 //!   out-of-tolerance `M2` stop so an out-of-tolerance probe still shows
-//!   the measured deviation.
+//!   the measured deviation. Each of those lines is inside its own
+//!   `#<_task> EQ 1` test (#6142), so a preview prints no unprobed value.
 //! - Fanuc (custom macro B): no non-stopping display exists (#3000 alarms,
 //!   #3006 stops), so nothing is added before the `G10 L2`.
 //!
@@ -107,11 +108,13 @@ fn tormach_measure_only_reports_before_its_stop() {
     assert!(!prog.contains("G10"), "nothing is set:\n{prog}");
     assert!(
         prog.contains(
-            "(DEBUG, PROBE Z ERROR #190 IN)\n\
-             o901 if [[#<_task> EQ 1] AND [ABS[#190] GT 0.0197]]\n\
+            "o901 if [#<_task> EQ 1]\n\
+             (DEBUG, PROBE Z ERROR #190 IN)\n\
+             o901 endif\n\
+             o902 if [[#<_task> EQ 1] AND [ABS[#190] GT 0.0197]]\n\
              (MSG, PROBE Z OUT OF TOLERANCE - CHECK DEBUG)\n\
              M2\n\
-             o901 endif\n\
+             o902 endif\n\
              (MSG, CHECK PROBE RESULT #190..)\n\
              M0\n"
         ),
@@ -150,6 +153,29 @@ fn tormach_measure_only_out_of_tolerance_shows_debug_before_m2_at_runtime() {
     let ok = linuxcnc_probe::run(&prog, cfg, &|p| p[2] <= 20.1).expect("eval ok");
     assert!(matches!(ok.stop, Stop::Halt(_)), "in-tolerance reaches M0 stop, got {:?}", ok.stop);
     assert_eq!(ok.debug_lines, vec!["DEBUG, PROBE Z ERROR #190 IN"]);
+}
+
+/// #6142: the preview interpreter (`#<_task>` 0) probes nothing, so no
+/// measure-only `DEBUG` line may run in it.
+#[test]
+fn tormach_measure_only_debug_lines_are_inside_the_task_test() {
+    for prog in [tormach(FACE, None), tormach(BORE, None), tormach_mm(BORE, None)] {
+        let lines: Vec<&str> = prog.lines().collect();
+        let mut reports = 0;
+        for (n, line) in lines.iter().enumerate().filter(|(_, l)| l.starts_with("(DEBUG,")) {
+            let o = lines[n - 1].strip_suffix(" if [#<_task> EQ 1]");
+            let o = o.unwrap_or_else(|| panic!("{line} has no task test:\n{prog}"));
+            assert_eq!(lines[n + 1], format!("{o} endif"), "{prog}");
+            reports += 1;
+        }
+        assert!(reports > 0, "a measure-only program reports:\n{prog}");
+    }
+
+    let mut cfg = Config::default();
+    cfg.tool_tlo.insert(99, 100.0);
+    assert!(!cfg.task, "the default is the preview");
+    let preview = linuxcnc_probe::run(&tormach(FACE, None), cfg, &|p| p[2] <= 21.0).expect("eval preview");
+    assert!(preview.debug_lines.is_empty(), "a preview prints no value: {:?}", preview.debug_lines);
 }
 
 #[test]
