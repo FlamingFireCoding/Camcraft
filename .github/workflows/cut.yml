@@ -270,6 +270,12 @@ jobs:
           name: cut-tip-v${{ inputs.version }}
           path: cut-tip.txt
           if-no-files-found: error
+      - name: Fail verdict when a lane job failed
+        if: ${{ always() && needs.gate.result != 'success' }}
+        shell: bash
+        run: |
+          echo "::error::gate job result is '${{ needs.gate.result }}'"
+          exit 1
       - name: Lane logs, as one set
         if: always()
         uses: actions/upload-artifact@v4

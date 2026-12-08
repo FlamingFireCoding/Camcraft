@@ -82,6 +82,14 @@ fn one_verdict_job_needs_a_record_from_every_lane() {
         verdict.contains("runs-on: [self-hosted, camcraft-cut]"),
         "the verdict itself stays on a cut runner:\n{verdict}"
     );
+    assert!(
+        verdict.contains("if: ${{ success() && needs.gate.result == 'success' && !inputs.dry_run }}"),
+        "only a green non-dry-run gate records cut-tip:\n{verdict}"
+    );
+    assert!(
+        verdict.contains("if: ${{ always() && needs.gate.result != 'success' }}"),
+        "a failed lane job fails the verdict:\n{verdict}"
+    );
 }
 
 #[test]
