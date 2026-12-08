@@ -138,7 +138,7 @@ Review and merge:
    tag vX.Y.0" (**The release PR**). Then flag it ready for its review.
    - The body has the cut list, the UTC time of the cut line, the full
      sha of the split point, and the step table of the cut
-     (`cargo xtask cut-times table`).
+     (`cargo xtask cut-times --file gate-logs/cut-times-vX.Y.0.tsv table`).
    - A comment names each open `P1` / `P2` that is not on the cut list, as
      "Known issues".
    - `main` moves. A `conflicts` label on this PR before the tag is normal.
@@ -216,18 +216,19 @@ after the tag merges to `main` and ships in the next minor.
 
 ## The time of each step of a cut (#5347)
 
-1. Start each cut with its own record file `--file gate-logs/cut-times-vX.Y.0.tsv`
-   (or remove an old `gate-logs/cut-times.tsv` before starting) so previous cuts
-   do not mix into the table. Start and end each step (`cut list`, `merge`,
-   `release branch`, `gate`, `tag`) on the machine that runs it:
-   `cargo xtask cut-times --file gate-logs/cut-times-vX.Y.0.tsv start "<step>"`,
-   then `end "<step>"`.
+1. Start each cut on one machine with one absolute `--file` path (for example
+   `<main-checkout>/gate-logs/cut-times-vX.Y.0.tsv`, or remove an old
+   `gate-logs/cut-times.tsv` before starting) so every checkout and worktree
+   writes to the same file and previous cuts do not mix into the table. Record
+   all five steps (`cut list`, `merge`, `release branch`, `gate`, `tag`) on that
+   machine, wrapping the `gate` and `tag` workflow runs:
+   `cargo xtask cut-times --file <abs-path> start "<step>"`, then `end "<step>"`.
 2. When the release PR is opened (Step 3 item 2), include the current table:
-   `cargo xtask cut-times --file gate-logs/cut-times-vX.Y.0.tsv table`. Update
-   the table in the release PR body again after the tag (Step 4) so `gate` and
-   `tag` are included with the wall-time total.
+   `cargo xtask cut-times --file <abs-path> table`. Update the table in the
+   release PR body again after the tag (Step 4) so `gate` and `tag` are
+   included with the wall-time total.
 3. When the wall-time total is over the three-hour limit, print the report:
-   `cargo xtask cut-times --file gate-logs/cut-times-vX.Y.0.tsv report --threshold 3h`.
+   `cargo xtask cut-times --file <abs-path> report --threshold 3h`.
    Add the report and its named slowest steps to the release PR body.
 
 ## Step 5 - Merge back to main

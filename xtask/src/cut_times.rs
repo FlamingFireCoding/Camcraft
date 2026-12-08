@@ -222,11 +222,11 @@ pub fn total(closed: &[Span]) -> u64 {
 
 /// The sum of each closed step's duration.
 pub fn step_sum(closed: &[Span]) -> u64 {
-    closed.iter().map(Span::secs).sum()
+    closed.iter().fold(0, |sum, s| sum.saturating_add(s.secs()))
 }
 
 /// The report under the table: over `threshold`, the slowest steps are named.
-pub fn report(closed: &[Span], threshold: u64) -> String {
+pub fn report(closed: &[Span], open: &[String], threshold: u64) -> String {
     let total = total(closed);
     let mut out = format!(
         "Total {} against the {} limit.",
@@ -234,7 +234,14 @@ pub fn report(closed: &[Span], threshold: u64) -> String {
         fmt_duration(threshold)
     );
     if total <= threshold {
-        out.push_str(" The cut is under the limit.\n");
+        if open.is_empty() {
+            out.push_str(" The cut is under the limit.\n");
+        } else {
+            out.push_str(&format!(
+                " The cut is under the limit so far (open: {}).\n",
+                open.join(", ")
+            ));
+        }
         return out;
     }
     out.push_str(" The cut is over the limit. The slowest steps:\n");
@@ -341,7 +348,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
             let (closed, open) = spans(&events)?;
             print!("{}", table(&closed, &open));
             if cmd == "report" {
-                print!("\n{}", report(&closed, threshold));
+                print!("\n{}", report(&closed, &open, threshold));
             }
             Ok(0)
         }

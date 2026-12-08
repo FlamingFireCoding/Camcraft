@@ -73,7 +73,7 @@ fn the_table_names_each_step_and_the_total() {
 #[test]
 fn the_report_names_the_slow_steps_only_over_the_three_hour_limit() {
     let short = vec![Span { step: "gate".into(), start: 0, end: THRESHOLD }];
-    let text = report(&short, THRESHOLD);
+    let text = report(&short, &[], THRESHOLD);
     assert!(text.contains("The cut is under the limit"), "{text}");
     assert!(!text.contains("slowest"), "{text}");
 
@@ -82,7 +82,7 @@ fn the_report_names_the_slow_steps_only_over_the_three_hour_limit() {
         Span { step: "gate".into(), start: 600, end: 600 + 9_000 },
         Span { step: "tag".into(), start: 9_600, end: 9_600 + 1_800 },
     ];
-    let text = report(&long, THRESHOLD);
+    let text = report(&long, &[], THRESHOLD);
     assert!(text.contains("The cut is over the limit"), "{text}");
     let gate = text.find("- gate: 2h 30m").expect("the gate is named");
     let tag = text.find("- tag: 30m 0s").expect("the tag is named");
@@ -95,7 +95,7 @@ fn the_report_names_the_slow_steps_only_over_the_three_hour_limit() {
     ];
     assert_eq!(total(&gapped), 11_000);
     assert_eq!(step_sum(&gapped), 1_600);
-    let gapped_report = report(&gapped, THRESHOLD);
+    let gapped_report = report(&gapped, &[], THRESHOLD);
     assert!(gapped_report.contains("The cut is over the limit"), "{gapped_report}");
     let gapped_table = table(&gapped, &[]);
     assert!(gapped_table.contains("| **Total** | | | **3h 3m** |"), "{gapped_table}");
