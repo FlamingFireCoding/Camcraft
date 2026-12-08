@@ -211,9 +211,13 @@ pub fn run_program_with(
     // #1882: the waterjet header in force and the open contour.
     let mut jet = super::cnc_jet::JetLaw::default();
 
+    let mut written = super::repeat_move::Written::new(super::units::asks_inch(options)?);
     for (i, r) in records.iter().enumerate() {
         let before = s.out_len()?;
         let mut swallow = false;
+        if !matches!(r, Record::Move(_)) {
+            written.clear(); // #3454
+        }
         match r {
             Record::Param { name, value } => 'param: {
                 // #931: the work offset reaches the script as its number
@@ -433,6 +437,7 @@ pub fn run_program_with(
                     if k == 0 && is_false(&s.call("onCommand", &cmd.to_string())?) {
                         swallowed += 1;
                         swallow = true;
+                        written.clear();
                         break;
                     }
                     let hook = if piece.center.is_some() {
@@ -444,7 +449,12 @@ pub fn run_program_with(
                     } else {
                         "onLinear"
                     };
-                    s.call(hook, "")?;
+                    let extra = trunnion.get(i);
+                    if !written.repeats(piece, extra) {
+                        let lines = s.out_len()?;
+                        s.call(hook, "")?;
+                        written.saw(piece, extra, s.out_len()? > lines);
+                    }
                     at = (piece.x, piece.y, piece.z);
                 }
                 pos = (m.x, m.y, m.z);
