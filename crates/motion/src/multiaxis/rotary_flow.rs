@@ -259,6 +259,41 @@ pub fn rotary_flow(
     for k in 0..tracks.len() - 1 {
         let a = &tracks[k];
         let mut b = tracks[k + 1].clone();
+        // #6076 (the oval part's tool-no-fit): a closed side chain's
+        // start vertex is the pick order's accident. Both boundaries
+        // closed rings re-anchor the second's walk at its vertex
+        // nearest the first's start azimuth, so matched places pair
+        // vertex to vertex - the band then reads its own width, not a
+        // skew wound by the picks' start. An open chain's start is
+        // its own endpoint and stays put. (`lap` is the single-chain
+        // case, where `clean` has no second entry to index.)
+        let both_closed = !lap
+            && rotary_flow_unwrap::closed_ring(&clean[k], eps2)
+            && rotary_flow_unwrap::closed_ring(&clean[k + 1], eps2);
+        if both_closed {
+            let j = rotary_flow_unwrap::pair_rotation(a.th[0], ax, &basis, &clean[k + 1]);
+            if j > 0 {
+                let mut rb = rotary_flow_unwrap::unwrap(
+                    ax,
+                    &basis,
+                    &rotary_flow_unwrap::rotated_closed(&clean[k + 1], j),
+                );
+                // The re-anchor re-reads the CHAIN, whose winding
+                // the mesh chose; the #2829 normalization chose
+                // the TRACK's. Apply the same law to the new
+                // walk: a pair must wind the same way either way.
+                if rotary_flow_unwrap::opposite_sense(a, &rb) {
+                    rb.reverse();
+                }
+                b = rb;
+                notes.push(format!(
+                    "Rotary Flow: guide chain {} winds from the vertex nearest guide chain \
+                     {}'s start - a closed side pairs vertex to vertex, not pick to pick",
+                    k + 2,
+                    k + 1,
+                ));
+            }
+        }
         let shift = if lap && k == 0 {
             0.0
         } else {

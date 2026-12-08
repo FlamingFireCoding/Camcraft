@@ -50,3 +50,60 @@ picks machined only the band between them - the partial wrap.
 of sides), so a future "exactly two slots" rule is one named refusal in
 `drive_chains_of`'s RotaryFlow arm; the closure tolerance is one constant
 (`CLOSURE_TOL_TURNS`).
+
+## #6076 - closed sides pair vertex to vertex, not pick to pick
+
+**Chosen:** the kernel re-anchors a closed side chain's walk. When both
+boundaries of a band are physically closed rings (#6076's Side A /
+Side B), the second chain is re-walked from its OWN vertex standing
+nearest the first chain's start azimuth (deterministic: nearest azimuth
+under the half-turn wrap, ties to the first vertex), and the pair then
+takes the shipped whole-turn alignment (`align_pair`) and winding law
+(`normalize_set`'s reversal) as before. The program note states the
+re-anchor by name. The width the band then reads is the rings' own
+axial offset, not a skew.
+
+**Why:** the maintainer's second field report (2026-12-07, PR #6091):
+picking the end loops of his oval-with-angled-end part on BOTH ends
+refused with "the band is narrower than the tool" though the tool fits.
+Root cause found by reproduction on the PR's own fixture
+(`crates/app/tests/rotary_flow_sides.rs`): a closed side chain starts
+where the user's first pick happened to land (the grouping preserves
+pick order, and the feature walk decides winding from the mesh). The
+kernel's matched-place pairing then winds the band against itself: the
+measured band width jumped from the loops' own 33-37 mm to 40.5 mm
+(Side B started at a different corner) and 37.0 mm (Side B picked
+backwards). Skewed passes drift past the angled rim at the real part's
+stations, where the radial push-out finds no clearance within
+`PUSH_CAP` radii - the false refusal. The shipped fixture passed only
+because its picks were SORTED to start both loops at corresponding
+corners - an accident the user cannot reproduce by clicking.
+
+**Considered and dropped:**
+- Sorting/normalizing the start vertex app-side in `side_chains`.
+  Dropped: pairing is the kernel's law - `align_pair`'s own module
+  header says "the branch the second chain started on is arbitrary",
+  and the N-chain band order (three-ring pin) pairs adjacent picks
+  regardless of who produced them. The fix sits with the pairing
+  (motion), where both band sides of a shared chain can be cut against
+  one walk.
+- Rotating `b`'s unwrapped TRACK (index rotation). Dropped during the
+  fix: `normalize_set` may already have walked the track backwards, so
+  track indices do not correspond to chain vertices; the rotation is
+  computed from WORLD points and re-unwrapped, then the same winding
+  law applies to the new walk.
+- Choosing the anchor by minimizing the MEAN matched offset over all
+  rotations. Dropped for the shipped case: the nearest-to-start anchor
+  is one pass, deterministic, and reads the seam at the first chain's
+  own start vertex; for congruent sides the two readings coincide.
+- Refusing the mismatched set instead of pairing it. Dropped: the user
+  picks by hand in any order; a refusal would put the kernel's phase
+  accident in the user's face. The re-anchor is said in the notes.
+
+**Cost to change later:** the law is one block in the band loop
+(`rotary_flow.rs`) over three helpers in `rotary_flow_unwrap.rs`
+(`closed_ring`, `pair_rotation`, `rotated_closed`); an app-side anchor
+would move those three calls. The byte-identity for already-paired
+sets (`j = 0` means untouched) is pinned by the unchanged Lift digest,
+lap pass-count and three-ring pins.
+

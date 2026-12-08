@@ -271,6 +271,84 @@ fn the_whole_end_loops_group_into_two_sides_and_cover_the_wrap() {
     assert!(worst < 0.35, "an azimuth of the wrap is left unmachined: worst gap {worst:.3} rad");
 }
 
+/// #6076 fix pin (the maintainer's oval part, second report): picking
+/// the end loops' edges is an accident of order - the maintainer
+/// clicks the loop wherever his cursor lands. The green pin above
+/// sorts each end's picks so the two loops start at CORRESPONDING
+/// corners; these two pins break that correspondence one way each
+/// (Side B's run started at a different corner; Side B picked whole-
+/// sale backwards). Before the pairing law the band then wound
+/// against itself: the width read a skew (40.5 mm and 37.0 mm measured
+/// on the fixture where the loops stand 33-37 apart), the passes
+/// skewed, and on the real part the flow stations drift past the
+/// angled rim - the maintainer's refusal that "the band is narrower
+/// than the tool" on a part where the tool fits. The pins: the band
+/// reads the loops' own offset again, and the whole wrap is machined.
+#[test]
+fn closed_sides_picked_at_mismatched_corners_pair_vertex_to_vertex() {
+    let world = oval_world();
+    let flat = |p: &[f64; 3]| (p[0] + HALF_L).abs() < 1e-6;
+    let miter = |p: &[f64; 3]| (p[0] - HALF_L - TILT * p[1]).abs() < 1e-6;
+    let mut picks = loop_picks(&world, &flat);
+    // Side B's loop picked from a different corner: rotate its runs.
+    let mut b = loop_picks(&world, &miter);
+    b.rotate_left(2);
+    picks.extend(b);
+    add_op(&world, SrcRef::Selection(picks));
+    generate(&world);
+    assert!(is_ok(&world), "mismatched pick start refused: {:?}", notes(&world));
+    let notes = notes(&world);
+    let width: f64 = notes
+        .iter()
+        .find(|n| n.contains("band 1 spans"))
+        .and_then(|n| n.split("band 1 spans ").nth(1)?.split(" mm").next()?.parse().ok())
+        .expect("the band's width is stated");
+    assert!((33.0..=37.0).contains(&width), "the band width {width} is not the loops' own offset");
+    assert!(
+        notes.iter().any(|n| n.contains("winds from the vertex nearest")),
+        "the pairing law does not say it re-anchored the closed side: {notes:?}"
+    );
+    let e = model::find_by_name(&world, "OP").expect("op");
+    let ms = model::toolpath_of(&world, &e).expect("a cached path").path.moves;
+    let mut azs: Vec<f64> = ms
+        .iter()
+        .filter(|m| m.kind != MoveKind::Rapid)
+        .map(|m| azimuth(m.to.y, m.to.z))
+        .collect();
+    assert!(azs.len() > 50, "a wrap of cut moves, got {}", azs.len());
+    azs.sort_by(|a, b| a.total_cmp(b));
+    let mut worst = TAU + azs[0] - azs[azs.len() - 1];
+    for w in azs.windows(2) {
+        worst = worst.max(w[1] - w[0]);
+    }
+    assert!(worst < 0.35, "an azimuth of the wrap is left unmachined: worst gap {worst:.3} rad");
+}
+
+#[test]
+fn closed_sides_picked_backwards_pair_vertex_to_vertex() {
+    let world = oval_world();
+    let flat = |p: &[f64; 3]| (p[0] + HALF_L).abs() < 1e-6;
+    let miter = |p: &[f64; 3]| (p[0] - HALF_L - TILT * p[1]).abs() < 1e-6;
+    let mut picks = loop_picks(&world, &flat);
+    let mut b = loop_picks(&world, &miter);
+    b.reverse();
+    picks.extend(b);
+    add_op(&world, SrcRef::Selection(picks));
+    generate(&world);
+    assert!(is_ok(&world), "reverse pick order refused: {:?}", notes(&world));
+    let notes = notes(&world);
+    let width: f64 = notes
+        .iter()
+        .find(|n| n.contains("band 1 spans"))
+        .and_then(|n| n.split("band 1 spans ").nth(1)?.split(" mm").next()?.parse().ok())
+        .expect("the band's width is stated");
+    assert!((33.0..=37.0).contains(&width), "the band width {width} is not the loops' own offset");
+    assert!(
+        notes.iter().any(|n| n.contains("winds from the vertex nearest")),
+        "the pairing law does not say it re-anchored the closed side: {notes:?}"
+    );
+}
+
 #[test]
 fn a_partial_side_refuses_the_full_wrap_by_name_and_falls_back() {
     // The maintainer's "it works, but doesn't do the full wrap": one
