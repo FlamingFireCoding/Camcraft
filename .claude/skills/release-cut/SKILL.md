@@ -186,7 +186,13 @@ Review and merge:
    refuses unless all of these are true:
    - `release/vX.Y.0` on origin is at `tip`.
    - The release PR (open, into `main`, from this repository) has `tip` as
-     its head. The workflow does not read its review: item 1 is yours.
+     its head.
+   - The release PR has a counted clean review of `tip`
+     (`.github/scripts/cut-review-check.sh`, #5727): the newest review or
+     comment of a collaborator whose first line is the marker of `tip`,
+     with a clean verdict, no BLOCKER and an `Agent:` line. The workflow
+     reads only the marker, the account, the verdict and the `Agent:` line.
+     The evidence rows of the review level are still yours (item 1).
    - `.github/scripts/cut-branch-check.sh` accepts `tip`. It prints the
      split point. A tip that `main` already has is refused.
    - `Cargo.toml` at `tip` says X.Y.0.
