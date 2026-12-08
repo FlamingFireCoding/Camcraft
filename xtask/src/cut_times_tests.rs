@@ -1,8 +1,8 @@
 //! Pins the cut-time record (#5347): the file format, the pairing of start and end, the table for
 //! the release PR body, the three-hour threshold, and the timestamp form.
 use crate::cut_times::{
-    fmt_duration, line, parse, parse_duration, report, spans, stamp, table, total, Event, Kind, Span,
-    THRESHOLD,
+    fmt_duration, line, parse, parse_duration, report, spans, stamp, step_sum, table, total, Event,
+    Kind, Span, THRESHOLD,
 };
 
 fn ev(kind: Kind, step: &str, at: u64) -> Event {
@@ -53,7 +53,7 @@ fn an_open_step_is_named_and_the_total_covers_the_closed_steps() {
     assert_eq!(open, vec!["gate".to_string(), "tag".to_string()]);
     let text = table(&closed, &open);
     assert!(text.contains("| gate | | open | - |"), "{text}");
-    assert!(text.contains("| **Total** | | | **0s** |"), "{text}");
+    assert!(text.contains("| **Total** | | | **0s (steps still open)** |"), "{text}");
 }
 
 #[test]
@@ -88,6 +88,18 @@ fn the_report_names_the_slow_steps_only_over_the_three_hour_limit() {
     let tag = text.find("- tag: 30m 0s").expect("the tag is named");
     let list = text.find("- cut list: 10m 0s").expect("the cut list is named");
     assert!(gate < tag && tag < list, "slowest first: {text}");
+
+    let gapped = vec![
+        Span { step: "cut list".into(), start: 0, end: 600 },
+        Span { step: "gate".into(), start: 10_000, end: 11_000 },
+    ];
+    assert_eq!(total(&gapped), 11_000);
+    assert_eq!(step_sum(&gapped), 1_600);
+    let gapped_report = report(&gapped, THRESHOLD);
+    assert!(gapped_report.contains("The cut is over the limit"), "{gapped_report}");
+    let gapped_table = table(&gapped, &[]);
+    assert!(gapped_table.contains("| **Total** | | | **3h 3m** |"), "{gapped_table}");
+    assert!(gapped_table.contains("| **Step sum** | | | **26m 40s** |"), "{gapped_table}");
 }
 
 #[test]

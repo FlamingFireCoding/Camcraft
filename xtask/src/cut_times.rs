@@ -199,13 +199,29 @@ pub fn table(closed: &[Span], open: &[String]) -> String {
     for step in open {
         out.push_str(&format!("| {step} | | open | - |\n"));
     }
-    let total: u64 = closed.iter().map(Span::secs).sum();
-    out.push_str(&format!("| **Total** | | | **{}** |\n", fmt_duration(total)));
+    let wall = total(closed);
+    let sum = step_sum(closed);
+    let open_note = if open.is_empty() { "" } else { " (steps still open)" };
+    out.push_str(&format!("| **Total** | | | **{}{open_note}** |\n", fmt_duration(wall)));
+    if sum != wall {
+        out.push_str(&format!("| **Step sum** | | | **{}** |\n", fmt_duration(sum)));
+    }
     out
 }
 
-/// The total of the closed steps.
+/// The wall time of the closed steps: last end minus first start.
 pub fn total(closed: &[Span]) -> u64 {
+    let (Some(first), Some(last)) = (
+        closed.iter().map(|s| s.start).min(),
+        closed.iter().map(|s| s.end).max(),
+    ) else {
+        return 0;
+    };
+    last.saturating_sub(first)
+}
+
+/// The sum of each closed step's duration.
+pub fn step_sum(closed: &[Span]) -> u64 {
     closed.iter().map(Span::secs).sum()
 }
 
@@ -254,11 +270,11 @@ fn append(path: &Path, kind: Kind, step: &str, at: u64) -> Result<(), String> {
         .map_err(|e| format!("write {}: {e}", path.display()))
 }
 
-fn now() -> u64 {
+fn now() -> Result<u64, String> {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .map_err(|_| "the system clock is before 1970-01-01".to_string())
 }
 
 /// `cargo xtask cut-times [--file PATH] [--threshold 3h] start|end <step> | table | report`.
@@ -303,7 +319,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {
             let step = step.trim();
             check_step(step)?;
             let kind = if cmd == "start" { Kind::Start } else { Kind::End };
-            let at = now();
+            let at = now()?;
             let mut events = read(&path)?;
             events.push(Event { kind, step: step.to_string(), at });
             spans(&events)?;
