@@ -236,7 +236,7 @@ fn doors(ui: &mut Ui, state: &mut State, pal: &Tokens, base: egui::Id, drawn: &R
         }
     }
     // The recent-files lists under Open and Model (#662): recent_drop.rs.
-    crate::egui_app::recent_drop::draw(ui, state, pal, base.with("recent-drop"), &drawn.anchors, body);
+    crate::egui_app::recent_drop::draw(ui, state, base.with("recent-drop"), &drawn.anchors, body);
 }
 
 /// The build badge right of the row, in what room the row leaves.

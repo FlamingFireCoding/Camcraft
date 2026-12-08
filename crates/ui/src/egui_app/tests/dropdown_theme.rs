@@ -6,6 +6,7 @@ use camcraft_app::machine::Kind as MachineKind;
 use camcraft_app::operation::Section;
 use camcraft_app::recent::RecentKind;
 use egui::{CornerRadius, Pos2, Rect, Stroke, TextureId, Vec2};
+use egui_kittest::kittest::Queryable;
 
 use super::super::{recent_drop, theme_drop};
 use super::*;
@@ -158,12 +159,8 @@ fn narrow_window_clamps_dropdown_widths_to_stay_on_screen() {
         assert!(r.width() <= narrow.width() && r.right() <= narrow.right(), "group menu row overflowed {narrow:?}: {r:?}");
     }
 
-    let recent_narrow = Rect::from_min_size(Pos2::ZERO, Vec2::new(220.0, super::super::shell::RIBBON_H));
-    let recent_rows = recent_drop::rows_of(&state, RecentKind::Project, near_right, recent_narrow, &pal);
-    for (_, r) in recent_rows {
-        assert!(r.width() <= recent_narrow.width() && r.right() <= recent_narrow.right(), "recent row overflowed {recent_narrow:?}: {r:?}");
-        assert!(r.width() >= 80.0);
-    }
+    // #5959: the recent list is the kit's menu popup; the kit sizes and
+    // places it (the screen clamp is the kit's own).
 
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(170.0, 480.0));
 
@@ -300,17 +297,12 @@ fn all_dropdown_drawers_follow_theme_tokens() {
     std::fs::write(&dummy, b"{}").ok();
     h.state_mut().state.recent.add(RecentKind::Project, &dummy);
     let open_btn = btn(Cmd::Project);
-    let rrows = recent_drop::rows_of(&h.state().state, RecentKind::Project, open_btn, strip, &pal);
-    assert!((rrows[0].1.width() - 360.0).abs() < 0.01, "recent_width must be 360: {:?}", rrows[0].1);
-    assert!((rrows[0].1.top() - open_btn.bottom() - 10.0).abs() < 0.01);
     h.state_mut().state.ribbon_recent_open = Some(RecentKind::Project);
     h.run_steps(2);
-    let drawn = collect_drawn(&h);
-    let panel = popup_panel(&drawn, &pal, recent_drop::CLEAR);
-    assert!((panel.width() - 360.0).abs() < 0.01, "recent panel: {panel:?}");
-    let (txt_pos, clip) = text_entry(&drawn, recent_drop::CLEAR, panel);
-    assert!((txt_pos.x - (panel.left() + 16.0)).abs() < 0.5, "recent text x: {txt_pos:?}");
-    assert!((clip.left() - (panel.left() + 8.0)).abs() < 0.5, "recent clip inset: {clip:?}");
+    // #5959: the list is the kit's menu popup, sized by the kit (the
+    // `recent_width` token no longer applies); it opens under the button.
+    let clear = h.get_by_label(recent_drop::CLEAR).rect();
+    assert!(clear.top() >= open_btn.bottom(), "the recent list opens under Open: {clear:?} vs {open_btn:?}");
     h.state_mut().state.ribbon_recent_open = None;
 
     // 5. tree_menu & 6. fixture_menu: measure delta from default theme so dock chrome height cancels.
@@ -350,4 +342,38 @@ fn all_dropdown_drawers_follow_theme_tokens() {
     assert!((custom_fix_top - dark_fix.top() - 8.0).abs() < 0.5, "fixture gap shift: {} -> {}", dark_fix.top(), custom_fix_top);
 
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+/// #5959: `recent_width` is still accepted in a theme file, and has no
+/// effect: the recent list is the kit's menu popup, sized by the kit. The
+/// Clear recent row is as wide with the token at its widest as with none.
+#[test]
+fn the_recent_width_token_is_accepted_and_sizes_nothing() {
+    let _g = snapshot_guard();
+    let _restore = RestoreDark;
+    let widest = super::super::theme::clamp::RECENT_W.1;
+    let json = format!(
+        r#"{{"format":"camcraft-theme/1","descriptor":{{"name":"Wide recent"}},"base":"dark","geometry":{{"recent_width":{widest}}}}}"#
+    );
+    let parsed = super::super::theme_files::parse_text(&json, "wide_recent.json").expect("the token still loads");
+    assert_eq!(parsed.tokens.recent_width, widest, "the token is read");
+    let path = custom_theme_file("recent_width", &json);
+    let project = path.with_file_name("sample.camproj");
+    std::fs::write(&project, b"{}").ok();
+    let clear_width = |file: Option<&std::path::Path>| {
+        let mut h = Harness::builder().with_size(Vec2::new(1280.0, 720.0)).build_ui_state(frame, ShellUi::seeded());
+        if let Some(file) = file {
+            theme_set(&h.state_mut().state.world, &ThemeRef::File(file.to_string_lossy().into_owned()));
+        }
+        h.state_mut().state.recent.add(RecentKind::Project, &project);
+        h.run_steps(2);
+        h.state_mut().state.ribbon_recent_open = Some(RecentKind::Project);
+        h.run_steps(3);
+        let w = h.get_by_label(recent_drop::CLEAR).rect().width();
+        theme::set_current(&theme::Tokens::DARK);
+        w
+    };
+    let plain = clear_width(None);
+    let wide = clear_width(Some(&path));
+    assert!((plain - wide).abs() < 0.5, "recent_width sizes nothing: {plain} vs {wide}");
 }

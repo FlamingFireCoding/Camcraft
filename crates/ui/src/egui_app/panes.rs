@@ -35,6 +35,7 @@ mod app_bar_row;
 mod cmd;
 mod gates;
 mod menu_bar;
+mod menu_rows;
 mod mode_tabs;
 mod ribbon_ids;
 mod ribbon_layout;
@@ -75,7 +76,7 @@ pub(super) use app_bar_row::MORE;
 #[cfg(test)]
 pub(super) use menu_bar::{MENU_GAP, MENU_TYPE, menu_cmds, ribbon_cmds};
 #[cfg(test)]
-pub(super) use view_menus::dots;
+pub(super) use view_menus::{COLOUR_VISION, dots};
 pub(super) use table::TABLE;
 
 pub(super) use run::run_cmd;

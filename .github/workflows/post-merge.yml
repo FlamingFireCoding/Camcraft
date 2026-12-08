@@ -66,7 +66,7 @@ jobs:
       # A red lane does not stop the others: the verdict names every red step.
       fail-fast: false
       matrix:
-        lane: [1, 2, 3]
+        lane: [1, 2]
     outputs:
       # The same in each lane: each lane checks out the same commit.
       skipped: ${{ steps.yield.outputs.skip }}
