@@ -102,9 +102,9 @@ fn the_pill_holds_display_and_the_default_toolbar_buttons() {
 /// and it never goes away.
 #[test]
 fn a_narrow_view_keeps_the_pill_and_every_button_reachable() {
-    for w in [1366.0_f32, 450.0, 300.0, 200.0, crate::egui_app::viewcube::min_width()] {
+    for w in [1366.0_f32, 450.0, 300.0, 200.0, crate::egui_app::viewport_hud::min_width()] {
         let pane = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(w, 640.0));
-        let hud = crate::egui_app::viewcube::Hud::new(pane);
+        let hud = crate::egui_app::viewport_hud::Hud::new(pane);
         let hud = hud.unwrap_or_else(|| panic!("a {w} px view room has its pill"));
         let d = hud.nav_rect(Nav::Display);
         assert!(d != egui::Rect::ZERO && hud.bar.contains(d.min) && hud.bar.contains(d.max), "{w}: Display is drawn");

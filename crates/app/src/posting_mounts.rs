@@ -291,7 +291,8 @@ fn post_each(
             None => script_of(&m.post).map(|(label, text)| (Some(label), text))?,
         });
     }
-    let streams = super::op_streams_by(world, explicit.is_none())?;
+    // #5769: an explicit script's own first-traverse order, not the mounts'.
+    let streams = super::op_streams_through(world, explicit.is_none(), &|_| explicit.map(|(_, c)| c.to_owned()))?;
     // #1190: each mount's own script opens only what a lathe may run;
     // #1232: and writes only for a machine kind it serves.
     let mut unserved = Vec::new();
@@ -309,7 +310,10 @@ fn post_each(
     let mut report = match explicit {
         Some((_, c)) => {
             let voice = crate::post::dialect::work_voice(c).map_err(|e| format!("post engine: {e}"))?;
-            crate::posting::verification_report_by(world, &|_| voice)
+            let mut report = crate::posting::verification_report_by(world, &|_| voice);
+            // PR #5824 review: the opening traverse in THIS script's order.
+            report.problems.extend(crate::operation::avoid::script_avoid_problems(world, &|_| Some(c.to_owned())));
+            report
         }
         None => verification_report(world),
     };
