@@ -323,6 +323,35 @@ pub fn rotary_flow_sides(world: &World, items: &[GeoSel]) -> Vec<Option<String>>
     out
 }
 
+/// The generation arm's one call on the grouped sides (#6076): the
+/// closure account first (the notes a side that does not wind a
+/// whole number of turns demands, measured on the chains as
+/// resolved), then the pose-safe walk (the chains densified at the
+/// azimuth step, in place). generate.rs carries neither the read
+/// nor the densify - just this call and [`sides_note`].
+pub(super) fn prepare(
+    chains: &mut [Vec<Point3>],
+    ax: &crate::multiaxis::axis::Axis,
+    r: f64,
+) -> Vec<String> {
+    let notes = closure_notes(chains, ax);
+    densify(chains, ax, r);
+    notes
+}
+
+/// The program's own sides note: the picked chains group into N
+/// side(s) - Side A, Side B, ... in the grouping order (the same
+/// names the panel's chips read through [`rotary_flow_sides`]).
+#[must_use]
+pub(super) fn sides_note(n: usize) -> String {
+    let sides: Vec<String> = (0..n).map(side_label).collect();
+    format!(
+        "Rotary Flow: the picked chains group into {n} side{} - {}",
+        if n == 1 { "" } else { "s" },
+        sides.join(", "),
+    )
+}
+
 #[cfg(test)]
 #[path = "side_chains_tests.rs"]
 mod tests;
