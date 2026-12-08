@@ -4441,10 +4441,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     });
     // #1057: the containment kinds' declared rims, read untightened.
     let rims = if depth_law == DepthLaw::Contain { super::material_source::rims_of(&params) } else { Vec::new() };
-    // #5681: the thin stock (a flange, a skirt) the 3D Pocket's sliced
-    // stock footprint misses, read by the post gate's law (d4).
+    // #5681 / #5821: the thin stock (a flange, a skirt) the 3D Pocket's
+    // and the 2D area kinds' sliced stock footprint misses, read by the
+    // post gate's law (d4).
     let thin_missed = match (&params, stock_region.as_ref()) {
-        (OpParams::Pocket3D { .. }, Some(fp)) => {
+        (OpParams::Pocket3D { .. } | OpParams::Pocket { .. } | OpParams::Offset2D { .. } | OpParams::Adaptive2D { .. }, Some(fp)) => {
             super::air_stock::missed(super::air_stock::silhouette(judged_stock, Some(fp)).as_ref(), Some(fp))
         }
         _ => None,

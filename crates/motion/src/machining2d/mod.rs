@@ -81,6 +81,7 @@ mod contour_wall_ramp;
 mod contour_whole;
 mod contour_whole_fence;
 mod contour_whole_finish;
+mod contour_whole_gap;
 mod contour_whole_reach;
 mod contour_whole_slice;
 mod air_entry;
@@ -197,6 +198,7 @@ pub use chamfer_open::{chamfer_open_runs, chamfer_open_runs_on_edges, chamfer_op
 pub use chamfer_ride::{ride_loops as chamfer_ride_loops, wall_lean as chamfer_wall_lean};
 pub use circular::{circular, CircularParams};
 pub use contour::{contour, contour_on_bodies, contour_on_part, contour_on_picked, ContourParams, Lead, Side};
+pub use contour_params::tab_depth_refusal;
 pub use contour_avoid::{contour_avoid, contour_on_bodies_avoid, contour_on_part_avoid, contour_on_picked_avoid};
 pub use contour_avoid_open::{contour_along_chain_avoid, contour_open_run_avoid, contour_open_run_sided_avoid};
 pub use contour_avoid_whole::contour_whole_bodies_with_avoid;

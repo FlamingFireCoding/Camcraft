@@ -72,6 +72,7 @@ mod generate_progress;
 mod generate_cancel;
 mod frame_cost_caches;
 mod frame_cost_probe;
+mod orbit_frame_cost;
 mod display_mode_pick;
 mod pick_mode;
 mod spindle_row;
@@ -96,6 +97,8 @@ mod pane_fold;
 mod operation_state;
 mod fold_card;
 mod fold_shots;
+mod issues_shots;
+mod double_click_pick;
 mod compass;
 mod page_layout_fold;
 mod issues_card;
@@ -251,6 +254,8 @@ mod pick_through;
 mod display_menu;
 // #5231: revD slice 5 - the Display pill, the hint line, the heights key.
 mod viewport_overlays;
+mod touch_viewport;
+mod trackpad_viewport;
 // #2834 and #2958: the Display menu's Look at entries, and the line width
 // and anti-aliasing of the Settings window.
 mod display_quality;
@@ -380,6 +385,8 @@ mod command_table;
 // #4498: the revD menu set, View > Panels and Theme, the overflow.
 mod menu_set;
 mod menu_shots;
+// #5959: each kind of app bar menu row, and the title hover switch.
+mod menu_acts;
 // #5232: the kit's application bar, its document tab and quick actions.
 mod app_bar;
 // #1946: native AI chat dock panel, worker, Inbox::channel MCP dispatch, and offline UI tests.

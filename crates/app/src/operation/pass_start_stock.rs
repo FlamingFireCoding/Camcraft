@@ -31,7 +31,11 @@ pub(super) fn pocket(
     }
 }
 /// The judged stock's XY footprint in the operation's frame; `None` when
-/// no stock is known (every start ring then reads as a wall).
+/// no stock is known (every start ring then reads as a wall). #5821: the
+/// footprint is the stock's whole silhouette - the sliced footprint joined
+/// with the shadow of its down-facing faces - so a thin flange between two
+/// slices stands in it too, and the air room (the plunge "in air" past the
+/// stock box) cannot land over it.
 pub(super) fn footprint(
     stock_region: Option<&Region>,
     frame: Option<&TiltedFrame>,
@@ -40,11 +44,17 @@ pub(super) fn footprint(
     params: &OpParams,
     material: &Material,
 ) -> Option<Region> {
-    match frame {
-        None => stock_region.cloned(),
-        Some(f) => super::material_source::judged_stock(stock_facets, src, params, material)
-            .map(|t| f.local_facets(t))
-            .and_then(|t| slice::project(&t, FOOTPRINT_SAMPLES).ok())
-            .filter(|r| !r.is_empty()),
+    let judged = super::material_source::judged_stock(stock_facets, src, params, material);
+    let (facets, sliced) = match frame {
+        None => (judged.map(<[Triangle]>::to_vec), stock_region.cloned()),
+        Some(f) => {
+            let local = judged.map(|t| f.local_facets(t));
+            let sliced = local.as_deref().and_then(|t| slice::project(t, FOOTPRINT_SAMPLES).ok()).filter(|r| !r.is_empty());
+            (local, sliced)
+        }
+    };
+    if super::air_stock::footprint_only() {
+        return sliced;
     }
+    super::air_stock::silhouette(facets.as_deref(), sliced.as_ref()).or(sliced)
 }

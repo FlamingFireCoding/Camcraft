@@ -34,6 +34,8 @@ impl State {
     /// there. A stored colour-vision mode is gated against the theme it
     /// lands on, as a pick is; one that fails stays Off, named.
     pub fn load_prefs_from(&mut self, path: PathBuf) {
+        // #5964: the kit's theme ids are built-ins before a stored one is read.
+        theme_files::install();
         let (stored, note) = prefs::load(&path);
         self.prefs_store = Some(path);
         self.import_tool_holders = !stored.skip_tool_holders;
@@ -98,13 +100,29 @@ impl State {
     /// visible refusal at the pick and is never set or stored. The look
     /// itself lands on the next `sync_theme`.
     pub(super) fn select_theme(&mut self, next: ThemeRef) {
-        if let ThemeRef::File(path) = &next
-            && let Err(why) = &*self.theme_cache.get(Path::new(path))
-        {
+        theme_files::install();
+        // A file is parsed first (its refusal names the parse rule); a
+        // name is checked by the document's law first.
+        let file = matches!(next, ThemeRef::File(_));
+        if !file && let Err(why) = check_theme(&next) {
             self.refuse(ErrorScope::Setup, format!("theme not selected: {why}"));
             return;
         }
-        if let Err(why) = check_theme(&next) {
+        // The parse and the colour-vision gate run at the pick, before
+        // anything is set (#5964, as `select_color_vision` does): a theme
+        // the active remap cannot read is refused and changes nothing.
+        let tokens = match theme_files::resolve(&mut self.theme_cache, &next) {
+            Ok((tokens, _)) => tokens,
+            Err(why) => {
+                self.refuse(ErrorScope::Setup, format!("theme not selected: {why}"));
+                return;
+            }
+        };
+        if let Some(why) = colorvision::gate(color_vision_of(&self.world), &tokens) {
+            self.refuse(ErrorScope::Setup, format!("theme not selected: {why}"));
+            return;
+        }
+        if file && let Err(why) = check_theme(&next) {
             self.refuse(ErrorScope::Setup, format!("theme not selected: {why}"));
             return;
         }

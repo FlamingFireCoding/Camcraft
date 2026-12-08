@@ -156,9 +156,11 @@ fn recent_dropdown_rows_expose_menu_items() {
     h.run();
     h.get_by_role_and_label(Role::Button, "Open").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::MenuItem, "kept.camproj");
-    h.get_by_role_and_label(Role::MenuItem, "Clear recent");
-    h.get_by_role_and_label(Role::MenuItem, "Browse…");
+    // #5959: the list is the kit's menu popup; its rows are kit menu rows
+    // (AccessKit role Button).
+    h.get_by_role_and_label(Role::Button, "kept.camproj");
+    h.get_by_role_and_label(Role::Button, "Clear recent");
+    h.get_by_role_and_label(Role::Button, "Browse…");
     let _ = std::fs::remove_dir_all(&d);
 }
 

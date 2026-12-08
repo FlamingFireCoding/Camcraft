@@ -105,6 +105,7 @@ mod machine_edm;
 mod machine_edm_editor;
 mod kit_table;
 mod machine_grid;
+mod machine_table;
 // pub(crate) for the same reason: `State::post_refusal` names its type.
 pub(crate) mod post_refusal;
 // #5503: the Issues card (revD slice 10); pub(crate) for the workspace's pill.
@@ -319,6 +320,7 @@ pub(crate) mod shell_window;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod shell_web;
 // #31: the 3D pass and repaint law both shells share.
+pub(crate) mod scene_gate;
 pub(crate) mod view_pass;
 // #5354: the view under the cards - the visible view's lens in the ground.
 pub(crate) mod view_lens;
@@ -339,6 +341,8 @@ pub(crate) mod display_menu;
 pub(crate) mod move_handles;
 pub(crate) mod turn_handles;
 pub(crate) mod viewport_layout;
+pub(crate) mod viewport_touch;
+pub(crate) mod viewport_trackpad;
 // #5231 (revD slice 5): the hint line under the Display pill and the
 // heights key card at the view's top-left.
 pub(crate) mod viewport_hint;
@@ -408,6 +412,8 @@ mod after_op_tests;
 mod program_info_tests;
 #[cfg(test)]
 mod post_dialog_tests;
+#[cfg(test)]
+mod post_dialog_keys_tests;
 #[cfg(test)]
 mod post_dialog_overflow_tests;
 #[cfg(test)]

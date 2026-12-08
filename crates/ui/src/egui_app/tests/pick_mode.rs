@@ -60,6 +60,18 @@ fn painted_has(h: &Harness<'static, ShellUi>, want: &str) -> bool {
     h.query_all_by_label(want).next().is_some()
 }
 
+/// #5890: Face mode says in view, not only in a tooltip, what a plain and a
+/// double click take; the other modes do not show that line.
+#[test]
+fn face_mode_shows_the_one_face_and_tangent_faces_hint_in_view() {
+    let hint = "Click: one face · Double-click: tangent faces";
+    let (mut h, _, _) = open_with_other_face();
+    assert!(painted_has(&h, hint), "Face mode paints the hint line");
+    h.state_mut().state.geo_pick = GeoPick::Edge;
+    h.run_steps(2);
+    assert!(!painted_has(&h, hint), "Edge mode keeps its own hint");
+}
+
 #[test]
 fn a_viewport_click_on_another_tab_leaves_the_selection_and_the_dialog_alone() {
     let (mut h, p, _) = open_with_other_face();

@@ -144,6 +144,9 @@ fn stamp_salted(
     if super::area_sketch::lost_picked_geometry(world, src, params) {
         h.write(b"picked-layer-lost-loop-5609");
     }
+    // #5821: the 2D start-side air entry reads a model stock's whole
+    // silhouette; only those caches read Stale once.
+    super::stamp_air_stock::write(world, setup, params, &mut h);
     // #2965: the multi-axis, rotary and cross-drill kinds answer to the
     // first-traverse law now. Only their caches read Stale once; the
     // salt above stays, so no other kind's stamp moves.
