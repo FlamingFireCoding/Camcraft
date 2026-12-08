@@ -68,6 +68,14 @@ fn one_verdict_job_needs_a_record_from_every_lane() {
     assert!(verdict.contains("needs: gate"), "it waits for every lane");
     assert!(verdict.contains("actions: read"), "it reads the lane artifacts");
     assert!(verdict.contains("cargo xtask gate-verdict lanes"), "the records make one verdict");
+    assert!(
+        verdict.contains("find lanes -mindepth 2 -name lane-result.tsv"),
+        "the verdict finds each lane record at the depth the artifact has:\n{verdict}"
+    );
+    assert!(
+        !verdict.contains("lanes/cut-lane-*/lane-result.tsv"),
+        "a one-directory glob misses the lane record (the BLOCKER of e8632e3d2):\n{verdict}"
+    );
     assert!(verdict.contains("name: cut-tip-v${{ inputs.version }}"), "the tag stage's artifact");
     assert!(verdict.contains("gate-logs-v${{ inputs.version }}"), "the lane logs, as one set");
     assert!(

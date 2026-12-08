@@ -40,7 +40,9 @@ fn a_foreign_runner_is_refused_by_name() {
 #[test]
 fn an_empty_list_and_a_long_list_are_refused() {
     let err = lanes("[]", 16).expect_err("empty");
-    assert!(err.contains("empty list"), "{err}");
+    assert!(err.contains("not a non-empty list"), "{err}");
+    let err = lanes("{}", 16).expect_err("not an array");
+    assert!(err.contains("not a non-empty list") && !err.contains("is an empty list"), "{err}");
     let long: String = format!(
         "[{}]",
         vec![r#"["self-hosted","camcraft-cut"]"#; 17].join(",")

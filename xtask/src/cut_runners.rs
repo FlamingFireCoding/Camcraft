@@ -35,7 +35,7 @@ pub fn lanes(text: &str, max: usize) -> Result<Vec<String>, String> {
     let parsed = json::parse(text).ok_or_else(|| format!("CUT_GATE_RUNNERS is not JSON: {text}"))?;
     let entries = parsed.items();
     if entries.is_empty() {
-        return Err("CUT_GATE_RUNNERS is an empty list: name at least one runner".into());
+        return Err("CUT_GATE_RUNNERS is not a non-empty list: name at least one runner".into());
     }
     if entries.len() > max {
         return Err(format!(
