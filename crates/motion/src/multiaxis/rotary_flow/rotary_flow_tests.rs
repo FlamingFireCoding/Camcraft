@@ -676,6 +676,38 @@ fn the_guard_still_refuses_a_move_that_sweeps_the_angled_end() {
 }
 
 #[test]
+fn side_turns_reads_windings_about_the_axis() {
+    // #6076: the exposed kernel read. A closed ring is one whole
+    // turn; a one-pitch helix is one; a half arc is half; a ring
+    // walked backwards reads MINUS one - the sign is the walk's own
+    // read, and whole turns close either way (the review's NIT).
+    let ax = Axis { origin: p3(0.0, 0.0, 0.0), dir: p3(1.0, 0.0, 0.0) };
+    let ring: Vec<Point3> = (0..=12)
+        .map(|i| {
+            let th = TAU * i as f64 / 12.0;
+            p3(5.0, 8.0 * th.cos(), 8.0 * th.sin())
+        })
+        .collect();
+    let turns = side_turns(&ring, &ax).expect("ring unwinds");
+    assert!((turns - 1.0).abs() < 1e-9, "a closed ring is one turn: {turns}");
+    let mut rev = ring.clone();
+    rev.reverse();
+    let turns = side_turns(&rev, &ax).expect("reversed ring unwinds");
+    assert!((turns + 1.0).abs() < 1e-9, "a backwards ring reads minus one: {turns}");
+    let arc: Vec<Point3> = ring[..=6].to_vec();
+    let turns = side_turns(&arc, &ax).expect("arc unwinds");
+    assert!((turns - 0.5).abs() < 1e-9, "the half arc is half a turn: {turns}");
+    let helix = wall_helix(8.0, 2.0, 10.0, 16);
+    let turns = side_turns(&helix, &ax).expect("helix unwinds");
+    assert!((turns - 1.0).abs() < 1e-9, "one pitch is one turn: {turns}");
+    // A chain through the axis line reads None - the generation
+    // refusals name that pick at its own vertex, this read never
+    // guesses past one.
+    let on_axis = vec![p3(5.0, 0.0, 0.0), p3(6.0, 8.0, 0.0)];
+    assert!(side_turns(&on_axis, &ax).is_none(), "on-axis picks are None");
+}
+
+#[test]
 fn closed_pairs_reanchor_their_walk_and_the_band_reads_its_offset() {
     // #6076 (the oval part's false "the band is narrower than the
     // tool"): a closed side chain's start vertex is the pick order's

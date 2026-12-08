@@ -177,3 +177,62 @@ fn a_run_wider_than_the_step_is_filled_on_its_edge() {
     let want = (span / step).ceil() as usize + 1;
     assert_eq!(out.len(), want, "filled at the step: {out:?} vs step {step}");
 }
+
+/// The closure tolerance read RANGE-wide (the review's probe gap:
+/// the shipped fixtures' partial arcs wind under half a turn, so
+/// `t.round() == 0` refused them whatever the margin was). A side
+/// that winds 0.7 or 1.4 turns, and one just inside or just
+/// outside the margin of a whole turn, each answer through the
+/// margin's own side of the law.
+#[test]
+fn the_closure_margin_holds_across_its_range() {
+    let ax = crate::multiaxis::axis::Axis { origin: p(0.0, 0.0, 0.0), dir: p(1.0, 0.0, 0.0) };
+    // A helical run about X: one turn samples 24 azimuth vertices,
+    // so side_turns reads the winding exact.
+    let winding = |turns: f64| -> Vec<String> {
+        let n = ((turns.abs() * 24.0).ceil() as usize).max(8);
+        let ch: Vec<Point3> = (0..=n)
+            .map(|i| {
+                let a = TAU * turns * i as f64 / n as f64;
+                p(10.0 * i as f64 / n as f64, 8.0 * a.cos(), 8.0 * a.sin())
+            })
+            .collect();
+        closure_notes(&[ch], &ax)
+    };
+    // Whole turns close, forward, backward and multi-lap.
+    for t in [1.0, -1.0, 2.0, -3.0] {
+        assert!(winding(t).is_empty(), "{t} turns must close without a note: {:?}", winding(t));
+    }
+    // Inside the margin (on either side of a whole turn) closes too.
+    let inside = 1.0 - 0.6 * CLOSURE_TOL_TURNS;
+    assert!(winding(inside).is_empty(), "{inside} is inside the margin");
+    assert!(winding(-(1.0 + 0.4 * CLOSURE_TOL_TURNS)).is_empty());
+    // Outside it refuses by name - the 0.7 and 1.4 turns the probe
+    // left untested, and one hair past the margin.
+    for t in [0.7, 1.4, -(1.0 + 1.4 * CLOSURE_TOL_TURNS)] {
+        let notes = winding(t);
+        assert_eq!(notes.len(), 1, "{t} turns must refuse: {notes:?}");
+        let n = &notes[0];
+        assert!(n.contains("Side A"), "the side is named: {n}");
+        assert!(
+            n.contains(&format!("winds {:.2} turns", t.round_to_hundredths())),
+            "the stated winding is {t}'s own: {n}"
+        );
+        assert!(n.contains("falls back to the lap band"), "the fallback is named: {n}");
+    }
+    // A partial under half a turn is refused whatever a looser
+    // margin could round: 0.04 turns is not a closure either.
+    let tiny = winding(0.04);
+    assert_eq!(tiny.len(), 1, "0.04 turns is not a whole number: {tiny:?}");
+    assert!(tiny[0].contains("winds 0.04 turns"), "{:?}", tiny[0]);
+}
+
+trait RoundToHundredths {
+    fn round_to_hundredths(self) -> f64;
+}
+
+impl RoundToHundredths for f64 {
+    fn round_to_hundredths(self) -> f64 {
+        (self * 100.0).round() / 100.0
+    }
+}

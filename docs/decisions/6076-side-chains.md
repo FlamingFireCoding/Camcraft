@@ -107,3 +107,41 @@ would move those three calls. The byte-identity for already-paired
 sets (`j = 0` means untouched) is pinned by the unchanged Lift digest,
 lap pass-count and three-ring pins.
 
+## #6076 - the turns read unwinds against the PREVIOUS point
+
+**Chosen:** `side_turns` (the exposed kernel read the closure account
+uses) unwinds each point's azimuth against the PREVIOUS point, the
+unwrap module's own continuous-track law (`unwrap_near`'s parameter is
+`prev`), not against the chain's first azimuth.
+
+**Why:** the review's SHOULD-FIX said the closure tolerance was not
+pinned - raising `CLOSURE_TOL_TURNS` 0.05 to 10.0 kept every shipped
+test green. Pinning the margin RANGE-wide (0.7/1.4-turn sides, just
+inside/outside the margin) caught a deeper defect the review had not
+named: the shipped read folded every point into a half turn of the
+START azimuth, so a side winding 0.7 turns read -0.30 turns and a
+closed one-turn side - the maintainer's whole-loop pick itself - read
+0.00. Every whole-loop pick therefore got a false "not a whole number
+of turns ... falls back to the lap band" note. No shipped test noticed
+because the fixtures' partial arcs wind under half a turn, where both
+readings coincide, and the closure notes are notes only - the band's
+full wrap comes from the pairing law.
+
+**Considered and dropped:**
+- Keeping the against-first read and only pinning its behavior.
+  Dropped: it misnames the feature's own flagship case (whole loops)
+  as not closing - a wrong record in the program notes, against the
+  Prime Directive's "never hide a diagnostic / never state a wrong
+  one" spirit.
+- Measuring turns from the unwrapped `Unwrapped.th` track. Dropped:
+  the read must work on the RAW chain before the kernel normalizes
+  (winding reversals, lap), and `Unwrapped` is private to the kernel;
+  the inline sequential walk over world points with `unwrap_near` is
+  the same law with no new door.
+
+**Cost to change later:** one loop in `side_turns`; the app's
+`closure_notes` and the app unit pins (`the_closure_margin_holds_
+across_its_range`) and the motion unit pin
+(`side_turns_reads_windings_about_the_axis`) read only its exposed
+contract: whole turns close either sign, a partial refuses by name
+with its own stated winding.

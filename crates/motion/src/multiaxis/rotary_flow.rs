@@ -460,7 +460,16 @@ pub fn side_turns(ch: &[Point3], ax: &Axis) -> Option<f64> {
         return None;
     }
     let b = rotary_flow_unwrap::basis(ax).ok()?;
+    // The unwrap module's own law: the track is CONTINUOUS, each
+    // point unwound against the PREVIOUS one (`unwrap_near`'s
+    // parameter is `prev`). Unwinding against the FIRST azimuth is
+    // not that law: it folds every point into a half turn of the
+    // start, so a side that winds 0.7 turns reads -0.30 and a closed
+    // one-turn side reads 0.00 - the closure note then misnames a
+    // closing side as not closing (#6076, the tolerance pin that
+    // caught it).
     let mut first: Option<f64> = None;
+    let mut prev: Option<f64> = None;
     let mut last = 0.0f64;
     for q in ch {
         super::retip::radial_at(ax, *q)?;
@@ -468,8 +477,9 @@ pub fn side_turns(ch: &[Point3], ax: &Axis) -> Option<f64> {
         let s = d.dot(ax.dir);
         let w = d - Point3::new(ax.dir.x * s, ax.dir.y * s, ax.dir.z * s);
         let raw = w.dot(b.e2).atan2(w.dot(b.e1));
-        let t = first.map_or(raw, |p| rotary_flow_unwrap::unwrap_near(raw, p));
+        let t = prev.map_or(raw, |p| rotary_flow_unwrap::unwrap_near(raw, p));
         first.get_or_insert(t);
+        prev = Some(t);
         last = t;
     }
     Some((last - first.unwrap_or(0.0)) / TAU)
