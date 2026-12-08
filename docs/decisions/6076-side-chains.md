@@ -145,3 +145,34 @@ across_its_range`) and the motion unit pin
 (`side_turns_reads_windings_about_the_axis`) read only its exposed
 contract: whole turns close either sign, a partial refuses by name
 with its own stated winding.
+
+## #6076 - round-2 review (uma-talice, head f53d2af78): the laws move into their own module
+
+The findings were file shape, not behavior (AGENTS.md **400-line files**;
+**New tests join a directory suite**). One decision, with the options dropped:
+
+- **New sibling module `crates/motion/src/multiaxis/rotary_flow_pair.rs`**
+  holds the pairing helpers (`closed_ring`, `pair_rotation`,
+  `rotated_closed`, moved verbatim), the band loop's block extracted as
+  `reanchor_pair` (it now carries the note sentence naming the pair by
+  guide-chain number), and the `side_turns` read. The band loop keeps an
+  eight-line call and the `!lap` guard - the lap's second boundary is
+  `lap_of`'s made-up track and `clean` has no entry to index it.
+  `rotary_flow_unwrap.rs` returns to main's exact bytes (354 lines, empty
+  diff); `rotary_flow.rs` keeps only the call-site wiring. Dropped:
+  keeping the helpers in `rotary_flow_unwrap` (427 lines - the BLOCKER)
+  and `side_turns` in `rotary_flow.rs` (487 then - the BLOCKER).
+- **Tests ride a new sibling file `rotary_flow_pair_tests.rs`** (the
+  `side_chains_tests.rs` `#[path]` pattern): both motion pins moved
+  verbatim; the fixtures (`ball`, `params`, `mitered_tube`, `wall_helix`)
+  are recreated local - test layers keep their fixtures independent.
+  `rotary_flow_tests.rs` returns to its reviewed size.
+- **The app pins stay top-level as `rotary_flow_sides.rs`** - the rule's
+  own route: a new top-level file in `crates/*/tests/` needs a one-line
+  reason in the PR body, and the body carries it. There is no rotary-flow
+  directory suite to join: the app's whole Rotary Flow family
+  (`rotary_flow_band`, `rotary_flow_lap`, `mcp_rotary_flow`) is top-level,
+  and a single-purpose directory suite would add another test binary on
+  top. The file came under 400 lines (399) by factoring the band width and
+  full-wrap assertions - stated byte for byte the same - into one
+  documented helper shared by the three pins that owe it.
