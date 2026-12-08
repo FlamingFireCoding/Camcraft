@@ -46,10 +46,12 @@ fn legacy_cache_stamps_and_programs_reopen_current() {
         let op = model::operation_of(&world, &entity).expect("operation");
         let stamp = op.stamp.expect("generated stamp").0;
         eprintln!("legacy cache stamp {name}={stamp}");
+        // Captured again at the #5781 bump of GENERATOR_OUTPUT_VERSION (3 -> 4),
+        // and at the #5640 bump (4 -> 5).
         let baseline = match name {
-            "LegacyOpen" => 1_359_490_950_518_057_140,
-            "LegacyInside" => 14_969_933_616_176_724_473,
-            "LegacyOutside" => 12_168_882_069_589_921_469,
+            "LegacyOpen" => 6_372_233_534_520_200_908,
+            "LegacyInside" => 15_757_553_245_229_891_990,
+            "LegacyOutside" => 17_538_442_823_337_311_044,
             _ => unreachable!("the fixture lists only the three legacy cases"),
         };
         assert_eq!(
