@@ -51,6 +51,8 @@ pub fn current_stamp(
 thread_local! {
     /// Test seam (#5766): digest as a document saved before the salt did.
     static SKIP_R_PLANE_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Test seam (#5617): digest as a document saved before the hidden-rest salt did.
+    static SKIP_HIDDEN_REST_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -60,6 +62,16 @@ fn skip_r_plane_salt() -> bool {
 
 #[cfg(not(test))]
 const fn skip_r_plane_salt() -> bool {
+    false
+}
+
+#[cfg(test)]
+fn skip_hidden_rest_salt() -> bool {
+    SKIP_HIDDEN_REST_SALT.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn skip_hidden_rest_salt() -> bool {
     false
 }
 
@@ -128,9 +140,13 @@ fn stamp_salted(
     if kind.mode == crate::verify::Mode::Envelope && kind.section != Section::Turning {
         h.write(b"vertical-rapid-part-4062");
     }
-    // #5617: 3D Finish hidden-rest now reads the setup stock solid; pre-fix
-    // saved caches can hold a stale blocking Envelope warning until regenerated.
-    if kind.mode == crate::verify::Mode::Envelope && kind.section == Section::Mill3D {
+    // #5617: milling Envelope and Rotary hidden-rest now reads the setup stock
+    // solid; pre-fix saved caches can hold a stale blocking Envelope warning
+    // until regenerated. Turning envelopes use `envelope_scan_turned`.
+    if matches!(kind.mode, crate::verify::Mode::Envelope | crate::verify::Mode::Rotary)
+        && kind.section != Section::Turning
+        && !skip_hidden_rest_salt()
+    {
         h.write(b"finish-envelope-hidden-rest-stock-5617");
     }
     // Closed model chamfers now verify the arcs that will post.

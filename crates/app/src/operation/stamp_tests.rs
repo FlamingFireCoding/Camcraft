@@ -373,3 +373,28 @@ fn redundant_include_cache_saved_at_version_reads_stale(saved_version: u64) {
     let err = crate::operation::generate(&back, &op, "P").map(|_| ()).expect_err("generated again it refuses");
     assert!(err.to_string().contains(crate::operation::INCLUDE_ADDS_NOTHING), "{err}");
 }
+
+#[test]
+fn hidden_rest_stock_salt_covers_milling_envelope_and_rotary_only() {
+    use crate::commands::ImportModel;
+    use crate::geometry::{Point3, cube};
+    use crate::operation::OpType as T;
+    const TOOL: &str = "EM-1000-4FL";
+    let world = crate::world::new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 10.0))));
+    h.execute(&world, AddTool::new(&world, TOOL, catalog_tool(TOOL)).expect("tool"));
+    let src = SrcRef::Entity("part".into());
+    for (ty, expect) in [
+        (T::Finish3D, true), (T::Contour5D, true), (T::Swarf, true), (T::Flow5D, true),
+        (T::RotaryContour, true), (T::RotaryParallel, true), (T::RotaryFlow, true),
+        (T::Pocket3D, false), (T::ProfileFinish, false), (T::Facing, false),
+    ] {
+        let params = crate::operation::seed_params(ty.ordinal());
+        let salted = current_stamp(&world, TOOL, &src, &params, "", None).expect("salted");
+        SKIP_HIDDEN_REST_SALT.with(|c| c.set(true));
+        let unsalted = current_stamp(&world, TOOL, &src, &params, "", None).expect("unsalted");
+        SKIP_HIDDEN_REST_SALT.with(|c| c.set(false));
+        assert_eq!(salted != unsalted, expect, "{ty:?} salt mismatch");
+    }
+}

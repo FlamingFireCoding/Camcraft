@@ -207,3 +207,58 @@ fn overlapping_closed_stock_boxes_union_without_canceling_material() {
         rep_ab.rest_mm
     );
 }
+
+fn leaning_raster(z: f64, axis: [f64; 3]) -> Vec<Move> {
+    raster(z)
+        .into_iter()
+        .map(|mut m| {
+            m.axis = Some(axis);
+            m
+        })
+        .collect()
+}
+
+#[test]
+fn leaning_axis_hidden_rest_respects_stock_and_preserves_gouge() {
+    let part = overhang_part();
+    let lean = [0.5, 0.0, 0.866_025_403_784_438_6]; // 30 deg lean in XZ
+    let mut empty_recess = slab(0.0, 2.0);
+    empty_recess.extend(slab(9.0, 10.3));
+    let solid_block = slab(0.0, 10.3);
+
+    // Flush leaning pass over the overhang top at Z = 10.0: ball center at Z = 13.0
+    // requires tip Z = 10.0 + r * (1 - cos(30 deg)) because `envelope_scan` lifts tip by r * axis.
+    let flush_z = 10.0 + 3.0 * (1.0 - lean[2]);
+    let flush = leaning_raster(flush_z, lean);
+    let none = stock_sim::envelope_scan_with_stock(&part, None, &flush, 3.0, 0.1).expect("none");
+    let empty =
+        stock_sim::envelope_scan_with_stock(&part, Some(&empty_recess), &flush, 3.0, 0.1).expect("empty");
+    let block =
+        stock_sim::envelope_scan_with_stock(&part, Some(&solid_block), &flush, 3.0, 0.1).expect("block");
+
+    assert_eq!(none.hidden, HiddenRest::Judged);
+    assert_eq!(empty.hidden, HiddenRest::Judged);
+    assert_eq!(block.hidden, HiddenRest::Judged);
+    assert!(none.rest_mm > 7.5, "unknown stock keeps uncapped hidden rest, got {}", none.rest_mm);
+    assert!(empty.rest_mm <= 0.2, "empty recess relaxes hidden rest to ~0, got {}", empty.rest_mm);
+    assert!(
+        block.rest_mm > 6.5 && block.rest_mm <= 7.01,
+        "solid block keeps ~7 mm hidden rest, got {}",
+        block.rest_mm
+    );
+    assert!(none.gouge_mm < 1e-9, "flush leaning pass gouge: {}", none.gouge_mm);
+    assert_eq!(empty.gouge_mm.to_bits(), none.gouge_mm.to_bits());
+    assert_eq!(block.gouge_mm.to_bits(), none.gouge_mm.to_bits());
+
+    // Gouging leaning pass (tip at Z = 10.0 sinks ball by r*(1 - cos 30 deg) ~ 0.402 mm)
+    // must keep the exact same gouge reading regardless of stock.
+    let gouge_pass = leaning_raster(10.0, lean);
+    let g_none = stock_sim::envelope_scan_with_stock(&part, None, &gouge_pass, 3.0, 0.1).expect("g_none");
+    let g_empty = stock_sim::envelope_scan_with_stock(&part, Some(&empty_recess), &gouge_pass, 3.0, 0.1)
+        .expect("g_empty");
+    let g_block = stock_sim::envelope_scan_with_stock(&part, Some(&solid_block), &gouge_pass, 3.0, 0.1)
+        .expect("g_block");
+    assert!(g_none.gouge_mm > 0.35, "expected ~0.402 mm gouge, got {}", g_none.gouge_mm);
+    assert_eq!(g_empty.gouge_mm.to_bits(), g_none.gouge_mm.to_bits());
+    assert_eq!(g_block.gouge_mm.to_bits(), g_none.gouge_mm.to_bits());
+}
