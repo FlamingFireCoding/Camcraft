@@ -20,14 +20,18 @@
 //!   and the band falls back to the sides as picked, the note naming
 //!   the fallback;
 //! - the side door the panel chips read agrees with the sides the
-//!   program cuts.
+//!   program cuts;
+//! - closed-side pairing: a pick order that started at a mismatched
+//!   corner, or ran the loop backwards, still pairs the closed pair
+//!   vertex to vertex - the band reads the loops' own offset again,
+//!   the note names the re-anchor, and the full wrap is machined.
 //!
 //! Provenance: our own fixture over our own commands; the oval is a
 //! plain arc-and-straight cross-section. Nothing of vendor binaries.
 //!
 //! Gate map: covers app::operation (the side grouping, the
-//! RotaryFlow arm's closure read), camcraft-motion (side_turns),
-//! app::model (features, toolpath).
+//! RotaryFlow arm's closure read), camcraft-motion (rotary_flow_pair:
+//! the pairing law, side_turns), app::model (features, toolpath).
 
 mod common;
 
@@ -144,8 +148,7 @@ fn oval_world() -> World {
     world
 }
 
-/// The azimuth of a point (its y, z) about the stated X axis, wrapped
-/// to [0, TAU).
+/// The azimuth of a point (its y, z) about the stated X axis, in [0, TAU).
 fn azimuth(y: f64, z: f64) -> f64 {
     z.atan2(y).rem_euclid(TAU)
 }
@@ -211,6 +214,35 @@ fn notes(world: &World) -> Vec<String> {
     model::toolpath_of(world, &e).expect("a cached path").path.notes
 }
 
+/// The band the side picks owe: ONE band, at the two loops' own
+/// axial offset (29 to 35 mm wide over the oval, read 33 to 37 at
+/// the pass line), and EVERY azimuth about the axis machined - the
+/// no-sliver law at both ends, not just the seam.
+fn assert_band_and_full_wrap(world: &World) {
+    let notes = notes(world);
+    let width: f64 = notes
+        .iter()
+        .find(|n| n.contains("band 1 spans"))
+        .and_then(|n| n.split("band 1 spans ").nth(1)?.split(" mm").next()?.parse().ok())
+        .expect("the band's width is stated");
+    assert!(notes.iter().any(|n| n.contains("band 1 spans")) && !notes.iter().any(|n| n.contains("band 2 spans")), "the sides did not span ONE band: {notes:?}");
+    assert!((33.0..=37.0).contains(&width), "the band width {width} is not the loops' own offset");
+    let e = model::find_by_name(world, "OP").expect("op");
+    let ms = model::toolpath_of(world, &e).expect("a cached path").path.moves;
+    let mut azs: Vec<f64> = ms
+        .iter()
+        .filter(|m| m.kind != MoveKind::Rapid)
+        .map(|m| azimuth(m.to.y, m.to.z))
+        .collect();
+    assert!(azs.len() > 50, "a wrap of cut moves, got {}", azs.len());
+    azs.sort_by(|a, b| a.total_cmp(b));
+    let mut worst = TAU + azs[0] - azs[azs.len() - 1];
+    for w in azs.windows(2) {
+        worst = worst.max(w[1] - w[0]);
+    }
+    assert!(worst < 0.35, "an azimuth of the wrap is left unmachined: worst gap {worst:.3} rad");
+}
+
 #[test]
 fn the_whole_end_loops_group_into_two_sides_and_cover_the_wrap() {
     // The maintainer's fix: the arcs and the straights of BOTH ends,
@@ -240,35 +272,7 @@ fn the_whole_end_loops_group_into_two_sides_and_cover_the_wrap() {
         notes.iter().any(|n| n.contains("group into 2 sides - Side A, Side B")),
         "the notes do not state the two sides: {notes:?}"
     );
-    assert!(
-        notes.iter().any(|n| n.contains("band 1 spans")) && !notes.iter().any(|n| n.contains("band 2 spans")),
-        "the sides did not span ONE band: {notes:?}"
-    );
-    // The band's developed width is the two loops' axial offset (29 to
-    // 35 mm over the oval) - a phase the grouping had misread would
-    // widen it past that.
-    let width: f64 = notes
-        .iter()
-        .find(|n| n.contains("band 1 spans"))
-        .and_then(|n| n.split("band 1 spans ").nth(1)?.split(" mm").next()?.parse().ok())
-        .expect("the band's width is stated");
-    assert!((33.0..=37.0).contains(&width), "the band width {width} is not the loops' own offset");
-    // The no-sliver law at BOTH ends: the cut tips visit every
-    // azimuth about the axis - the whole wrap, not the arcs' part.
-    let e = model::find_by_name(&world, "OP").expect("op");
-    let ms = model::toolpath_of(&world, &e).expect("a cached path").path.moves;
-    let mut azs: Vec<f64> = ms
-        .iter()
-        .filter(|m| m.kind != MoveKind::Rapid)
-        .map(|m| azimuth(m.to.y, m.to.z))
-        .collect();
-    assert!(azs.len() > 50, "a wrap of cut moves, got {}", azs.len());
-    azs.sort_by(|a, b| a.total_cmp(b));
-    let mut worst = TAU + azs[0] - azs[azs.len() - 1];
-    for w in azs.windows(2) {
-        worst = worst.max(w[1] - w[0]);
-    }
-    assert!(worst < 0.35, "an azimuth of the wrap is left unmachined: worst gap {worst:.3} rad");
+    assert_band_and_full_wrap(&world);
 }
 
 /// #6076 fix pin (the maintainer's oval part, second report): picking
@@ -297,31 +301,12 @@ fn closed_sides_picked_at_mismatched_corners_pair_vertex_to_vertex() {
     add_op(&world, SrcRef::Selection(picks));
     generate(&world);
     assert!(is_ok(&world), "mismatched pick start refused: {:?}", notes(&world));
-    let notes = notes(&world);
-    let width: f64 = notes
-        .iter()
-        .find(|n| n.contains("band 1 spans"))
-        .and_then(|n| n.split("band 1 spans ").nth(1)?.split(" mm").next()?.parse().ok())
-        .expect("the band's width is stated");
-    assert!((33.0..=37.0).contains(&width), "the band width {width} is not the loops' own offset");
     assert!(
-        notes.iter().any(|n| n.contains("winds from the vertex nearest")),
-        "the pairing law does not say it re-anchored the closed side: {notes:?}"
+        notes(&world).iter().any(|n| n.contains("winds from the vertex nearest")),
+        "the pairing law does not say it re-anchored the closed side: {:?}",
+        notes(&world)
     );
-    let e = model::find_by_name(&world, "OP").expect("op");
-    let ms = model::toolpath_of(&world, &e).expect("a cached path").path.moves;
-    let mut azs: Vec<f64> = ms
-        .iter()
-        .filter(|m| m.kind != MoveKind::Rapid)
-        .map(|m| azimuth(m.to.y, m.to.z))
-        .collect();
-    assert!(azs.len() > 50, "a wrap of cut moves, got {}", azs.len());
-    azs.sort_by(|a, b| a.total_cmp(b));
-    let mut worst = TAU + azs[0] - azs[azs.len() - 1];
-    for w in azs.windows(2) {
-        worst = worst.max(w[1] - w[0]);
-    }
-    assert!(worst < 0.35, "an azimuth of the wrap is left unmachined: worst gap {worst:.3} rad");
+    assert_band_and_full_wrap(&world);
 }
 
 #[test]
