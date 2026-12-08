@@ -59,6 +59,7 @@ use super::rotary_flow_checks::{validate_axis, validate_facets, validate_numbers
 use super::rotary_flow_cross::refuse_crossed_set;
 use super::rotary_flow_emit::Emitter;
 use super::rotary_flow_guard::prove_path;
+use super::rotary_flow_pair;
 use super::rotary_flow_pass::{boxes_of, flow_pass};
 use super::rotary_flow_ramp::{SeamLink, seam_link};
 use super::rotary_flow_set::{
@@ -276,40 +277,15 @@ pub fn rotary_flow(
     for k in 0..tracks.len() - 1 {
         let a = &tracks[k];
         let mut b = tracks[k + 1].clone();
-        // #6076 (the oval part's tool-no-fit): a closed side chain's
-        // start vertex is the pick order's accident. Both boundaries
-        // closed rings re-anchor the second's walk at its vertex
-        // nearest the first's start azimuth, so matched places pair
-        // vertex to vertex - the band then reads its own width, not a
-        // skew wound by the picks' start. An open chain's start is
-        // its own endpoint and stays put. (`lap` is the single-chain
-        // case, where `clean` has no second entry to index.)
-        let both_closed = !lap
-            && rotary_flow_unwrap::closed_ring(&clean[k], eps2)
-            && rotary_flow_unwrap::closed_ring(&clean[k + 1], eps2);
-        if both_closed {
-            let j = rotary_flow_unwrap::pair_rotation(a.th[0], ax, &basis, &clean[k + 1]);
-            if j > 0 {
-                let mut rb = rotary_flow_unwrap::unwrap(
-                    ax,
-                    &basis,
-                    &rotary_flow_unwrap::rotated_closed(&clean[k + 1], j),
-                );
-                // The re-anchor re-reads the CHAIN, whose winding
-                // the mesh chose; the #2829 normalization chose
-                // the TRACK's. Apply the same law to the new
-                // walk: a pair must wind the same way either way.
-                if rotary_flow_unwrap::opposite_sense(a, &rb) {
-                    rb.reverse();
-                }
-                b = rb;
-                notes.push(format!(
-                    "Rotary Flow: guide chain {} winds from the vertex nearest guide chain \
-                     {}'s start - a closed side pairs vertex to vertex, not pick to pick",
-                    k + 2,
-                    k + 1,
-                ));
-            }
+        // #6076 (the oval part's tool-no-fit): a closed side pair
+        // re-anchors vertex to vertex - the law, the why and the
+        // note stand with `reanchor_pair`. (`lap` keeps its own
+        // second boundary: `clean` has no entry to index.)
+        if !lap {
+            rotary_flow_pair::reanchor_pair(
+                k, a, &mut b, &clean[k], &clean[k + 1], ax, &basis, eps2,
+                &mut notes,
+            );
         }
         let shift = if lap && k == 0 {
             0.0
@@ -556,44 +532,4 @@ pub fn rotary_flow(
     // reads the sweep the controller rides, not a coarser chord.
     prove_path(&path, facets, &boxes, r, tol_chord * 0.25)?;
     Ok(path)
-}
-
-/// One guide chain's winding about the stated axis, in TURNS (#6076):
-/// the unwrap's own azimuth span, read end to end over one turn - the
-/// same unwinding the band cut walks, so a closure read and the
-/// machined band can never disagree. A side that closes about the
-/// axis winds a whole number of turns: a closed ring reads exactly
-/// one, a helical edge that runs one pitch reads one, and a partial
-/// arc reads its own fraction. `None` when the chain cannot be
-/// unwrapped here - a non-finite point, a point on the axis line, or
-/// no points at all; the kernel's own generation refusals name each
-/// of those at its own vertex, so this read never guesses past one.
-pub fn side_turns(ch: &[Point3], ax: &Axis) -> Option<f64> {
-    if ch.is_empty() || ch.iter().any(|q| !q.is_finite()) {
-        return None;
-    }
-    let b = rotary_flow_unwrap::basis(ax).ok()?;
-    // The unwrap module's own law: the track is CONTINUOUS, each
-    // point unwound against the PREVIOUS one (`unwrap_near`'s
-    // parameter is `prev`). Unwinding against the FIRST azimuth is
-    // not that law: it folds every point into a half turn of the
-    // start, so a side that winds 0.7 turns reads -0.30 and a closed
-    // one-turn side reads 0.00 - the closure note then misnames a
-    // closing side as not closing (#6076, the tolerance pin that
-    // caught it).
-    let mut first: Option<f64> = None;
-    let mut prev: Option<f64> = None;
-    let mut last = 0.0f64;
-    for q in ch {
-        super::retip::radial_at(ax, *q)?;
-        let d = *q - ax.origin;
-        let s = d.dot(ax.dir);
-        let w = d - Point3::new(ax.dir.x * s, ax.dir.y * s, ax.dir.z * s);
-        let raw = w.dot(b.e2).atan2(w.dot(b.e1));
-        let t = prev.map_or(raw, |p| rotary_flow_unwrap::unwrap_near(raw, p));
-        first.get_or_insert(t);
-        prev = Some(t);
-        last = t;
-    }
-    Some((last - first.unwrap_or(0.0)) / TAU)
 }
