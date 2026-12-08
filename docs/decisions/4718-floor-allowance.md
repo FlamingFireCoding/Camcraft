@@ -15,7 +15,7 @@ Regeneration and posting refuse that Face until the operator sets Top Z
 or clears the allowance.
 
 Projects and cut recipes with no saved allowance load with zero floor
-stock. A nonzero allowance requires project version 92 or cut recipe
+stock. A nonzero allowance requires project version 96 or cut recipe
 library version 2. An older CamCraft refuses the whole recipe library
 while any recipe has nonzero floor stock. A library with only zero
 allowances uses version 1.

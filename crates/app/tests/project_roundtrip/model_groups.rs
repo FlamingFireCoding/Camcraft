@@ -302,7 +302,7 @@ fn model_groups_and_floor_stock_keep_both_records_and_the_highest_version() {
     use camcraft_app::commands::{AddTool, CreateOperation};
     use camcraft_app::operation::{OpParams, OpType, SrcRef, seed_params};
     use camcraft_app::tools::catalog;
-    for (group, floor_stock, expected) in [(true, 0.0, 91), (false, 0.5, 92), (true, 0.5, 92)] {
+    for (group, floor_stock, expected) in [(true, 0.0, 91), (false, 0.5, 96), (true, 0.5, 96)] {
         let world = if group {
             group_world(false)
         } else {

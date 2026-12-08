@@ -118,7 +118,7 @@ struct WebShell {
     icons: Option<icons::IconSet>,
     viewport_points: [f32; 2],
     left_press: Option<[f32; 2]>,
-    scene_digest: u64,
+    scene_gate: super::scene_gate::SceneGate,
     title: String,
     first_frame_said: bool,
     state: State,
@@ -142,10 +142,13 @@ impl WebShell {
         let (vw, vh) = view_pass::target_extent(viewport_points, f64::from(cc.egui_ctx.pixels_per_point()));
         let mut view = View3D::new(&rs.device, VIEW3D_FORMAT, vw, vh);
         let scene = world::collect(&state);
-        let scene_digest = scene.digest();
+        let mut scene_gate = super::scene_gate::SceneGate::default();
+        let _ = scene_gate.changed(&scene);
         view.set_document(&rs.device, &rs.queue, &scene.parts);
         view.set_shade(&rs.device, &rs.queue, &scene.shade);
         view.set_overlay(&rs.device, &rs.queue, &scene.overlay.flat());
+        view.set_arrows(&rs.device, &rs.queue, &scene.arrows.flat());
+        view.set_marks(&rs.device, &rs.queue, &scene.marks.flat());
         let view_tex =
             rs.renderer
                 .write()
@@ -177,7 +180,7 @@ impl WebShell {
             icons: None,
             viewport_points,
             left_press: None,
-            scene_digest,
+            scene_gate,
             title: String::new(),
             first_frame_said: false,
             state,
@@ -218,11 +221,13 @@ impl eframe::App for WebShell {
         };
         let (device, queue) = (&rs.device, &rs.queue);
         let scene = world::collect(&self.state);
-        view_pass::sync_scene(&mut self.view, device, queue, &scene, &mut self.scene_digest);
+        view_pass::sync_scene(&mut self.view, device, queue, &scene, &mut self.scene_gate);
 
         // Size the 3D target from last frame's layout, like the native shell.
         let scale = f64::from(ui.ctx().pixels_per_point()).clamp(0.1, 8.0);
-        let want = view_pass::target_extent(self.viewport_points, scale);
+        // #5354: the ground under the cards when the view lies in it.
+        let points = super::view_lens::target_points(self.state.viewport_rect, self.state.ground_rect, self.viewport_points);
+        let want = view_pass::target_extent(points, scale);
         if view_pass::fit_target(&mut self.view, device, want) {
             // Rebind the SAME egui texture id to the recreated view.
             rs.renderer.write().update_egui_texture_from_wgpu_texture(
@@ -232,6 +237,8 @@ impl eframe::App for WebShell {
                 self.view_tex,
             );
         }
+        // #5354 review: the frame's ONE lens decision, for the target as sized.
+        super::view_lens::settle(&mut self.state, self.view.extent());
         if self.icons.is_none() {
             self.icons = Some(icons::IconSet::load(ui.ctx()));
         }

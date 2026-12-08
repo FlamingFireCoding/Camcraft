@@ -15,9 +15,12 @@ pub(crate) mod guide;
 mod row_name;
 mod form;
 mod scroll_gutter;
+mod searchable_combo;
 mod solidcraft;
 // #655: the two icons that the kit paints inside its controls.
 mod kit_icons;
+// #5953: the words that the kit reads by id.
+mod kit_text;
 // #2516: Tab, Shift+Tab and Enter over the pane's value fields.
 pub mod field_ring;
 // #1122: the page status banner and the action bar (split from `form`).
@@ -26,11 +29,16 @@ pub(crate) use controls::*;
 pub(crate) use form::*;
 pub(crate) use status::*;
 pub(crate) use row_name::*;
-pub(crate) use scroll_gutter::keep_scroll_gutter;
+pub(crate) use searchable_combo::{SearchItem, searchable_combo};
 pub(crate) use kit_icons::ensure_installed as ensure_kit_icons;
+#[cfg(test)]
+pub(crate) use kit_text::KIT_CLOSE;
+pub(crate) use scroll_gutter::{band_reserve, keep_scroll_gutter, note_band};
 pub(crate) use solidcraft::{kit_bevel, kit_button, kit_checkbox, kit_dropdown, kit_frame_start, kit_number_field_preserving, kit_primary, solidcraft_check_row};
 #[cfg(test)]
 mod banner_tests;
+#[cfg(test)]
+mod form_seam_families;
 #[cfg(test)]
 mod form_seam_tests;
 #[cfg(test)]
@@ -55,7 +63,7 @@ pub(crate) enum ViewRow {
     Reset,
 }
 
-const ROWS: [ViewRow; 7] = [
+pub(crate) const ROWS: [ViewRow; 7] = [
     ViewRow::Viewport,
     ViewRow::Panel(Panel::Browser),
     ViewRow::Panel(Panel::Properties),
@@ -65,7 +73,7 @@ const ROWS: [ViewRow; 7] = [
     ViewRow::Reset,
 ];
 
-fn row_label(r: ViewRow) -> &'static str {
+pub(crate) fn row_label(r: ViewRow) -> &'static str {
     match r {
         ViewRow::Viewport => "Viewport",
         ViewRow::Panel(Panel::Browser) => "Browser",

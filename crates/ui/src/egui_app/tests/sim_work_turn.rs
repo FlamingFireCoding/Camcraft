@@ -3,9 +3,16 @@
 //! machine frame); one display frame shares the turn between the
 //! marker, the cached toolpath lines, the model and the ground shadow;
 //! and the turned geometry is cached under its actual inputs - a
-//! paused playhead computes nothing again, a scrubbed one rebuilds.
+//! paused playhead computes nothing again, a scrubbed one rebuilds. A
+//! path and its direction arrows (#2261) are one turn entry.
 //! No pixels: positions and counters only. Provenance: our own tests
 //! over our own display transform; no vendor material consulted.
+
+// #4500: the transport bar states the tilt chain's joint words; the
+// module itself carries the details. Declared here, not in `tests.rs`,
+// which holds a `source_size` budget at its limit (the review of
+// #5250: add no line to a budgeted file at its limit).
+mod sim_rotary_words;
 
 use std::sync::Arc;
 
@@ -40,6 +47,7 @@ fn posed_script(op: &str, work: Option<WorkTurn>) -> Script {
         abc: ([90.0, 0.0, 0.0], [90.0, 0.0, 0.0]),
         pl: 1.0,
         rl: 0.0,
+        rot: None,
         work,
     });
     sc.cum.push(1.0);
@@ -383,4 +391,30 @@ fn a_paused_playhead_turns_no_geometry_again_and_a_scrub_does() {
     state.sim = Some(Sim { t: 0.5, playing: false, speed: 1.0 });
     let _ = world::collect(&state);
     assert_eq!(state.frame_cache.turned_verts.builds(), builds + 2, "a moved source builds its turn again");
+}
+
+/// #2261 review finding 1: a path's lines, arrows and marks are one
+/// work-turn entry, so each visible path takes one slot of the turn cache
+/// and a paused playhead turns none of them again. The arrows ride the
+/// same turn as their lines.
+#[test]
+fn a_paused_playhead_turns_a_path_with_its_arrows_once() {
+    let mut state = State::new();
+    super::world::seed(&mut state);
+    play(&mut state, posed_script("Contour1", Some(work())));
+    let before = state.frame_cache.turned_lines.builds();
+    let scene = world::collect(&state);
+    assert!(!scene.arrows.is_empty(), "the seed's Contour1 shows its direction");
+    assert_eq!(state.frame_cache.turned_lines.builds(), before + 1, "one turn entry for the lines and the arrows");
+    for _ in 0..8 {
+        let _ = world::collect(&state);
+    }
+    assert_eq!(state.frame_cache.turned_lines.builds(), before + 1, "a paused playhead turns no path again");
+    let view = crate::work_turn::play_view(&state).expect("the play view");
+    let turned = scene.arrows.flat();
+    state.sim = None;
+    let mut expected = world::collect(&state).arrows.flat();
+    assert_ne!(expected, turned, "the turn moved the arrows");
+    crate::work_turn::turn_lines(&mut expected, Some(&view));
+    assert_eq!(turned, expected, "the arrows wear their path's turn");
 }
