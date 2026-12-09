@@ -369,7 +369,16 @@ fn digest(path: &Toolpath) -> u64 {
 }
 
 fn flow_digest(chains: &[Vec<Point3>], facets: &[Triangle], q: &RotaryFlowParams<'_>) -> u64 {
-    digest(&rotary_flow(chains, facets, &axis(), q, &AxisControl::default()).unwrap())
+    let mut path = rotary_flow(chains, facets, &axis(), q, &AxisControl::default()).unwrap();
+    // #6323 changed only the exit's kind: with no stock stated it feeds
+    // to the clearance point the pre-#6323 rapid reached (pinned in
+    // `tests/rotary_flow/stock_exit.rs`). Read back as that rapid, the
+    // band loop this digest pins stays bit for bit.
+    if let Some(m) = path.moves.last_mut().filter(|m| m.kind == MoveKind::Feed) {
+        m.kind = MoveKind::Rapid;
+        m.feed = None;
+    }
+    digest(&path)
 }
 
 #[test]
@@ -491,7 +500,7 @@ fn the_spiral_link_never_leaves_the_cut_inside_a_band() {
     let plunges = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge).count();
     let rapids = path.moves.iter().filter(|m| m.kind == MoveKind::Rapid).count();
     assert_eq!(plunges, 1, "the spiral band hopped between passes: {:?}", path.notes);
-    assert_eq!(rapids, 2, "the spiral band indexed between passes: {:?}", path.notes);
+    assert_eq!(rapids, 1, "the spiral band indexed between passes: {:?}", path.notes);
     // The control: the same band with Lift hops at every pass.
     let lifted = rotary_flow(&[front(), inner()], &facets, &axis(), &params(&t), &AxisControl::default())
         .unwrap();
@@ -526,8 +535,8 @@ fn the_spiral_seam_connects_pass_end_to_next_pass_start() {
     q.link_style = RotaryLinkStyle::Spiral;
     let path = rotary_flow(&[front(), inner()], &facets, &axis(), &q, &AxisControl::default())
         .unwrap();
-    let centers: Vec<Point3> = path
-        .moves
+    // The last move is the exit's feed out to clearance (#6323), no cut.
+    let centers: Vec<Point3> = path.moves[..path.moves.len() - 1]
         .iter()
         .filter(|m| m.kind != MoveKind::Rapid)
         .filter_map(|m| {
