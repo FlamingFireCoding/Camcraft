@@ -124,3 +124,66 @@ fn picks_ride_the_work_turn_with_their_steel_and_a_fixed_fixtures_picks_stay() {
     show(&mut state, vec![part]);
     assert_eq!(selection_feature_lines(&state).to_vec(), plain_part, "no playhead: the picks draw unturned");
 }
+
+/// The resolved outlines a highlight draws, flattened (the points of
+/// every polyline, then the picked vertices).
+fn outline(state: &State) -> Vec<[f64; 3]> {
+    let r = crate::pick_highlight::resolved_selected(state);
+    r.polylines.iter().flat_map(|p| p.pts.iter().copied()).chain(r.vertices.iter().copied()).collect()
+}
+
+/// The user's hand test (#6290 review): an op selected with its
+/// Geometry picks shown also draws them as the screen-space highlight
+/// (`pick_highlight::resolved_selected`, painted by
+/// `pick_highlight_mesh::paint_selected`). That second copy rides the
+/// same turn - no unturned loop floats beside the turned part - and a
+/// paused playhead resolves nothing again.
+#[test]
+fn an_open_ops_geometry_highlight_rides_the_work_turn_too() {
+    use camcraft_app::commands::{AddTool, CreateOperation};
+    use camcraft_app::operation::{Height, OpParams, SrcRef};
+
+    let mut state = State::new();
+    place(&mut state, "Part", [40.0, 0.0, 0.0], [50.0, 10.0, 10.0]);
+    let tool = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "BN-0600").map(|(_, t)| t);
+    state.history.execute(&state.world, AddTool::new(&state.world, "BN-0600", tool.expect("ball")).expect("tool"));
+    let params = OpParams::RotaryFlow {
+        tolerance: 0.1,
+        stepover: Some(2.0),
+        clearance_z: Height::fixed(25.0),
+        retract_z: None,
+        feed: 500.0,
+        plunge_feed: 100.0,
+        climb: true,
+        link_style: camcraft_app::multiaxis::RotaryLinkStyle::Lift,
+        lateral_shift: 0.0,
+        lead_deg: 0.0,
+        lag_deg: 0.0,
+        max_tilt_deg: 60.0,
+        stated_axis: None,
+    };
+    let src = SrcRef::Selection(vec![edge(&state, "Part", 10.0)]);
+    let op = CreateOperation::new(&state.world, "OP", "BN-0600", src, params).expect("create");
+    state.history.execute(&state.world, op);
+    state.doc_version += 1;
+    state.op_ui.name = "OP".into();
+
+    let plain = outline(&state);
+    assert!(!plain.is_empty(), "the open op's pick is highlighted");
+    play(&mut state);
+    let view = crate::work_turn::play_view(&state).expect("the playhead carries a turn");
+    let expected: Vec<[f64; 3]> = plain
+        .iter()
+        .map(|&p| camcraft_app::sim_machine_view::turn_point(view.origin, view.dir, p, view.angle))
+        .collect();
+    let drawn = outline(&state);
+    assert_eq!(drawn.len(), expected.len(), "one outline, turned");
+    for (d, e) in drawn.iter().zip(&expected) {
+        assert!(d.iter().zip(e).all(|(a, b)| (a - b).abs() < 1e-9), "the highlight lies on the turned edge: {d:?} vs {e:?}");
+    }
+    let builds = crate::pick_highlight::selection_builds(&state);
+    let _ = outline(&state);
+    assert_eq!(crate::pick_highlight::selection_builds(&state), builds, "a still frame resolves nothing again");
+    state.sim = None;
+    assert_eq!(outline(&state), plain, "no playhead: the highlight draws unturned");
+}

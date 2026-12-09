@@ -103,7 +103,7 @@ impl Key {
                         .map(|(_, s)| Drawing(Arc::downgrade(&s.data))),
                     pose: sketch_pose
                         .or_else(|| entity.and_then(|e| camcraft_app::setup_align::view_pose(&state.world, &e))),
-                    turns: turns(state, name),
+                    turns: crate::work_turn::pick_turns(state, name),
                 }
             })
             .collect();
@@ -122,16 +122,6 @@ struct Entry {
     turned: Option<(crate::frame_cache::TurnBits, Arc<[[f32; 6]]>)>,
 }
 
-/// Whether the picks of model `name` ride the work turn: the steel
-/// turns with the work (`work_turn::turns_with_work`, the mesh's rule).
-/// A DXF sketch's chains stay unturned, as `sketch_overlay` draws them.
-fn turns(state: &State, name: &str) -> bool {
-    if camcraft_app::sketch::find(&state.world, name).is_some() {
-        return false;
-    }
-    model::find_by_name(&state.world, name).is_none_or(|e| crate::work_turn::turns_with_work(state, &e))
-}
-
 /// The unturned lines of `items`, fixed steel first, and where the
 /// turning steel's lines start.
 fn build_split(
@@ -139,7 +129,7 @@ fn build_split(
     items: &[GeoSel],
     mut build: impl FnMut(&[GeoSel]) -> Vec<[f32; 6]>,
 ) -> (Vec<[f32; 6]>, usize) {
-    let (moving, fixed): (Vec<GeoSel>, Vec<GeoSel>) = items.iter().cloned().partition(|g| turns(state, &g.entity));
+    let (moving, fixed): (Vec<GeoSel>, Vec<GeoSel>) = items.iter().cloned().partition(|g| crate::work_turn::pick_turns(state, &g.entity));
     let mut lines = if fixed.is_empty() { Vec::new() } else { build(&fixed) };
     let split = lines.len();
     lines.extend(build(&moving));
