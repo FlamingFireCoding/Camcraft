@@ -57,8 +57,9 @@ this on the committed program.
   so that band stays off the ribs, and the channel keeps the `Z14`
   stepdown. Its first level is at `Z14`, in the channel only, from NC
   line 2051. Its last level, at `Z4.2`, starts at NC line 2892.
-- The 6 mm program is 1,254 mm of cut. The 12 mm program is 7,657 mm of
-  cut. The rest pass does not cut the large open areas again.
+- The 6 mm program is 1,254 mm of cut (about 1.1 minutes at feed). The 12 mm
+  program is 7,657 mm of cut (about 6.4 minutes at feed). The rest pass does not
+  cut the large open areas again.
 - The two operations report `entry:` notes. The helix and the ramp do not
   fit at some pass starts, so they ramp along the pass.
 - `cam.verify()` must report no finding before the post. The script stops
