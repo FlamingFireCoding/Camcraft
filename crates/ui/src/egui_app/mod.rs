@@ -136,9 +136,7 @@ mod painted;
 mod sim_steps;
 // #5506: the Simulate playback card at the bottom of the view.
 mod playback_card;
-mod tree_badges;
 pub(crate) mod tree_state;
-mod tree_glyphs;
 mod pages;
 // #739: the WCS page, split out of pages.rs.
 mod wcs_page;
@@ -299,6 +297,9 @@ mod setup_file_drop;
 mod gen_overlay;
 // #343: the browser tree, split from panes (rows / pane / operation menu).
 pub(crate) mod browser_tree;
+pub(crate) mod browser_kit;
+mod browser_kit_fonts;
+pub(crate) mod tree_rows;
 // #155: Pause / Home entry rows and their menu.
 mod browser_models;
 mod tree_entry;
@@ -307,7 +308,6 @@ mod tree_menu;
 pub(crate) mod fixture_menu;
 mod model_group_menu;
 mod model_group_page;
-mod tree_disclosure;
 // #339 slice 6: the fixture library's Save / Insert dialogs.
 pub(crate) mod fixture_library_dialog;
 pub(crate) mod fixture_vise_dialog;
