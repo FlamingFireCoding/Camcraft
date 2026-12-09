@@ -7,9 +7,10 @@ use serde_json::{json, Map, Value};
 
 use super::setup_tools::{cmd_err, obj};
 use super::tools::{opt_str, req_str, Tool};
-use crate::commands::{AddProgramEntry, Command, EditOperationParams, EditProgramEntry};
-use crate::operation::AfterOperation;
+use crate::commands::{AddProgramEntry, Command, CreateOperation, EditOperationParams, EditProgramEntry};
+use crate::operation::{AfterOperation, OpParams};
 use crate::program_entry;
+use crate::project;
 use crate::script::Env;
 
 pub(super) const TOOLS: &[Tool] = &[
@@ -182,4 +183,55 @@ fn edit_program_entry(env: &mut Env, a: &Map<String, Value>) -> Result<Value, St
         env.history.commit_group();
     }
     Ok(entry_json(env, key))
+}
+
+/// Execute `CreateOperation`, grouping a non-`None` `after` action into the
+/// same undo step (#5802).
+pub(super) fn apply_add(
+    env: &mut Env,
+    cmd: CreateOperation,
+    name: &str,
+    after: Option<AfterOperation>,
+) -> Result<(), String> {
+    match after {
+        Some(act) if act != AfterOperation::None => execute_with_after(env, cmd, name, act, format!("Add {name}")),
+        _ => {
+            env.history.execute(&env.world, cmd);
+            Ok(())
+        }
+    }
+}
+
+/// Build the `EditOperationParams` command for `edit_operation`, including
+/// the `#3476` wrapped-kind suggestion on error (#5802).
+pub(super) fn build_edit_patch(
+    env: &Env,
+    current: &OpParams,
+    name: &str,
+    key: &str,
+    patch: &Value,
+) -> Result<EditOperationParams, String> {
+    let named_entry = patch.as_object().is_some_and(|p| p.contains_key("entry"));
+    let next = super::edit::patched(current, patch).map_err(|error| {
+        let tagged = project::params_to_json(current);
+        let Some(fields) = tagged
+            .as_object()
+            .and_then(|t| t.keys().next())
+            .and_then(|kind| patch.as_object().filter(|p| p.len() == 1)?.get(kind))
+            .filter(|fields| fields.is_object())
+        else {
+            return error;
+        };
+        let Ok(next) = super::edit::patched(current, fields) else {
+            return error;
+        };
+        let explicit_entry = fields.as_object().is_some_and(|p| p.contains_key("entry"));
+        if EditOperationParams::with_named_entry(&env.world, key, next, explicit_entry).is_err() {
+            return error;
+        }
+        let call = json!({ "name": name, "params": fields });
+        format!("{error}. Use flat parameter fields without the kind wrapper. Corrected call: edit_operation {call}")
+    })?;
+    super::stepover_unread::refuse_unread(&next, patch)?;
+    EditOperationParams::with_named_entry(&env.world, key, next, named_entry).map_err(cmd_err)
 }
