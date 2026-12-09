@@ -13,6 +13,8 @@ use camcraft_tools::tool_table::{
 use camcraft_tools::tools::{Tool, ToolKind};
 use std::path::Path;
 
+mod tips; // #3372: tip-formed chamfer mills and form mills
+
 const PATHPILOT_SAMPLE: &str = "\
 Mill Tool Table,2026-11-18 19:09:05 - v1,This must be the first row - do not edit\r\n\
 Tool number,Description,Z offset,Diameter,Z offset wear,Diameter wear,Max RPM\r\n\

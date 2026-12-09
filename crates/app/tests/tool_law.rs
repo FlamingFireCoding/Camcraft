@@ -15,6 +15,8 @@ use camcraft_app::commands::{AddTool, History};
 use camcraft_app::operation::{tool_gate, tool_law, KindInfo, OpType, Section};
 use camcraft_app::tools::{catalog, TaperTip, Tool, ToolKind};
 
+mod tip_comp; // #3372: control compensation with a tip-formed tool
+
 /// Every `ToolKind`, kept honest by the exhaustive match below: a new
 /// variant fails to compile here until it joins the list (and so the
 /// orphan law).

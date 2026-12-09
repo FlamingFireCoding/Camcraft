@@ -62,6 +62,8 @@ pub mod tools;
 pub mod taper;
 // #3369: a form mill's outline, pilot bearing and router bit presets.
 pub mod form_mill;
+// #3372: the post's control compensation refusal and tip comment for them.
+pub mod tip_post;
 // #3573: the reamer and counterbore kinds.
 pub mod hole_kinds;
 // #1186: the tool sanity law, said by name.
