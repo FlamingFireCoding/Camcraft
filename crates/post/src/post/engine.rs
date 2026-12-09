@@ -113,6 +113,8 @@ pub fn run_program_with(
     let input = super::machine_installation::checked_input(mch).map_err(PostError::Refused)?;
     let mch = input.as_ref();
     let records = super::normalize_program_order(cnc::parse(stream)?);
+    // #5614: a tool above the machine's tool table, for every post, before the script loads.
+    super::tool_number::machine_refusal(&records, mch)?;
     let operation = records.iter().find_map(|record| match record {
         Record::Param { name, value } if name == "OperationName" => value.as_str(),
         _ => None,
@@ -170,6 +172,7 @@ pub fn run_program_with(
         .is_some_and(|w| w.iter().any(|k| crate::machine::Kind::from_word(k) == Some(crate::machine::Kind::SinkerEdm)));
     // #4076: which sections engage the control's offset, before `onOpen`.
     s.eval_src(&format!("var programOffsets = {};", super::wire_offset::sections(&records)))?;
+    s.eval_src(&format!("var programFirstSectionTilted = {};", super::upright_after_tilt::first_section_tilted(&records)))?; // #3364
     s.set_program(id)?;
     let tools_src = super::options::program_tools_js(&records)?;
     s.eval_src(&tools_src)?;
@@ -325,6 +328,11 @@ pub fn run_program_with(
                     warnings.push(format!(
                         "{who}runs a left-hand-cut mill that needs the spindle reversed (M04), but this post script does not declare millSpindleReverse - it would turn the cutter backwards"
                     ));
+                }
+                // #5137: a left-hand tap through a script that cannot
+                // write a left-hand cycle would tap right-hand (G84).
+                if name == super::tap_hand::PARAM && super::tap_hand::asks_left(value) && !s.voices_left_hand_tapping() {
+                    warnings.push(super::tap_hand::unvoiced(base.get("OperationName").and_then(Value::as_str).unwrap_or("")));
                 }
                 s.set_properties(&merged(&base, &BTreeMap::new(), pos))?;
                 s.call("onParameter", &format!("{}, {}", json!(name), value))?;

@@ -35,10 +35,26 @@ pub(crate) fn navigation(
     last: bool,
     blocked: Option<&str>,
 ) -> Option<Direction> {
-    let t = super::super::theme::current();
     if let Some(why) = blocked {
-        ui.add(Label::new(RichText::new(why).color(t.text_dim)).wrap());
+        hint(ui, why);
     }
+    navigation_bar(ui, first, last, blocked)
+}
+
+/// The neutral "not yet" reason above the buttons.
+pub(crate) fn hint(ui: &mut Ui, why: &str) {
+    let t = super::super::theme::current();
+    ui.add(Label::new(RichText::new(why).color(t.text_dim)).wrap());
+}
+
+/// The action bar alone, for a guide that reserves its own hint area (#5393).
+pub(crate) fn navigation_bar(
+    ui: &mut Ui,
+    first: bool,
+    last: bool,
+    blocked: Option<&str>,
+) -> Option<Direction> {
+    let t = super::super::theme::current();
     let forward = if last { "Finish" } else { "Next" };
     let actions = [
         super::Action {
@@ -52,7 +68,7 @@ pub(crate) fn navigation(
         super::Action { label: "Cancel", kind: super::ActionKind::Secondary, enabled: true, hint: None, why_not: None },
     ];
     // No destructive action here, so the danger ink is never painted.
-    let inks = super::BarInks { accent: t.accent, on_accent: super::super::contrast::on_fill(t.accent), danger: t.text };
+    let inks = super::BarInks { danger: t.text };
     match super::action_bar(ui, &actions, &inks)? {
         0 => Some(Direction::Back),
         1 if last => Some(Direction::Finish),

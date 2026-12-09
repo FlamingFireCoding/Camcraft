@@ -5,8 +5,8 @@ weight = 5
 aliases = ["guide/operations-plasma/"]
 +++
 
-This page is the reference for **Plasma Profile**, the one kind in the
-**Plasma** group of the [operations](@/guide/operations/_index.md) ribbon. For
+This page is the reference for **Plasma Profile** and **Center Punch** in
+the **Plasma** group of the [operations](@/guide/operations/_index.md) ribbon. For
 the tabs themselves and what a click picks, see that page; for what a
 refusal means in general, see [Reading a refusal](@/guide/reference/refusals.md).
 
@@ -93,6 +93,7 @@ line, with no kerf side and no leads.
 | Passes | Small hole below | 32 |
 | Passes | Small hole feed | 65 % |
 | Passes | Overburn | 0 |
+| Passes | Hold with tabs | off |
 | Lead in / Lead out | Lead-in length / Lead-out length | 5 / 3 |
 | Feeds | Cut feed / Pierce delay | AutoFS (blank: the controller's material table) |
 
@@ -113,6 +114,71 @@ stated ... mm found no room beside the part").
 the plate thickness, leads in from near its centre, takes no lead-out
 (the **Overburn** runs past the start instead) and is cut at **Small hole
 feed** of the cut feed.
+
+**Tabs.** **Hold with tabs** leaves uncut gaps of **Tab width** that hold
+a part in the plate, so that it cannot tip up into the torch.
+**Automatic tabs** lays a count of tabs, or a tab each spacing, evenly
+around each outer contour, clear of sharp corners. With a spacing, no
+cut between two tabs is longer than the spacing: if a tab must move off
+a corner, CamCraft adds one more tab. A tab position holds
+the contour nearest its X, Y. A contour override gives the contour
+nearest its point its own automatic tabs, or none. A tabbed contour is
+cut in stretches: the torch goes out at each tab and is struck again
+after it, with straight leads. A tab on a small hole, or on a contour
+with a start or exit point, is refused by name. Each stretch takes the
+lead lengths of its contour, the lead override included; a lead style
+that would run over the tab is laid square to the cut. With an edge
+start, each stretch starts off the plate edge on its own, and a stretch
+that no straight path from the plate edge reaches is refused by name.
+
+**Suppressing one automatic tab.** The tab rows of the Passes tab show
+**Suppress an automatic tab** while a contour has automatic tabs. Give it
+a point: the automatic tab whose gap middle stands nearest that point, within
+the tab width plus the kerf radius, is left out, and the other tabs keep
+their places. **Remove suppressed tab** takes the point away again. A point
+that names no automatic tab, two points that name the same tab, a
+point that is not finite and a suppression on an operation with no
+automatic tabs are refused by name. MCP `edit_operation` sets the list with
+`{"tabs": {"suppress": [[x, y]]}}` and clears it with an empty list.
+
+**Corner loops and overcut.** Each outside corner that turns the cut by a
+stated angle or more can get a loop in the scrap, as a triangle or as an
+arc: the cut runs straight on past the corner, turns in the scrap and comes
+back onto the next edge, so that the torch does not slow and dwell on the
+part at the corner. **Overcut** cuts each closed contour on past its start;
+the lead-out leaves from the end of the overcut. Both are set through MCP
+(`corner_loops` with `min_angle`, `size` and `shape`, and `overcut` in mm);
+the Passes tab does not show them. Each loop is tested against the part and
+its neighbours grown by the kerf radius. A loop with no room is shortened
+(four tries in all, the stated size first), and the path notes say so; if no try fits, the operation
+is refused by name. The path note gives the largest reach of the loops
+laid: check it against the plate edge and the clamps. Both are refused with
+**In control** compensation. A tabbed contour takes no loop and no
+overcut, and a small hole takes no loop (a small hole keeps **Overburn**).
+A plasma exit point must be at or
+past the overcut.
+
+**Path rules and action points.** Rows on the Passes tab and the Lead in /
+Lead out tab show and edit rules that change the feed along the cut. Each
+rule is a switch row; its rows show only while it is on, and a feed factor
+shows as a percent of the cut feed.
+
+- **Lock THC on small holes** holds the torch height control on small
+  holes.
+- **Corner rule:** a corner under **Corner under angle** is cut at **Corner
+  feed**, from **Corner before** ahead of the corner to **Corner after**
+  past it, with an optional **Corner THC lock**.
+- **Cut end rule:** the last **Cut end distance** of a cut runs at **Cut end
+  feed**, with an optional lock.
+- **Lead-in rule** (Lead in / Lead out tab): the lead-in runs at **Lead-in
+  feed**, with an optional lock.
+- **Action points:** **Add action point** gives a point (X, Y), a length, a
+  feed factor, a THC lock and an optional signal name (A-Z, 0-9, `_`). The
+  point acts on the stretch of the cut nearest its position, for its
+  length. At most 256 points are kept; **Remove action point** deletes one.
+
+The rules need the computer's kerf offset, not G41/G42. Apply commits them
+as one undoable edit.
 
 **Heights and feeds.** One through-cut at the plate top; there are no
 depth steps. Blank heights, feed and pierce delay are left to the
@@ -190,4 +256,4 @@ head's offset applied. A mark that puts the torch outside the X or Y
 travel is refused by name. A marking head that the machine file does not
 state is refused by name too.
 
-Waterjet and laser setups do not have this operation yet (issue #5101).
+Waterjet and laser setups do not have this operation yet.

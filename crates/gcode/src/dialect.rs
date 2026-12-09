@@ -5,6 +5,7 @@ use camcraft_cl::cl::ArcPlane;
 use camcraft_geometry::geometry::Point3;
 use camcraft_geometry::geometry::units::Unit;
 
+use crate::comp::CutterRadii;
 use crate::types::{
     ArcCenterMode, CoolantState, CycleReturnMode, DistanceMode, FeedMode, MotionMode,
     PathControlMode, SpindleDir, WorkOffset,
@@ -55,6 +56,14 @@ pub struct Dialect {
     /// stops the cycle, and the axis words move in the group 01 mode. False
     /// (RS-274/NGC): `G80` is a group 1 code, and axis words on its block are refused.
     pub g80_in_cycle_group: bool,
+    /// #5214: `G92.1` resets the `G92` offsets to zero (RS-274/NGC, LinuxCNC, grblHAL).
+    /// The reader has no `G92` offset, so the word changes no state. False (FANUC, Haas):
+    /// the word is not that reset on the control, and it is refused by name.
+    pub g92_1_resets_offsets: bool,
+    /// Axis words on a `G92.1` block are ignored by the Carvera reset.
+    pub g92_1_ignores_axes: bool,
+    /// `G97` selects spindle speed in RPM on this control.
+    pub g97_rpm_mode: bool,
 }
 
 impl Default for Dialect {
@@ -78,6 +87,9 @@ impl Dialect {
             chip_break_retract_mm: 1.0,
             initial_position: Point3::ZERO,
             g80_in_cycle_group: false,
+            g92_1_resets_offsets: true,
+            g92_1_ignores_axes: false,
+            g97_rpm_mode: false,
         }
     }
 
@@ -91,6 +103,8 @@ impl Dialect {
             tap_dwell: true,
             g4_dwell_unit: DwellUnit::Milliseconds,
             g80_in_cycle_group: true,
+            g97_rpm_mode: true,
+            g92_1_resets_offsets: false,
             ..Self::rs274()
         }
     }
@@ -103,6 +117,7 @@ impl Dialect {
             name: "haas".to_string(),
             cycle_dwell_unit: DwellUnit::PointSecondsElseMilliseconds,
             g4_dwell_unit: DwellUnit::PointSecondsElseMilliseconds,
+            g92_1_resets_offsets: false,
             ..Self::rs274()
         }
     }
@@ -114,6 +129,7 @@ impl Dialect {
     pub fn tormach() -> Self {
         Self {
             name: "tormach".to_string(),
+            g97_rpm_mode: true,
             tap_dwell: true,
             ..Self::rs274()
         }
@@ -126,6 +142,7 @@ impl Dialect {
     pub fn linuxcnc() -> Self {
         Self {
             name: "linuxcnc".to_string(),
+            g97_rpm_mode: true,
             tap_dwell: true,
             ..Self::rs274()
         }
@@ -154,6 +171,7 @@ impl Dialect {
     pub fn carvera() -> Self {
         Self {
             name: "carvera".to_string(),
+            g92_1_ignores_axes: true,
             ..Self::rs274()
         }
     }
@@ -224,6 +242,8 @@ pub struct ParseOptions {
     pub passive_m: Vec<u16>,
     pub dialect: Dialect,
     pub references: ReferencePositions,
+    /// The `D` register and tool radii that `G41`/`G42` read (#2223).
+    pub cutter_radii: CutterRadii,
 }
 
 /// Snapshot of modal groups tracked during parsing.

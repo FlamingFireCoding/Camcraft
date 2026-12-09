@@ -20,7 +20,6 @@ use std::rc::Rc;
 
 use eframe::wasm_bindgen::JsCast as _;
 use eframe::web_sys;
-use egui_dock::DockState;
 use egui_wgpu::wgpu;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -28,7 +27,8 @@ use crate::state::State;
 use crate::trace::eye::StockEye;
 use crate::viewport::View3D;
 
-use super::shell::{build_dock, shell_layout, Tab, VIEW3D_FORMAT};
+use super::shell::{shell_layout, VIEW3D_FORMAT};
+use super::workspace::Workspace;
 use super::{gpu, icons, theme, view_pass, world};
 
 /// The page element that carries start-up state and refusals.
@@ -110,7 +110,7 @@ fn report(state: &str, text: &str) {
 /// are eframe's (`Frame::wgpu_render_state`); the shell keeps only what it
 /// draws with them.
 struct WebShell {
-    dock_state: DockState<Tab>,
+    dock_state: Workspace,
     view: View3D,
     stock_eye: Option<StockEye>,
     eye_slot: EyeSlot,
@@ -118,7 +118,7 @@ struct WebShell {
     icons: Option<icons::IconSet>,
     viewport_points: [f32; 2],
     left_press: Option<[f32; 2]>,
-    scene_digest: u64,
+    scene_gate: super::scene_gate::SceneGate,
     title: String,
     first_frame_said: bool,
     state: State,
@@ -142,10 +142,13 @@ impl WebShell {
         let (vw, vh) = view_pass::target_extent(viewport_points, f64::from(cc.egui_ctx.pixels_per_point()));
         let mut view = View3D::new(&rs.device, VIEW3D_FORMAT, vw, vh);
         let scene = world::collect(&state);
-        let scene_digest = scene.digest();
+        let mut scene_gate = super::scene_gate::SceneGate::default();
+        let _ = scene_gate.changed(&scene);
         view.set_document(&rs.device, &rs.queue, &scene.parts);
         view.set_shade(&rs.device, &rs.queue, &scene.shade);
         view.set_overlay(&rs.device, &rs.queue, &scene.overlay.flat());
+        view.set_arrows(&rs.device, &rs.queue, &scene.arrows.flat());
+        view.set_marks(&rs.device, &rs.queue, &scene.marks.flat());
         let view_tex =
             rs.renderer
                 .write()
@@ -169,7 +172,7 @@ impl WebShell {
         }
 
         Ok(Self {
-            dock_state: build_dock(),
+            dock_state: Workspace::default_layout(),
             view,
             stock_eye: None,
             eye_slot,
@@ -177,7 +180,7 @@ impl WebShell {
             icons: None,
             viewport_points,
             left_press: None,
-            scene_digest,
+            scene_gate,
             title: String::new(),
             first_frame_said: false,
             state,
@@ -218,11 +221,13 @@ impl eframe::App for WebShell {
         };
         let (device, queue) = (&rs.device, &rs.queue);
         let scene = world::collect(&self.state);
-        view_pass::sync_scene(&mut self.view, device, queue, &scene, &mut self.scene_digest);
+        view_pass::sync_scene(&mut self.view, device, queue, &scene, &mut self.scene_gate);
 
         // Size the 3D target from last frame's layout, like the native shell.
         let scale = f64::from(ui.ctx().pixels_per_point()).clamp(0.1, 8.0);
-        let want = view_pass::target_extent(self.viewport_points, scale);
+        // #5354: the ground under the cards when the view lies in it.
+        let points = super::view_lens::target_points(self.state.viewport_rect, self.state.ground_rect, self.viewport_points);
+        let want = view_pass::target_extent(points, scale);
         if view_pass::fit_target(&mut self.view, device, want) {
             // Rebind the SAME egui texture id to the recreated view.
             rs.renderer.write().update_egui_texture_from_wgpu_texture(
@@ -232,6 +237,8 @@ impl eframe::App for WebShell {
                 self.view_tex,
             );
         }
+        // #5354 review: the frame's ONE lens decision, for the target as sized.
+        super::view_lens::settle(&mut self.state, self.view.extent());
         if self.icons.is_none() {
             self.icons = Some(icons::IconSet::load(ui.ctx()));
         }

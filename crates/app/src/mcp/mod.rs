@@ -21,6 +21,8 @@ pub mod catalog;
 pub mod tips;
 mod provider_calls;
 mod fallback;
+// #3425: the system prompt of a Native chat turn.
+mod native_system;
 mod nested_keys;
 mod schema_validation;
 
@@ -38,6 +40,8 @@ mod cutter_tools;
 mod cutting_tools;
 mod do_not_touch;
 mod edit;
+// #5619: a stated stepover under a strategy that spaces by load.
+mod stepover_unread;
 // #3812: external stdio MCP servers - their tools' names, and the client.
 pub mod external_tools;
 #[cfg(not(target_arch = "wasm32"))]
@@ -52,6 +56,7 @@ mod holders;
 mod holder_dxf_tools;
 mod job;
 mod kind_fields;
+mod kind_ranges;
 mod listen;
 pub mod link;
 mod link_client;
@@ -61,6 +66,8 @@ mod wire;
 mod live;
 mod model_align_tools;
 mod model_tools;
+// #4596: persistent Browser groups over ordinary part models.
+mod model_group_tools;
 // #1862: DXF profiles placed on a setup's stock.
 mod sketch_tools;
 mod sketch_recipe_tools;
@@ -74,6 +81,8 @@ mod order_tools;
 mod pattern_tools;
 // #3195: Drill, Bore and Thread holes from numbers (line, grid, bolt circle).
 mod hole_pattern_tools;
+// #6098: one picked hole in or out of a hole list.
+mod hole_pick_tools;
 mod pick;
 // #979: the box pick, the viewport's Ctrl+drag box select headless.
 mod box_pick;
@@ -124,6 +133,8 @@ mod thread_infeed_tools;
 mod workholding_tools;
 // #3070: the guided sheet job.
 mod sheet_job_tools;
+// #3543: list_tool_catalog with a kind, diameter and text filter.
+mod tool_catalog_tools;
 // #4608: the New setup guide's Finish as one undo step.
 mod setup_guide_tools;
 // #3406: part-in-spindle mode and table tool stations.

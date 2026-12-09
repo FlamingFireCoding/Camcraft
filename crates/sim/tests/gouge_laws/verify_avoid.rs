@@ -249,7 +249,20 @@ fn detects_protected_edge_contact_between_rotating_poses() {
     assert!(avoid_hits(&rotating, &clear, 0.0001).expect("clear rotation verifies").is_empty());
 }
 
-
-
-
-
+#[test]
+fn hits_named_reports_every_violated_item_on_the_same_move() {
+    let spec = AvoidSpec::new(
+        vec![
+            AvoidItem { label: "left guard".into(), tris: vec![], edges: vec![([-2.0, 0.0, 0.0], [-2.0, 2.0, 0.0])] },
+            AvoidItem { label: "right guard".into(), tris: vec![], edges: vec![([2.0, 0.0, 0.0], [2.0, 2.0, 0.0])] },
+            AvoidItem { label: "far guard".into(), tris: vec![], edges: vec![([20.0, 0.0, 0.0], [20.0, 2.0, 0.0])] },
+        ],
+        slim_cutter(),
+        1.5,
+    );
+    let hits = spec
+        .hits_named(&seg_path([0.0, 0.0, 0.0], [0.0, 2.0, 0.0]), AVOID_VERIFY_TOL)
+        .expect("verify runs");
+    let labels: Vec<&str> = hits.iter().map(|(_, label)| label.as_str()).collect();
+    assert_eq!(labels, vec!["left guard", "right guard"]);
+}

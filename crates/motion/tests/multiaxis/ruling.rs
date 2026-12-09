@@ -145,6 +145,7 @@ fn err_text(e: GenError) -> String {
         GenError::Invalid(s) | GenError::Empty(s) | GenError::Model(s) => s,
         GenError::At { msg, .. } | GenError::Ghosted { msg, .. } => msg,
         GenError::Geo(g) => g.to_string(),
+        GenError::Cancelled => GenError::Cancelled.to_string(),
     }
 }
 

@@ -2774,6 +2774,27 @@ impl KindInfo {
         self.family().admits(machine)
             || (self.ty == OpType::Drill && machine == crate::machine::Kind::Lathe)
     }
+
+    /// Whether the kind's pick walk takes the 3-2-1 work-offset datum
+    /// picks (#5270): a flat face sets Z, a straight edge chain sets X,
+    /// a vertex or bore sets the origin. The chain-only and face-only
+    /// kinds never hold the face + edge pair the 3-2-1 reads - the flow
+    /// band's and the drive-curve contour's guide chains refuse faces
+    /// and points by name, the wire cut's picks are chains and profiles,
+    /// and the sinker electrode is generated from faces alone (chains
+    /// and points refused) - so the Geometry tab hides its Align WCS
+    /// (3-2-1) button there instead of rendering it greyed.
+    #[must_use]
+    pub fn takes_wcs_datums(&self) -> bool {
+        !matches!(
+            self.ty,
+            OpType::RotaryFlow
+                | OpType::MultiAxisContour
+                | OpType::WireContour
+                | OpType::SinkerBurn
+                | OpType::SinkerSideBurn
+        )
+    }
 }
 
 /// The kinds, in product order (combo, ribbon, digest tags).
@@ -2975,5 +2996,14 @@ pub fn retype_params(cur: &OpParams, kind: usize) -> OpParams {
             &KindInfo::ALL[0]
         }
     };
-    (row.seed)(&c)
+    let mut out = (row.seed)(&c);
+    // #5613: a fresh Drill (from `seed_params` or `quick_params`, where `cur`
+    // carries no top plane) puts its R plane a clear gap above the model top
+    // instead of on the face (`R0.`). Retyping from a depth op keeps its top.
+    if top_of(cur).is_none()
+        && let OpParams::Drill { top_z, .. } = &mut out
+    {
+        *top_z = Height::of(HeightReference::TopOfModel, crate::drilling::DEFAULT_R_CLEARANCE);
+    }
+    out
 }

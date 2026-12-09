@@ -59,6 +59,9 @@ pub mod mcp;
 // #1945: AI provider endpoints, wire formats, keys and the HTTP client.
 pub mod ai;
 pub mod model;
+pub mod model_group;
+// #5985: named pick lists that operations can share.
+pub mod shared_geometry;
 // #864: models imported coarser than the importer promises.
 pub mod model_fidelity;
 // #2996: what a model checked at reduced accuracy says.

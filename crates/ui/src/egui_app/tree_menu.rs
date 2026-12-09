@@ -12,6 +12,7 @@ use camcraft_app::operation;
 use crate::actions;
 use crate::state::{CommandKind, State, TreeMenuTarget, UiTarget};
 
+use super::browser_kit::Drawn;
 use super::browser_tree::Leaf;
 use super::tree_entry;
 use super::theme::Tokens;
@@ -52,13 +53,13 @@ fn after_row_label(a: operation::AfterOperation) -> &'static str {
 /// ribbon's dropdowns (the panel is geometry, not a Widget): an Area
 /// at Foreground order, so a press on a row belongs to the row, never
 /// to the tree behind it; any other primary press closes it.
-pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect, leaves: &[Leaf]) {
+pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, drawn: &Drawn, leaves: &[Leaf]) {
     let Some(target) = state.tree_menu.clone() else {
         return;
     };
     // Models, tools and a setup's Fixtures node share the command menu.
-    if matches!(target, TreeMenuTarget::Model { .. } | TreeMenuTarget::Tool { .. } | TreeMenuTarget::Fixtures(_)) {
-        super::fixture_menu::fixture_menu(ui, state, pal, rect, leaves, &target);
+    if matches!(target, TreeMenuTarget::Model { .. } | TreeMenuTarget::ModelGroup { .. } | TreeMenuTarget::Tool { .. } | TreeMenuTarget::Fixtures(_)) {
+        super::fixture_menu::fixture_menu(ui, state, pal, drawn, leaves, &target);
         return;
     }
     // A setup's Operations row anchors Paste: the active setup's (the
@@ -75,6 +76,7 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
         TreeMenuTarget::Operation(_)
         | TreeMenuTarget::Entry(_)
         | TreeMenuTarget::Model { .. }
+        | TreeMenuTarget::ModelGroup { .. }
         | TreeMenuTarget::Tool { .. }
         | TreeMenuTarget::Fixtures(_) => None,
     });
@@ -83,6 +85,8 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
         state.retype_confirm = None;
         return;
     };
+    // No rows drawn this pass (the fonts bind first): the menu waits.
+    let Some(row) = drawn.anchor(ix) else { return };
     // #155: a Pause / Home entry's own menu (gone - the menu closes).
     let entry = match &target {
         TreeMenuTarget::Entry(n) => {
@@ -112,6 +116,7 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
         TreeMenuTarget::Operations
         | TreeMenuTarget::Entry(_)
         | TreeMenuTarget::Model { .. }
+        | TreeMenuTarget::ModelGroup { .. }
         | TreeMenuTarget::Tool { .. }
         | TreeMenuTarget::Fixtures(_) => None,
     };
@@ -180,13 +185,13 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
         lines = tree_entry::entry_lines(e);
     }
     let g = pal.dropdown();
-    let (anchor, width) = g.tree_anchor(rect, ui.ctx().content_rect(), ix, pal.row_height);
+    let (anchor, width) = g.tree_anchor(row, ui.ctx().content_rect(), 0, row.height());
     let panel = Rect::from_min_size(
         anchor,
         Vec2::new(width, lines.len() as f32 * pal.row_height),
     );
     let mut chosen: Option<usize> = None;
-    egui::Area::new(ui.id().with(("tree-menu", ix)))
+    egui::Area::new(ui.scope_id().with(("tree-menu", ix)))
         .fixed_pos(anchor)
         .order(egui::Order::Foreground)
         .movable(false)
@@ -209,7 +214,7 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
                     p.rect_filled(r, 0.0, pal.selection_bg);
                 }
                 let sense = if item.is_some() { Sense::click() } else { Sense::hover() };
-                let resp = ui.interact(r, ui.id().with(("tree-menu-row", k)), sense);
+                let resp = ui.interact(r, ui.scope_id().with(("tree-menu-row", k)), sense);
                 if item.is_some() && resp.hovered() && !is_current {
                     p.rect_filled(r, 0.0, pal.field_hover);
                 }
@@ -224,9 +229,9 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
                     (*label).to_owned()
                 };
                 let (kind, live) = if item.is_some() {
-                    (egui::WidgetType::Button, *runnable && !is_current)
+                    (egui::Role::Button, *runnable && !is_current)
                 } else {
-                    (egui::WidgetType::Label, true)
+                    (egui::Role::Label, true)
                 };
                 resp.widget_info(|| egui::WidgetInfo::labeled(kind, live, &text));
                 p.text(

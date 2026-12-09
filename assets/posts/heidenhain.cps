@@ -137,6 +137,19 @@ function spindleStopped(what) {  // true: refused, nothing is posted
   }
   return true;
 }
+// #4225: this post writes F in whole mm/min, so a feed under 0.5 mm/min
+// would post as F0. Such a feed is refused by name and its move is not
+// posted. Once per program.
+var feedRefused = false;
+function feedWritesZero(v, what) {  // true: refused, nothing is posted
+  if (!has(v) || ff(v) !== "0") return false;
+  if (!feedRefused) {
+    feedRefused = true;
+    msg(coolantWho() + what + " feed " + v + " mm/min writes F0 - this post writes F in whole mm/min," +
+      " so use 0.5 mm/min or more - refused, not posted");
+  }
+  return true;
+}
 var tiltRefused = false;  // stage D: one named refusal per program, not per line
 function tiltOk(p) {  // RTCP words are Fanuc-family; this dialect refuses them
   if (!has(p.A)) return true;
@@ -197,7 +210,8 @@ function coolantFor(ask) {
 // ToolDiameter / ToolKind / ToolCornerRadius and the TOOL record's name
 // feed it; a stream without them (a legacy .cl) writes none. User text
 // is cleaned for this dialect: the block ends at * and the comment
-// opens at ;, so neither (nor %, parentheses) survives in the text; a
+// opens at ;, so neither (nor %, parentheses, or the block continuation
+// mark ~, #4225) survives in the text; a
 // comment is a numbered block of its own, `N.. ; text*`, as the TNC
 // numbers every block; the work offset is left out, since this dialect
 // posts the active preset, not a G54 word; printable ASCII only, capped
@@ -206,7 +220,7 @@ var setupName = "", setupSaid = "", opName = "", opKind = "";
 var toolName = "", toolKind = "", toolDia = 0, toolCr = 0;
 function clean(s) {
   var t = String(s === null || s === undefined ? "" : s);
-  t = t.replace(/[()%;*]/g, " ").replace(/[^\x20-\x7E]/g, "?").replace(/\s+/g, " ").trim();
+  t = t.replace(/[()%;*~]/g, " ").replace(/[^\x20-\x7E]/g, "?").replace(/\s+/g, " ").trim();
   return t.length > 40 ? t.substring(0, 40).trim() : t;
 }
 function joinDash(parts) {  // the non-empty parts, " - " between
@@ -442,23 +456,30 @@ function manualChange() {
   installedTool = tNo;
 }
 
-// #4114: the sequence above is safe only where the M92 Z datum is the
-// upper change position and the control halts as stated. Those are
-// machine parameters of one installation, so the post refuses each
-// "manual-retract-top" machine that is not that installation: the same
-// controller identity and machine check as the Klartext post. A script
-// error stops the post, and nothing is written.
-var MANUAL_VERIFIED = { machine: "Fehlmann Picomax 55 (iTNC 530)", model: "iTNC 530", nc: "340490-03" };
+// #4114, #5258: the sequence above is safe only where the M92 Z datum is
+// the upper change position and the control halts on M0. Those are
+// machine parameters of one installation, not of the control dialect, so
+// the machine file states them (tooling.manual_change_verified, the
+// owners' decision on #4095 of 2026-12-02). The post refuses each
+// "manual-retract-top" machine that does not state both as true, and
+// names each missing flag. A script error stops the post, and nothing is
+// written. The same check is in the Klartext post. A project saved before
+// #5258 keeps a copy of the machine without the field: it is refused too
+// (no flag is assumed), and the message says how to load the machine again.
+var MANUAL_FLAGS = ["m92_is_change_position", "halts_on_m0"];
 function manualInstallation() {
   if (typeof machine === "undefined" || !machine || machine.toolChangeMode !== "manual-retract-top") return;
-  var id = machine.controllerIdentity;
-  var v = MANUAL_VERIFIED;
-  if (!id || id.model !== v.model || id.nc_software !== v.nc || machine.model !== v.machine) {
-    var seen = id ? String(id.model) + " NC " + String(id.nc_software) : "no controller identity";
+  var stated = machine.manualChangeVerified;
+  var missing = [];
+  for (var i = 0; i < MANUAL_FLAGS.length; i++) {
+    if (!stated || stated[MANUAL_FLAGS[i]] !== true) missing.push("tooling.manual_change_verified." + MANUAL_FLAGS[i]);
+  }
+  if (missing.length) {
     throw new Error("Heidenhain TNC: the manual-retract-top tool change (M92 retract, M6, M0 stop)" +
-      " is verified only on the " + v.machine + " with " + v.model + " NC " + v.nc +
-      "; the machine " + String(machine.model || machine.name || "") + " states " + seen +
-      " - choose a post that is verified for this installation");
+      " needs the machine file to state " + missing.join(" and ") + " as true; the machine " +
+      String(machine.model || machine.name || "") + " does not. If its machine file states them, the project" +
+      " holds an older copy of the machine: load the machine again from the machine library or its .mch file." +
+      " Else verify the installation, or choose a post that is verified for it");
   }
 }
 
@@ -668,6 +689,7 @@ function onLinear() {
     return;
   }
   if (spindleStopped("feed move G01")) return;
+  if (feedWritesZero(properties.FeedRate, "feed move G01")) return;
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   motion("G01", xyz(properties).concat([fw(properties.FeedRate)]));
   dwellAtBottom(properties.Z);
@@ -734,7 +756,9 @@ function onCircular() {
   // #3442: an arc whose written ends coincide is no arc block (arcFate, PRELUDE).
   var fate = arcFate(arcWord);
   if (fate !== "arc") { if (fate === "linear") onLinear(); return; }
-  if (spindleStopped("arc move " + (properties.CircularDirection === "CW" ? "G02" : "G03"))) return;
+  var arcWhat = "arc move " + (properties.CircularDirection === "CW" ? "G02" : "G03");
+  if (spindleStopped(arcWhat)) return;
+  if (feedWritesZero(properties.FeedRate, arcWhat)) return;
   if (!xyFirst(properties.StartX, properties.StartY, properties.StartZ, true)) return;  // #1633: refused - the move is not written
   var p = properties;
   if (p.CircularPlane === "XZ" || p.CircularPlane === "YZ") {
@@ -974,7 +998,16 @@ function onCycle() {
   // still speak; inCycle stays set, so the hole's chain is swallowed too.
   if (spindleStopped("drilling cycle " + g)) return;
   var sig = words.join("|");
-  if (sig !== cycleSig) { block(words); cycleSig = sig; }
+  if (sig !== cycleSig) {
+    // #4225: Q200 = 0 leaves a rigid tap no distance to accelerate. The R
+    // plane is the user's choice, so the program says it and posts: a
+    // message() would block the whole program.
+    if (g === "G207" && qword(200, clearance) === qword(200, 0)) {
+      note("WARNING G207 Q200=+0 - NO SET-UP CLEARANCE TO ACCELERATE BEFORE THE THREAD");
+    }
+    block(words);
+    cycleSig = sig;
+  }
   // G40/G90 accompanies explicit hole positioning, never a cycle definition.
   if (!xyFirst(p.X, p.Y, p.R, false)) return;  // #1633: refused - the move is not written
   motion("G00", [wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.R, orgZ), "M99"]);

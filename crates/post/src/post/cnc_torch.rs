@@ -150,7 +150,7 @@ impl TorchRec {
     }
 
     fn span(&self) -> Option<TorchSpan> {
-        self.on.map(|(role, parent, small)| TorchSpan { contour: self.contour, role, parent, on: 0, off: 0, small })
+        self.on.map(|(role, parent, small)| TorchSpan { contour: self.contour, role, parent, on: 0, off: 0, small, tabbed: false })
     }
 
     /// The canonical line: the `.cl` record without its `; `.
@@ -158,7 +158,7 @@ impl TorchRec {
     pub fn line(&self) -> String {
         let l = match self.span() {
             Some(s) => s.on_line(),
-            None => TorchSpan { contour: self.contour, role: ContourRole::Open, parent: None, on: 0, off: 0, small: None }
+            None => TorchSpan { contour: self.contour, role: ContourRole::Open, parent: None, on: 0, off: 0, small: None, tabbed: false }
                 .off_line(),
         };
         format!("{}\n", l.trim_start_matches("; "))

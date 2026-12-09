@@ -9,6 +9,7 @@ pub mod batch;
 pub mod builtin_vise;
 pub mod cutting_data;
 pub mod delete_entity;
+pub mod duplicate_model;
 pub mod fixture;
 pub mod fixture_move;
 pub mod fixture_plate;
@@ -111,7 +112,13 @@ pub mod update_model;
 // #3915: picks follow their faces by SolidCraft name at a re-import.
 pub mod update_model_follow;
 // #2463: link a model to its source file, or unlink it.
+pub mod model_group;
+// #5985: named pick lists that operations can share.
+pub mod shared_geometry;
 pub mod model_link;
+pub mod linked_model_update;
+// #3691: a save into another folder keeps relative model links on their files.
+pub mod model_link_rebase;
 // #1339: a person vouches for a mesh of unknown fidelity.
 pub mod vouch_fidelity;
 // #547: a sinker electrode generated from a cavity's picked faces.
@@ -124,6 +131,7 @@ pub use batch::BatchCommand;
 pub use builtin_vise::{InsertVise, SetVise, VisePlacement};
 pub use cutting_data::{ApplyCuttingData, SetWorkMaterial};
 pub use delete_entity::DeleteEntity;
+pub use duplicate_model::DuplicateModel;
 pub use fixture::{
     AddFixtureModel, DeleteFixture, MoveFixture, SetFixtureFixed, TagFixture, UntagFixture,
 };
@@ -131,6 +139,8 @@ pub use fixture_turn::TurnFixture;
 pub use fixture_plate::{InsertPlate, PlaceOnPlate, PlatePlacement, SetPlate, SetPlateGrid};
 pub use mod_vise::PlaceModVisePair;
 pub use mod_vise_edit::{RefitModVise, SetModJaw};
+pub use model_group::{CreateModelGroup, DeleteModelGroup, RenameModelGroup, SetModelGroupMembers};
+pub use shared_geometry::{CreateGeometry, DeleteGeometry, RenameGeometry};
 pub use import_fixture::ImportFixture;
 pub use import_dxf::{DxfOptions, ImportDxf};
 pub use import_svg::ImportSvg;
@@ -148,10 +158,13 @@ pub use align_model::AlignModelToZPlane;
 pub use move_model::MoveModel;
 pub use operation::{
     ApplyCutRecipe, ChangeOperationKind, ClearToolpath, CreateOperation, DeleteOperation, EditOperationLinks,
-    EditOperationParams, GenerateOperation, MarkOperationReviewed, PasteOperation, RegenerateAll,
-    RenameOperation, ReorderOperation, SetOperationDoNotTouch, SetOperationGeometry,
+    EditOperationParams, FinishedRound, GenerateOperation, MarkOperationReviewed, PasteOperation,
+    RecordGenerationFailure, RegenerateAll, RegenerateBatch, RegenerateRound, RenameOperation, ReorderOperation,
+    SetOperationDoNotTouch, SetOperationGeometry,
     StagedGeneration,
 };
+// #4444: the live progress of a background generation, for the UI.
+pub use camcraft_motion::progress::Progress as GenerationProgress;
 pub use post::SelectPost;
 pub use post_options::SetPostOptions;
 pub use post_script_options::{
@@ -164,6 +177,8 @@ pub use pattern_folder::{
     SetPatternMembers,
 };
 pub use model_link::SetModelSource;
+pub use linked_model_update::LinkedModelUpdate;
+pub use model_link_rebase::RebaseModelLinks;
 pub use repair_model::RepairModel;
 pub use vouch_fidelity::VouchModelFidelity;
 pub use ribbon_pins::SetRibbonPins;
@@ -367,6 +382,19 @@ impl History {
     #[must_use]
     pub fn top_label(&self) -> Option<&str> {
         self.done.last().and_then(|entry| entry.label.as_deref())
+    }
+
+    /// Id of the newest undo step, if any (#5890: the pick step a
+    /// double-click folds into).
+    #[must_use]
+    pub fn top_id(&self) -> Option<u64> {
+        self.done.last().map(|entry| entry.id)
+    }
+
+    /// Undo the newest step only when it is the step `id`; `false` and no
+    /// change otherwise.
+    pub fn undo_if_top(&mut self, world: &World, id: u64) -> bool {
+        self.top_id() == Some(id) && self.undo(world)
     }
 
     pub fn undo(&mut self, world: &World) -> bool {

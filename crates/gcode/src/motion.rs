@@ -15,8 +15,20 @@ impl<'a> Interpreter<'a> {
         let g64_consumed = b.path_control == Some(PathControlG::Continuous);
         let allow_h = b.length_op == Some(LengthOp::Apply);
 
-        // #5091 (review of #5094): an A word is read here, before any
-        // handler, so no handler can drop it and leave the index behind.
+        // Carvera clears the offsets without using the reset block's axis words.
+        if b.non_modal == Some(NonModalG::ResetG92) && self.options.dialect.g92_1_ignores_axes {
+            if b.group1.is_some() || b.cycle_cancel {
+                return Err(GcodeError::InvalidModal {
+                    line,
+                    message: "Carvera G92.1 cannot share a block with an explicit motion code"
+                        .to_string(),
+                });
+            }
+            return check_unused_words(b, false, false, g64_consumed, g64_consumed, allow_h, false);
+        }
+
+        // #5091 (review of #5094): an A word is read here, before other motion
+        // handlers, so no handler can drop it and leave the index behind.
         if let Some(a) = b.a {
             return self.execute_index_a(b, a);
         }
@@ -172,6 +184,7 @@ impl<'a> Interpreter<'a> {
                 message: "G4 dwell requires a P or X duration".to_string(),
             });
         };
+        self.refuse_while_held(line, "a dwell (G4)")?;
         self.dwells.push(DwellEvent {
             line,
             seconds,
@@ -200,7 +213,7 @@ impl<'a> Interpreter<'a> {
             (MoveKind::Rapid, None)
         };
         let to = self.target_point(b, unit)?;
-        self.current.push_move(line, kind, to, feed);
+        self.emit_line(line, kind, to, feed)?;
         self.pos = to;
         Ok(())
     }
@@ -250,25 +263,14 @@ impl<'a> Interpreter<'a> {
         let c = resolved.center_words;
         check_len(line, "arc centre", c.x)?;
         check_len(line, "arc centre", c.y)?;
+        let (centre, plane) = (resolved.center_words, self.modal.plane);
+        let mut from = self.pos;
         if let Some(mid) = resolved.split_mid {
             check_point(line, "arc mid point", mid)?;
-            self.current.push_arc(
-                line,
-                mid,
-                feed,
-                resolved.center_words,
-                ccw,
-                self.modal.plane,
-            );
+            self.emit_arc(line, from, mid, feed, centre, ccw, plane)?;
+            from = mid;
         }
-        self.current.push_arc(
-            line,
-            to,
-            feed,
-            resolved.center_words,
-            ccw,
-            self.modal.plane,
-        );
+        self.emit_arc(line, from, to, feed, centre, ccw, plane)?;
         self.pos = to;
         Ok(())
     }
@@ -324,7 +326,10 @@ fn beside_a(b: &DecodedBlock) -> Option<&'static str> {
         (b.p.is_some() || b.q.is_some() || b.l.is_some(), "a P, Q or L word"),
         (b.t.is_some() || b.tool_change, "a tool word or a tool change"),
         (b.h.is_some() || b.length_op.is_some(), "a length offset code"),
-        (b.non_modal.is_some() || b.g53, "a non-modal code (G4, G10, G28, G30, G53, G92)"),
+        (
+            b.non_modal.is_some_and(|code| code != NonModalG::ResetG92) || b.g53,
+            "a non-modal code (G4, G10, G28, G30, G53, G92)",
+        ),
         (
             b.cycle_cancel || matches!(b.group1, Some(g) if !matches!(g, Group1G::Rapid | Group1G::Linear)),
             "a motion code other than G0 or G1 (an arc, a cycle or G80)",

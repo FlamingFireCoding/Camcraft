@@ -32,11 +32,14 @@ fn models_dir() -> PathBuf {
 }
 
 /// The subdirectories of testdata/models whose STEP files this bench reads
-/// (#4065 review: the EDM test parts), named by their path in ROWS.
-const BENCH_DIRS: &[&str] = &["edm"];
+/// (#4065 review: the EDM test parts; #5189: the two blocks of
+/// `hole_over_opening`), named by their path in ROWS.
+const BENCH_DIRS: &[&str] = &["edm", "hole_over_opening"];
 /// The subdirectories whose STEP files another bench pins: edge_gap is
-/// `step_edge_gap`'s (its files are made to stress one tolerance law).
-const OTHER_BENCH_DIRS: &[&str] = &["edge_gap"];
+/// `step_edge_gap`'s (its files are made to stress one tolerance law);
+/// sheet_gap is `machining_mesh_open`'s and geometry `step_sheet_inner_gap`'s
+/// (a surface model with a crack between two faces, #2909).
+const OTHER_BENCH_DIRS: &[&str] = &["edge_gap", "sheet_gap"];
 /// Single files of another bench's folder that this bench reads as well,
 /// named by their path in ROWS (#5175 review: a new STEP fixture has its
 /// row here; its tolerance law stays in `step_edge_gap`).
@@ -198,6 +201,7 @@ per_file! {
     step_box => "box.step",
     step_bspline_discontinuous => "bspline_discontinuous.step",
     step_bspline_dome => "bspline_dome.step",
+    step_drum_pocket => "drum_pocket.step",
     step_edge_gap_rim_0p009_inside_wall => "edge_gap/rim_0p009_inside_wall.step",
     step_edm_test_2axis => "edm/edm-test-2axis.step",
     step_edm_test_square => "edm/edm-test-square.step",
@@ -207,6 +211,8 @@ per_file! {
     step_fillet_corner => "fillet_corner.step",
     step_filleted_block => "filleted_block.step",
     step_hole_on_pocket_wall => "hole_on_pocket_wall.step",
+    step_hole_over_opening_blind_over_lower_hole => "hole_over_opening/blind_over_lower_hole.step",
+    step_hole_over_opening_d_bore_through => "hole_over_opening/d_bore_through.step",
     step_lathe_holder_offset => "lathe_holder_offset.step",
     step_modular_clamp_unit => "modular_clamp_unit.step",
     step_modular_lathe_head => "modular_lathe_head.step",
