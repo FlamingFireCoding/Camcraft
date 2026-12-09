@@ -144,6 +144,17 @@ pub fn kernel_params(
     })
 }
 
+/// #5637: the kernel path, with the holder swept by its own outline.
+pub fn path_with_holder<'a>(
+    mut kp: AxisDeburrParams,
+    cutter: &crate::verify::Cutter,
+    facets: &[crate::geometry::Triangle],
+    edges: &crate::finishing3d::DeburrEdges<'a>,
+) -> Result<crate::cl::Toolpath, GenError> {
+    kp.bands = steel_bands(cutter);
+    crate::multiaxis::multiaxis_deburr(facets, &kp, edges)
+}
+
 /// #5637: the shank and holder of `cutter` as the kernel's bands - the
 /// very bands the verify laws sweep (`Cutter::shank_bands`,
 /// `Cutter::holder_bands`): the stated shank or its drawn neck, stepped

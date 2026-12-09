@@ -133,3 +133,15 @@ two pins red under a mutation that drops the count.
 
 **Dropped.** A separate `Skip::Alone` variant: it would need a second
 arm at each `Skip` match for no gain.
+
+## Line budget, 2026-12-09
+
+**Chosen.** `generate.rs`, `stamp.rs` and `tests/mcp.rs` stay at the length
+they have on `main`. `path_with_holder` sets the holder bands and calls the
+kernel, so `generate.rs` changes one call and adds no line. The holder salt
+call replaces two lines of the `#5636` comment, so `stamp.rs` is one line
+shorter than `main`. The MCP suite is a module of `multiaxis_deburr_range.rs`
+(88 lines on `main`), so the 972-line `mcp.rs` list does not grow.
+
+**Dropped.** Two new lines in `generate.rs`, two in `stamp.rs`, and a new
+`mod` in `mcp.rs`.

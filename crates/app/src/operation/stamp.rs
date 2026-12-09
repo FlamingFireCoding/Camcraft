@@ -291,12 +291,9 @@ fn stamp_full(
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
-    // #5637: a Multi-Axis Deburr sweeps a tool body's own outline now.
+    // #5636 joins inner corners. #5637 sweeps the holder's own outline.
+    // Each salt marks only a Multi-Axis Deburr cache stale.
     super::stamp_deburr_holder::salt(world, tool_name, params, &mut h);
-    // #5636: Multi-Axis Deburr rides joined inner corners in one piece and
-    // declares corner breaks. A cache saved before this PR can hold the old
-    // partial path under `OpStatus::Ok`; mark it Stale once without moving
-    // any other operation's stamp.
     if matches!(params, OpParams::MultiAxisDeburr { .. }) && !skip_deburr_loop_5636_salt() {
         h.write(b"multiaxis-deburr-loop-5636");
     }

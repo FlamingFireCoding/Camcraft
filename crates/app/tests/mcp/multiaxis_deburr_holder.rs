@@ -6,7 +6,7 @@
 //! Provenance: our own tests over the MCP surface (`set_tool_holder`,
 //! `generate`, `verify`); the part is a plain block written by the test.
 
-use super::Client;
+use super::super::Client;
 use camcraft_app::geometry::{cube, Point3};
 use serde_json::{json, Value};
 
