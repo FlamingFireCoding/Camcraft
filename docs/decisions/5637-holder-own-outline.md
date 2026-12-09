@@ -117,3 +117,19 @@ closed by this change and were not reproduced as holder defects:
 **Cost to change later.** The kernel field is additive: a later change of
 `Shank` to bands for all multi-axis kinds can replace it. The salt is one
 line; a later `GENERATOR_OUTPUT_VERSION` bump does not need it removed.
+
+## Re-port onto the joined ride (#5636), 2026-12-09
+
+**Chosen.** `main` moved the posing loop into `deburr_ride::Ride` and
+`clipped` into `deburr_station`. The merge of `main` ports this PR's law
+there without a change of meaning: `Ride` and `clipped` take the judged
+`Steel`, and a stretch that every pose blocks, while a pose clears with
+the cone only, is `Skip::Blocked { alone: true }` and feeds
+`Unreached::alone`. The cone-only probe has no joints and no neighbour
+excuse, as the probe of the old loop had none.
+
+**Why.** It keeps one place for the pose search (main's) and the same
+two pins red under a mutation that drops the count.
+
+**Dropped.** A separate `Skip::Alone` variant: it would need a second
+arm at each `Skip` match for no gain.
