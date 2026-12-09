@@ -257,8 +257,13 @@ fn saved_face_floor_stock_at_top_names_depth_refusal_on_post() {
     let err = posting::post_setup_unwritten(&reopened)
         .expect_err("post refuses floor stock at Top Z")
         .to_string();
-    assert!(
-        err.contains("Floor stock puts the last cut at or above Top Z"),
-        "expected named depth refusal on post, got {err:?}"
+    // The review hook (`posting::review_problem_of`) answers with the
+    // operation name and the refusal, nothing else. The whole text is
+    // pinned, so a refusal that reaches the post by the later height path
+    // alone does not pass for the hook.
+    assert_eq!(
+        err,
+        format!("{FACE}: Floor stock puts the last cut at or above Top Z"),
+        "expected the review hook's named depth refusal on post"
     );
 }
