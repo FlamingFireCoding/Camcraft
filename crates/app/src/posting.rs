@@ -574,8 +574,8 @@ pub use mounts::{
 mod preview;
 pub use preview::{program_context, ProgramContext};
 pub use per_op::{
-    file_stem, post_per_op, post_per_op_for_post_with_options, post_per_op_script, post_per_op_script_with_options,
-    post_per_op_with_script_options, PostedFile,
+    file_stem, leftover_files, post_per_op, post_per_op_for_post_with_options, post_per_op_script,
+    post_per_op_script_with_options, post_per_op_with_script_options, PostedFile,
 };
 pub use sim_clause_impl::{sim_clause, SimClause, NOT_JUDGED};
 
