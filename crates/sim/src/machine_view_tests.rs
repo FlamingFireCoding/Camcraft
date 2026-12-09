@@ -98,3 +98,101 @@ fn frame_turn_reads_the_playhead_angle_off_the_frame_axis() {
     assert!((frame_turn(&w, tipped()).unwrap() + std::f64::consts::FRAC_PI_2).abs() < 1e-12);
     assert!(frame_turn(&w, [0.0, 0.0, 1.0]).unwrap().abs() < 1e-12);
 }
+
+/// #6327: a Rotary Flow opening on a work-turning A rotary about +X - a
+/// rapid to the start (no stated axis), then feeds whose radial poses
+/// walk round the work from below the line (`az < 0`) back up. Every
+/// pose lies square to the line, so the machine reaches each by turning
+/// A alone.
+fn flow_opening() -> (crate::sim::Script, WorkTurn) {
+    use crate::cl::{Move, MoveKind, Toolpath};
+    use crate::geometry::Point3;
+    use crate::sim::{RotRate, Traverse, script};
+    let radial = |deg: f64| {
+        let r = deg.to_radians();
+        [0.0, -r.sin(), r.cos()]
+    };
+    let at = |x: f64, deg: f64| {
+        let [_, y, z] = radial(deg);
+        Point3::new(x, 10.0 * y, 10.0 * z)
+    };
+    let rate = RotRate { normal: Some(360.0), rapid: Some(3600.0) };
+    let tr = Traverse { rot: [rate, rate, rate], ..Default::default() };
+    let mut t = Toolpath::default();
+    // The approach states the first pose: #5013's walk turns on it, the
+    // canonical law holds home through it - the fix must stand on both.
+    t.moves.push(Move::new(MoveKind::Rapid, Point3::new(0.0, 0.0, 50.0), at(0.0, 150.0), None).with_axis(radial(150.0)));
+    let mut prev = at(0.0, 150.0);
+    for (i, deg) in [150.0, 120.0, 90.0, 60.0, 30.0, 0.0, -30.0].into_iter().enumerate() {
+        let to = at(i as f64, deg);
+        t.moves.push(Move::new(MoveKind::Feed, prev, to, Some(600.0)).with_axis(radial(deg)));
+        prev = to;
+    }
+    let mut sc = script([("flow", &t)], &tr);
+    for s in &mut sc.segs {
+        s.work = Some(line());
+    }
+    (sc, line())
+}
+
+/// The turn at `t`, which must be a turn.
+fn turned(sc: &crate::sim::Script, t: f64) -> f64 {
+    match play_turn(sc, t) {
+        Some(PlayTurn::Turned { angle, .. }) => angle,
+        other => panic!("t={t}: {other:?}"),
+    }
+}
+
+#[test]
+fn every_frame_of_a_work_turning_opening_stands_the_tool_upright() {
+    // #6327: the opening feed lerps the letters (0,0,0) -> (30,180,0)
+    // and, on the canonical walk, the crossing (60,180) -> (90,0): both
+    // leave the plane square to the line, so reading the frame's lerped
+    // axis fell back to the tilted draw there. The machine's A turns
+    // straight through.
+    let (sc, w) = flow_opening();
+    let n = 600;
+    let mut prev = turned(&sc, 0.0);
+    assert!(prev.abs() < 1e-12, "home stands at no turn: {prev}");
+    for k in 1..=n {
+        let t = sc.total * f64::from(k) / f64::from(n);
+        let a = turned(&sc, t);
+        let (_, axis) = turned_tool([0.0; 3], &w, a);
+        assert_eq!(axis, [0.0, 0.0, 1.0]);
+        // No jump past a segment's own A change (30 deg here).
+        assert!((a - prev).abs() <= 30f64.to_radians() + 1e-9, "a jump at t={t}: {prev} -> {a}");
+        prev = a;
+    }
+    // Continuous across every segment boundary, and each pose stood
+    // upright where its move ends.
+    for (i, &e) in sc.cum.iter().enumerate().take(sc.cum.len() - 1) {
+        assert!((turned(&sc, e - 1e-9) - turned(&sc, e + 1e-9)).abs() < 1e-6, "a snap at boundary {i}");
+        let end = crate::cl::angles_to_axis(sc.segs[i].abc.1).unwrap();
+        let want = frame_turn(&w, end).unwrap();
+        let got = turned(&sc, e - 1e-12);
+        let d = (got - want + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        assert!(d.abs() < 1e-6, "seg {i} ends at {got}, its pose stands at {want}");
+    }
+}
+
+#[test]
+fn no_work_line_keeps_today_s_draw() {
+    // No work-turning rotary (no rotary, or a head that tilts the tool):
+    // the frames carry no line and the playback draws what it drew.
+    let (mut sc, _) = flow_opening();
+    for s in &mut sc.segs {
+        s.work = None;
+    }
+    assert_eq!(play_turn(&sc, sc.total * 0.3), None);
+    assert_eq!(play_turn(&crate::sim::Script::default(), 0.0), None);
+}
+
+#[test]
+fn a_pose_along_the_line_is_named_not_drawn_tilted() {
+    let (mut sc, _) = flow_opening();
+    // The second feed's end pose leans 30 deg toward +X, along the line.
+    let lean = [30f64.to_radians().sin(), 0.0, 30f64.to_radians().cos()];
+    sc.segs[2].abc.1 = crate::cl::axis_to_angles(lean);
+    let mid = (sc.cum[1] + sc.cum[2]) / 2.0;
+    assert_eq!(play_turn(&sc, mid), Some(PlayTurn::Unreachable));
+}
