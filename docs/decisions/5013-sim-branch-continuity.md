@@ -239,3 +239,61 @@ sentence in `post::machine::judge`'s doc comment is fixed.
 Dropped: `..Default::default()` at the literals (keeps every future
 field open at every call site), and converting the three real-stroke
 literals to a builder (no call site needs one today).
+
+## Return after the revert (#5239, 2026-12-09)
+
+**What was decided.** PR #5014 returns as an exact revert of the revert
+73a4d127 (same patch-id), merged with main, with the two pins that #5239
+named updated, each change tied to the one-walk letter rule:
+
+1. `examples/first-continuous-4axis-part.nc` (pin
+   `continuous_4axis_part::the_committed_project_posts_the_committed_program`),
+   regenerated with `WRITE_GOLDEN=1`. 131 of 2866 lines move; no X, Y or
+   Z word moves. 95 A words move by exactly one 3-decimal step (0.001 deg,
+   e.g. `A-64.008` -> `A-64.009`); 32 lines move only their G93 `F`, which
+   is the inverse time of the changed A delta of that line or its
+   neighbour; 4 lines in two passes (A75.468/75.469 and 255.468/255.469)
+   now state an A word one step off the held word, so they go to G93.
+   Cause: the walk (`cl::pose::letters`) reads the letters of the UNIT
+   axis (`normalize_axis` before `axis_to_angles`), the same letters the
+   replay turns and the machine check judges; the old dump read `asin` of
+   the raw cached axis of the project file, which is rounded and not
+   exactly unit. The guide page and its A-count picture follow the
+   program (A minimum -85.708 -> -85.707; the site test reads it).
+   The comparator `wrapped_nc::compare` was NOT widened.
+2. `microarc_test_part::document_post::wrapped_document_post_matches_the_setup_post`:
+   the default Fanuc post no longer refuses the microARC wrap. The pin now
+   asserts that it posts, writes no B word, turns A past 180, and that
+   each of its A words is an A word of the PathPilot program (one branch).
+
+**Fanuc wrap safety review.** The dropped refusal was
+`tilted move commands B - the machine states no B rotary`
+(`assets/posts/fanuc.cps`, `missingLetter`). It fired because the
+canonical letters fold a tool-from-below pose of the wrap (az < 0) to
+`A x, B 180`. `Ry(180)·Rx(x)·z = (0, -sin x, -cos x) = Rx(180 - x)·z`, so
+the same tool axis is `A (180 - x), B 0`, which the A-only microARC can
+turn. The walk commands that branch, so no B word reaches the dialect
+and the refusal has nothing to refuse. It was a refusal of a letter
+artifact, not of a pose the machine cannot hold. What still guards: the
+dialect's `missingLetter` refusal for any non-zero B or C (pinned by
+`script_dialects::fanuc_post` and `fourth_axis_pose`, both green), the
+`chainAngles` travel and broken-branch refusals, the machine check that
+judges the walk's own letters against the stated strokes
+(`machine::check`, #5014), and the verification gate (no problem on this
+document). Evidence from the posted programs: the Fanuc A words span
+-90..267.67, the PathPilot words the same; within an operation the
+largest A step between Fanuc lines is 7.879 deg (no 180/360 flip); the
+only larger step is the `G00 A0.` unwind after `G28 Z0`. Verdict: safe
+to drop; the refusal is not loosened, its input is corrected.
+Out of scope, unchanged by this PR: the Fanuc dialect infers RTCP
+(G43.4) from a stated tilt rotary when the machine file states none, so
+it posts TCPM for a PathPilot machine when the user picks Fanuc; that
+holds on main for the indexed ops too.
+
+**Considered and dropped.** Widening `wrapped_nc::compare` to accept a
+neighbour's feed change (loosens a pin for every later change); keeping
+the Fanuc refusal by re-deriving canonical letters in the dialect (would
+refuse a pose the machine can hold and split the letter read again).
+
+**Cost to change later.** The goldens regenerate with `WRITE_GOLDEN=1`
+and `site/tools/first_continuous_4axis_pictures.py`.
