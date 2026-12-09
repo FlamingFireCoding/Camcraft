@@ -48,9 +48,15 @@ fn stop(name: &str, x: i64, y: i64) -> String {
 /// A simultaneous section with the probe held at (10, 5, 30), the tool axis
 /// from upright through `axes` (the stream's A B C, degrees).
 fn turn(name: &str, axes: &[[i64; 3]]) -> String {
-    let mut s = format!("{}PARAM SectionMode simultaneous 5-axis\nSECTION\nRapid X 10000 Y 5000 Z 30000 A 0 B 0 C 0\n", op(name));
+    turn_at(name, [10, 5, 30], axes)
+}
+
+/// As [`turn`], the probe held at `at` (mm).
+fn turn_at(name: &str, at: [i64; 3], axes: &[[i64; 3]]) -> String {
+    let [x, y, z] = at.map(|v| v * 1000);
+    let mut s = format!("{}PARAM SectionMode simultaneous 5-axis\nSECTION\nRapid X {x} Y {y} Z {z} A 0 B 0 C 0\n", op(name));
     for [a, b, c] in axes {
-        s += &format!("Feed X 10000 Y 5000 Z 30000 A {} B {} C {} F 120000\n", a * 1000, b * 1000, c * 1000);
+        s += &format!("Feed X {x} Y {y} Z {z} A {} B {} C {} F 120000\n", a * 1000, b * 1000, c * 1000);
     }
     s + "ENDSECTION\n"
 }
@@ -287,7 +293,8 @@ fn linked_a_solved_section_on_a_moved_pivot_is_refused_as_unlinked() {
 fn linked_a_solved_section_that_turns_the_setup_keeps_trunnion_setups_refuse() {
     // Review of #5629: a part turn of 90 degrees about Z and the first point at (-5, 10) in the part's frame, so the
     // solved first point is again where the touch ended. trunnionSetups refuse refuses the turned setup, linked or not.
-    let next = turn("Turn", &[[0, 20, -90], [0, 0, 0]])
+    // The turn states no C: a C at the platter's pole in a turned setup is refused earlier, by the trunnion pass.
+    let next = turn("Turn", &[[0, 20, 0], [0, 0, 0]])
         .replace("PARAM SectionMode", "PARAM PartTurn 0 -1 0 1 0 0 0 0 1\nPARAM PartShift 0 0 0\nPARAM SectionMode")
         .replace("X 10000 Y 5000", "X -5000 Y 10000");
     let text = format!("; HSMW-CNC v1\n{}{next}", stop("Probe1", 10, 5));
