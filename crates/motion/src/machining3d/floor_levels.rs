@@ -176,6 +176,33 @@ fn face_box(facets: &[Triangle], z: f64, leave: f64) -> Result<Option<Region>, G
     Ok(Some(Region::new(vec![loop_]).map_err(GenError::Geo)?))
 }
 
+/// The flat-floor plan of one ladder, computed once. A ladder whose
+/// planes are all regular (the rotary air split, which does not
+/// discover flats) gets no bands, so it pays nothing and changes nothing.
+pub(super) struct FlatPlan {
+    regular: Vec<f64>,
+    bands: Vec<FlatBand>,
+}
+
+impl FlatPlan {
+    pub(super) fn new(facets: &[Triangle], p: &Pocket3DParams, zs: &[f64], radius: f64) -> Result<Self, GenError> {
+        let regular = regular_planes(p, zs)?;
+        let off_ladder = zs.iter().any(|z| regular.iter().all(|q| (q - z).abs() > super::rest::EPS));
+        let bands = if !regular.is_empty() && off_ladder {
+            flat_bands(facets, p, radius)?
+        } else {
+            Vec::new()
+        };
+        Ok(Self { regular, bands })
+    }
+
+    /// [`limit_flats`] for one level: after the rest mask, before the
+    /// empty skip.
+    pub(super) fn limit(&self, target: Region, z: f64, leave: f64, facets: &[Triangle]) -> Result<FlatLimit, GenError> {
+        limit_flats(target, z, leave, &self.bands, &self.regular, facets)
+    }
+}
+
 /// One level after the flat-floor limit.
 pub(super) struct FlatLimit {
     pub target: Region,
@@ -189,6 +216,18 @@ pub(super) struct FlatLimit {
     /// previous whole-region cleared plane, so a deeper entry does not
     /// rapid through stock this level left standing.
     pub whole: bool,
+}
+
+impl FlatLimit {
+    /// The cutter centre of this level with the withheld bands taken
+    /// off. One inset only: a band is already the face grown by the
+    /// reach that [`super::tool_fit`] removes.
+    pub(super) fn hold_back(&self, center: Region) -> Result<Region, GenError> {
+        match self.withhold.as_ref() {
+            Some(hold) => Ok(center.difference(hold)?),
+            None => Ok(center),
+        }
+    }
 }
 
 /// `target` is one level's area after the rest mask. A flat-only plane
