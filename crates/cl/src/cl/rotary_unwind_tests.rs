@@ -147,6 +147,23 @@ fn a_feed_retracts_arrival_at_rest_stays_a_clearance() {
     assert!(e.contains("no clear link stands inside it") && e.contains("radial links are not taken for this kind"), "{e}");
 }
 
+/// #6323: the flow exit feeds out to the link cylinder and the
+/// program ends there - no rapid follows. That arrival is at rest
+/// too (before #6323 it read as cut reach, so the cylinder stood no
+/// farther out than the cut and no link was clear).
+#[test]
+fn a_program_ending_on_its_exit_feed_keeps_the_cylinder_a_clearance() {
+    let mut moves = feed_retract_rings(20.0).moves;
+    let end = moves.last().map(|m| m.to).expect("moves");
+    let out = Point3::new(20.0, 0.0, end.z);
+    moves.push(Move::new(MoveKind::Feed, end, out, Some(400.0)).with_axis([1.0, 0.0, 0.0]));
+    let raw = stamp_c(&Toolpath::new(moves), [0.0, 0.0], 0.01).unwrap_or_else(|e| panic!("stamps: {e}"));
+    let t = unwind_c(&raw, [0.0, 0.0], (-360.0, 360.0), 0.01, true).unwrap_or_else(|e| panic!("{e}"));
+    let (l, h) = c_range(&t);
+    assert!(l >= -360.0 - 1e-9 && h <= 360.0 + 1e-9, "every C inside the travel: {l}..{h}");
+    assert_eq!(t.moves.last().map(|m| m.kind), Some(MoveKind::Feed), "the exit feed stays the last move");
+}
+
 #[test]
 fn a_radial_link_at_or_inside_the_cut_radius_is_no_link() {
     // At the largest cut radius: not strictly beyond it.
