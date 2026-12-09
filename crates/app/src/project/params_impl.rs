@@ -486,6 +486,7 @@ impl ParamsDto {
                 max_tilt_deg,
                 stated_axis,
                 link_style,
+                lateral_shift,
             } => ParamsDto::RotaryFlow {
                 tolerance: *tolerance,
                 stepover: *stepover,
@@ -499,6 +500,8 @@ impl ParamsDto {
                 max_tilt_deg: *max_tilt_deg,
                 stated_axis: *stated_axis,
                 link_style: (*link_style).into(),
+                // #6037: 0 stays off the file (every older file's read).
+                lateral_shift: (*lateral_shift != 0.0).then_some(*lateral_shift),
             },
             OpParams::Chamfer2D {
                 width,
@@ -2004,6 +2007,7 @@ impl ParamsDto {
                 max_tilt_deg,
                 stated_axis,
                 link_style,
+                lateral_shift,
             } => OpParams::RotaryFlow {
                 tolerance: *tolerance,
                 stepover: *stepover,
@@ -2017,6 +2021,7 @@ impl ParamsDto {
                 max_tilt_deg: *max_tilt_deg,
                 stated_axis: *stated_axis,
                 link_style: (*link_style).into(),
+                lateral_shift: lateral_shift.unwrap_or(0.0),
             },
             ParamsDto::Chamfer2D {
                 width,

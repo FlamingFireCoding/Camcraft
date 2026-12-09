@@ -239,7 +239,10 @@ pub use kernel_region::{
     pocket_selection as kernel_pocket_selection, selection_of_area, selection_of_picks,
 };
 pub use crate::approach::OUTSIDE_AIR_REFUSAL;
-pub use entry_warn::{ENTRY_STAND_IN_NOTE, PLUNGE_INTO_STOCK_NOTE, entry_stand_ins, entry_warnings, is_entry_stand_in};
+pub use entry_warn::{
+    ENTRY_STAND_IN_NOTE, PLUNGE_INTO_STOCK_NOTE, STAND_IN_DIVE_NOTE, entry_stand_ins, entry_warnings, is_entry_stand_in,
+    is_stand_in_dive,
+};
 pub use pass_start::{
     PASS_START_NOTE, PASS_START_REST_NOTE, PASS_START_ZIGZAG_NOTE, PassStart, StartSide, advised, entry_advice, pass_start_fallbacks,
     uncounted as uncounted_fallback,
