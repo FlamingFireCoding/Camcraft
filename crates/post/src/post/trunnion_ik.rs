@@ -42,6 +42,8 @@
 //! turns A or C timed by the stated axis limits and carrying its `F`
 //! (#5313: a control whose G0 moves each axis at its own speed would leave
 //! the line); a rotary with no stated limit leaves it an untimed rapid.
+//! A rapid that holds A and C stays a G0 only where its dogleg stays in the part-frame
+//! box of its ends; else it is timed so, or refused (#6273, `trunnion_dogleg`).
 //!
 //! A script that declares `trunnionIndexAtSectionStart = true` indexes to
 //! every section's first move itself (lift, turn, approach). The pass then
@@ -244,7 +246,7 @@ fn stated_platter(cfg: &AcTrunnionConfig, axis: [f64; 3], abc: [f64; 3]) -> Opti
     Some(cfg.c.zero_offset_deg + cfg.c.sign.unwrap_or(cfg.sign).factor() * phi)
 }
 
-fn same(a:([f64; 3], [f64; 3]), b: ([f64; 3], [f64; 3])) -> bool {
+fn same(a: Pose, b: Pose) -> bool {
     let near = |p: [f64; 3], q: [f64; 3], tol: f64| p.iter().zip(q).all(|(x, y)| (x - y).abs() <= tol);
     near(a.0, b.0, 1e-9) && near(a.1, b.1, 1e-12)
 }
@@ -362,6 +364,7 @@ fn section(
     .map_err(|e| refuse(e.to_string()))?;
     within_travel(machine, &solved, &cfg.c.name).map_err(refuse)?;
     let feeds = solve_g93_solved_moves(&solved, &limits, g93).map_err(|e| refuse(e.to_string()))?;
+    let feeds = super::trunnion_dogleg::held_rapids(&cfg, &solved, feeds, &limits, g93).map_err(refuse)?;
     let mut segs = solved.iter().zip(feeds).peekable();
     for (k, r) in chunk.iter().enumerate() {
         let Record::Move(m) = r else {
