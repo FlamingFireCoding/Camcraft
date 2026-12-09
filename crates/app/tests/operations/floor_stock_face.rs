@@ -248,8 +248,9 @@ fn saved_face_floor_stock_at_top_names_depth_refusal_on_post() {
     history.execute(&world, GenerateOperation::new(&world, FACE).expect("cache the pass"));
     let entity = model::find_by_name(&world, FACE).expect("Face");
     let mut bad = model::operation_of(&world, &entity).expect("stored Face");
+    // The stamp stays the cached pass's, so the stored Face is stale. The
+    // review hook is read before freshness; only it can name the depth here.
     bad.params = face(9.0, 1.0, Some(10.0));
-    bad.stamp = operation::op_stamp(&world, &bad, FACE);
     entity.entity_view(&world).set(bad);
     let text = project::save_text(&world).expect("save project");
     let reopened = new_world();
@@ -258,9 +259,9 @@ fn saved_face_floor_stock_at_top_names_depth_refusal_on_post() {
         .expect_err("post refuses floor stock at Top Z")
         .to_string();
     // The review hook (`posting::review_problem_of`) answers with the
-    // operation name and the refusal, nothing else. The whole text is
-    // pinned, so a refusal that reaches the post by the later height path
-    // alone does not pass for the hook.
+    // operation name and the refusal. With the hook silent the post stops
+    // at the stale stamp ("inputs moved since generation") and never
+    // reaches the height path that carries the same sentence.
     assert_eq!(
         err,
         format!("{FACE}: Floor stock puts the last cut at or above Top Z"),
