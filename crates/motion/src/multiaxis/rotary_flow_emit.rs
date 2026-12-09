@@ -53,6 +53,8 @@ pub(super) struct Emitter<'a> {
     r: f64,
     /// Ball-center radius of the clearance cylinder.
     clear: f64,
+    /// The raw stock's largest radius about the axis (#6323), if stated.
+    stock: Option<f64>,
     feed: f64,
     plunge_feed: f64,
     builder: Option<PathBuilder>,
@@ -76,11 +78,19 @@ impl<'a> Emitter<'a> {
             c,
             r,
             clear,
+            stock: None,
             feed,
             plunge_feed,
             builder: None,
             held: None,
         }
+    }
+
+    /// The stock radius the exit feeds past (#6323); non-finite reads
+    /// as none stated.
+    pub(super) fn with_stock(mut self, stock: Option<f64>) -> Self {
+        self.stock = stock.filter(|s| s.is_finite());
+        self
     }
 
     /// The builder, once opened - a private invariant the kernel
@@ -336,10 +346,24 @@ impl<'a> Emitter<'a> {
         self.plunge_from(cyl, next)
     }
 
-    /// The program's exit off a band: rapid out along the last radial
-    /// to the clearance cylinder (`rotary_links`' exit law).
+    /// The program's exit off a band (#6323): the last centre stands on
+    /// the finished skin under stock never cut there, so the tool feeds
+    /// out along the last radial ([`retract`](Self::retract)) to the
+    /// stock radius plus a tool diameter (the ball, tilted flute disc
+    /// too, clears it by a radius), then rapids to clearance. No stock
+    /// stated: the feed runs all the way to clearance, never a rapid
+    /// guessed clear of material it cannot see.
     pub(super) fn exit(&mut self, last: Point3) -> Result<(), GenError> {
-        let (v, th, _) = cyl_of(self.ax, self.basis, last);
+        let out = self
+            .stock
+            .map_or(self.clear, |s| (s + 2.0 * self.r).min(self.clear));
+        let (v, th, at) = cyl_of(self.ax, self.basis, last);
+        if at.is_none_or(|rho| rho < out) {
+            self.retract(last, out)?;
+            if out >= self.clear {
+                return Ok(());
+            }
+        }
         let top = station(self.ax, self.basis, th, v, self.clear);
         let pose = self.air_pose(top);
         let tip = tip_of(top, pose, self.r);

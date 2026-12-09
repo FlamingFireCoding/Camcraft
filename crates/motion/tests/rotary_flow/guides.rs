@@ -62,7 +62,7 @@ fn the_lap_spiral_rides_the_closed_lap_without_a_hop() {
     let plunges = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge).count();
     assert_eq!(plunges, 1, "the spiral lap hopped between passes: {:?}", path.notes);
     let rapids = path.moves.iter().filter(|m| m.kind == MoveKind::Rapid).count();
-    assert_eq!(rapids, 2, "the spiral lap indexed between passes: {:?}", path.notes);
+    assert_eq!(rapids, 1, "the spiral lap indexed between passes: {:?}", path.notes);
     // The control: the same band with Lift hops at every pass.
     let lifted = rotary_flow(&chains, &facets, &stated_axis(), &params(&tool, Some(0.9)), &AxisControl::default())
         .unwrap();

@@ -111,7 +111,7 @@ fn axis_y(origin: Point3) -> Axis {
 }
 
 /// The retraction-count minimum of a one-band spiral: one plunge in,
-/// two rapids (the opening pose and the exit).
+/// one rapid (the opening pose; the exit feeds out, #6323).
 fn retraction_counts(path: &Toolpath) -> (usize, usize) {
     let plunges = path
         .moves
@@ -148,7 +148,7 @@ fn the_y_axis_rotor_s_xz_arcs_read_their_own_center() {
     no_swept_gouge(&path, &facets, 3.0);
     let (plunges, rapids) = retraction_counts(&path);
     assert_eq!(plunges, 1, "the spiral re-entered the band: {:?}", path.notes);
-    assert_eq!(rapids, 2, "the spiral indexed mid-pass: {:?}", path.notes);
+    assert_eq!(rapids, 1, "the spiral indexed mid-pass: {:?}", path.notes);
     let arcs: Vec<_> = path
         .moves
         .iter()
@@ -205,7 +205,7 @@ fn the_x_axis_rotor_s_arcs_split_at_the_z_extremum_and_hold_their_pose() {
     no_swept_gouge(&path, &facets, 3.0);
     let (plunges, rapids) = retraction_counts(&path);
     assert_eq!(plunges, 1, "the spiral re-entered the band: {:?}", path.notes);
-    assert_eq!(rapids, 2, "the spiral indexed mid-pass: {:?}", path.notes);
+    assert_eq!(rapids, 1, "the spiral indexed mid-pass: {:?}", path.notes);
     // Every vertical arc is Z-monotone: none turns past the top or
     // the bottom of its circle inside its own sweep.
     let mut arcs = 0usize;
@@ -280,5 +280,5 @@ fn a_tilted_control_keeps_the_spiral_s_stations_chords() {
     );
     let (plunges, rapids) = retraction_counts(&path);
     assert_eq!(plunges, 1, "the spiral re-entered the band: {:?}", path.notes);
-    assert_eq!(rapids, 2, "the spiral indexed mid-pass: {:?}", path.notes);
+    assert_eq!(rapids, 1, "the spiral indexed mid-pass: {:?}", path.notes);
 }
