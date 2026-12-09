@@ -221,7 +221,7 @@ fn preview_post(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> 
         // document preview. A sample keeps its program for the author.
         Ok(out) if document && !out.warnings.is_empty() => json!({
             "ok": false,
-            "errors": [{ "message": format!("post blocked - {} warning(s): {}", out.warnings.len(), out.warnings.join("; ")), "line": null }],
+            "errors": [{ "message": format!("post blocked - {}", crate::post_refusal_groups::warning_list(&out.warnings)), "line": null }],
             "warnings": out.warnings,
         }),
         Ok(mut out) => {
