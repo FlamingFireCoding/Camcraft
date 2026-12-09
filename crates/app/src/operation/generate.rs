@@ -2957,7 +2957,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                      machine whose C turns without limit"
                 )));
             }
-            let mut path = crate::multiaxis::rotary_flow(&chains, &material.facets, &ax, &fp, &axis)?;
+            // #6323: the setup's stock, read about `ax` by its farthest
+            // vertex, ends the exit feed; no stock feeds to clearance.
+            let mut path = crate::multiaxis::rotary_flow_over(&chains, &material.facets, stock_facets.as_deref(), &ax, &fp, &axis)?;
             // #6076: the program states its sides - the grouped picks
             // (the same names the panel reads) and every side whose
             // winding refused the full wrap, with the lap-band

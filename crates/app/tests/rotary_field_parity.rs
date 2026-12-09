@@ -24,10 +24,14 @@
 //! Gate map (M4.4): covers app::stock_sim, sim::stock_sim (plan_program's rotary
 //! clause, stock_sim::rotary), app::stock_view, app::fixture, sim::fixture, and
 //! app::operation's RotaryFlow arm (the Flow fixture's generate).
+//! #6323 (`rotary_field_parity/flow_stock_exit.rs`): app::operation (the
+//! RotaryFlow arm's stock), motion (rotary_flow_over), app::verify.
 
 mod common;
 #[path = "rotary_field_parity/radial_law.rs"]
 mod radial_law;
+#[path = "rotary_field_parity/flow_stock_exit.rs"]
+mod flow_stock_exit;
 
 use camcraft_app::cl::Move;
 use camcraft_app::geometry::Point3;
