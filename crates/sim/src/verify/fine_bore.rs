@@ -282,5 +282,3 @@ mod tests {
         assert_eq!(left(&past, 10.0, 8.0), all);
     }
 }
-
-

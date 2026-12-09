@@ -312,5 +312,3 @@ pub fn sinker_gouge_cells() -> usize {
     let sim = camcraft_app::stock_sim::simulate_document(&world).expect("the program verdict judges a sinker burn");
     sim.dev.gouge_cells
 }
-
-

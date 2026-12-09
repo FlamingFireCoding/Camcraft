@@ -297,3 +297,34 @@ refuse a pose the machine can hold and split the letter read again).
 
 **Cost to change later.** The goldens regenerate with `WRITE_GOLDEN=1`
 and `site/tools/first_continuous_4axis_pictures.py`.
+
+## 400-line law on the return (quick pass of PR #6281)
+
+**What was decided.** The formatting reflow that #5014 had brought into
+files it touched is undone; each file keeps main's style, and the diff
+carries only the walk. `verify/posed_steel.rs` (369 -> 388) and
+`verify/rotary.rs` (400 -> 400) stay under the line. The moved sim unit
+tests (884 lines in one new file) split along the timeline's seams:
+`sim_unit_tests.rs` (the traverse and script basics),
+`sim_timeline_unit_tests.rs` (letters a move commands, holds and turns)
+and `sim_branch_unit_tests.rs` (the branch through the poles, leg windows
+and the work line). `sim.rs` goes from 1519 on main to 962.
+
+The few call-site lines in files that were already over 400 on main are
+accepted. Each line threads the machine's strokes to the one walk, and
+splitting the file is out of scope for this issue:
+- `app/src/nc_sim/mod.rs` 401 -> 402: the strokes passed to `verify_sections`.
+- `app/src/operation/job.rs` 686 -> 692: the `rotary_travel` field of the
+  verify context and where it is read from the mounted machine.
+- `app/src/posting.rs` 1772 -> 1776: `Dump::rotary_travel` from the machine.
+- `app/src/operation/generate.rs` 5433 -> 5442: the strokes passed to the laws
+  that generation runs.
+- `app/tests/rotary_verify.rs` 935 -> 940: the refusal now names the A word
+  that the record commands (the comment says why).
+- `sim/src/verify/types.rs` 695 -> 698: the `rotary_travel` field and its
+  default.
+
+**Why.** A split of these large files along a seam is its own change. It
+would move code that this issue does not touch.
+
+**Cost to change later.** None beyond the split itself.

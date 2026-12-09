@@ -165,10 +165,7 @@ fn a_pole_flip_commands_the_near_branch_letters() {
     let axis2 = camcraft_post::cl::normalize_axis([-0.001, -1.0, 0.0]).expect("a direction");
     let canonical1 = camcraft_post::cl::axis_to_angles(axis1);
     let canonical2 = camcraft_post::cl::axis_to_angles(axis2);
-    assert!(
-        (canonical1[1] - canonical2[1]).abs() > 170.0,
-        "the two canonical B readings must be opposite branches"
-    );
+    assert!((canonical1[1] - canonical2[1]).abs() > 170.0, "the two canonical B readings must be opposite branches");
     let mut path = leaning_path(Some([0.0, 0.0, 1.0]));
     path.moves[3] = path.moves[3].with_axis(axis1);
     path.moves.push(Move::new(MoveKind::Feed, p(10.0, 0.0, 0.0), p(20.0, 0.0, 0.0), Some(500.0)).with_axis(axis2));
@@ -197,11 +194,7 @@ fn a_pole_flip_commands_the_near_branch_letters() {
         })
         .collect();
     assert_eq!(abc.len(), 3, "the opening zeros and the two leans command letters: {abc:?}");
-    assert!(
-        abc[0].iter().all(|x| x.abs() < 1e-9),
-        "the opening states the zero angles: {:?}",
-        abc[0]
-    );
+    assert!(abc[0].iter().all(|x| x.abs() < 1e-9), "the opening states the zero angles: {:?}", abc[0]);
     for (k, (read, want)) in abc[1].iter().zip(canonical1).enumerate() {
         assert!((read - want).abs() < 1e-9, "the first lean reads canonical at letter {k}: {read} != {want}");
     }
@@ -211,20 +204,13 @@ fn a_pole_flip_commands_the_near_branch_letters() {
         "the near branch keeps B modal: {near:?}"
     );
     for (k, (read, want)) in abc[2].iter().zip(near).enumerate() {
-        assert!(
-            (read - want).abs() < 1e-9,
-            "the second lean reads the near branch at letter {k}: {read} != {want}"
-        );
+        assert!((read - want).abs() < 1e-9, "the second lean reads the near branch at letter {k}: {read} != {want}");
     }
     // And the NC carries them: no B word swings the long way round.
     let out = engine::run(&read("assets/posts/fanuc.cps"), &rated_head(), &cnc::serialize(&recs))
         .expect("the stream posts or refuses by warning");
     assert!(out.warnings.is_empty(), "no refusal: {:?}\n{}", out.warnings, out.program);
-    assert!(
-        !out.program.lines().any(|l| has_word(l, 'B', -90.0)),
-        "no B swing through the Z column:\n{}",
-        out.program
-    );
+    assert!(!out.program.lines().any(|l| has_word(l, 'B', -90.0)), "no B swing through the Z column:\n{}", out.program);
 }
 
 /// #5013 rework: the record and the replay resolve the SAME branch for
@@ -273,26 +259,12 @@ fn a_stated_rapid_arms_the_next_lean_against_the_held_branch() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        abc.len(),
-        3,
-        "the opening zeros, the stated rapid and the feed command letters: {abc:?}"
-    );
-    assert!(
-        abc[0].iter().all(|x| x.abs() < 1e-9),
-        "the opening states the zero angles: {:?}",
-        abc[0]
-    );
+    assert_eq!(abc.len(), 3, "the opening zeros, the stated rapid and the feed command letters: {abc:?}");
+    assert!(abc[0].iter().all(|x| x.abs() < 1e-9), "the opening states the zero angles: {:?}", abc[0]);
     for (k, (read, want)) in abc[1].iter().zip(near).enumerate() {
-        assert!(
-            (read - want).abs() < 1e-9,
-            "the stated rapid takes the near branch at letter {k}: {read} != {want}"
-        );
+        assert!((read - want).abs() < 1e-9, "the stated rapid takes the near branch at letter {k}: {read} != {want}");
     }
     for (k, (read, want)) in abc[2].iter().zip(near).enumerate() {
-        assert!(
-            (read - want).abs() < 1e-9,
-            "the feed keeps the armed branch at letter {k}: {read} != {want}"
-        );
+        assert!((read - want).abs() < 1e-9, "the feed keeps the armed branch at letter {k}: {read} != {want}");
     }
 }

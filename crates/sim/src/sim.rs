@@ -946,6 +946,14 @@ pub fn script<'a>(
 mod tests;
 
 #[cfg(test)]
+#[path = "sim_timeline_unit_tests.rs"]
+mod timeline_unit_tests;
+
+#[cfg(test)]
+#[path = "sim_branch_unit_tests.rs"]
+mod branch_unit_tests;
+
+#[cfg(test)]
 #[path = "sim_tests.rs"]
 mod sim_tests;
 

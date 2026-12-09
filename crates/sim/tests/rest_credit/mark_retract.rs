@@ -58,11 +58,7 @@ fn line_then_lift(z: f64, lift_to: f64) -> Toolpath {
 }
 
 fn hits(path: &Toolpath, facets: &[Triangle], c: &Cutter) -> Vec<Warning> {
-    stack_hits(path, facets, c, &SolidLaw::new(
-        0.25,
-        0.01,
-        false,
-    ))
+    stack_hits(path, facets, c, &SolidLaw::new(0.25, 0.01, false))
 }
 
 #[test]
@@ -114,6 +110,3 @@ fn the_retract_out_of_the_kerf_itself_stays_clean() {
     let ball = Cutter { corner_r: 3.0, ..cutter() };
     assert_eq!(hits(&line_then_lift(7.0, 130.0), &block, &ball), Vec::new());
 }
-
-
-

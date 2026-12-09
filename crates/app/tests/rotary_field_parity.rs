@@ -311,7 +311,8 @@ fn a_playback_slice_turns_from_where_the_head_stood() {
         .expect("a turn past the middle");
     let mut sliced = field_stock(&world, cell);
     simulate_rotary_slice(&mut sliced, &op(&moves[..k]), &moves, 0, &ax, tol, Default::default()).expect("first slice");
-    simulate_rotary_slice(&mut sliced, &op(&moves[k..]), &moves, k, &ax, tol, Default::default()).expect("second slice");
+    simulate_rotary_slice(&mut sliced, &op(&moves[k..]), &moves, k, &ax, tol, Default::default())
+        .expect("second slice");
     let n = (BAR_R / cell) as i32 + 1;
     let (mut checked, mut cut) = (0usize, 0usize);
     for i in -(HALF_L / cell) as i32..(HALF_L / cell) as i32 {
@@ -330,6 +331,3 @@ fn a_playback_slice_turns_from_where_the_head_stood() {
     }
     assert!(checked > 500 && cut > 20, "fixture: {checked} centres, {cut} cut");
 }
-
-
-

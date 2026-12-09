@@ -69,10 +69,8 @@ pub struct RotaryLaw {
     pub allow: f64,
     /// Penetration excused for a rapid's flute, mm (the finish budget).
     pub rapid_allow: f64,
-    /// The mounted machine's stated rotary strokes (#5013), in the
-    /// program letters' own sense: the letter walk behind the field's
-    /// pose lerps prefers an in-stroke branch exactly as the post's
-    /// record does. Unstated: letter travel alone.
+    /// The machine's stated rotary strokes (#5013): the walk prefers an
+    /// in-stroke branch, as the post's record does.
     pub travel: crate::cl::RotaryTravel,
 }
 
@@ -110,15 +108,8 @@ pub fn rotary_hits(
     let fl = cutter.flute_len;
     let mut out = Vec::new();
     let mut at = path.moves.first().map_or(Point3::ZERO, |m| m.from);
-    // Letters: THE one POSE walk (`cl::pose::pose_walk`, #5013) under
-    // the law's stated strokes - the same branch law the replay, the
-    // post record, the other laws and the travel check read, with the
-    // C live-tool words put down (a C word is a spindle angle, not a
-    // lean: the tool's own pose is the stated axis's branch). The
-    // first move starts on its own pose - the path holds no record of
-    // the approach that brought the head there (the post's own
-    // positioning before the first block), so no turn is invented
-    // for it.
+    // Letters: THE one pose walk (#5013), as the replay, record and travel check
+    // read it. The first move starts on its own pose (no approach turn invented).
     let steps = crate::cl::pose_walk(&path.moves, &law.travel);
     let mut prev: Option<[f64; 3]> = None;
     for (i, m) in path.moves.iter().enumerate() {
@@ -126,8 +117,7 @@ pub fn rotary_hits(
             continue; // the NonFinite law owns it
         }
         let to_pose = steps[i].to;
-        let from_pose = prev.unwrap_or(to_pose);
-        prev = Some(to_pose);
+        let from_pose = prev.replace(to_pose).unwrap_or(to_pose);
         let from = if i == 0 { m.from } else { at };
         let turns = from_pose != to_pose;
         let len = dist(from, m.to);
@@ -408,5 +398,3 @@ impl Field {
         hit
     }
 }
-
-

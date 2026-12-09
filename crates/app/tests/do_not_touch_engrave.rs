@@ -350,4 +350,3 @@ fn engrave_do_not_touch_refuses_impossible_cut_and_blocks_post() {
 
     let _ = std::fs::remove_dir_all(&dir2);
 }
-

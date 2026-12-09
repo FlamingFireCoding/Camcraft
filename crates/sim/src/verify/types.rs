@@ -206,11 +206,7 @@ pub struct VerifyContext<'a> {
     /// law silent and every stored verdict byte-identical, the same
     /// discipline as `finish_tol` and `model`.
     pub plunge_stepdown: Option<f64>,
-    /// The machine's stated rotary strokes (#5013), in the program
-    /// letters' own sense: the letter walk behind `letter_poses`
-    /// prefers an in-stroke branch exactly as the post's record does,
-    /// so the laws judge the branch the NC commands. Unstated - the
-    /// default - reads letter travel alone.
+    /// The machine's stated rotary strokes (#5013): `letter_poses` walks the branch the NC commands.
     pub rotary_travel: crate::cl::RotaryTravel,
     /// The real stock where the prism footprint `stock` misses it (#5681,
     /// law (d4)): a thin flange or skirt between two footprint slices.

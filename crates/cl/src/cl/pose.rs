@@ -89,9 +89,7 @@ impl RotaryTravel {
     /// the check never disagree about a boundary word.
     #[must_use]
     fn in_stroke(&self, q: [f64; 3]) -> bool {
-        let fits = |s: Option<(f64, f64)>, v: f64| {
-            s.is_none_or(|(lo, hi)| v >= lo - 1e-9 && v <= hi + 1e-9)
-        };
+        let fits = |s: Option<(f64, f64)>, v: f64| s.is_none_or(|(lo, hi)| v >= lo - 1e-9 && v <= hi + 1e-9);
         fits(self.a, q[0]) && fits(self.b, q[1])
     }
 }
@@ -121,11 +119,7 @@ pub fn nearest_letters(canonical: [f64; 3], held: Option<[f64; 3]>) -> [f64; 3] 
 /// make (#5013). When NO branch fits the stroke, the nearest branch
 /// stands and the travel check refuses it by name.
 #[must_use]
-pub fn nearest_letters_in_travel(
-    canonical: [f64; 3],
-    held: Option<[f64; 3]>,
-    travel: &RotaryTravel,
-) -> [f64; 3] {
+pub fn nearest_letters_in_travel(canonical: [f64; 3], held: Option<[f64; 3]>, travel: &RotaryTravel) -> [f64; 3] {
     let Some([ha, hb, hc]) = held else {
         return canonical;
     };
@@ -140,25 +134,16 @@ pub fn nearest_letters_in_travel(
         .iter()
         .flat_map(|(a0, b0)| {
             (-1..=1).flat_map(move |ka| {
-                (-1..=1)
-                    .map(move |kb| [*a0 + 360.0 * f64::from(ka), *b0 + 360.0 * f64::from(kb), c])
+                (-1..=1).map(move |kb| [*a0 + 360.0 * f64::from(ka), *b0 + 360.0 * f64::from(kb), c])
             })
         })
         .collect();
     // An in-stroke branch outranks a nearer out-of-stroke one; with no
     // in-stroke branch the nearest stands (the travel check refuses it).
-    let in_stroke: Vec<[f64; 3]> = candidates
-        .iter()
-        .copied()
-        .filter(|q| travel.in_stroke(*q))
-        .collect();
+    let in_stroke: Vec<[f64; 3]> = candidates.iter().copied().filter(|q| travel.in_stroke(*q)).collect();
     let mut best = None;
     let mut best_d = f64::INFINITY;
-    for q in in_stroke.iter().chain(if in_stroke.is_empty() {
-        candidates.iter()
-    } else {
-        [].iter()
-    }) {
+    for q in in_stroke.iter().chain(if in_stroke.is_empty() { candidates.iter() } else { [].iter() }) {
         let d = distance(*q);
         if d < best_d {
             best = Some(*q);
@@ -242,19 +227,14 @@ pub fn pose_walk(moves: &[Move], travel: &RotaryTravel) -> Vec<Step> {
 pub fn letters(moves: &[Move], travel: &RotaryTravel) -> Vec<Step> {
     // The post's own #3300 predicate: the path states a lean somewhere
     // (a live-tool C move is a spindle angle, not a lean).
-    let leans = moves
-        .iter()
-        .any(|m| m.rotary.is_none() && m.axis.is_some_and(|a| !is_vertical(&a)));
+    let leans = moves.iter().any(|m| m.rotary.is_none() && m.axis.is_some_and(|a| !is_vertical(&a)));
     let mut held = [0.0f64; 3];
     let mut armed = false;
     let mut tilted = false;
     moves
         .iter()
         .map(|m| {
-            let hold = || Step {
-                to: held,
-                commanded: false,
-            };
+            let hold = || Step { to: held, commanded: false };
             if !m.is_finite() {
                 return hold(); // the NonFinite law owns it; the walk stands still
             }
@@ -262,10 +242,7 @@ pub fn letters(moves: &[Move], travel: &RotaryTravel) -> Vec<Step> {
                 held = [0.0, 0.0, c];
                 armed = true;
                 tilted = false;
-                return Step {
-                    to: held,
-                    commanded: true,
-                };
+                return Step { to: held, commanded: true };
             }
             let Some(axis) = m.axis else { return hold() };
             let Some(unit) = normalize_axis(axis) else {
@@ -277,10 +254,7 @@ pub fn letters(moves: &[Move], travel: &RotaryTravel) -> Vec<Step> {
                     held = to;
                     armed = true;
                     tilted = false;
-                    return Step {
-                        to,
-                        commanded: true,
-                    };
+                    return Step { to, commanded: true };
                 }
                 return hold();
             }
@@ -288,10 +262,7 @@ pub fn letters(moves: &[Move], travel: &RotaryTravel) -> Vec<Step> {
             held = to;
             armed = true;
             tilted = true;
-            Step {
-                to,
-                commanded: true,
-            }
+            Step { to, commanded: true }
         })
         .collect()
 }

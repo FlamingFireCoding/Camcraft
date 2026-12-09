@@ -209,7 +209,3 @@ fn contact_claimed_along_a_leaning_cut_is_judged_at_mid_travel() {
         other => panic!("expected mid-travel rest, got {other:?}"),
     }
 }
-
-
-
-

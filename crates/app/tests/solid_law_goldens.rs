@@ -78,11 +78,7 @@ fn section_law(t: &Toolpath, region: &Region, part: &[Triangle], tool: &ToolGeom
 /// laws read the exact rims, untouched by the solid law and not judged
 /// here; #1205 measures each wall about its hole's own axis).
 fn contain_law(t: &Toolpath, part: &[Triangle], tool: &Tool, holes: &[Hole]) -> Vec<Warning> {
-    let law = SolidLaw::new(
-        0.25,
-        0.01,
-        true,
-    );
+    let law = SolidLaw::new(0.25, 0.01, true);
     let walls: Vec<HoleAxis> = holes.iter().map(|h| HoleAxis::vertical(h.xy.x, h.xy.y)).collect();
     solid_hits_walled(t, part, &Cutter::of(tool), &law, &walls)
 }
@@ -448,7 +444,4 @@ fn every_posted_golden_is_a_program_the_gate_passes() {
     }
     assert!(posted > 50, "the guard saw only {posted} posted goldens");
 }
-
-
-
 

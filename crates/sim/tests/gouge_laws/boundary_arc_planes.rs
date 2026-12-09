@@ -235,4 +235,3 @@ fn diamond(v: Point2, plane: ArcPlane) -> Vec<Triangle> {
         .map(|t| Triangle { a: turn(t.a), b: turn(t.b), c: turn(t.c) })
         .collect()
 }
-

@@ -92,5 +92,3 @@ fn a_rounded_dovetail_keeps_clearance_on_its_corner_and_flank() {
     assert_eq!(hits(&rounded, 0.5, 9.0, 9.0).len(), 1, "upper flank cylinder + 0.5 clearance");
     assert!(hits(&rounded, 0.5, 9.7, 9.0).is_empty(), "clear of upper flank cylinder");
 }
-
-

@@ -400,5 +400,3 @@ mod tests {
         ]), vec![Warning::Gouge { at: 0 }, Warning::Gouge { at: 1 }]);
     }
 }
-
-

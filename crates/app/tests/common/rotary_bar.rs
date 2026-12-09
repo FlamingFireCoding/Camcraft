@@ -275,4 +275,3 @@ pub fn run(world: &World, cell: f64, pose_tol: f64) -> (Stock, RotaryChordStats,
     let stats = s.simulate_rotary(&op, &ax, pose_tol, Default::default()).expect("the field chords the turn");
     (s, stats, t0.elapsed())
 }
-
