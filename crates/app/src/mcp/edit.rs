@@ -286,12 +286,24 @@ pub(super) fn add_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Val
     }
     let cmd = CreateOperation::with_named_entry(&env.world, &name, tool, src, params, named_entry).map_err(cmd_err)?;
     let after = opt_str(a, "after")?.map(super::program_entry_tools::parse_after).transpose()?;
-    env.history.execute(&env.world, cmd);
     if let Some(act) = after
         && act != crate::operation::AfterOperation::None
     {
-        let acmd = EditOperationParams::with_after(&env.world, &name, act).map_err(cmd_err)?;
-        env.history.execute(&env.world, acmd);
+        env.history.begin_group(format!("Add {name}"));
+        env.history.execute(&env.world, cmd);
+        match EditOperationParams::with_after(&env.world, &name, act) {
+            Ok(acmd) => {
+                env.history.execute(&env.world, acmd);
+                env.history.commit_group();
+            }
+            Err(e) => {
+                env.history.commit_group();
+                let _ = env.history.undo(&env.world);
+                return Err(cmd_err(e));
+            }
+        }
+    } else {
+        env.history.execute(&env.world, cmd);
     }
     let mut out = json!({ "operation": name, "kind": label, "status": "never" });
     if let Some(act) = after {
@@ -311,7 +323,7 @@ pub(super) fn edit_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Va
     }
     let e = model::find_by_name(&env.world, &key).ok_or_else(|| format!("no operation named '{key}'"))?;
     let op = model::operation_of(&env.world, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
-    if let Some(patch) = patch {
+    let pcmd = if let Some(patch) = patch {
         let named_entry = patch.as_object().is_some_and(|p| p.contains_key("entry"));
         let next = patched(&op.params, patch).map_err(|error| {
             // #3476: suggest only a lossless, matching-kind patch that the edit door accepts.
@@ -329,12 +341,32 @@ pub(super) fn edit_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Va
             format!("{error}. Use flat parameter fields without the kind wrapper. Corrected call: edit_operation {call}")
         })?;
         super::stepover_unread::refuse_unread(&next, patch)?;
-        let cmd = EditOperationParams::with_named_entry(&env.world, &key, next, named_entry).map_err(cmd_err)?;
-        env.history.execute(&env.world, cmd);
-    }
-    if let Some(act) = after {
-        let acmd = EditOperationParams::with_after(&env.world, &key, act).map_err(cmd_err)?;
-        env.history.execute(&env.world, acmd);
+        Some(EditOperationParams::with_named_entry(&env.world, &key, next, named_entry).map_err(cmd_err)?)
+    } else {
+        None
+    };
+    match (pcmd, after) {
+        (Some(p), Some(act)) => {
+            env.history.begin_group(format!("Edit {key}"));
+            env.history.execute(&env.world, p);
+            match EditOperationParams::with_after(&env.world, &key, act) {
+                Ok(acmd) => {
+                    env.history.execute(&env.world, acmd);
+                    env.history.commit_group();
+                }
+                Err(err) => {
+                    env.history.commit_group();
+                    let _ = env.history.undo(&env.world);
+                    return Err(cmd_err(err));
+                }
+            }
+        }
+        (Some(p), None) => env.history.execute(&env.world, p),
+        (None, Some(act)) => {
+            let acmd = EditOperationParams::with_after(&env.world, &key, act).map_err(cmd_err)?;
+            env.history.execute(&env.world, acmd);
+        }
+        (None, None) => {}
     }
     let updated = model::operation_of(&env.world, &e);
     let params = updated.as_ref().map(|o| project::params_to_json(&o.params));

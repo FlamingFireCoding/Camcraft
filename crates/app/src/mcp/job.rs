@@ -171,7 +171,7 @@ pub(super) fn get_job(env: &mut Env, a: &Map<String, Value>) -> Result<Value, St
             row
         }))
         .collect();
-    let ops: Vec<Value> = inventory(env).iter().map(|(k, e, s)| op_full(env, k, e, *s)).collect();
+    let ops: Vec<Value> = inventory(env).iter().map(|(k, e, s)| crate::op_time::with_json(op_full(env, k, e, *s), w, e)).collect();
     let program_entries: Vec<Value> = crate::program_entry::sequence(w)
         .into_iter()
         .filter_map(|(k, e)| {
@@ -404,6 +404,7 @@ pub(super) fn finding(op: &str, w: &Warning) -> Value {
         Warning::EntryNotRecommended { at, .. } => ("entry_not_recommended", *at),
         Warning::EntryStandIn { at, .. } => ("entry_stand_in", *at),
         Warning::PlungeIntoStock { at } => ("plunge_into_stock", *at),
+        Warning::StandInDive { at, .. } => ("stand_in_dive", *at),
         Warning::EngagementExceeded { at, .. } => ("engagement_exceeded", *at),
     };
     json!({

@@ -206,6 +206,8 @@ mod stock_top_frame;
 use camcraft_motion::stock_top_frame::stock_top_in_frame;
 use area::*;
 pub mod avoid;
+// #5747: the opening traverse against each 'Do not touch' item, through every pose.
+mod avoid_approach;
 pub use avoid::{overlap_issue as avoid_overlap_issue, route_links as route_avoid_links, verify_avoid};
 mod pocket_memo;
 pub use pocket_memo::pocket_slices;
@@ -278,6 +280,8 @@ mod cross_part;
 mod cross_spindle;
 mod cross_stock;
 mod cross_traverse;
+/// #6094: cross holes refused on a machine with no turret, by name.
+mod cross_turret;
 mod drill_reach;
 mod bore_reach;
 use camcraft_motion::break_through;
