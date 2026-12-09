@@ -96,6 +96,11 @@ pub struct GenJob {
     /// when no machine is mounted, which checks nothing (the
     /// unstated-limit law).
     pub(super) machine_rotaries: Option<(String, Vec<crate::machine::AxisLimits>)>,
+    /// The mounted machine's stated rotary strokes (#5013), in the
+    /// program letters' own sense: the letter walk behind every
+    /// verify law prefers an in-stroke branch exactly as the post's
+    /// record does. Unstated (no machine): letter travel alone.
+    pub(super) rotary_travel: crate::cl::RotaryTravel,
     pub(super) spindle: Option<(f64, f64)>,
     pub(super) fixtures: Vec<crate::fixture::FixtureBox>,
     /// `fixtures`' names, index for index (#339 slice 5 refusals).
@@ -526,6 +531,10 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         OpParams::SinkerBurn(p) => super::sinker_wear_op::condition_wear(world, setup, p),
         _ => None,
     };
+    let mounted = crate::machine::of_setup(world, setup).1;
+    // #5013: the strokes the letter walk prefers branches under - the
+    // machine's own read, the same the post record and its check make.
+    let rotary_travel = mounted.as_ref().map_or(Default::default(), |m| m.rotary_travel());
     let machine_rotaries = mounted.map(|m| {
         let rot: Vec<_> = m.axes.iter().filter(|a| a.rotary).cloned().collect();
         (m.model, rot)
@@ -566,6 +575,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         is_mill,
         machine_kind,
         machine_rotaries,
+        rotary_travel,
         spindle,
         fixtures,
         fixture_names,
