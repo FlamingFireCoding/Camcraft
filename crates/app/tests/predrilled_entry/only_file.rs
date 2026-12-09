@@ -69,6 +69,7 @@ const RETRACT_FEED: f64 = 2540.0;
 fn each_key_steps_the_file_to_its_own_version_and_both_keys_to_the_higher_one() {
     assert_eq!(project::RETRACT_FEED_PROJECT_VERSION, 93);
     assert_eq!(project::PREDRILLED_ONLY_PROJECT_VERSION, 94);
+    // #4718: the floor stock step (v97) stands above the shared geometry step (v96).
     assert_eq!(project::NEWEST_PROJECT_VERSION, project::FLOOR_STOCK_PROJECT_VERSION);
     let saved = |p: OpParams| {
         let (world, mut h) = world();

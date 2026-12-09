@@ -359,16 +359,17 @@ const _: () = assert!(
     "v94 (#1449) reads as the v88 shape: map the pre-drilled only step again when PROJECT_VERSION moves"
 );
 
-/// v96 (#4718), conditional: an operation has nonzero floor stock.
+/// v97 (#4718), conditional: an operation has nonzero floor stock.
 /// An older reader must refuse the file, since dropping the allowance
 /// changes the regenerated cut depth. Zero keeps the earlier format. A
 /// floor-stock file has the current PROJECT_VERSION shape plus the key,
 /// and may also hold the records of the other conditional steps
-/// (`apply.rs`). The step stands above v95 so that every earlier conditional
+/// (`apply.rs`). The step stands above v96 so that every earlier conditional
 /// reader refuses a floor-stock file while preserving the v92 gap.
-pub const FLOOR_STOCK_PROJECT_VERSION: u32 = 96;
+pub const FLOOR_STOCK_PROJECT_VERSION: u32 = 97;
 const _: () = assert!(
-    FLOOR_STOCK_PROJECT_VERSION > COARSE_CAUSE_PROJECT_VERSION
+    FLOOR_STOCK_PROJECT_VERSION > super::shared_geometry_dto::SHARED_GEOMETRY_PROJECT_VERSION
+        && FLOOR_STOCK_PROJECT_VERSION > COARSE_CAUSE_PROJECT_VERSION
         && FLOOR_STOCK_PROJECT_VERSION > PREDRILLED_ONLY_PROJECT_VERSION
         && FLOOR_STOCK_PROJECT_VERSION > RETRACT_FEED_PROJECT_VERSION
         && FLOOR_STOCK_PROJECT_VERSION > MODEL_GROUP_PROJECT_VERSION
@@ -376,12 +377,12 @@ const _: () = assert!(
         && FLOOR_STOCK_PROJECT_VERSION > TRUNNION_MOUNT_PROJECT_VERSION,
     "the floor stock step of #4718 must stand above every other conditional step"
 );
-// v96 is not the next ladder number. If PROJECT_VERSION moves, a v96 file
+// v97 is not the next ladder number. If PROJECT_VERSION moves, a v97 file
 // (the v88 shape plus the key) would read as the new version and skip its
-// migrations. Stop the build so that a person maps v96 again.
+// migrations. Stop the build so that a person maps v97 again.
 const _: () = assert!(
     PROJECT_VERSION == 88,
-    "v96 (#4718) reads as the v88 shape: map the floor stock step again when PROJECT_VERSION moves"
+    "v97 (#4718) reads as the v88 shape: map the floor stock step again when PROJECT_VERSION moves"
 );
 
 /// v79 (#3368), a conditional step of the release it shipped in: only
@@ -408,7 +409,9 @@ pub const NEWEST_PROJECT_VERSION: u32 = {
     let retract = if RETRACT_FEED_PROJECT_VERSION > group { RETRACT_FEED_PROJECT_VERSION } else { group };
     let predrilled = if PREDRILLED_ONLY_PROJECT_VERSION > retract { PREDRILLED_ONLY_PROJECT_VERSION } else { retract };
     let coarse = if COARSE_CAUSE_PROJECT_VERSION > predrilled { COARSE_CAUSE_PROJECT_VERSION } else { predrilled };
-    if FLOOR_STOCK_PROJECT_VERSION > coarse { FLOOR_STOCK_PROJECT_VERSION } else { coarse }
+    let shared = super::shared_geometry_dto::SHARED_GEOMETRY_PROJECT_VERSION;
+    let with_shared = if shared > coarse { shared } else { coarse };
+    if FLOOR_STOCK_PROJECT_VERSION > with_shared { FLOOR_STOCK_PROJECT_VERSION } else { with_shared }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,
@@ -625,6 +628,8 @@ pub enum EntityKind {
     ModelGroup,
     /// A DXF profile placed on a setup's stock (#1862).
     Sketch,
+    /// A shared geometry: a named pick list (#5985).
+    Geometry,
 }
 
 /// The file mirror of `StockShape`, kept separate so the domain enum can
