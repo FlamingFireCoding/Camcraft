@@ -17,6 +17,7 @@
 //! envelope scan rides the heavy lane.
 
 mod bands;
+mod cut_sense;
 mod fixture;
 mod guides;
 mod lobes;

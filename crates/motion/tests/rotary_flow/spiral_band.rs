@@ -87,7 +87,10 @@ fn wind(path: &Toolpath, r: f64) -> f64 {
 
 /// The largest backwards step of the unwound azimuth over the cut
 /// centers: a wrap the long way round, or a seam walked against the
-/// cut, shows here.
+/// cut, shows here. "Forward" is the climb spiral's own circulation:
+/// on these bands (first guide below the second, +v) the cut-sense law
+/// (#6288) winds the climb spiral -theta, so a backwards step is a
+/// +theta one.
 fn worst_backstep(path: &Toolpath, r: f64) -> f64 {
     let mut worst = 0.0f64;
     let mut prev: Option<f64> = None;
@@ -101,7 +104,7 @@ fn worst_backstep(path: &Toolpath, r: f64) -> f64 {
             } else {
                 d
             };
-            worst = worst.min(d);
+            worst = worst.min(-d);
         }
         prev = Some(th);
     }
@@ -278,7 +281,7 @@ fn the_cylinder_seam_band_machines_as_one_continuous_spiral() {
     // of the wind runs backwards.
     let w = wind(&path, 3.0);
     assert!(
-        (w - 10.0 * TAU).abs() < 0.3,
+        (w + 10.0 * TAU).abs() < 0.3,
         "the spiral wound {w:.3} rad, not ten revolutions"
     );
     assert!(
@@ -359,7 +362,7 @@ fn the_second_band_cuts_from_its_shared_chain_no_start_sliver() {
     // band's first turn included.
     let w = wind(&path, 3.0);
     assert!(
-        (w - 10.0 * TAU).abs() < 0.3,
+        (w + 10.0 * TAU).abs() < 0.3,
         "the stacked spiral wound {w:.3} rad, not ten revolutions"
     );
     // Band 1's start strip - the stepover past the shared chain - is
@@ -418,7 +421,7 @@ fn the_seam_gap_band_crosses_the_seam_and_cuts_it() {
     );
     let w = wind(&path, 3.0);
     assert!(
-        (w - 10.0 * TAU).abs() < 0.3,
+        (w + 10.0 * TAU).abs() < 0.3,
         "the gapped spiral wound {w:.3} rad, not ten revolutions"
     );
     assert!(
@@ -556,7 +559,7 @@ fn the_lobed_band_machines_as_one_continuous_spiral_of_chords() {
     );
     let w = wind(&path, 3.0);
     assert!(
-        (w - 7.0 * TAU).abs() < 0.3,
+        (w + 7.0 * TAU).abs() < 0.3,
         "the oval spiral wound {w:.3} rad, not seven revolutions"
     );
     assert!(

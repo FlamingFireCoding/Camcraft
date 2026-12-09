@@ -87,6 +87,7 @@ mod rotary_flow_guard;
 mod rotary_flow_helix;
 mod rotary_flow_pass;
 mod rotary_flow_ramp;
+mod rotary_flow_sense;
 mod rotary_flow_set;
 mod rotary_flow_spiral;
 mod rotary_flow_unwrap;
