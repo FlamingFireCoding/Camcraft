@@ -238,3 +238,27 @@ fn undo_cannot_restore_saved_unstaged_face_allowance_after_removing_the_face() {
     assert!(model::find_by_name(&world, FACE).is_none());
     assert!(model::find_by_name(&world, STOCK_NAME).is_none(), "the undo group must be atomic");
 }
+
+#[test]
+fn saved_face_floor_stock_at_top_names_depth_refusal_on_post() {
+    let (world, mut history) = document();
+    let create = CreateOperation::new(&world, FACE, TOOL, SrcRef::Stock, face(9.0, 0.0, Some(10.0)))
+        .expect("staged Face");
+    history.execute(&world, create);
+    history.execute(&world, GenerateOperation::new(&world, FACE).expect("cache the pass"));
+    let entity = model::find_by_name(&world, FACE).expect("Face");
+    let mut bad = model::operation_of(&world, &entity).expect("stored Face");
+    bad.params = face(9.0, 1.0, Some(10.0));
+    bad.stamp = operation::op_stamp(&world, &bad, FACE);
+    entity.entity_view(&world).set(bad);
+    let text = project::save_text(&world).expect("save project");
+    let reopened = new_world();
+    project::open(&reopened, &text).expect("open saved invalid depth Face");
+    let err = posting::post_setup_unwritten(&reopened)
+        .expect_err("post refuses floor stock at Top Z")
+        .to_string();
+    assert!(
+        err.contains("Floor stock puts the last cut at or above Top Z"),
+        "expected named depth refusal on post, got {err:?}"
+    );
+}

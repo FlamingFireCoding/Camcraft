@@ -36,6 +36,9 @@ impl OpParams {
 }
 
 /// Shift a resolved bottom along the operation's tool axis.
+/// Preview callers only need a finite plane; invalid allowances stand down here
+/// intentionally and are refused by name in `heights_gate`, `offset`, and
+/// `posting::review_problem_of`.
 pub(super) fn shift_bottom(params: &OpParams, bottom: f64) -> Option<f64> {
     offset(params, Some(bottom), None).ok().flatten()
 }

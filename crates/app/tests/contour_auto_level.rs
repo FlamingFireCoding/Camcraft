@@ -241,8 +241,9 @@ fn legacy_zero_floor_path_and_stamp() {
     let expected: Vec<camcraft_app::project::MoveDto> =
         serde_json::from_str(include_str!("contour_auto_level/legacy_zero_moves.json")).expect("base moves");
     assert_eq!(op.cache.expect("saved cache").moves, expected, "zero floor stock changed the moves");
-    // GenStamp includes machine-width hash inputs. The base pin is from
-    // 64-bit little-endian Rust. The move comparison runs on all targets.
+    // GenStamp includes machine-width hash inputs and GENERATOR_OUTPUT_VERSION
+    // (moved 3 -> 6 on main). The pin is from 64-bit little-endian Rust.
+    // The move comparison runs on all targets.
     #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
-    assert_eq!(op.stamp, Some(11_790_639_885_410_649_442), "zero floor stock changed the stamp");
+    assert_eq!(op.stamp, Some(5_143_491_907_814_453_895), "zero floor stock changed the stamp");
 }

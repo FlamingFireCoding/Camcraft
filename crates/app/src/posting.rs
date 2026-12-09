@@ -1057,8 +1057,15 @@ fn fixture_problems(world: &World) -> Vec<String> {
 
 /// Review refusal for an operation saved with parameters that need repair.
 pub(crate) fn review_problem_of(world: &World, key: &str, entity: &Entity) -> Option<String> {
-    if let Some(why) = model::operation_of(world, entity).and_then(|op| op.params.face_floor_stock_refusal()) {
-        return Some(format!("{key}: {why}"));
+    if let Some(op) = model::operation_of(world, entity) {
+        if let Some(why) = op.params.face_floor_stock_refusal() {
+            return Some(format!("{key}: {why}"));
+        }
+        if let Some(why) =
+            crate::operation::floor_stock_depth_refusal(world, op.setup.as_deref(), Some(&op.src), &op.params)
+        {
+            return Some(format!("{key}: {why}"));
+        }
     }
     let meta = model::operation_meta_of(world, entity);
     if meta.needs_review.is_empty() {
