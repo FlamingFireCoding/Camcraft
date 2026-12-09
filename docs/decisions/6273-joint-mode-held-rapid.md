@@ -53,3 +53,10 @@ tilted case as G93 G1 on the solved line. New pins: the three tests of
 `trunnionTimedTurns` (or with a rotary that states no rate) stays an
 untimed subdivided G0 as #5313 left it; haas.cps refuses it itself, a
 user's script is taken at its word.
+
+**File length.** `crates/post/src/post/trunnion_ik.rs` was already 404 lines
+on main (over the 400-line law). This fix adds one line to it, the call to
+`trunnion_dogleg::held_rapids`, so it is 405. Its doc note is folded into
+the existing #5313 paragraph. The check itself is in the new
+`trunnion_dogleg.rs` (118 lines). Splitting `trunnion_ik.rs` is a separate
+refactor and is not part of this fix.

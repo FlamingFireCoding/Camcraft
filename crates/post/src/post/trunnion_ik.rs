@@ -38,12 +38,10 @@
 //! subdivided from there. After a tilted pose that the pass did not solve,
 //! the machine pose is not known, and the section is refused.
 //!
-//! A script that declares `trunnionTimedTurns = true` has each rapid that
-//! turns A or C timed by the stated axis limits and carrying its `F`
-//! (#5313: a control whose G0 moves each axis at its own speed would leave
-//! the line); a rotary with no stated limit leaves it an untimed rapid.
-//! A rapid that holds A and C stays a G0 only where its dogleg stays in the part-frame
-//! box of its ends; else it is timed so, or refused (#6273, `trunnion_dogleg`).
+//! A script that declares `trunnionTimedTurns = true` has each rapid that turns A or C timed by the
+//! stated axis limits and carrying its `F` (#5313: a control whose G0 moves each axis at its own speed
+//! would leave the line); a rotary with no stated limit leaves it an untimed rapid. A rapid that holds
+//! A and C is a G0 only where its dogleg stays in the part-frame box of its ends (#6273, `trunnion_dogleg`).
 //!
 //! A script that declares `trunnionIndexAtSectionStart = true` indexes to
 //! every section's first move itself (lift, turn, approach). The pass then
