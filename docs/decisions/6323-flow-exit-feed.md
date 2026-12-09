@@ -30,7 +30,9 @@ the wiring follows as a one-line change once #6091 has merged.
 belongs with `rotary_flow`. `rotary_flow_tests.rs` (675 to 684) grows by the
 exit read-back in `flow_digest`, which keeps the #5084 Lift digest pin
 unchanged. Splitting either file now would collide with #6299 and #6091,
-which both edit them.
+which both edit them. The test file `crates/motion/tests/rotary_flow/spiral_band.rs`
+(603 to 605) grows by the two lines with which `stepover_gaps` leaves the
+exit feed out of the cut walk; its rapid-count pins change in place.
 
 **Dropped:** a new field on `RotaryFlowParams` (it would break the struct
 literals that #6091 adds); a fixed margin in mm (not tied to the tool).
