@@ -286,24 +286,11 @@ pub(super) fn add_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Val
     }
     let cmd = CreateOperation::with_named_entry(&env.world, &name, tool, src, params, named_entry).map_err(cmd_err)?;
     let after = opt_str(a, "after")?.map(super::program_entry_tools::parse_after).transpose()?;
-    if let Some(act) = after
-        && act != crate::operation::AfterOperation::None
-    {
-        env.history.begin_group(format!("Add {name}"));
-        env.history.execute(&env.world, cmd);
-        match EditOperationParams::with_after(&env.world, &name, act) {
-            Ok(acmd) => {
-                env.history.execute(&env.world, acmd);
-                env.history.commit_group();
-            }
-            Err(e) => {
-                env.history.commit_group();
-                let _ = env.history.undo(&env.world);
-                return Err(cmd_err(e));
-            }
+    match after {
+        Some(act) if act != crate::operation::AfterOperation::None => {
+            super::program_entry_tools::execute_with_after(env, cmd, &name, act, format!("Add {name}"))?;
         }
-    } else {
-        env.history.execute(&env.world, cmd);
+        _ => env.history.execute(&env.world, cmd),
     }
     let mut out = json!({ "operation": name, "kind": label, "status": "never" });
     if let Some(act) = after {
@@ -345,29 +332,7 @@ pub(super) fn edit_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Va
     } else {
         None
     };
-    match (pcmd, after) {
-        (Some(p), Some(act)) => {
-            env.history.begin_group(format!("Edit {key}"));
-            env.history.execute(&env.world, p);
-            match EditOperationParams::with_after(&env.world, &key, act) {
-                Ok(acmd) => {
-                    env.history.execute(&env.world, acmd);
-                    env.history.commit_group();
-                }
-                Err(err) => {
-                    env.history.commit_group();
-                    let _ = env.history.undo(&env.world);
-                    return Err(cmd_err(err));
-                }
-            }
-        }
-        (Some(p), None) => env.history.execute(&env.world, p),
-        (None, Some(act)) => {
-            let acmd = EditOperationParams::with_after(&env.world, &key, act).map_err(cmd_err)?;
-            env.history.execute(&env.world, acmd);
-        }
-        (None, None) => {}
-    }
+    super::program_entry_tools::apply_edit(env, pcmd, &key, after)?;
     let updated = model::operation_of(&env.world, &e);
     let params = updated.as_ref().map(|o| project::params_to_json(&o.params));
     let mut out = json!({

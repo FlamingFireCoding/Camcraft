@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 use super::setup_tools::{cmd_err, obj};
 use super::tools::{opt_str, req_str, Tool};
-use crate::commands::{AddProgramEntry, EditProgramEntry};
+use crate::commands::{AddProgramEntry, Command, EditOperationParams, EditProgramEntry};
 use crate::operation::AfterOperation;
 use crate::program_entry;
 use crate::script::Env;
@@ -36,6 +36,53 @@ pub(super) fn parse_after(word: &str) -> Result<AfterOperation, String> {
         other => Err(format!(
             "\"after\" / \"action\" must be \"none\", \"optional-stop\", \"program-stop\" or \"go-home\", got {other:?}"
         )),
+    }
+}
+
+/// Run `first`, then set `key`'s after action, as one undo step (#5802).
+/// A failed after-action folds and undoes the group, so the caller sees no change.
+pub(super) fn execute_with_after(
+    env: &mut Env,
+    first: impl Command + 'static,
+    key: &str,
+    act: AfterOperation,
+    label: String,
+) -> Result<(), String> {
+    env.history.begin_group(label);
+    env.history.execute(&env.world, first);
+    match EditOperationParams::with_after(&env.world, key, act) {
+        Ok(acmd) => {
+            env.history.execute(&env.world, acmd);
+            env.history.commit_group();
+            Ok(())
+        }
+        Err(e) => {
+            env.history.commit_group();
+            let _ = env.history.undo(&env.world);
+            Err(cmd_err(e))
+        }
+    }
+}
+
+/// Apply an operation's params edit and/or after action, as one undo step (#5802).
+pub(super) fn apply_edit(
+    env: &mut Env,
+    params: Option<EditOperationParams>,
+    key: &str,
+    after: Option<AfterOperation>,
+) -> Result<(), String> {
+    match (params, after) {
+        (Some(p), Some(act)) => execute_with_after(env, p, key, act, format!("Edit {key}")),
+        (Some(p), None) => {
+            env.history.execute(&env.world, p);
+            Ok(())
+        }
+        (None, Some(act)) => {
+            let acmd = EditOperationParams::with_after(&env.world, key, act).map_err(cmd_err)?;
+            env.history.execute(&env.world, acmd);
+            Ok(())
+        }
+        (None, None) => Ok(()),
     }
 }
 
@@ -105,13 +152,34 @@ fn edit_program_entry(env: &mut Env, a: &Map<String, Value>) -> Result<Value, St
     if action.is_none() && suppressed.is_none() {
         return Err("give \"action\" and/or \"suppressed\"".into());
     }
-    if let Some(act) = action {
-        let cmd = EditProgramEntry::with_action(&env.world, key, act).map_err(cmd_err)?;
+    // Build the action command before the group: a construction refusal leaves
+    // the document untouched. Build the suppressed command after the action
+    // runs, because it captures the entry state. When both are given they fold
+    // into one undo step, matching the tool description (#5802).
+    let action_cmd = action
+        .map(|act| EditProgramEntry::with_action(&env.world, key, act).map_err(cmd_err))
+        .transpose()?;
+    let grouped = action_cmd.is_some() && suppressed.is_some();
+    if grouped {
+        env.history.begin_group(format!("Edit entry {key}"));
+    }
+    if let Some(cmd) = action_cmd {
         env.history.execute(&env.world, cmd);
     }
     if let Some(sup) = suppressed {
-        let cmd = EditProgramEntry::with_suppressed(&env.world, key, sup).map_err(cmd_err)?;
-        env.history.execute(&env.world, cmd);
+        match EditProgramEntry::with_suppressed(&env.world, key, sup) {
+            Ok(cmd) => env.history.execute(&env.world, cmd),
+            Err(e) => {
+                if grouped {
+                    env.history.commit_group();
+                    let _ = env.history.undo(&env.world);
+                }
+                return Err(cmd_err(e));
+            }
+        }
+    }
+    if grouped {
+        env.history.commit_group();
     }
     Ok(entry_json(env, key))
 }

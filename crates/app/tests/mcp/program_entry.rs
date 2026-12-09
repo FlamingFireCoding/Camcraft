@@ -37,7 +37,9 @@ fn add_edit_undo_and_post_program_entries_and_after_action() {
     assert_eq!(edited["suppressed"], json!(true));
 
     c.ok("undo", json!({}));
-    assert_eq!(c.ok("get_job", json!({}))["program_entries"][0]["suppressed"], json!(false));
+    let entry_after_undo = &c.ok("get_job", json!({}))["program_entries"][0];
+    assert_eq!(entry_after_undo["suppressed"], json!(false));
+    assert_eq!(entry_after_undo["action"], json!("program-stop"));
 
     // edit_operation with both params and after folds into one undo step.
     let op2_edited = c.ok("edit_operation", json!({
