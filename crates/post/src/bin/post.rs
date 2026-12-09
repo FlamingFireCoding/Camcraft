@@ -93,9 +93,15 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     // #258: the document's program identity, as the app states it. A number
-    // the dialect cannot write is the script's to refuse by name.
+    // the dialect cannot write is the script's to refuse by name. 0 is no
+    // program number in any dialect: it is refused here, so that no script
+    // can post a different program (O00001) for it.
     let number = match program.as_deref().map(str::parse::<u32>) {
         None => None,
+        Some(Ok(0)) => {
+            eprintln!("post: --program 0 is not a program number (1-99999); nothing is posted");
+            return ExitCode::FAILURE;
+        }
         Some(Ok(n)) => Some(n),
         Some(Err(_)) => {
             eprintln!("post: --program needs a whole number");
@@ -232,7 +238,7 @@ fn run(args: RunArgs<'_>) -> ExitCode {
             if let Some(warning) = out.warnings.iter().find(|text| post::cnc::is_unknown_arc_start_warning(text)) {
                 return die(format!("output not written: {warning}"));
             }
-            if let Err(e) = std::fs::write(Path::new(output), &out.program) {
+            if let Err(e) = camcraft_post::atomic_write::write_atomic(Path::new(output), out.program.as_bytes()) {
                 return die(format!("cannot write {output}: {e}"));
             }
             let lines = out.program.matches('\n').count();
@@ -244,7 +250,7 @@ fn run(args: RunArgs<'_>) -> ExitCode {
                     .collect();
                 match log {
                     Some(path) => {
-                        if let Err(e) = std::fs::write(Path::new(path), &text) {
+                        if let Err(e) = camcraft_post::atomic_write::write_atomic(Path::new(path), text.as_bytes()) {
                             return die(format!("cannot write {path}: {e}"));
                         }
                         eprintln!("post: {} warning(s) logged to {path}", out.warnings.len());
@@ -274,7 +280,7 @@ fn run(args: RunArgs<'_>) -> ExitCode {
                         t.push_str(&format!("{:>5}  {ln}\n", n + 1));
                     }
                 }
-                if let Err(e) = std::fs::write(Path::new(path), &t) {
+                if let Err(e) = camcraft_post::atomic_write::write_atomic(Path::new(path), t.as_bytes()) {
                     return die(format!("cannot write {path}: {e}"));
                 }
             }

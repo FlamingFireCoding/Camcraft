@@ -84,11 +84,11 @@ pub const TIMED_TURNS: &str = "trunnionTimedTurns";
 /// Extra script properties for each returned record (same index).
 pub type Extra = Vec<Option<BTreeMap<String, Value>>>;
 
-/// Run the pass. Returns the records and their extra properties; the
-/// extras are empty when the pass does not run.
-pub fn apply(records: Vec<Record>, mch: &Value, script: &mut Script) -> Result<(Vec<Record>, Extra), PostError> {
+/// Run the pass. Returns the records, their extra properties and, for each, the index of the record of `records` it
+/// came from; the last two are empty when the pass does not run.
+pub fn apply(records: Vec<Record>, mch: &Value, script: &mut Script) -> Result<(Vec<Record>, Extra, Vec<usize>), PostError> {
     if mch.pointer("/controller/rtcp") != Some(&Value::Bool(false)) {
-        return Ok((records, Vec::new()));
+        return Ok((records, Vec::new(), Vec::new()));
     }
     let spans = chunk_bounds(&records);
     let mut simultaneous = Vec::with_capacity(spans.len());
@@ -97,11 +97,11 @@ pub fn apply(records: Vec<Record>, mch: &Value, script: &mut Script) -> Result<(
         simultaneous.push(mode.is_some_and(|m| m.is_simultaneous()));
     }
     if !simultaneous.iter().any(|s| *s) {
-        return Ok((records, Vec::new()));
+        return Ok((records, Vec::new(), Vec::new()));
     }
     let src = format!("typeof {MANIFEST} !== 'undefined' && {MANIFEST} === true");
     if !is_true(&script.eval_src(&src)?) {
-        return Ok((records, Vec::new()));
+        return Ok((records, Vec::new(), Vec::new()));
     }
     let machine = machine_of(mch).map_err(PostError::Refused)?;
     let src = format!("typeof {INDEX_AT_START} !== 'undefined' && {INDEX_AT_START} === true");
@@ -110,21 +110,23 @@ pub fn apply(records: Vec<Record>, mch: &Value, script: &mut Script) -> Result<(
     let g93 = G93Options { time_turning_rapids: is_true(&script.eval_src(&src)?), ..G93Options::default() };
     let mut out = Vec::with_capacity(records.len());
     let mut extra = Vec::with_capacity(records.len());
+    let mut came = Vec::with_capacity(records.len());
     let mut start = None;
     let mut origin = [0.0_f64; 3];
     for (&(a, b), sim) in spans.iter().zip(simultaneous) {
         let chunk = records.get(a..b).unwrap_or(&[]);
         let frame = frame_of(chunk, &mut origin)?;
         let end = if sim {
-            section(chunk, &frame, &machine, start, index_at_start, &g93, &mut out, &mut extra)?
+            section(chunk, &frame, &machine, start, index_at_start, &g93, &mut out, &mut extra, (a, &mut came))?
         } else {
             out.extend(chunk.iter().cloned());
             extra.resize(out.len(), None);
+            came.extend(a..b);
             stream_end(chunk, &frame)
         };
         start = end.or(start);
     }
-    Ok((out, extra))
+    Ok((out, extra, came))
 }
 
 /// Where the machine is when a section starts.
@@ -273,6 +275,7 @@ fn section(
     g93: &G93Options,
     out: &mut Vec<Record>,
     extra: &mut Extra,
+    (base, came): (usize, &mut Vec<usize>),
 ) -> Result<Option<Start>, PostError> {
     let op = chunk.iter().find_map(|r| match r {
         Record::Param { name, value } if name == "OperationName" => value.as_str(),
@@ -280,6 +283,9 @@ fn section(
     });
     let who = format!("operation {}", op.unwrap_or("(unnamed)"));
     let refuse = |why: String| PostError::Refused(format!("{who}: {why}"));
+    // Opened by a cut, positioned where its path starts; `place`: each record's index in the stream.
+    let (opened, place) = super::trunnion_opening::opening(chunk, index_at_start, base);
+    let chunk = opened.as_deref().unwrap_or(chunk);
     let mut ov = TrunnionOverrides::default();
     for r in chunk {
         if let Record::Param { name, value } = r {
@@ -361,6 +367,7 @@ fn section(
         let Record::Move(m) = r else {
             out.push(r.clone());
             extra.push(None);
+            came.push(place(k));
             continue;
         };
         // A zero-motion duplicate has no path move: it is not posted.
@@ -386,6 +393,7 @@ fn section(
                 ..m.clone()
             }));
             extra.push(Some(BTreeMap::from([(INVERSE_TIME_FEED.to_owned(), f)])));
+            came.push(place(k));
         }
     }
     Ok(solved.last().map(|s| Start::Solved {

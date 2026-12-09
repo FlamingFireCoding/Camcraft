@@ -7,7 +7,7 @@
 //! #196); the gate laws are the post's own - no vendor implementation
 //! inspected.
 
-use super::{join_streams, mounts, op_streams_by, serves, verification_report_by, wcs_rotation, wcs_slot};
+use super::{join_streams, mounts, op_streams_through, serves, verification_report_by, wcs_rotation, wcs_slot};
 use crate::post::{self, cnc, options::OptionValue};
 use crate::schema::PostRef;
 use crate::setup_mount::Mount;
@@ -40,7 +40,8 @@ pub(super) fn gate(
 ) -> Result<Gated, String> {
     // #388: the program's one machine (a program over several refuses).
     let mount = mounts::single(world, false)?;
-    let streams = op_streams_by(world, false)?;
+    // #5769: the live first-traverse recheck reads the order of THIS script.
+    let streams = op_streams_through(world, false, &|_| Some(cps.to_owned()))?;
     // #1190: a turning dialect opens only what a lathe may run.
     crate::lathe_voice::at_post(world, streams.iter().map(|(n, _)| n.as_str()), cps, label)?;
     // #1232: and a post writes only for a machine kind it serves.
@@ -57,7 +58,9 @@ pub(super) fn gate(
     let mut report = verification_report_by(world, &|_| voice);
     report.problems.splice(0..0, unserved);
     // #760: Control mode checks against the explicit script when invoked directly.
-    for msg in wcs_rotation::explicit_script_problems(world, cps) {
+    // PR #5824 review: and the opening traverse in THIS script's order.
+    let avoid = crate::operation::avoid::script_avoid_problems(world, &|_| Some(cps.to_owned()));
+    for msg in wcs_rotation::explicit_script_problems(world, cps).into_iter().chain(avoid) {
         if !report.problems.contains(&msg) {
             report.problems.push(msg);
         }
@@ -80,10 +83,24 @@ pub(super) fn gate(
 /// script reads, after the same gate. A program that `post` blocks or
 /// refuses gives the same text here, and no program. The setup is the
 /// first of the program's one mount - never the active setup when that
-/// setup owns no operation.
-pub fn program_context(world: &World, cps: &str, label: Option<&str>) -> Result<(Vec<cnc::Record>, Value, Option<String>), String> {
+/// setup owns no operation. The coverage message reports any part of the
+/// program that the stock simulation could not judge.
+pub struct ProgramContext {
+    pub records: Vec<cnc::Record>,
+    pub machine: Value,
+    pub setup: Option<String>,
+    pub not_judged: Option<String>,
+}
+
+/// Read the document stream and its coverage message after the post gate.
+pub fn program_context(world: &World, cps: &str, label: Option<&str>) -> Result<ProgramContext, String> {
     mounts::refuse_per_op(world, "one combined stream")?;
     let gated = gate(world, cps, label, None, None)?;
     // #2319: no mounted machine and a bad default file refuses by name.
-    Ok((gated.records, mounts::posted_machine_for(&gated.mount.machine)?, gated.setup))
+    Ok(ProgramContext {
+        records: gated.records,
+        machine: mounts::posted_machine_for(&gated.mount.machine)?,
+        setup: gated.setup,
+        not_judged: gated.not_judged,
+    })
 }

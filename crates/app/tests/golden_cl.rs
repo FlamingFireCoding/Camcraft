@@ -1074,6 +1074,7 @@ fn plasma_plate_with_holes_matches_golden() {
         rules: Default::default(),
         tabs: None,
         leads: Default::default(),
+        finish: Default::default(),
     };
     let path = plasma_profile(&loops, &[], &part, &p).unwrap();
     let text = gen_to_cltext(&path);
@@ -1120,6 +1121,7 @@ fn waterjet_tabbed_plate_with_holes_matches_golden() {
         cut_z: 6.0,
         model_excess: 0.0,
         voice: camcraft_motion::sheet::Voice::WATERJET,
+        finish: Default::default(),
     };
     let path = waterjet_profile(&loops, &[], &part, &p).unwrap();
     assert!(path.notes.iter().any(|n| n.contains("3 hole(s), 2 tab(s)), 5 pierce(s)")), "{:?}", path.notes);

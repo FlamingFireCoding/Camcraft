@@ -24,6 +24,12 @@ mod finish3d_faces;
 // #5184: the 3D Pocket keeps to its picked faces.
 #[path = "area_open/pocket3d_faces.rs"]
 mod pocket3d_faces;
+// #5640: boundaries on a 2D Pocket in every frame, or refused by name.
+#[path = "area_open/tilted_boundary.rs"]
+mod tilted_boundary;
+// #5433: Control and wear cutter compensation on open boundaries and open runs.
+#[path = "area_open/open_comp.rs"]
+mod open_comp;
 
 use area_support::*;
 

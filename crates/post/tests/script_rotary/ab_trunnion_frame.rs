@@ -130,11 +130,52 @@ fn haas_keeps_two_turned_setups_on_one_offset_on_one_pivot() {
 }
 
 #[test]
+fn haas_forgets_a_part_turn_at_the_end_of_its_section() {
+    // Review audit of #5418: no test held haas.cps's reset of tTurn and
+    // tShift at the section end. An unturned setup after a turned one, on
+    // the same pivot, posts as it does after the part's own S1: not turned by S1.
+    let (r1, s1) = (odd_turn(), [1.0, 2.0, 3.0]);
+    let p = apply(r1, [3.0, 4.0, 5.0]);
+    let o1 = [p[0] + s1[0], p[1] + s1[1], p[2] + s1[2]];
+    let s2 = section("S2", I3, [3.0, 4.0, 5.0], [0.0; 3]);
+    let (m, opts) = (trunnion("B", "tool_rh"), json!({ "Units": "mm", "trunnionSetups": "index" }));
+    let post = |first: String| engine::run_with(HAAS, &m, &format!("; HSMW-CNC v1\n{first}{s2}"), &opts);
+    let both = post(section("S1", r1, o1, s1)).expect("an unturned setup after a turned one posts");
+    let own = post(section("S1", I3, [3.0, 4.0, 5.0], [0.0; 3])).expect("posts");
+    let g1 = |p: &str| -> Vec<Vec<String>> {
+        let tail = p.split("(OPERATION: S2").nth(1).unwrap_or("");
+        blocks(tail).into_iter().filter(|w| w.iter().any(|t| t == "G1") && num(w, 'B').is_some()).collect()
+    };
+    let (a, b) = (g1(&own.program), g1(&both.program));
+    assert!(!a.is_empty() && a.len() == b.len(), "{}\n---\n{}", own.program, both.program);
+    for (x, y) in a.iter().zip(&b) {
+        for c in ['X', 'Y', 'Z', 'A', 'B'] {
+            let (u, v) = (num(x, c).expect("own"), num(y, c).expect("S2"));
+            assert!((u - v).abs() < 0.003, "{c}: {x:?} vs {y:?}\n{}", both.program);
+        }
+    }
+}
+
+#[test]
 fn the_pass_refuses_an_unreadable_part_turn() {
     let text = seen(odd_turn(), [0.0; 3]);
     let bad = text.lines().map(|l| if l.starts_with("PARAM PartTurn") { "PARAM PartTurn 1 0 0" } else { l }).collect::<Vec<_>>().join("\n");
     let err = engine::run_with(HAAS, &trunnion("B", "tool_rh"), &bad, &json!({ "Units": "mm", "trunnionSetups": "index" })).expect_err("refused");
     assert!(err.to_string().contains("PartTurn must be nine finite numbers"), "the pass, not the script, refuses it: {err}");
+}
+
+#[test]
+fn the_pass_refuses_a_part_turn_that_is_not_a_rotation() {
+    // Review of #5418: a scale, a shear, a singular matrix or a reflection
+    // read as a turn moves every posted point (2I doubled them).
+    let text = seen(odd_turn(), [0.0; 3]);
+    for turn in ["2 0 0 0 2 0 0 0 2", "1 0.2 0 0 1 0 0 0 1", "1 0 0 0 1 0 0 0 0", "1 0 0 0 1 0 0 0 -1", "-1 0 0 0 -1 0 0 0 -1"] {
+        let line = format!("PARAM PartTurn {turn}");
+        let bad = text.lines().map(|l| if l.starts_with("PARAM PartTurn") { line.as_str() } else { l }).collect::<Vec<_>>().join("\n");
+        let out = engine::run_with(HAAS, &trunnion("B", "tool_rh"), &bad, &json!({ "Units": "mm", "trunnionSetups": "index" }));
+        let err = out.expect_err(turn);
+        assert!(err.to_string().contains("PartTurn must be a rotation"), "{turn}: {err}");
+    }
 }
 
 #[test]

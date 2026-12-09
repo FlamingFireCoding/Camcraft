@@ -81,3 +81,71 @@ fn a_classic_probe_option_that_cannot_be_kept_is_refused_by_name() {
     let e = engine::run_with(HAAS, &vf7(), STREAM, &o).expect_err("switched on, never off");
     assert!(e.to_string().contains("needs its probe off block (probeOff)"), "{e}");
 }
+
+/// The refusal of `o` on `stream`, as its text.
+fn refusal(stream: &str, o: &Value, why: &str) -> String {
+    engine::run_with(HAAS, &vf7(), stream, o).expect_err(why).to_string()
+}
+
+#[test]
+fn trip_variables_over_the_results_or_past_999_are_refused_by_name() {
+    // #889-#891 would hold the trip, #890.. the result: they overlap.
+    let mut o = classic();
+    o["probeTouchVar"] = json!(889);
+    let e = refusal(STREAM, &o, "the trip over the result");
+    assert!(e.contains("probe: touch 0 would keep its trip in #889-#891, past #999 or over the result variables from #890"), "{e}");
+    // The result just under the trip overlaps too (#798-#800 over #800-#802).
+    let mut o = classic();
+    o["probeResultVar"] = json!(798);
+    let e = refusal(STREAM, &o, "the result's third variable is the trip's first");
+    assert!(e.contains("probe: touch 0 would keep its trip in #800-#802, past #999 or over the result variables from #798"), "{e}");
+    // Touch 1 from the highest base the option takes: #1000-#1002.
+    let second = STREAM.replace("F 30000 M 0", "F 30000 M 1").replace("AXIS Z 18000 0", "AXIS Z 18000 1");
+    assert_ne!(second, STREAM);
+    let mut o = classic();
+    o["probeTouchVar"] = json!(997);
+    o["probeResultVar"] = json!(100);
+    let e = refusal(&second, &o, "the trip past #999");
+    assert!(e.contains("probe: touch 1 would keep its trip in #1000-#1002, past #999 or over the result variables from #100"), "{e}");
+    // The refusal is the post's own message, not a script fault.
+    assert!(!e.contains("ReferenceError") && !e.contains("is not defined"), "{e}");
+}
+
+#[test]
+fn a_skip_z_with_the_length_of_a_tool_past_200_is_refused_by_name() {
+    let far = STREAM.replace("TOOL 7 PROBE-4", "TOOL 201 PROBE-4");
+    assert_ne!(far, STREAM);
+    let mut o = classic();
+    o["toolInSpindle"] = json!(0);
+    let e = refusal(&far, &o, "no length variable for T201");
+    assert!(e.contains("probe: probeSkipZ length reads H201's length from #2001-#2200 and its wear from #2201-#2400, tools 1 to 200 only"), "{e}");
+}
+
+#[test]
+fn a_probe_switch_block_that_is_not_plain_words_is_refused_by_name() {
+    let mut o = classic();
+    o["probeOn"] = json!("G65 P9832 (ON)");
+    let e = refusal(STREAM, &o, "a comment in the probe on block");
+    assert!(e.contains("probe: the probeOn block \"G65 P9832 (ON)\" must be plain words (letters, numbers, points, spaces)"), "{e}");
+    let mut o = classic();
+    o["probeOff"] = json!("G65 P9833;");
+    let e = refusal(STREAM, &o, "a terminator in the probe off block");
+    assert!(e.contains("probe: the probeOff block \"G65 P9833;\" must be plain words (letters, numbers, points, spaces)"), "{e}");
+}
+
+#[test]
+fn a_stream_with_no_section_end_still_switches_the_probe_off_before_m30() {
+    let open = STREAM.strip_suffix("ENDSECTION\n").expect("the stream ends its section");
+    let out = engine::run_with(HAAS, &vf7(), open, &classic()).expect("the open section posts");
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let p = &out.program;
+    let lines: Vec<&str> = p.lines().map(str::trim).collect();
+    let all = |s: &str| lines.iter().enumerate().filter(|(_, l)| l.contains(s)).map(|(i, _)| i).collect::<Vec<usize>>();
+    let (on, off, end) = (all("G65 P9832"), all("G65 P9833"), all("M30"));
+    assert_eq!((on.len(), off.len(), end.len()), (1, 1, 1), "one on, one off, one end:\n{p}");
+    let last_skip = lines.iter().rposition(|l| l.starts_with("G31")).unwrap_or_else(|| panic!("no G31:\n{p}"));
+    assert!(on[0] < off[0] && last_skip < off[0] && off[0] < end[0], "{p}");
+    // The same program as with the section ended in the stream.
+    let closed = engine::run_with(HAAS, &vf7(), STREAM, &classic()).expect("the closed section posts");
+    assert_eq!(*p, closed.program);
+}

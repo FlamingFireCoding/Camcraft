@@ -21,7 +21,8 @@ fineBoring = true; // #1445: writes G76 with the I and J shift words (Haas Mill 
 axisInversion = true; // verified on the engine's mirrored stream for an inverted X/Y (#374): goldens + equivalence test
 probeAxisInversion = true; // probing blocks verified on the mirrored stream (#392): macro interpreter on a simulated inverted machine
 workOffsetIndex = true; // reads PARAM WorkOffset as the 1-based offset number (#931)
-workOffsetMax = 6;      // G54..G59; G154 P extended offsets not verified against Haas' manual here (#931)
+workOffsetMax = 105;    // G54..G59, then G154 P1-P99 (Haas 96-8000 rev V, G154: "99 additional work offsets";
+                        // G110-G129 are P1-P20, and the Second Home button rapids to P20) (#931, #1979)
 wcsRotation = true;        // #760: writes G68 X0. Y0. R / G69 in Control mode from PARAM WcsYaw & WcsRotationMode
 rotariesBeforeTraverse = true; // #1984: each section turns A at the safe Z (G53 G0 Z, then G0 A) before its first X/Y traverse (indexFor, xyFirst)
 uprightReturn = true; // #1984: the same G53 G0 Z, then G0 A turn writes A0 at a section after a tilted section
@@ -48,6 +49,9 @@ declaredOptions = {
   writeMachine: { type: "boolean", title: "Write machine header", group: "Header & comments", description: "Emit a comment naming the machine in the header", default: false },
   writeToolList: { type: "boolean", title: "Write tool list", group: "Header & comments", description: "Emit a summary comment per tool at program start", default: false },
   writeVersion: { type: "boolean", title: "Write post version", group: "Header & comments", description: "Emit post version metadata comment in the header", default: false },
+  sourceProject: { type: "string", title: "Source project", group: "Header & comments", description: "The project this program was posted from, as the poster names it (a path): written in the header as SOURCE PROJECT lines, so a check can post that project again and require the same bytes. Empty: not written", default: "" },
+  sourceSha256: { type: "string", title: "Source project sha256", group: "Header & comments", description: "The source project file's sha256 when it was posted (64 hex digits): written as two SOURCE SHA256 lines. Required with a source project", default: "" },
+  sourcePost: { type: "string", title: "Source post", group: "Header & comments", description: "The post this program was posted with, as the poster names it (the --cps word): written as SOURCE POST lines. Needs a source project", default: "" },
   optionalStop: { type: "boolean", title: "Optional stop (M1)", group: "Behavior", description: "Write M1 before tool changes after the first operation", default: false },
   safeRetract: {
     type: "enum",
@@ -74,6 +78,8 @@ declaredOptions = {
     default: "machine",
   },
   useRadiusArcs: { type: "boolean", title: "Use radius (R) arcs", group: "Cycles & arcs", description: "Write R word instead of I/J/K arc centers", default: false },
+  // #5320: an air test - the program run once with nothing in the spindle, to watch the axes first.
+  airTest: { type: "boolean", title: "Air test, spindle empty", group: "Behavior", description: "Move the machine with nothing in the spindle and nothing cut: no tool change and no G43 (Z is the spindle's gauge line), no coolant, the spindle stated stopped (M5). A stream that changes tools, starts the spindle or holds a canned cycle is refused, not posted", default: false },
   // The A B trunnion (a machine whose A carries a B): what a setup's part turn means.
   trunnionSetups: {
     type: "enum",
@@ -87,9 +93,6 @@ declaredOptions = {
     ],
     default: "refuse",
   },
-  // #5320: an air test - the program run once with nothing in the spindle, to watch the axes first.
-  airTest: { type: "boolean", title: "Air test, spindle empty", group: "Behavior", description: "Move the machine with nothing in the spindle and nothing cut: no tool change and no G43 (Z is the spindle's gauge line), no coolant, the spindle stated stopped (M5). A stream that changes tools or starts the spindle is refused, not posted", default: false },
-  rotaryBrake: { type: "boolean", title: "Use rotary brake codes", group: "Rotary & 4th axis", description: "Write M11 (release the 4th-axis brake) before and M10 (engage it) after each A index (on an A B trunnion also M13 and M12 for B)", default: false },
   // A touch probe's control: the skip Z it reports, the codes that arm it and
   // the macro variables free for its trips. Each is the machine's own; the
   // defaults are the behaviour this post always had.
@@ -100,6 +103,7 @@ declaredOptions = {
   probeSkipAlarm: { type: "enum", title: "Probe trip checks", group: "Probing", description: "position - after each G31 the program compares #5061-#5063 with the move's end (a protected move that stopped short hit something, a touch that reached its end touched nothing); mcode - the control alarms by itself: M78 on a protected move (a trip), M79 on a touch (no trip). The classic control's manual (96-8000 rev V) states #5061-#5069 hold the last skip signal's position, not a move's end", choices: [{ id: "position", title: "Compare the skip position" }, { id: "mcode", title: "M78 / M79" }], default: "position" },
   toolInSpindle: { type: "integer", title: "Tool loaded by hand", group: "Probing", description: "The tool number the operator has put in the spindle by hand (a probe kept out of the magazine): no T.. M6, the program alarms unless the spindle holds it (#3026); 0 changes tools as usual", min: 0, max: 200, default: 0 },
   probeResultVar: { type: "integer", title: "First probe result variable", group: "Probing", description: "A result's deviations, found less expected, go to #n, #n+1, #n+2", min: 100, max: 997, default: 190 },
+  rotaryBrake: { type: "boolean", title: "Use rotary brake codes", group: "Rotary & 4th axis", description: "Write M11 (release the 4th-axis brake) before and M10 (engage it) after each A index (on an A B trunnion also M13 and M12 for B)", default: false },
   // A touch probe kept on through every move of its operations, so the control alarms on any touch (M78).
   probeArmedMoves: { type: "enum", title: "Probe armed through moves", group: "Probing", description: "g93 - in touch-probe operations the probe is switched on (probeOn) at the first move and stays on into each touch-probe operation that follows with no tool change; every move is G31 ... M78, so the control alarms if anything touches the probe: a positioning move at probeArmedFeed, a simultaneous A B move G93 G31 at its inverse-time F. G53 lifts and table indexes stay G0, and a back-off after a touch stays G1, as it starts on the face it touched. No G94 form: a classic control times a G94 move that turns a rotary from Settings 34 and 79, which the post cannot read, by a rule its manual does not give", choices: [{ id: "off", title: "Off" }, { id: "g93", title: "G31 M78, simultaneous moves in G93" }], default: "off" },
   probeArmedFeed: { type: "integer", title: "Armed probe positioning feed", group: "Probing", description: "mm/min: the feed of a positioning move written as G31 under probeArmedMoves (0: not stated, and an armed post is refused)", min: 0, max: 100000, default: 0 },
@@ -213,7 +217,13 @@ function ff(v) {
 // percent off the stream's pitch (feed / rpm) is refused by name. Returns
 // false when refused.
 function tapPitchHolds(v, g) {
-  if (!(sRpm > 0)) return true;   // spindleStopped() refuses this case
+  // A tap with no stated speed has no pitch to hold. spindleStopped() refuses
+  // a stopped spindle first; a section it lets by (a touch probe's) reaches
+  // here, and a tapping cycle starts the spindle itself: refused by name.
+  if (!(sRpm > 0)) {
+    msg("canned cycle " + (g || "G84") + " (tap) with no spindle speed - refused: the cycle starts the spindle itself and its pitch is F / S; state the operation's spindle speed");
+    return false;
+  }
   var sOut = Math.round(sRpm);
   var f = ff(v);
   var fOut = (f ? Number(f) : 0) * (inch ? 25.4 : 1);
@@ -295,7 +305,34 @@ function block(words) {  // join the non-empty words onto one line
     writeln(line);
   }
 }
+// The program's source, for a check that posts it again and compares every byte: the project (as the poster names it),
+// its sha256 and the post. Written whole, in comments of at most 52 characters (clean() would cut them at 40), never
+// changed: a name with a parenthesis or a sha that is not 64 hex digits is refused rather than written altered.
+function writeSource() {
+  var p = optStr("sourceProject", ""), h = optStr("sourceSha256", "").toLowerCase(), c = optStr("sourcePost", "");
+  if (p && !p.trim()) {
+    throw new Error("post option sourceProject is blank: give the project's name, or leave it empty");
+  }
+  if (!p) {
+    if (h || c) {
+      throw new Error("post options sourceSha256 and sourcePost need sourceProject: the header names the source only with its project");
+    }
+    return;
+  }
+  if (/[()%;]/.test(p) || /[^\x20-\x7E]/.test(p) || /[()%;]/.test(c) || /[^\x20-\x7E]/.test(c)) {
+    throw new Error("post options sourceProject and sourcePost must be plain text with no ( ) % ; - the header writes them as they are");
+  }
+  if (!/^[0-9a-f]{64}$/.test(h)) {
+    throw new Error("post option sourceSha256 must be the source project's sha256, 64 hex digits");
+  }
+  for (var i = 0; i < p.length; i += 35) note("SOURCE PROJECT " + p.substring(i, i + 35));
+  note("SOURCE SHA256 " + h.substring(0, 32));
+  note("SOURCE SHA256 " + h.substring(32));
+  // 12 + 38 + the two parentheses = 52, the bound of the project lines.
+  for (var j = 0; j < c.length; j += 38) note("SOURCE POST " + c.substring(j, j + 38));
+}
 function writeHeaderExtras() {
+  writeSource();
   var nm = (typeof machine !== "undefined" && machine.name) || "";
   if (optBool("writeMachine", false) && nm) note("MACHINE: " + clean(nm));
   if (optBool("writeVersion", false)) note("POST: " + clean(description));
@@ -364,6 +401,22 @@ var probeSection = false;
 var kindProbe = false;    // this section's PARAM ToolKind names a touch probe
 var spindleRefused = false;
 var airSection = false;   // the airTest option: an empty spindle moves, stopped on purpose
+// The airTest option's one rule (#5320): nothing is in the spindle and
+// nothing turns, so every record that changes the tool or can start the
+// spindle refuses the whole program, wherever it stands in the stream
+// (before a SECTION, inside one, after one, or in a stream with none):
+// - a TOOL record (onToolChange);
+// - a spindle speed above 0 (onSpindleSpeed);
+// - every canned cycle (onCycle). A tapping cycle (G84 / G74) starts and
+//   reverses the spindle itself, so the M5 this post writes does not hold
+//   through it; the boring cycles stop, orient or restart it (G86, G76).
+//   This post has verified no canned cycle with an empty, stopped spindle,
+//   so it posts none in an air test.
+// The refusal is thrown: no program is written, never one without them.
+function airOn() { return optBool("airTest", false); }
+function airRefuse(what) {
+  throw new Error("air test: the stream " + what + "; post the stream made for the empty spindle, or turn airTest off");
+}
 function spindleStopped(what) {  // true: refused, nothing is posted
   if (spindleOn || probeSection || airSection) return false;
   if (!spindleRefused) {
@@ -1225,7 +1278,11 @@ function centerWords(p) {
 // machine, as before #258). A host that publishes none posts O0001.
 function progNo() {
   var n = typeof program !== "undefined" ? program.number : (typeof programNumber !== "undefined" ? programNumber : 1);
-  return Math.round(Number(n) || 1);
+  // Only a host that publishes no number reads as 1. A stated 0 (or a value
+  // that is no number) stays what it is, and oWord() refuses it by name:
+  // it is never written as O00001, a program the document did not ask for.
+  if (n === undefined || n === null) return 1;
+  return Math.round(Number(n));
 }
 function progNumbered() { return typeof program !== "undefined" && program.numbered === true; }
 function progComment() { return clean(typeof program !== "undefined" ? program.comment : ""); }
@@ -1239,7 +1296,7 @@ function progComment() { return clean(typeof program !== "undefined" ? program.c
 function oWord() {
   if (!progNumbered() && !classic()) return "";
   var n = progNo();
-  if (n < 1 || n > 99999) throw new Error("program number " + n + " is outside O00001-O99999, the control's program numbers");
+  if (!(n >= 1 && n <= 99999)) throw new Error("program number " + n + " is outside O00001-O99999, the control's program numbers");
   var t = String(n);
   while (t.length < 5) t = "0" + t;
   return "O" + t;
@@ -1371,7 +1428,8 @@ function compRefuse(what) {
 // #931: PARAM WorkOffset arrives as the 1-based offset number (the engine
 // refuses one above workOffsetMax by setup name); the word is ours to write.
 function workOffsetName(n) {  // offset n -> this control's word; "" when it has none
-  return n >= 1 && n <= 6 && n === Math.floor(n) ? "G" + (53 + n) : "";
+  if (n !== Math.floor(n) || n < 1 || n > workOffsetMax) return "";
+  return n <= 6 ? "G" + (53 + n) : "G154 P" + (n - 6);
 }
 function offsetWord(value) {
   var n = Number(value), w = workOffsetName(n);
@@ -1411,6 +1469,7 @@ function wcsRotControl() {
 
 function onSpindleSpeed() {
   sRpm = Number(properties.SpindleSpeed) || 0;
+  if (airOn() && sRpm > 0) airRefuse("starts the spindle at " + sRpm + " rpm - nothing turns in an air test");
   spindleWait = true;
   if (typeof machine !== "undefined" && machine.spindleMax > 0 && sRpm > machine.spindleMax) {
     msg("spindle rpm over machine maximum");
@@ -1418,6 +1477,7 @@ function onSpindleSpeed() {
 }
 
 function onToolChange(number, name) {
+  if (airOn()) airRefuse("changes to tool T" + ni(number) + " - nothing is in the spindle in an air test (no T.. M6, no G43)");
   toolName = clean(name);
   tNo = number;
   toolWait = true;
@@ -1459,9 +1519,11 @@ function startPreamble() {
   // first move, no coolant, and feeds with the spindle stopped as a touch
   // probe's (#574). A stream that changes tools or starts the spindle was
   // made for a tool: the whole program is refused, never posted without them.
-  var air = optBool("airTest", false);
-  if (air && toolWait) throw new Error("air test: the stream changes to tool T" + ni(tNo) + " - nothing is in the spindle in an air test (no T.. M6, no G43); post the stream made for the empty spindle, or turn airTest off");
-  if (air && spindleWait && sRpm > 0) throw new Error("air test: the stream starts the spindle at " + sRpm + " rpm - nothing turns in an air test");
+  // onToolChange and onSpindleSpeed refuse each record where it stands; the
+  // two checks here hold the same rule if a record ever reaches the preamble.
+  var air = airOn();
+  if (air && toolWait) airRefuse("changes to tool T" + ni(tNo) + " - nothing is in the spindle in an air test (no T.. M6, no G43)");
+  if (air && spindleWait && sRpm > 0) airRefuse("starts the spindle at " + sRpm + " rpm - nothing turns in an air test");
   // A probe left on at the last section's end (probeArmedMoves, probeLinkSections) stays on into a touch-probe
   // operation that changes no tool - under probeLinkSections alone only while the run goes on (linkJudge) - and
   // goes off before anything else, a tool change above all.
@@ -1478,7 +1540,9 @@ function startPreamble() {
   // #1977: G94 (feed per minute) joins the safe-start block: a G93 or
   // G95 that an earlier program left modal never reads this program's F
   // words (Haas Mill NGC Operator's Manual 2025, G94 p. 386).
-  block(["G17", "G90", "G94", wcsWord, "G40", "G49", "G80"]);
+  // #1979: a G154 offset is written on a line of its own, after the safe-start block.
+  block(["G17", "G90", "G94"].concat(wcsIndex > 6 ? [] : [wcsWord], ["G40", "G49", "G80"]));
+  if (wcsIndex > 6) block([wcsWord]);
   planeG = 17;              // the preamble states the plane
   if (toolWait) {
     if (secStarted > 0 && optBool("optionalStop", false)) block(["M1"]);
@@ -1874,6 +1938,7 @@ function cycleSeat(p) {
 }
 function onCycle() {
   if (feedRefused) return;
+  if (airOn()) airRefuse("holds a canned cycle (" + properties.CycleType + ") - a canned cycle can start, stop or orient the spindle itself (a tapping cycle starts it), and this post has verified none with the spindle empty and stopped");
   startPreamble();
   if (armed()) throw new Error("probeArmedMoves: a canned cycle" + inOp() + " - its moves are the control's, so the probe cannot guard them");
   restorePlane();            // M11.2 A: a cycle drills along G17's Z
@@ -2139,7 +2204,7 @@ function onProbeMove() {
   }
   if (has(p.Measure) && p.Measure >= 0) {
     var b = probeBase() + 3 * p.Measure, r = optInt("probeResultVar", 190);
-    if (b + 2 > 999 || (b <= r + 2 && b + 2 >= r)) throw new Error("probe: touch " + p.Measure + inOp() + " would keep its trip in #" + b + "-#" + (b + 2) + ", past #999 or over the result variables from #" + r);
+    if (b + 2 > 999 || (b <= r + 2 && b + 2 >= r)) throw new Error("probe: touch " + p.Measure + " would keep its trip in #" + b + "-#" + (b + 2) + ", past #999 or over the result variables from #" + r);
     block(["#" + b + "=" + skipVar(0)]);
     block(["#" + (b + 1) + "=" + skipVar(1)]);
     block(["#" + (b + 2) + "=" + skipVar(2)]);
@@ -2208,6 +2273,8 @@ function onProbeResult() {
     block(["IF[ABS[#" + (dev + i) + "]GT" + fn(p.Tolerance) + "]THEN#3000=1(PROBE " + a.Axis + " OUT OF TOLERANCE)"]);
   }
   if (has(p.SetWorkOffset) && p.SetWorkOffset >= 0) {
+    // #5221 + 20 x (n - 1) are G54..G59's own; a G154 offset's are #14001 + 20 x (n - 7), not built here.
+    if (wcsIndex > 6) throw new Error("probe: a result measured in a G154 work offset is not built - probe in G54-G59");
     var act = 5221 + 20 * (wcsIndex - 1);
     var words = ["G10", "L2", "P" + (Number(p.SetWorkOffset) + 1)];
     for (var j = 0; j < axes.length; j++) {
@@ -2230,6 +2297,7 @@ function noteEndUnits() {
   }
 }
 function onClose() {
+  probeDisarm();             // #5592: a stream that ends with no ENDSECTION still gets its probe off block
   endPreamble();
   // #504: a trip home with nothing written after it (a trailing Go
   // home) already is the program-end home - written once, not twice.

@@ -31,10 +31,11 @@ fn post_the_seed(h: &mut Harness<'static, ShellUi>, path: &std::path::Path) -> S
         .push_back(CommandKind::PostProgramFile(path.to_path_buf()));
     h.run();
     let status = h.state().state.status.clone();
-    status
+    let reason = status
         .strip_prefix("post refused: ")
-        .unwrap_or_else(|| panic!("the seed's post is refused (status: {status})"))
-        .to_owned()
+        .unwrap_or_else(|| panic!("the seed's post is refused (status: {status})"));
+    // #6239: the status line ends with one clause on the file at the target.
+    reason.strip_suffix(" (nothing was written)").unwrap_or(reason).to_owned()
 }
 
 /// Re-cut the seed's contour as a 0.5 mm top skim and regenerate it:
@@ -143,7 +144,7 @@ fn a_refused_posts_reason_survives_a_viewport_click() {
     let reason = post_the_seed(&mut harness, &path);
     harness.run();
     assert!(
-        harness.query_by_label(TITLE).is_some(),
+        harness.query_by_role_and_label(egui::accesskit::Role::Window, TITLE).is_some(),
         "a refused post opens its window"
     );
     let dialog = harness
@@ -230,7 +231,7 @@ fn an_edit_after_the_refusal_notes_it_and_a_successful_post_retires_it() {
         "a program went out: the refusal is retired"
     );
     assert!(
-        harness.query_by_label(TITLE).is_none(),
+        harness.query_by_role_and_label(egui::accesskit::Role::Window, TITLE).is_none(),
         "and its window is gone"
     );
     let _ = std::fs::remove_file(&path);
@@ -250,7 +251,7 @@ fn closing_the_refusal_window_retires_it() {
         harness.state().state.post_refusal.is_none(),
         "the ✖ drops the refusal"
     );
-    assert!(harness.query_by_label(TITLE).is_none(), "and its window");
+    assert!(harness.query_by_role_and_label(egui::accesskit::Role::Window, TITLE).is_none(), "and its window");
 }
 
 #[test]
@@ -281,7 +282,7 @@ fn a_new_document_retires_the_refusal() {
         "a refusal is about the old document's program, never the new one's"
     );
     assert!(
-        harness.query_by_label(TITLE).is_none(),
+        harness.query_by_role_and_label(egui::accesskit::Role::Window, TITLE).is_none(),
         "and its window is gone"
     );
 }

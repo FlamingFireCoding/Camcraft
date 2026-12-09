@@ -86,5 +86,27 @@ fn read_turn(value: &Value) -> Result<[[f64; 3]; 3], PostError> {
     if nums.len() != 9 || !nums.iter().all(|x| x.is_finite()) {
         return Err(bad());
     }
-    Ok([[nums[0], nums[1], nums[2]], [nums[3], nums[4], nums[5]], [nums[6], nums[7], nums[8]]])
+    let r = [[nums[0], nums[1], nums[2]], [nums[3], nums[4], nums[5]], [nums[6], nums[7], nums[8]]];
+    if !is_rotation(&r) {
+        return Err(PostError::Refused(format!(
+            "stream parameter PartTurn must be a rotation (orthonormal rows, determinant +1, within {TURN_TOL}); \
+             a scale, shear, singular matrix or reflection would move every posted point: {value}"
+        )));
+    }
+    Ok(r)
+}
+
+/// The largest error a rotation's `R R^T - I` entry or determinant may
+/// carry: the stream writes each entry at nine decimals (about 5e-10),
+/// far below any scale or shear that would move a posted point.
+const TURN_TOL: f64 = 1e-6;
+
+/// Whether `r` is a proper rotation: `R R^T = I` and `det R = +1`, each
+/// within `TURN_TOL`.
+fn is_rotation(r: &[[f64; 3]; 3]) -> bool {
+    let dot = |a: &[f64; 3], b: &[f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let orthonormal = (0..3).all(|i| (0..3).all(|j| (dot(&r[i], &r[j]) - f64::from(u8::from(i == j))).abs() <= TURN_TOL));
+    let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+        + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+    orthonormal && (det - 1.0).abs() <= TURN_TOL
 }
