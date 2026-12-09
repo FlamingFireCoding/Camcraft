@@ -163,8 +163,9 @@ pub(super) fn ladder(
         };
         // #5446: after the rest mask, before the empty skip. A flat-only
         // plane intersects its band; a regular plane within one allowance
-        // under a flat gives that band up.
-        let target = super::floor_levels::limit_flats(
+        // under a flat gives that band up (withheld from the centre after
+        // the one inset, not before it).
+        let limited = super::floor_levels::limit_flats(
             target,
             z,
             p.stock_to_leave,
@@ -172,6 +173,7 @@ pub(super) fn ladder(
             &regular,
             facets,
         )?;
+        let target = limited.target;
         if target.is_empty() {
             continue; // nothing above this plane: model material across
                       // the whole footprint, or nothing standing at all
@@ -190,7 +192,12 @@ pub(super) fn ladder(
         // passes, so the rest target is eroded as it always was.
         // #4739: by the tool's true tip where the flat law finds no room.
         let between = rest.is_some() && !coarse_planes.iter().any(|c| (c - z).abs() < 1e-6);
-        let center = tool_fit::center(facets, footprint, p, z, axial_leave, if between { &full } else { &target })?;
+        let mut center = tool_fit::center(facets, footprint, p, z, axial_leave, if between { &full } else { &target })?;
+        // One inset only. `b.cover` is already the face grown by the
+        // reach `tool_fit` removes, so it comes off the centre.
+        if let Some(hold) = limited.withhold.as_ref() {
+            center = center.difference(hold)?;
+        }
         if center.is_empty() {
             narrow.level(z);
             continue; // narrower than the tool at this level: named in
@@ -442,13 +449,16 @@ pub(super) fn ladder(
             }
             walk_pass(&mut b, pass, &lvl, pi, /*skip_first=*/ true);
         }
-        // Hand this level's plan to the next one's entry legality: it
-        // is the deepest cut so far, so its center bounds every plane
-        // a descent from here will cross.
-        prev_passes = passes.clone();
-        prev_passes.extend(dove.map(|d| vec![d, entry]));
-        prev_passes.extend(restarts);
-        prev_state = Some((z, center));
+        // A whole-region level is the deepest clear so far, so its
+        // centre bounds every plane a descent from here will cross.
+        // A flat band, or a plane that gave a band up, left stock
+        // standing: keep the previous whole-region plane (#5446).
+        if limited.whole {
+            prev_passes = passes.clone();
+            prev_passes.extend(dove.map(|d| vec![d, entry]));
+            prev_passes.extend(restarts);
+            prev_state = Some((z, center));
+        }
     }
     lifted.say(&mut b, "level/pass");
     tr.say(&mut b);

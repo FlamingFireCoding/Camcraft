@@ -10,6 +10,7 @@ use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::geometry::{Point3, Triangle};
 use camcraft_motion::machining2d::PocketStrategy;
 use camcraft_motion::machining3d::{Entry3D, Pocket3DParams, pocket3d};
+use camcraft_motion::verify::{Mode, ToolGeom, VerifyContext, Warning, verify};
 
 fn box_facets(min: [f64; 3], max: [f64; 3]) -> Vec<Triangle> {
     let v = |i: usize| {
@@ -149,14 +150,26 @@ fn a_flat_within_the_allowance_of_a_ladder_plane_is_not_a_second_full_lap() {
     p.top_z = 0.0;
     let path = pocket3d(&posts(), &post_footprint(), &p).expect("posts plan");
     // Post top Z-5 plus 0.3 leave is Z-4.7. The ladder plane Z-5 is 0.3
-    // under it. That plane must not cut the post (x 40..54, y 8..22).
-    // The tool band is one radius, so the kept lap stays outside x 35..59.
-    let on_post: Vec<_> = feed_at(&path, -5.0)
-        .filter(|m| m.to.x > 35.0 && m.to.x < 59.0 && m.to.y > 3.0 && m.to.y < 27.0)
-        .collect();
+    // under it, so it gives that band up. The centre stays about one
+    // allowance outside the face (x 40..54, y 8..22): near enough that
+    // the ring is not a second inset, far enough that the metal does
+    // not re-enter the face.
+    let mut near = f64::MAX;
+    for m in feed_at(&path, -5.0) {
+        for i in 0..=8 {
+            let t = i as f64 / 8.0;
+            let x = m.from.x + (m.to.x - m.from.x) * t;
+            let y = m.from.y + (m.to.y - m.from.y) * t;
+            near = near.min(dist_out(x, y, 40.0, 8.0, 54.0, 22.0));
+        }
+    }
     assert!(
-        on_post.is_empty(),
-        "Z-5 still laps the post that Z-4.7 already finishes: {on_post:?}"
+        near >= 5.0 - 0.15,
+        "Z-5 comes {near:.3} mm from the post face; the tool metal would re-enter it"
+    );
+    assert!(
+        near <= 5.0 + 0.3 + 0.5,
+        "Z-5 stays {near:.3} mm from the post; the band was inset twice"
     );
     assert!(
         feed_at(&path, -5.0).any(|m| m.to.x < 30.0),
@@ -166,4 +179,87 @@ fn a_flat_within_the_allowance_of_a_ladder_plane_is_not_a_second_full_lap() {
         feed_at(&path, -4.7).any(|m| m.to.x > 40.0 && m.to.x < 54.0),
         "Z-4.7 cuts the post top"
     );
+}
+
+/// Closed pocket, walls up to Z0, one post whose top is Z-2. The stock
+/// outside that post stands at Z0 until a level cuts the whole floor.
+fn walled_post() -> Vec<Triangle> {
+    let mut f = box_facets([0.0, 0.0, -12.0], [80.0, 40.0, -10.0]);
+    f.extend(box_facets([-0.5, -0.5, -10.5], [4.0, 40.5, 0.0]));
+    f.extend(box_facets([76.0, -0.5, -10.5], [80.5, 40.5, 0.0]));
+    f.extend(box_facets([0.0, -0.5, -10.5], [80.0, 4.0, 0.0]));
+    f.extend(box_facets([0.0, 36.0, -10.5], [80.0, 40.5, 0.0]));
+    f.extend(box_facets([30.0, 10.0, -10.0], [50.0, 30.0, -2.0]));
+    f
+}
+
+#[test]
+fn a_flat_band_does_not_rapid_the_next_level_into_uncut_stock() {
+    let mut p = params(0.3);
+    p.bottom_z = -10.0;
+    p.top_z = 0.0;
+    p.entry = Entry3D::Helix;
+    p.links.approach.plunge_height = 0.5;
+    let facets = walled_post();
+    let region = post_footprint();
+    let path = pocket3d(&facets, &region, &p).expect("walled post plan");
+    // The flat band at Z-1.7 does not clear the floor. A later entry
+    // must not rapid through the stock that band left at Z0.
+    let tool = ToolGeom {
+        radius: 5.0,
+        nose_radius: 0.0,
+        flute_len: 30.0,
+        shank_radius: 5.0,
+        shank_len: 40.0,
+        holder_radius: 20.0,
+        holder_len: 60.0,
+    };
+    let cx = VerifyContext {
+        region: &region,
+        stock: None,
+        model: Some(&facets),
+        tool: &tool,
+        cutter: None,
+        mode: Mode::Area,
+        stock_top_z: 0.0,
+        clearance_z: p.clearance_z,
+        stock_to_leave: p.stock_to_leave,
+        gouge_tol: 0.01,
+        z_tol: 1e-6,
+        finish_tol: None,
+        fixtures: &[],
+        spindle: None,
+        ..Default::default()
+    };
+    let into: Vec<_> = verify(&path, &cx)
+        .into_iter()
+        .filter(|w| matches!(w, Warning::RapidInStock { .. }))
+        .collect();
+    assert!(
+        into.is_empty(),
+        "rapid through stock the flat band left standing: {into:?}"
+    );
+}
+
+/// Distance (mm) from `(x, y)` to the rectangle. Negative when inside.
+fn dist_out(x: f64, y: f64, min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> f64 {
+    let dx = if x < min_x {
+        min_x - x
+    } else if x > max_x {
+        x - max_x
+    } else {
+        0.0
+    };
+    let dy = if y < min_y {
+        min_y - y
+    } else if y > max_y {
+        y - max_y
+    } else {
+        0.0
+    };
+    if dx == 0.0 && dy == 0.0 {
+        -((x - min_x).min(max_x - x).min((y - min_y).min(max_y - y)))
+    } else {
+        (dx * dx + dy * dy).sqrt()
+    }
 }

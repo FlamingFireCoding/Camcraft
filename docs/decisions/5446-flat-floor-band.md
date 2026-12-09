@@ -26,4 +26,11 @@ only want the heights would all grow a region argument.
 The band is one allowance wider than the tool's metal, so a deeper plane
 can leave a ring about that wide uncut around the face. Cutting the ring
 would be the second lap this issue refuses. Narrowing the band to the raw
-face would leave the rim of the floor uncut.
+face would leave the rim of the floor uncut. The deeper plane subtracts
+that band from the cutter centre after the one tool inset. Subtracting it
+before the inset would inset twice and leave a ring two allowances wide.
+
+A flat band does not clear the whole region, and neither does a plane that
+gave a band up. The ladder keeps the previous whole-region plane for the
+next entry, so that entry does not rapid through stock the band left
+standing.

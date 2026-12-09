@@ -176,6 +176,21 @@ fn face_box(facets: &[Triangle], z: f64, leave: f64) -> Result<Option<Region>, G
     Ok(Some(Region::new(vec![loop_]).map_err(GenError::Geo)?))
 }
 
+/// One level after the flat-floor limit.
+pub(super) struct FlatLimit {
+    pub target: Region,
+    /// Bands a regular plane gives to a flat above it. The ladder
+    /// subtracts these from the cutter centre after [`super::tool_fit`]
+    /// insets, so the inset runs once. Subtracting them from `target`
+    /// first would inset twice and leave a ring two allowances wide.
+    pub withhold: Option<Region>,
+    /// `false` when this level does not clear its whole region: a flat
+    /// band, or a plane that gave a band up. The ladder then keeps the
+    /// previous whole-region cleared plane, so a deeper entry does not
+    /// rapid through stock this level left standing.
+    pub whole: bool,
+}
+
 /// `target` is one level's area after the rest mask. A flat-only plane
 /// keeps the intersection with its band (no band: nothing, never a full
 /// lap) and also whatever of `target` lies outside [`face_box`]: stock
@@ -184,15 +199,19 @@ fn face_box(facets: &[Triangle], z: f64, leave: f64) -> Result<Option<Region>, G
 /// keeps the rest of the region. Leave 0 does not replace a plane. A
 /// flat that lands on a plane stays that full level.
 pub(super) fn limit_flats(
-    mut target: Region,
+    target: Region,
     z: f64,
     leave: f64,
     bands: &[FlatBand],
     regular: &[f64],
     facets: &[Triangle],
-) -> Result<Region, GenError> {
+) -> Result<FlatLimit, GenError> {
     if bands.is_empty() || target.is_empty() {
-        return Ok(target);
+        return Ok(FlatLimit {
+            target,
+            withhold: None,
+            whole: true,
+        });
     }
     if !regular.iter().any(|q| close(*q, z)) {
         let mut cover: Option<Region> = None;
@@ -205,25 +224,50 @@ pub(super) fn limit_flats(
             }
         }
         let Some(cover) = cover else {
-            return Ok(Region::empty());
+            return Ok(FlatLimit {
+                target: Region::empty(),
+                withhold: None,
+                whole: false,
+            });
         };
         let on_face = target.intersect(&cover)?;
         let Some(box_) = face_box(facets, z, leave)? else {
-            return Ok(on_face);
+            return Ok(FlatLimit {
+                target: on_face,
+                withhold: None,
+                whole: false,
+            });
         };
         let outside = target.difference(&box_)?;
-        return Ok(on_face.union(&outside)?);
+        return Ok(FlatLimit {
+            target: on_face.union(&outside)?,
+            withhold: None,
+            whole: false,
+        });
     }
     if leave <= 0.0 {
-        return Ok(target);
+        return Ok(FlatLimit {
+            target,
+            withhold: None,
+            whole: true,
+        });
     }
+    let mut withhold: Option<Region> = None;
     for b in bands {
         let gap = b.z - z;
         if gap > super::rest::EPS && gap <= leave + super::rest::EPS {
-            target = target.difference(&b.cover)?;
+            withhold = Some(match withhold {
+                None => b.cover.clone(),
+                Some(have) => have.union(&b.cover)?,
+            });
         }
     }
-    Ok(target)
+    let whole = withhold.is_none();
+    Ok(FlatLimit {
+        target,
+        withhold,
+        whole,
+    })
 }
 
 /// The cut height of one up-facing flat face, or none when [`cut_levels`]
@@ -235,8 +279,9 @@ fn flat_cut_z(t: &Triangle, p: &Pocket3DParams, first: f64) -> Option<f64> {
     let high = t.a.z.max(t.b.z).max(t.c.z);
     let low = t.a.z.min(t.b.z).min(t.c.z);
     // `f64::max`/`min` pass over a NaN corner, but then `normal().z` is NaN
-    // and `> 0.0` is false, so a NaN triangle is skipped.
-    if high - low > FLAT_SPREAD || !(t.normal().z > 0.0) {
+    // and does not compare above 0, so a NaN triangle is skipped.
+    let facing_up = t.normal().z.partial_cmp(&0.0) == Some(std::cmp::Ordering::Greater);
+    if high - low > FLAT_SPREAD || !facing_up {
         return None;
     }
     let z = high + p.stock_to_leave;
