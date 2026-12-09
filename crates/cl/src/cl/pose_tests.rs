@@ -4,6 +4,7 @@
 //! their own crates (`sim::tests::the_one_walk_feeds_every_consumer`,
 //! the post's `script_rotary` record twin); this file pins the law
 //! itself.
+//! Provenance: our own tests over our own `cl::pose` letter walk.
 
 use super::moves::{Move, MoveKind};
 use super::path::Toolpath;

@@ -1,3 +1,6 @@
+//! Unit tests of the replay in `sim.rs`, moved out of that file (#5013).
+//! Provenance: our own tests over our own replay.
+
     use super::*;
     use crate::cl::{Cycle, CycleKind};
     use crate::geo2d::Point2;

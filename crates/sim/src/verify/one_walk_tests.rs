@@ -7,6 +7,7 @@
 //! `cl::pose::letters` under the same stated strokes, so all four
 //! carry the same letters; the post record's twin lives at the post
 //! crate's `script_rotary` suite (`the_one_walk_posts_the_same_letters`).
+//! Provenance: our own tests over our own replay, sweep and verify consumers of `cl::pose`.
 
 use crate::cl::{Move, MoveKind, RotaryTravel, Toolpath, angles_to_axis};
 use crate::geometry::Point3;
