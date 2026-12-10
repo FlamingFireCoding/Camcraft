@@ -174,10 +174,14 @@ passes remove on top of **Stock to leave** `S`), **Finishing passes** (`N`)
   `i` (`1..=N`) cuts at `S + A * ((N - i) / N)` so the last finishing pass
   lands at `S`, and each spring pass repeats that final wall path at `S`.
   Final **Stock to leave** (`S`) remains on the wall and floor. For
-  example, with `S = 0.30` mm, `A = 0.15` mm, `N = 1`, `0` spring passes
-  (the `0.30, 0.15, 0, 0` schedule with no spring passes or finish-feed
-  override), the rough band leaves `0.45` mm, the finishing pass cuts to
-  `0.30` mm, and `0.30` mm of stock to leave remains.
+  example, `S = 0` mm, `A = 0.30` mm, `N = 2` and `1` spring pass give
+  the band allowances `0.30, 0.15, 0, 0` mm: the rough band leaves
+  `0.30` mm, finishing pass 1 leaves `0.15` mm, finishing pass 2 cuts to
+  `0` mm (`S`), and the spring pass repeats that `0` mm wall path. With
+  `S = 0.10` mm and the same `A`, `N` and spring pass, every band is
+  `0.10` mm larger (`0.40, 0.25, 0.10, 0.10`) and `0.10` mm of stock to
+  leave remains; the finishing allowance `A` is the material between the
+  rough band and `S`, not the final stock.
 - **Finish feed:** **Override finish feed** (Tool and cutting data group)
   copies the current **Feed** into **Finish feed** when enabled, and then
   holds it independent of later **Feed** edits; clearing it makes the
