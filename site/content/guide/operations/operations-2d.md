@@ -166,13 +166,32 @@ more menu.
 
 **Finish in this operation** (Passes group) cuts a finish sequence after the
 rough pass. Off, the operation has no finish record. On, it starts from a
-**Finish allowance** of 0.25 mm (the material the finishing passes remove
-on top of stock to leave), **Finishing passes** 1 (1 to 64) and **Spring
-passes** 0 (0 to 4). **Override finish feed** (Tool and cutting data group) copies the
-current Feed into **Finish feed**, which then does not follow later Feed
-edits; clearing it makes the finishing passes use Feed again. The override
-stays in the operation while the sequence is off. Apply sends the values
-through the same undoable edit as MCP, and a bad value is refused by name.
+**Finish allowance** (`A`) of 0.25 mm (the radial material the finishing
+passes remove on top of **Stock to leave** `S`), **Finishing passes** (`N`)
+1 (1 to 64), and **Spring passes** 0 (0 to 4).
+
+- **Radial bands:** the rough band cuts at `S + A`, each finishing pass
+  `i` (`1..=N`) cuts at `S + A * ((N - i) / N)` so the last finishing pass
+  lands at `S`, and each spring pass repeats that final wall path at `S`.
+  Final **Stock to leave** (`S`) remains on the wall and floor. For
+  example, with `S = 0.30` mm, `A = 0.15` mm, `N = 1`, `0` spring passes
+  (the `0.30, 0.15, 0, 0` schedule with no spring passes or finish-feed
+  override), the rough band leaves `0.45` mm, the finishing pass cuts to
+  `0.30` mm, and `0.30` mm of stock to leave remains.
+- **Finish feed:** **Override finish feed** (Tool and cutting data group)
+  copies the current **Feed** into **Finish feed** when enabled, and then
+  holds it independent of later **Feed** edits; clearing it makes the
+  finishing and spring passes inherit **Feed** again. The override stays
+  in the operation while the sequence is off.
+- **Leads, retracts, and refusals:** every band reuses the operation's
+  lead settings and retracts to the clearance plane between radial bands.
+  Existing cutter compensation (G41/G42) restrictions apply, and if a later
+  band cannot be cut cleanly, the operation is refused by name.
+- **When to use a separate operation:** use a separate rough and finish
+  operation when finishing needs a different tool or entry strategy, and
+  use a separate **2D Pocket** finish pass for pocket area clearing rather
+  than repeating an area-clearing path. Apply sends the values through the
+  same undoable edit as MCP, and a bad value is refused by name.
 
 For a placed DXF profile, each open sketch chain has a **Centerline**,
 **Left** or **Right** choice under **Per-chain overrides**. Left and Right
