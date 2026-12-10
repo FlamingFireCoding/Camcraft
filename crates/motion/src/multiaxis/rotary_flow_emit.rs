@@ -87,12 +87,6 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// The same emitter, its refusals naming `kind` (#6461).
-    pub(super) fn named(mut self, kind: &'static str) -> Self {
-        self.kind = kind;
-        self
-    }
-
     /// The builder, once opened - a private invariant the kernel
     /// keeps by calling [`open`](Self::open) before anything else.
     fn b(&mut self) -> Result<&mut PathBuilder, GenError> {
@@ -129,6 +123,12 @@ impl<'a> Emitter<'a> {
                 )
             })?;
         Ok([a.x, a.y, a.z])
+    }
+
+    /// The same emitter, its refusals naming `kind` (#6461).
+    pub(super) fn named(mut self, kind: &'static str) -> Self {
+        self.kind = kind;
+        self
     }
 
     /// A rapid's pose: the radial at its own ball center, held where
