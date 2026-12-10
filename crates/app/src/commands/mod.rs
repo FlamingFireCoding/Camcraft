@@ -96,6 +96,8 @@ pub mod tool;
 // #368: a tool's modelled body.
 pub mod tool_body;
 pub mod tool_assembly;
+// #6120: one-step creation of an indexable milling cutter from body + insert.
+pub mod create_indexable_mill;
 // #4339: standalone tools converted to component stacks in one step.
 pub mod tool_convert;
 // #3645: the undoable pull of a user library component.
@@ -211,6 +213,7 @@ pub use set_wcs_flip::SetWcsFlip;
 pub use tool::{AddTool, ChangeTool, DeleteTool, DuplicateTool, HolderPick, RenameTool};
 pub use tool_body::{LatheBodySpec, SetToolBody, ToolBodySpec};
 pub use tool_assembly::{DeleteDocumentComponent, EditDocumentComponent, SetToolAssembly, UpsertDocumentComponent};
+pub use create_indexable_mill::CreateIndexableMill;
 pub use component_sync::SyncDocumentComponent;
 pub use component_mesh::{ComponentMeshFile, MeshJudge, SetComponentMesh};
 pub use holder_file::{ImportHolders, export_holders};

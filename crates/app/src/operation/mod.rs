@@ -80,6 +80,7 @@ mod seed;
 pub use seed::seed_params;
 pub mod tool_law;
 pub mod tool_gate;
+mod indexable_gate;
 mod params;
 mod hole_digest;
 mod hole_openings;

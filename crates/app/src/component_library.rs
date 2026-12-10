@@ -238,12 +238,36 @@ fn builtin_collets() -> Vec<LibraryComponent> {
     out
 }
 
-/// Every built-in, read-only component: the holders, the collets, then
-/// the tools.
+/// #6120: the built-in starter indexable milling cutter bodies and ISO
+/// inserts across the four common milling families.
+fn builtin_indexable_mills() -> Vec<LibraryComponent> {
+    let mut out = Vec::new();
+    for b in camcraft_tools::indexable_catalog::starter_bodies() {
+        out.push(LibraryComponent { component: b.component, geometry: b.geometry, milling: Some(b.milling), running: None });
+    }
+    for ins in camcraft_tools::indexable_catalog::starter_inserts() {
+        let running = InsertRunning {
+            tool_material: Some(ins.tool_material),
+            insert_grade: Some(ins.insert_grade.to_owned()),
+            cutting: ins.cutting,
+        };
+        out.push(LibraryComponent {
+            component: ins.component,
+            geometry: ComponentGeometry::default(),
+            milling: None,
+            running: Some(running),
+        });
+    }
+    out
+}
+
+/// Every built-in, read-only component: the holders, the collets, the
+/// indexable mill bodies and inserts, then the solid tools.
 #[must_use]
 pub fn builtins() -> Vec<LibraryComponent> {
     let mut out = builtin_holders();
     out.extend(builtin_collets());
+    out.extend(builtin_indexable_mills());
     out.extend(builtin_tools());
     out
 }

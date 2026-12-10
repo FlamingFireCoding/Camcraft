@@ -216,18 +216,24 @@ fn cut_with_insert(
 ) -> Result<Tool, String> {
     let at = nodes.iter().position(|n| n.component.insert().is_some());
     let mut base = current.clone();
+    let mut insert_grade = None;
     if let Some(run) = at.and_then(|i| rows.get(i)).and_then(|r| r.running.as_ref()) {
         base.tool_material = run.tool_material;
         base.cutting = run.cutting.clone();
+        insert_grade.clone_from(&run.insert_grade);
     }
     let parent = at.and_then(|i| nodes[i].mount.as_ref()).and_then(|m| rows.get(m.parent).map(|r| (m.parent, *r)));
     let (Some(i), Some((p, body))) = (at, parent) else {
-        return Ok(Tool { diameter, corner_r, ..base });
+        return Ok(Tool { diameter, corner_r, indexable: None, ..base });
     };
     let Some(spec) = &body.milling else {
-        return Ok(Tool { diameter, corner_r, ..base });
+        return Ok(Tool { diameter, corner_r, indexable: None, ..base });
     };
     let refused = |e: milling_cutter::MillingError| format!("tool '{name}': {e}");
     let cutter = milling_cutter::derive(&nodes[p].component, spec, &nodes[i].component).map_err(refused)?;
-    cutter.assembled(&base, nodes).map_err(refused)
+    let mut derived = cutter.assembled(&base, nodes).map_err(refused)?;
+    if let Some(facts) = derived.indexable.as_mut() {
+        facts.insert_grade = insert_grade;
+    }
+    Ok(derived)
 }

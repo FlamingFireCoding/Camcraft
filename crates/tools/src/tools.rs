@@ -327,6 +327,10 @@ pub struct Tool {
     /// #3369: a form mill's outline and pilot ([`crate::form_mill`]);
     /// `None` on every other kind.
     pub form: Option<FormSpec>,
+    /// #6120: indexable milling cutter facts (nominal vs max diameter,
+    /// lead angle, APMX, max ramp angle, insert grade, body material,
+    /// seat count and engaged edges). `None` on solid tools.
+    pub indexable: Option<crate::milling_cutter::IndexableFacts>,
 }
 
 impl Tool {
@@ -596,6 +600,7 @@ pub fn probe_tool(ball_d: f64, stylus_len: f64) -> Tool {
         tip_form: Default::default(),
         tip_diameter: 0.0,
         form: None,
+        indexable: None,
     }
 }
 
@@ -635,6 +640,7 @@ pub fn torch_tool(kerf: f64) -> Tool {
         tip_form: Default::default(),
         tip_diameter: 0.0,
         form: None,
+        indexable: None,
     }
 }
 

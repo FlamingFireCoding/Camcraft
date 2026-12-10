@@ -191,6 +191,8 @@ pub struct ToolLibraryView {
     pub convert: Option<super::ConvertView>,
     /// #4370: the editor's typed new name (`state_tool_rename`).
     pub rename: Option<super::RenameDraft>,
+    /// #6120: the "New indexable mill…" creation modal draft.
+    pub indexable_mill: Option<super::IndexableMillDraft>,
 }
 
 /// #4337: the Recipes tab's derived lines (surface speed and chip load of
