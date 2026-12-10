@@ -261,6 +261,12 @@ fn the_flow_kinds_eye_cost_is_measured() {
     eye_cost(Kind::Flow);
 }
 
+#[test]
+#[ignore = "heavy lane (M13.1 rotary parity, #6462): Rotary Guided's eye chord-class cost, measured - run at milestone close with --release -- --ignored"]
+fn the_guided_kinds_eye_cost_is_measured() {
+    eye_cost(Kind::Guided);
+}
+
 /// The column verdict never judges a rotary program (M13.1): a lifted
 /// kind refuses with the verdict's own words, an unmeasured kind with
 /// the plan's - by name either way, never an un-chorded posed cut. The

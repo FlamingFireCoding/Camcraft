@@ -388,8 +388,10 @@ fn the_multiaxis_deburr_appends_its_id_and_lists_in_multiaxis() {
     assert_eq!(KindInfo::ALL[47].section, Section::MultiAxis);
     assert_eq!(KindInfo::ALL[15].ty, operation::OpType::Deburr, "the 3D Deburr keeps id 15");
     let multi: Vec<operation::OpType> = Section::MultiAxis.kinds().into_iter().map(|i| KindInfo::ALL[i].ty).collect();
-    // #2826: the Rotary Flow band appends behind the deburr.
-    assert_eq!(multi.last(), Some(&operation::OpType::RotaryFlow), "{multi:?}");
+    // #2826: the Rotary Flow band appends behind the deburr, and #6462's
+    // Rotary Guided behind it - the ribbon lists the two side by side.
+    let n = multi.len();
+    assert_eq!(multi[n - 2..], [operation::OpType::RotaryFlow, operation::OpType::RotaryGuided], "{multi:?}");
     assert!(multi.contains(&operation::OpType::MultiAxisDeburr));
     assert!(multi.contains(&operation::OpType::MultiAxisContour));
 }
