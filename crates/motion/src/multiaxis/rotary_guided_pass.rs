@@ -61,6 +61,14 @@ fn jump(f: &Field<'_>, k: usize, h: f64, c: Point3) -> GenError {
     )
 }
 
+/// The touch band's reach: the ball radius plus twice the chord margin
+/// (the push-out leaves one margin, the guard reads a second past it).
+/// The one source of the guard's reach and of the station bins' axial
+/// margin (`Field::new`), so the bins hold every facet the guard reads.
+pub(super) fn touch_reach(r: f64, margin: f64) -> f64 {
+    r + 2.0 * margin
+}
+
 /// Refuses the centre `c` of pass `k` when a part face touches the
 /// ball - stands within the ball radius plus twice the chord margin
 /// (the push-out leaves one margin) - at or above its equator about
@@ -71,7 +79,7 @@ pub(super) fn contact(f: &Field<'_>, c: Point3, k: usize) -> Result<(), GenError
     let Some(u) = station_radial(f.ax, f.basis, c) else {
         return Ok(());
     };
-    let reach = f.r + 2.0 * f.margin;
+    let reach = touch_reach(f.r, f.margin);
     let mut worst = 1.0f64;
     for (t, b) in facets.iter().zip(boxes) {
         if c.x + reach < b[0] || c.x - reach > b[3] || c.y + reach < b[1] || c.y - reach > b[4]

@@ -84,6 +84,13 @@
    the passes that the band does not catch is refused as "a wall the
    radial ball cannot finish" when the next offset cannot advance past
    the chord margin.
+   The guard reads its faces from the field's axial station bins, so
+   the bins keep the same touch band past their ends. Both come from
+   one function (`touch_reach` in `rotary_guided_pass.rs`). The bins first kept only the push-out's
+   one margin. A face between one and two margins past the window's end
+   was then missed beside the last station's ball. The refusal test
+   `a_contact_past_the_window_end_inside_the_touch_band_is_refused`
+   pins that face. No other pinned output moved.
 9. **The exit feeds out.** The last pass leaves along its radial at feed
    to the clearance cylinder (#6323's law). The last centre stands under
    stock that was never cut there.
@@ -149,7 +156,7 @@
 **Line counts**
 
 - New: `rotary_guided.rs` 360, `rotary_guided_twist.rs` 337,
-  `rotary_guided_family.rs` 393, `rotary_guided_pass.rs` 217.
+  `rotary_guided_family.rs` 395, `rotary_guided_pass.rs` 225.
 - `rotary_flow.rs` stays 513 lines (one line changed: the `prove_path`
   kind argument).
 - `rotary_flow_pass.rs` (404 on main) and `rotary_flow_guard.rs` (471 on
@@ -169,6 +176,6 @@
 
 The limits are parameters with defaults, so a different default is a
 change of one constant. The jump law and the touch band are one function
-each in `rotary_guided_pass.rs`. The kind's #6462 slice adds the operation
-and its MCP and CLI on top of `rotary_guided`, and does not touch these
+each in `rotary_guided_pass.rs`, and the band's reach is
+`touch_reach` there. The kind's #6462 slice adds the operation and its MCP and CLI on top of `rotary_guided`, and does not touch these
 laws.

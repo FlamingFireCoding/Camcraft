@@ -37,15 +37,16 @@ use super::radial_drop::RadialDrop;
 use super::rotary_flow_frame::{cyl_of, station, turn_radius};
 use super::rotary_flow_pass::{PUSH_CAP, PushFail, ball_center, boxes_of};
 use super::rotary_flow_unwrap::{Basis, TAU};
-use super::rotary_guided_pass::guard_row;
+use super::rotary_guided_pass::{guard_row, touch_reach};
 use super::rotary_guided_twist::{KIND, Twist};
 
 /// One pass's centres at the grid stations; `None` is air.
 pub(super) type Row = Vec<Option<Point3>>;
 
-/// The facets near one axial bin, with their boxes: the push-out's
-/// screen reads only these (a facet farther along the axis than the
-/// ball's reach cannot touch a ball on that station's radial).
+/// The facets near one axial bin, with their boxes: the push-out and
+/// the contact guard read only these (a facet farther along the axis
+/// than the touch band, `touch_reach`, cannot touch a ball on
+/// that station's radial).
 struct Bin {
     facets: Vec<Triangle>,
     boxes: Vec<[f64; 6]>,
@@ -83,7 +84,8 @@ impl<'a> Field<'a> {
         let width = r.max(1e-6);
         let n = (((hi - lo) / width).ceil().max(1.0) as usize).min(4096);
         let width = ((hi - lo) / n as f64).max(1e-9);
-        let reach = r + margin + 1e-6;
+        // The guard's touch band, the widest any reader reads.
+        let reach = touch_reach(r, margin) + 1e-6;
         let along = |q: Point3| (q - ax.origin).dot(ax.dir);
         let mut bins: Vec<Bin> = (0..n).map(|_| Bin { facets: Vec::new(), boxes: Vec::new() }).collect();
         for f in facets {
