@@ -417,6 +417,7 @@ function tilt(p, cutting) {  // words to append, [] if none, null if refused
     block(["G43.4", "H" + pad2(tNo)]);
     if (aicc) aiccOn();
     tcpmOn = true;
+    g43Z = null;               // #6320: a new frame - the traverse states its height in it
     lastA = p.A; lastB = p.B; lastC = p.C;
     return [angleWord("A", p.A), angleWord("B", p.B), angleWord("C", p.C)];
   }
@@ -876,7 +877,7 @@ function startPreamble() {
     toolNote();
     if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
     block(["T" + pad2(tNo), "M6"]);
-    block(["G43", "H" + pad2(tNo)]);
+    lengthOffsetOn();          // #6320: G43 H with its Z word
     xyUnknown = true;          // #1633: the first traverse states its height again
     toolWait = false;
   }
@@ -1015,7 +1016,7 @@ function endPreamble() {
 }
 
 function onSection() { seatKnown = false; manualGuideBlank(); startPreamble(); }
-function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; }  // #1028, #1633: the next section states its own planes
+function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; g43Z = null; }  // #1028, #1633: the next section states its own planes; #6320: and its own G43 height
 
 // ------------------------------------------------------------- motions
 // While a canned-cycle group is open its expanded hole chain (rapid,
@@ -1075,6 +1076,25 @@ function probeSeat() {
 var clearZ = null;            // #1633: the section's ClearancePlane, null when unstated
 var xyUnknown = true;         // #1633: at the program's start and after each tool change
 var traverseRefused = false;  // #1633: once per program
+// #6320: G43 adds the H value to the end point of its own block. With no
+// axis word in that block, a control with parameter 5006 bit 6 (TOS) = 0
+// moves Z by the offset itself (B-64604EN-2, 6.1 and 6.2), a move the
+// program never states; with TOS = 1 it shifts the frame and moves
+// nothing. So the offset comes on in a rapid to the section's clearance
+// height (else its retract plane) in the same block: on both settings Z
+// goes straight to the compensated height. g43Z is that height, which
+// the first traverse then does not state a second time. The first motion
+// of each kind (rapid, feed, arc, cycle, probe move) passes xyFirst, which
+// spends it; a G43.4 arm and the section's end drop it. A section with
+// neither plane keeps the bare block: its first X/Y traverse is refused
+// by name (#1633), a counted warning that blocks the write.
+var g43Z = null;
+function lengthOffsetOn() {
+  var c = traverseZ(null);
+  g43Z = c;
+  if (c !== null) block(["G00", "G43", "H" + pad2(tNo), wo("Z", c, orgZ)]);
+  else block(["G43", "H" + pad2(tNo)]);
+}
 function traverseZ(z) {
   var c = has(clearZ) ? clearZ : (has(hopZ) ? hopZ : null);
   if (c === null) return null;
@@ -1088,6 +1108,8 @@ function traverseZ(z) {
 // for any later one while X/Y stay unknown (the rest of the section) -
 // so no combined X/Y/Z rapid from an unknown height reaches the text.
 function xyFirst(x, y, z, descend) {
+  var stated = g43Z;          // #6320: good for the first motion only
+  g43Z = null;
   if (!xyUnknown || !has(x) || !has(y)) return true;
   var tz = traverseZ(z);
   if (tz === null) {
@@ -1097,7 +1119,8 @@ function xyFirst(x, y, z, descend) {
     }
     return false;
   }
-  block(["G00", wo("Z", tz, orgZ)]);
+  // #6320: the G43 block already went to this height, in this frame.
+  if (stated === null || Math.abs(tz - stated) > 1e-9) block(["G00", wo("Z", tz, orgZ)]);
   // A rapid already at the clearance is the traverse itself.
   if (descend || !has(z) || Math.abs(Number(z) - tz) > 1e-9) block(["G00", wo("X", x, orgX), wo("Y", y, orgY)]);
   if (descend && has(z) && Number(z) < tz - 1e-9) block(["G00", wo("Z", z, orgZ)]);
