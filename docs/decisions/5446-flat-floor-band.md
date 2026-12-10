@@ -64,3 +64,31 @@ A flat band does not clear the whole region, and neither does a plane that
 gave a band up. The ladder keeps the previous whole-region plane for the
 next entry, so that entry does not rapid through stock the band left
 standing.
+
+Reading of `app light: offset_pass_start` on the reworked head (the fig8
+3D Pocket, Inside; the heavy twin reads the same row for Outside):
+
+| Reading | Pinned (main) | This PR |
+|---|---|---|
+| lifts / re-entries | 98 / 98 | 151 / 151 |
+| leave (centre out of the one-level reach) | 68 | 2225 |
+| entries: column / solid | 2 / 98 | 1 / 152 |
+| solid by kind: ramp / helix | 7 / 91 | 7 / 145 |
+| over the engagement limit | 123 | 274 |
+| worst / full width / fallback | 180 / 5 / 1 | 180 / 5 / 1 |
+
+The head before this rework (edc606e1) reads the same row, so the change
+comes from the band law, not from the air or the ladder step. Each band is
+its own island, entered by its own helix, so the solid entries and the
+lifts grow. The levels that a band leaves standing keep the entry law of
+the last whole level, so they do not read the band's plane as cleared. The
+measure judges one level against a reach in XY (the stock grown by the
+radius, less the part grown by the radius). A band level runs over the
+face it cuts, inside the grown part outline, so its feeds count as
+`leave`. The light step does not read the 3D verify on fig8, and this
+rework did not read it there either; the quick gate's suites read it on
+their own parts and stay clean. Not traced feed by feed:
+the 30-fold rise of `leave` and the rise of `over`. The pinned table of
+`fig8_pocket_3d_readings_of_the_old_planner` is not changed here. The
+heavy lane reads red until a reviewer accepts the new table or the band
+law changes.
