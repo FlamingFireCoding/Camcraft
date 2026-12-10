@@ -440,7 +440,7 @@ shell is read, before any face is meshed. The message names the face, for
 example "face #53 is used twice". Fix the source model; do not widen a
 tolerance to get past it.
 
-### `open sides inside the sheet: the free edges of face <a> and face <b> ... run side by side within <d> mm, not stitched (a crack in the mesh)`
+### `open sides inside the sheet: the free edges of <the faces> run side by side within <d> mm, not stitched (a crack in the mesh)`
 
 **Means.** A note, not a refusal. A surface model (a sheet, not a closed
 solid) has two faces whose open edges run side by side but are not
