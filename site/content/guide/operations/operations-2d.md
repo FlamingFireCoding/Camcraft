@@ -283,6 +283,11 @@ tilted work offset, the preview can show a ride that Generate refuses.
 | Lead in / Lead out | Entry | Plunge, helix radius 1 |
 | Accuracy and output | Tolerance | 0.01 |
 
+A tab must not be taller than the cut. With tabs on, a tab height above
+the cut depth (Top Z minus Bottom Z) is refused by name, for example "tab
+height 14.7 mm is more than the cut depth 5 mm (top minus bottom)", so a
+tab hop can never rise past the clearance plane.
+
 **Side Auto on a picked ring** reads the part at the ring's own level. It
 looks just under the top and just over the bottom of the picks' height
 span and asks which side holds material. A blind-bore rim is therefore cut
@@ -299,7 +304,12 @@ Outside on a hole wall: the message names the ring, the part top and the
 fix: "the picked ring at (x, y) meets its wall at no level below the part
 top Z ...: the cutter Outside this ring stands in the part material - if
 the ring bounds a hole, set Side to Inside; else check the tool
-containment". A whole-model Contour is unchanged.
+containment". A whole-model Contour is unchanged. Where a whole-model
+Contour leaves stock standing between the sweeps of two outlines, a note
+names the place and the height ("whole-model contour: stock stays near (x,
+y) between the sweeps of two outlines, up to Top Z ... - the contour does
+not clear it, and a thin wall there can break off"). The toolpath is the
+same; clear that stock with a pocket, or check that the wall can stand.
 
 An open run picked on a part cuts on its air side, offset by the tool
 radius plus stock to leave. For a run picked on the stock instead,
@@ -345,6 +355,25 @@ engages, the control's cutter-radius or wear register does not apply to that
 descent and could cut into the finished wall. Use a **Plunge** or **Arc**
 entry and transition, or switch to **In computer** compensation; do not
 remove the compensation check to obtain a path.
+
+**Control and wear compensation on an open contour.** **In control** and
+**Wear** also work on an open contour whose material side is known: a
+sketch chain set to Left or Right, an open boundary with Inside or Outside
+containment, and an open edge run picked on a part with material beside
+it. An open centreline has no wall to offset against and stays refused by
+name: an unset sketch chain, an open boundary on its centreline
+(containment On), or a run with no part material beside it. Choose **In
+computer** for those. G41/G42 engages on the way in and G40 cancels on the
+way out, so the leads need room: a Perpendicular or Linear lead at least
+the tool radius long, or, with an Arc or Tangential lead, a **Before
+lead-in** and **After lead-out** extension (**Lead in / Lead out >
+Extensions**) of
+at least the tool radius each. A Linear lead extends past the open ends in
+air, so a narrow open slot can still enter and leave on parallel lanes.
+Tabs, corner blends, **Overlap past the start**, keep-down links, Ramp and
+Helix entries and tilted (3+2) setups stay refused under control or wear
+compensation, as do a trim by **Do not touch** and an inside corner or arc
+too tight for the cutter in control mode.
 
 <div class="guide-pair">
 
@@ -861,6 +890,16 @@ an air lead first, then plunging onto the floor already cut at that depth,
 and refuses by name if neither fits. On **Inside** with **Arc**, when no air
 entry fits, CamCraft uses a named Helix or Ramp stand-in (advisory warning
 `entry_stand_in`) or refuses by name if neither fits.
+
+**Stand-in plunge warning:** on 2D Pocket and the other planar level
+ladders, where the selected entry (a helix, ramp or arc) does not fit at a
+level, an axial plunge at the plunge feed stands in for it. The operation
+then carries one advisory warning (`stand_in_dive` over MCP) that counts
+the levels and names the first move; the toolpath notes name where each
+plunge dives. Before, only the notes said so. The post is not held,
+because the cut is still verified. Use a smaller helix radius, ramp angle
+or arc radius, or a wider area, so that the selected entry fits, and a
+tool that can plunge cut if you keep the stand-in.
 
 **Automatic switch to Arc on 2D Offset:** changing **Pass starts at** from
 **Auto** to **Inside** or **Outside** while **Entry > Type** is still the
