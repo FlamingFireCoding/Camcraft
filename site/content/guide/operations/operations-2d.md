@@ -42,6 +42,14 @@ a placed DXF sketch. An open chain there is refused by name ("an include /
 exclude boundary must close - its picks spell an open chain; use it as the
 open boundary instead").
 
+A boundary limits the path or is refused. On a clearing operation such as
+2D Pocket, an Include that lies wholly inside the area already machined
+"adds no area, so it limits nothing" and is refused by name when you
+generate: to keep the cut inside that loop, set it as the **Boundary**
+instead. A boundary that is seen edge-on along the operation's tool axis
+bounds no area there, and it is refused when you set it. A toolpath saved
+before this rule reads **Stale** once and generates again.
+
 On **Geometry > Boundary > Tool**, **Inside boundary offset** moves the
 picked edge or face loop before tool containment: a positive value grows
 the area outward and a negative value shrinks it. **Outside boundary
@@ -469,6 +477,13 @@ the heights from the stock, because a DXF profile has no model heights.
 | Heights | Stepdown | 5 |
 | Lead in / Lead out | Entry | Helix, radius 1 (Plunge, Ramp, Arc) |
 
+**A step too small to post.** The pass spacing (the stepover, or the step
+that **Optimal load** gives) must be at least 0.001 mm, the smallest step
+that a posted coordinate can show. A smaller step would post moves that
+round to the same word, so it is refused by name before any geometry is
+built ("stepover ... mm is below the 0.001 mm posting lattice", or
+"optimal-load step ...").
+
 **Ramp with no ramp angle.** A **Ramp** entry with no ramp angle set
 descends at 3 degrees along the first cut, never steeper. Where that ramp
 does not fit, a helix stands in and the path note names it. Where no helix
@@ -700,6 +715,13 @@ Pocket apply.
 | Heights | Stepdown | 5 |
 | Lead in / Lead out | Entry | Helix, radius 1 |
 
+Adaptive and Offset rings space their passes by **Optimal load** x the tool
+diameter, not by a stepover. An MCP or script call that states a `stepover`
+for 2D Adaptive, or for a 2D or 3D Pocket on Adaptive or Offset rings, is
+refused by name: set `optimal_load` (stepover / tool diameter, at most 0.5)
+and leave `stepover` out. A stepover that an earlier call stored is not
+refused.
+
 A helix entry is kept shallow enough that the first lap after it stays
 inside the planner's load limit. A steeper pitch is held at that limit,
 and the toolpath says so ("adaptive: helix pitch held at ... mm"). When
@@ -894,7 +916,14 @@ four smaller radii give at most five trials. When no air entry fits on
 (`entry refused: no air room for an Outside entry...`) instead of falling
 back to a helix or ramp; on a re-entry after a lift onto material, it tries
 an air lead first, then plunging onto the floor already cut at that depth,
-and refuses by name if neither fits. On **Inside** with **Arc**, when no air
+and refuses by name if neither fits. The air room is the stock's whole
+silhouette seen along the tool, so a thin flange of a model stock counts:
+2D Offset, and a 2D Adaptive that falls back to its rings, never go down
+through it. Where no lead from the air reaches the part past the flange,
+the level is refused by name ("no air room for an Outside entry"). A
+one-sided flange wider than the body is refused for **Outside**, and a 2D
+Offset on **Auto** near such a flange refuses too, with no fallback to
+Inside. On **Inside** with **Arc**, when no air
 entry fits, CamCraft uses a named Helix or Ramp stand-in (advisory warning
 `entry_stand_in`) or refuses by name if neither fits.
 
@@ -1449,6 +1478,12 @@ each ring. A link that cannot be proved lifts instead, and a note on the
 path names the reason. The ring radii and the arcs of each ring do not
 change.
 
+With a **Perpendicular** lead-out, the last ring of each level leaves the
+wall at the cutting feed, straight toward the middle of the circle, before
+the tool lifts. A ring too small for the lead has no room to leave
+sideways: there the tool feeds straight up out of its own cut, and the path
+says so. With no lead-out set, the path does not change.
+
 A lifted link comes back down by the Ramp or Helix that you chose. Where
 that is not possible the tool plunges instead. If that plunge enters a
 column that no earlier cut has cleared, the path warns with
@@ -1491,9 +1526,19 @@ tool carrying the pitch).
 | Passes | Radial infeed per pass | 0.1 |
 | Feeds | Climb milling | on (a right-hand thread) |
 
+**A thread under a counterbore** is cut from the floor of the counterbore
+down, in the narrower bore below it. Three cases are refused by name,
+with the hole's X Y: a bore that does not run unbroken down to the
+thread's floor ("thread milling cuts only a bore it can see"); a thread
+that reaches into the step, where the narrow bore is less than one pitch
+deep above the thread's floor; and a step that stands inside the thread's
+major diameter, where the mill's teeth would cut it.
+
 **Common refusals:** "thread milling needs at least one hole"; "a thread mill
 needs a positive pitch to time its helix against"; "infeed must sit between
-0 and the ... mm thread depth this pitch stands at".
+0 and the ... mm thread depth this pitch stands at"; "the thread at (...)
+reaches into the step ..."; "the step above the thread at (...) stands
+inside the thread's ... mm major diameter ...".
 
 ## Drill
 
@@ -1541,6 +1586,15 @@ Drilling refuses a non-finite hop height, bottom, peck or resolved bottom
 by name, before it plans the pecks. A Cross Drill also checks each rapid
 that enters the feed against the stock radius, and refuses a rapid that
 crosses the spindle or puts the drill edge inside the stock radius.
+
+Cross holes are live-tooling work: they need a lathe or a mill-turn with
+a turret. On a mill, plasma, waterjet, laser, wire EDM or sinker EDM
+machine, **Generate** refuses a Cross Drill by name ("cross holes are
+live-tooling work - the mounted machine is a ... with no turret").
+**Detect holes** on a mill skips a radial hole and says where it is and
+what to do: "the ... mm radial hole at (x, y, z) along (dx, dy, dz) was
+skipped: the machine is a mill with no turret - drill it in a setup that
+faces it".
 
 A cross drill can use a reduced-fidelity model when its mesh error leaves
 a positive verification tolerance. CamCraft increases the required

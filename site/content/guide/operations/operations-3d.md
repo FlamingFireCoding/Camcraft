@@ -212,6 +212,14 @@ rest leg, in its coarse pass) has cleared everything under its disc, so a
 face mill finishing after a rough dives straight where the rough cleared
 the stock, instead of ramping from the top.
 
+On Offset rings and Waterline levels started **Outside**, a ring that the
+air beside the stock reaches is entered from the side: the tool goes down
+in the air beside the stock and leads in straight from the nearest stock
+edge, in place of a ramp or a helix. The lead is only used where it is
+proved clear against the whole stock outline and does not cross the
+level's own cut; else the ring keeps the entry above. The rings of these
+levels are posted as fitted arcs, not as many short lines.
+
 With **Entry positions (pre-drilled)** on, each level of the plain ladder
 plunges straight down a proved hole of a Drill ahead in the same setup;
 see [Pre-drilled entry](@/guide/operations/operations-2d.md#pre-drilled-entry).
