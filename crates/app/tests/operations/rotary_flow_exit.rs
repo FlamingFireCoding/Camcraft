@@ -16,8 +16,6 @@
 //! Gate map (M4.4): covers app::operation (the RotaryFlow arm),
 //! camcraft-motion (rotary_flow, rotary_flow_emit), app::verify.
 
-mod common;
-
 use flecs_ecs::prelude::World;
 
 use camcraft_app::cl::{Move, MoveKind};
@@ -31,7 +29,7 @@ use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::verify::Warning;
 
-use common::rotary_bar::{band_picks, laid_at, params, Kind, HALF_L, R};
+use crate::common::rotary_bar::{band_picks, laid_at, params, Kind, HALF_L, R};
 
 /// The proud stock's radius: twice the finished neck's r5 and more.
 const STOCK_R: f64 = 12.0;
