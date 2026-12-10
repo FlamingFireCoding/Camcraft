@@ -153,7 +153,7 @@ pub(super) fn ladder(
         // and floors keep their axial stock allowance too.
         let full = level_target(facets, footprint, z - axial_leave)?;
         let target = rest_target(&full, rest, z)?;
-        let limited = flats.limit(target, z, p.stock_to_leave, facets)?; // #5446
+        let limited = flats.limit(target, z, p.stock_to_leave)?; // #5446
         let target = limited.target.clone();
         if target.is_empty() {
             continue; // nothing above this plane: model material across

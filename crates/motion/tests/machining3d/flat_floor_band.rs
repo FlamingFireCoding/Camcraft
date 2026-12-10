@@ -181,6 +181,34 @@ fn a_flat_within_the_allowance_of_a_ladder_plane_is_not_a_second_full_lap() {
     );
 }
 
+#[test]
+fn a_flat_level_on_an_open_floor_stays_in_its_band() {
+    let mut p = params(0.3);
+    p.bottom_z = -10.0;
+    p.top_z = 0.0;
+    let path = pocket3d(&posts(), &post_footprint(), &p).expect("posts plan");
+    // No outer wall: the part section under each post top is only that
+    // post. Its level must not lap the open floor round it (#5446). The
+    // band is the face grown by radius 5 plus leave 0.3.
+    let band = 5.0 + 0.3 + 1e-3;
+    let posts = [(-1.7, [8.0, 8.0, 22.0, 22.0]), (-4.7, [40.0, 8.0, 54.0, 22.0])];
+    for (z, post) in posts {
+        let moves: Vec<_> = feed_at(&path, z).collect();
+        assert!(!moves.is_empty(), "Z{z} cuts its post top");
+        for m in moves {
+            for q in [m.from, m.to] {
+                let d = dist_out(q.x, q.y, post[0], post[1], post[2], post[3]);
+                assert!(
+                    d <= band,
+                    "Z{z} feed at ({:.2}, {:.2}) is {d:.2} mm off its post",
+                    q.x,
+                    q.y
+                );
+            }
+        }
+    }
+}
+
 /// Closed pocket, walls up to Z0, one post whose top is Z-2. The stock
 /// outside that post stands at Z0 until a level cuts the whole floor.
 fn walled_post() -> Vec<Triangle> {

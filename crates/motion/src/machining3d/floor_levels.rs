@@ -147,35 +147,6 @@ pub(super) fn flat_bands(
     Ok(bands)
 }
 
-/// Axis-aligned bounds of the part section just under `z - leave` (the
-/// face that asked for this level). A flat level keeps target area
-/// outside that box: stock past the part, and the air an entry starts
-/// in. An open notch is inside the box, so it stays on the stepdown.
-/// `None` when the section encloses no area.
-fn face_box(facets: &[Triangle], z: f64, leave: f64) -> Result<Option<Region>, GenError> {
-    let face = z - leave;
-    if !face.is_finite() {
-        return Err(GenError::Invalid("flat floor face is not finite".into()));
-    }
-    // Two lattice steps under the face, so the section probe (it adds one
-    // step of its own) cuts the solid under the face and not the air above it.
-    let body = super::rest::material_above(facets, face - 2.0 * super::rest::EPS)?;
-    let Some((lo, hi)) = body.bounds() else {
-        return Ok(None);
-    };
-    if !(lo.x < hi.x && lo.y < hi.y) {
-        return Ok(None);
-    }
-    let loop_ = Loop::new(vec![
-        Point2::new(lo.x, lo.y),
-        Point2::new(hi.x, lo.y),
-        Point2::new(hi.x, hi.y),
-        Point2::new(lo.x, hi.y),
-    ])
-    .map_err(GenError::Geo)?;
-    Ok(Some(Region::new(vec![loop_]).map_err(GenError::Geo)?))
-}
-
 /// The flat-floor plan of one ladder, computed once. A ladder whose
 /// planes are all regular (the rotary air split, which does not
 /// discover flats) gets no bands, so it pays nothing and changes nothing.
@@ -198,8 +169,8 @@ impl FlatPlan {
 
     /// [`limit_flats`] for one level: after the rest mask, before the
     /// empty skip.
-    pub(super) fn limit(&self, target: Region, z: f64, leave: f64, facets: &[Triangle]) -> Result<FlatLimit, GenError> {
-        limit_flats(target, z, leave, &self.bands, &self.regular, facets)
+    pub(super) fn limit(&self, target: Region, z: f64, leave: f64) -> Result<FlatLimit, GenError> {
+        limit_flats(target, z, leave, &self.bands, &self.regular)
     }
 }
 
@@ -231,9 +202,9 @@ impl FlatLimit {
 }
 
 /// `target` is one level's area after the rest mask. A flat-only plane
-/// keeps the intersection with its band (no band: nothing, never a full
-/// lap) and also whatever of `target` lies outside [`face_box`]: stock
-/// and air the stepdown and the air entry still have to reach. A regular
+/// keeps the intersection with its band and nothing else (no band:
+/// nothing, never a full lap). Stock past the part and the floor round a
+/// raised feature wait for the next regular plane. A regular
 /// plane within one axial allowance under a flat gives that band up and
 /// keeps the rest of the region. Leave 0 does not replace a plane. A
 /// flat that lands on a plane stays that full level.
@@ -243,7 +214,6 @@ pub(super) fn limit_flats(
     leave: f64,
     bands: &[FlatBand],
     regular: &[f64],
-    facets: &[Triangle],
 ) -> Result<FlatLimit, GenError> {
     if bands.is_empty() || target.is_empty() {
         return Ok(FlatLimit {
@@ -269,17 +239,10 @@ pub(super) fn limit_flats(
                 whole: false,
             });
         };
-        let on_face = target.intersect(&cover)?;
-        let Some(box_) = face_box(facets, z, leave)? else {
-            return Ok(FlatLimit {
-                target: on_face,
-                withhold: None,
-                whole: false,
-            });
-        };
-        let outside = target.difference(&box_)?;
+        // Only the band: stock past the part and the floor round a raised
+        // feature keep the stepdown of the next regular plane (#5446).
         return Ok(FlatLimit {
-            target: on_face.union(&outside)?,
+            target: target.intersect(&cover)?,
             withhold: None,
             whole: false,
         });

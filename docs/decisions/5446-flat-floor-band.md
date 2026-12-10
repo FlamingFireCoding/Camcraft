@@ -2,11 +2,9 @@
 
 A flat up-facing face still adds the level `face + stock to leave`. The
 ladder cuts that level only on the face grown by the tool radius plus the
-radial allowance, inside the axis-aligned bounds of the part section
-just under that face. Stock and air outside those bounds stay on the
-level, so a face mill still enters from the air and stock past the part
-is still cleared. An open notch is inside the bounds, so it keeps the
-stepdown. A regular ladder plane
+radial allowance. Stock past the part and the floor round a raised
+feature wait for the next regular plane, so that plane keeps its full
+stepdown there. A regular ladder plane
 within that same allowance below the flat gives the band to the flat level
 and keeps the stepdown on the rest of the region. A flat that lands on a
 ladder plane stays one full level.
@@ -18,6 +16,13 @@ This issue adds no level of its own. The area limit lives in the ladder, which a
 holds each level's target, so the level-count tests and the rotary
 air-split ladder (it does not discover flats) stay as they are. The band
 is the reach `tool_fit` insets, so the cutter centre fills the face.
+
+Dropped: keeping the area outside the bounds of the part section under
+the flat on the flat level. On a raised rib or post that area is the
+whole open floor, so the flat level was again a full lap, 0.2 or 0.3 mm
+over the next plane (#5446 review, the rest catalog plate). A band level
+enters as each other closed level: the ladder's entry law, and the
+cleared plane of the last whole level for the rapids.
 
 Dropped: deleting the nearby ladder plane. The rest of the region still
 needs that step. Dropped: hanging a polygon off the Z list. Callers that
