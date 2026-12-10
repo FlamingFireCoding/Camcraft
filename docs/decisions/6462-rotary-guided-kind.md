@@ -50,8 +50,14 @@
    refusals, section mode, cutting feeds, the recipe and pick-kind
    tables, `rotary_stated`, `fixture::rotary_axis_of`). Picks are
    `NotTaken(PICK_OWED)`: user start and exit picks are #3330.
-8. **The UI shows the flow band's glyph** for the kind until #6463
-   draws its own; the ribbon lists it by its registry row.
+8. **The glyph and the property page land here, not in #6463.** The UI
+   suite holds every kind to its own SVG-mastered glyph
+   (`op_icon_table`) and to tab guards that agree with the fields drawn
+   (`every_registry_kind_gets_its_tab_bar`), so a kind without them is
+   red. The page (`rotary_guided_page.rs`) draws no lead, lag or tilt
+   rows: the pose is radial. The ribbon lists the kind by table order,
+   beside Rotary Flow. The site reference section and picture also land
+   here (`test_operation_reference` covers every OpType).
 
 **Found and not fixed here**
 
