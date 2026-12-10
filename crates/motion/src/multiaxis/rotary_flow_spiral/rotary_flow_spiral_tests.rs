@@ -376,10 +376,7 @@ fn a_span_the_walk_cannot_flatten_is_capped_and_flagged_never_silent() {
         what: "the cap pin's walk",
         kind: "Rotary Flow",
     };
-    let mut out = PassOut {
-        centers: Vec::new(),
-        depth_capped: false,
-    };
+    let mut out = PassOut { centers: Vec::new(), depth_capped: false };
     walk.flatten(0.0, at(0.0).expect("the pin's own station"), 1.0, at(1.0).expect("the pin's own station"), 0, &mut out)
         .expect("a chord that clears is accepted at the depth cap");
     assert!(
@@ -404,10 +401,7 @@ fn a_span_the_walk_cannot_flatten_is_capped_and_flagged_never_silent() {
         what: "the cap pin's walk",
         kind: "Rotary Flow",
     };
-    let mut out = PassOut {
-        centers: Vec::new(),
-        depth_capped: false,
-    };
+    let mut out = PassOut { centers: Vec::new(), depth_capped: false };
     let e = walk
         .flatten(0.0, at(0.0).expect("the pin's own station"), 1.0, at(1.0).expect("the pin's own station"), 0, &mut out)
         .expect_err("a chord the cap cannot clear is refused");
