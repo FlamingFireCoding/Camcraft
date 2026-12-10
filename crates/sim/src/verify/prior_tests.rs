@@ -336,3 +336,48 @@ fn prior_material_top_reads_carried_gap_and_cut_through_overhang() {
     // Off-grid remains unreadable (`None`), never air.
     assert_eq!(prior_material_top(&one_cols, Point2::new(200.0, 200.0), 5.0, 1e-6), None);
 }
+
+#[test]
+fn a_dipping_vertical_arc_is_not_acquitted_by_its_endpoints() {
+    use crate::cl::ArcPlane;
+    // G18 XZ semicircle dipping from Z=11 down to Z=5 and back to Z=11:
+    // holder starts 10 mm above the tip (Z=21 at endpoints, Z=15 at apex).
+    let m = Move::new(MoveKind::Feed, Point3::new(-6.0, 0.0, 11.0), Point3::new(6.0, 0.0, 11.0), Some(500.0))
+        .with_arc_in(Point2::new(0.0, 11.0), false, ArcPlane::Xz);
+    let min_z = m.segments3(0.01).iter().map(|(a, b)| a.z.min(b.z)).fold(f64::INFINITY, f64::min);
+    assert!(min_z < 5.2, "arc must dip below both endpoints: min_z={min_z}");
+    let path = Toolpath::new(vec![m]);
+    // Faced to Z=20: endpoints clear (21 >= 20), but the apex dips to 15 < 20.
+    assert_eq!(reach_after(&path, &faced(20.0)), vec![Warning::ShankHit { at: 0, part: false }]);
+    // Faced to Z=14: even the apex clears (15 >= 14.001).
+    assert_eq!(reach_after(&path, &faced(14.0)), Vec::new());
+}
+
+#[test]
+fn verify_prior_ceiling_acquits_faced_stock_but_keeps_standing_walls() {
+    use super::super::engine::verify_bodies_with_prior;
+    use super::super::types::{Mode, ToolGeom};
+    use crate::geo2d::{Loop, Region};
+
+    let rect = |lo: f64, hi: f64| {
+        let lp = Loop::new(vec![Point2::new(lo, lo), Point2::new(hi, lo), Point2::new(hi, hi), Point2::new(lo, hi)]).expect("rect");
+        Region::new(vec![lp]).expect("region")
+    };
+    let tool = ToolGeom {
+        radius: 1.5, nose_radius: 0.0, flute_len: 9.0,
+        shank_radius: 3.0, shank_len: 10.0, holder_radius: 15.0, holder_len: 30.0,
+    };
+    let (region, stock) = (rect(-6.0, 6.0), rect(-20.0, 20.0));
+    let path = Toolpath::new(vec![Move::new(
+        MoveKind::Feed, Point3::new(-4.0, 0.0, 15.5), Point3::new(4.0, 0.0, 15.5), Some(500.0),
+    )]);
+    let cx = VerifyContext {
+        region: &region, stock: Some(&stock), tool: &tool,
+        stock_top_z: 25.0, gouge_tol: 0.01, z_tol: 1e-6, mode: Mode::Area, ..Default::default()
+    };
+    let (faced_clear, faced_shallow) = (faced(24.0), faced(24.8));
+    let clear = verify_bodies_with_prior(&path, &cx, &[], || Some(Columns::of_grid(&faced_clear)), 1e-3);
+    assert!(!clear.iter().any(|w| matches!(w, Warning::ShankHit { .. })), "faced top Z=24.0 must acquit: {clear:?}");
+    let hit = verify_bodies_with_prior(&path, &cx, &[], || Some(Columns::of_grid(&faced_shallow)), 1e-3);
+    assert!(hit.iter().any(|w| matches!(w, Warning::ShankHit { .. })), "standing top Z=24.8 must convict: {hit:?}");
+}
