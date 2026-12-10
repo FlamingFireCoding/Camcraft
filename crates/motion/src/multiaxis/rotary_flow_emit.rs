@@ -57,6 +57,9 @@ pub(super) struct Emitter<'a> {
     plunge_feed: f64,
     builder: Option<PathBuilder>,
     held: Option<[f64; 3]>,
+    /// The planning kind its refusals name (#6461): Rotary Flow unless
+    /// [`named`](Self::named) says otherwise.
+    kind: &'static str,
 }
 
 impl<'a> Emitter<'a> {
@@ -80,15 +83,23 @@ impl<'a> Emitter<'a> {
             plunge_feed,
             builder: None,
             held: None,
+            kind: "Rotary Flow",
         }
+    }
+
+    /// The same emitter, its refusals naming `kind` (#6461).
+    pub(super) fn named(mut self, kind: &'static str) -> Self {
+        self.kind = kind;
+        self
     }
 
     /// The builder, once opened - a private invariant the kernel
     /// keeps by calling [`open`](Self::open) before anything else.
     fn b(&mut self) -> Result<&mut PathBuilder, GenError> {
+        let kind = self.kind;
         self.builder
             .as_mut()
-            .ok_or_else(|| GenError::Invalid("Rotary Flow: the emitter was not opened".into()))
+            .ok_or_else(|| GenError::Invalid(format!("{kind}: the emitter was not opened")))
     }
 
     /// The cut pose at ball center `w` travelling `t`: the radial
@@ -97,7 +108,7 @@ impl<'a> Emitter<'a> {
     fn cut_pose(&self, w: Point3, t: Point3) -> Result<[f64; 3], GenError> {
         let Some(n3) = station_radial(self.ax, self.basis, w) else {
             return Err(GenError::invalid_at(
-                "Rotary Flow: a cut station stands on the axis line - no radial to pose",
+                format!("{}: a cut station stands on the axis line - no radial to pose", self.kind),
                 w,
             ));
         };
@@ -109,8 +120,11 @@ impl<'a> Emitter<'a> {
         let a =
             command_axis(n, Point3::new(t.x / l, t.y / l, t.z / l), self.c).ok_or_else(|| {
                 GenError::invalid_at(
-                    "Rotary Flow: the lean law cannot frame a pose at this station - the axis \
+                    format!(
+                        "{}: the lean law cannot frame a pose at this station - the axis \
                  control's angles are not usable",
+                        self.kind
+                    ),
                     w,
                 )
             })?;
@@ -123,7 +137,8 @@ impl<'a> Emitter<'a> {
         let p = station_radial(self.ax, self.basis, w).or(self.held);
         if p.is_none() {
             tracing::warn!(
-                "multiaxis: a Rotary Flow rapid at {w:?} stands on the axis; it holds the last pose"
+                "multiaxis: a {} rapid at {w:?} stands on the axis; it holds the last pose",
+                self.kind
             );
         }
         p
@@ -137,7 +152,7 @@ impl<'a> Emitter<'a> {
         let top = station(self.ax, self.basis, th, v, self.clear);
         let Some(rad) = station_radial(self.ax, self.basis, top) else {
             return Err(GenError::invalid_at(
-                "Rotary Flow: the opening station stands on the axis line - no radial to hold",
+                format!("{}: the opening station stands on the axis line - no radial to hold", self.kind),
                 top,
             ));
         };
@@ -171,9 +186,9 @@ impl<'a> Emitter<'a> {
     /// posed by the lean law on its own travel.
     pub(super) fn pass(&mut self, centers: &[Point3]) -> Result<(), GenError> {
         if centers.len() < 2 {
-            return Err(GenError::Invalid(
-                "Rotary Flow: a flow pass holds fewer than two stations".into(),
-            ));
+            return Err(GenError::Invalid(format!(
+                "{}: a flow pass holds fewer than two stations", self.kind
+            )));
         }
         let feed = self.feed;
         for k in 1..centers.len() {
@@ -355,19 +370,15 @@ impl<'a> Emitter<'a> {
     /// The finished program; `notes` ride the path to the status
     /// line, the kernel's own statements of what it did.
     pub(super) fn finish(mut self, notes: Vec<String>) -> Result<Toolpath, GenError> {
-        let b = self.builder.take().ok_or_else(|| {
-            GenError::Empty("Rotary Flow planned no moves - no band survived the picks".into())
-        })?;
+        let kind = self.kind;
+        let none = || GenError::Empty(format!("{kind} planned no moves - no band survived the picks"));
+        let b = self.builder.take().ok_or_else(none)?;
         let mut out = b.finish();
         if out.moves.is_empty() {
-            return Err(GenError::Empty(
-                "Rotary Flow planned no moves - no band survived the picks".into(),
-            ));
+            return Err(none());
         }
         if !out.all_finite() {
-            return Err(GenError::Invalid(
-                "a Rotary Flow path left the finite horizon".into(),
-            ));
+            return Err(GenError::Invalid(format!("a {kind} path left the finite horizon")));
         }
         out.notes = notes;
         Ok(out)

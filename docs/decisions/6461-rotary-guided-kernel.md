@@ -1,0 +1,107 @@
+## #6461 - Rotary Guided (1/5): the motion kernel
+
+**What was decided**
+
+1. **Stacked on #6299.** The kernel reads the #6288 cut-sense law
+   (`rotary_flow_sense.rs`), which exists only on PR #6299. This branch
+   starts from that PR's head (`d71414eeb`) with `origin/main`
+   (`c6d209112`) merged in (**Overlapping issues stack**). PR #6356 (#6323)
+   and PR #6335 (#6324) also change `rotary_flow_emit.rs`, but this slice
+   needs neither, and a branch can stack on one parent only. Their lines
+   and this branch's emitter lines do not touch, so this PR merges after
+   them (`Merge after #6356`, `Merge after #6335`) and takes
+   `origin/main` then.
+2. **The kind name is passed in, and Rotary Flow keeps its words.** The
+   shared checks get `*_as(kind, ...)` forms, and the plain forms keep
+   the Rotary Flow words, so their calls in `rotary_flow.rs` do not
+   change. The emitter gets `named(kind)`, the chord walk a `kind`
+   field, and `prove_path` a `kind` argument (one changed line in
+   `rotary_flow.rs`). Every Rotary Flow string stays byte
+   for byte, and the Rotary Flow suite and its Lift digest pass
+   unchanged.
+3. **The largest ball-centre radius is read before the passes.** The
+   lead limit and the agreement limit are stated at `rho_max`. The
+   kernel reads it as the largest mesh radius of the facets over the
+   area plus the ball radius. A ball at that radius clears every facet,
+   and the push-out reaches it over the outermost vertex. So the value is
+   the largest pushed-out centre radius within the chord margin, and a
+   steep or disagreeing guide is refused before any pass is planned. The
+   notes state the measured largest centre radius too.
+4. **The default limits.** The steepness limit is the lead of an
+   80-degree helix at `rho_max` (`2 pi rho_max / tan 80`). The agreement
+   limit is 2 degrees of helix angle at `rho_max`, read over windows of
+   one ball diameter. The pass cap is 4096. Each one can be stated
+   (`min_lead`, `agree_deg`, `max_passes`).
+5. **The stepover is measured on the pushed-out ball centres.** At each
+   grid station (every half ball radius along the axis), the distance
+   between neighbouring passes is measured normal to each of the two
+   passes, and the larger value counts. Two translates in theta are not
+   parallel on a twisted flank, so one tangent can under-read the gap.
+   The next offset is the largest one whose gap holds the stepover at
+   every station. A safeguarded secant search from below finds it (the
+   search never steps past the first crossing, so the chord on the far
+   side of the turn never reads as "near"). The family closes when the
+   search reaches the end of the turn.
+6. **Uniform where it holds.** After the greedy family gives `N`, the
+   uniform division `2 pi / N` (then `2 pi / (N + 1)`) is kept when it
+   holds the stepover at every station. On a body of revolution it
+   always holds (exactly so on a true revolution, and with `N + 1` on a
+   faceted one). Otherwise the greedy, uneven offsets stay. The notes say
+   which.
+7. **A radius jump is refused, not split.** The issue allows a refusal
+   or a Lift split. A jump means that the guide does not follow the
+   flutes. A split program cuts the lands and the roots and leaves every
+   wall, which looks like a finish and is not one. The law is that no two
+   stations within half a ball radius of axial travel differ in radius by
+   more than the ball radius. It is read on the grid row when the family
+   takes it, and again on the walked centres. Air (a radial that meets no
+   facet) still splits a pass with a Lift link, as the issue says.
+8. **The equator contact reads a touch band.** After the push-out, every
+   centre stands one chord margin past the ball radius. So the guard
+   reads each face within the ball radius plus TWO margins, and refuses
+   when any of those faces stands at or above the equator about the
+   station radial (cosine from the tip below 1e-3). A single nearest
+   point does not work: the push-out always leaves the floor nearest by
+   float dust. Each radial wall that the family steps toward lands in
+   that band, so a radial flank is refused by name there. A wall across
+   the passes that the band does not catch is refused as "a wall the
+   radial ball cannot finish" when the next offset cannot advance past
+   the chord margin.
+9. **The exit feeds out.** The last pass leaves along its radial at feed
+   to the clearance cylinder (#6323's law). The last centre stands under
+   stock that was never cut there.
+10. **Held ends.** The passes always stop at the model's end planes (the
+    area is the model's own axial extent). When stated stock goes on past
+    an end by more than a tool diameter plus the tolerance (Rotary
+    Parallel's #2343 reach), the notes name that end as held. The entry
+    plunge at each end is at plunge feed.
+
+**Considered and dropped**
+
+- Stacking on all three open PRs (one parent only), or waiting for them:
+  the kernel needs only #6299.
+- A wrapper that rewrote "Rotary Flow" into "Rotary Guided" in the
+  returned errors: the kind name is passed in instead.
+- A uniform `dtheta` from the developed cylinder at `rho_max`: on a
+  steep flank it spreads the stepover by `1/cos(slope)` (the issue's own
+  finding). The lobed-rotor test shows offsets tighter than that step.
+- Splitting a jumping pass with Lift links (item 7).
+
+**Line counts**
+
+- New: `rotary_guided.rs` 360, `rotary_guided_twist.rs` 337,
+  `rotary_guided_family.rs` 315, `rotary_guided_pass.rs` 217.
+- `rotary_flow.rs` stays 513 lines (one line changed: the `prove_path`
+  kind argument).
+- `rotary_flow_pass.rs` grows from 404 to 408 lines (the walk's `kind`
+  field). `rotary_flow_guard.rs` grows from 471 to 472 lines. Both files
+  were over the 400-line law before this change, and this change does
+  not split them.
+
+**Cost to change later**
+
+The limits are parameters with defaults, so a different default is a
+change of one constant. The jump law and the touch band are one function
+each in `rotary_guided_pass.rs`. The kind's #6462 slice adds the operation
+and its MCP and CLI on top of `rotary_guided`, and does not touch these
+laws.

@@ -310,6 +310,7 @@ pub(super) fn flow_pass(
         r,
         tol,
         what: "Rotary Flow: a flow pass",
+        kind: "Rotary Flow",
     };
     let mut out = PassOut {
         centers: vec![p0],
@@ -338,6 +339,8 @@ pub(super) struct Walk<'a> {
     /// The walker's own name for the chord-cap refusal: a flow pass,
     /// the spiral, or one of its seam crossings.
     pub(super) what: &'a str,
+    /// The kind's name the depth-cap refusal opens with (#6461).
+    pub(super) kind: &'a str,
 }
 
 impl Walk<'_> {
@@ -373,9 +376,10 @@ impl Walk<'_> {
             if got.is_nan() || got < self.r - TOUCH {
                 return Err(GenError::invalid_at(
                     format!(
-                        "Rotary Flow: a flow chord sweeps the ball {:.4} mm off the part, inside \
+                        "{}: a flow chord sweeps the ball {:.4} mm off the part, inside \
                          its {:.3} mm radius, at the chord depth cap - the band is narrower than \
                          the tool there; use a smaller ball",
+                        self.kind,
                         got.max(0.0),
                         self.r
                     ),

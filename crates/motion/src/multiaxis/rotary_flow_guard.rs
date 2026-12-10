@@ -155,8 +155,9 @@ fn what(k: MoveKind) -> &'static str {
 /// pre-filter reaches that far past each chord (a facet the chords
 /// pass but the bulge meets is read, never skipped). The first move
 /// that cannot be proved refuses the program by name, at its own spot
-/// - never posted.
+/// - never posted. `kind` names the planning kind in the refusal.
 pub(super) fn prove_path(
+    kind: &str,
     path: &Toolpath,
     facets: &[Triangle],
     boxes: &[[f64; 6]],
@@ -197,7 +198,7 @@ pub(super) fn prove_path(
             if got.is_nan() || need.is_nan() || got < need {
                 return Err(GenError::invalid_at(
                     format!(
-                        "Rotary Flow: move {} (a {}) sweeps the ball {:.4} mm off the part, inside \
+                        "{kind}: move {} (a {}) sweeps the ball {:.4} mm off the part, inside \
                          its {r:.3} mm radius - no clear path is proved to this station; pick \
                          guides on exposed ground, raise the clearance, or use a smaller ball",
                         i + 1,
@@ -301,7 +302,7 @@ mod tests {
             "the chords stand {chord_min:.4} off the facet - the pre-fix proof passes them"
         );
         // The proof over the arc itself refuses, by name.
-        let err = prove_path(&path, &facets, &boxes, r, tol)
+        let err = prove_path("Rotary Flow", &path, &facets, &boxes, r, tol)
             .expect_err("an arc that bulges past its chords' clearance is refused");
         assert!(
             err.to_string().contains("feed move"),
@@ -395,7 +396,7 @@ mod tests {
             "the arc's apex stands {true_min:.4} off the facet, inside the ball"
         );
         // The true-sagitta proof refuses, by name.
-        let err = prove_path(&path, &facets, &boxes, r, tol)
+        let err = prove_path("Rotary Flow", &path, &facets, &boxes, r, tol)
             .expect_err("a chord-capped arc's true sagitta must be demanded");
         assert!(
             err.to_string().contains("feed move"),
@@ -465,7 +466,7 @@ mod tests {
             "the true sweep stands {true_min:.4} off the wall - inside the ball's clearance"
         );
         // The chord-by-chord proof passes the move.
-        prove_path(&path, &facets, &boxes, r, tol)
+        prove_path("Rotary Flow", &path, &facets, &boxes, r, tol)
             .expect("a posed arc's chords carry their own interpolated poses");
     }
 }

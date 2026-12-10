@@ -1,0 +1,315 @@
+//! The pass family of Rotary Guided (#6461): the stations of one pass
+//! and the azimuth offsets of all of them.
+//!
+//! A station at `(v, theta)` seeds its radius from the radial drop's
+//! own touch (`RadialDrop::centre_radius`, #2772) and pushes the ball
+//! out along its radial until every facet keeps the ball radius plus
+//! the chord margin (`rotary_flow_pass::ball_center`). A station whose
+//! radial meets no facet within the ball radius is AIR.
+//!
+//! The offsets: pass `k` is `theta = phi(v) + theta_k`. The stepover
+//! is measured on the pushed-out ball centres, not on the developed
+//! cylinder: from pass `k`, the next offset is the largest one whose
+//! centres stand at most `step` from pass `k`'s centres, measured
+//! normal to pass `k`, at EVERY station (a safeguarded secant search
+//! against the stations already computed). On a flank the offsets
+//! close up; on a body of revolution they reduce to the uniform
+//! `2 pi / N`: the greedy count `N` sets the division, and the uniform
+//! division by `N` (or `N + 1`) is kept when it meets the stepover at
+//! every station. Each row the family takes is guarded at once
+//! (`rotary_guided_pass::guard_row`). A spacing that cannot advance
+//! past the chord tolerance is a wall across the passes, refused by
+//! name.
+//!
+//! Provenance: ball-centre (CL-surface) stepover control of
+//! iso-scallop finishing from public CAM literature; the secant
+//! search is textbook numerics. Our own composition. No vendor
+//! material consulted.
+
+use crate::geometry::{Point3, Triangle};
+use crate::machining2d::GenError;
+
+use super::axis::Axis;
+use super::radial_drop::RadialDrop;
+use super::rotary_flow_frame::{cyl_of, station, turn_radius};
+use super::rotary_flow_pass::{PUSH_CAP, PushFail, ball_center, boxes_of};
+use super::rotary_flow_unwrap::{Basis, TAU};
+use super::rotary_guided_pass::guard_row;
+use super::rotary_guided_twist::{KIND, Twist};
+
+/// One pass's centres at the grid stations; `None` is air.
+pub(super) type Row = Vec<Option<Point3>>;
+
+/// The facets near one axial bin, with their boxes: the push-out's
+/// screen reads only these (a facet farther along the axis than the
+/// ball's reach cannot touch a ball on that station's radial).
+struct Bin {
+    facets: Vec<Triangle>,
+    boxes: Vec<[f64; 6]>,
+}
+
+/// The station oracle of one program.
+pub(super) struct Field<'a> {
+    pub ax: &'a Axis,
+    pub basis: &'a Basis,
+    pub drop: &'a RadialDrop,
+    pub twist: &'a Twist,
+    pub r: f64,
+    /// The chord margin every centre keeps past the ball radius.
+    pub margin: f64,
+    /// The axial grid stations, ascending, ends included.
+    pub grid: Vec<f64>,
+    bins: Vec<Bin>,
+    lo: f64,
+    width: f64,
+}
+
+impl<'a> Field<'a> {
+    #[allow(clippy::too_many_arguments)] // one oracle's flat read
+    pub(super) fn new(
+        ax: &'a Axis,
+        basis: &'a Basis,
+        facets: &[Triangle],
+        drop: &'a RadialDrop,
+        twist: &'a Twist,
+        r: f64,
+        margin: f64,
+        grid: Vec<f64>,
+    ) -> Self {
+        let (lo, hi) = (grid.first().copied().unwrap_or(0.0), grid.last().copied().unwrap_or(0.0));
+        let width = r.max(1e-6);
+        let n = (((hi - lo) / width).ceil().max(1.0) as usize).min(4096);
+        let width = ((hi - lo) / n as f64).max(1e-9);
+        let reach = r + margin + 1e-6;
+        let along = |q: Point3| (q - ax.origin).dot(ax.dir);
+        let mut bins: Vec<Bin> = (0..n).map(|_| Bin { facets: Vec::new(), boxes: Vec::new() }).collect();
+        for f in facets {
+            let s = [along(f.a), along(f.b), along(f.c)];
+            let (a, b) = (s[0].min(s[1]).min(s[2]) - reach, s[0].max(s[1]).max(s[2]) + reach);
+            for (i, bin) in bins.iter_mut().enumerate() {
+                let (b0, b1) = (lo + width * i as f64, lo + width * (i + 1) as f64);
+                if b >= b0 && a <= b1 {
+                    bin.facets.push(*f);
+                }
+            }
+        }
+        for bin in &mut bins {
+            bin.boxes = boxes_of(&bin.facets);
+        }
+        Field { ax, basis, drop, twist, r, margin, grid, bins, lo, width }
+    }
+
+    fn bin(&self, v: f64) -> Option<&Bin> {
+        let k = ((v - self.lo) / self.width).floor();
+        let k = if k.is_finite() && k > 0.0 { k as usize } else { 0 };
+        self.bins.get(k.min(self.bins.len().saturating_sub(1)))
+    }
+
+    /// The pushed-out ball centre at `(v, th)`, or `None` in air.
+    /// Refused by name where the push-out cannot clear the part, or
+    /// where the ball would cross the rotation axis.
+    pub(super) fn ball(&self, v: f64, th: f64) -> Result<Option<Point3>, GenError> {
+        let Some(touch) = self.drop.centre_radius(v, th) else {
+            return Ok(None);
+        };
+        let (b, r) = (self.basis, self.r);
+        let spot = station(self.ax, b, th, v, touch.max(0.0));
+        if !(touch.is_finite() && turn_radius(b, touch) > r) {
+            return Err(GenError::invalid_at(
+                format!(
+                    "{KIND}: the ball would cross the rotation axis at axial station {v:.3} mm - \
+                     the part is thinner than the ball there; use a smaller ball"
+                ),
+                spot,
+            ));
+        }
+        let Some(bin) = self.bin(v) else {
+            return Ok(None);
+        };
+        ball_center(self.ax, b, &bin.facets, &bin.boxes, th, v, touch, r, self.margin, Some(touch))
+            .map(Some)
+            .map_err(|why| {
+                let msg = match why {
+                    PushFail::Blocked | PushFail::Precision => format!(
+                        "{KIND}: the ball cannot clear the part within {PUSH_CAP} radii of its \
+                         touch at axial station {v:.3} mm - the ground is narrower than the tool \
+                         there; use a smaller ball"
+                    ),
+                    PushFail::OutOfReach => format!(
+                        "{KIND}: the {:.3} mm lateral shift puts the ball beside the part at axial \
+                         station {v:.3} mm - the part's {touch:.3} mm radius plus the {r:.3} mm \
+                         ball does not reach it; lower the lateral shift",
+                        b.shift
+                    ),
+                };
+                GenError::invalid_at(msg, spot)
+            })
+    }
+
+    /// The facets near station `v` (the contact read).
+    pub(super) fn near(&self, v: f64) -> (&[Triangle], &[[f64; 6]]) {
+        self.bin(v).map_or((&[], &[]), |b| (&b.facets[..], &b.boxes[..]))
+    }
+
+    /// Pass `off`'s centres at every grid station.
+    pub(super) fn row(&self, off: f64) -> Result<Row, GenError> {
+        self.grid.iter().map(|&v| self.ball(v, self.twist.phi(v) + off)).collect()
+    }
+
+    /// The radial component of a centre about the axis.
+    pub(super) fn rho(&self, c: Point3) -> f64 {
+        cyl_of(self.ax, self.basis, c).2.unwrap_or(0.0)
+    }
+}
+
+/// The tangent of a row at station `j` (central where it can be).
+fn tangent(a: &Row, j: usize) -> Point3 {
+    let here = a[j].unwrap_or(Point3::ZERO);
+    let back = j.checked_sub(1).and_then(|i| a[i]).unwrap_or(here);
+    let ahead = a.get(j + 1).copied().flatten().unwrap_or(here);
+    ahead - back
+}
+
+/// The length of `d` normal to the direction `t`.
+fn normal(d: Point3, t: Point3) -> f64 {
+    let l2 = t.dot(t);
+    let n2 = if l2 > 0.0 { d.dot(d) - d.dot(t).powi(2) / l2 } else { d.dot(d) };
+    n2.max(0.0).sqrt()
+}
+
+/// The largest distance between passes `a` and `b` at the same
+/// stations (both solid), measured normal to each pass in turn (two
+/// translates in theta need not be parallel on a twisted flank), and
+/// the station it stands at.
+pub(super) fn gap(a: &Row, b: &Row) -> (f64, usize) {
+    let mut worst = (0.0f64, 0usize);
+    for j in 0..a.len().min(b.len()) {
+        let (Some(p), Some(q)) = (a[j], b[j]) else { continue };
+        let n = normal(q - p, tangent(a, j)).max(normal(q - p, tangent(b, j)));
+        if n > worst.0 {
+            worst = (n, j);
+        }
+    }
+    worst
+}
+
+/// The family: each pass's offset and grid row, and whether the
+/// offsets are the uniform division of the turn.
+pub(super) struct Family {
+    pub offs: Vec<f64>,
+    pub rows: Vec<Row>,
+    pub uniform: bool,
+}
+
+/// The family that holds `step` between neighbouring passes at every
+/// station, refused by name above `cap` passes or at a wall across the
+/// passes.
+pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, GenError> {
+    let too_many = |n: usize| {
+        GenError::Invalid(format!(
+            "{KIND}: the {step:.3} mm stepover asks for more than {cap} passes around the part \
+             ({n} so far) - raise the stepover or the tolerance, or state a larger pass cap"
+        ))
+    };
+    let mut offs = vec![0.0];
+    let mut rows = vec![f.row(0.0)?];
+    guard_row(f, &rows[0], 1)?;
+    loop {
+        let k = rows.len() - 1;
+        let (a, th) = (&rows[k], offs[k]);
+        let rest = TAU - th;
+        let reach = a.iter().flatten().map(|&c| turn_radius(f.basis, f.rho(c))).fold(f.r, f64::max);
+        let floor = (f.margin / reach).min(rest);
+        let (dx, row) = advance(f, a, th, rest, step, reach)?;
+        if dx < floor {
+            let probe = f.row(th + floor)?;
+            let (_, j) = gap(a, &probe);
+            let v = f.grid.get(j).copied().unwrap_or(0.0);
+            let h = match (a.get(j).copied().flatten(), probe.get(j).copied().flatten()) {
+                (Some(p), Some(q)) => (f.rho(q) - f.rho(p)).abs(),
+                _ => 0.0,
+            };
+            let at = a.get(j).copied().flatten().unwrap_or(f.ax.origin);
+            return Err(GenError::invalid_at(
+                format!(
+                    "{KIND}: the passes cannot keep the {step:.3} mm stepover after pass {} - at \
+                     axial station {v:.3} mm the ground steps {h:.3} mm between neighbouring \
+                     passes, a wall the radial ball cannot finish; pick an area without radial \
+                     walls, or finish the walls with another operation",
+                    k + 1
+                ),
+                at,
+            ));
+        }
+        // The search reached the turn's end: pass 1 one turn on is the
+        // next pass, within the stepover - the family closes.
+        if th + dx >= TAU - 1e-12 {
+            break;
+        }
+        if rows.len() >= cap {
+            return Err(too_many(rows.len() + 1));
+        }
+        guard_row(f, &row, k + 2)?;
+        offs.push(th + dx);
+        rows.push(row);
+    }
+    // The uniform division: kept when it holds the stepover at every
+    // station (always on a body of revolution, where every gap is one
+    // function of the offset step).
+    for n in [offs.len(), offs.len() + 1] {
+        if n > cap {
+            break;
+        }
+        let u: Vec<f64> = (0..n).map(|k| TAU * k as f64 / n as f64).collect();
+        let mut urows: Vec<Row> = Vec::with_capacity(n);
+        for &o in &u {
+            urows.push(f.row(o)?);
+        }
+        let ok = (0..n).all(|k| gap(&urows[k], &urows[(k + 1) % n]).0 <= step * (1.0 + 1e-9));
+        if ok {
+            for (k, row) in urows.iter().enumerate() {
+                guard_row(f, row, k + 1)?;
+            }
+            return Ok(Family { offs: u, rows: urows, uniform: true });
+        }
+    }
+    Ok(Family { offs, rows, uniform: false })
+}
+
+/// The largest offset step from pass `a` (at `th`) whose centres keep
+/// `step` at every station, up to `rest` (the turn's end, where the
+/// next pass is pass 1 again): a safeguarded secant search from below
+/// (the gap grows near-linearly in the step, and the search never
+/// jumps past its first crossing), its answer always a step whose gap
+/// was measured within `step`.
+fn advance(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, reach: f64) -> Result<(f64, Row), GenError> {
+    let (mut lo, mut glo, mut lo_row) = (0.0f64, 0.0f64, a.clone());
+    let mut hi: Option<(f64, f64)> = None;
+    let mut x = (step / reach).min(rest);
+    for _ in 0..48 {
+        let row = f.row(th + x)?;
+        let g = gap(a, &row).0;
+        if g <= step {
+            (lo, glo, lo_row) = (x, g, row);
+            if step - g <= 1e-4 * step || x >= rest {
+                break;
+            }
+        } else {
+            hi = Some((x, g));
+        }
+        x = match hi {
+            Some((h, gh)) => {
+                if h - lo <= 1e-9 * h.max(1e-12) {
+                    break;
+                }
+                let s = lo + (h - lo) * (step - glo) / (gh - glo).max(1e-300);
+                s.clamp(lo + 0.05 * (h - lo), h - 0.05 * (h - lo))
+            }
+            None => {
+                let grow = if glo > 0.0 { (step / glo).min(2.0) * 1.0001 } else { 2.0 };
+                (lo * grow).max(lo + 1e-12).min(rest)
+            }
+        };
+    }
+    Ok((lo, lo_row))
+}

@@ -508,6 +508,6 @@ pub fn rotary_flow(
     // arc move is proved through its own chord flattening at a
     // quarter of the chord budget - the fit's own gate - so the proof
     // reads the sweep the controller rides, not a coarser chord.
-    prove_path(&path, facets, &boxes, r, tol_chord * 0.25)?;
+    prove_path("Rotary Flow", &path, facets, &boxes, r, tol_chord * 0.25)?;
     Ok(path)
 }
