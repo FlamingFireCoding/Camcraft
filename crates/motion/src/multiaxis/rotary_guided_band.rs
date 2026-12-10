@@ -68,11 +68,13 @@ pub(super) struct Tally {
     reentries: usize,
     /// Stretches inside the band no longer than the tolerance, dropped.
     brief: usize,
+    /// Passes with at least one stretch kept.
+    passes: usize,
 }
 
 impl Tally {
     pub(super) fn new() -> Self {
-        Tally { lo: f64::INFINITY, hi: f64::NEG_INFINITY, above: 0, below: 0, reentries: 0, brief: 0 }
+        Tally { lo: f64::INFINITY, hi: f64::NEG_INFINITY, above: 0, below: 0, reentries: 0, brief: 0, passes: 0 }
     }
 }
 
@@ -106,21 +108,22 @@ impl Band {
             span = Span { from: a.to_radians(), to: b.to_radians(), closed: false };
         }
         if let Some((lo, hi)) = p.radial_band
-            && !(lo.is_finite() && hi.is_finite() && lo < hi && hi > 0.0)
+            && !(lo.is_finite() && hi.is_finite() && lo >= 0.0 && lo < hi)
         {
             return Err(GenError::Invalid(format!(
-                "{KIND}: the radial band from {lo} to {hi} mm is empty - state an outer ball-centre \
-                 radius above the inner one, and above 0"
+                "{KIND}: the radial band from {lo} to {hi} mm is empty - state an inner ball-centre \
+                 radius of 0 or more and an outer one above it"
             )));
         }
         Ok(Band { span, angular: p.angular_band, radial: p.radial_band })
     }
 
-    /// Refuses a radial band that starts above `rho_max`, the largest
-    /// ball-centre radius any pass can reach: it leaves no pass.
-    pub(super) fn refuse_beyond(&self, rho_max: f64) -> Result<(), GenError> {
+    /// Refuses a radial band that starts above `rho_max` plus twice the
+    /// chord `margin` (the push-out leaves every centre one margin past
+    /// the ball radius): no pass can reach it.
+    pub(super) fn refuse_beyond(&self, rho_max: f64, margin: f64) -> Result<(), GenError> {
         match self.radial {
-            Some((lo, hi)) if lo > rho_max => Err(GenError::Invalid(format!(
+            Some((lo, hi)) if lo > rho_max + 2.0 * margin => Err(GenError::Invalid(format!(
                 "{KIND}: the radial band from {lo:.3} to {hi:.3} mm leaves no pass - no ball centre \
                  stands farther out than R {rho_max:.3} mm; state a band that meets the part"
             ))),
@@ -130,6 +133,11 @@ impl Band {
 
     /// One pass's walked `runs` kept to the radial band (unchanged when
     /// none is stated), in walk order; the tally reads every centre.
+    /// The band is read along each chord, not only at its ends: the
+    /// centre radius along a chord is convex, so each chord is split at
+    /// its least radius and every band edge is found on the two
+    /// monotone halves - a chord that sags below `r_lo` between two
+    /// kept ends is cut there too.
     pub(super) fn clip(&self, f: &Field<'_>, runs: Vec<Vec<Point3>>, tol: f64, t: &mut Tally) -> Vec<Vec<Point3>> {
         for &c in runs.iter().flatten() {
             let r = f.rho(c);
@@ -138,20 +146,13 @@ impl Band {
         let Some((lo, hi)) = self.radial else {
             return runs;
         };
+        let side = |q: Point3| {
+            let r = f.rho(q);
+            if r < lo { -1i8 } else if r > hi { 1 } else { 0 }
+        };
         let mut out = Vec::new();
         for run in &runs {
-            let side = |c: Point3| {
-                let r = f.rho(c);
-                if r < lo { -1 } else if r > hi { 1 } else { 0 }
-            };
-            let sides: Vec<i8> = run.iter().map(|&c| side(c)).collect();
-            // The stretches outside: each maximal same-side sequence.
-            for (i, &s) in sides.iter().enumerate() {
-                if s != 0 && (i == 0 || sides[i - 1] != s) {
-                    *(if s > 0 { &mut t.above } else { &mut t.below }) += 1;
-                }
-            }
-            let (mut cur, mut kept) = (Vec::new(), 0usize);
+            let (mut cur, mut kept, mut was) = (Vec::new(), 0usize, None::<i8>);
             let mut flush = |cur: &mut Vec<Point3>, out: &mut Vec<Vec<Point3>>, t: &mut Tally| {
                 let piece = std::mem::take(cur);
                 let len: f64 = piece.windows(2).map(|w| (w[1] - w[0]).dot(w[1] - w[0]).sqrt()).sum();
@@ -163,33 +164,42 @@ impl Band {
                 kept += 1;
                 out.push(piece);
             };
-            let Some(&first) = run.first() else { continue };
-            if sides[0] == 0 {
-                cur.push(first);
-            }
-            for (i, w) in run.windows(2).enumerate() {
-                let (a, b, sa, sb) = (w[0], w[1], sides[i], sides[i + 1]);
-                let mut cuts = Vec::new();
-                if (sa < 0) != (sb < 0) {
-                    cuts.push(edge(f, a, b, lo));
+            for w in run.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                // The chord's own ends stay bit for bit.
+                let at = |s: f64| if s == 0.0 { a } else if s == 1.0 { b } else { lerp(a, b, s) };
+                let mut ts = vec![0.0, 1.0];
+                let m = least(f, a, b);
+                for (p0, p1) in [(0.0, m), (m, 1.0)] {
+                    for e in [lo, hi] {
+                        if p1 > p0 && (f.rho(lerp(a, b, p0)) < e) != (f.rho(lerp(a, b, p1)) < e) {
+                            ts.push(edge(f, a, b, e, p0, p1));
+                        }
+                    }
                 }
-                if (sa > 0) != (sb > 0) {
-                    cuts.push(edge(f, a, b, hi));
-                }
-                cuts.sort_by(f64::total_cmp);
-                let mut inside = sa == 0;
-                for s in cuts {
-                    cur.push(lerp(a, b, s));
-                    if inside {
+                ts.sort_by(f64::total_cmp);
+                for s in ts.windows(2) {
+                    let (t0, t1) = (s[0], s[1]);
+                    if t1 <= t0 {
+                        continue;
+                    }
+                    let here = side(lerp(a, b, 0.5 * (t0 + t1)));
+                    if here == 0 {
+                        if cur.is_empty() {
+                            cur.push(at(t0));
+                        }
+                        cur.push(at(t1));
+                    } else {
+                        if was != Some(here) {
+                            *(if here > 0 { &mut t.above } else { &mut t.below }) += 1;
+                        }
                         flush(&mut cur, &mut out, t);
                     }
-                    inside = !inside;
-                }
-                if sb == 0 {
-                    cur.push(b);
+                    was = Some(here);
                 }
             }
             flush(&mut cur, &mut out, t);
+            t.passes += usize::from(kept > 0);
         }
         out
     }
@@ -215,7 +225,7 @@ impl Band {
     }
 
     /// The notes that say what the bands kept and what they left.
-    pub(super) fn notes(&self, t: &Tally, tol: f64) -> Vec<String> {
+    pub(super) fn notes(&self, t: &Tally, tol: f64, passes: usize) -> Vec<String> {
         let mut out = Vec::new();
         if let Some((a, b)) = self.angular {
             out.push(format!(
@@ -230,9 +240,10 @@ impl Band {
             } else {
                 format!(
                     "{KIND}: the radial band keeps the passes' stretches at ball-centre radii \
-                     {lo:.3} to {hi:.3} mm - {} stretch(es) above it and {} below it (centres \
-                     from {:.3} to {:.3} mm) are left uncut; finish them with another operation",
-                    t.above, t.below, t.lo, t.hi
+                     {lo:.3} to {hi:.3} mm, cutting {} of the {passes} passes - {} stretch(es) \
+                     above it and {} below it (centres from {:.3} to {:.3} mm) are left uncut; \
+                     finish them with another operation",
+                    t.passes, t.above, t.below, t.lo, t.hi
                 )
             });
             if t.reentries > 0 {
@@ -259,18 +270,35 @@ fn lerp(a: Point3, b: Point3, s: f64) -> Point3 {
     Point3::new(a.x + d.x * s, a.y + d.y * s, a.z + d.z * s)
 }
 
-/// Where along the chord from `a` to `b` the ball-centre radius
-/// crosses `e` (the two ends stand on opposite sides of it, or one on
-/// it): bisection to float dust.
-fn edge(f: &Field<'_>, a: Point3, b: Point3, e: f64) -> f64 {
-    let below = f.rho(a) < e;
-    let (mut s0, mut s1) = (0.0f64, 1.0f64);
+/// Where along the chord from `a` to `b`, between `s0` and `s1` (a
+/// stretch on which the centre radius is monotone, its ends on
+/// opposite sides of `e`), the radius crosses `e`: bisection to float
+/// dust.
+fn edge(f: &Field<'_>, a: Point3, b: Point3, e: f64, s0: f64, s1: f64) -> f64 {
+    let below = f.rho(lerp(a, b, s0)) < e;
+    let (mut s0, mut s1) = (s0, s1);
     for _ in 0..60 {
         let m = 0.5 * (s0 + s1);
         if (f.rho(lerp(a, b, m)) < e) == below {
             s0 = m;
         } else {
             s1 = m;
+        }
+    }
+    0.5 * (s0 + s1)
+}
+
+/// Where along the chord from `a` to `b` the centre radius is least
+/// (it is convex along a chord: golden-section search).
+fn least(f: &Field<'_>, a: Point3, b: Point3) -> f64 {
+    let g = 0.5 * (5f64.sqrt() - 1.0);
+    let (mut s0, mut s1) = (0.0f64, 1.0f64);
+    for _ in 0..40 {
+        let (x0, x1) = (s1 - g * (s1 - s0), s0 + g * (s1 - s0));
+        if f.rho(lerp(a, b, x0)) <= f.rho(lerp(a, b, x1)) {
+            s1 = x1;
+        } else {
+            s0 = x0;
         }
     }
     0.5 * (s0 + s1)

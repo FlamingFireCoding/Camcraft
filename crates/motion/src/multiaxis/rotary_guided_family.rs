@@ -251,25 +251,21 @@ pub(super) fn family(f: &Field<'_>, step: f64, cap: usize, span: Span) -> Result
         }
         // The search reached the turn's end: pass 1 one turn on is the
         // next pass, within the stepover - the family closes. A band's
-        // end is its last pass.
-        if th + dx >= span.to - 1e-12 {
-            if !span.closed {
-                if rows.len() >= cap {
-                    return Err(too_many(rows.len() + 1));
-                }
-                let end = f.row(span.to)?;
-                guard_row(f, &end, k + 2)?;
-                offs.push(span.to);
-                rows.push(end);
-            }
+        // end is its last pass, taken and guarded as every other row.
+        let done = th + dx >= span.to - 1e-12;
+        if done && span.closed {
             break;
         }
         if rows.len() >= cap {
             return Err(too_many(rows.len() + 1));
         }
+        let (at, row) = if done { (span.to, f.row(span.to)?) } else { (th + dx, row) };
         guard_row(f, &row, k + 2)?;
-        offs.push(th + dx);
+        offs.push(at);
         rows.push(row);
+        if done {
+            break;
+        }
     }
     // The uniform division: kept when it holds the stepover at every
     // station, between each pass and every offset up to the next, read

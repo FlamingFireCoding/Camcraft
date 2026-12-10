@@ -240,7 +240,7 @@ pub fn rotary_guided(
     // area's largest mesh radius plus its own clears every facet, and
     // the push-out reaches it over the outermost vertex.
     let rho_max = radius_within(ax, facets, lo - r, hi + r) + r;
-    band.refuse_beyond(rho_max)?;
+    band.refuse_beyond(rho_max, tol)?;
     let cell = (rotary_flow_unwrap::extent(facets) * DUST).max(1e-9);
     let eps2 = (4.0 * cell) * (4.0 * cell);
     let mut read = Vec::with_capacity(guides.len());
@@ -356,7 +356,7 @@ pub fn rotary_guided(
             }
         }
     }
-    notes.extend(band.notes(&tally, tol));
+    notes.extend(band.notes(&tally, tol, fam.offs.len()));
     if splits > 0 {
         notes.push(format!("{KIND}: {splits} air gap(s) split passes - each gap takes a Lift link"));
     }

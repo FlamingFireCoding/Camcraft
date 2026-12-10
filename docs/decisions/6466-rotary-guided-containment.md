@@ -16,33 +16,43 @@
    The first pass is the band's start, the stepover search of #6461
    runs to the band's end, and the end is always a pass, so both edges
    of the band are cut. The uniform division is tried over the band
-   (`n` divisions, `n + 1` passes). The whole turn is the same code
+   (`n` divisions, `n + 1` passes). The band's end pass is taken and
+   guarded by the same lines as every other row the search takes, so
+   no guard is special to the band. The whole turn is the same code
    with `Span::TURN` (from 0 to 2 pi, closed), and its arithmetic is
    unchanged bit for bit (`0.0 + x`, `(2 pi - 0) / n`).
 4. **The radial band trims what is emitted; it does not re-plan.** The
    family, the jump and equator guards and the chord walk are those of
    the unbanded program. After the cut sense is set, each walked run is
-   cut where its chord crosses `r_lo` or `r_hi` (bisection on the
-   chord), and each stretch inside is its own run. The emitter already
+   cut where its chords cross `r_lo` or `r_hi`, and each stretch inside
+   is its own run. The band is read along each chord, not only at its
+   ends: the centre radius is convex along a chord, so the chord is
+   split at its least radius (golden-section search) and each edge is
+   found by bisection on the two monotone halves. A chord that sags
+   below `r_lo` between two kept ends is cut there too. The emitter already
    links runs of one pass with a Lift link, so a re-entry takes one. The
    swept-ball proof still covers every emitted move.
 5. **Refusals.** An empty band (end not after start, a non-finite
-   value, an outer radius not above 0) and an angular band of a whole
-   turn or more are refused before any work. A radial band that starts
-   above the largest ball-centre radius `R` is refused before the
-   family. A radial band that no walked centre enters is refused after
+   value, a negative inner radius) and an angular band of a whole turn
+   or more are refused before any work. A radial band that starts more
+   than two chord margins above the largest ball-centre radius `R` is
+   refused before the family (the push-out leaves every centre one
+   margin past the ball radius, so centres stand up to `R` plus that
+   margin). A radial band that no walked centre enters is refused after
    the walk, naming the radii the passes met. An angular band whose
    every pass stands in air gets its own words in place of the plain
    air refusal.
 6. **The notes say what is left.** The angular band names its offsets
-   and the degrees of the turn left uncut. The radial band names the
-   stretches above and below it that are left uncut and the radii met,
+   and the degrees of the turn left uncut. The radial band names how
+   many of the planned passes keep a stretch inside it (the pass-count
+   note counts every planned pass), the stretches above and below it
+   that are left uncut and the radii met,
    the re-entries that take a Lift link, and any stretch no longer than
    the tolerance at its edge that was dropped.
 7. **The offset scan moved to its own file.** `rotary_guided_family.rs`
    was 393 lines. The scan (`scan`, `advance`, `holds`, `reach_of`,
    `SCAN`) moved unchanged to `rotary_guided_scan.rs` in its own commit,
-   so the family file takes the band and ends at 298 lines.
+   so the family file takes the band and ends at 294 lines.
 
 **Why**
 
@@ -62,6 +72,8 @@
 **Considered and dropped**
 
 - A `k` range for the angular band (2).
+- Reading the band only at the walked centres: a kept chord could sag
+  below `r_lo` by up to the chord's sagitta (a pre-review finding).
 - Masking out-of-band grid stations as air before the walk: the cut
   would end at a grid station up to half a ball radius from the band's
   edge, and the walk refuses air inside a span.
