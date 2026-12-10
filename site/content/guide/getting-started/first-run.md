@@ -109,12 +109,15 @@ Shortcuts on this page are written with Ctrl. On macOS, press Cmd in their place
 - **The viewport** shows the model, stock, toolpaths and simulation. It is
   the room that the browser and properties cards leave free, and it is drawn
   under them. It has no tab bar.
-- **The status strip** at the bottom shows the last message at the left and
-  three chips at the right: the **units**, the **work offset** that the
+- **Messages** show as small notices at the bottom right of the viewport.
+  An ordinary message goes after a few seconds; a refusal or a warning
+  stays until you close it. A refused post and a failed import also stay in
+  the **Issues** card.
+- **The status strip** at the bottom shows three chips at the right: the **units**, the **work offset** that the
   setup's post uses (for example G54, or `preset 1` on a Heidenhain post) and
   the **post**. Hover a chip to read what it is. The strip does not show an
   operation count. **Regenerate all stale** runs in the background with a
-  progress overlay and **Cancel**, and the window stays usable.
+  progress card and **Cancel**, and the window stays usable.
 
 ### Cards, folds and pills
 
@@ -188,9 +191,10 @@ view. A fold is a view state: it is not a command and adds nothing to Undo.
 
 The interface uses SolidCraft's palette, the IBM Plex faces and its contrast
 rule: body text reads at least 4.5:1 and secondary labels at least 3:1 on the
-built-in themes. The open operation tab, the Donate pill and the enabled
-**New blank** button use a darker accent fill so that their labels meet that
-rule. Warnings, errors and success keep their own colours. Windows, dialogs
+built-in themes. The open operation tab and the enabled **New blank**
+button use a darker accent fill so that their labels meet that rule. The
+**Donate** pill is a plain application bar control, in the bar's own shade,
+so that **Generate** stays the one primary action. Warnings, errors and success keep their own colours. Windows, dialogs
 and menus have a hairline border, rounder corners and a shadow, and the
 form controls (check boxes, buttons, drop-downs, number fields) are the kit's;
 a number field that you leave without typing keeps its exact value.

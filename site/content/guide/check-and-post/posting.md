@@ -399,7 +399,7 @@ A helix, for example a helical ramp entry, posts as `CC` followed by
 than the arc tolerance is refused by name.
 Peck and deep holes post as explicit moves. An arc
 whose radii differ inside the arc tolerance of machine parameter MP 7431
-is accepted. Both posts refuse a tool number above the
+is accepted. Like every post, they refuse a tool number above the
 `tooling.max_tool_number` of the machine (254 on the Fehlmann Picomax 55).
 
 ### Heidenhain Klartext on the Fehlmann Picomax 55

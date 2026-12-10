@@ -84,6 +84,7 @@ Adaptive** uses this same roughing path with its adaptive strategy.
 | Passes | Stepover | 3 |
 | Passes | Stock to leave | 0 |
 | Passes | Strategy | Auto (Zigzag, Waterline, Adaptive, Offset rings) |
+| Passes | Pass starts at | Auto (Inside, Outside: read by Waterline and Offset rings) |
 | Passes | Optimal load (% of D) | about 14.6 (used by Adaptive and Offset rings) |
 | Passes | Method (Adaptive only) | Spiral (Trochoidal) |
 | Passes | Offset shells | off |
@@ -93,7 +94,9 @@ Adaptive** uses this same roughing path with its adaptive strategy.
 | Lead in / Lead out | Between passes / Between levels | Keep down / Clearance plane |
 
 Adaptive plans each level at a constant load; a level its planner refuses
-is cut with Offset rings, and the path says so. Under Adaptive, **Method**
+is cut with Offset rings, and the path says so. Such a level starts its
+rings where **Pass starts at** says (Inside or Outside); with Auto it keeps
+the Offset rings order, and a path note names the side. Under Adaptive, **Method**
 chooses Spiral or Trochoidal. Trochoidal clears each level with loops
 that stay inside the area of that level. The loops enter by their own
 bore helix and link over the retract plane, so the Entry and link

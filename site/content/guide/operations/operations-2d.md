@@ -36,7 +36,11 @@ accepts the first edge even when that edge alone cannot define a region;
 faces and edges regardless of the toolbar's pick mode. Its open boundary
 can hold separate chains that keep the area between them. Crossing,
 touching or ambiguous chains are refused; Contour still rides one open
-boundary chain. Include and Exclude boundaries must remain closed.
+boundary chain. Include and Exclude boundaries must remain closed. An
+Include or Exclude boundary can also be a closed chain or a whole layer of
+a placed DXF sketch. An open chain there is refused by name ("an include /
+exclude boundary must close - its picks spell an open chain; use it as the
+open boundary instead").
 
 On **Geometry > Boundary > Tool**, **Inside boundary offset** moves the
 picked edge or face loop before tool containment: a positive value grows
@@ -63,7 +67,10 @@ support open chains with their own restrictions.
 A whole profile is refused as the source of 2D Pocket, Adaptive and
 Offset. Pick the intended closed chains or a layer instead.
 Slot and Trochoidal slot require one picked slot outline or centerline,
-not the whole profile. Wire Contour, outside the milling group, supports
+not the whole profile. One operation cuts one chain: make one operation
+for each slot of a layer. A centerline can be straight or curved (lines
+and tangent arcs, see Slot below). A closed chain is always read as a
+slot outline, never as a centerline. Wire Contour, outside the milling group, supports
 one picked closed chain subject to its wire and stock checks.
 A profile has no model top or bottom: use stock or fixed height
 references. Tilted 3+2 operations on profiles are refused.
@@ -693,6 +700,12 @@ Pocket apply.
 | Heights | Stepdown | 5 |
 | Lead in / Lead out | Entry | Helix, radius 1 |
 
+A helix entry is kept shallow enough that the first lap after it stays
+inside the planner's load limit. A steeper pitch is held at that limit,
+and the toolpath says so ("adaptive: helix pitch held at ... mm"). When
+the limit asks for more turns than a helix can post, the pocket is refused
+by name; use a ramp or plunge entry, or a deeper level.
+
 The Trochoidal clean-up passes of 2D and 3D Adaptive are checked against
 the engagement limit. If a clean-up pass takes more than the limit, the
 pass steps down by itself and the toolpath shows a named advisory
@@ -817,6 +830,21 @@ between them. The choice changes only the start side and the ring order:
 
 Each cut of the full tool width is named on the path. Read these notes
 before you post.
+
+**Start point and Exit point** (Lead in / Lead out tab) set where each
+level enters and leaves. Type model X and Y, or click **Pick start** or
+**Pick exit** and then click the viewport.
+
+- The first ring of each level starts at its point nearest the start
+  point. A plunge, a helix or a ramp goes down there. An Arc entry goes
+  down in air outside the stock, and its arc meets the ring there.
+  **Pass starts at** selects which ring is first.
+- The last ring of each level runs on to its point nearest the exit
+  point, and the tool lifts there.
+- A point can be up to 1.5 tool diameters from its ring. A farther point,
+  or an entry that does not fit there, is refused by name. The point is
+  not moved.
+- A tilted (3+2) 2D Offset does not take these points.
 
 **Approach distance** (**Lead in / Lead out** tab, group **Approach**)
 applies when **Pass starts at** is **Inside** or **Outside**. It is the
@@ -946,6 +974,19 @@ typed in or seeded from suitable picked slot geometry;
 Slot cuts one continuous pass at each depth. It follows the centreline
 when the cutting width equals the tool diameter. A wider cut joins the
 rows and finishes with a lap along the walls.
+
+**Curved centerline from a DXF profile.** Pick one open chain of lines
+and tangent arcs. The slot ends seed from the chain ends, and the typed
+width stands. Slot and Trochoidal slot follow the chain, and the machine
+area is the channel that the width sweeps along it. These are refused by
+name: a sharp corner in the chain ("the picked centerline has a sharp
+corner"), an arc tighter than half the slot width ("the picked
+centerline bends at a radius of ..."), and a slot narrower than the
+tool. On a curved centerline, end extensions, a round floor, start or
+exit picks, a pre-drilled entry and arc turns at row ends are not
+available yet. On a bend, Trochoidal slot can refuse loops that fill the
+whole channel ("the centre line turns too tightly for loops this
+wide"): set a loop width a little under the channel.
 
 On **Passes**, turn on **Arc turns at row ends** to round the corners
 where the slot rows join. **Arc radius = tool radius** is the automatic
@@ -1352,8 +1393,12 @@ Model Chamfer, Deburr and other operation stamps are unchanged.
 To chamfer only part of a solid model's edge loop, pick one or more open
 chains. Connected picks make one run. Separate chains get separate runs.
 The cutter enters and leaves each run on the air side. Each run needs
-a model wall at the chamfer depth. Leave area-shaping **Boundary**
-settings off for open chains.
+a model wall at the chamfer depth. When **Top of Part Z** stands above the
+picked edge and no wall is found at the chamfer depth under it, the run
+reads the wall just under the picked edge instead, and the cone works from
+the edge's own height. A run with a wall at neither place is refused: "the
+selected open chamfer edge has no model wall at the programmed chamfer
+depth". Leave area-shaping **Boundary** settings off for open chains.
 
 | Tab | Setting | Default |
 |---|---|---|

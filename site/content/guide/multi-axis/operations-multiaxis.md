@@ -421,9 +421,24 @@ shift that is too large for the ball to reach the part is refused by name.
 | Passes | Rotation axis | follows the machine |
 | Passes | Lateral shift | 0: the ball stands over the axis |
 | Passes | Stepover | Auto: by the scallop law; a stated value is the spacing at the outermost radius of the band |
+| Passes | Link style | Lift |
 | Passes | Lead / lag / max tilt | 0 / 0 / 90 |
 | Passes | Cusp height | 0.05: the scallop budget between passes |
 | Feeds | Feed / Plunge feed / Climb milling | 1200 / 300 / on |
+
+**Link style.** **Lift**, the default, retracts every pass onto the link
+cylinder and steps over. **Spiral** keeps the tool in the cut. On a full
+band, where both edges are closed loops that meet within the stepover,
+the band is one continuous spiral: it enters on the first edge, turns one
+way only, advances one stepover each revolution, and leaves on the second
+edge. There is no seam, no link move and no wrap the long way round, so no
+sliver is left uncut at a seam. On an open pair, **Spiral** ramps across
+the band surface by one stepover each lap; where the surface cannot prove
+that crossing safe, the **Lift** hop stands there. **Spiral lap** keeps
+that lap-and-ramp pattern, also on a full band. When the band turns on a C
+axis whose travel is limited, both spiral styles are refused by name: they
+have no retract link at which to unwind the C axis. Use **Lift** there, or
+a machine whose C turns without limit.
 
 **Common refusals:** "Rotary Flow needs at least one picked guide chain;
 got 0 - pick one helical edge for a full revolution, or the two edges that
@@ -509,4 +524,10 @@ range of the three fields.
 edge, and lead minus lag must stay inside it. An edge with no clear pose
 inside the max tilt is out of reach: **Skip with note** leaves it and
 breaks the others, **Refuse** stops the operation. The cone, shank and
-holder are checked against the part on every pose.
+holder are checked against the part on every pose. When edges are exposed
+but no pose reaches any of them, the operation is refused with "no pose
+reaches the picked edges" (or the exposed edges inside the programmed
+window). The message gives the max tilt, the number of segments outside it
+and the number blocked by the shank, holder or cone, each with its first
+place. Raise **Max tilt**, use Axis5, use a tool that reaches further from
+its holder, or break those edges in another setup.

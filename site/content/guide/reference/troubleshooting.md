@@ -401,6 +401,24 @@ to another extension; an export that wrote something other than a model.
 
 **Fix.** Re-export from the CAD program, and check the file opens there.
 
+### `STEP model not meshed: <reason>`
+
+**Means.** The STEP file was read, but CamCraft could not make a mesh of
+one body that stays within the import tolerance. The reason names the body
+and what stopped the mesh. Nothing was imported: a mesh that is off its
+tolerance is never used for a toolpath.
+
+**Causes.** Most often a limit of the mesher, not a fault in the file. For
+example `face 0 capped at 2.702e-1 mm sag, tolerance 5e-3 mm` says that the
+mesher stopped refining face 0 while its triangles were still 0.27 mm off
+the surface, and the import needs 0.005 mm. Other reasons name a body that
+is too large for the tolerance, or a mesh that does not close.
+
+**Fix.** For a face or an edge that was `capped`, export that surface or
+curve again in a simpler form (for example as a degree 3 B-spline), or
+import an STL of the part. For the other reasons, re-export the model, or
+import an STL.
+
 ### STEP curve subdivision refused
 
 **Means.** An edge or swept curve is discontinuous, produces non-finite
