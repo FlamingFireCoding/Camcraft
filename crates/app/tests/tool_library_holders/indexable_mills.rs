@@ -183,9 +183,7 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
             picks: Default::default(),
         },
     );
-    let err = operation::generate(&w, &deep_face, "FaceDeep")
-        .err()
-        .expect("refuse stepdown > APMX");
+    let err = operation::generate(&w, &deep_face, "FaceDeep").expect_err("refuse stepdown > APMX");
     let msg = err.to_string();
     assert!(msg.contains("FM45") && msg.contains("APMX"), "{msg}");
 
@@ -226,9 +224,8 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
         *stepdown = 4.0;
     }
     let contour_45 = op_for("FM45", contour_params);
-    let err = operation::generate(&w, &contour_45, "Contour45")
-        .err()
-        .expect("refuse 45 deg on Contour");
+    let err =
+        operation::generate(&w, &contour_45, "Contour45").expect_err("refuse 45 deg on Contour");
     let msg = err.to_string();
     assert!(msg.contains("FM45") && msg.contains("45.0°"), "{msg}");
 
@@ -250,8 +247,7 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
         *stepdown = 4.0;
     }
     let err = operation::generate(&w, &op_for("SQ90", pocket_plunge), "PocketPlunge")
-        .err()
-        .expect("refuse plunge on non-center-cutting mill");
+        .expect_err("refuse plunge on non-center-cutting mill");
     let msg = err.to_string();
     assert!(
         msg.contains("SQ90") && msg.contains(camcraft_motion::approach::CENTER_CUT_REFUSAL),
@@ -284,8 +280,7 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
         };
     }
     let err = operation::generate(&w, &op_for("SQ90", pocket_steep), "PocketSteepRamp")
-        .err()
-        .expect("refuse ramp angle > max_ramp_angle_deg");
+        .expect_err("refuse ramp angle > max_ramp_angle_deg");
     let msg = err.to_string();
     assert!(
         msg.contains("SQ90") && msg.contains("maximum ramp angle"),
@@ -310,8 +305,7 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
         *stepdown = 4.0;
     }
     let err = operation::generate(&w, &op_for("FM45", p3d_ramp), "P3dRampZero")
-        .err()
-        .expect("refuse ramp when max_ramp_angle_deg == 0");
+        .expect_err("refuse ramp when max_ramp_angle_deg == 0");
     let msg = err.to_string();
     assert!(
         msg.contains("FM45") && msg.contains("0° maximum ramp angle"),

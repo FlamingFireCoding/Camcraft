@@ -117,12 +117,25 @@ pub fn derive_seats(
 
     let Some(mut combined) = derived.into_iter().reduce(|mut acc, next| {
         // Conservative envelope across per-seat overrides: widest diameter,
-        // smallest corner radius, shallowest APMX, tallest insert envelope.
+        // smallest corner radius, shallowest APMX, tallest insert envelope,
+        // smallest lead angle, smallest max ramp angle, fewest engaged edges.
         acc.diameter = acc.diameter.max(next.diameter);
         acc.corner_r = acc.corner_r.min(next.corner_r);
         acc.flute_len = acc.flute_len.min(next.flute_len);
         acc.insert_d = acc.insert_d.max(next.insert_d);
         acc.insert_top = acc.insert_top.max(next.insert_top);
+        acc.lead_angle_deg = match (acc.lead_angle_deg, next.lead_angle_deg) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        acc.max_ramp_angle_deg = match (acc.max_ramp_angle_deg, next.max_ramp_angle_deg) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        acc.engaged_edges_per_insert = acc
+            .engaged_edges_per_insert
+            .min(next.engaged_edges_per_insert);
+        acc.center_cutting = acc.center_cutting && next.center_cutting;
         acc.kind = if acc.corner_r <= 0.0 {
             crate::tools::ToolKind::EndMill
         } else if (acc.corner_r - 0.5 * acc.diameter).abs() <= 1e-9 {
@@ -135,5 +148,8 @@ pub fn derive_seats(
         return Err(MillingError::NoSeats { name });
     };
     combined.occupied_seats = u32::try_from(count).unwrap_or(u32::MAX);
+    combined.flutes = combined
+        .occupied_seats
+        .saturating_mul(combined.engaged_edges_per_insert);
     Ok(combined)
 }

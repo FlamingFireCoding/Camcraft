@@ -185,11 +185,17 @@ fn group_assignment_per_seat_override_and_refusals() {
     assert_eq!(uniform.flutes, 5);
     assert!((uniform.corner_r - 0.8).abs() < 1e-9);
 
-    // 2. Per-seat override: wiper facet on CSW1_1, SEHT120408 on CSW1_2..5 -> corner_r = 0.0.
+    // 2. Per-seat override: wiper facet on CSW1_1, SEHT120408 on CSW1_2..5 -> corner_r = 0.0,
+    //    and conservative lead/ramp/engaged-edge limits stay intact.
     let with_wiper =
         SeatAssignment::uniform(&seht.component).with_override("CSW1_1", Some(&sekt.component));
     let mixed = derive_seats(&face.component, &face.milling, &with_wiper).expect("wiper override");
     assert_eq!(mixed.flutes, 5);
+    assert_eq!(mixed.occupied_seats, 5);
+    assert_eq!(mixed.engaged_edges_per_insert, 1);
+    assert_eq!(mixed.lead_angle_deg, Some(45.0));
+    assert_eq!(mixed.max_ramp_angle_deg, Some(0.0));
+    assert!(!mixed.center_cutting);
     assert!(
         (mixed.corner_r - 0.0).abs() < 1e-9,
         "wiper facet reduces combined corner_r to 0.0"

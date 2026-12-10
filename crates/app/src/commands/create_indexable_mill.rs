@@ -105,7 +105,7 @@ impl CreateIndexableMill {
         let prev_components = components(world);
         let mut next_components = prev_components.clone();
 
-        let body_row = body_row_with_seats(body, spec, seat_count, &next_components);
+        let body_row = body_row_with_seats(body, spec, seat_count, &next_components)?;
         let body_id = body_row.component.id().to_owned();
         if !next_components.iter().any(|r| r.component.id() == body_id) {
             next_components.push(body_row);
@@ -205,9 +205,9 @@ fn body_row_with_seats(
     spec: MillingBody,
     seat_count: u32,
     existing: &[DocumentComponent],
-) -> DocumentComponent {
+) -> Result<DocumentComponent, CommandError> {
     if body.milling.and_then(|m| m.seat_count) == Some(seat_count) {
-        return linked_row(body);
+        return Ok(linked_row(body));
     }
     // Custom seat count gets its own user component id so we never mutate
     // a shared library body row with a different seat count.
@@ -221,11 +221,13 @@ fn body_row_with_seats(
     let name = format!("{} ({seat_count} seats)", body.component.name());
     let comp =
         camcraft_tools::component::ToolComponent::new(&id, &name, body.component.kind().clone())
-            .unwrap_or_else(|_| body.component.clone());
-    DocumentComponent {
+            .map_err(|e| {
+                CommandError::Invalid(format!("cutter body '{}': {e}", body.component.name()))
+            })?;
+    Ok(DocumentComponent {
         milling: Some(spec),
         ..DocumentComponent::new(comp, body.geometry.clone())
-    }
+    })
 }
 
 fn body_from_component(geometry: &ComponentGeometry) -> Option<ToolBody> {
