@@ -1,13 +1,15 @@
 +++
 title = "Continuous 4-axis: rotary operations"
-description = "Rotary Contour, Rotary Parallel, Rotary Offset and Rotary Flow: finishing and roughing work on a rotary."
+description = "Rotary Contour, Rotary Parallel, Rotary Offset, Rotary Flow and Rotary Guided: finishing and roughing work on a rotary."
 weight = 3
 +++
 
 In continuous 4-axis work the rotary turns while the tool cuts. In CamCraft
-this includes four **Rotary** operations: Rotary Contour, Rotary Parallel,
-Rotary Offset and Rotary Flow. The first three machine a shape of revolution,
-such as a shaft or cam blank. Rotary Flow follows picked guide chains.
+this includes five **Rotary** operations: Rotary Contour, Rotary Parallel,
+Rotary Offset, Rotary Flow and Rotary Guided. The first three machine a shape
+of revolution, such as a shaft or cam blank. Rotary Flow machines the band
+between picked guide chains; Rotary Guided runs passes the length of the part,
+steered by picked guide chains.
 Their settings, defaults and refusals are in the
 [Multi-axis operations](@/guide/multi-axis/operations-multiaxis.md) reference; this page
 covers what the reference does not: how the axis meets the machine, feed, posts
@@ -143,6 +145,34 @@ successive bands. One helical chain can define a full revolution.
 The operation checks the swept ball against the part. Its axis controls,
 settings and refusals are in the
 [Rotary Flow reference](@/guide/multi-axis/operations-multiaxis.md#rotary-flow).
+
+## Rotary Guided
+
+Choose **Rotary Guided** in the desktop's **Multi-axis** group, next to
+Rotary Flow, or create a `rotary_guided` operation through MCP. Use a
+ball-nose tool and pick one or more guide chains on the model, such as a
+flute edge of a twisted bar. Each pass runs the length of the part one way,
+bent like the guides: the guides steer the passes and do not bound the
+area. The passes cover the part all the way round; an **Axial window** on
+the Passes tab limits them along the axis.
+
+A worked recipe for a bar whose twist changes hand:
+
+1. Mount the bar on the A axis as for Rotary Parallel, with a round stock
+   over it.
+2. Add **Rotary Guided** with a ball tool (for example a 6 mm ball).
+3. On the Geometry tab, pick the edge chains of one flute. The chips read
+   **Guide 1**. Pick a second flute for **Guide 2** if the twist differs
+   round the part.
+4. Set **Cusp height** (or a stated **Stepover**) and, to machine part of
+   the length, the **Axial window**.
+5. Generate. The notes say where the twist changes hand; the A axis
+   reverses there. Post with the Tormach or Haas continuous post.
+
+A guide that turns back along the axis, two guides that disagree at one
+station, a flat tool and a stated lead or lag are refused by name. The
+settings and the full list are in the
+[Rotary Guided reference](@/guide/multi-axis/operations-multiaxis.md#rotary-guided).
 
 ## Not implemented
 

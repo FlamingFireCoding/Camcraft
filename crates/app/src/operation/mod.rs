@@ -190,7 +190,7 @@ pub(crate) use probe::*;
 mod selection;
 mod deburr_picks;
 mod side_chains;
-pub use side_chains::{rotary_flow_sides, side_label};
+pub use side_chains::{rotary_flow_sides, rotary_guided_guides, side_label};
 mod contour_auto_pick;
 pub use selection::*;
 mod picks;
