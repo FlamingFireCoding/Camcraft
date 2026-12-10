@@ -77,7 +77,7 @@ fn groups(warnings: &[String]) -> Vec<Group<'_>> {
         }
     }
     // Stable: equal counts keep the order in which the post named them.
-    groups.sort_by(|a, b| b.findings.cmp(&a.findings));
+    groups.sort_by_key(|group| std::cmp::Reverse(group.findings));
     groups
 }
 
