@@ -800,7 +800,7 @@ function onPartLoading() {
 function onPartUnloading() { note("PART UNLOAD"); }
 function onSection() { seatKnown = false; startPreamble(); }
 function onSectionEnd() { endPreamble(); }
-function onComment(s) { note(s); }
+function onComment(s) { block(["(" + commentText(s) + ")"]); }
 function onDwell(s) {
   startPreamble();
   if (inCycle) return;
