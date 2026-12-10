@@ -22,12 +22,12 @@
 //! published 4-axis CAM practice; the closest-point oracle is the
 //! codebase's own finishing law. No vendor material consulted.
 
-use crate::finishing3d::closest_pt_tri;
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::GenError;
 
 use super::axis::Axis;
 use super::rotary_flow_guard::seg_clearance;
+use super::rotary_flow_screen::{mesh_dist, near};
 use super::rotary_flow_unwrap::{Basis, Unwrapped, lerp_at};
 
 /// The oracle's float allowance - the finishing kinds' own TOUCH_EPS.
@@ -52,53 +52,9 @@ pub(super) struct PassOut {
 // The station law lives in the frame module (#6037, the lateral
 // shift); the pass and the ramp read it from here as before.
 pub(super) use super::rotary_flow_frame::station;
-
-/// Each facet's axis-aligned box: the cheap reach screen of the
-/// drive-curve walk (curve.rs's own law), spelled for the push-out's
-/// swept corridor.
-pub(super) fn boxes_of(facets: &[Triangle]) -> Vec<[f64; 6]> {
-    facets
-        .iter()
-        .map(|f| {
-            [
-                f.a.x.min(f.b.x.min(f.c.x)),
-                f.a.y.min(f.b.y.min(f.c.y)),
-                f.a.z.min(f.b.z.min(f.c.z)),
-                f.a.x.max(f.b.x.max(f.c.x)),
-                f.a.y.max(f.b.y.max(f.c.y)),
-                f.a.z.max(f.b.z.max(f.c.z)),
-            ]
-        })
-        .collect()
-}
-
-/// The facet indices whose boxes come within `reach` of the corridor
-/// between world points `lo` and `hi` (the ball's whole push range).
-fn near(boxes: &[[f64; 6]], lo: Point3, hi: Point3, reach: f64) -> Vec<usize> {
-    let (x0, x1) = (lo.x.min(hi.x) - reach, lo.x.max(hi.x) + reach);
-    let (y0, y1) = (lo.y.min(hi.y) - reach, lo.y.max(hi.y) + reach);
-    let (z0, z1) = (lo.z.min(hi.z) - reach, lo.z.max(hi.z) + reach);
-    boxes
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| {
-            x1 >= b[0] && x0 <= b[3] && y1 >= b[1] && y0 <= b[4] && z1 >= b[2] && z0 <= b[5]
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// The smallest distance from `q` to the mesh over the screened set
-/// `idx` (infinite in empty air - an air station is clear by default).
-fn mesh_dist(q: Point3, facets: &[Triangle], idx: &[usize]) -> f64 {
-    idx.iter()
-        .filter_map(|&i| facets.get(i))
-        .map(|f| {
-            let d = q - closest_pt_tri(q, &[f.a, f.b, f.c]);
-            d.dot(d).sqrt()
-        })
-        .fold(f64::INFINITY, f64::min)
-}
+// The reach screen moved to its own module (#6461); callers keep
+// reading `boxes_of` from here.
+pub(super) use super::rotary_flow_screen::boxes_of;
 
 /// Why a station has no ball center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

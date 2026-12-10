@@ -93,10 +93,18 @@
   `rotary_guided_family.rs` 315, `rotary_guided_pass.rs` 217.
 - `rotary_flow.rs` stays 513 lines (one line changed: the `prove_path`
   kind argument).
-- `rotary_flow_pass.rs` grows from 404 to 408 lines (the walk's `kind`
-  field). `rotary_flow_guard.rs` grows from 471 to 472 lines. Both files
-  were over the 400-line law before this change, and this change does
-  not split them.
+- `rotary_flow_pass.rs` (404 on main) and `rotary_flow_guard.rs` (471 on
+  main) were over the 400-line law before this change and grew by the
+  walk's `kind` field and the `prove_path` argument. They are split so
+  both end under 400 lines, by a pure move with no behaviour change.
+  The facet reach screen (`boxes_of`, `near`, `mesh_dist`) moved from
+  `rotary_flow_pass.rs` to the new `rotary_flow_screen.rs`, and the
+  pose and arc helpers (`center`, `axis_drift`, `arc_dev`, `pose_at`,
+  `what`) moved from `rotary_flow_guard.rs` to the new
+  `rotary_flow_guard_sweep.rs`. `rotary_flow_pass.rs` re-exports
+  `boxes_of`, so every caller keeps its path. Line counts after the
+  split: `rotary_flow_pass.rs` 364, `rotary_flow_screen.rs` 61,
+  `rotary_flow_guard.rs` 393, `rotary_flow_guard_sweep.rs` 95.
 
 **Cost to change later**
 
