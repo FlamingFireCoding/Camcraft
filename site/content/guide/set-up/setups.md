@@ -392,9 +392,9 @@ without changing the setup; when it differs from the mounted machine, the
 pane shows `Selected: <name> - not yet this setup's machine`. Click
 **Use for this setup** or double-click a valid, unmounted row in the list
 to assign that machine in one undo step (Ctrl+Z or Cmd+Z restores the
-previous machine). If a machine is already mounted or fails validation,
-the pane disables the button, shows `Cannot assign:` with the reason, and
-ignores a double-click on that row.
+previous machine). If a machine is already mounted, the button is off and
+`Cannot assign:` says so. A machine that fails validation shows `Cannot assign
+- see Issues`; its refusals are Issues rows. A double-click on either row does nothing.
 
 The machine list, the holder list of the tool library window, the material
 lists of the cutting rows and the source tool and holder lists of the tool
