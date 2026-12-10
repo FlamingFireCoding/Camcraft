@@ -218,7 +218,7 @@ fn dry_run_axial_drill_peck_drill_and_tap() {
         dwell: 0.0,
         feed: 120.0,
         plunge_feed: 80.0,
-        holes: vec![drill_hole.clone()],
+        holes: vec![drill_hole],
         cross: vec![],
         picks: Default::default(),
     });
