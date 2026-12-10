@@ -242,11 +242,27 @@ least `<d>` mm, and regenerate.
 ### `<shank|holder|spindle housing|rapid|flute> at move <n> strikes a fixture`
 
 **Means.** The tool, holder or a rapid hits a vise, clamp or other fixture
-in the setup.
+in the setup. The check uses the tool as it is installed: the stick-out,
+the drawn neck and the holder body. The NC simulation of a posted program
+judges the same installed shape against the fixtures.
 
 **Fix.** Move or resize the fixture on the setup's Fixtures page, or change
 the operation so it keeps clear (a longer tool, a different approach), and
 regenerate.
+
+### `spindle housing not checked against the workholding: <machine '<model>'> states no spindle body diameter and length (<operations>) - only the tool, shank and holder were checked`
+
+**Means.** The setup has workholding, and the fixture check ran without the
+spindle housing, because the machine file states no size for it (or no
+machine is mounted: the line then says "no machine is mounted"). The tool,
+the shank and the holder were checked. CamCraft never assumes a housing
+size. The verification report and the NC simulation both give this line.
+It is a "not judged" line, not a pass.
+
+**Fix.** State the spindle body diameter and length on the machine's head
+(`body_diameter` and `body_length` in the `.mch` file), or mount a machine
+that states them, and verify again. Until then, check the clearance between
+the spindle housing and the workholding at the machine.
 
 ### `bull-nose rest unmeasured from move <n>`
 
