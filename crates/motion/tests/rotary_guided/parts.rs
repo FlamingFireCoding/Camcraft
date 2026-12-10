@@ -8,7 +8,7 @@
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::geometry::{Point3, Triangle};
 use camcraft_motion::machining2d::GenError;
-use camcraft_motion::multiaxis::{AxisControl, RotaryGuidedParams, rotary_guided};
+use camcraft_motion::multiaxis::{AxisControl, RotaryGuidedLinks, RotaryGuidedParams, rotary_guided};
 use camcraft_motion::tools::Tool;
 
 pub use crate::fixture::{TAU, ball, center_of, gp, no_gouge, no_swept_gouge, p3, seg_dist, stated_axis};
@@ -92,6 +92,7 @@ pub fn params(tool: &Tool, stepover: Option<f64>) -> RotaryGuidedParams<'_> {
         min_lead: None,
         agree_deg: None,
         max_passes: None,
+        links: RotaryGuidedLinks::OneWay,
     }
 }
 
