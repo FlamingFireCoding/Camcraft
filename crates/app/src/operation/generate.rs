@@ -670,18 +670,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         .into(),
                 ));
             }
-            // Control-side compensation (M13.11) rides the closed-ring
-            // contour only: an open boundary, an open run and a 3+2
-            // tilt are refused by name, never posted as a centre path
-            // under a Control op.
-            // Wear (#38) rides the same doors under its own name.
+            // Control-side and wear compensation (M13.11, #38, #5433) ride
+            // closed rings and sided open contours (sided open sketch chains,
+            // offset open boundaries, and sided open edge runs); un-sided
+            // centerlines and 3+2 tilts are refused by name.
             let control_comp = lk.approach.compensation.in_control();
             let comp_name = lk.approach.compensation.label();
-            if control_comp && contour_open {
-                return Err(GenError::Invalid(format!(
-                    "{comp_name} compensation does not ride an open contour - choose In computer"
-                )));
-            }
             if control_comp && matches!(params, OpParams::Contour { tilt: Some(_), .. }) {
                 return Err(GenError::Invalid(format!(
                     "{comp_name} compensation does not ride a 3+2 tilt - choose In computer"
@@ -890,11 +884,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         }
                         Err(e) => return Err(e),
                     };
-                    if control_comp && !runs.is_empty() {
-                        return Err(GenError::Invalid(format!(
-                            "{comp_name} compensation does not ride open runs - pick closed rings, or choose In computer"
-                        )));
-                    }
                     // #1777: a run on a part is cut on its air side, read
                     // from the part's sections; Side applies to rings only.
                     let cut = |f: &[Triangle], b: &[std::ops::Range<usize>], z: f64| match super::material::section(f, b, z) {
@@ -1388,6 +1377,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             blend_radius,
             corner_relief,
             pass_start,
+            picks,
             ..
         } => {
             let region = region_for_job(
@@ -1452,17 +1442,15 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     .flatten(),
                 around_part: around_band,
             };
-            let mut path = match &avoid_spec {
-                Some(spec) => machining2d::pocket_avoid_started_on(&region, &pp, spec, corner_relief, &side)?,
-                None => machining2d::pocket_started_on(&region, &pp, &[], corner_relief, &side)?,
-            };
+            // #3325: the start and exit picks seat each level's rings; an
+            // empty seam is the automatic path, byte for byte.
+            let seam = machining3d::LevelSeam::of(picks);
+            let cut = |pp: &PocketParams| machining2d::offset_picked_on(&region, pp, avoid_spec.as_ref(), corner_relief, &side, &seam);
+            let mut path = cut(&pp)?;
             if let Some(m) = carry_need!(&relieved_region, &path) {
                 pp.links.approach.material_top = Some(m);
                 lk = pp.links;
-                path = match &avoid_spec {
-                    Some(spec) => machining2d::pocket_avoid_started_on(&region, &pp, spec, corner_relief, &side)?,
-                    None => machining2d::pocket_started_on(&region, &pp, &[], corner_relief, &side)?,
-                };
+                path = cut(&pp)?;
             }
             relief_zones = zones;
             (relieved_region, path)
@@ -2856,6 +2844,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             plunge_feed,
             climb,
             link_style,
+            lateral_shift,
             lead_deg,
             lag_deg,
             max_tilt_deg,
@@ -2899,6 +2888,17 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             )
             .transpose()
             .map_err(|e| GenError::Invalid(format!("Rotary Flow: {e}")))?;
+            // #6037: the shift's side (`axis x radial`) follows the
+            // axis direction, and only a stated axis states one - a
+            // fitted axis has no front, so a shift on it is refused.
+            if *lateral_shift != 0.0 && lines.is_none() {
+                return Err(GenError::Invalid(
+                    "Rotary Flow: a lateral shift needs a stated rotation axis (the operation's \
+                     own, or the machine's rotary) - a fitted axis states no front or back; state \
+                     the axis, or set the lateral shift to 0"
+                        .into(),
+                ));
+            }
             let ax = match &lines {
                 Some(ls) => crate::multiaxis::axis_stated::judged_any_scoped(&material.facets, ls)?,
                 None => crate::multiaxis::axis::fit(&material.facets)?,
@@ -2918,6 +2918,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 plunge_feed: *plunge_feed,
                 climb: *climb,
                 link_style: *link_style,
+                lateral_shift: *lateral_shift,
             };
             // M13.5 B: the letter is the machine's. The line the
             // kernel will turn the part about - stated (#2772) or
@@ -2986,8 +2987,15 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // never cut across the wall. The room judges the AUTHORED
             // slot: an end extension (#1731) runs past the picks by the
             // user's choice, and the gouge laws judge where it goes.
+            // #2912: a curved DXF centerline is followed, at the typed width.
+            let mut curve = None;
             if let Some(room) = slot_bound.take() {
-                room?.judge(*a, *b, *width)?;
+                let room = room?;
+                room.judge(*a, *b, *width)?;
+                curve = room.center_path().cloned();
+            }
+            if curve.is_some() {
+                super::slot_sketch_path::refuse_straight_only(&params, lk.approach.predrilled)?;
             }
             let (ea, eb) = machining2d::slot_extended_ends(*a, *b, *extend_start, *extend_end)?;
             let sp = SlotParams {
@@ -3021,7 +3029,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             } else {
                 (Vec::new(), Vec::new())
             };
-            let mut path = if *floor_radius > 0.0 {
+            let mut path = if let Some(c) = &curve {
+                super::slot_sketch_path::cut(c, *a, &sp)?
+            } else if *floor_radius > 0.0 {
                 if lk.approach.predrilled {
                     hole_notes.push(super::predrilled_entry::ROUND_FLOOR_NOTE.to_string());
                 }
@@ -3038,6 +3048,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
+            // #2912: the machine area of a curved slot is its swept walk.
+            let region = match &curve {
+                Some(c) => super::slot_sketch_path::area(c, *width)?,
+                None => region,
+            };
             (region, path)
         }
         // #1444: the undercut's Z moves stand at its entry station only.
@@ -3075,10 +3090,16 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // it - refused by name, never cut across a wall into the
             // model and reported OK.
             // #1868: sketch picks are judged by their slot room instead.
+            let mut curve = None;
             if let Some(room) = slot_bound.take() {
-                room?.judge(*a, *b, *width)?;
+                let room = room?;
+                room.judge(*a, *b, *width)?;
+                curve = room.center_path().cloned();
             } else if matches!(src, SrcRef::Selection(_)) {
                 super::slot_fit::refuse_unfit_slot(params.kind().info().label, *a, *b, *width, &region)?;
+            }
+            if curve.is_some() {
+                super::slot_sketch_path::refuse_straight_only(&params, false)?;
             }
             // Judge reach and report pick coordinates in the authored frame.
             // The resulting direction then orders the generation-frame ends.
@@ -3093,8 +3114,18 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     camcraft_motion::approach::CENTER_CUT_REFUSAL
                 )));
             }
-            let chain = if starts_at_a { [*a, *b] } else { [*b, *a] };
-            let path = machining2d::trochoidal_slot(&chain, &tp)?;
+            // #2912: a curved DXF centerline is the chain, from the end
+            // the slot starts at; its swept walk is the machine area.
+            let (path, region) = match &curve {
+                Some(c) => {
+                    let walk = super::slot_sketch_path::from_end(c, if starts_at_a { *a } else { *b });
+                    (machining2d::trochoidal_slot(&walk.sample(machining2d::SLOT_PATH_SAG), &tp)?, super::slot_sketch_path::area(c, *width)?)
+                }
+                None => {
+                    let chain = if starts_at_a { [*a, *b] } else { [*b, *a] };
+                    (machining2d::trochoidal_slot(&chain, &tp)?, region)
+                }
+            };
             (region, path)
         }
         // The engrave twin (M2.4 B) shares the trace's machinery: the
@@ -4627,35 +4658,20 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             );
             // #1091: a dive convicted against the stock's highest point is re-read under the tool.
             super::stock_top_law::acquit(&path, mode, judged_stock.filter(|_| stock_fidelity_known), &material.facets, &geom, material.excess, &mut warns);
-            // The program ahead cut too (#96 review): a dive the column
-            // convicted against the raw block, and a feed plunge the
-            // depth law convicted against this op's own floor (#3679),
-            // are re-read against what the setup's earlier operations
-            // left standing. The verifier re-reads law (c)'s own reach
-            // warnings before joining the laws above. Cut only when one
-            // of these laws convicted: the simulation is the costly half,
-            // and a clean path needs no second word.
-            if warns.iter().any(|w| matches!(w, Warning::RapidInStock { .. } | Warning::PlungeTooDeep { .. }))
-                && let Some(dex) = verify_prior.get()
-            {
-                let prior = crate::stock_sim::Columns::of_grid(dex);
-                verify::acquit_by_prior(&path, &prior, geom.radius, Z_TOL, &mut warns);
-                verify::acquit_plunge_by_prior(&path, &prior, geom.radius, Z_TOL, &mut warns);
-            }
+            // The program ahead cut too (#96 review): a convicted dive
+            // and feed plunge are re-read on the sure prior grid (#6260).
+            // The verifier re-reads law (c)'s own reach warnings before
+            // joining the laws above.
+            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, &mut warns);
             // #1444: an undercut answers to the part's solid with the
             // cutter's real head and neck (a stock source: the kept
             // parts, below), and its Z-move and neck convictions are
-            // re-read against what the program ahead left - a slot cut
-            // earlier for the neck, a pocket cut earlier for the entry.
+            // re-read on the sure prior grid (#6260).
             if mode == crate::verify::Mode::Undercut {
                 if part_solid {
                     contain_into(&mut warns, &path, &material.facets, &cutter, DepthLaw::Keep, stl, material.excess, material.file_tolerance, &params, &[]);
                 }
-                if let Some(dex) = verify_prior.get() {
-                    let prior = crate::stock_sim::Columns::of_grid(dex);
-                    let judged = verify::Cutter::judged(&geom, Some(cutter));
-                    verify::acquit_undercut_by_prior(&path, &judged, &prior, Z_TOL, GOUGE_TOL, &mut warns);
-                }
+                super::prior_reread::acquit_undercut(&path, &geom, cutter, &mut verify_prior, &mut warns);
             }
             // #2121: a traverse AT the clearance plane is judged too; one
             // the program ahead cleared the stock under is re-read, and

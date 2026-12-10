@@ -11,7 +11,6 @@
 use egui::{Label, RichText, ScrollArea, Sense, Ui, Vec2};
 
 use camcraft_app::model;
-use camcraft_app::operation;
 
 use crate::operation_state::{OperationState, Word};
 use crate::state::State;
@@ -29,6 +28,9 @@ pub(crate) struct Band {
     pub tone: Tone,
     pub details: Vec<String>,
     pub busy: Option<String>,
+    /// #6108: a current op's estimated time ("est 0:48"), drawn after the
+    /// state word; `None` (no time, not 0) for any other state.
+    pub est: Option<String>,
 }
 
 /// The band of operation `target` from its state `os` and the legacy
@@ -37,18 +39,14 @@ pub(crate) struct Band {
 pub(crate) fn band(state: &State, target: &str, os: &OperationState, tone: Tone, details: Vec<String>) -> Band {
     let moves = os.moves;
     let count = os.warning_count_text();
-    let tail = if count.is_empty() { String::new() } else { format!(" \u{b7} {count}") };
     let sub = match os.word {
         Word::Never => "No toolpath yet. Generate computes it.".to_owned(),
         Word::UpToDate => format!("{moves} moves"),
         Word::Review if count.is_empty() => format!("{moves} moves \u{b7} entry notes to review"),
         Word::Review => format!("{moves} moves \u{b7} {count}"),
-        Word::Stale => {
-            let reason = model::find_by_name(&state.world, target)
-                .and_then(|e| operation::stale_reason(&state.world, &e))
-                .unwrap_or_else(|| "inputs moved since generation".to_owned());
-            format!("{reason} \u{b7} {moves} moves cached, not current{tail}")
-        }
+        // #6185 (owner, #6176): the Stale band is the word alone; the facts
+        // and the reason are in the Issues card, once.
+        Word::Stale => String::new(),
         // #6006: a refusal's reason is in the Issues card, once; the page
         // keeps the word and the link.
         // The word and the link are one short row: a long one pushes the page wide.
@@ -58,7 +56,11 @@ pub(crate) fn band(state: &State, target: &str, os: &OperationState, tone: Tone,
             if moves > 0 { format!("See Issues \u{b7} {moves} moves from an earlier run, not current") } else { "See Issues".to_owned() }
         }
     };
-    Band { word: os.headline(), state: os.word, sub, tone, details, busy: state.generation_word(target) }
+    let stale = os.word == Word::Stale;
+    let details = if stale { Vec::new() } else { details };
+    let word = if stale { "Stale" } else { os.headline() };
+    let est = model::find_by_name(&state.world, target).and_then(|e| crate::operation_state::estimate_text(&state.world, &e, os.word));
+    Band { word, state: os.word, sub, tone, details, busy: state.generation_word(target), est }
 }
 
 /// Draw the band. `key` holds the Details open flag (view state);
@@ -94,6 +96,10 @@ pub(super) fn draw(ui: &mut Ui, state: &State, pal: &Tokens, b: &Band, key: egui
                 ui.label(RichText::new(busy).color(pal.accent).strong());
             }
             ui.label(RichText::new(b.word).color(ink).strong());
+            // #6108: the word row has room; the sub line keeps its length.
+            if let Some(est) = &b.est {
+                ui.label(RichText::new(format!("\u{b7} {est}")).color(body));
+            }
             if failed {
                 ui.label(RichText::new("\u{b7}").color(body));
                 // #6191: the link wraps in the room right of the word; a long
@@ -102,7 +108,7 @@ pub(super) fn draw(ui: &mut Ui, state: &State, pal: &Tokens, b: &Band, key: egui
                 see_issues = r.on_hover_text("open the Issues card at this operation").clicked();
             }
         });
-        if !failed {
+        if !failed && !b.sub.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_space(BAND_BAR_W + ui.spacing().item_spacing.x);
                 ScrollArea::vertical()

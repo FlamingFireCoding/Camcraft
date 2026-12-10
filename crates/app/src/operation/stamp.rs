@@ -53,8 +53,8 @@ pub fn current_stamp(
 thread_local! {
     /// Test seam (#5766): digest as a document saved before the salt did.
     static SKIP_R_PLANE_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Test seam (#5636): digest as a document saved before the deburr loop salt did.
-    static SKIP_DEBURR_LOOP_5636_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Test seam (#5636, #5638): the Multi-Axis Deburr salt of a saved era, empty before #5636.
+    static DEBURR_SALT_ERA: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(DEBURR_SALT) };
 }
 
 #[cfg(test)]
@@ -68,13 +68,13 @@ const fn skip_r_plane_salt() -> bool {
 }
 
 #[cfg(test)]
-fn skip_deburr_loop_5636_salt() -> bool {
-    SKIP_DEBURR_LOOP_5636_SALT.with(std::cell::Cell::get)
+fn deburr_salt() -> &'static [u8] {
+    DEBURR_SALT_ERA.with(std::cell::Cell::get)
 }
 
 #[cfg(not(test))]
-const fn skip_deburr_loop_5636_salt() -> bool {
-    false
+const fn deburr_salt() -> &'static [u8] {
+    DEBURR_SALT
 }
 
 /// The digest at an explicit generator-output version - the test seam for
@@ -106,17 +106,22 @@ fn stamp_salted(
     generator_version: u64,
     thin_stock_5681: bool,
 ) -> Option<GenStamp> {
-    stamp_full(world, tool_name, src, params, op_name, setup, generator_version, thin_stock_5681, false)
+    stamp_full(world, tool_name, src, params, op_name, setup, generator_version, thin_stock_5681, SKIN_SALT)
 }
 
-/// The stamp a project saved before #5680 carries for the same inputs:
-/// the skin-lift salt left out (the test seam of that salt).
+/// The skin-law salt: #5680, moved by #6190 (a rapid's corner band no
+/// longer reads cleared, so a 5680-era cache reads Stale once).
+const SKIN_SALT: &[u8] = b"pocket3d-skin-lift-6190";
+const DEBURR_SALT: &[u8] = b"multiaxis-deburr-runout-5638";
+
+/// The stamp a project saved under an older skin law carries: `salt` is
+/// that law's salt, empty before #5680 (the test seam of that salt).
 #[cfg(test)]
-fn stamp_before_5680(world: &World, tool_name: &str, src: &SrcRef, params: &OpParams, op_name: &str, setup: Option<&str>) -> Option<GenStamp> {
-    stamp_full(world, tool_name, src, params, op_name, setup, GENERATOR_OUTPUT_VERSION, true, true)
+fn stamp_skin_era(world: &World, tool_name: &str, src: &SrcRef, params: &OpParams, op_name: &str, setup: Option<&str>, salt: &[u8]) -> Option<GenStamp> {
+    stamp_full(world, tool_name, src, params, op_name, setup, GENERATOR_OUTPUT_VERSION, true, salt)
 }
 
-// One slot per input the digest reads, plus the #5681 and #5680 seams.
+// One slot per input the digest reads, plus the #5681 and skin-law seams.
 #[allow(clippy::too_many_arguments)]
 fn stamp_full(
     world: &World,
@@ -127,7 +132,7 @@ fn stamp_full(
     setup: Option<&str>,
     generator_version: u64,
     thin_stock_5681: bool,
-    pre_5680: bool,
+    skin_salt: &[u8],
 ) -> Option<GenStamp> {
     let mut h = std::hash::DefaultHasher::new();
     // v2: heights became From+Offset expressions and their resolved
@@ -185,8 +190,8 @@ fn stamp_full(
     // it feeds its links through the skin that operation left, and verify
     // judges its rapids against that skin. Only those caches read Stale
     // once; a 3D Pocket with no thicker leave ahead keeps its stamp.
-    if !pre_5680 && crate::rest::thicker_leave_ahead(world, op_name, params) {
-        h.write(b"pocket3d-skin-lift-5680");
+    if !skin_salt.is_empty() && crate::rest::thicker_leave_ahead(world, op_name, params) {
+        h.write(skin_salt);
     }
     // #5821: the 2D start-side air entry reads a model stock's whole
     // silhouette; only those caches read Stale once.
@@ -291,11 +296,15 @@ fn stamp_full(
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
-    // #5636 joins inner corners. #5637 sweeps the holder's own outline.
-    // Each salt marks only a Multi-Axis Deburr cache stale.
+    // #5637 sweeps the holder's own outline: its salt marks only a
+    // Multi-Axis Deburr cache stale.
     super::stamp_deburr_holder::salt(world, tool_name, params, &mut h);
-    if matches!(params, OpParams::MultiAxisDeburr { .. }) && !skip_deburr_loop_5636_salt() {
-        h.write(b"multiaxis-deburr-loop-5636");
+    // #5636 / #5638 (DEBURR_SALT): a Multi-Axis Deburr cache saved before the
+    // joined-corner ride, or before the run-out breaks past a piece's ends,
+    // can hold an old path or a false gouge under `OpStatus::Ok`; it reads
+    // Stale once without moving any other operation's stamp.
+    if matches!(params, OpParams::MultiAxisDeburr { .. }) && !deburr_salt().is_empty() {
+        h.write(deburr_salt());
     }
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.
