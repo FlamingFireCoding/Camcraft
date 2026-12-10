@@ -96,6 +96,7 @@ mod rotary_flow_unwrap;
 mod rotary_guided;
 mod rotary_guided_family;
 mod rotary_guided_pass;
+mod rotary_guided_ridge;
 mod rotary_guided_twist;
 mod rotary_links;
 pub mod rotary_pick;

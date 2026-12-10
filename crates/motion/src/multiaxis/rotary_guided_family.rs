@@ -11,9 +11,12 @@
 //! is measured on the pushed-out ball centres, not on the developed
 //! cylinder: from pass `k`, the next offset is the largest one before
 //! which every offset's centres stand at most `step` from pass `k`'s
-//! centres, measured normal to pass `k`, at EVERY station (a scan out
-//! in spans whose centres bend no more than the chord margin off their
-//! chords, then a safeguarded secant search inside the first bracket).
+//! centres, measured normal to pass `k`, at EVERY station (where the
+//! ground folds concavely across the passes, the flat-ground gap of
+//! the cusp they leave on the part, `rotary_guided_ridge`). A scan
+//! goes out in spans whose centres bend no more than the chord margin
+//! off their chords, then a safeguarded secant search runs inside the
+//! first bracket.
 //! On a flank the offsets close up; on a body of revolution they
 //! reduce to the uniform
 //! `2 pi / N`: the greedy count `N` sets the division, and the uniform
@@ -38,6 +41,7 @@ use super::rotary_flow_frame::{cyl_of, station, turn_radius};
 use super::rotary_flow_pass::{PUSH_CAP, PushFail, ball_center, boxes_of};
 use super::rotary_flow_unwrap::{Basis, TAU};
 use super::rotary_guided_pass::{guard_row, touch_reach};
+use super::rotary_guided_ridge::gap;
 use super::rotary_guided_twist::{KIND, Twist};
 
 /// One pass's centres at the grid stations; `None` is air.
@@ -167,37 +171,6 @@ impl<'a> Field<'a> {
     }
 }
 
-/// The tangent of a row at station `j` (central where it can be).
-fn tangent(a: &Row, j: usize) -> Point3 {
-    let here = a[j].unwrap_or(Point3::ZERO);
-    let back = j.checked_sub(1).and_then(|i| a[i]).unwrap_or(here);
-    let ahead = a.get(j + 1).copied().flatten().unwrap_or(here);
-    ahead - back
-}
-
-/// The length of `d` normal to the direction `t`.
-fn normal(d: Point3, t: Point3) -> f64 {
-    let l2 = t.dot(t);
-    let n2 = if l2 > 0.0 { d.dot(d) - d.dot(t).powi(2) / l2 } else { d.dot(d) };
-    n2.max(0.0).sqrt()
-}
-
-/// The largest distance between passes `a` and `b` at the same
-/// stations (both solid), measured normal to each pass in turn (two
-/// translates in theta need not be parallel on a twisted flank), and
-/// the station it stands at.
-pub(super) fn gap(a: &Row, b: &Row) -> (f64, usize) {
-    let mut worst = (0.0f64, 0usize);
-    for j in 0..a.len().min(b.len()) {
-        let (Some(p), Some(q)) = (a[j], b[j]) else { continue };
-        let n = normal(q - p, tangent(a, j)).max(normal(q - p, tangent(b, j)));
-        if n > worst.0 {
-            worst = (n, j);
-        }
-    }
-    worst
-}
-
 /// The family: each pass's offset and grid row, and whether the
 /// offsets are the uniform division of the turn.
 pub(super) struct Family {
@@ -228,7 +201,7 @@ pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, Gen
         let (dx, row) = advance(f, a, th, rest, step, reach)?;
         if dx < floor {
             let probe = f.row(th + floor)?;
-            let (_, j) = gap(a, &probe);
+            let (_, j) = gap(f, a, &probe);
             let v = f.grid.get(j).copied().unwrap_or(0.0);
             let h = match (a.get(j).copied().flatten(), probe.get(j).copied().flatten()) {
                 (Some(p), Some(q)) => (f.rho(q) - f.rho(p)).abs(),
@@ -340,7 +313,7 @@ fn scan(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, reach: f64, settl
         }
         h = x - out.lo;
         for (at, r) in [(out.lo + 0.5 * h, mid), (x, row)] {
-            let g = gap(a, &r).0;
+            let g = gap(f, a, &r).0;
             if g > step {
                 out.hi = Some((at, g));
                 return Ok(out);
@@ -384,7 +357,7 @@ fn advance(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, reach: f64) ->
         let s = lo + (h - lo) * (step - glo) / (gh - glo).max(1e-300);
         let x = s.clamp(lo + 0.05 * (h - lo), h - 0.05 * (h - lo));
         let row = f.row(th + x)?;
-        let g = gap(a, &row).0;
+        let g = gap(f, a, &row).0;
         if g <= step {
             (lo, glo, lo_row) = (x, g, row);
         } else {

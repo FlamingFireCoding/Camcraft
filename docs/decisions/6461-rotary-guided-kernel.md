@@ -52,6 +52,63 @@
    between two passes is visited, not stepped over (the chord on the
    far side of the turn never reads as "near" either). The family
    closes when the scan reaches the end of the turn.
+5a. **Where the ground folds concavely across the passes, the gap is
+   read on the part (the ridge read).** The #6462 and #6464 workers
+   found that verify blocks the steep screw bar (0.24 rad/mm, a lead
+   of about 26 mm) with a rest of 0.72 mm at stepover 2 and 0.56 mm at
+   the cusp default. Root cause, for the spacing's share: the gap of
+   item 5 is the distance between the two passes' ball CENTRES, and
+   the default stepover comes from the scallop law
+   `step = sqrt(8 r h)`, which is flat ground's. That holds the cusp
+   only where the ground between two passes is flat or convex under
+   the ball. A twisted flat is a saddle: across the passes (normal to
+   the helix the passes follow) it is concave, about 2.4 mm across at
+   mid-flat on the screw (`k^2 a` and the twist term `k` of the ruled
+   twist, `a` the flat's distance from the axis). There the valley
+   between two balls stands below their chord, and two centres one
+   stepover apart leave several times the cusp: the centre gap reads
+   within the stepover while the part reads 0.25 mm of rest (4 mm
+   ball, tolerance 0.05, default stepover 0.894 mm). The fix
+   (`rotary_guided_ridge.rs`): at each grid station, from each pass's
+   centre `c` to the other pass's nearest point `o` (a quadratic
+   through its centres at three grid stations - on a steep twist the
+   nearest point stands well off `c`'s station), the part point `s`
+   nearest their midpoint is the valley. The nearer ball leaves
+   `min(|s - c|, |s - o|) - r` there, said as the flat-ground gap that
+   leaves the same, `g = 2 sqrt(min(|s - c|, |s - o|)^2 - (r + margin)^2)`.
+   The station's gap is the larger of the centre gap and `g`, and `g`
+   counts only where it stands past `|o - c|` (by 1e-6 mm), so flat
+   and convex ground keep the centre gap bit for bit. So the spacing
+   of each neighbouring pair is set by its worst station, read on the
+   part. The pin `screw::the_steep_screw_keeps_the_cusp_on_its_twisted_flanks`
+   (the #6462 screw's twist and corner radius, rows every 0.25 mm and
+   eight strips across each flat, 4 mm ball, cusp default) reads the
+   rest on the part by plain point-to-polyline distance: 0.250 mm and
+   33 passes on `195b0f1a7`, 0.082 mm and 37 passes after, against the
+   cusp plus the tolerance (0.10). One earlier pin moves: the lobed
+   rotor (`spacing::a_lobed_rotor_is_proved_and_holds_the_stepover_on_its_flanks`)
+   takes 45 passes instead of 44, its valleys folding concavely across
+   the passes; its assertions hold unchanged. Every other Rotary
+   Guided program in the suite keeps its pass count (flat or convex
+   ground, where the read does not count).
+   Two shares of the reported rest are NOT spacing, and this fix does
+   not remove them:
+   - The 6 mm ball (BN-0600) is wider than the saddle's 2.4 mm fold.
+     Its centres then crease along mid-flat, the valley there is not
+     the part point nearest the midpoint, and the rest grows with the
+     distance of the nearest pass from the crease. On the fine mesh it
+     reads 0.48 mm before and 0.39 mm after (29 to 31 passes). A
+     pass family that lands a pass on each crease, or a refusal by
+     name when the ball is wider than the fold, is a follow-up.
+   - The #6462 fixture's bar is one quad per flat and per 0.5 mm row.
+     Each warped quad (0.56 mm of warp) folds 77 degrees concave along
+     its diagonal, and the walk's grid (every half ball radius) meets
+     those folds at one phase: the chord walk's midpoint test sees no
+     deviation and the passes ride over every fold. On that mesh the
+     4 mm ball reads 0.35 mm before and 0.21 mm after, the 6 mm ball
+     0.62 and 0.54. That is the shared chord walk's sampling (Rotary
+     Flow's too), not the spacing; a finer fixture or a walk that
+     samples the folds is the follow-up.
 6. **Uniform where it holds.** After the greedy family gives `N`, the
    uniform division `2 pi / N` (then `2 pi / (N + 1)`) is kept when it
    holds the stepover at every station, between each pass and every
@@ -113,6 +170,10 @@
 - The default limits (4): an 80-degree helix is where a radial ball
   pass stops being a finish and Rotary Contour's job starts; 2 degrees
   of helix angle is below what a picked edge's facet noise shows.
+- The ridge read (5a): the cusp is what the tolerance promises, and it
+  stands on the part, not between the centres; the centre gap stays
+  the measure wherever it already holds the cusp, so no earlier
+  program changes.
 - Spacing on the centres with a first-crossing scan (5): the issue's
   review finding is that a developed-cylinder step spreads on a flank.
   A search that may step past a crossing can skip a groove or a rise
@@ -152,11 +213,30 @@
 - A looser bend than the chord margin: it would let the gap between
   samples exceed the stepover by that much. A tighter one costs rows
   on every pass. The suite's planning time rose by about a third.
+- For the ridge read (5a):
+  - The valley read along a line under the midpoint (the bisector in
+    the pass's section, or the balls' mean contact direction). It
+    finds a crease the balls straddle, but on a faceted flank each
+    ball touches two facet folds and the line reads the fold between
+    them at any gap, so the family could not advance and refused a
+    "wall" on the screw (fine and coarse mesh alike).
+  - The ridge read counted wherever it stood past the centre gap. On
+    the faceted bodies of revolution it stood past it by float dust,
+    the uniform division no longer held, and two uniform pins went
+    red. At the rows' ends the nearest point of the other pass is cut
+    off at the end station and stood too far: that read added passes
+    for no part reason (51 instead of 37 on the screw).
+  - The other pass's centre at the SAME station as the valley's other
+    end: on a steep twist it stands mostly along the pass, and the
+    read was wrong in both directions.
 
 **Line counts**
 
 - New: `rotary_guided.rs` 360, `rotary_guided_twist.rs` 337,
-  `rotary_guided_family.rs` 395, `rotary_guided_pass.rs` 225.
+  `rotary_guided_family.rs` 368, `rotary_guided_pass.rs` 225,
+  `rotary_guided_ridge.rs` 170 (the ridge read of 5a, with the centre
+  gap's `gap`, `tangent` and `normal` moved out of the family, which
+  stood at 395 before the read).
 - `rotary_flow.rs` stays 513 lines (one line changed: the `prove_path`
   kind argument).
 - `rotary_flow_pass.rs` (404 on main) and `rotary_flow_guard.rs` (471 on
