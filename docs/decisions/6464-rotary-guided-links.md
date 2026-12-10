@@ -1,0 +1,106 @@
+## #6464 - Rotary Guided (4/5): link options - both ways and the in-cut spiral link
+
+**What was decided**
+
+1. **Stacked on #6461.** The branch starts from the #6461 kernel head
+   (`84e77f3e4`, itself stacked on #6299). It merges after #6461.
+2. **A new enum, not `RotaryLinkStyle`.** `RotaryGuidedParams` gets one
+   field, `links: RotaryGuidedLinks`, with `OneWay` (the default),
+   `BothWays` and `Spiral`. The app adds the option with a one-line
+   change after #6462 (the issue's own note).
+3. **Both ways is the cut-sense law, applied per pass.** Pass `k` (from
+   1) is oriented for the stated sense when `k` is odd and for the other
+   sense when `k` is even, by the same #6288 reading that orients the
+   one-way passes (`rotary_guided_pass::orient`). The passes advance
+   `+theta`, so the other sense is the other axial direction: the
+   passes alternate along the axis. The kernel never decides "up" or
+   "down" itself. The link is the existing Lift (feed retract to the
+   hop cylinder, index, plunge), which is short because both ends stand
+   at one end of the part. The notes state the sense of the odd and the
+   even passes, and that the axial travel changes sign each pass.
+4. **Spiral is both ways with in-cut end links.** The link from the end
+   of pass `k` to the start of pass `k + 1` is the straight blend in
+   `(axial station, offset)` between the two ends. Each station is the
+   same pushed-out ball centre that the passes stand on
+   (`Field::ball`), read against the equator touch band
+   (`rotary_guided_pass::contact`). The shared chord walk
+   (`rotary_flow_pass::Walk`) flattens it to the chord tolerance and
+   the swept-ball law. The kernel's jump law is read along the link's
+   own travel: no two centres within half a ball radius of travel
+   across the radial (the axial and the azimuth parts, as the pass law
+   reads axial travel) may differ in radius by more than the ball
+   radius. Then every chord is proved by the law `prove_path` reads over
+   the posted moves: the ball radius (less `TOUCH`) plus the drift of the
+   radial pose between the two ends of the chord (`prove_link`). Only a
+   link that passes all of these is emitted, as feed moves in the cut.
+5. **A blocked end takes the Lift hop and says so.** Air on the blend,
+   a refused push-out or contact, a walk refusal, the jump law, a
+   failed proof, or an empty pass between the two: each falls back to
+   the Lift hop. The note names the two passes, the axial station and
+   the reason. A summary note gives the count of end links that stay in
+   the cut. `prove_path` still proves the whole program at the end.
+6. **Air splits keep their Lift links** in every option. Only the link
+   between two passes (the first run of the next pass) rides the end.
+7. **The default is byte-identical.** The emission loop moved from
+   `rotary_guided.rs` to `rotary_guided_link.rs` without a change for
+   `OneWay`: the same calls in the same order, and the same note words.
+   Three digests (the hand-change cylinder, the tapered root with held
+   ends and the conventional sense, the parted bar with air splits) were
+   read off `84e77f3e4` before the change and are pinned
+   (`one_way::the_default_links_are_the_program_the_kernel_rode_before_the_options`).
+
+**Why**
+
+- The new enum (2): `RotaryLinkStyle::Spiral` means the continuous
+  spiral of a full Rotary Flow band (#5584), and `SpiralLap` has no
+  meaning for this kind. Neither says anything about the direction of
+  the passes, which is the main part of this option. One field with
+  three values is also the one-line app change the issue promises.
+- The sense law per pass (3): it is the issue's own rule ("the cut
+  sense alternates because the axial travel changes sign"). It keeps
+  one law for the direction of every pass, so a zigzag pass cannot be
+  reversed against the law by a separate "flip every second pass" rule.
+- The proof before the emit (4): a link that the whole-program proof
+  refuses would refuse the whole program. The Prime Directive is kept
+  either way, but the issue asks for the hop with a note. So each link
+  is proved on its own with the same law, before it is emitted.
+- The jump law on the link (4): a link that feeds up or down a wall is
+  not proved by the radial pose, the same as a pass (#6461 item 7). The
+  same law, read the same way, keeps one definition of a wall for the
+  kind.
+
+**Considered and dropped**
+
+- Reusing `RotaryLinkStyle` with a separate `both_ways: bool`: two
+  fields for one choice, and `Spiral` without both ways has no end link
+  to make (a one-way pass ends at the other end of the part).
+- Flipping every second pass by position (reversing the walked run):
+  it would not read the sense law, and an air split or a twist change
+  could give a pass the wrong sense with no check.
+- A limit on the axial distance between the two ends of a link (one
+  ball diameter): tried first. On the fork test it gave the same hops
+  as the air read, so it was a second, invented rule for one case. The
+  blend's own reads (air, contact, jump, proof) decide instead.
+- A limit on the whole link's change in radius (one ball radius): tried
+  first. On `spacing`'s two-lobe rotor with a stepover above the ball
+  radius it sent 13 of 42 end links to the hop, each a slope the passes
+  themselves ride (the program proved with every link in the cut once
+  the pass law was used). It was stricter than the kernel's own law for
+  no stated reason.
+- A link as a plain blend of the two end centres in cylinder
+  coordinates (not pushed out): it would float over or cut into the
+  ground between the passes. The proof would catch a cut, but a link
+  that floats is not in the cut.
+
+**Cost to change later**
+
+The option is one enum in `rotary_guided_link.rs`, and the default is
+pinned by digests. A new link style is one arm in `link_passes`. The
+app (#6462) maps its option field to `links` in
+`rotary_guided_arm.rs`. A spindle C with limited travel unwinds at the
+Lift links (#6462): a spiral program has no Lift link between passes,
+so such a machine can only take Spiral where the whole program fits in
+its travel; otherwise the arm's existing unwind refusal names it (read
+on a trial merge with the #6462 branch: the standing screw bar on a
+C of +/-200 and +/-360 degrees is refused by name for every option, and
+plans on +/-3600 degrees).

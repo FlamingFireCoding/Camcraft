@@ -14,8 +14,9 @@
 //!   pass `k + 1` (the #5084 seam-ramp idea): a straight blend in
 //!   `(axial station, offset)` whose every station is the same
 //!   pushed-out ball centre the passes stand on, guarded for contact
-//!   at the ball's equator, chorded by the shared walk, and then
-//!   proved by the swept-ball law the whole-program proof reads
+//!   at the ball's equator, chorded by the shared walk, read by the
+//!   kernel's jump law along its own travel, and then proved by the
+//!   swept-ball law the whole-program proof reads
 //!   (`rotary_flow_guard::prove_path`: the ball radius plus the
 //!   pose's drift between the two ends of each chord). An end the ramp
 //!   cannot certify takes the Lift hop, and the notes name the end and
@@ -34,7 +35,7 @@ use crate::machining2d::GenError;
 
 use super::axis::Axis;
 use super::rotary_flow_emit::Emitter;
-use super::rotary_flow_frame::station_radial;
+use super::rotary_flow_frame::{cyl_of, station_radial};
 use super::rotary_flow_guard::seg_clearance;
 use super::rotary_flow_guard_sweep::axis_drift;
 use super::rotary_flow_pass::{PassOut, TOUCH, Walk};
@@ -193,7 +194,7 @@ fn words(e: GenError) -> String {
 /// The in-cut link from the end `a` of one pass (its centre and
 /// offset) to the start `b` of the next: the straight blend in
 /// `(station, offset)`, every station pushed out and guarded, chorded
-/// by the walk, its radius held within a ball radius, and every chord
+/// by the walk, read by the jump law along its travel, and every chord
 /// proved by the swept-ball law. `Err` holds the reason for the hop.
 fn end_ramp(lp: &Loop<'_>, a: (Point3, f64), b: (Point3, f64), k: usize) -> Result<PassOut, String> {
     let f = lp.field;
@@ -219,16 +220,47 @@ fn end_ramp(lp: &Loop<'_>, a: (Point3, f64), b: (Point3, f64), k: usize) -> Resu
         walk.flatten(fa, last, fb, pb, 0, &mut out).map_err(words)?;
         last = pb;
     }
-    let (lo, hi) = out.centers.iter().map(|&c| f.rho(c)).fold((f64::INFINITY, 0.0f64), |(l, h), r| (l.min(r), h.max(r)));
-    if hi - lo > f.r {
-        return Err(format!(
-            "the end ground changes {:.3} mm in radius between the passes, more than the {:.3} mm ball radius",
-            hi - lo,
-            f.r
-        ));
-    }
+    refuse_wall(f.ax, f.basis, f.r, &out.centers)?;
     prove_link(f.ax, f.basis, lp.model, f.r, &out.centers)?;
     Ok(out)
+}
+
+/// The kernel's jump law (#6461) read along the link's own travel: no
+/// two centres within half a ball radius of travel across the radial
+/// differ in radius by more than the ball radius - such a link would
+/// feed up or down a wall, which the radial pose does not prove.
+pub(super) fn refuse_wall(ax: &Axis, basis: &Basis, r: f64, cs: &[Point3]) -> Result<(), String> {
+    // The travel is read across the radial (the developed length: the
+    // axial and the azimuth parts), as the pass law reads axial travel:
+    // a climb up the radial is the wall itself, not travel.
+    let cy: Vec<(f64, f64, f64)> = cs.iter().map(|&c| {
+        let (v, th, rho) = cyl_of(ax, basis, c);
+        (v, th, rho.unwrap_or(0.0))
+    }).collect();
+    let mut s = vec![0.0f64; cs.len()];
+    for i in 1..cs.len() {
+        let ((v0, t0, r0), (v1, t1, r1)) = (cy[i - 1], cy[i]);
+        let dth = (t1 - t0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        s[i] = s[i - 1] + (v1 - v0).hypot(0.5 * (r0 + r1) * dth);
+    }
+    let rho: Vec<f64> = cy.iter().map(|q| q.2).collect();
+    for i in 0..cs.len() {
+        for j in i + 1..cs.len() {
+            if s[j] - s[i] > 0.5 * r {
+                break;
+            }
+            let h = (rho[j] - rho[i]).abs();
+            if h > r {
+                return Err(format!(
+                    "the end ground changes {h:.3} mm in radius within half a ball radius of travel at \
+                     axial station {:.3} mm, more than the {:.3} mm ball radius - a wall",
+                    along(ax, cs[j]),
+                    r
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The swept-ball proof of one link's chain of ball centres: every

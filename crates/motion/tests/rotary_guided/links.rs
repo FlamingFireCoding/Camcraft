@@ -192,3 +192,26 @@ fn a_blocked_end_takes_the_lift_hop_and_says_so() {
     // in the cut.
     assert_eq!(count(&path, MoveKind::Plunge), 1 + hops.len(), "{:?}", path.notes);
 }
+
+#[test]
+fn spiral_links_ride_a_lobed_rotors_flanks_and_are_proved() {
+    // `spacing`'s two-lobe rotor (tips 11, valleys 5, steep flanks),
+    // with a stepover near the ball's diameter: the end links cross
+    // the flanks between neighbouring passes, every one proved.
+    const LEAD: f64 = 120.0;
+    let lobe = |v: f64, th: f64| {
+        let x = 2.0 * (th - TAU * v / LEAD);
+        8.0 + 3.0 * (3.0 * x.cos()).tanh() / 3.0f64.tanh()
+    };
+    let facets = body(lobe, 0.0, 30.0, 10, 120);
+    let tool = ball(3.0);
+    let mut p = params(&tool, Some(2.5));
+    p.links = RotaryGuidedLinks::Spiral;
+    let guide = curve(13.0, |v| TAU * v / LEAD, 0.0, 30.0, 120);
+    let path = plan(&[guide], &facets, &p).expect("the rotor's spiral plans and is proved");
+    no_swept_gouge(&path, &facets, 1.5);
+    assert_eq!(count(&path, MoveKind::Plunge), 1, "{:?}", path.notes);
+    let n = passes(&path, 1.5).len();
+    assert!(says(&path, &format!("steer {n} passes")), "{n} passes: {:?}", path.notes);
+    assert!(says(&path, &format!("{} of {} end links stay in the cut", n - 1, n - 1)), "{:?}", path.notes);
+}

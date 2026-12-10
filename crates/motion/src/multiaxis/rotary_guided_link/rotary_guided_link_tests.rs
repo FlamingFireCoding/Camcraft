@@ -1,8 +1,9 @@
-//! The end link's swept-ball proof (#6464), read on its own: a chain
-//! that rides the end ground clear is proved; a chain whose chord
-//! cuts the corner through the part, or whose station sits inside the
-//! ball radius, is refused with the spot named. A mutation that lets
-//! the proof pass every chain turns these red.
+//! The end link's swept-ball proof and its jump law (#6464), read on
+//! their own: a chain that rides the end ground clear is proved; a
+//! chain whose chord cuts the corner through the part, or whose
+//! station sits inside the ball radius, is refused with the spot
+//! named; a chain that climbs a wall is refused, a slope is not. A
+//! mutation that lets either pass every chain turns these red.
 //!
 //! Provenance: our own fixture (a faceted cylinder about world Z).
 
@@ -68,4 +69,30 @@ fn a_link_that_sinks_inside_the_ball_radius_is_refused() {
     // The ball centre 1.9 off the cylinder, under its 2 mm radius.
     let e = prove(&chain(11.9, 0.2, 64)).expect_err("the sunk chain is refused");
     assert!(e.contains("inside the 2.000 mm ball radius"), "{e}");
+}
+
+/// Centres at station 20 and azimuth 0..0.2, their radius `rho(j / n)`.
+fn climb(rho: impl Fn(f64) -> f64, n: usize) -> Vec<Point3> {
+    (0..=n)
+        .map(|j| {
+            let f = j as f64 / n as f64;
+            let th = 0.2 * f;
+            Point3::new(rho(f) * th.cos(), rho(f) * th.sin(), 20.0)
+        })
+        .collect()
+}
+
+fn wall(c: &[Point3]) -> Result<(), String> {
+    let ax = z_axis();
+    refuse_wall(&ax, &basis(&ax).expect("the basis"), 2.0, c)
+}
+
+#[test]
+fn a_link_that_climbs_a_wall_is_refused_and_a_slope_is_not() {
+    // 2.4 mm up over 0.4 mm of azimuth at radius 12: a wall.
+    let e = wall(&climb(|f| 12.0 + 2.4 * f.clamp(0.4, 0.6) / 0.2 - 4.8, 50)).expect_err("the wall");
+    assert!(e.contains("within half a ball radius of travel"), "{e}");
+    assert!(e.contains("more than the 2.000 mm ball radius - a wall"), "{e}");
+    // The same rise spread over the whole link (2.4 mm of azimuth): a slope.
+    wall(&climb(|f| 12.0 + 2.4 * f, 50)).expect("the slope");
 }
