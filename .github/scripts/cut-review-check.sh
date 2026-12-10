@@ -5,14 +5,20 @@
 # Usage: cut-review-check.sh <owner/repo> <pr number> <tip, full 40-hex sha>
 # Prints the counted review (kind, id, login) and exits 0, or names the refusal
 # on stderr and exits 1. It reads the reviews and the plain comments of the PR
-# and takes the newest one that
+# and reads each one that
 #   - has `<!-- pr-reviewer: <tip> -->` as its first line, and
 #   - a collaborator posted (permission admin, maintain or write).
-# It refuses when there is none, and when that newest one requests changes,
-# says "Needs changes before merge" or "Not built", has no `Findings:` line,
-# has a `Findings:` line with a BLOCKER count other than 0, or has no `Agent:`
+# It refuses when there is none, and when any of them is a change request:
+# GitHub state CHANGES_REQUESTED, "Needs changes before merge", or a
+# `Findings:` line with a BLOCKER count above 0. A clean record of the same
+# tip never hides an earlier change request (review.md "An open change
+# request wins"): the request ends only with a clean counted review of a new
+# head, or with a withdrawal in prose, which this script cannot read; then
+# the tag stays refused and waits for the maintainer. It also refuses when
+# the newest of them says "Not built", has no `Findings:` line, has a
+# `Findings:` line with a BLOCKER count other than 0, or has no `Agent:`
 # line. A marker of an account without write access is a pre-check: it is
-# skipped, and it does not count.
+# skipped, and it does not count and does not block.
 # It does not read the evidence rows of the review level, the agent behind
 # the `Agent:` line, or an edit of the record: the merger checks those.
 # GH overrides the gh binary (the test uses a fake). Each gh error refuses.
@@ -51,8 +57,17 @@ comments=$("$gh" api --paginate "repos/$repo/issues/$pr/comments?per_page=100" -
 rows=$(printf '%s\n%s\n' "$reviews" "$comments" | LC_ALL=C sort -r) ||
   die "cannot sort the records of PR #$pr"
 
+# is_change_request <state> <body>: the record names one or more blockers.
+is_change_request() {
+  [ "$1" != "CHANGES_REQUESTED" ] || return 0
+  ! grep -qF "Needs changes before merge" <<<"$2" || return 0
+  grep -qE '^Findings:[[:space:]]+0*[1-9][0-9]*[[:space:]]+BLOCKER' <<<"$2"
+}
+
 found=""
 skipped=""
+# The rows are newest first: the first counted record is the newest one.
+# Each counted record is read, so that no clean record hides a change request.
 while IFS=$'\t' read -r when login id kind state b64; do
   [ -n "$when" ] || continue
   [ -n "${b64:-}" ] || die "cannot read a record of PR #$pr (time '$when')"
@@ -68,8 +83,17 @@ while IFS=$'\t' read -r when login id kind state b64; do
     die "cannot read the permission of $login on $repo"
   case "$perm" in
     admin | maintain | write)
-      found=1
-      break
+      if is_change_request "$state" "$body"; then
+        die "PR #$pr has an open change request on the gated tip $tip ($kind $id by $login): a clean record of the same tip does not end it (review.md 'An open change request wins'); it ends with a clean counted review of a new head, or with a withdrawal that this check cannot read, so the tag waits for the maintainer"
+      fi
+      if [ -z "$found" ]; then
+        found=1
+        n_kind=$kind
+        n_id=$id
+        n_login=$login
+        n_state=$state
+        n_body=$body
+      fi
       ;;
     *) skipped="$skipped $kind $id by $login (permission '$perm')" ;;
   esac
@@ -79,6 +103,11 @@ if [ -z "$found" ]; then
   die "PR #$pr has no counted review of the gated tip $tip: no review or comment of a collaborator starts with '$marker'${skipped:+ (not counted:$skipped)}"
 fi
 
+kind=$n_kind
+id=$n_id
+login=$n_login
+state=$n_state
+body=$n_body
 what="the newest counted review of $tip on PR #$pr ($kind $id by $login)"
 [ "$state" != "CHANGES_REQUESTED" ] || die "$what requests changes"
 if grep -qF "Needs changes before merge" <<<"$body"; then

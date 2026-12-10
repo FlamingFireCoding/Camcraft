@@ -106,7 +106,7 @@ expect accept "review 507 by alice"
 new_case newest-has-a-blocker
 clean_body "$tip" | add reviews 2026-12-01T10:00:00Z alice 509 COMMENTED
 blocker_body "$tip" | add reviews 2026-12-02T10:00:00Z owner 510 COMMENTED
-expect refuse "Findings: 1 BLOCKER"
+expect refuse "open change request on the gated tip $tip (review 510 by owner)"
 
 new_case newest-blocker-is-a-comment
 clean_body "$tip" | add reviews 2026-12-01T10:00:00Z alice 511 COMMENTED
@@ -116,7 +116,35 @@ expect refuse "comment 512 by owner"
 new_case clean-after-a-blocker
 blocker_body "$tip" | add reviews 2026-12-01T10:00:00Z owner 513 COMMENTED
 clean_body "$tip" | add reviews 2026-12-02T10:00:00Z alice 514 COMMENTED
-expect accept "review 514 by alice"
+expect refuse "open change request on the gated tip $tip (review 513 by owner)"
+
+# A withdrawal is prose that the check cannot read: a later clean record of
+# the same account on the same tip does not end the request either.
+new_case clean-of-same-account-after-blocker
+blocker_body "$tip" | add comments 2026-12-01T10:00:00Z alice 530 -
+clean_body "$tip" | add reviews 2026-12-02T10:00:00Z alice 531 COMMENTED
+expect refuse "comment 530 by alice"
+
+new_case blocker-between-two-clean-records
+clean_body "$tip" | add reviews 2026-12-01T10:00:00Z alice 532 COMMENTED
+blocker_body "$tip" | add reviews 2026-12-02T10:00:00Z owner 533 COMMENTED
+clean_body "$tip" | add comments 2026-12-03T10:00:00Z alice 534 -
+expect refuse "review 533 by owner"
+
+new_case non-collaborator-blocker-before-clean
+blocker_body "$tip" | add comments 2026-12-01T10:00:00Z mallory 535 -
+clean_body "$tip" | add reviews 2026-12-02T10:00:00Z alice 536 COMMENTED
+expect accept "review 536 by alice"
+
+new_case older-needs-changes-before-clean
+clean_body "$tip" | sed 's/^Ready to merge$/Needs changes before merge/' | add reviews 2026-12-01T10:00:00Z owner 537 COMMENTED
+clean_body "$tip" | add reviews 2026-12-02T10:00:00Z alice 538 COMMENTED
+expect refuse "review 537 by owner"
+
+new_case older-changes-requested-before-clean
+clean_body "$tip" | add reviews 2026-12-01T10:00:00Z owner 539 CHANGES_REQUESTED
+clean_body "$tip" | add reviews 2026-12-02T10:00:00Z alice 540 COMMENTED
+expect refuse "review 539 by owner"
 
 new_case blocker-of-an-older-sha-is-ignored
 clean_body "$tip" | add reviews 2026-12-01T10:00:00Z alice 515 COMMENTED
@@ -125,11 +153,11 @@ expect accept "review 515 by alice"
 
 new_case needs-changes-verdict
 clean_body "$tip" | sed 's/^Ready to merge$/Needs changes before merge/' | add reviews 2026-12-01T10:00:00Z alice 517 COMMENTED
-expect refuse "Needs changes before merge"
+expect refuse "open change request on the gated tip $tip (review 517 by alice)"
 
 new_case changes-requested-state
 clean_body "$tip" | add reviews 2026-12-01T10:00:00Z alice 518 CHANGES_REQUESTED
-expect refuse "requests changes"
+expect refuse "open change request on the gated tip $tip (review 518 by alice)"
 
 new_case not-built
 clean_body "$tip" | sed 's/^Ready to merge$/Not built - needs a maintainer look/' | add reviews 2026-12-01T10:00:00Z alice 519 COMMENTED

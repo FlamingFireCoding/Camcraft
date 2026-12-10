@@ -11,6 +11,28 @@ refuses when there is none, and when that newest one requests changes, says
 `Findings:` line with a BLOCKER count other than 0, or has no `Agent:` line.
 Each `gh` error refuses. The check runs in a dry run too.
 
+It also reads every older record of the tip, not only the newest. When one of
+them, from a collaborator, is a change request (GitHub state
+`CHANGES_REQUESTED`, "Needs changes before merge", or a `Findings:` line with a
+BLOCKER count above 0), it refuses, also when a later record of the same tip is
+clean (**An open change request wins**: a clean review of a different
+collaborator on the same head does not override the request).
+
+**Rework after review 6282084436 (BLOCKER: a later clean record hid a
+same-tip change request).** Chosen: refuse on each same-tip change request,
+whatever comes after it. Why: the request ends only with a clean counted
+review of a new head, or with a withdrawal in a comment, and the rule gives a
+withdrawal no fixed form that a script can read. A new head is a new tip, so a
+clean record of the same tip can never end the request. Dropped: (a) accepting
+a later clean record of the same account as a withdrawal; the withdrawal must
+come from the reviewer or an independent agent of its account with a reason,
+and a script cannot tell these apart, so this would pass a hidden request;
+(b) a new machine-readable withdrawal marker; that is a new message form,
+which only a process change on the maintainer's order can add. Cost: a
+withdrawn same-tip request still refuses the tag, and that cut then waits for
+the maintainer. This fails closed, which is the safe side for a tag that is
+never moved.
+
 **Why.** A tag is never moved, so a tag on a tip without its review cannot be
 undone. Until now the review was required in text only (`release.md` **The
 release PR**, the `release-cut` skill), and the merger checked it by hand.
