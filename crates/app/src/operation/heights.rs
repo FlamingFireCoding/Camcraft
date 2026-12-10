@@ -180,7 +180,8 @@ pub fn region_z(
         | OpParams::Deburr { top_z, .. } | OpParams::MultiAxisDeburr { top_z, .. } => resolve(*top_z),
         // The flow band has no section plane (#2826): the picks bound
         // its extent, so the shadow draws at no one level.
-        OpParams::RotaryFlow { .. } => None,
+        // The guided passes run the axial extent (#6462): no one level.
+        OpParams::RotaryFlow { .. } | OpParams::RotaryGuided { .. } => None,
         // The probe's station is its expected contact (#108).
         OpParams::Probe { target, .. } => Some(target[2]),
         // The plasma cut rides the plate's top (#670).
@@ -480,7 +481,9 @@ pub fn resolve_params_with(
         // the picks bound the band, so no top or bottom exists to
         // resolve. The resolved numbers are the radii the kernel
         // guards against the work's true radius (#2774).
-        OpParams::RotaryFlow { clearance_z, retract_z, .. } => (
+        // The guided passes read the same two radii (#6462).
+        OpParams::RotaryFlow { clearance_z, retract_z, .. }
+        | OpParams::RotaryGuided { clearance_z, retract_z, .. } => (
             req("Clearance Z", *clearance_z)?,
             None,
             None,

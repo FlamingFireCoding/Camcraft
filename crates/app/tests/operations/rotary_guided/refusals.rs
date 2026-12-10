@@ -1,0 +1,150 @@
+//! Rotary Guided's refusals at generate (#6462), each by its words:
+//! the gates the Rotary Flow arm runs, run for this kind too.
+//!
+//! - A pass whose own C span no whole-turn shift fits in a limited C
+//!   travel is refused by the C unwind law (`cl::unwind_c`, through
+//!   `rotary_gate::stamp_spindle_c`): the standing screw bar winds
+//!   about 440 degrees per pass, past a 400-degree travel. The control
+//!   (a 720-degree travel unwinds it at the links) waits for #6356 and
+//!   carries the known-fail marker of #6323.
+//! - On the microARC's A table, a stated A travel the passes turn past
+//!   blocks the post by name (the machine check), never posted.
+//! - Lead or lag is refused (the radial pose, until #6467's shank sweep).
+//! - A flat tool, a lateral shift on a fitted axis, and a line the
+//!   machine states no rotary on are refused by name.
+
+use camcraft_app::commands::{History, LoadMachine};
+use camcraft_app::machine::{AxisLimits, Machine};
+use camcraft_app::operation::OpParams;
+use flecs_ecs::prelude::World;
+
+use super::{MICROARC, generate};
+use crate::common::twisted_bar::{self, guided, hand_change, screw};
+
+/// A mill-turn bench whose spindle C about Z states `travel` and a rate.
+fn bench(travel: (f64, f64)) -> Machine {
+    let lin = |n: &str| AxisLimits { name: n.into(), feed: Some(4000.0), ..Default::default() };
+    Machine {
+        model: "Bench mill-turn".into(),
+        kind: Some("mill-turn".into()),
+        axes: vec![
+            lin("X"),
+            lin("Y"),
+            lin("Z"),
+            AxisLimits {
+                name: "C".into(),
+                rotary: true,
+                axis: Some([0.0, 0.0, 1.0]),
+                travel: Some(travel),
+                feed: Some(3600.0),
+                rapid: Some(7200.0),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }
+}
+
+/// The standing screw bar on the bench. The passes link at clearance
+/// (no retract radius): the unwind law reads its clear links on the
+/// path's largest radius, as for Rotary Flow (#2828).
+fn screw_on(travel: (f64, f64)) -> World {
+    let mut p = guided(0.0, None);
+    if let OpParams::RotaryGuided { retract_z, .. } = &mut p {
+        *retract_z = None;
+    }
+    twisted_bar::world(2, screw, p, |w, h: &mut History| {
+        h.execute(w, LoadMachine::new(w, "millturn.mch".into(), Some(bench(travel))).expect("bench"));
+    })
+}
+
+#[test]
+fn a_pass_that_spans_past_a_limited_c_travel_is_refused_by_the_unwind_law() {
+    let why = generate(&screw_on((-200.0, 200.0))).map(|_| ()).expect_err("a 440-degree pass held on a 400-degree C");
+    assert!(why.contains("Rotary Guided"), "the refusal names the kind: {why}");
+    assert!(why.contains("C travel -200.000..200.000 cannot hold it"), "the unwind law's words: {why}");
+}
+
+/// The control: the same passes unwind at their clearance links on a
+/// travel that holds one pass. Red until #6356 (#6323) lands: the
+/// kernel's exit FEEDS out to clearance as its last move, and the
+/// unwind law on this stack still reads that feed's end as cut reach,
+/// so no radial link counts as clear and the whole path is refused
+/// (safe, by name). #6356 teaches the law the exit-feed shape.
+#[test]
+#[ignore = "known-fail #6323 | operations | rotary_guided::refusals::a_720_degree_c_unwinds_each_guided_pass_at_its_links | a 720-degree C holds each pass"]
+fn a_720_degree_c_unwinds_each_guided_pass_at_its_links() {
+    let r = generate(&screw_on((-360.0, 360.0)));
+    // known-fail-assert
+    assert!(r.is_ok(), "a 720-degree C holds each pass: {:?}", r.as_ref().err());
+    let (path, _) = r.expect("checked");
+    let (lo, hi) = path.moves.iter().filter_map(|m| m.rotary).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), c| (l.min(c), h.max(c)));
+    assert!(lo >= -360.0 - 1e-9 && hi <= 360.0 + 1e-9, "every C inside the travel: {lo}..{hi}");
+}
+
+#[test]
+fn lead_or_lag_is_refused_until_the_shank_is_swept() {
+    let world = twisted_bar::world_on(0, hand_change, guided(5.0, None), MICROARC);
+    let why = generate(&world).map(|_| ()).expect_err("a lead held");
+    assert!(why.contains("Rotary Guided poses the tool on the radial only"), "{why}");
+}
+
+#[test]
+fn a_flat_tool_is_refused_by_name() {
+    let world = twisted_bar::world_on(0, hand_change, guided(0.0, None), MICROARC);
+    let mut h = History::default();
+    let tool = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0600-4FL").map(|(_, t)| t).expect("flat");
+    h.execute(&world, camcraft_app::commands::AddTool::new(&world, "EM-0600-4FL", tool).expect("tool"));
+    let e = camcraft_app::model::find_by_name(&world, "OP").expect("op");
+    let mut op = camcraft_app::model::operation_of(&world, &e).expect("operation");
+    op.tool = "EM-0600-4FL".into();
+    let why = camcraft_app::operation::generate(&world, &op, "OP").map(|_| ()).expect_err("a flat end mill held").to_string();
+    assert!(why.contains("Rotary Guided needs a ball-nose tool"), "{why}");
+}
+
+#[test]
+fn a_lateral_shift_on_a_fitted_axis_is_refused_by_name() {
+    // No machine and no stated axis: the fit states no front or back.
+    let mut p = guided(0.0, None);
+    if let OpParams::RotaryGuided { lateral_shift, .. } = &mut p {
+        *lateral_shift = 1.0;
+    }
+    let world = twisted_bar::world(0, hand_change, p, |_, _| {});
+    let why = generate(&world).map(|_| ()).expect_err("a shift on a fitted axis held");
+    assert!(why.contains("Rotary Guided: a lateral shift needs a stated rotation axis"), "{why}");
+}
+
+#[test]
+fn a_line_the_machine_states_no_rotary_on_is_refused_by_name() {
+    // The standing bar states its own Z line; the microARC's only
+    // rotary is the A about X - the letter gate refuses the turn.
+    let mut p = guided(0.0, None);
+    if let OpParams::RotaryGuided { stated_axis, .. } = &mut p {
+        *stated_axis = Some([0.0, 0.0, 1.0]);
+    }
+    let world = twisted_bar::world_on(2, hand_change, p, MICROARC);
+    let why = generate(&world).map(|_| ()).expect_err("a line with no rotary held");
+    assert!(why.contains("Rotary Guided turns the part about") && why.contains("states no rotary on that line"), "{why}");
+}
+
+#[test]
+fn a_limited_a_travel_on_the_microarc_blocks_the_post_by_name() {
+    // The microARC states no A travel (continuous). Stated at
+    // -30..30, the passes that turn A past it never post: the machine
+    // check names each move and the travel.
+    let text = camcraft_app::posting::builtin_machine_text(MICROARC).expect("shipped");
+    let mut m = camcraft_app::machine::parse_mch(text).expect("parses");
+    for a in m.axes.iter_mut().filter(|a| a.name == "A") {
+        a.travel = Some((-30.0, 30.0));
+    }
+    let world = twisted_bar::world(0, hand_change, guided(0.0, None), |w, h: &mut History| {
+        h.execute(w, LoadMachine::new(w, "arc4".into(), Some(m)).expect("machine"));
+    });
+    let mut h = History::default();
+    h.execute(&world, camcraft_app::commands::GenerateOperation::new(&world, "OP").expect("generate"));
+    let out = std::env::temp_dir().join(format!("camcraft_guided_a_travel_{}.nc", std::process::id()));
+    let posted = camcraft_app::posting::post_setup(&world, &out).map(|_| ()).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&out);
+    let why = posted.expect_err("a pass past the A travel posted");
+    assert!(why.contains("post blocked") && why.contains("the travel is -30.000..30.000"), "{why}");
+}

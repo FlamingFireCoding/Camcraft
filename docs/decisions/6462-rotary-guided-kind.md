@@ -1,0 +1,83 @@
+## #6462 - Rotary Guided (2/5): the operation kind
+
+**What was decided**
+
+1. **Stacked on #6461 and #6091.** The branch starts from the #6461
+   kernel head (`3343fa8c6`, itself on #6299) and merges
+   `issue/6076-side-chains` (PR #6091) for the multi-edge chain
+   grouping (`side_chains.rs`). The one conflict, the module list of
+   `crates/motion/src/multiaxis/mod.rs`, keeps both sides. Merge after
+   #6091 and #6461 (and their own parents #6299, #6356, #6335).
+2. **The kind appends.** `OpType::RotaryGuided` is ordinal and digest
+   tag 51, after Center Punch: stored kind ids never move. The params
+   are Rotary Flow's (tolerance, stepover or scallop, feed, plunge
+   feed, climb, clearance and retract radii, lateral shift, lead, lag,
+   max tilt, stated axis) plus `axial_window`, with no link style: the
+   kernel links with Lift only. The seed is a ball nose, climb on, no
+   window.
+3. **No project version step.** The file arm `rotary_guided`
+   (`RotaryGuidedDto`) is a new variant, as the laser profile and the
+   center punch were: an older reader fails on the unknown variant by
+   name (the v43 note in `file.rs`), and no older file names the arm,
+   so nothing migrates. Optional keys ride the file only when stated.
+4. **The axial window's frame.** `[from, to]` is in mm along the axis
+   from the work offset origin, with the axis's dominant component read
+   positive, so an X axis reads WCS X whichever way the judged line
+   points (`rotary_guided_arm::kernel_window`). The kernel's own window
+   is measured from the axis origin; the arm converts. An inverted or
+   non-finite window is refused by the sane door (the loader and the
+   command), and a window that misses the model by the kernel, by name.
+5. **Guides are the op's chain picks, joined end to end.** The arm
+   reads the selection through Rotary Flow's slot (`drive_chains_of`)
+   and #6091's grouping: picks that share a corner join into one guide.
+   Faces and points are refused at the pick (`mcp::pick::kind_door`)
+   and at generate. DXF sketch chains are refused, as for Rotary Flow:
+   a 2D drawing on the stock top has no azimuth about the rotary axis
+   that means what the user drew. 3D curves of the model (on or off its
+   surface) are taken.
+6. **The same gates as the Rotary Flow arm.** In order: the ball-nose
+   refusal; the stated axis through `axis_stated::judged_any_scoped`
+   (#2772), else the fit; a lateral shift refused on a fitted axis;
+   `rotary_gate::letter_gate`; the kernel; `plunge_solid::audit_posed`;
+   `rotary_gate::stamp_spindle_c` with `Unwind::Radial` (the kernel
+   links on the retract cylinder with the same emitter as Rotary Flow,
+   #2828); `rotary_traverse::judge_about` for the turret's first rapid.
+   Lead and lag stay refused by the kernel (radial pose until #6467).
+7. **The kind is on every list Rotary Flow is on** (verify's rest
+   scan, the leave law, the rotary lift of the field eye, the material
+   region and source, the fidelity and rotary laws, radial heights,
+   heights, the setup sheet, posting's heights, WCS rotation and flip
+   refusals, section mode, cutting feeds, the recipe and pick-kind
+   tables, `rotary_stated`, `fixture::rotary_axis_of`). Picks are
+   `NotTaken(PICK_OWED)`: user start and exit picks are #3330.
+8. **The UI shows the flow band's glyph** for the kind until #6463
+   draws its own; the ribbon lists it by its registry row.
+
+**Found and not fixed here**
+
+- **The C unwind and the kernel's feed-out exit.** The kernel's last
+  move feeds out to the clearance cylinder (#6323's law). The unwind
+  law on this stack reads that feed's end as cut reach, so on a
+  mill-turn with a stated C travel no radial link counts as clear and
+  every Rotary Guided program is refused by name (safe, never posted).
+  PR #6356 teaches `unwind_c` the exit-feed shape; with it, each pass
+  unwinds at its links. The control pin
+  `a_720_degree_c_unwinds_each_guided_pass_at_its_links` carries the
+  known-fail marker of #6323 until then.
+- **A retract radius below clearance on a C machine.** The unwind law
+  takes only the path's largest radius as clear, so Lift links on a
+  retract cylinder under the clearance are not rewind points (Rotary
+  Flow's law too). Refused by name.
+
+**Considered and dropped**
+
+- A project version step: the additive-variant precedent (laser,
+  punch) refuses older readers by name already.
+- Refusing lead and lag in the sane door: the door is a yes/no with no
+  words; the kernel's refusal names the reason in the panel.
+
+**Cost to change later**
+
+The window frame is one function (`kernel_window`). The arm is one file
+(`rotary_guided_arm.rs`, 163 lines); `generate.rs` holds a 20-line
+call.

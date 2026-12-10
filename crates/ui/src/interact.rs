@@ -1263,6 +1263,8 @@ pub(crate) fn height_planes(state: &State) -> Vec<HeightPlane> {
         // and the links are the kernel's own radial law. "Hop at
         // clearance, say nothing extra" is the honest answer.
         | operation::OpParams::RotaryFlow { .. }
+        // #6462: the guided passes' links ride the same radius.
+        | operation::OpParams::RotaryGuided { .. }
         // The probe travels at its clearance plane only (#108), and
         // so does the torch between contours (#670).
         | operation::OpParams::Probe { .. }
@@ -1515,7 +1517,8 @@ pub(crate) fn height_planes(state: &State) -> Vec<HeightPlane> {
         // axis (#2826) - never world Z planes: a radius drawn at a Z
         // would advertise a window the band does not have. The picked
         // chains bound it; nothing to paint here.
-        operation::OpParams::RotaryFlow { .. } => {}
+        // #6462: the guided passes' heights are the same radii.
+        operation::OpParams::RotaryFlow { .. } | operation::OpParams::RotaryGuided { .. } => {}
     }
     out.retain(|p| p.z.is_finite());
     out

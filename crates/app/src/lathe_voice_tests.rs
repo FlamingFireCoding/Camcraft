@@ -145,7 +145,9 @@ fn want(ty: OpType) -> Want {
         // #4587: the center punch, like the plasma profile's.
         | OpType::CenterPunch
         // #2826: the flow band is the rotary kinds' mill sibling.
-        | OpType::RotaryFlow => Want::Refused,
+        | OpType::RotaryFlow
+        // #6462: the guided passes are its sibling too.
+        | OpType::RotaryGuided => Want::Refused,
     }
 }
 
