@@ -126,28 +126,26 @@ pub(super) fn link_passes(lp: &Loop<'_>, fam: &Family, emit: &mut Emitter<'_>) -
             match out.last {
                 None => emit.open(first)?,
                 Some(l) => {
+                    // Only the first run of a pass meets the pass
+                    // before at an end; an air split inside a pass keeps
+                    // its Lift link.
                     let end = match held {
                         Some((pk, poff)) if lp.links == RotaryGuidedLinks::Spiral && j == 0 => {
                             ends += 1;
-                            Some(if pk + 1 == k {
-                                end_ramp(lp, (l, poff), (first, *off), k)
-                            } else {
-                                Err(format!("pass {} holds no cut to ride from", k - 1))
-                            })
+                            Some((pk, end_ramp(lp, (l, poff), (first, *off), k)))
                         }
                         _ => None,
                     };
                     match end {
-                        Some(Ok(ramp)) => {
+                        Some((_, Ok(ramp))) => {
                             ramps += 1;
                             out.capped |= ramp.depth_capped;
                             emit.pass(&ramp.centers)?;
                         }
-                        Some(Err(why)) => {
+                        Some((pk, Err(why))) => {
                             out.notes.push(format!(
-                                "{KIND}: the end link from pass {} to pass {k} at axial station {:.3} mm \
+                                "{KIND}: the end link from pass {pk} to pass {k} at axial station {:.3} mm \
                                  cannot stay in the cut ({why}) - it takes the Lift hop",
-                                k - 1,
                                 along(f.ax, l)
                             ));
                             emit.retract(l, lp.hop)?;
@@ -204,7 +202,14 @@ fn end_ramp(lp: &Loop<'_>, a: (Point3, f64), b: (Point3, f64), k: usize) -> Resu
         let c = f.ball(v, f.twist.phi(v) + a.1 + (b.1 - a.1) * s)?.ok_or_else(|| {
             GenError::Invalid(format!("the end ground holds air at axial station {v:.3} mm"))
         })?;
-        contact(f, c, k)?;
+        // The side of the ball and the shank: the swept-ball proof
+        // below reads only the ball, so this is the link's one guard
+        // against a face at or above the equator (a lug, a shoulder).
+        contact(f, c, k).map_err(|_| {
+            GenError::Invalid(format!(
+                "the link touches the part at or above the ball's equator at axial station {v:.3} mm"
+            ))
+        })?;
         Ok(c)
     };
     // A uniform seed over the blend; the walk bisects each span to the
@@ -267,6 +272,14 @@ pub(super) fn refuse_wall(ax: &Axis, basis: &Basis, r: f64, cs: &[Point3]) -> Re
 /// chord keeps the ball radius (less the oracle's float allowance)
 /// plus the drift of the radial pose between its two ends off every
 /// facet - the law `prove_path` reads over the posted moves.
+///
+/// A backstop that rarely binds: on ground that is locally convex
+/// about the axis the walk's own swept-ball test (`r + tol / 2`)
+/// already implies it. It binds on concave ground between stations
+/// (a chord that turns the pose more than the walk's midpoint test
+/// sees) and on the walk's depth-cap branch, which accepts down to
+/// the bare ball with no drift term. There it turns what would be a
+/// whole-program refusal by `prove_path` into a hop for this link.
 pub(super) fn prove_link(
     ax: &Axis,
     basis: &Basis,

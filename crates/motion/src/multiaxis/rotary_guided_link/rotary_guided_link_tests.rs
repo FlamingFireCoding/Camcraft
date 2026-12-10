@@ -3,13 +3,18 @@
 //! chain whose chord cuts the corner through the part, or whose
 //! station sits inside the ball radius, is refused with the spot
 //! named; a chain that climbs a wall is refused, a slope is not. A
-//! mutation that lets either pass every chain turns these red.
+//! mutation that lets either pass every chain turns these red. And
+//! the whole link read (`end_ramp`): a face square to the tangent of
+//! the ball's travel, at its equator, sends the link to the hop by
+//! the contact guard alone.
 //!
 //! Provenance: our own fixture (a faceted cylinder about world Z).
 
 use super::*;
+use crate::multiaxis::radial_drop::RadialDrop;
 use crate::multiaxis::rotary_flow_pass::boxes_of;
-use crate::multiaxis::rotary_flow_unwrap::basis;
+use crate::multiaxis::rotary_flow_unwrap::{basis, unwrap};
+use crate::multiaxis::rotary_guided_twist::{Twist, read_guide};
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -95,4 +100,69 @@ fn a_link_that_climbs_a_wall_is_refused_and_a_slope_is_not() {
     assert!(e.contains("more than the 2.000 mm ball radius - a wall"), "{e}");
     // The same rise spread over the whole link (2.4 mm of azimuth): a slope.
     wall(&climb(|f| 12.0 + 2.4 * f, 50)).expect("the slope");
+}
+
+/// A box lug: azimuth `th`, 0.3 mm either side across the radial,
+/// radius 9.5 to 13, stations `z0` to `z1`.
+fn lug(th: f64, z0: f64, z1: f64) -> Vec<Triangle> {
+    let (u, t) = (Point3::new(th.cos(), th.sin(), 0.0), Point3::new(-th.sin(), th.cos(), 0.0));
+    let q = |rho: f64, w: f64, z: f64| Point3::new(u.x * rho + t.x * w, u.y * rho + t.y * w, z);
+    let c = [q(9.5, -0.3, z0), q(13.0, -0.3, z0), q(13.0, 0.3, z0), q(9.5, 0.3, z0)];
+    let d = [q(9.5, -0.3, z1), q(13.0, -0.3, z1), q(13.0, 0.3, z1), q(9.5, 0.3, z1)];
+    let mut f = Vec::new();
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        f.push(Triangle::new(c[i], d[i], d[j]));
+        f.push(Triangle::new(c[i], d[j], c[j]));
+    }
+    f.extend([Triangle::new(c[0], c[2], c[1]), Triangle::new(c[0], c[3], c[2])]);
+    f.extend([Triangle::new(d[0], d[1], d[2]), Triangle::new(d[0], d[2], d[3])]);
+    f
+}
+
+/// The in-cut link at station 20 from azimuth 0 to 0.2 (a 2.4 mm
+/// stepover at the ball-centre radius 12), over `facets`, by the whole
+/// link read: the push-out, the contact guard, the walk, the jump law
+/// and the proof.
+fn link_over(facets: &[Triangle]) -> Result<PassOut, String> {
+    let (ax, r) = (z_axis(), 2.0);
+    let b = basis(&ax).expect("the basis");
+    let drop = RadialDrop::new(facets, &ax, r).expect("the drop");
+    let pts: Vec<Point3> = (0..=40).map(|i| Point3::new(12.0, 0.0, i as f64)).collect();
+    let guide = read_guide(1, &unwrap(&ax, &b, &pts), &pts, 1e-6, 2.0 * r).expect("the guide");
+    let twist = Twist::build(vec![guide], 2.0 * r, 12.01, 2f64.to_radians()).expect("the twist");
+    let grid: Vec<f64> = (0..=40).map(f64::from).collect();
+    let field = Field::new(&ax, &b, facets, &drop, &twist, r, 0.01, grid);
+    let boxes = boxes_of(facets);
+    let sense = SenseCtx::new(&ax, &b, facets, &boxes, r, (1.0, 0.0), 1.0);
+    let lp = Loop {
+        field: &field,
+        model: (facets, &boxes),
+        sense: &sense,
+        links: RotaryGuidedLinks::Spiral,
+        climb: true,
+        hop: 16.0,
+        tol: 0.01,
+    };
+    let end = |off: f64| field.ball(20.0, twist.phi(20.0) + off).expect("a station").expect("solid");
+    end_ramp(&lp, (end(0.0), 0.0), (end(0.2), 0.2), 2)
+}
+
+#[test]
+fn a_face_at_the_balls_equator_sends_the_link_to_the_hop() {
+    // Without the lug the link rides the bar.
+    let bar = cylinder();
+    link_over(&bar).expect("the bare link stays in the cut");
+    // A lug midway across, its face square to the axis 2.015 mm along
+    // it from the link's station: past the push-out's 2.01 mm (ball
+    // radius plus the chord margin), so no station moves and every
+    // chord clears the ball - but inside the touch band's 2.02 mm, at
+    // the ball's equator. Only the contact guard reads it.
+    let mut lugged = bar;
+    lugged.extend(lug(0.1, 22.015, 25.0));
+    let e = match link_over(&lugged) {
+        Ok(out) => panic!("the link past the lug stayed in the cut: {} stations", out.centers.len()),
+        Err(e) => e,
+    };
+    assert!(e.contains("the link touches the part at or above the ball's equator at axial station 20.000 mm"), "{e}");
 }

@@ -34,9 +34,11 @@
    radial pose between the two ends of the chord (`prove_link`). Only a
    link that passes all of these is emitted, as feed moves in the cut.
 5. **A blocked end takes the Lift hop and says so.** Air on the blend,
-   a refused push-out or contact, a walk refusal, the jump law, a
-   failed proof, or an empty pass between the two: each falls back to
-   the Lift hop. The note names the two passes, the axial station and
+   a refused push-out, a face at or above the ball's equator (the
+   contact guard, the link's only guard for the ball's side and the
+   shank: the proof reads the ball alone), a walk refusal, the jump law
+   or a failed proof: each falls back to the Lift hop, and its first
+   move is the feed retract out of the cut. The note names the two passes, the axial station and
    the reason. A summary note gives the count of end links that stay in
    the cut. `prove_path` still proves the whole program at the end.
 6. **Air splits keep their Lift links** in every option. Only the link
@@ -48,6 +50,14 @@
    ends and the conventional sense, the parted bar with air splits) were
    read off `84e77f3e4` before the change and are pinned
    (`one_way::the_default_links_are_the_program_the_kernel_rode_before_the_options`).
+
+8. **The proof is a backstop, kept.** On ground that is locally convex
+   about the axis the walk's own swept-ball test (`r + tol / 2`)
+   implies the `prove_path` law, so removing the call turns no test
+   red. It binds on concave ground between stations and on the walk's
+   depth-cap branch (which accepts down to the bare ball with no drift
+   term). There it turns a whole-program refusal into a hop for one
+   link.
 
 **Why**
 
@@ -87,6 +97,18 @@
   themselves ride (the program proved with every link in the cut once
   the pass law was used). It was stricter than the kernel's own law for
   no stated reason.
+- A separate "the pass before holds no cut" hop for a link across an
+  empty pass: no accepted part makes one (the kernel refuses a part
+  that leaves a whole pass in air), and such a link would meet the
+  air on its own blend and hop by that read.
+- A whole-program test for the contact guard: a face the link's band
+  reads while every pass misses it needs a feature between two passes
+  that no pass reaches, and the stepover is under a ball diameter.
+  Beyond the window end the kernel's station bins (`Field::new`) keep
+  facets within the ball radius plus ONE margin, while the band reads
+  two, so a face there sits in a band about 1e-6 mm wide. The guard is
+  pinned on the link read itself instead (`end_ramp` over a hand-built
+  field).
 - A link as a plain blend of the two end centres in cylinder
   coordinates (not pushed out): it would float over or cut into the
   ground between the passes. The proof would catch a cut, but a link

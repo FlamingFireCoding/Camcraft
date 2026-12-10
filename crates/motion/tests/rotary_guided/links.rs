@@ -191,6 +191,21 @@ fn a_blocked_end_takes_the_lift_hop_and_says_so() {
     // One plunge to open, and one for each hop: every other link stays
     // in the cut.
     assert_eq!(count(&path, MoveKind::Plunge), 1 + hops.len(), "{:?}", path.notes);
+    hops_leave_the_cut_at_feed(&path, 2.0);
+}
+
+/// Every hop leaves the cut by a feed retract along its radial to the
+/// hop cylinder (radius 16 here) before any rapid: no rapid starts in
+/// the cut.
+fn hops_leave_the_cut_at_feed(path: &Toolpath, r: f64) {
+    let opening = path.moves.iter().position(|m| m.kind == MoveKind::Plunge).expect("the opening plunge");
+    for (i, w) in path.moves.windows(2).enumerate().skip(opening) {
+        if w[1].kind == MoveKind::Rapid && w[0].kind != MoveKind::Rapid {
+            let c = center_of(&w[0], r).expect("a posed move");
+            assert_eq!(w[0].kind, MoveKind::Feed, "move {} before a rapid is not a feed", i + 1);
+            assert!((cyl(c).1 - 16.0).abs() < 1e-6, "a rapid starts at radius {} (move {}), in the cut", cyl(c).1, i + 2);
+        }
+    }
 }
 
 #[test]
@@ -214,4 +229,24 @@ fn spiral_links_ride_a_lobed_rotors_flanks_and_are_proved() {
     let n = passes(&path, 1.5).len();
     assert!(says(&path, &format!("steer {n} passes")), "{n} passes: {:?}", path.notes);
     assert!(says(&path, &format!("{} of {} end links stay in the cut", n - 1, n - 1)), "{:?}", path.notes);
+}
+
+#[test]
+fn an_air_split_inside_a_spiral_pass_keeps_its_lift_link() {
+    // The parted bar: every pass splits at the gap. Under Spiral only
+    // the links between passes ride the ends; each split keeps a Lift.
+    let mut facets = body(|_, _| 10.0, 0.0, 15.5, 5, 64);
+    facets.extend(body(|_, _| 10.0, 24.5, 40.0, 5, 64));
+    let tool = ball(4.0);
+    let mut p = params(&tool, Some(2.0));
+    p.links = RotaryGuidedLinks::Spiral;
+    let path = plan(&[helix(12.0, 80.0, 0.0, 40.0)], &facets, &p).expect("the parted bar plans");
+    no_swept_gouge(&path, &facets, 2.0);
+    let n = path.notes.iter().find_map(|l| l.split("steer ").nth(1)?.split(' ').next()?.parse::<usize>().ok());
+    let n = n.expect("the notes state the pass count");
+    assert!(says(&path, &format!("{n} air gap(s) split passes - each gap takes a Lift link")), "{:?}", path.notes);
+    assert!(says(&path, &format!("{} of {} end links stay in the cut", n - 1, n - 1)), "{:?}", path.notes);
+    // One plunge to open, one after each gap's Lift.
+    assert_eq!(count(&path, MoveKind::Plunge), 1 + n, "{:?}", path.notes);
+    hops_leave_the_cut_at_feed(&path, 2.0);
 }
