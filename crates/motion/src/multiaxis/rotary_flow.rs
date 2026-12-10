@@ -59,6 +59,7 @@ use super::rotary_flow_checks::{validate_axis, validate_facets, shift_note, vali
 use super::rotary_flow_cross::refuse_crossed_set;
 use super::rotary_flow_emit::Emitter;
 use super::rotary_flow_guard::prove_path;
+use super::rotary_flow_pair;
 use super::rotary_flow_pass::{boxes_of, flow_pass};
 use super::rotary_flow_ramp::{SeamLink, seam_link};
 use super::rotary_flow_sense::{SenseCtx, orient_band, orient_spiral};
@@ -278,6 +279,16 @@ pub fn rotary_flow(
     for k in 0..tracks.len() - 1 {
         let a = &tracks[k];
         let mut b = tracks[k + 1].clone();
+        // #6076 (the oval part's tool-no-fit): a closed side pair
+        // re-anchors vertex to vertex - the law, the why and the
+        // note stand with `reanchor_pair`. (`lap` keeps its own
+        // second boundary: `clean` has no entry to index.)
+        if !lap {
+            rotary_flow_pair::reanchor_pair(
+                k, a, &mut b, &clean[k], &clean[k + 1], ax, &basis, eps2,
+                &mut notes,
+            );
+        }
         let shift = if lap && k == 0 {
             0.0
         } else {

@@ -9,7 +9,9 @@ use crate::finishing3d::closest_pt_tri;
 use crate::geometry::{cube, Point3, Triangle};
 
 use super::super::rotary_flow_set::pass_count;
-use super::super::rotary_flow_unwrap::{align_pair, Unwrapped};
+use super::super::rotary_flow_unwrap::{
+    align_pair, Unwrapped,
+};
 use crate::tools::ToolKind;
 
 const TAU: f64 = std::f64::consts::TAU;

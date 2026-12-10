@@ -2903,6 +2903,16 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 Some(ls) => crate::multiaxis::axis_stated::judged_any_scoped(&material.facets, ls)?,
                 None => crate::multiaxis::axis::fit(&material.facets)?,
             };
+            // #6076: the sides' reads in one call - closure is the
+            // ANGULAR EXTENT (a side that does not wind a whole
+            // number of turns refuses the full wrap by name and the
+            // notes carry the fallback the band then takes, never a
+            // silent partial wrap), then the sides are walked at the
+            // pose-safe azimuth step (the flow pass's pose is the
+            // radial, and the swept-ball guard charges each move's
+            // own azimuth swing against the chord budget).
+            let mut chains = chains;
+            let closure_notes = super::side_chains::prepare(&mut chains, &ax, d * 0.5);
             let axis = crate::multiaxis::AxisControl {
                 lead_deg: *lead_deg,
                 lag_deg: *lag_deg,
@@ -2946,7 +2956,13 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                      machine whose C turns without limit"
                 )));
             }
-            let path = crate::multiaxis::rotary_flow(&chains, &material.facets, &ax, &fp, &axis)?;
+            let mut path = crate::multiaxis::rotary_flow(&chains, &material.facets, &ax, &fp, &axis)?;
+            // #6076: the program states its sides - the grouped picks
+            // (the same names the panel reads) and every side whose
+            // winding refused the full wrap, with the lap-band
+            // fallback it then takes.
+            path.notes.push(super::side_chains::sides_note(chains.len()));
+            path.notes.extend(closure_notes);
             super::plunge_solid::audit_posed(
                 "Rotary Flow", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,
             )?;
