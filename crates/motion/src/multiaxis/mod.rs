@@ -94,6 +94,7 @@ mod rotary_flow_set;
 mod rotary_flow_spiral;
 mod rotary_flow_unwrap;
 mod rotary_guided;
+mod rotary_guided_band;
 mod rotary_guided_family;
 mod rotary_guided_pass;
 mod rotary_guided_scan;

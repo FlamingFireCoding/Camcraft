@@ -1,0 +1,83 @@
+## #6466 - Rotary Guided (containment): an angular and a radial band
+
+**What was decided**
+
+1. **Two optional fields on `RotaryGuidedParams`.** `angular_band:
+   Option<(f64, f64)>` (start and end, degrees) and `radial_band:
+   Option<(f64, f64)>` (inner and outer ball-centre radius, mm). Both
+   `None` by default. The kind slice (#6462) exposes them.
+2. **The angular band is stated as angles, not as a `k` range.** The
+   offsets are measured from the twist curve `phi(v)`: offset 0 is the
+   pass that rides the guides (pass 1 of the default family). The pass
+   count depends on the stepover and the part, so a `k` range would
+   change meaning whenever the stepover changes; an angle picks the
+   same place in the profile every time.
+3. **The band runs the same family search, open instead of closed.**
+   The first pass is the band's start, the stepover search of #6461
+   runs to the band's end, and the end is always a pass, so both edges
+   of the band are cut. The uniform division is tried over the band
+   (`n` divisions, `n + 1` passes). The whole turn is the same code
+   with `Span::TURN` (from 0 to 2 pi, closed), and its arithmetic is
+   unchanged bit for bit (`0.0 + x`, `(2 pi - 0) / n`).
+4. **The radial band trims what is emitted; it does not re-plan.** The
+   family, the jump and equator guards and the chord walk are those of
+   the unbanded program. After the cut sense is set, each walked run is
+   cut where its chord crosses `r_lo` or `r_hi` (bisection on the
+   chord), and each stretch inside is its own run. The emitter already
+   links runs of one pass with a Lift link, so a re-entry takes one. The
+   swept-ball proof still covers every emitted move.
+5. **Refusals.** An empty band (end not after start, a non-finite
+   value, an outer radius not above 0) and an angular band of a whole
+   turn or more are refused before any work. A radial band that starts
+   above the largest ball-centre radius `R` is refused before the
+   family. A radial band that no walked centre enters is refused after
+   the walk, naming the radii the passes met. An angular band whose
+   every pass stands in air gets its own words in place of the plain
+   air refusal.
+6. **The notes say what is left.** The angular band names its offsets
+   and the degrees of the turn left uncut. The radial band names the
+   stretches above and below it that are left uncut and the radii met,
+   the re-entries that take a Lift link, and any stretch no longer than
+   the tolerance at its edge that was dropped.
+7. **The offset scan moved to its own file.** `rotary_guided_family.rs`
+   was 393 lines. The scan (`scan`, `advance`, `holds`, `reach_of`,
+   `SCAN`) moved unchanged to `rotary_guided_scan.rs` in its own commit,
+   so the family file takes the band and ends at 298 lines.
+
+**Why**
+
+- Angles from `phi` (2): the passes are translates of `phi`, so an
+  offset names one place in the profile along the whole part; that is
+  what a programmer means by "the flank".
+- Both band ends cut (3): a flank finish that stops a stepover short of
+  its edge leaves a step the next operation must find.
+- Trim, not re-plan (4): the issue defines the radial band on the walked
+  passes ("a pass that leaves the band ends there"). Relaxing the guards
+  or the spacing outside the band would plan passes whose unbanded form
+  was never proved, for a gain only #6467 (flank-normal axis) can use.
+- Refuse early where it is certain (5): a band above `R` can be known
+  before any pass; a band below every centre cannot be known until the
+  centres are pushed out.
+
+**Considered and dropped**
+
+- A `k` range for the angular band (2).
+- Masking out-of-band grid stations as air before the walk: the cut
+  would end at a grid station up to half a ball radius from the band's
+  edge, and the walk refuses air inside a span.
+- Skipping the jump and equator guards and the wall refusal outside the
+  radial band, so a screw with radial flank walls could have its root
+  cut: those flanks need #6467's flank-normal axis anyway; the guards
+  stay on the full rows (the stricter reading).
+- A new entry function (`rotary_guided_banded`) to keep the params
+  struct untouched for the parallel #6464 branch: two entry points for
+  one kind; the fields conflict with #6464 only as two adjacent added
+  fields.
+
+**Cost to change later**
+
+A `k` range or a step-count form of the angular band is a conversion in
+`Band::read`. Relaxing the guards outside the radial band means passing
+the band into `guard_row` and `gap`, and a new spacing argument for the
+band's edge. Both bands are off by default, so neither change moves a
+pinned program.

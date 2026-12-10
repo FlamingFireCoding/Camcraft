@@ -21,7 +21,9 @@
 //! every station. Each row the family takes is guarded at once
 //! (`rotary_guided_pass::guard_row`). A spacing that cannot advance
 //! past the chord tolerance is a wall across the passes, refused by
-//! name.
+//! name. An angular band (#6466) runs the same search from the band's
+//! start to its end instead of round the turn: both ends are passes,
+//! and the uniform division is of the band.
 //!
 //! Provenance: ball-centre (CL-surface) stepover control of
 //! iso-scallop finishing from public CAM literature; the adaptive
@@ -36,7 +38,8 @@ use super::axis::Axis;
 use super::radial_drop::RadialDrop;
 use super::rotary_flow_frame::{cyl_of, station, turn_radius};
 use super::rotary_flow_pass::{PUSH_CAP, PushFail, ball_center, boxes_of};
-use super::rotary_flow_unwrap::{Basis, TAU};
+use super::rotary_flow_unwrap::Basis;
+use super::rotary_guided_band::Span;
 use super::rotary_guided_pass::guard_row;
 use super::rotary_guided_scan::{advance, holds, reach_of};
 use super::rotary_guided_twist::{KIND, Twist};
@@ -205,23 +208,24 @@ pub(super) struct Family {
     pub uniform: bool,
 }
 
-/// The family that holds `step` between neighbouring passes at every
-/// station, refused by name above `cap` passes or at a wall across the
-/// passes.
-pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, GenError> {
+/// The family over the offsets of `span` (the whole turn, or an angular
+/// band from its start to its end, both cut, #6466) that holds `step`
+/// between neighbouring passes at every station, refused by name above
+/// `cap` passes or at a wall across the passes.
+pub(super) fn family(f: &Field<'_>, step: f64, cap: usize, span: Span) -> Result<Family, GenError> {
     let too_many = |n: usize| {
         GenError::Invalid(format!(
             "{KIND}: the {step:.3} mm stepover asks for more than {cap} passes around the part \
              ({n} so far) - raise the stepover or the tolerance, or state a larger pass cap"
         ))
     };
-    let mut offs = vec![0.0];
-    let mut rows = vec![f.row(0.0)?];
+    let mut offs = vec![span.from];
+    let mut rows = vec![f.row(span.from)?];
     guard_row(f, &rows[0], 1)?;
     loop {
         let k = rows.len() - 1;
         let (a, th) = (&rows[k], offs[k]);
-        let rest = TAU - th;
+        let rest = span.to - th;
         let reach = reach_of(f, a);
         let floor = (f.margin / reach).min(rest);
         let (dx, row) = advance(f, a, th, rest, step, reach)?;
@@ -246,8 +250,18 @@ pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, Gen
             ));
         }
         // The search reached the turn's end: pass 1 one turn on is the
-        // next pass, within the stepover - the family closes.
-        if th + dx >= TAU - 1e-12 {
+        // next pass, within the stepover - the family closes. A band's
+        // end is its last pass.
+        if th + dx >= span.to - 1e-12 {
+            if !span.closed {
+                if rows.len() >= cap {
+                    return Err(too_many(rows.len() + 1));
+                }
+                let end = f.row(span.to)?;
+                guard_row(f, &end, k + 2)?;
+                offs.push(span.to);
+                rows.push(end);
+            }
             break;
         }
         if rows.len() >= cap {
@@ -261,14 +275,17 @@ pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, Gen
     // station, between each pass and every offset up to the next, read
     // at the scan's resolution (always on a body of revolution, where
     // every gap is one function of the offset step).
-    for n in [offs.len(), offs.len() + 1] {
-        if n > cap {
+    // `n` divisions: `n` passes round a closed turn, `n + 1` across a band.
+    let (w, shut) = (span.to - span.from, usize::from(!span.closed));
+    let first = offs.len() - shut;
+    for n in [first, first + 1] {
+        if n + shut > cap {
             break;
         }
-        let u: Vec<f64> = (0..n).map(|k| TAU * k as f64 / n as f64).collect();
+        let u: Vec<f64> = (0..n + shut).map(|k| span.from + w * k as f64 / n as f64).collect();
         let urows = u.iter().map(|&o| f.row(o)).collect::<Result<Vec<Row>, _>>()?;
         let hold = |ok: bool, k: usize| -> Result<bool, GenError> {
-            Ok(ok && holds(f, &urows[k], u[k], TAU / n as f64, step * (1.0 + 1e-9))?)
+            Ok(ok && holds(f, &urows[k], u[k], w / n as f64, step * (1.0 + 1e-9))?)
         };
         if (0..n).try_fold(true, hold)? {
             for (k, row) in urows.iter().enumerate() {

@@ -5,12 +5,14 @@
 //! binary, one fixture module): the guide and twist laws (`guides`),
 //! the spacing laws (`spacing`), the flute and end laws (`flutes`) and
 //! every refusal by its words (`refusals`) share the part builders of
-//! `parts`.
+//! `parts`. The #6466 containment (the angular and radial bands, their
+//! refusals) is `containment`.
 //!
 //! Provenance: our own test layout (AGENTS.md "New tests join a
 //! directory suite"); the parts are elementary radial height fields
 //! and helicoids, built here.
 
+mod containment;
 mod flutes;
 mod guides;
 mod parts;

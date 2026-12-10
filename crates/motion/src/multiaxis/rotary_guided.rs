@@ -20,7 +20,8 @@
 //! move (`rotary_flow_guard::prove_path`).
 //!
 //! The area is the model's axial extent about the stated axis,
-//! clipped by an optional axial window. The tool pose is radial only:
+//! clipped by an optional axial window, and optionally contained by an
+//! angular and a radial band (`rotary_guided_band`, #6466). The tool pose is radial only:
 //! lead and lag are refused in this slice.
 //!
 //! Provenance: end-to-end helical finishing of rotors and screws from
@@ -45,6 +46,7 @@ use super::rotary_flow_guard::prove_path;
 use super::rotary_flow_pass::boxes_of;
 use super::rotary_flow_sense::SenseCtx;
 use super::rotary_flow_unwrap::{self, TAU};
+use super::rotary_guided_band::{Band, Tally};
 use super::rotary_guided_family::{Field, family};
 use super::rotary_guided_pass::{orient, walk_pass};
 use super::rotary_guided_twist::{KIND, Twist, lead_words, read_guide};
@@ -99,6 +101,14 @@ pub struct RotaryGuidedParams<'a> {
     /// The most passes one program may plan. `None`:
     /// [`ROTARY_GUIDED_MAX_PASSES`].
     pub max_passes: Option<usize>,
+    /// An angular band `(start, end)`, degrees: the pass offsets kept,
+    /// measured from the guides' twist `phi(v)` (#6466). Both ends are
+    /// passes. `None`: the whole turn.
+    pub angular_band: Option<(f64, f64)>,
+    /// A radial band `(inner, outer)`, mm: only the stretches of each
+    /// pass whose ball-centre radius lies within it are cut, and a
+    /// re-entry takes a Lift link (#6466). `None`: no limit.
+    pub radial_band: Option<(f64, f64)>,
 }
 
 impl RotaryGuidedParams<'_> {
@@ -198,6 +208,7 @@ pub fn rotary_guided(
     let r = validate_numbers_as(KIND, &flow)?;
     validate_axis(ax)?;
     validate_own(p, c)?;
+    let band = Band::read(p)?;
     if facets.is_empty() {
         return Err(GenError::Empty(format!("{KIND} found no model to machine")));
     }
@@ -229,6 +240,7 @@ pub fn rotary_guided(
     // area's largest mesh radius plus its own clears every facet, and
     // the push-out reaches it over the outermost vertex.
     let rho_max = radius_within(ax, facets, lo - r, hi + r) + r;
+    band.refuse_beyond(rho_max)?;
     let cell = (rotary_flow_unwrap::extent(facets) * DUST).max(1e-9);
     let eps2 = (4.0 * cell) * (4.0 * cell);
     let mut read = Vec::with_capacity(guides.len());
@@ -259,7 +271,7 @@ pub fn rotary_guided(
     let cap = p.max_passes.unwrap_or(ROTARY_GUIDED_MAX_PASSES);
     // The developed count at the largest radius (#6460): a floor the
     // surface count never undercuts by much - refused before any pass.
-    let developed = (TAU * rho_max / (1.0 + (rho_max * kmin).powi(2)).sqrt() / step).ceil();
+    let developed = ((band.span.to - band.span.from) * rho_max / (1.0 + (rho_max * kmin).powi(2)).sqrt() / step).ceil();
     if developed > cap as f64 {
         return Err(GenError::Invalid(format!(
             "{KIND}: the {step:.3} mm stepover asks for more than {cap} passes around the part \
@@ -269,19 +281,20 @@ pub fn rotary_guided(
     }
     let drop = RadialDrop::new(facets, ax, r)?.with_shift(p.lateral_shift)?;
     let field = Field::new(ax, &basis, facets, &drop, &twist, r, tol, grid);
-    let fam = family(&field, step, cap)?;
+    let fam = family(&field, step, cap, band.span)?;
     let boxes = boxes_of(facets);
     // The passes advance +theta: that is the uncut side of each pass.
     let sense = SenseCtx::new(ax, &basis, facets, &boxes, r, (1.0, 0.0), 1.0);
     let hop = p.retract.unwrap_or(p.clearance);
     let mut emit = Emitter::new(ax, &basis, c, r, p.clearance, p.feed, p.plunge_feed).named(KIND);
     let (mut last, mut capped, mut lone, mut splits, mut top) = (None, false, 0usize, 0usize, 0.0f64);
+    let mut tally = Tally::new();
     for (i, (off, row)) in fam.offs.iter().zip(&fam.rows).enumerate() {
         let mut walked = walk_pass(&field, *off, row, i + 1, tol, (facets, &boxes))?;
         orient(&sense, &mut walked.runs, p.climb, i + 1)?;
         (capped, lone) = (capped || walked.capped, lone + walked.lone);
         splits += walked.runs.len().saturating_sub(1);
-        for run in &walked.runs {
+        for run in &band.clip(&field, walked.runs, tol, &mut tally) {
             let Some(&first) = run.first() else { continue };
             top = run.iter().map(|&q| field.rho(q)).fold(top, f64::max);
             match last {
@@ -296,19 +309,17 @@ pub fn rotary_guided(
         }
     }
     let Some(l) = last else {
-        return Err(GenError::Empty(format!(
+        return Err(band.refuse_none(&tally).unwrap_or_else(|| GenError::Empty(format!(
             "{KIND} found no solid station under its passes - the area holds only air"
-        )));
+        ))));
     };
     // The exit feeds out along the last radial to clearance (#6323's
     // law): the last centre stands under stock never cut there.
     emit.retract(l, p.clearance)?;
     let mut notes: Vec<String> = shift_note_as(KIND, p.lateral_shift).into_iter().collect();
-    let gaps: Vec<f64> = (0..fam.offs.len())
-        .map(|k| fam.offs.get(k + 1).copied().unwrap_or(TAU) - fam.offs[k])
-        .collect();
+    let gaps = band.span.gaps(&fam.offs);
     let spread = if fam.uniform {
-        format!("evenly, {:.3} degrees apart", (TAU / fam.offs.len() as f64).to_degrees())
+        format!("evenly, {:.3} degrees apart", band.span.even(fam.offs.len()).to_degrees())
     } else {
         let (a, b) = gaps.iter().fold((f64::INFINITY, 0.0f64), |(a, b), &g| (a.min(g), b.max(g)));
         format!("unevenly, {:.3} to {:.3} degrees apart, to hold it on the flanks", a.to_degrees(), b.to_degrees())
@@ -345,6 +356,7 @@ pub fn rotary_guided(
             }
         }
     }
+    notes.extend(band.notes(&tally, tol));
     if splits > 0 {
         notes.push(format!("{KIND}: {splits} air gap(s) split passes - each gap takes a Lift link"));
     }
