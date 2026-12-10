@@ -9,11 +9,13 @@
 //!
 //! The offsets: pass `k` is `theta = phi(v) + theta_k`. The stepover
 //! is measured on the pushed-out ball centres, not on the developed
-//! cylinder: from pass `k`, the next offset is the largest one whose
-//! centres stand at most `step` from pass `k`'s centres, measured
-//! normal to pass `k`, at EVERY station (a safeguarded secant search
-//! against the stations already computed). On a flank the offsets
-//! close up; on a body of revolution they reduce to the uniform
+//! cylinder: from pass `k`, the next offset is the largest one before
+//! which every offset's centres stand at most `step` from pass `k`'s
+//! centres, measured normal to pass `k`, at EVERY station (a scan out
+//! in spans whose centres bend no more than the chord margin off their
+//! chords, then a safeguarded secant search inside the first bracket).
+//! On a flank the offsets close up; on a body of revolution they
+//! reduce to the uniform
 //! `2 pi / N`: the greedy count `N` sets the division, and the uniform
 //! division by `N` (or `N + 1`) is kept when it meets the stepover at
 //! every station. Each row the family takes is guarded at once
@@ -22,8 +24,9 @@
 //! name.
 //!
 //! Provenance: ball-centre (CL-surface) stepover control of
-//! iso-scallop finishing from public CAM literature; the secant
-//! search is textbook numerics. Our own composition. No vendor
+//! iso-scallop finishing from public CAM literature; the adaptive
+//! scan (the chord walk's midpoint test) and the secant search are
+//! textbook numerics. Our own composition. No vendor
 //! material consulted.
 
 use crate::geometry::{Point3, Triangle};
@@ -218,7 +221,7 @@ pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, Gen
         let k = rows.len() - 1;
         let (a, th) = (&rows[k], offs[k]);
         let rest = TAU - th;
-        let reach = a.iter().flatten().map(|&c| turn_radius(f.basis, f.rho(c))).fold(f.r, f64::max);
+        let reach = reach_of(f, a);
         let floor = (f.margin / reach).min(rest);
         let (dx, row) = advance(f, a, th, rest, step, reach)?;
         if dx < floor {
@@ -254,19 +257,19 @@ pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, Gen
         rows.push(row);
     }
     // The uniform division: kept when it holds the stepover at every
-    // station (always on a body of revolution, where every gap is one
-    // function of the offset step).
+    // station, between each pass and every offset up to the next, read
+    // at the scan's resolution (always on a body of revolution, where
+    // every gap is one function of the offset step).
     for n in [offs.len(), offs.len() + 1] {
         if n > cap {
             break;
         }
         let u: Vec<f64> = (0..n).map(|k| TAU * k as f64 / n as f64).collect();
-        let mut urows: Vec<Row> = Vec::with_capacity(n);
-        for &o in &u {
-            urows.push(f.row(o)?);
-        }
-        let ok = (0..n).all(|k| gap(&urows[k], &urows[(k + 1) % n]).0 <= step * (1.0 + 1e-9));
-        if ok {
+        let urows = u.iter().map(|&o| f.row(o)).collect::<Result<Vec<Row>, _>>()?;
+        let hold = |ok: bool, k: usize| -> Result<bool, GenError> {
+            Ok(ok && holds(f, &urows[k], u[k], TAU / n as f64, step * (1.0 + 1e-9))?)
+        };
+        if (0..n).try_fold(true, hold)? {
             for (k, row) in urows.iter().enumerate() {
                 guard_row(f, row, k + 1)?;
             }
@@ -276,40 +279,115 @@ pub(super) fn family(f: &Field<'_>, step: f64, cap: usize) -> Result<Family, Gen
     Ok(Family { offs, rows, uniform: false })
 }
 
+/// The offset scan's resolution: between two scan samples no centre
+/// of the pass moves farther than this fraction of the stepover.
+const SCAN: f64 = 0.25;
+
+/// What a scan out from pass `a` found: the last offset step whose
+/// gap was measured within `step` (with that gap and row), and the
+/// first step past it whose gap was not, when one was met.
+struct Scan {
+    lo: f64,
+    glo: f64,
+    lo_row: Row,
+    hi: Option<(f64, f64)>,
+}
+
+/// How far the centres of `m` stand from the chords between `a` and
+/// `b` (the farthest station), and the farthest any centre moves from
+/// `a` to `b` (stations solid in all three).
+fn bend(a: &Row, m: &Row, b: &Row) -> (f64, f64) {
+    let (mut off, mut far) = (0.0f64, 0.0f64);
+    for ((p, q), c) in a.iter().zip(m).zip(b) {
+        let (Some(p), Some(q), Some(c)) = (*p, *q, *c) else { continue };
+        let d = c - p;
+        let mid = Point3::new(p.x + 0.5 * d.x, p.y + 0.5 * d.y, p.z + 0.5 * d.z);
+        let e = q - mid;
+        (off, far) = (off.max(e.dot(e).sqrt()), far.max(d.dot(d).sqrt()));
+    }
+    (off, far)
+}
+
+/// Scans out from pass `a` (at `th`) up to `rest` and stops at the
+/// first sample whose gap exceeds `step` (or, with `settle`, at one
+/// whose gap lands within 1e-4 of `step`). Each span between two
+/// samples is taken only when no centre moves more than [`SCAN`]
+/// stepovers across it and every centre at its midpoint stands within
+/// the chord margin of its chord; a span that fails is halved, down to
+/// the chord margin's arc at `reach` (where a jump in the ground is
+/// sampled as it is). Distance to a pass is convex along a chord, so
+/// no offset inside a taken span stands farther from pass `a` than
+/// its farther end plus about that margin: the scan never steps past
+/// a crossing wider than that.
+fn scan(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, reach: f64, settle: bool) -> Result<Scan, GenError> {
+    let res = SCAN * step;
+    let (wide, fine) = ((res / reach).max(1e-12), (f.margin / reach).max(1e-12));
+    let mut out = Scan { lo: 0.0, glo: 0.0, lo_row: a.clone(), hi: None };
+    let mut h = wide;
+    loop {
+        let mut x = (out.lo + h).min(rest);
+        let mut row = f.row(th + x)?;
+        let mut mid = f.row(th + 0.5 * (out.lo + x))?;
+        loop {
+            let (off, far) = bend(&out.lo_row, &mid, &row);
+            if x - out.lo <= fine || (far <= res && off <= f.margin) {
+                break;
+            }
+            (x, row) = (0.5 * (out.lo + x), mid);
+            mid = f.row(th + 0.5 * (out.lo + x))?;
+        }
+        h = x - out.lo;
+        for (at, r) in [(out.lo + 0.5 * h, mid), (x, row)] {
+            let g = gap(a, &r).0;
+            if g > step {
+                out.hi = Some((at, g));
+                return Ok(out);
+            }
+            (out.lo, out.glo, out.lo_row) = (at, g, r);
+        }
+        if x >= rest || (settle && step - out.glo <= 1e-4 * step) {
+            return Ok(out);
+        }
+        h = (2.0 * h).min(wide);
+    }
+}
+
+/// Whether every offset from pass `a` (at `th`) up to `th + dx` holds
+/// `step` to pass `a`, read at the scan's resolution.
+fn holds(f: &Field<'_>, a: &Row, th: f64, dx: f64, step: f64) -> Result<bool, GenError> {
+    let s = scan(f, a, th, dx, step, reach_of(f, a), false)?;
+    Ok(s.hi.is_none() && s.lo >= dx)
+}
+
+/// The largest centre turn radius of a row (at least the ball radius).
+fn reach_of(f: &Field<'_>, a: &Row) -> f64 {
+    a.iter().flatten().map(|&c| turn_radius(f.basis, f.rho(c))).fold(f.r, f64::max)
+}
+
 /// The largest offset step from pass `a` (at `th`) whose centres keep
 /// `step` at every station, up to `rest` (the turn's end, where the
-/// next pass is pass 1 again): a safeguarded secant search from below
-/// (the gap grows near-linearly in the step, and the search never
-/// jumps past its first crossing), its answer always a step whose gap
-/// was measured within `step`.
+/// next pass is pass 1 again), before the FIRST crossing: the scan
+/// ([`scan`]) walks out until it meets one, and a safeguarded secant
+/// search then refines inside that bracket only. Its answer is always
+/// a step whose gap was measured within `step`.
 fn advance(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, reach: f64) -> Result<(f64, Row), GenError> {
-    let (mut lo, mut glo, mut lo_row) = (0.0f64, 0.0f64, a.clone());
-    let mut hi: Option<(f64, f64)> = None;
-    let mut x = (step / reach).min(rest);
+    let Scan { mut lo, mut glo, mut lo_row, hi } = scan(f, a, th, rest, step, reach, true)?;
+    let Some((mut h, mut gh)) = hi else {
+        return Ok((lo, lo_row));
+    };
     for _ in 0..48 {
+        if step - glo <= 1e-4 * step || h - lo <= 1e-9 * h.max(1e-12) {
+            break;
+        }
+        let s = lo + (h - lo) * (step - glo) / (gh - glo).max(1e-300);
+        let x = s.clamp(lo + 0.05 * (h - lo), h - 0.05 * (h - lo));
         let row = f.row(th + x)?;
         let g = gap(a, &row).0;
         if g <= step {
             (lo, glo, lo_row) = (x, g, row);
-            if step - g <= 1e-4 * step || x >= rest {
-                break;
-            }
         } else {
-            hi = Some((x, g));
+            (h, gh) = (x, g);
         }
-        x = match hi {
-            Some((h, gh)) => {
-                if h - lo <= 1e-9 * h.max(1e-12) {
-                    break;
-                }
-                let s = lo + (h - lo) * (step - glo) / (gh - glo).max(1e-300);
-                s.clamp(lo + 0.05 * (h - lo), h - 0.05 * (h - lo))
-            }
-            None => {
-                let grow = if glo > 0.0 { (step / glo).min(2.0) * 1.0001 } else { 2.0 };
-                (lo * grow).max(lo + 1e-12).min(rest)
-            }
-        };
     }
     Ok((lo, lo_row))
 }

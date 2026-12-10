@@ -2,7 +2,11 @@
 //! to a helical flute keeps each pass at one ball-centre radius; a
 //! mismatched guide is refused at the flight before any pass feeds
 //! down a wall; a tapered root is followed, and its held ends are
-//! entered at plunge feed.
+//! entered at plunge feed; an air gap inside the part splits every
+//! pass with a Lift link.
+//!
+//! Provenance: our own fixtures (helical strips, a cone, parted bars);
+//! nothing of vendor binaries.
 
 use camcraft_motion::cl::MoveKind;
 
@@ -43,10 +47,18 @@ fn a_mismatched_guide_is_refused_at_the_flight() {
     let mut p = params(&tool, Some(1.0));
     p.window = Some((PITCH + 2.0, 3.0 * PITCH - 2.0));
     let guide = helix(9.0, 3.0 * PITCH, PITCH, 3.0 * PITCH);
-    let e = refusal(&[guide], &facets, &p);
+    let err = plan(&[guide], &facets, &p).expect_err("the mismatched guide is refused");
+    let e = err.to_string();
     assert!(e.contains("Rotary Guided: pass 1 jumps"), "{e}");
     assert!(e.contains("in radius between neighbouring stations"), "{e}");
     assert!(e.contains("crosses a flight or drops into a flute"), "{e}");
+    // The refusal stands at a flight wall: its profile station (along
+    // the axis, less the helix's own advance at its azimuth) within a
+    // ball radius plus one grid step (1.5 mm) of a wall at 8 or 20.
+    let at = err.location().expect("the refusal names its station");
+    let s = (at.z - PITCH * cyl(at).0 / TAU).rem_euclid(PITCH);
+    let off = [8.0, 20.0].iter().map(|w| (s - w).abs()).fold(f64::INFINITY, f64::min);
+    assert!(off <= 1.5, "the refusal stands {off} mm from a flight wall (profile station {s})");
 }
 
 #[test]
@@ -79,5 +91,39 @@ fn a_tapered_root_is_followed_and_its_held_ends_are_entered_at_plunge_feed() {
     for m in plunges {
         assert_eq!(m.feed, Some(100.0), "a plunge at {:?}", m.to);
         assert!(m.to.z.abs() < 1e-6 || (m.to.z - 40.0).abs() < 1e-6, "a plunge off the end planes at {:?}", m.to);
+    }
+}
+
+#[test]
+fn an_air_gap_inside_the_part_splits_every_pass_with_a_lift_link() {
+    // Two bars of radius 10 with a 9 mm gap between them (stations
+    // 15.5 to 24.5): the grid stations 18 to 22 meet no facet within
+    // the ball radius.
+    let mut facets = body(|_, _| 10.0, 0.0, 15.5, 5, 64);
+    facets.extend(body(|_, _| 10.0, 24.5, 40.0, 5, 64));
+    let tool = ball(4.0);
+    let p = params(&tool, Some(1.5));
+    let path = plan(&[helix(12.0, 80.0, 0.0, 40.0)], &facets, &p).expect("the parted bar plans");
+    no_swept_gouge(&path, &facets, 2.0);
+    let rs = runs(&path, 2.0);
+    let n = path.notes.iter().find_map(|l| l.split("steer ").nth(1)?.split(' ').next()?.parse::<usize>().ok());
+    let n = n.expect("the notes state the pass count");
+    assert!(says(&path, &format!("{n} air gap(s) split passes - each gap takes a Lift link")), "{:?}", path.notes);
+    // Two runs per pass, each wholly on one bar.
+    assert_eq!(rs.len(), 2 * n, "{} runs for {n} passes", rs.len());
+    for run in &rs {
+        let below = run.iter().all(|q| q.z < 18.0);
+        let above = run.iter().all(|q| q.z > 22.0);
+        assert!(below || above, "a run crosses the gap: {:?} .. {:?}", run.first(), run.last());
+    }
+    // No move at feed crosses the gap: each pass leaves one bar on its
+    // radial and is linked to the other over the retract cylinder.
+    let mut from = path.moves.first().map(|m| m.to);
+    for m in &path.moves {
+        if let (Some(a), MoveKind::Feed | MoveKind::Plunge) = (from, m.kind) {
+            let crosses = (a.z < 18.0 && m.to.z > 22.0) || (a.z > 22.0 && m.to.z < 18.0);
+            assert!(!crosses, "a {:?} move crosses the gap from {a:?} to {:?}", m.kind, m.to);
+        }
+        from = Some(m.to);
     }
 }

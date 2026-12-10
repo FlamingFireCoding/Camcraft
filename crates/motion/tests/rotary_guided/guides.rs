@@ -3,6 +3,9 @@
 //! pass end to end through the 0-degree station at one cut sense; two
 //! guides with a gap blend the twist rate continuously and hold it
 //! past their ends.
+//!
+//! Provenance: our own fixtures (a cylinder and helix and quadratic
+//! twist guides); nothing of vendor binaries.
 
 use super::parts::*;
 
@@ -61,12 +64,18 @@ fn a_guide_that_changes_hand_runs_every_pass_end_to_end_through_the_reversal() {
     }
     assert!(says(&path, &format!("steer {n} passes")), "{:?}", path.notes);
     assert!(says(&path, "changes hand at axial station 20.0"), "{:?}", path.notes);
-    // The spacing holds everywhere, and at the 0-degree station it is
-    // the stepover itself, short only by the turn's whole division.
+    // The spacing holds everywhere. At the 0-degree station the passes
+    // run along the axis, so the spacing there is the whole chord of
+    // the uniform division at the ball-centre radius 12: 2 R sin(pi /
+    // n), the stepover rounded down to a whole count of passes (n - 1
+    // passes would stand wider than the stepover). Within the chord
+    // tolerance (0.01).
     let widest_all = widest(&rs, 1.5, 38.5);
     assert!(widest_all <= step + 0.01, "the passes stand {widest_all} apart");
+    let chord = |k: usize| 2.0 * 12.0 * (std::f64::consts::PI / k as f64).sin();
+    assert!(chord(n) <= step && chord(n - 1) > step, "{n} passes is not the least count for {step}");
     let at_zero = widest(&rs, 19.0, 21.0);
-    assert!(at_zero >= step * (n as f64 - 1.0) / n as f64 - 0.01, "{at_zero} at the 0-degree station");
+    assert!((at_zero - chord(n)).abs() <= 0.01, "{at_zero} at the 0-degree station, not {}", chord(n));
 }
 
 #[test]
