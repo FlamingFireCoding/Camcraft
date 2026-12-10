@@ -258,6 +258,7 @@ var compRadius = 0;        // nose radius (mm) for 2*R departure check
 var refused = {};
 var EPS = 0.0005;
 var inch = false;
+var activeFeedMode = "G99";
 var endUnitsNoted = false;
 
 // ------------------------------------------------------------ options
@@ -362,7 +363,7 @@ function xWord(r) { return has(r) ? "X" + fu(2 * r) : ""; }
 function zWord(z) { return has(z) ? "Z" + fu(z - orgZ) : ""; }
 function feedWord(f) {
   if (!has(f) || f <= 0) return "";
-  if (opt("feedMode", "G99") === "G98") {
+  if (activeFeedMode === "G98") {
     var wm = fm(f);
     if (Number(wm) === 0) { refuse("feed per minute under the program's least increment (F0)"); return ""; }
     return "F" + wm;
@@ -371,6 +372,12 @@ function feedWord(f) {
   var w = fr(f / sRpm);
   if (Number(w) === 0) { refuse("feed per revolution under the program's least increment (F0) - refused, never posted as no feed"); return ""; }
   return "F" + w;
+}
+function ensureFeedMode(mode) {
+  if (activeFeedMode !== mode) {
+    block([mode]);
+    activeFeedMode = mode;
+  }
 }
 function posed(p) {
   if (has(p.A) || has(p.B) || has(p.C)) {
@@ -493,7 +500,8 @@ function toolNote() {
 }
 
 function safeStartBlock() {
-  var words = ["G00", "G18", inch ? "G20" : "G21", "G40", "G80", opt("feedMode", "G99")];
+  activeFeedMode = opt("feedMode", "G99");
+  var words = ["G00", "G18", inch ? "G20" : "G21", "G40", "G80", activeFeedMode];
   if (!isClassic() && opt("ngcDiameterCode", true)) words.push("G172");
   block(words);
 }
@@ -779,6 +787,9 @@ function endPreamble() {
   stockRemovalAsk = "";
   tapLeft = false;
   spindleWait = false;
+  compOn = false;
+  compG = "";
+  compRadius = 0;
   afterOp();
 }
 
@@ -836,6 +847,7 @@ function onLinear() {
   var r = radiusOf(p.X, p.Y, "feed move");
   if (r === null) return;
   var cg = applyComp(r, p.Z);
+  ensureFeedMode(opt("feedMode", "G99"));
   modalR = r;
   lastR = r;
   lastZ = p.Z;
@@ -866,6 +878,7 @@ function meridianArc(p) {
       refuse("full-circle arc in one block is not confirmed on the classic Haas lathe control - split the arc");
       return;
     }
+    ensureFeedMode(opt("feedMode", "G99"));
     // Split full circle into two 180-degree arcs on NGC for safety on both controls.
     var midR = 2 * rc - r0;
     var midZ = 2 * c.K - p.StartZ;
@@ -897,6 +910,7 @@ function meridianArc(p) {
     return;
   }
   modalR = r1; lastR = r1; lastZ = p.Z;
+  ensureFeedMode(opt("feedMode", "G99"));
   block([
     cw ? "G02" : "G03",
     xWord(r1), zWord(p.Z),
@@ -956,6 +970,7 @@ function threadHalfTurn(p) {
     refuse("continuous threading chip-break dip is not supported on the Haas lathe post");
     return;
   }
+  ensureFeedMode("G99"); // G32 requires G99 (OM p184; NGC p373)
   var words = ["G32", zWord(p.Z), "F" + fl(lead)];
   if (has(p.StartAngle) && Number(p.StartAngle) !== 0) {
     var qa = Math.round(Number(p.StartAngle) * 1000);
@@ -1024,6 +1039,7 @@ function onThreadCycle() {
   var exitM = String(opt("threadExitChamfer", "M23"));
   if (exitM === "M23" || exitM === "M24") block([exitM]);
 
+  ensureFeedMode("G99"); // G76 requires G97 and G99 (NGC p406)
   block(["G00", xWord(r0), zWord(p.Z)]);
   var ang = Math.round(p.InfeedAngle);
   var pMethod = String(opt("g76InfeedMethod", "P1"));
@@ -1096,6 +1112,10 @@ function onCycle() {
 
   if (ct === "BACKBORE") { refuse("back-boring cycle - no such face cycle on a Haas 2-axis lathe"); return; }
   if (ct === "TAP") {
+    if (cssOn || sCss > 0) {
+      refuse("tapping (G84) in G96 (constant surface speed) is not allowed - use G97 constant rpm");
+      return;
+    }
     if (tapLeft || spinRev) {
       refuse("left-hand tapping is not supported on this Haas lathe post");
       return;
@@ -1127,8 +1147,9 @@ function onCycle() {
   // G74 centre-line peck drill (one-shot, no I, no D)
   if ((ct === "PECK" || ct === "DEEP") && opt("peckDrillCycle", "G83") === "G74") {
     if (compOn) { refuse("cancel tool nose compensation (G40) before G74"); return; }
+    ensureFeedMode(opt("feedMode", "G99"));
     block(["G74", xWord(r), zWord(p.Z), "K" + fu(p.Q), feedWord(p.FeedRate)]);
-    cycX = p.X; cycY = p.Y; cycR = has(p.R) ? Number(p.R) : Infinity;
+    cycX = p.X; cycY = p.Y; cycR = rVal;
     seatKnown = true;
     inCycle = true;
     cycleOneShot = true;
@@ -1141,13 +1162,14 @@ function onCycle() {
   else if (ct === "BORE" || ct === "REAM") g = dwellSec > 0 ? "G89" : "G85";
   else if (dwellSec > 0) g = "G82";
 
+  ensureFeedMode(g === "G84" ? "G99" : opt("feedMode", "G99"));
   var words = [g, xWord(r), zWord(p.Z), "R" + fu(rVal - orgZ)];
   if (g === "G83") words.push("Q" + fu(p.Q));
   if (dwellSec > 0 && g !== "G84") words.push("P" + fsec(dwellSec));
   words.push(feedWord(p.FeedRate));
   block(words);
 
-  cycX = p.X; cycY = p.Y; cycR = has(p.R) ? Number(p.R) : Infinity;
+  cycX = p.X; cycY = p.Y; cycR = rVal;
   seatKnown = true;
   inCycle = true;
   cycleOneShot = false;

@@ -304,3 +304,65 @@ fn canned_cycles_g81_g82_g83_g84_g74_and_one_block_g76() {
     let g76 = post(&g76_recs, Some(HaasControl::Ngc), json!({ "Threading": "G76" }));
     assert!(g76.program.contains("M23\nG00 X22. Z3.\nG76 X18.16 Z-20. K0.92 D0.25 A60 P1 F1.5\n"), "{}", g76.program);
 }
+
+#[test]
+fn threading_g32_and_g76_force_g99_under_g98_feed_mode() {
+    // G32 under feedMode: "G98": forces G99 before the first G32 pass, then restores G98 for G01.
+    let g32_recs = vec![
+        Record::Param { name: "SpindleSpeed".into(), value: json!(800.0) },
+        Record::Tool { number: 5, name: "THREAD".into() },
+        Record::Section { begin: true },
+        mv(MoveKind::Rapid, 9.5, 0.0, 3.0, None),
+        Record::Move(MoveRec {
+            kind: MoveKind::Feed,
+            x: -9.5,
+            y: 0.0,
+            z: 2.25,
+            feed: Some(1200.0),
+            center: Some((0.0, 0.0)),
+            ccw: false,
+            plane: ArcPlane::Xy,
+            abc: None,
+        }),
+        mv(MoveKind::Rapid, 12.0, 0.0, 2.25, None),
+        mv(MoveKind::Feed, 12.0, 0.0, 5.0, Some(200.0)),
+        Record::Section { begin: false },
+    ];
+    let g32 = post(&g32_recs, Some(HaasControl::Ngc), json!({ "feedMode": "G98" }));
+    assert!(g32.program.contains("G00 G18 G21 G40 G80 G98 G172\n"), "{}", g32.program);
+    assert!(g32.program.contains("G99\nG32 Z2.25 F1.5\n"), "G99 before G32:\n{}", g32.program);
+    assert!(g32.program.contains("G98\nG01 X24. Z5. F200.\n"), "G98 restored after G32:\n{}", g32.program);
+
+    // G76 under feedMode: "G98": forces G99 before G76.
+    let g76_recs = vec![
+        Record::Param { name: "SpindleSpeed".into(), value: json!(800.0) },
+        Record::Tool { number: 5, name: "THREAD".into() },
+        Record::Section { begin: true },
+        Record::Thread(Some(ThreadRec {
+            start: [11.0, 0.0, 3.0],
+            end: [9.08, 0.0, -20.0],
+            major_diameter: 20.0,
+            minor_diameter: 18.16,
+            lead: 1.5,
+            height: 0.92,
+            first_depth: 0.25,
+            min_depth: 0.05,
+            finish_allowance: 0.05,
+            infeed_angle: 60.0,
+            spring_passes: 2,
+            pull_out: 0.0,
+            hand: ThreadHand::Right,
+            alternating: false,
+            repeat_each_depth: false,
+            chip_break_dips: false,
+            start_in_air: true,
+        })),
+        Record::Thread(None),
+        Record::Section { begin: false },
+    ];
+    let g76 = post(&g76_recs, Some(HaasControl::Ngc), json!({ "feedMode": "G98", "Threading": "G76" }));
+    assert!(g76.program.contains("G00 G18 G21 G40 G80 G98 G172\n"), "{}", g76.program);
+    let g99_pos = g76.program.find("G99\n").expect("G99 before G76");
+    let g76_pos = g76.program.find("G76 X18.16").expect("G76 block");
+    assert!(g99_pos < g76_pos, "G99 must precede G76:\n{}", g76.program);
+}

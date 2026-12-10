@@ -1,8 +1,8 @@
 //! End-to-end dry-run programs for `assets/posts/haas-lathe.cps` (#6330):
 //! generates and posts real turning operations for every operation type named
-//! in issue #6330 (facing, profile rough, profile finish, groove, part-off,
-//! axial drill, axial peck drill, axial tap, and thread) on both classic and
-//! NGC control variants.
+//! in issue #6330 (facing, profile rough, profile finish on both classic and
+//! NGC; groove, part-off, axial drill, axial peck drill, axial tap, and G32 /
+//! one-block G76 threading on NGC).
 //!
 //! Gate map: covers assets/posts/haas-lathe.cps, app::posting (LATHE_POSTS,
 //! BUILTINS, stream_records), post::engine.
