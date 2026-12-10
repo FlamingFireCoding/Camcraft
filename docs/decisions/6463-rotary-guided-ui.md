@@ -2,6 +2,12 @@
 
 **What was decided**
 
+0. **The glyph and the page moved to #6462.** The UI suite holds every
+   kind to its own glyph and to tab guards that match its fields, so
+   #6462 could not be green without them (see its decision 8). Items 1
+   to 4 and 7 describe them as they stand; this PR adds the guide
+   chips' wording on the page and the Geometry tab, the page test, the
+   guide and the catalog case.
 1. **The page has its own module.** `multiaxis_page.rs` is at 404
    lines, so the kind's fields live in `rotary_guided_page.rs` (81
    lines), dispatched from `params_page.rs` next to the rotary page. The
