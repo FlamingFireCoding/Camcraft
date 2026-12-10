@@ -63,7 +63,10 @@ support open chains with their own restrictions.
 A whole profile is refused as the source of 2D Pocket, Adaptive and
 Offset. Pick the intended closed chains or a layer instead.
 Slot and Trochoidal slot require one picked slot outline or centerline,
-not the whole profile. Wire Contour, outside the milling group, supports
+not the whole profile. One operation cuts one chain: make one operation
+for each slot of a layer. A centerline can be straight or curved (lines
+and tangent arcs, see Slot below). A closed chain is always read as a
+slot outline, never as a centerline. Wire Contour, outside the milling group, supports
 one picked closed chain subject to its wire and stock checks.
 A profile has no model top or bottom: use stock or fixed height
 references. Tilted 3+2 operations on profiles are refused.
@@ -818,6 +821,21 @@ between them. The choice changes only the start side and the ring order:
 Each cut of the full tool width is named on the path. Read these notes
 before you post.
 
+**Start point and Exit point** (Lead in / Lead out tab) set where each
+level enters and leaves. Type model X and Y, or click **Pick start** or
+**Pick exit** and then click the viewport.
+
+- The first ring of each level starts at its point nearest the start
+  point. A plunge, a helix or a ramp goes down there. An Arc entry goes
+  down in air outside the stock, and its arc meets the ring there.
+  **Pass starts at** selects which ring is first.
+- The last ring of each level runs on to its point nearest the exit
+  point, and the tool lifts there.
+- A point can be up to 1.5 tool diameters from its ring. A farther point,
+  or an entry that does not fit there, is refused by name. The point is
+  not moved.
+- A tilted (3+2) 2D Offset does not take these points.
+
 **Approach distance** (**Lead in / Lead out** tab, group **Approach**)
 applies when **Pass starts at** is **Inside** or **Outside**. It is the
 distance outside the stock edge at which the tool goes down to the cut
@@ -946,6 +964,19 @@ typed in or seeded from suitable picked slot geometry;
 Slot cuts one continuous pass at each depth. It follows the centreline
 when the cutting width equals the tool diameter. A wider cut joins the
 rows and finishes with a lap along the walls.
+
+**Curved centerline from a DXF profile.** Pick one open chain of lines
+and tangent arcs. The slot ends seed from the chain ends, and the typed
+width stands. Slot and Trochoidal slot follow the chain, and the machine
+area is the channel that the width sweeps along it. These are refused by
+name: a sharp corner in the chain ("the picked centerline has a sharp
+corner"), an arc tighter than half the slot width ("the picked
+centerline bends at a radius of ..."), and a slot narrower than the
+tool. On a curved centerline, end extensions, a round floor, start or
+exit picks, a pre-drilled entry and arc turns at row ends are not
+available yet. On a bend, Trochoidal slot can refuse loops that fill the
+whole channel ("the centre line turns too tightly for loops this
+wide"): set a loop width a little under the channel.
 
 On **Passes**, turn on **Arc turns at row ends** to round the corners
 where the slot rows join. **Arc radius = tool radius** is the automatic
