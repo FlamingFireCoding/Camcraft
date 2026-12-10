@@ -209,6 +209,33 @@ fn a_flat_level_on_an_open_floor_stays_in_its_band() {
     }
 }
 
+/// Posts whose tops are Z-2.8 and Z-7.8: with 0.3 leave their levels are
+/// Z-2.5 and Z-7.5, the planes a half-step ladder would have. The ladder
+/// of this op is the 5 mm one (Z-5, Z-10), so both levels stay flat
+/// bands: a height that matches a finer ladder is no regular plane.
+#[test]
+fn flat_levels_do_not_turn_into_a_half_step_ladder() {
+    let mut f = box_facets([0.0, 0.0, -12.0], [80.0, 40.0, -10.0]);
+    f.extend(box_facets([8.0, 8.0, -10.0], [22.0, 22.0, -2.8]));
+    f.extend(box_facets([40.0, 8.0, -10.0], [54.0, 22.0, -7.8]));
+    let mut p = params(0.3);
+    p.bottom_z = -10.0;
+    p.top_z = 0.0;
+    let path = pocket3d(&f, &post_footprint(), &p).expect("posts plan");
+    let band = 5.0 + 0.3 + 1e-3;
+    let posts = [(-2.5, [8.0, 8.0, 22.0, 22.0]), (-7.5, [40.0, 8.0, 54.0, 22.0])];
+    for (z, post) in posts {
+        let moves: Vec<_> = feed_at(&path, z).collect();
+        assert!(!moves.is_empty(), "Z{z} cuts its post top");
+        for m in moves {
+            for q in [m.from, m.to] {
+                let d = dist_out(q.x, q.y, post[0], post[1], post[2], post[3]);
+                assert!(d <= band, "Z{z} feed at ({:.2}, {:.2}) is {d:.2} mm off its post", q.x, q.y);
+            }
+        }
+    }
+}
+
 /// Closed pocket, walls up to Z0, one post whose top is Z-2. The stock
 /// outside that post stands at Z0 until a level cuts the whole floor.
 fn walled_post() -> Vec<Triangle> {

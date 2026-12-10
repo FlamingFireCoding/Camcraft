@@ -24,6 +24,31 @@ over the next plane (#5446 review, the rest catalog plate). A band level
 enters as each other closed level: the ladder's entry law, and the
 cleared plane of the last whole level for the rapids.
 
+The band keeps the air beside the stock too: the footprint outside each
+stock outline the run knows (the air band of #1950 and #5445). No stock
+stands there, so it adds no lap. It keeps the entries that the whole
+level had: a face mill that may not plunge into stock enters a flat level
+from the air, and restarts its parted rings there (review of edc606e1).
+Dropped: a separate access corridor from the air to an inner band. It
+would cut stock that the band does not ask for.
+
+A shell run (the offset shell) keeps each flat level whole, as before
+#5446. A shell level dips up to one stepdown under its plane where the
+part is lower, and that holds only where each plane above cleared the
+region. Under a band the next plane then took two stepdowns plus the
+stock over the band in one plunge (the 70 mm stock of the #1774 pin:
+a 6 mm plunge against a 3 mm stepdown, review of edc606e1). A shell
+level is not a lap at the flat height: it follows the relief down.
+Dropped: a dip floor per column from the last whole level. It needs the
+cleared height under every point, which the ladder does not hold.
+
+The ladder hands its regular step to the band law with the Z list
+(`cut_levels` takes the same step). Guessing the ladder back from the
+heights failed when the flat levels fell on the planes of a finer ladder:
+Z-2.5 and Z-7.5 between the 5 mm planes read as a half-step ladder, and
+both flat levels then cut the whole region (review of edc606e1). The
+rotary air split hands no step and gets no bands.
+
 Dropped: deleting the nearby ladder plane. The rest of the region still
 needs that step. Dropped: hanging a polygon off the Z list. Callers that
 only want the heights would all grow a region argument.

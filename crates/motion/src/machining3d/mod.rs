@@ -31,8 +31,8 @@
 //! floor at `bottom_z` comes out exact, the last level snapped there by
 //! the same `cut_levels` law the 2.5-D pockets use). A flat up-facing face
 //! adds its own level at `face + stock_to_leave` (#2088). That level cuts
-//! only the face plus the tool's radial reach inside the part section's
-//! bounds, and keeps stock and air outside those bounds (#5446). A ladder plane within
+//! only the face plus the tool's radial reach, and the air outside the
+//! stock outlines, where it is entered from (#5446). A ladder plane within
 //! one axial allowance under the flat gives that band
 //! to the flat level and keeps the stepdown everywhere else. The ε probe means a
 //! shelf within one lattice micron of the plane is cut tangentially -

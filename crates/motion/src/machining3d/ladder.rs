@@ -79,7 +79,7 @@ pub(super) fn ladder(
     facets: &[Triangle],
     footprint: &Region,
     p: &Pocket3DParams,
-    zs: &[f64],
+    (zs, step): (&[f64], Option<f64>),
     rest: Option<(&Columns<'_>, &[f64])>,
     mask: Option<&Columns<'_>>,
     start: Point3,
@@ -139,7 +139,8 @@ pub(super) fn ladder(
     let (band, clear) = (stock.map(|s| s.band), stock.and_then(|s| s.clear));
     let plan_stock = band.filter(|s| s.offset(r).and_then(|g| g.difference(footprint)).is_ok_and(|d| d.is_empty()));
     level_seam::say_z(&mut b, picks);
-    let flats = super::floor_levels::FlatPlan::new(facets, p, zs, r)?; // #5446
+    // #5446: a flat level cuts its band; a shell level (dips under its plane) keeps it whole.
+    let flats = super::floor_levels::FlatPlan::new((facets, footprint), p, (zs, step.filter(|_| !shell)), r, [band, clear])?;
     crate::progress::expect(zs.len()); // #4444: one progress step per level
     for &z in zs {
         crate::cancel::check()?; // #3035: a cancelled job stops at the next level

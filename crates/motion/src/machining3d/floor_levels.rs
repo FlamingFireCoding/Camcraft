@@ -73,24 +73,17 @@ pub(super) struct FlatBand {
     pub cover: Region,
 }
 
-/// The regular ladder planes inside `zs`: the coarse step, or half of
-/// it when `zs` is a rest ladder (that list is the larger subset).
-/// Empty when `zs` matches neither, and the caller then leaves every
-/// level alone.
-pub(super) fn regular_planes(p: &Pocket3DParams, zs: &[f64]) -> Result<Vec<f64>, GenError> {
-    let coarse = coarse_step(p);
-    let mut best = Vec::new();
-    for step in [coarse, coarse * 0.5] {
-        if !(step.is_finite() && step > 0.0) {
-            continue;
-        }
-        let planes = cut_levels_under(p.top_z, p.links.approach.stock_top, p.bottom_z, step)?;
-        let subset = planes.iter().all(|q| zs.iter().any(|z| close(*z, *q)));
-        if subset && planes.len() > best.len() {
-            best = planes;
-        }
+/// The regular ladder planes of the step that [`cut_levels`] was given.
+/// The caller hands that step on with the list, so a flat level whose
+/// height matches a plane of some other ladder (a half step, a finer
+/// mode) is still a flat level (#5446 review). `None`: the list has no
+/// flat levels (the rotary air split), and every level is left alone.
+fn regular_planes(p: &Pocket3DParams, step: Option<f64>) -> Result<Vec<f64>, GenError> {
+    match step {
+        Some(s) if s.is_finite() && s > 0.0 => Ok(cut_levels_under(p.top_z, p.links.approach.stock_top, p.bottom_z, s)?),
+        Some(s) => Err(GenError::Invalid(format!("flat floor levels: the ladder step {s} is not a positive length"))),
+        None => Ok(Vec::new()),
     }
-    Ok(best)
 }
 
 /// Flats [`cut_levels`] would add, each as one band. The first-plane
@@ -147,30 +140,46 @@ pub(super) fn flat_bands(
     Ok(bands)
 }
 
-/// The flat-floor plan of one ladder, computed once. A ladder whose
-/// planes are all regular (the rotary air split, which does not
-/// discover flats) gets no bands, so it pays nothing and changes nothing.
+/// The flat-floor plan of one ladder, computed once. `step` is the step
+/// [`cut_levels`] built `zs` with. A ladder without one (the rotary air
+/// split, which does not discover flats) or whose planes are all regular
+/// gets no bands, so it pays nothing and changes nothing.
 pub(super) struct FlatPlan {
     regular: Vec<f64>,
     bands: Vec<FlatBand>,
+    /// The footprint outside every stock outline the run knows: the air
+    /// band a ring level is entered from and restarts in (#1950, #5445).
+    /// A flat level keeps it beside its band, so its entries and access
+    /// stay as the whole level had them (#5446 review). `None`: no outline.
+    air: Option<Region>,
 }
 
 impl FlatPlan {
-    pub(super) fn new(facets: &[Triangle], p: &Pocket3DParams, zs: &[f64], radius: f64) -> Result<Self, GenError> {
-        let regular = regular_planes(p, zs)?;
+    pub(super) fn new(
+        (facets, footprint): (&[Triangle], &Region),
+        p: &Pocket3DParams,
+        (zs, step): (&[f64], Option<f64>),
+        radius: f64,
+        outlines: [Option<&Region>; 2],
+    ) -> Result<Self, GenError> {
+        let regular = regular_planes(p, step)?;
         let off_ladder = zs.iter().any(|z| regular.iter().all(|q| (q - z).abs() > super::rest::EPS));
         let bands = if !regular.is_empty() && off_ladder {
             flat_bands(facets, p, radius)?
         } else {
             Vec::new()
         };
-        Ok(Self { regular, bands })
+        let mut air: Option<Region> = None;
+        for o in outlines.into_iter().flatten() {
+            air = Some(air.as_ref().unwrap_or(footprint).difference(o)?);
+        }
+        Ok(Self { regular, bands, air })
     }
 
     /// [`limit_flats`] for one level: after the rest mask, before the
     /// empty skip.
     pub(super) fn limit(&self, target: Region, z: f64, leave: f64) -> Result<FlatLimit, GenError> {
-        limit_flats(target, z, leave, &self.bands, &self.regular)
+        limit_flats(target, z, leave, &self.bands, &self.regular, self.air.as_ref())
     }
 }
 
@@ -202,9 +211,11 @@ impl FlatLimit {
 }
 
 /// `target` is one level's area after the rest mask. A flat-only plane
-/// keeps the intersection with its band and nothing else (no band:
-/// nothing, never a full lap). Stock past the part and the floor round a
-/// raised feature wait for the next regular plane. A regular
+/// keeps the intersection with its band, and with `air` (no stock there to
+/// lap) so it is entered and restarted from the air beside the stock as
+/// the whole level was (no band: nothing, never a full lap). Stock past
+/// the part and the floor round a raised feature wait for the next
+/// regular plane. A regular
 /// plane within one axial allowance under a flat gives that band up and
 /// keeps the rest of the region. Leave 0 does not replace a plane. A
 /// flat that lands on a plane stays that full level.
@@ -214,6 +225,7 @@ pub(super) fn limit_flats(
     leave: f64,
     bands: &[FlatBand],
     regular: &[f64],
+    air: Option<&Region>,
 ) -> Result<FlatLimit, GenError> {
     if bands.is_empty() || target.is_empty() {
         return Ok(FlatLimit {
@@ -240,7 +252,12 @@ pub(super) fn limit_flats(
             });
         };
         // Only the band: stock past the part and the floor round a raised
-        // feature keep the stepdown of the next regular plane (#5446).
+        // feature keep the stepdown of the next regular plane (#5446). The
+        // air beside the stock holds no stock: its entries stay.
+        let cover = match air {
+            Some(a) => cover.union(a)?,
+            None => cover,
+        };
         return Ok(FlatLimit {
             target: target.intersect(&cover)?,
             withhold: None,
