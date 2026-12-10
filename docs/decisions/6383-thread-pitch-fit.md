@@ -1,0 +1,36 @@
+## #6383 - Threading: an insert as wide as the pitch shows at edit time
+
+**Decided.**
+- The Generate check `insert_width >= pitch - 2 * tolerance` in
+  `thread_planned_in` is now the public predicate
+  `camcraft_motion::turning::insert_fits_pitch`, with its text in
+  `insert_pitch_refusal`. Generate calls both. The edit-time advice
+  (`camcraft_app::operation::thread_insert_too_wide`, `thread_fit_advice`)
+  calls the same predicate. There is one source of truth.
+- The Pitch row of the Passes tab shows the state word "Insert too wide"
+  while the page draft's pitch and the draft tool's width fail the predicate.
+  No sentence is on the page.
+- The reason is a row of the Issues card (level Review, fix "Choose tool",
+  the shared key shape of #6295). It follows the committed operation. The
+  rows are built once per edit revision, in the cache of #6219
+  (`checks_cache`), and the cache holds the current revision only.
+- Generate refuses the same pairs with the same text. No toolpath and no
+  G-code changes. The one difference is for a NaN: the predicate answers
+  "does not fit", where the old inline `>=` answered "fits". A NaN never
+  reaches the door, because the finite checks above it refuse first.
+
+**Why.** The user saw a thread op accepted in the editor and refused only at
+Generate. The owner rules (#6176) allow a state word on the field and the
+reason on the Issues card. Review level, not Failed: the op is not yet a
+failed generation. The link is the existing Choose-tool fix.
+
+**Dropped.**
+- Putting the check in `tool_problem`: that law gates generation and the
+  post, so the check would move a refusal to a new door.
+- A sentence under the field: the owner rules forbid it.
+- A new cache key: the rows use the edit revision, as the setup rows do.
+- The MCP edit reply: `MCP: none`. A follow-up may add the advice there, as
+  the 2D Pocket's advice is.
+
+**Cost to change.** Low. The predicate is one function. The row builder and
+the word are two small call sites.
