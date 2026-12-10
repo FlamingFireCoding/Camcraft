@@ -386,8 +386,11 @@ fn partial_gapped_and_edge_sliver_faces_do_not_credit_reach() {
             .map_err(|e| e.to_string())
             .unwrap_or_else(|e| e);
         assert!(
-            err.contains("3D Pocket") && err.contains("shank") && err.contains(NAME),
-            "{label} must refuse shank reach: {err}"
+            err.contains("3D Pocket")
+                && err.contains("shank")
+                && err.contains(NAME)
+                && err.contains("prior stock removal"),
+            "{label} must refuse shank reach and note uncredited prior removal: {err}"
         );
     }
 }

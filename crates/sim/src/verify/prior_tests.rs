@@ -381,3 +381,20 @@ fn verify_prior_ceiling_acquits_faced_stock_but_keeps_standing_walls() {
     let hit = verify_bodies_with_prior(&path, &cx, &[], || Some(Columns::of_grid(&faced_shallow)), 1e-3);
     assert!(hit.iter().any(|w| matches!(w, Warning::ShankHit { .. })), "standing top Z=24.8 must convict: {hit:?}");
 }
+
+#[test]
+fn verify_prior_ceiling_keeps_hidden_in_annulus_backstop_when_band_dips() {
+    use super::super::{engine::verify_bodies_with_prior, types::{Mode, ToolGeom}};
+    use crate::{geo2d::{Loop, Region}, geometry::Triangle};
+    // Closed overhang roof [2..6]x[-6..6]x[24.7..25.0] leaves scan_plane empty at Z=15.5; only hidden_in_annulus convicts.
+    let v = [[2., -6., 24.7], [6., -6., 24.7], [6., 6., 24.7], [2., 6., 24.7], [2., -6., 25.], [6., -6., 25.], [6., 6., 25.], [2., 6., 25.]].map(|p| Point3::new(p[0], p[1], p[2]));
+    let roof: Vec<Triangle> = [(0, 3, 2), (0, 2, 1), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7), (1, 2, 6), (1, 6, 5)].into_iter().map(|(a, b, c)| Triangle { a: v[a], b: v[b], c: v[c] }).collect();
+    let region = Region::new(vec![Loop::new(vec![Point2::new(-20., -20.), Point2::new(20., -20.), Point2::new(20., 20.), Point2::new(-20., 20.)]).expect("r")]).expect("reg");
+    let tool = ToolGeom { radius: 1.5, nose_radius: 0.0, flute_len: 9.0, shank_radius: 3.5, shank_len: 0.15, holder_radius: 1.5, holder_len: 0.0 };
+    let path = Toolpath::new(vec![Move::new(MoveKind::Feed, Point3::new(-1.0, 0.0, 15.5), Point3::new(-1.0, 1.0, 15.5), Some(500.0))]);
+    let cx = VerifyContext { region: &region, stock: Some(&region), model: Some(&roof), tool: &tool, stock_top_z: 25.0, gouge_tol: 0.01, z_tol: 1e-6, mode: Mode::Area, ..Default::default() };
+    let (clear_grid, dip_grid) = (faced(24.0), faced(24.8));
+    assert!(!verify_bodies_with_prior(&path, &cx, &[], || Some(Columns::of_grid(&clear_grid)), 1e-3).iter().any(|w| matches!(w, Warning::ShankHit { .. })));
+    let hit = verify_bodies_with_prior(&path, &cx, &[], || Some(Columns::of_grid(&dip_grid)), 1e-3);
+    assert!(hit.contains(&Warning::ShankHit { at: 0, part: false }), "backstop must convict hidden stock below faced ceiling: {hit:?}");
+}

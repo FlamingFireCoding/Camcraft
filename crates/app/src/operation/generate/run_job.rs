@@ -208,13 +208,18 @@ fn pocket_reach(job: &GenJob) -> Result<(), GenError> {
     // Read exactly the bands used by verification, including its
     // enclosing-cylinder fallback for a body that does not fit.
     let cutter = verify::Cutter::of(&job.tool).with_body(&geom, &stack);
-    let check = |top: f64| -> Result<(), GenError> {
+    let check = |top: f64, credited_prior: bool| -> Result<(), GenError> {
         let depth = top - bottom;
+        let tail = if credited_prior {
+            "This conservative reach check does not credit lateral clearance."
+        } else {
+            "This conservative reach check does not credit lateral clearance or unproved/partial prior stock removal."
+        };
         for (name, bands) in [("shank", cutter.shank_bands()), ("holder", cutter.holder_bands())] {
             for (above, radius, len) in bands {
                 if len > 0.0 && radius > cutter.radius && depth >= above {
                     return Err(GenError::Invalid(format!(
-                        "3D Pocket cannot prove {name} clearance for tool '{}': Bottom of Part Z is {:.3} mm below the material top, but its wider {name} starts {:.3} mm above the tip. Raise Bottom of Part Z above {:.3} mm or use a longer-reaching tool. This conservative reach check does not credit lateral clearance.",
+                        "3D Pocket cannot prove {name} clearance for tool '{}': Bottom of Part Z is {:.3} mm below the material top, but its wider {name} starts {:.3} mm above the tip. Raise Bottom of Part Z above {:.3} mm or use a longer-reaching tool. {tail}",
                         job.tool_name, depth, above, top - above,
                     )));
                 }
@@ -222,7 +227,7 @@ fn pocket_reach(job: &GenJob) -> Result<(), GenError> {
         }
         Ok(())
     };
-    let Err(raw_err) = check(raw_top) else {
+    let Err(raw_err) = check(raw_top, false) else {
         return Ok(());
     };
     if !job.analytic_stock || raw_stock <= job.material.top {
@@ -236,7 +241,8 @@ fn pocket_reach(job: &GenJob) -> Result<(), GenError> {
         return Err(raw_err);
     };
     let remaining = sure_stock_top.min(raw_stock);
-    check(job.material.top.max(remaining))
+    let effective_top = job.material.top.max(remaining);
+    check(effective_top, effective_top < raw_top)
 }
 
 /// Annotate a narrow-area or missing-entry refusal when a clearing kind
