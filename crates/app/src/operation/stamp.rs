@@ -255,13 +255,10 @@ fn stamp_full(
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
-    // #5637 sweeps the holder's own outline: its salt marks only a
-    // Multi-Axis Deburr cache stale.
+    // #5637 (holder's own outline), #5636 / #5638 (DEBURR_SALT): a Multi-Axis Deburr
+    // cache saved before the holder sweep, the joined-corner ride or the run-out past a
+    // piece's ends can hold an old path or a false gouge under `OpStatus::Ok`: Stale once.
     super::stamp_deburr_holder::salt(world, tool_name, params, &mut h);
-    // #5636 / #5638 (DEBURR_SALT): a Multi-Axis Deburr cache saved before the
-    // joined-corner ride, or before the run-out breaks past a piece's ends,
-    // can hold an old path or a false gouge under `OpStatus::Ok`; it reads
-    // Stale once without moving any other operation's stamp.
     if matches!(params, OpParams::MultiAxisDeburr { .. }) && !deburr_salt().is_empty() {
         h.write(deburr_salt());
     }
