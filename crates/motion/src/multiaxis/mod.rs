@@ -38,6 +38,7 @@ mod deburr_axis_tests;
 mod deburr_pose;
 mod deburr_clear;
 mod deburr_ride;
+mod deburr_runout;
 mod deburr_station;
 mod deburr_unreached;
 mod entry_ramp;
@@ -49,6 +50,8 @@ mod stamp_rise;
 mod stamp_sweep;
 #[cfg(test)]
 mod stamp_tests;
+#[cfg(test)]
+mod stamp_notes_tests;
 pub mod axis;
 mod axis_consensus;
 pub mod axis_helix;
