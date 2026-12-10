@@ -329,6 +329,17 @@ pub struct ToolPickerRevisions {
     pub(crate) machines: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
+pub(crate) type FirstTraverseSlots =
+    std::sync::Mutex<(u64, std::collections::HashMap<(u64, u64), std::sync::Arc<Vec<crate::verify::Warning>>>)>;
+
+/// Revision-keyed cache of live first-traverse clearance warnings (#5886),
+/// shared across UI frames so unchanged frames do not clone meshes.
+#[derive(Component, Clone, Default)]
+pub struct FirstTraverseCache {
+    pub(crate) rev: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) slots: std::sync::Arc<FirstTraverseSlots>,
+}
+
 /// A tool's modelled body (#368): a holder or assembly mesh (a vendor
 /// STEP, an STL) placed in the tool's frame, and what the judging laws
 /// read off it, derived from those facets at landing and never stored
@@ -1195,6 +1206,7 @@ pub fn register_schema(world: &World) {
     world.component::<WcsFlip>();
     world.component::<ToolDef>();
     world.component::<ToolPickerRevisions>();
+    world.component::<FirstTraverseCache>();
     world.component::<ToolBody>();
     world.component::<ToolCutter>();
     world.component::<DocumentComponents>();

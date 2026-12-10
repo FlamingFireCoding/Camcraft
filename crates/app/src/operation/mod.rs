@@ -332,6 +332,7 @@ mod first_traverse_live;
 pub use first_traverse_live::{
     effective_warnings as first_traverse_effective_warnings,
     entity_warnings as first_traverse_entity_warnings,
+    entity_warnings_cached as first_traverse_entity_warnings_cached,
     post_warnings as first_traverse_post_warnings,
 };
 mod first_traverse_posed;
