@@ -145,3 +145,46 @@ shorter than `main`. The MCP suite is a module of `multiaxis_deburr_range.rs`
 
 **Dropped.** Two new lines in `generate.rs`, two in `stamp.rs`, and a new
 `mod` in `mcp.rs`.
+
+## Re-port onto the fixture obstacles (#5810), 2026-12-11
+
+`main` gained the obstacle check of #5810 (PR #6031): the posed tool is kept
+off the workholding and the table by `DeburrBand` bands (shank, holder and
+spindle, `multiaxis_deburr_op::tool_bands`), and a blocked stretch records
+the obstacles that it strikes (`Skip::Blocked`, `holder_note`, the
+`obs_list` of `Unreached`). It changed the same ride code as this PR.
+
+**Chosen.** Two checks side by side, each one unchanged:
+
+- The part check sweeps `Steel`: the holder's own outline, from the
+  verify cutter (`steel_bands(cutter)`), or the two cylinders of `Shank`
+  when there are no bands or too many. This is the check of this PR.
+- The obstacle check sweeps what `main` sweeps: `Shank` and the
+  `DeburrBand` list of `tool_bands` (or the two cylinders of `Shank` when
+  the list is empty). This is the check of #5810, not changed.
+- `Ride` carries both (`shank` and `steel`). A pose is cut only when both
+  checks pass. `Skip::Blocked { hit, alone }` keeps the struck obstacles
+  and the #5637 count. The "alone" probe sweeps the cone alone against
+  the part, and the whole tool against the obstacles, so a stretch that a
+  fixture blocks is never counted as blocked "by the shank or holder
+  alone".
+- The app's `ride` takes the cutter and sets `AxisDeburrParams::bands`
+  before it calls `multiaxis_deburr_with_obstacles`, so `path_with_holder`
+  is gone and `generate.rs` keeps the length it has on `main` (`stamp.rs`
+  is now the same length as `main`, not one line shorter). The refusal
+  texts carry both additions: `, or obstacle (<names>)` and `, N of them
+  by the shank or holder alone`.
+
+**Why.** The two band lists come from two fit rules that were reviewed
+apart. The verify cutter (`Cutter::with_body`) falls back to the
+enclosing cylinder when a body or a neck does not fit the tool, so it can
+only over-report. `tool_bands` reads the raw `HolderStack` bands of the
+steel geometry (`undercut::fixture_geom`) and adds the spindle. If the part
+check took the raw list, it could lose the fallback of the cutter. If the
+obstacle check took the cutter's list, it would lose the spindle and the
+steel geometry. Either change would weaken one check. Two lists keep both
+checks as strict as they were.
+
+**Dropped.** One band source for both checks (derive `SteelBands` from
+`tool_bands`, or `DeburrBand` from the cutter): see "Why". A later issue can
+join them when one fit rule covers both, with its own review.

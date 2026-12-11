@@ -100,6 +100,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         mut contour_sel,
         chamfer_edge_z,
         mut sketch_contour,
+        mut sketch_plasma,
         mut sketch_mark,
         mut drive_chains,
         mut slot_bound,
@@ -109,7 +110,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         prior_staged: _,
         verify_prior,
         mut drills_ahead,
-        turned_ahead,
+        turned_ahead, tap_pair,
         is_mill,
         machine_kind,
         machine_rotaries,
@@ -194,12 +195,13 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // model's through-silhouette) cut with the torch's kerf; no milling
     // law has a torch to judge, the generator certifies its kerf law.
     if let OpParams::PlasmaProfile(op) = &params {
+        let sketch_plan = sketch_plasma.take().transpose()?;
         let picks = contour_sel.take().transpose()?.map(|(loops, chains, _)| (loops, chains));
         return super::plasma_op::generate_plasma(
             op,
             &tool,
             &hs,
-            picks,
+            super::plasma_op::PlasmaInput { sketch: sketch_plan, picks },
             || region_for_job(&mut picked_region, &mut section_z, &src, &params, &material, None),
             // #1053: the kerf law gives a coarse model's excess back.
             (&material.facets, material.excess, material.file_tolerance),
@@ -1522,17 +1524,36 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // own region. A selection that cannot limit it is refused
             // by name - never a silent whole-model clear.
             let picked_faces = super::finish_picks::limit(finish_picks.take(), &m_gen.facets, "3D Pocket", true)?;
+            // #5678: a positive Boundary offset grows that footprint,
+            // inside the same region.
+            let offset_grown = match (picked_faces.footprint.as_ref(), picked_faces.grow, picked_faces.open_floor) {
+                (Some(fp), Some(grow), Some(floor)) if frame.is_none() => {
+                    Some(super::open_edge::grown_by_offset(&region, fp, grow, &neighbour_parts, floor)?)
+                }
+                _ => None,
+            };
             let (region, source_built) = match picked_faces.footprint.as_ref() {
                 Some(fp) => (super::finish_picks::keep_region(region, fp)?, false),
                 None => (region, source_built),
             };
             // #5181: the picked floor's open edges are air, as on a 2D
             // pick (#5185): the centre passes them by half a radius.
+            // #5678: the notch refusal reads the offset's growth too.
             let region = match picked_faces.open_floor {
-                Some(floor) if frame.is_none() => {
-                    super::open_edge::past_open_picks(region, &m_gen.facets, &neighbour_parts, floor, d * 0.5, *stock_to_leave)?
-                }
+                Some(floor) if frame.is_none() => super::open_edge::past_open_picks(
+                    region,
+                    &m_gen.facets,
+                    &neighbour_parts,
+                    floor,
+                    d * 0.5,
+                    *stock_to_leave,
+                    offset_grown.as_ref(),
+                )?,
                 _ => region,
+            };
+            let region = match offset_grown {
+                Some(grown) => region.union(&grown)?,
+                None => region,
             };
             // #1749: the silhouette's outside is air, so on a whole model
             // the centre rides up to the silhouette edge - an open-sided
@@ -1560,7 +1581,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 && !*rest_rough;
             let rings_air = rings_out && !tool.center_cutting;
             let air = (matches!(strategy, PocketStrategy::Adaptive) && !*shell && !*rest_rough && !troch) || rings_air;
-            let region = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, air, *stock_to_leave)?;
+            let (region, beside) = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, air, *stock_to_leave)?;
             let air_stock = if air && source_built && matches!(src, SrcRef::Entity(_)) { stock_region.as_ref() } else { None };
             // #5681: the air plan and its entry read the stock's whole
             // silhouette: the sliced footprint misses a thin flange or
@@ -1722,7 +1743,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 generated = ladder(&pp);
             }
             let path = match generated {
-                Ok(path) => path,
+                Ok(path) => super::open_side::uncut_beside(path, beside)?, // #6124
                 // The ladder's words are "the model fills the pocket"
                 // - true of an unmasked nothing-to-cut. With a mask
                 // the truer sentence names the program: it already
@@ -2117,6 +2138,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             if !keep_parts.is_empty() || !neighbour_parts.is_empty() {
                 return Err(GenError::Invalid("Multi-Axis Deburr cannot judge the posed cutter against other kept parts; use a document with only the source part".into()));
             }
+            super::multiaxis_deburr_op::refuse_unread_fixtures(&unread_steel)?;
             super::multiaxis_deburr_op::audit_stock(stock_facets.as_deref(), m_gen, frame.as_ref())?;
             let cone_d = super::multiaxis_deburr_op::cone_diameter(&tool, &tool_name)?;
             // #3568: Axis4 turns about the mounted machine's own tilting rotary.
@@ -2127,7 +2149,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let window = (hl.clearance, req_z(hl.top, "Window Top Z")?, req_z(hl.bottom, "Window Bottom Z")?);
             let kp = super::multiaxis_deburr_op::kernel_params(&params, window, tool.tip_angle, cone_d, shank_of(&tool), rotary)
                 .ok_or_else(|| unreached("multi-axis deburr params"))?;
-            let path = super::multiaxis_deburr_op::path_with_holder(kp, &cutter, &material.facets, &finishing3d::DeburrEdges { include, exclude })?;
+            let obstacles = super::multiaxis_deburr_op::obstacle_facets(&fixture_names, &fixtures, mesh_steel, yaw_ctx.as_ref().map(|(yw, _)| yw), frame.as_ref());
+            let bands = super::multiaxis_deburr_op::tool_bands(&steel_geom, &holder, spindle);
+            let path = super::multiaxis_deburr_op::ride(&m_gen.facets, &kp, &cutter, &finishing3d::DeburrEdges { include, exclude }, &obstacles, &bands)?;
             super::plunge_solid::audit_posed(
                 "Multi-Axis Deburr", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,
             )?;
@@ -2644,7 +2668,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 frame.as_ref(),
             )?;
             // #1950: Multi-Axis Rough keeps the old band (an open choice).
-            let region = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, false, 0.0)?;
+            let (region, beside) = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, false, 0.0)?;
             let pp = Pocket3DParams {
                 links: lk,
                 tool_diameter: d,
@@ -2686,7 +2710,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 mask,
                 shank.as_ref(),
             ) {
-                Ok(path) => path,
+                Ok(path) => super::open_side::uncut_beside(path, beside)?, // #6124
                 // The pocket arm's Empty remap, verbatim: with a mask
                 // the truer sentence names the program, not the model.
                 Err(e) => return Err(machining3d::masked_empty(e, mask.is_some())),
@@ -4456,7 +4480,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         });
         around_stock.as_ref()
     };
-    let path = super::keep_law::narrow_noted(path, &params, &region, narrow_stock, d, cleared_around, unit);
+    let path = super::tap_pair::noted(super::keep_law::narrow_noted(path, &params, &region, narrow_stock, d, cleared_around, unit), tap_pair.as_ref());
 
     // M3.2 stage B: what the program clamps to. The op's setup context
     // decides - user fixtures bound to it (tagged models, implicit-
@@ -4934,7 +4958,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 }
             }
             // #266: a tap's cutting moves re-read at its thread's core.
-            super::tap_core::acquit(&mut warns, &tool, &params, |core| {
+            super::tap_core::acquit(&mut warns, &tool, &params, super::tap_pair::on_path(tap_pair.as_ref(), &path), |core| {
                 let g = core.geom();
                 let c = verify::Cutter::of(core).with_body(&g, &crate::tool_body::stack(&g, body.as_ref()).with_neck(holder.neck.clone()));
                 let mut w = verify::verify_bodies(&path, &VerifyContext { tool: &g, cutter: Some(c), ..ctx.clone() }, &material.bodies);

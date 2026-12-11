@@ -80,6 +80,7 @@ pub fn contour_auto_side(
 ) -> Option<bool> {
     if !super::contour_sketch::is_sketch_contour(world, src, params)
         && !super::chamfer_sketch::is_sketch_chamfer(world, src, params)
+        && !super::plasma_sketch::is_sketch_plasma(world, src, params)
         && matches!(src, SrcRef::Stock | SrcRef::Entity(_))
     {
         return Some(false);
@@ -453,7 +454,7 @@ pub(super) fn selection_geometry_in(
                             plane_xy(transform_point(Point3::new(p[0], p[1], p[2]), loc.pos, loc.rot), frame)
                         })
                         .collect();
-                    push_loop(&label, pts, &mut loops, &mut rims)?;
+                    push_patch_ring(&label, (&features, pid), pts, &mut loops, &mut rims)?;
                     drew = true;
                 }
                 if !drew {
