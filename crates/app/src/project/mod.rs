@@ -113,6 +113,8 @@ mod floor_stock_version;
 pub use floor_stock_version::FLOOR_STOCK_PROJECT_VERSION;
 mod corner_relief_dto;
 pub use corner_relief_dto::*;
+mod pick_dto;
+pub use pick_dto::*;
 mod params;
 pub use params::*;
 mod pass_start_dto;

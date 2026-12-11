@@ -17,8 +17,10 @@ mod common;
 mod floor_stock;
 #[path = "contour_auto_level/floor_stock_preview.rs"]
 mod floor_stock_preview;
+#[path = "contour_auto_level/chamfer.rs"]
+mod chamfer;
 
-use common::solid_part::{P2, cap, circle, plate, rect, walls};
+use common::solid_part::{P2, cap, circle, plate, plate_cell, rect, walls};
 use flecs_ecs::prelude::World;
 
 use camcraft_app::cl::{MoveKind, Toolpath};
