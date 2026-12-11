@@ -510,12 +510,15 @@ function onClose() {
 // A native cycle replaces only the hole chain that it does itself, and
 // each replaced move is compared with the cycle's own motion:
 // - DRILL / SPOT, cycle 200 with Q202 = the whole depth: one feed to the
-//   depth, the dwell Q211, FMAX back to Q200 (= R). Q204 = Q200, so the
-//   second clearance move is no move.
+//   depth, the dwell Q211, FMAX back to Q200 (= R), then to Q204. Q204 is
+//   the hop plane when the chain lifts there (#6547), else Q200.
+// - PECK / DEEP with one plunge (the peck is at least the travel from R to
+//   the depth, #6547): the chain of DRILL, so cycle 200 as above. DEEP lifts
+//   to the hop plane at once; its rapid to R is optional.
 // - TAP, cycle 207 (rigid) or 206 (floating): feed to the depth at the
-//   pitch feed, the spindle reverses, feed back to Q200 (= R).
-// PECK and DEEP post the checked chain as L blocks: the native peck
-// re-approach is not provably the chain (#4224,
+//   pitch feed, the spindle reverses, feed back to Q200 (= R), then Q204.
+// PECK and DEEP with several plunges post the checked chain as L blocks: the
+// native peck re-approach is not provably the chain (#4224,
 // docs/decisions/4224-heidenhain-peck-chain.md). Their dwell, and only
 // theirs, is cycle 9 after the last feed to the depth.
 // docs/decisions/4227-klartext-cycles.md records the choices.

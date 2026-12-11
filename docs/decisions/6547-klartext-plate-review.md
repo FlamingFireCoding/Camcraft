@@ -45,4 +45,4 @@ posts are byte-identical.
 
 **Cost to change later:** the option and the cycle rule live in
 `assets/posts/heidenhain-klartext.cps`; `HopZ` is a new cycle property
-(`crates/post/src/post/cycle_hop.rs`, `docs/CNC-INTERMEDIATE.md`).
+(`chain_props` in `crates/post/src/post/fine_bore.rs`, `docs/CNC-INTERMEDIATE.md`).
