@@ -34,9 +34,20 @@
 6. A rapid to the point where the tool stands is not written (the repeated
    position of every operation start). Two positions are the same when their
    text on the control grid is the same.
-7. The header note is wrapped at 80 characters, not 64, so that the usual
-   accuracy note is one block. The repo holds no source for the control's
-   limit on a comment block; a note longer than 80 still wraps at a word.
+7. The header note is wrapped at 72 characters of comment text, not 64, so
+   that the usual accuracy note (67 characters) is one block. Source: a
+   programming-station test of the control: a comment of 72 characters or
+   fewer stays on one line; from 73 characters the control re-wraps it with
+   continuation lines; far above 500 characters it truncates silently. The
+   manuals state no limit for `;` comments. A longer note still wraps at a
+   word, within 72.
+
+8. (#6563 review) `HopZ` is only a lift that is the first thing the chain does
+   above R, as a rapid: a cutting move above R, a non-finite Z, an arc or a
+   move in another column ends the search (no `HopZ`, old output). The post
+   refuses a hole whose Q204 retract the chain does not make. A section with
+   cycle 207 (rigid tap) is never continued without M5 and M3, because the
+   cycle runs the spindle itself.
 
 **Why:** the machinist's review of the posted plate program (issue #6547).
 

@@ -81,21 +81,25 @@ pub(super) fn voice(
     props.insert("ShiftY".into(), json!(shift.map(|s| s.1)));
 }
 
-/// How close (mm) a move's XY must be to the hole to belong to its chain.
+/// How close (mm) a move's XY must be to the hole to belong to its chain
+/// (the same strict test as `sameHole` in the Klartext post).
 const SAME_XY: f64 = 1e-6;
 
 /// The Z of the first rapid above the cycle's R plane in the hole's own
 /// column (the lift to the hop plane), or `None` when the chain makes no
-/// such lift (#6547). A record that is not a move ends the search.
+/// such lift (#6547). The search stops, with `None`, at a record that is
+/// not a move, an arc, a move outside the column, a move with a Z that is
+/// not finite, and a cutting move above R: the lift must be the first thing
+/// the chain does above R, as a rapid.
 #[must_use]
 pub fn hop_z(c: &CycleRec, after: &[Record]) -> Option<f64> {
     for rec in after {
         let Record::Move(m) = rec else { return None };
-        if m.center.is_some() || (m.x - c.x).abs() > SAME_XY || (m.y - c.y).abs() > SAME_XY {
+        if m.center.is_some() || !m.z.is_finite() || !((m.x - c.x).abs() < SAME_XY && (m.y - c.y).abs() < SAME_XY) {
             return None;
         }
-        if m.kind == MoveKind::Rapid && m.z.is_finite() && m.z > c.r_z + SAME_XY {
-            return Some(m.z);
+        if m.z > c.r_z + SAME_XY {
+            return (m.kind == MoveKind::Rapid).then_some(m.z);
         }
     }
     None
@@ -115,4 +119,49 @@ pub fn chain_props(c: &CycleRec, after: &[Record], props: &mut BTreeMap<String, 
     props.insert("ChainFeedRate".into(), json!(chain.first().and_then(|m| m.feed)));
     props.insert("ChainBottomZ".into(), json!(chain.iter().map(|m| m.z).reduce(f64::min)));
     props.insert("HopZ".into(), json!(hop_z(c, after)));
+}
+
+#[cfg(test)]
+mod hop_tests {
+    use super::*;
+    use crate::cl::ArcPlane;
+
+    fn cycle() -> CycleRec {
+        CycleRec { kind: crate::cl::CycleKind::Drill, x: 5.0, y: 5.0, r_z: 11.0, bottom_z: 0.0, entry_z: 10.0, peck: 0.0, dwell: 0.0, first_move: 0, feed: Some(100.0) }
+    }
+
+    fn mv(kind: MoveKind, z: f64) -> Record {
+        Record::Move(MoveRec { kind, x: 5.0, y: 5.0, z, feed: None, center: None, ccw: false, plane: ArcPlane::Xy, abc: None })
+    }
+
+    #[test]
+    fn the_hop_is_the_first_rapid_above_r() {
+        let after = [mv(MoveKind::Plunge, 0.0), mv(MoveKind::Rapid, 11.0), mv(MoveKind::Rapid, 12.0), mv(MoveKind::Rapid, 15.0)];
+        assert_eq!(hop_z(&cycle(), &after), Some(12.0));
+    }
+
+    #[test]
+    fn a_cutting_move_above_r_ends_the_search() {
+        // The probe of the #6563 review: plunge, rapid to R, feed above R, rapid.
+        let after = [mv(MoveKind::Plunge, 0.0), mv(MoveKind::Rapid, 11.0), mv(MoveKind::Feed, 11.5), mv(MoveKind::Rapid, 12.0)];
+        assert_eq!(hop_z(&cycle(), &after), None);
+    }
+
+    #[test]
+    fn a_z_that_is_not_finite_ends_the_search() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let after = [mv(MoveKind::Plunge, 0.0), mv(MoveKind::Rapid, bad), mv(MoveKind::Rapid, 12.0)];
+            assert_eq!(hop_z(&cycle(), &after), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_move_in_another_column_or_a_note_ends_the_search() {
+        let mut other = mv(MoveKind::Rapid, 12.0);
+        if let Record::Move(m) = &mut other {
+            m.x = 6.0;
+        }
+        assert_eq!(hop_z(&cycle(), &[mv(MoveKind::Rapid, 11.0), other]), None);
+        assert_eq!(hop_z(&cycle(), &[mv(MoveKind::Rapid, 11.0), Record::Warn { text: "n".into() }, mv(MoveKind::Rapid, 12.0)]), None);
+    }
 }

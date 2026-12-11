@@ -317,7 +317,7 @@ function onSection() {
   var startHeight = coord("Z", startZ);
   // #6547: the next operation uses the tool, the speed and the coolant that
   // are running: the spindle and the coolant stay on, with no stop.
-  var again = running !== null && running.tool === section.tool && running.rpm === rpm && running.flood === flood;
+  var again = running !== null && running.tool === section.tool && running.rpm === rpm && running.flood === flood && !running.rigid;
   if (!again) stopSpindle();
   if (section.OperationName) block("; OPERATION " + cleanText(section.OperationName));
   // At cold start the incoming tool and active axis are unknown. The first
@@ -351,7 +351,8 @@ function onSection() {
     block("M3");
     block(flood ? "M8" : "M9");
   }
-  running = { tool: section.tool, rpm: rpm, flood: flood };
+  running = { tool: section.tool, rpm: rpm, flood: flood, rigid: false };
+  rigidTapped = false;
   smoothOn();
   // Establish the programmed start before the first record, including an arc
   // or a plunge as the first record. Stay at the upper limit during XY travel,
@@ -490,6 +491,8 @@ function onSectionEnd() {
   }
   smoothOff();
   // #6547: M9 and M5 wait for the next operation: it can use the same tool.
+  // Cycle 207 reverses and stops the spindle itself: the next operation starts it again.
+  if (rigidTapped) running.rigid = true;
   inSection = false;
   section = Object.create(null);
 }
@@ -551,6 +554,7 @@ function holeMove(rapid) {
   if (hopStep(p, rapid)) return true;
   if (!sameHole(p) || p.Z > hole.r + CYCLE_TOL) {
     if (hole.steps.length) refuse(hole.name + " ends before the hole chain returns to R");
+    owedHop();
     hole = null;
     return false;
   }
@@ -583,7 +587,15 @@ function hopStep(p, rapid) {
 }
 function closeHole() {
   if (hole !== null && hole.steps.length) refuse(hole.name + " ends before the hole chain returns to R");
+  if (hole !== null) owedHop();
   hole = null;
+}
+// #6547: the Q204 retract of CYCL CALL is motion of the control: the chain must
+// make it (hopStep consumed it) before the hole closes.
+function owedHop() {
+  if (hole.native && hole.hop !== null && !hole.hopDone) {
+    refuse(hole.name + " retracts to the second set-up clearance Q204 (Z" + hole.hop + "), but the hole chain does not");
+  }
 }
 // A drill or tap cuts only along the axis of a drilling cycle's hole.
 function axialOnly(what) {
@@ -698,6 +710,7 @@ function onCycle() {
   // has no Q395 (iTNC 530 Cycle Programming 670388-24, printed p74).
   if (!tap && dialect.drillC200 === "q395") words.push(qword(395, 0));
   dwellTaken = tap && !floating ? 0 : dwell;
+  if (tap && !floating) rigidTapped = true;
   var sig = text + "|" + words.join("|");
   if (sig !== cycleSig) { cycleDef(text, words); cycleSig = sig; }
   block("CYCL CALL");
@@ -748,7 +761,7 @@ function onComment(text) {
   // Preserve word boundaries in multiline notes before the host replaces
   // non-printable characters with question marks.
   var singleLine = String(text || "").replace(/\s+/g, " ");
-  var words = commentText(singleLine).match(/.{1,80}(?: |$)|.{1,80}/g) || [];
+  var words = commentText(singleLine).match(/.{1,72}(?: |$)|.{1,72}/g) || [];
   for (var i = 0; i < words.length; ++i) block("; " + words[i].trim());
 }
 
@@ -816,7 +829,8 @@ function smoothOff() {
 }
 
 // ------------------------------------------------------------ plate review (#6547)
-var running = null;   // spindle and coolant still on from the last operation: {tool, rpm, flood}
+var running = null;   // spindle and coolant still on from the last operation: {tool, rpm, flood, rigid}
+var rigidTapped = false; // the operation used cycle 207: it runs the spindle itself
 // #6547: the tip-height stop (M0 after the tool call of a new tool) is the
 // installation's check that the tool and holder clear. It stays on by default;
 // a shop that checks the tool length at the presetter can turn it off.
