@@ -1,12 +1,14 @@
 //! The reason behind the Threading pitch's state word (#6383): an insert as
 //! wide as the pitch or wider is a row of the Issues card, once, with the
-//! Choose-tool fix. The page shows the word only. The row text is built
-//! only when its inputs change (the #2238 frame-cost rule in
-//! `crates/ui/AGENTS.md`): the cache key is the input itself - the tool's
-//! name, width and kind, the pitch and the tolerance - for each Threading
-//! operation, never `doc_version`. Entries of an operation that is gone are
-//! dropped on each collect, so a deleted or renamed operation and a newly
-//! opened document leave no entry. The predicate is Generate's own.
+//! Choose-tool fix. The page shows the word only. A still frame builds
+//! nothing (the #2238 frame-cost rule in `crates/ui/AGENTS.md`): the walk
+//! borrows each operation in place, tests Threading on the borrow, and
+//! compares the stored inputs - the tool's name, width and kind, the pitch
+//! and the tolerance - with the live ones where they stand, never
+//! `doc_version`. No key value, no Vec and no String is built unless an
+//! input changed. Entries of an operation that was not seen are dropped on
+//! each collect, so a deleted or renamed operation and a newly opened
+//! document leave no entry. The predicate is Generate's own.
 //! Provenance: our own code over `camcraft_app::operation::thread_fit_advice`;
 //! no HSMWorks material.
 
@@ -18,19 +20,34 @@ use camcraft_app::{model, operation, program_entry};
 use super::rows::{Fix, IssueRow, Level};
 use crate::state::State;
 
-/// What the row reads of one operation: the inputs of the advice.
-#[derive(Clone, PartialEq)]
-struct Inputs {
+use std::sync::Mutex;
+
+use camcraft_app::operation::OpParams;
+use camcraft_app::schema::{Name, Operation};
+use camcraft_app::tools::ToolKind;
+use camcraft_app::{model, operation};
+
+use super::rows::{Fix, IssueRow, Level};
+use crate::state::State;
+
+/// One Threading operation: the inputs its row was built from, and the row.
+struct Entry {
+    name: String,
     tool: String,
+    /// The tool's width and kind, `None` while the name is no tool.
     tool_seen: Option<(f64, ToolKind)>,
     pitch: f64,
     tolerance: f64,
+    row: Option<IssueRow>,
+    /// Marked on each collect; an entry not seen is dropped.
+    seen: bool,
 }
 
-struct Entry {
-    name: String,
-    inputs: Inputs,
-    row: Option<IssueRow>,
+impl Entry {
+    /// Whether the stored inputs are the live ones (compared in place).
+    fn reads(&self, op: &Operation, pitch: f64, tolerance: f64, tool_seen: Option<(f64, ToolKind)>) -> bool {
+        self.tool == op.tool && self.pitch.to_bits() == pitch.to_bits() && self.tolerance.to_bits() == tolerance.to_bits() && self.tool_seen == tool_seen
+    }
 }
 
 /// One entry for each Threading operation, keyed by its inputs.
@@ -46,7 +63,7 @@ impl ThreadFitRows {
         self.entries.lock().map(|e| e.len()).unwrap_or(0)
     }
 
-    /// How many rows were built (the still-frame test reads it).
+    /// How many entries were built or rebuilt (the still-frame test reads it).
     #[cfg(test)]
     pub(crate) fn builds() -> usize {
         BUILDS.with(std::cell::Cell::get)
@@ -58,40 +75,46 @@ thread_local! {
     static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// The width and kind of the tool called `name`, read in place.
+fn tool_seen(w: &flecs_ecs::prelude::World, name: &str) -> Option<(f64, ToolKind)> {
+    let mut seen = None;
+    w.each_entity::<(&Name, &camcraft_app::schema::ToolDef)>(|_, (n, def)| {
+        if n.0 == name {
+            seen = Some((def.tool.width, def.tool.kind));
+        }
+    });
+    seen
+}
+
 /// Add the rows of every Threading operation whose insert is too wide.
 pub(crate) fn collect(state: &State, out: &mut Vec<IssueRow>) {
     let w = &state.world;
     let Ok(mut entries) = state.checks_cache.thread_fit.entries.lock() else { return };
-    let mut live: Vec<String> = Vec::new();
-    for (name, e) in program_entry::sequence(w) {
-        if !model::is_operation(w, &e) || program_entry::is_entry(w, &e) {
-            continue;
+    w.each_entity::<(&Name, &Operation)>(|_, (name, op)| {
+        let OpParams::Threading { pitch, tolerance, .. } = &op.params else { return };
+        let seen = tool_seen(w, &op.tool);
+        let at = entries.iter().position(|x| x.name == name.0);
+        if let Some(i) = at
+            && entries[i].reads(op, *pitch, *tolerance, seen)
+        {
+            entries[i].seen = true;
+            return;
         }
-        let Some(op) = model::operation_of(w, &e) else { continue };
-        let camcraft_app::operation::OpParams::Threading { pitch, tolerance, .. } = &op.params else { continue };
-        let tool = model::find_by_name(w, &op.tool).and_then(|t| model::tool_of(w, &t));
-        let inputs = Inputs {
-            tool: op.tool.clone(),
-            tool_seen: tool.as_ref().map(|t| (t.width, t.kind)),
-            pitch: *pitch,
-            tolerance: *tolerance,
-        };
-        let at = entries.iter().position(|x| x.name == name);
-        let fresh = at.is_none_or(|i| entries[i].inputs != inputs);
-        if fresh {
-            let _span = crate::frame_cost::span("issues_thread_fit");
-            #[cfg(test)]
-            BUILDS.with(|n| n.set(n.get() + 1));
-            let row = operation::thread_fit_advice(w, &name, &op)
-                .map(|cause| IssueRow { level: Level::Review, cause, fix: Fix::ChooseTool(name.clone()) });
-            let entry = Entry { name: name.clone(), inputs, row };
-            match at {
-                Some(i) => entries[i] = entry,
-                None => entries.push(entry),
-            }
+        let _span = crate::frame_cost::span("issues_thread_fit");
+        #[cfg(test)]
+        BUILDS.with(|n| n.set(n.get() + 1));
+        let row = operation::thread_fit_advice(w, &name.0, op)
+            .map(|cause| IssueRow { level: Level::Review, cause, fix: Fix::ChooseTool(name.0.clone()) });
+        let entry = Entry { name: name.0.clone(), tool: op.tool.clone(), tool_seen: seen, pitch: *pitch, tolerance: *tolerance, row, seen: true };
+        match at {
+            Some(i) => entries[i] = entry,
+            None => entries.push(entry),
         }
-        live.push(name);
+    });
+    entries.retain_mut(|x| std::mem::replace(&mut x.seen, false));
+    for x in entries.iter() {
+        if let Some(row) = &x.row {
+            out.push(row.clone());
+        }
     }
-    entries.retain(|x| live.contains(&x.name));
-    out.extend(entries.iter().filter_map(|x| x.row.clone()));
 }

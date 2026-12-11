@@ -153,3 +153,53 @@ fn a_regrind_of_the_insert_changes_the_row_through_the_tool_width() {
     assert!(thread_rows(h.state()).is_empty(), "a narrow re-grind: the row goes");
     assert_eq!(ThreadFitRows::builds(), before + 1, "one changed tool, one build");
 }
+
+#[test]
+fn a_changed_tolerance_changes_the_row_by_itself() {
+    // 0.92 insert on a 1.0 pitch: too wide at 0.05 tolerance (limit 0.90), fits at 0.01 (limit 0.98).
+    let mut h = page(opened(0.92));
+    h.run();
+    edit_number(&mut h, "Pitch", "1.0");
+    apply(&mut h);
+    assert_eq!(thread_rows(h.state()).len(), 1);
+    let before = ThreadFitRows::builds();
+    edit_number(&mut h, "Tolerance", "0.01");
+    apply(&mut h);
+    assert!(thread_rows(h.state()).is_empty(), "the looser tolerance fits the insert");
+    assert_eq!(ThreadFitRows::builds(), before + 1, "the tolerance alone rebuilt the entry");
+}
+
+#[test]
+fn still_frames_build_nothing_with_or_without_a_row() {
+    for (width, rows) in [(1.2, 1), (0.4, 0)] {
+        let mut h = page(opened(width));
+        h.run();
+        edit_number(&mut h, "Pitch", "1.0");
+        apply(&mut h);
+        assert_eq!(thread_rows(h.state()).len(), rows);
+        let before = ThreadFitRows::builds();
+        for _ in 0..20 {
+            assert_eq!(thread_rows(h.state()).len(), rows);
+        }
+        h.run_steps(5);
+        assert_eq!(ThreadFitRows::builds(), before, "width {width}: no entry is built or rebuilt on a still frame");
+    }
+}
+
+#[test]
+fn picking_another_insert_before_apply_moves_the_word() {
+    let mut state = opened(1.2);
+    let mut narrow = catalog().into_iter().find(|(n, _)| *n == "TD-0866-60").map(|(_, t)| t).expect("catalog insert");
+    narrow.width = 0.4;
+    state.history.execute(&state.world, AddTool::new(&state.world, "TD-0866-60", narrow).expect("tool"));
+    let mut h = page(state);
+    h.run();
+    edit_number(&mut h, "Pitch", "1.0");
+    assert!(h.query_by_label(WORD).is_some(), "the 1.2 insert is too wide for the typed 1.0 pitch");
+    h.get_by_label("TD-1732-60").click();
+    h.run();
+    h.get_by_label("TD-0866-60").click();
+    h.run();
+    assert!(h.query_by_label(WORD).is_none(), "the narrow insert fits: the word follows the picked tool before Apply");
+    assert!(thread_rows(h.state()).is_empty(), "and the card still follows the committed op");
+}
