@@ -1,6 +1,7 @@
 //! #4344, #4531 (item 5): the Mazak probe blocks. The `#3000` alarms use
 //! numbers of 21 or more, so the control shows our message, and a G31
-//! skip move is never written while cutter compensation is engaged.
+//! skip move (a touch or a protected positioning move) is never written
+//! while cutter compensation is engaged.
 //! Provenance: MAZATROL MATRIX EIA/ISO programming manual for machining
 //! centres (#3000 alarm numbers 1-20 show a fixed system message; G31
 //! with cutter compensation active is a program error, pdf p351), as the
@@ -69,24 +70,38 @@ Rapid X 20000 Y 10000 Z 20000
 ENDSECTION
 ";
 
+/// The same, with a protected positioning move (`GUARD`, written as a
+/// G31 skip block too, #174) where the touch was.
+fn comp_then_guard() -> String {
+    COMP_THEN_TOUCH.replace("TOUCH 20000 0 -1000 EXPECT 15000 0 -1000 F 300000 M -", "GUARD 20000 0 -1000 F 300000")
+}
+
 #[test]
 fn mazak_g31_with_cutter_compensation_engaged_is_refused() {
-    let out = engine::run_with(MAZAK, &Value::Null, COMP_THEN_TOUCH, &Value::Null).expect("post engine");
-    assert!(
-        out.warnings.iter().any(|w| w.contains("G31") && w.contains("cutter compensation")),
-        "a G31 skip block with G41/G42 active is a program error, refused by name: {:?}\n{}",
-        out.warnings,
-        out.program
-    );
-    let mut comp = false;
-    for line in out.program.lines() {
-        let words: Vec<&str> = line.split('(').next().unwrap_or("").split_whitespace().collect();
-        if words.contains(&"G41") || words.contains(&"G42") {
-            comp = true;
+    let guard = comp_then_guard();
+    assert!(guard.contains("\nGUARD "), "{guard}");
+    // Each kind of G31 block has its own refusal, named by its move.
+    for (stream, what) in [(COMP_THEN_TOUCH, "a probing move"), (guard.as_str(), "a protected probe move")] {
+        let out = engine::run_with(MAZAK, &Value::Null, stream, &Value::Null).expect("post engine");
+        assert!(
+            out.warnings.iter().any(|w| w.starts_with(what) && w.contains("G31") && w.contains("cutter compensation")),
+            "{what}: a G31 skip block with G41/G42 active is a program error, refused by name: {:?}\n{}",
+            out.warnings,
+            out.program
+        );
+        let mut comp = false;
+        let mut g31s = 0;
+        for line in out.program.lines() {
+            let words: Vec<&str> = line.split('(').next().unwrap_or("").split_whitespace().collect();
+            if words.contains(&"G41") || words.contains(&"G42") {
+                comp = true;
+            }
+            if words.contains(&"G40") {
+                comp = false;
+            }
+            g31s += usize::from(words.contains(&"G31"));
+            assert!(!(comp && words.contains(&"G31")), "{what}: G31 written under active compensation: `{line}`\n{}", out.program);
         }
-        if words.contains(&"G40") {
-            comp = false;
-        }
-        assert!(!(comp && words.contains(&"G31")), "G31 written under active compensation: `{line}`\n{}", out.program);
+        assert_eq!(g31s, 0, "{what}: the refused skip block is not written:\n{}", out.program);
     }
 }

@@ -1,7 +1,8 @@
 //! #4344 (N limit) and #4531 (items 2 and 6): the Mazak block numbers
 //! stay within five digits, every section that cancels the length offset
-//! (G49) states it again (G43 H) before it moves, and comment text holds
-//! only characters of the ISO tape code table.
+//! (G49) states it again (G43 H) before it moves (a program with no tool
+//! called is refused by name), and comment text holds only characters of
+//! the ISO tape code table.
 //! Provenance: MAZATROL MATRIX EIA/ISO programming manual for machining
 //! centres: five digits after N; G49 cancels the tool length offset and
 //! G43 H applies it (pdf p127-p128, p307); the ISO code table has upper
@@ -166,4 +167,29 @@ fn mazak_comment_text_holds_iso_tape_characters_only() {
     }
     assert!(comments >= 4, "the fixture writes its comments:\n{}", out.program);
     assert!(out.program.contains("ROUGH"), "the text is kept, in upper case:\n{}", out.program);
+}
+
+/// A section with no TOOL record anywhere before it: no tool is in the
+/// spindle, so there is no length offset to state after the G49.
+const SECTION_WITHOUT_ANY_TOOL: &str = "; HSMW-CNC v1
+PARAM OperationName A
+PARAM SpindleSpeed 3000.000000
+PARAM ClearancePlane 20.000000
+PARAM RetractPlane 5.000000
+SECTION
+Rapid X 0 Y 0 Z 20000
+Feed X 0 Y 0 Z -1000 F 300000
+Rapid X 0 Y 0 Z 20000
+ENDSECTION
+";
+
+#[test]
+fn mazak_section_without_any_tool_is_refused() {
+    let out = engine::run_with(MAZAK, &Value::Null, SECTION_WITHOUT_ANY_TOOL, &Value::Null).expect("post engine");
+    assert!(
+        out.warnings.iter().any(|w| w.contains("G43") && w.contains("no tool")),
+        "a section that cuts after G49 with no tool called has no offset to state: refused by name: {:?}\n{}",
+        out.warnings,
+        out.program
+    );
 }
