@@ -187,7 +187,7 @@ fn still_frames_build_nothing_with_or_without_a_row() {
 }
 
 #[test]
-fn picking_another_insert_before_apply_moves_the_word() {
+fn picking_another_insert_moves_the_word() {
     let mut state = opened(1.2);
     let mut narrow = catalog().into_iter().find(|(n, _)| *n == "TD-0866-60").map(|(_, t)| t).expect("catalog insert");
     narrow.width = 0.4;
@@ -195,11 +195,21 @@ fn picking_another_insert_before_apply_moves_the_word() {
     let mut h = page(state);
     h.run();
     edit_number(&mut h, "Pitch", "1.0");
-    assert!(h.query_by_label(WORD).is_some(), "the 1.2 insert is too wide for the typed 1.0 pitch");
-    h.get_by_label("TD-1732-60").click();
+    apply(&mut h);
+    assert!(h.query_by_label(WORD).is_some(), "the 1.2 insert is too wide for the 1.0 pitch");
+    assert_eq!(thread_rows(h.state()).len(), 1);
+    // The Tool combo of the page: named by its row, role ComboBox.
+    let combo = h
+        .query_all_by_role(egui::accesskit::Role::ComboBox)
+        .find(|n| n.accesskit_node().label().is_some_and(|l| l.contains("Tool")))
+        .expect("the Tool combo");
+    combo.click();
     h.run();
     h.get_by_label("TD-0866-60").click();
     h.run();
-    assert!(h.query_by_label(WORD).is_none(), "the narrow insert fits: the word follows the picked tool before Apply");
-    assert!(thread_rows(h.state()).is_empty(), "and the card still follows the committed op");
+    // A pick on an existing operation commits the tool at once (EditOperationLinks).
+    h.state_mut().drain_actions();
+    h.run();
+    assert!(h.query_by_label(WORD).is_none(), "the narrow insert fits: the word follows the picked tool");
+    assert!(thread_rows(h.state()).is_empty(), "and the row goes with the committed tool");
 }
