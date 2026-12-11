@@ -34,8 +34,8 @@ nearest-thickness fallback (the issue forbids it).
 
 **Known gap, follow-up.** The setup sheet and the feed readers in
 `operation/kinds.rs` still show the op's stated feed, not the recipe's,
-while the toolpath (and so the post) carries the recipe's feed. A follow-up
-issue should make those readers show the recipe's feed when the option is
-on.
+while the toolpath (and so the post) carries the recipe's feed. The
+follow-up issue #6520 makes those readers show the recipe's feed when the
+option is on.
 
 **Cost to change later.** Small: one module, one DTO key, one checkbox.
