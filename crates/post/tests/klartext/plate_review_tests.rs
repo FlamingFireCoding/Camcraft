@@ -151,3 +151,110 @@ fn a_repeated_position_is_not_written() {
     let drill = &nc[nc.find("; OPERATION Drill").unwrap()..nc.find("; OPERATION Peck").unwrap()];
     assert_eq!(blocks(drill).iter().filter(|x| x.contains("Z+10 R0 FMAX")).count(), 2, "{drill}");
 }
+
+/// The Peck operation with its own cycle record and chain (`chain` ends with the lines before the rapid to R).
+fn peck_with(q: &str, chain: &str) -> String {
+    let from = "CYCLE PECK X 105000 Y 20000 Z 0 R 11000 ENTRY 10000 Q 4000 P 0 F 100000\n\
+Plunge X 105000 Y 20000 Z 7000 F 100000\nRapid X 105000 Y 20000 Z 8000\n\
+Plunge X 105000 Y 20000 Z 3000 F 100000\nRapid X 105000 Y 20000 Z 4000\n\
+Plunge X 105000 Y 20000 Z 0 F 100000\nRapid X 105000 Y 20000 Z 11000\n";
+    assert!(CYCLES.contains(from));
+    CYCLES.replacen(from, &format!("CYCLE PECK X 105000 Y 20000 Z 0 R 11000 ENTRY 10000 Q {q} P 0 F 100000\n{chain}Rapid X 105000 Y 20000 Z 11000\n"), 1)
+}
+
+fn peck_part(nc: &str) -> &str {
+    &nc[nc.find("; OPERATION Peck").unwrap()..nc.find("; OPERATION Deep").unwrap()]
+}
+
+#[test]
+fn the_one_plunge_boundary_is_the_travel_from_r_to_the_depth() {
+    let one = "Plunge X 105000 Y 20000 Z 0 F 100000\n";
+    // The travel is 11 mm. Q equal to it, and Q within 1e-6 mm under it, are one plunge.
+    for q in ["11000", "10999.9995"] {
+        let nc = post(MCH, &peck_with(q, one), &Value::Null).unwrap();
+        assert!(peck_part(&nc).contains("CYCL DEF 200 DRILLING ~"), "Q {q}: {nc}");
+    }
+    // 1 um under the travel is two plunges: the explicit chain, not a cycle.
+    let two = "Plunge X 105000 Y 20000 Z 1 F 100000\nRapid X 105000 Y 20000 Z 1001\nPlunge X 105000 Y 20000 Z 0 F 100000\n";
+    let nc = post(MCH, &peck_with("10999", two), &Value::Null).unwrap();
+    assert!(!peck_part(&nc).contains("CYCL DEF 200"), "{nc}");
+    assert!(peck_part(&nc).contains("Z-4.999 R0 F100"), "{nc}");
+}
+
+#[test]
+fn a_hole_with_no_lift_above_r_keeps_q204_at_r() {
+    // No rapid above R follows the first hole in its own column (the tool goes to the
+    // next hole at R), so there is no HopZ: Q204 is R (1), and the last hole's lift
+    // to the start height is its HopZ (Z15 - entry Z10 = 5).
+    let stream = CYCLES
+        .replacen(
+            "Rapid X 105000 Y 30000 Z 11000\nRapid X 105000 Y 30000 Z 12000\nRapid X 115000 Y 30000 Z 12000\nRapid X 115000 Y 30000 Z 11000",
+            "Rapid X 105000 Y 30000 Z 11000\nRapid X 115000 Y 30000 Z 11000",
+            1,
+        )
+        .replacen(
+            "Rapid X 115000 Y 30000 Z 11000\nRapid X 115000 Y 30000 Z 12000\nRapid X 115000 Y 30000 Z 15000",
+            "Rapid X 115000 Y 30000 Z 11000\nRapid X 115000 Y 30000 Z 15000",
+            1,
+        );
+    assert_ne!(stream, CYCLES);
+    let nc = post(MCH, &stream, &Value::Null).unwrap();
+    let drill = &nc[nc.find("; OPERATION Drill").unwrap()..nc.find("; OPERATION Peck").unwrap()];
+    let q204: Vec<_> = drill.lines().filter(|l| l.trim_start().starts_with("Q204=")).map(str::trim).collect();
+    assert_eq!(q204, ["Q204=+1 ~", "Q204=+5 ~"], "{drill}");
+    // The first hole's retract to R is the cycle's own: the next move goes to the next hole.
+    let b = blocks(drill);
+    let call = b.iter().position(|x| x == "CYCL CALL").unwrap();
+    assert_eq!(b[call + 1], "L X+15 Y+5 Z+6 R0 FMAX", "{drill}");
+}
+
+#[test]
+fn a_new_coolant_on_the_same_tool_stops_and_starts_the_spindle_again() {
+    let at = CYCLES.find("PARAM OperationName Peck").unwrap();
+    let stream = format!("{}{}", &CYCLES[..at], CYCLES[at..].replacen("PARAM Coolant off", "PARAM Coolant flood", 1));
+    let nc = post(MCH, &stream, &Value::Null).unwrap();
+    let before = blocks(&nc[..nc.find("; OPERATION Peck").unwrap()]);
+    assert_eq!(before[before.len() - 3..], ["M9", "M5", ""], "{nc}");
+    let b = blocks(peck_part(&nc));
+    assert_eq!(&b[1..3], ["TOOL CALL 3 Z S1500", "L M140 MB MAX"], "{nc}");
+    assert!(b.iter().any(|x| x == "M3") && b.iter().any(|x| x == "M8"), "{nc}");
+    assert!(!b.iter().any(|x| x == "M0"), "no tip-height stop for the same tool: {nc}");
+}
+
+#[test]
+fn a_note_between_sections_stops_the_spindle_first_and_a_note_in_a_section_does_not() {
+    let script = std::fs::read_to_string(recorded::repo().join("assets/posts/heidenhain-klartext.cps")).unwrap();
+    let mch = machine::mirror(&parse_mch(MCH).unwrap());
+    let run = |stream: &str| engine::run_with(&script, &mch, stream, &Value::Null).unwrap().program;
+    // Between the Drill and the Peck operation (same tool, so no stop would follow).
+    let between = CYCLES.replacen("ENDSECTION\nPARAM SetupName Setup1\nPARAM OperationName Peck", "ENDSECTION\nWARN a note\nPARAM SetupName Setup1\nPARAM OperationName Peck", 1);
+    assert_ne!(between, CYCLES);
+    let b = blocks(&run(&between));
+    let note = b.iter().position(|x| x == "; a note").expect("the note");
+    assert_eq!(b[note - 2..note], ["M9", "M5"], "{b:?}");
+    // Inside the Drill operation: no stop in the middle of the operation.
+    let inside = CYCLES.replacen("Rapid X 105000 Y 30000 Z 15000\n", "Rapid X 105000 Y 30000 Z 15000\nWARN a note\n", 1);
+    assert_ne!(inside, CYCLES);
+    let nc = run(&inside);
+    let drill = &nc[nc.find("; OPERATION Drill").unwrap()..nc.find("; OPERATION Peck").unwrap()];
+    assert!(drill.contains("; a note") && !drill.contains("M5") && !drill.contains("M9"), "{drill}");
+}
+
+#[test]
+fn a_cycle_200_level_that_the_post_does_not_write_keeps_the_peck_a_chain() {
+    let script = std::fs::read_to_string(recorded::repo().join("assets/posts/heidenhain-klartext.cps")).unwrap();
+    let mut mch = machine::mirror(&parse_mch(MCH).unwrap());
+    // Only the Peck operation: the whole stream with the other operations cut out.
+    let full = peck_with("24000", "Plunge X 105000 Y 20000 Z 0 F 100000\n");
+    let a = full.find("PARAM SetupName Setup1\nPARAM OperationName Peck").unwrap();
+    let z = full.find("PARAM SetupName Setup1\nPARAM OperationName Deep").unwrap();
+    let only = format!("{}{}", &full[..full.find("PARAM SetupName").unwrap()], &full[a..z]);
+    let level = mch["heidenhainDialect"]["drillC200"].as_str().unwrap().to_owned();
+    assert!(level == "q211" || level == "q395", "{level}");
+    let cycle = engine::run_with(&script, &mch, &only, &Value::Null).unwrap();
+    assert!(cycle.program.contains("CYCL DEF 200"), "{}", cycle.program);
+    mch["heidenhainDialect"]["drillC200"] = Value::from("base");
+    let chain = engine::run_with(&script, &mch, &only, &Value::Null).unwrap();
+    assert!(chain.warnings.is_empty(), "{:?}", chain.warnings);
+    assert!(!chain.program.contains("CYCL DEF 200") && chain.program.contains("Z-5 R0 F100"), "{}", chain.program);
+}

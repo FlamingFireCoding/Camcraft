@@ -1,6 +1,7 @@
 //! Fine boring in the post engine (#1445, #1479): the gate that refuses
 //! the cycle for a script that cannot write it, and the shift a script
-//! reads, taken from the cycle's own chain.
+//! reads, taken from the cycle's own chain. Also the chain properties of
+//! every cycle (`ChainFeedRate`, `ChainBottomZ`, `HopZ`, #6547).
 //!
 //! Provenance: our own engine law. The cycle's shape is the published G76
 //! fine boring canned cycle (Haas Mill Operator's Manual, G76, words I and
@@ -78,4 +79,40 @@ pub(super) fn voice(
     }
     props.insert("ShiftX".into(), json!(shift.map(|s| s.0)));
     props.insert("ShiftY".into(), json!(shift.map(|s| s.1)));
+}
+
+/// How close (mm) a move's XY must be to the hole to belong to its chain.
+const SAME_XY: f64 = 1e-6;
+
+/// The Z of the first rapid above the cycle's R plane in the hole's own
+/// column (the lift to the hop plane), or `None` when the chain makes no
+/// such lift (#6547). A record that is not a move ends the search.
+#[must_use]
+pub fn hop_z(c: &CycleRec, after: &[Record]) -> Option<f64> {
+    for rec in after {
+        let Record::Move(m) = rec else { return None };
+        if m.center.is_some() || (m.x - c.x).abs() > SAME_XY || (m.y - c.y).abs() > SAME_XY {
+            return None;
+        }
+        if m.kind == MoveKind::Rapid && m.z.is_finite() && m.z > c.r_z + SAME_XY {
+            return Some(m.z);
+        }
+    }
+    None
+}
+
+/// The chain properties of a cycle: the first cutting feed, the lowest cutting
+/// Z, and (#6547) the Z where the tool leaves the hole (`HopZ`).
+pub fn chain_props(c: &CycleRec, after: &[Record], props: &mut BTreeMap<String, Value>) {
+    let chain: Vec<&MoveRec> = after
+        .iter()
+        .take_while(|r| !matches!(r, Record::Cycle(_) | Record::Section { begin: false }))
+        .filter_map(|r| match r {
+            Record::Move(m) if m.kind != MoveKind::Rapid => Some(m),
+            _ => None,
+        })
+        .collect();
+    props.insert("ChainFeedRate".into(), json!(chain.first().and_then(|m| m.feed)));
+    props.insert("ChainBottomZ".into(), json!(chain.iter().map(|m| m.z).reduce(f64::min)));
+    props.insert("HopZ".into(), json!(hop_z(c, after)));
 }
