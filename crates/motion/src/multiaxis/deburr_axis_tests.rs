@@ -117,6 +117,38 @@ fn a_rotary_axis_that_is_not_unit_is_refused_at_the_door() {
 }
 
 #[test]
+fn axis4_keeps_the_tangent_upright_pose_whatever_the_last_bit_of_the_half_angle() {
+    // #6305: a level 90-deg edge along Y under a 90-deg cone and an A
+    // axis about X. The upright axis is the one rotary-plane pose: a
+    // tangent root `q = sin(h) n.x / (cos(h) |c.x|) = 1`. The window
+    // mouth's walls give `n.x` one ulp above `|c.x|`; glibc and macOS
+    // round sin(45) one ulp under cos(45), the MSVC runtime rounds it
+    // equal, and `q` came out one ulp past 1 there. The cross carries
+    // those bits and the half-angle is swept a few ulps each way.
+    use super::deburr_pose::{Cross, Lean};
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let c = f64::from_bits(s.to_bits() - 1);
+    let cr = Cross { o1: Point3::new(-0.5, 0.0, -0.5), c: Point3::new(-c, 0.0, c), n: Point3::new(s, 0.0, s), wedge_deg: 90.0 };
+    let t = Point3::new(0.0, 1.0, 0.0);
+    let quarter = 45f64.to_radians();
+    for ulps in -4i64..=4 {
+        let half = f64::from_bits(quarter.to_bits().wrapping_add_signed(ulps));
+        let lean = Lean { mode: DeburrAxisMode::Axis4, half, flank: 3.0 / half.sin(), lean: 0.0, max_tilt_deg: 85.0, rotary: Point3::new(1.0, 0.0, 0.0) };
+        let poses = lean.candidates(&cr, t, cr.chord(1.0));
+        let first = poses.first().unwrap_or_else(|| panic!("half {half:e} ({ulps} ulps) drops the upright pose"));
+        assert!((first.a[2] - 1.0).abs() < 1e-9, "half {half:e}: upright, got {:?}", first.a);
+        assert!(first.a[0].abs() < 1e-9, "half {half:e}: in the rotary plane, got {:?}", first.a);
+    }
+    // Control: a real miss of the rotary plane still has no pose. Tip
+    // the edge's cross 1 deg about Y and no axis square to X lays the
+    // flank on it.
+    let (sn, cs) = 46f64.to_radians().sin_cos();
+    let tipped = Cross { c: Point3::new(-cs, 0.0, sn), n: Point3::new(sn, 0.0, cs), ..cr };
+    let lean = Lean { mode: DeburrAxisMode::Axis4, half: quarter, flank: 3.0 / quarter.sin(), lean: 0.0, max_tilt_deg: 85.0, rotary: Point3::new(1.0, 0.0, 0.0) };
+    assert!(lean.candidates(&tipped, t, cr.chord(1.0)).is_empty(), "a 1-deg miss of the rotary plane stays refused");
+}
+
+#[test]
 fn refuse_names_the_unreachable_corner_edges() {
     let mut p = params(DeburrAxisMode::Axis4, 45.0);
     p.base.unreachable = UnreachableEdges::Refuse;
