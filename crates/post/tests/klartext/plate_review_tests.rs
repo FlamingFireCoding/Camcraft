@@ -95,8 +95,8 @@ fn a_call_of_the_tool_that_is_running_writes_no_stop_and_no_toggle() {
         let mut b = blocks(part);
         // M9 and M5 before the next tool are written ahead of its operation comment.
         if part.as_ptr() == nc[deep..rigid].as_ptr() {
-            assert_eq!(b[b.len() - 2..], ["M9", "M5"], "{nc}");
-            b.truncate(b.len() - 2);
+            assert_eq!(b[b.len() - 3..], ["M9", "M5", ""], "{nc}"); // "" is the next block number
+            b.truncate(b.len() - 3);
         }
         assert!(!b.iter().any(|x| x.starts_with("TOOL CALL") || x == "M0" || x == "M3" || x == "M5" || x == "M9"), "{nc}");
         assert!(!b.iter().any(|x| x.contains("TIP HEIGHT")), "{nc}");
@@ -114,7 +114,7 @@ fn a_new_speed_of_the_same_tool_calls_it_again_without_the_tip_height_stop() {
     let b = blocks(peck);
     // The held M9 and M5 come before the operation comment.
     let before = blocks(&nc[..nc.find("; OPERATION Peck").unwrap()]);
-    assert_eq!(before[before.len() - 2..], ["M9", "M5"], "{nc}");
+    assert_eq!(before[before.len() - 3..], ["M9", "M5", ""], "{nc}"); // "" is the next block number
     assert_eq!(&b[1..3], ["TOOL CALL 3 Z S2000", "L M140 MB MAX"], "{nc}");
     assert!(!peck.contains("TIP HEIGHT") && !b.iter().any(|x| x == "M0"), "{nc}");
 }
