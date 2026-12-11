@@ -92,7 +92,12 @@ fn a_call_of_the_tool_that_is_running_writes_no_stop_and_no_toggle() {
     let deep = nc.find("; OPERATION Deep").unwrap();
     let rigid = nc.find("; OPERATION Rigid tap").unwrap();
     for part in [&nc[peck..deep], &nc[deep..rigid]] {
-        let b = blocks(part);
+        let mut b = blocks(part);
+        // M9 and M5 before the next tool are written ahead of its operation comment.
+        if part.as_ptr() == nc[deep..rigid].as_ptr() {
+            assert_eq!(b[b.len() - 2..], ["M9", "M5"], "{nc}");
+            b.truncate(b.len() - 2);
+        }
         assert!(!b.iter().any(|x| x.starts_with("TOOL CALL") || x == "M0" || x == "M3" || x == "M5" || x == "M9"), "{nc}");
         assert!(!b.iter().any(|x| x.contains("TIP HEIGHT")), "{nc}");
         assert_eq!(b[1], "L M140 MB MAX", "the retract stays: {nc}");
@@ -107,7 +112,10 @@ fn a_new_speed_of_the_same_tool_calls_it_again_without_the_tip_height_stop() {
     let nc = post(MCH, &stream, &Value::Null).unwrap();
     let peck = &nc[nc.find("; OPERATION Peck").unwrap()..nc.find("; OPERATION Deep").unwrap()];
     let b = blocks(peck);
-    assert_eq!(&b[1..5], ["M9", "M5", "TOOL CALL 3 Z S2000", "L M140 MB MAX"], "{nc}");
+    // The held M9 and M5 come before the operation comment.
+    let before = blocks(&nc[..nc.find("; OPERATION Peck").unwrap()]);
+    assert_eq!(before[before.len() - 2..], ["M9", "M5"], "{nc}");
+    assert_eq!(&b[1..3], ["TOOL CALL 3 Z S2000", "L M140 MB MAX"], "{nc}");
     assert!(!peck.contains("TIP HEIGHT") && !b.iter().any(|x| x == "M0"), "{nc}");
 }
 
