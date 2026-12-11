@@ -39,4 +39,4 @@ literals that #6091 adds); a fixed margin in mm (not tied to the tool).
 
 **Cost to change:** The margin is one expression in `exit`; the pins are
 `crates/motion/tests/rotary_flow/stock_exit.rs` and
-`crates/app/tests/rotary_flow_exit.rs`.
+`crates/app/tests/operations/rotary_flow_exit.rs`.
