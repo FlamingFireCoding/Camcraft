@@ -39,10 +39,10 @@ type StreamMove = (bool, [f64; 3], Option<f64>);
 fn stream_sections(origin: [f64; 3]) -> (Vec<Vec<StreamMove>>, Vec<Vec<String>>) {
     let (mut sections, mut cycles) = (Vec::new(), Vec::new());
     let (mut cur, mut cyc): (Vec<StreamMove>, Vec<String>) = (Vec::new(), Vec::new());
-    let mut inside = false;
+    let (mut inside, mut first) = (false, false);
     for l in STREAM.lines() {
         match l {
-            "SECTION" => inside = true,
+            "SECTION" => (inside, first) = (true, true),
             "ENDSECTION" => {
                 inside = false;
                 sections.push(std::mem::take(&mut cur));
@@ -55,7 +55,7 @@ fn stream_sections(origin: [f64; 3]) -> (Vec<Vec<StreamMove>>, Vec<Vec<String>>)
                 let to = [axis(0, "X"), axis(1, "Y"), axis(2, "Z")];
                 // #6547: the first rapid goes to the section start, which the post
                 // reaches by its approach (X/Y, then Z) and does not write twice.
-                if cur.is_empty() && toks[0] == "Rapid" {
+                if std::mem::take(&mut first) && toks[0] == "Rapid" {
                     continue;
                 }
                 cur.push((toks[0] == "Rapid", to, word(&toks, "F")));

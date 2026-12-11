@@ -116,7 +116,9 @@ fn klartext_post_golden_reads_back_into_the_stream_motion() {
     assert_to(approach[0], 0.0, 0.0, 100.0);
 
     // Program facts: tool 2 at 3500 rpm on preset 2 (G55), three M0 stops, M2 end.
-    let last = p.sections.last().expect("a section");
+    // The last section is the final retract (M140 MB MAX) after M5 (#6547): the
+    // section before it is the machining.
+    let last = p.sections.iter().rev().find(|s| s.spindle_dir == SpindleDir::Cw).expect("a section");
     assert_eq!(
         (last.tool_number, last.spindle_rpm, last.spindle_dir),
         (Some(2), Some(3500.0), SpindleDir::Cw)
@@ -128,9 +130,8 @@ fn klartext_post_golden_reads_back_into_the_stream_motion() {
         p.stops.iter().map(|s| s.line).collect::<Vec<_>>(),
         vec![12, 21, 26]
     );
-    // Block 31 (the DR+ arc) is on physical line 33: line 14 is the Q339 continuation
-    // line. The last move is the final retract M140 MB MAX (#6547).
-    let arc_line = last.move_lines[last.move_lines.len() - 5];
+    // Block 31 (the DR+ arc) is on physical line 33: line 14 is the Q339 continuation line.
+    let arc_line = last.move_lines[last.move_lines.len() - 4];
     assert_eq!(arc_line, 33);
 }
 
