@@ -200,7 +200,7 @@ impl State {
             view.source = ToolSource::Document;
         }
         let msg = format!("created indexable mill '{created}'");
-        self.status = msg.clone();
+        *self.status = msg.clone();
         Ok(msg)
     }
 }
