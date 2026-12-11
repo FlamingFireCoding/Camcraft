@@ -140,6 +140,8 @@ mod setup_workholding;
 mod face_to_size;
 #[path = "state_sheet_job.rs"]
 mod sheet_job;
+#[path = "state_part_in_spindle.rs"]
+mod part_in_spindle;
 #[path = "state_fixture.rs"]
 mod fixture_view;
 #[path = "state_locate.rs"]
@@ -391,6 +393,17 @@ pub enum CommandKind {
     SetSetupWorkholdingRpm { setup: String, max_rpm: Option<f64> },
     /// #3070: set up (`Some`) or clear the setup's sheet job (`SetSheetJob`).
     SetSheetJob { setup: String, job: Option<camcraft_app::sheet_job::SheetJob> },
+    /// #4487: set (`Some`) or clear part-in-spindle mode on a mill setup (`SetPartInSpindle`).
+    SetPartInSpindle {
+        setup: String,
+        holding: Option<camcraft_app::part_in_spindle::Holding>,
+    },
+    /// #4487: put (`Some`) or remove a table station on a part-in-spindle setup (`SetTableStation`).
+    SetTableStation {
+        setup: String,
+        tool: String,
+        station: Option<camcraft_app::part_in_spindle::TableStation>,
+    },
     /// #3196: face a block to height from numbers (`FaceToSize`), one undo step.
     FaceToSize(camcraft_app::commands::FaceToSizeSpec),
     /// The post's user options (issue #34): the undoable
@@ -1880,9 +1893,10 @@ pub struct State {
     pub trackpad_navigation: bool,
     /// The nav tool latched on the viewport's control ribbon: `None`
     /// keeps the stock gestures (LMB bends into orbit, MMB orbits, RMB
-    /// pans); `Some` hands the next drag to that tool regardless of
-    /// the mouse button (#1198's tool-mode buttons). View state like
-    /// `drag` - not undoable, never saved.
+    /// pans); `Some` hands the next mouse drag to that tool regardless of
+    /// the mouse button (#1198's tool-mode buttons). Direct touch keeps its
+    /// own tap/orbit/pan/pinch law. View state like `drag` - not undoable,
+    /// never saved.
     pub nav_tool: Option<DragMode>,
     /// #979: the live box-select rubber band (press point, current point),
     /// logical px. View state like `drag` - its release queues one command.
@@ -3869,6 +3883,8 @@ impl State {
             CommandKind::SetupTrunnion { setup, pivot, datum } => self.set_setup_trunnion(&setup, pivot, datum),
             CommandKind::SetSetupWorkholdingRpm { setup, max_rpm } => self.set_workholding_rpm(&setup, max_rpm),
             CommandKind::SetSheetJob { setup, job } => self.set_sheet_job(&setup, job),
+            CommandKind::SetPartInSpindle { setup, holding } => self.set_part_in_spindle(&setup, holding),
+            CommandKind::SetTableStation { setup, tool, station } => self.set_table_station(&setup, &tool, station),
             CommandKind::FaceToSize(spec) => self.face_to_size(&spec),
             CommandKind::EditMachineDialog => {
                 let (path, m) = machine::of(&self.world);
