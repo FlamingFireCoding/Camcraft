@@ -14,6 +14,7 @@ mod plan;
 mod plan_match;
 mod rapid_in_stock;
 mod report;
+mod stepped_plunge;
 mod travel_limits;
 mod two_ops;
 
