@@ -39,6 +39,8 @@ use super::rotary_flow_frame::{cyl_of, station, station_radial, turn_radius};
 use super::rotary_flow_unwrap::{Basis, TAU};
 use super::tilt::{AxisControl, command_axis};
 
+mod exit;
+
 /// Chord cap of one cylinder index (`rotary_links`' own clamp).
 const INDEX_CHORDS: usize = 8192;
 /// Half of the short-way unwrapping constant, spelled once.
@@ -84,13 +86,6 @@ impl<'a> Emitter<'a> {
             builder: None,
             held: None,
         }
-    }
-
-    /// The stock radius the exit feeds past (#6323); non-finite reads
-    /// as none stated.
-    pub(super) fn with_stock(mut self, stock: Option<f64>) -> Self {
-        self.stock = stock.filter(|s| s.is_finite());
-        self
     }
 
     /// The builder, once opened - a private invariant the kernel
@@ -357,36 +352,6 @@ impl<'a> Emitter<'a> {
             }
         }
         self.plunge_from(cyl, next)
-    }
-
-    /// The program's exit off a band (#6323): the last centre stands on
-    /// the finished skin under stock never cut there, so the tool feeds
-    /// out along the last radial ([`retract`](Self::retract)) to the
-    /// stock radius plus a tool diameter (the ball, tilted flute disc
-    /// too, clears it by a radius), then rapids to clearance. No stock
-    /// stated: the feed runs all the way to clearance, never a rapid
-    /// guessed clear of material it cannot see.
-    pub(super) fn exit(&mut self, last: Point3) -> Result<(), GenError> {
-        let out = self
-            .stock
-            .map_or(self.clear, |s| (s + 2.0 * self.r).min(self.clear));
-        let (v, th, at) = cyl_of(self.ax, self.basis, last);
-        if at.is_none_or(|rho| rho < out) {
-            self.retract(last, out)?;
-            if out >= self.clear {
-                return Ok(());
-            }
-        }
-        let top = station(self.ax, self.basis, th, v, self.clear);
-        let pose = self.air_pose(top);
-        let tip = tip_of(top, pose, self.r);
-        {
-            let b = self.b()?;
-            b.set_axis(pose);
-            b.push(MoveKind::Rapid, tip, None);
-        }
-        self.held = pose.or(self.held);
-        Ok(())
     }
 
     /// The finished program; `notes` ride the path to the status
