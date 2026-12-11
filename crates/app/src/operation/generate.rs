@@ -1925,6 +1925,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // path, byte for byte.
             let seam = finishing3d::RasterSeam::of(&params.path_picks());
             let seamed_ends = std::cell::Cell::new(None);
+            let link_ceil = super::finish_links::LinkCeiling::of(&mut verify_prior, d * 0.5, stock_top_z);
             let run = |fp: &Finish3DParams| -> Result<Toolpath, GenError> {
                 let whole = match fp.pattern {
                 _ if !seam.is_empty() => {
@@ -2006,10 +2007,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     crate::multiaxis::flow3d(drive, fp)?
                 }
                 };
-                // M13.10: the clip's re-entries ramp along the kept
-                // chain under the guard's `entry_ramp` retry, from the
-                // solid's top (infinite for a centre-cutting tool, so
-                // its re-entry stays the plunge it may make).
+                // M13.10: the clip's re-entries ramp along the kept chain under the guard's
+                // `entry_ramp` retry, from the solid's top (infinite for a centre-cutting
+                // tool, so its re-entry stays the plunge it may make). #5837: then the links.
                 match &clip {
                     Some(c) => super::finish_clip::clip_path(whole, c, fp, solid_top).map_err(|e| {
                         match avoid_spec.as_ref() {
@@ -2020,7 +2020,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         }
                     }),
                     None => Ok(whole),
-                }
+                }.map(|path| link_ceil.certify(path, drive, fp, clip.as_ref()))
             };
             let mut path = finishing3d::center_cut_guard(tool.center_cutting, &solid, &fp, run)?;
             // #3329: the clip of the area controls may cut the picked
@@ -2353,9 +2353,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 max_tilt_deg: Some(*max_tilt_deg),
             };
             let run = |q: &Finish3DParams| if is_ladder {
-                crate::multiaxis::swarf5d_advanced(&material.facets, q, &axis, passes)
+                crate::multiaxis::swarf5d_advanced(&material.facets, q, &axis, &shank_of(&tool), passes)
             } else {
-                crate::multiaxis::swarf5d(&material.facets, q, &axis)
+                crate::multiaxis::swarf5d(&material.facets, q, &axis, &shank_of(&tool))
             };
             let kind = if is_ladder { "Advanced Swarf" } else { "Swarf" };
             let path = super::plunge_solid::guard_posed(
@@ -3325,9 +3325,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // chains read their actual wall side in the motion arm.
                 inside: *side == Side::Inside,
             };
-            let cut_closed = |region: &Region| {
-                machining2d::chamfer_picked(region, &cp, *tolerance, picks, d * 1.5)
-            };
             match &src {
                 _ if sketch_contour.is_some() => {
                     if !picks.is_empty() {
@@ -3340,9 +3337,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     super::chamfer_sketch::generate_plan(plan, &cp, *tolerance, area.take())?
                 }
                 SrcRef::Selection(_) => {
-                    let (loops, runs, _) = contour_sel
+                    let (loops, runs, auto) = contour_sel
                         .take()
                         .ok_or_else(|| unreached("chamfer selection geometry"))??;
+                    // #6382: Auto on picked rings takes the level law's side.
+                    let cp_rings = ChamferParams { inside: super::contour_auto_pick::chamfer_rings_inside(*side, auto, !loops.is_empty())?, ..cp };
                     if !picks.is_empty() && !runs.is_empty() {
                         return Err(GenError::Invalid(
                             "2D Chamfer: start and exit points require closed model boundaries; the selection contains an open edge run".into(),
@@ -3366,7 +3365,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     let mut path = if region.is_empty() && picks.is_empty() {
                         Toolpath::new(Vec::new())
                     } else {
-                        cut_closed(&region)?
+                        machining2d::chamfer_picked(&region, &cp_rings, *tolerance, picks, d * 1.5)?
                     };
                     if !runs.is_empty() {
                         let cut = |facets: &[Triangle],
@@ -3403,7 +3402,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         m_gen,
                         frame.as_ref(),
                     )?;
-                    let path = cut_closed(&region)?;
+                    let path = machining2d::chamfer_picked(&region, &cp, *tolerance, picks, d * 1.5)?;
                     (region, path)
                 }
             }
