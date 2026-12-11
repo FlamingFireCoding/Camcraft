@@ -24,6 +24,8 @@
 mod golden;
 #[path = "rotary_guided/refusals.rs"]
 mod refusals;
+#[path = "rotary_guided/screw.rs"]
+mod screw;
 
 use camcraft_app::cl::{Move, MoveKind, Toolpath};
 use camcraft_app::model;
@@ -72,7 +74,14 @@ fn the_guided_passes_run_end_to_end_one_way_radially_and_verify_clean() {
     let held: Vec<_> = warns.iter().filter(|w| w.blocks_post()).collect();
     assert!(held.is_empty(), "verify holds the post: {held:?}");
     let notes = path.notes.join("\n");
-    assert!(notes.contains("changes hand at axial station 0.000 mm"), "the hand change is said: {notes}");
+    // The station is read, not matched: the kernel rounds the turn
+    // found between two samples, and either sign of zero is the middle.
+    let at = notes
+        .split("changes hand at axial station ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|t| t.parse::<f64>().ok());
+    assert!(matches!(at, Some(s) if s.abs() < 1e-3), "the hand change is said at the middle: {notes}");
     assert!(notes.contains("join into 1 guide"), "the guide grouping is said: {notes}");
     assert!(notes.contains("one way"), "{notes}");
     let rs = runs(&path.moves);

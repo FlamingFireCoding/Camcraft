@@ -22,8 +22,12 @@ const TAU: f64 = std::f64::consts::TAU;
 pub const HALF_L: f64 = 16.0;
 /// The hexagon's corner radius.
 pub const CORNER_R: f64 = 6.0;
-/// The axial step between the twist's stations.
-const STEP: f64 = 0.5;
+/// The axial step between the twist's stations. At the screw's twist
+/// a coarser row warps each strip's quad out of plane enough to fold
+/// it along its diagonal, a crease the true flat does not have.
+const STEP: f64 = 0.25;
+/// The strips each flat is cut into across, for the same reason.
+const STRIPS: usize = 8;
 
 /// The hand-change twist: `phi'(s) = 0.08 * s / 16` rad/mm - a left-
 /// hand helix on one half, a right-hand one on the other, straight
@@ -46,21 +50,30 @@ fn at(axis: usize, s: f64, th: f64, r: f64) -> Point3 {
     if axis == 0 { Point3::new(s, a, b) } else { Point3::new(a, b, s) }
 }
 
-/// The twisted hexagonal bar's facets, wound outward.
+/// The twisted hexagonal bar's facets, wound outward: each flat is
+/// the ruled line between two corners, cut into [`STRIPS`] strips
+/// across and rows every [`STEP`] along, so the facets follow the
+/// twisted flat (warp per quad about 0.03 mm at the screw's twist).
 pub fn bar(axis: usize, phi: fn(f64) -> f64) -> Vec<Triangle> {
     let n = (2.0 * HALF_L / STEP).round() as usize;
     let s_of = |i: usize| -HALF_L + 2.0 * HALF_L * i as f64 / n as f64;
-    let p = |i: usize, j: usize| at(axis, s_of(i), phi(s_of(i)) + TAU * (j % 6) as f64 / 6.0, CORNER_R);
+    let p = |i: usize, j: usize| {
+        let (k, u, s) = ((j / STRIPS) % 6, (j % STRIPS) as f64 / STRIPS as f64, s_of(i));
+        let th = phi(s) + TAU * k as f64 / 6.0;
+        let (a, b) = (at(axis, s, th, CORNER_R), at(axis, s, th + TAU / 6.0, CORNER_R));
+        Point3::new(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u)
+    };
+    let around = 6 * STRIPS;
     let mut f = Vec::new();
     for i in 0..n {
-        for j in 0..6 {
+        for j in 0..around {
             let (a, b, c, d) = (p(i, j), p(i, j + 1), p(i + 1, j + 1), p(i + 1, j));
             f.push(Triangle::new(a, b, c));
             f.push(Triangle::new(a, c, d));
         }
     }
     let (lo, hi) = (at(axis, -HALF_L, 0.0, 0.0), at(axis, HALF_L, 0.0, 0.0));
-    for j in 0..6 {
+    for j in 0..around {
         f.push(Triangle::new(lo, p(0, j + 1), p(0, j)));
         f.push(Triangle::new(hi, p(n, j), p(n, j + 1)));
     }
@@ -121,10 +134,15 @@ pub fn guided(lead_deg: f64, window: Option<[f64; 2]>) -> OpParams {
 /// the bar itself (`phi` about `axis`) and the op "OP" over corner 0's
 /// picks; `load` mounts the machine. Nothing is generated.
 pub fn world(axis: usize, phi: fn(f64) -> f64, params: OpParams, load: impl FnOnce(&World, &mut History)) -> World {
+    world_with("BN-0600", axis, phi, params, load)
+}
+
+/// [`world`] with the catalog ball `ball` in place of the BN-0600.
+pub fn world_with(ball: &str, axis: usize, phi: fn(f64) -> f64, params: OpParams, load: impl FnOnce(&World, &mut History)) -> World {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
-    let tool = catalog().into_iter().find(|(n, _)| *n == "BN-0600").map(|(_, t)| t).expect("catalog ball");
-    h.execute(&world, AddTool::new(&world, "BN-0600", tool).expect("tool"));
+    let tool = catalog().into_iter().find(|(n, _)| *n == ball).map(|(_, t)| t).expect("catalog ball");
+    h.execute(&world, AddTool::new(&world, ball, tool).expect("tool"));
     load(&world, &mut h);
     let loc = if axis == 0 {
         Location { pos: Point3::new(-HALF_L, 0.0, 0.0), rot: quat_from_axis_angle(1, std::f64::consts::FRAC_PI_2) }
@@ -135,7 +153,7 @@ pub fn world(axis: usize, phi: fn(f64) -> f64, params: OpParams, load: impl FnOn
     h.execute(&world, stock.expect("stock"));
     h.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(bar(axis, phi))));
     let src = SrcRef::Selection(corner_picks(&world, axis, phi, 0));
-    h.execute(&world, CreateOperation::new(&world, "OP", "BN-0600", src, params).expect("create"));
+    h.execute(&world, CreateOperation::new(&world, "OP", ball, src, params).expect("create"));
     world
 }
 

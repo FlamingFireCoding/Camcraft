@@ -232,3 +232,28 @@ fn a_wall_across_the_passes_is_refused_by_name() {
     assert!(msg.contains("a wall the radial ball cannot finish"), "{msg}");
     assert!(e.location().is_some(), "the refusal names no station");
 }
+
+/// A bar of radius 10 up to station `s`, stepped there to a radius 14
+/// collar up to station 40: the step's face is a radial wall at `s`.
+fn stepped(s: f64) -> Vec<Triangle> {
+    let mut t = body(|_, _| 10.0, 0.0, s, 10, 64);
+    t.extend(body(|_, _| 14.0, s, 40.0, 4, 64));
+    t
+}
+
+#[test]
+fn a_contact_past_the_window_end_inside_the_touch_band_is_refused() {
+    // The window ends at station 30; the step's wall stands one ball
+    // radius plus one and a half chord margins (0.01) past it - inside
+    // the touch band of the last station's ball, on its equator, and
+    // outside the push-out's reach. The guard must read it there too.
+    let tool = ball(4.0);
+    let mut p = params(&tool, Some(3.0));
+    p.window = Some((2.0, 30.0));
+    p.clearance = 20.0;
+    let e = refusal(&[straight(2.0, 38.0)], &stepped(32.015), &p);
+    assert!(e.contains("Rotary Guided: pass 1 touches the part at or above the ball's equator at axial station 30.000 mm"), "{e}");
+    // Two and a half margins past the window end the wall is out of
+    // the band: the program plans.
+    assert!(plan(&[straight(2.0, 38.0)], &stepped(32.025), &p).is_ok());
+}
