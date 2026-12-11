@@ -26,8 +26,8 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
         climb,
         lateral_shift,
         axial_window,
-        lead_deg: _,
-        lag_deg: _,
+        lead_deg,
+        lag_deg,
         max_tilt_deg: _,
         stated_axis,
     } = params
@@ -48,12 +48,19 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
         auto_opt(ui, "Stepover", "Auto", stepover, "scallop law", (24.0 * tolerance.max(1e-9)).sqrt(), |ui, s| {
             num(ui, u, s)
         });
-        hint(ui, "Auto: from cusp height and tool by the scallop law. Stated: the spacing between passes at the largest radius");
+        hint(ui, "Auto: from cusp height and tool by the scallop law. Stated: the largest distance between neighbouring passes' ball centres, at every station; the passes are spaced unevenly");
         prop_row(ui, "Cusp height", |ui| num(ui, u, tolerance));
         hint(ui, "surface finish: the highest ridge left between adjacent passes, by the scallop law");
         hint(ui, "the guides steer, they do not bound: the passes follow the picked guide chains' twist and cover the whole part along the axis (or the axial window), all the way round. Picks that share an end join into one guide");
         axial_window_editor(ui, u, axial_window);
         hint(ui, "the tool stands on the radial from the axis: no lead or lag on this kind yet");
+        // A lead or lag stated by a project or MCP is refused at
+        // generate; the rows show only then, so it can be set to 0 here.
+        if *lead_deg != 0.0 || *lag_deg != 0.0 {
+            prop_row(ui, "Tool lead angle", |ui| num_unit(ui, lead_deg, "°"));
+            prop_row(ui, "Tool lag angle", |ui| num_unit(ui, lag_deg, "°"));
+            hint(ui, "stated by the project and refused at generate: set both to 0");
+        }
     }
     if tab == SEC_FEEDS {
         prop_row(ui, "Feed", |ui| num_feed(ui, u, feed));

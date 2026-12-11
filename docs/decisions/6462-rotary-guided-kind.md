@@ -6,8 +6,9 @@
    kernel head (`3343fa8c6`, itself on #6299) and merges
    `issue/6076-side-chains` (PR #6091) for the multi-edge chain
    grouping (`side_chains.rs`). The one conflict, the module list of
-   `crates/motion/src/multiaxis/mod.rs`, keeps both sides. Merge after
-   #6091 and #6461 (and their own parents #6299, #6356, #6335).
+   `crates/motion/src/multiaxis/mod.rs`, keeps both sides. The PR is
+   stacked on PR #6576 (the #6461 kernel, which holds #6299) and PR
+   #6091; its diff holds their commits.
 2. **The kind appends.** `OpType::RotaryGuided` is ordinal and digest
    tag 51, after Center Punch: stored kind ids never move. The params
    are Rotary Flow's (tolerance, stepover or scallop, feed, plunge
@@ -41,7 +42,9 @@
    `rotary_gate::letter_gate`; the kernel; `plunge_solid::audit_posed`;
    `rotary_gate::stamp_spindle_c` with `Unwind::Radial` (the kernel
    links on the retract cylinder with the same emitter as Rotary Flow,
-   #2828); `rotary_traverse::judge_about` for the turret's first rapid.
+   #2828); `rotary_traverse::judge_about` for the turret's first rapid
+   (pinned on a mill-turn's spindle C by a fixed steady on the station
+   line, `refusals::a_steady_on_the_turret_station_line_...`).
    Lead and lag stay refused by the kernel (radial pose until #6467).
 7. **The kind is on every list Rotary Flow is on** (verify's rest
    scan, the leave law, the rotary lift of the field eye, the material
@@ -54,8 +57,10 @@
    suite holds every kind to its own SVG-mastered glyph
    (`op_icon_table`) and to tab guards that agree with the fields drawn
    (`every_registry_kind_gets_its_tab_bar`), so a kind without them is
-   red. The page (`rotary_guided_page.rs`) draws no lead, lag or tilt
-   rows: the pose is radial. The ribbon lists the kind by table order,
+   red. The page (`rotary_guided_page.rs`) draws no tilt row and draws
+   the lead and lag rows only when a project or MCP has stated them
+   non-zero, so the desktop can set back to 0 what generate refuses:
+   the pose is radial. The ribbon lists the kind by table order,
    beside Rotary Flow. The site reference section and picture also land
    here (`test_operation_reference` covers every OpType).
 
@@ -99,7 +104,10 @@
   PR #6356 teaches `unwind_c` the exit-feed shape; with it, each pass
   unwinds at its links. The control pin
   `a_720_degree_c_unwinds_each_guided_pass_at_its_links` carries the
-  known-fail marker of #6323 until then.
+  known-fail marker of #6323 until then. #6356 is not in this stack:
+  when it merges (and closes #6323), this branch's refresh onto main
+  removes the marker and makes the test a plain pin, or the known-fail
+  gate fails on a closed issue whose test passes.
 - **A retract radius below clearance on a C machine.** The unwind law
   takes only the path's largest radius as clear, so Lift links on a
   retract cylinder under the clearance are not rewind points (Rotary
@@ -122,5 +130,21 @@
 **Cost to change later**
 
 The window frame is one function (`kernel_window`). The arm is one file
-(`rotary_guided_arm.rs`, 163 lines); `generate.rs` holds a 20-line
+(`rotary_guided_arm.rs`, with the seed); `generate.rs` holds a 20-line
 call.
+
+**Review fixes (pre-review)**
+
+10. **Whole blocks out of files past 400 lines.** The seed moved from
+    `kinds.rs` to `rotary_guided_arm.rs` (as `punch_op` holds its
+    seed); the file conversion to `RotaryGuidedDto::from_op` (as
+    `punch_dto`); the sane door to `types/sane_rotary_guided.rs` with
+    a one-line dispatch; the CLI test to `tests/cli/rotary_guided.rs`.
+    Only the exhaustive match arms stay in the big files. No behaviour
+    moved: the round trip stays byte-identical (pinned).
+11. **An inverted window is refused by its key.** The field refusal
+    (`field_refusal.rs`) now names `axial_window` ("From must come
+    before To") instead of only the kind (pinned over MCP).
+12. **The stepover words follow the kernel**: the largest distance
+    between neighbouring passes' ball centres, at every station, the
+    passes spaced unevenly (page hint and reference table).

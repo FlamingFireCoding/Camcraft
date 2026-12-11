@@ -7,6 +7,7 @@
 //! the first rapid's traverse judge (`rotary_traverse`). The guides
 //! are the op's picked chains, joined end to end by #6091's grouping
 //! (`side_chains`): they steer the passes and never bound the area.
+//! The kind's draft seed lives here too, beside the arm it feeds.
 //!
 //! Provenance: our own wiring of the kernel to the operation layer,
 //! the Rotary Flow arm's shape (#2826); no vendor material consulted.
@@ -31,6 +32,27 @@ pub(super) struct Ctx<'a> {
     pub clearance: f64,
     pub retract: Option<f64>,
     pub work: &'a super::rotary_traverse::Work<'a>,
+}
+
+/// The guided seed (#6462): Rotary Flow's pace and heights - a ball
+/// nose, climb on, Lift links - with no axial window (the model's
+/// whole axial extent) and the radial pose (lead and lag at zero).
+pub(super) fn seed_rotary_guided(c: &super::kinds::Carried) -> OpParams {
+    OpParams::RotaryGuided {
+        tolerance: 0.05,
+        stepover: None,
+        clearance_z: c.clearance,
+        retract_z: None,
+        feed: c.feed,
+        plunge_feed: c.plunge,
+        climb: true,
+        lateral_shift: 0.0,
+        axial_window: None,
+        lead_deg: 0.0,
+        lag_deg: 0.0,
+        max_tilt_deg: 90.0,
+        stated_axis: None,
+    }
 }
 
 /// The sign that reads the axis's dominant component positive: the

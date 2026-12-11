@@ -1,7 +1,7 @@
 //! Rotary Guided over MCP (#6462): `list_operation_types` lists the
 //! kind, `add_operation` creates it as `rotary_guided`, `edit_operation`
 //! edits its numbers (the axial window included) through the generic
-//! params door, `set_operation_geometry` takes the guide's edge chains
+//! params door and refuses an inverted window by its key, `set_operation_geometry` takes the guide's edge chains
 //! and refuses a face by name, and `generate` and `post` run with no
 //! special case - the twisted bar on the microARC's A, through the
 //! PathPilot post.
@@ -57,6 +57,9 @@ fn rotary_guided_lists_creates_edits_picks_generates_and_posts() {
     for want in ["\"stepover\":2.0", "\"axial_window\":[-10.0,10.0]"] {
         assert!(text.contains(want), "the answer shows {want}: {text}");
     }
+    // An inverted window is refused by its key, not only by the kind.
+    let why = c.refused("edit_operation", json!({ "name": "G1", "params": { "axial_window": [10.0, -10.0] } }));
+    assert!(why.contains("axial_window") && why.contains("From must come before To"), "{why}");
     // The guide: corner 0's chains, picked as edges.
     let f = c.ok("list_features", json!({ "model": "bar", "kinds": ["chains", "faces"], "limit": 500 }));
     let picks: Vec<Value> = f["chains"]
