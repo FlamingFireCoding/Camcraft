@@ -53,6 +53,23 @@
    was 393 lines. The scan (`scan`, `advance`, `holds`, `reach_of`,
    `SCAN`) moved unchanged to `rotary_guided_scan.rs` in its own commit,
    so the family file takes the band and ends at 294 lines.
+8. **The #6461 kernel at `486509c8d` merged in (ridge spacing, touch
+   band, fold note).** The kernel's spacing measure now also reads the
+   cusp on the part where the ground folds concavely across the passes
+   (`rotary_guided_ridge::gap(f, a, b)`). The scan moved here carries
+   it: both of its `gap` calls take the kernel's form, so an angular
+   band's family is spaced by the same measure as the whole turn's.
+   Pinned by `containment::an_angular_band_on_the_steep_screw_keeps_
+   the_cusp_on_its_saddle`: one flat of the kernel's steep screw (0 to
+   60 degrees) takes 8 passes and leaves 0.066 mm; with the ridge read
+   off it takes 7 and leaves 0.091 (red against the 1.5 x tolerance
+   pin and the pass count). The kernel's fold note pairs each pass with
+   the next round the turn (`(k + 1) % n`); for an open angular band the
+   last and first passes stand across the uncut sector, so the band
+   passes `span.closed` and the note reads `n - 1` pairs there (a
+   closed turn reads all `n`, as the kernel does). No pinned output of
+   this branch moved: the existing band fixtures fold no ground
+   concavely across their passes.
 
 **Why**
 

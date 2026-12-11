@@ -14,7 +14,8 @@ use crate::geometry::Point3;
 use crate::machining2d::GenError;
 
 use super::rotary_flow_frame::turn_radius;
-use super::rotary_guided_family::{Field, Row, gap};
+use super::rotary_guided_family::{Field, Row};
+use super::rotary_guided_ridge::gap;
 
 /// The offset scan's resolution: between two scan samples no centre
 /// of the pass moves farther than this fraction of the stepover.
@@ -75,7 +76,7 @@ fn scan(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, reach: f64, settl
         }
         h = x - out.lo;
         for (at, r) in [(out.lo + 0.5 * h, mid), (x, row)] {
-            let g = gap(a, &r).0;
+            let g = gap(f, a, &r).0;
             if g > step {
                 out.hi = Some((at, g));
                 return Ok(out);
@@ -119,7 +120,7 @@ pub(super) fn advance(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, rea
         let s = lo + (h - lo) * (step - glo) / (gh - glo).max(1e-300);
         let x = s.clamp(lo + 0.05 * (h - lo), h - 0.05 * (h - lo));
         let row = f.row(th + x)?;
-        let g = gap(a, &row).0;
+        let g = gap(f, a, &row).0;
         if g <= step {
             (lo, glo, lo_row) = (x, g, row);
         } else {

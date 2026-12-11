@@ -5,10 +5,13 @@
 //! that leaves the radial band ends and re-enters after a Lift link; a
 //! band that holds every pass changes no move; every pass a band takes
 //! is guarded as it is taken; an empty band and a band that leaves no
-//! pass are refused by name.
+//! pass are refused by name; an angular band on the #6461 steep screw
+//! keeps the cusp on the saddle it holds (the kernel's ridge spacing
+//! runs inside the band).
 //!
 //! Provenance: our own fixtures (a radial height-field rotor and
-//! helical strips, built in `parts`); nothing of vendor binaries.
+//! helical strips, built in `parts`; the twisted bar of `screw`);
+//! nothing of vendor binaries.
 
 use camcraft_motion::cl::MoveKind;
 use camcraft_motion::geometry::{Point3, Triangle};
@@ -308,4 +311,44 @@ fn a_chord_that_sags_below_the_radial_band_is_cut_where_it_leaves() {
             }
         }
     }
+}
+
+#[test]
+fn an_angular_band_on_the_steep_screw_keeps_the_cusp_on_its_saddle() {
+    use super::screw::{CORNER, HALF, K, skin, twisted_hex};
+    // One flat of the #6461 steep screw, corner to corner: its saddle
+    // folds concavely across the passes, so the band's passes close up
+    // by the kernel's ridge read (#6461) as the whole turn's do.
+    let facets = twisted_hex();
+    let (tool, r, tol) = (ball(4.0), 2.0, 0.05);
+    let mut p = params(&tool, None);
+    p.angular_band = Some((0.0, 60.0));
+    let guide = curve(CORNER, |v| K * v, -HALF, HALF, 200);
+    let path = plan(&[guide], &facets, &p).expect("the banded screw plans");
+    no_swept_gouge(&path, &facets, r);
+    let (lo, hi) = (-1.5, 1.5);
+    let near: Vec<Vec<Point3>> = runs(&path, r)
+        .iter()
+        .map(|run| run.iter().copied().filter(|c| c.z > lo - 2.0 * r && c.z < hi + 2.0 * r).collect())
+        .collect();
+    // The flat's points away from its corners (the band's end passes
+    // ride the corners): azimuth 5 to 55 degrees past the guide.
+    let on_flat = |q: &Point3| {
+        let d = (q.y.atan2(q.x) - K * q.z).rem_euclid(TAU).to_degrees();
+        (5.0..=55.0).contains(&d)
+    };
+    let pts: Vec<Point3> = skin(&facets, lo, hi).into_iter().filter(on_flat).collect();
+    assert!(pts.len() > 400, "the pin read only {} points", pts.len());
+    let (mut worst, mut at) = (0.0f64, Point3::ZERO);
+    for &q in &pts {
+        let d = near.iter().filter(|run| run.len() > 1).map(|run| nearest(q, run)).fold(f64::INFINITY, f64::min) - r;
+        if d > worst {
+            (worst, at) = (d, q);
+        }
+    }
+    // Read 0.066 mm over 8 passes; with the ridge read off the band
+    // takes 7 evenly spaced passes and leaves 0.091 (the cut end pass
+    // keeps it nearer the cusp than the whole turn's 0.250).
+    assert!(says(&path, "steer 8 passes"), "{:?}", path.notes);
+    assert!(worst <= 1.5 * tol, "the saddle stands {worst:.3} mm outside every ball at {at:?} ({} passes)", near.len());
 }
