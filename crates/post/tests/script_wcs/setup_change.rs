@@ -57,7 +57,9 @@ fn post(stem: &str, m: &Value, r: &[cnc::Record]) -> engine::PostOutput {
 
 /// Isolate the section end, before the next operation's preamble can retract.
 fn gap(nc: &str, next: &str) -> String {
-    let before = &nc[..nc.find(&format!("OPERATION: {next}")).expect("next operation")];
+    // #4531: Mazak writes its comment text in upper case (ASCII: one byte each).
+    let at = nc.to_uppercase().find(&format!("OPERATION: {}", next.to_uppercase())).expect("next operation");
+    let before = &nc[..at];
     before[before.rfind("M5").expect("section spindle stop")..].to_string()
 }
 
@@ -125,7 +127,11 @@ macro_rules! pin_post {
     };
 }
 pin_post!(haas_setup_change_retracts_and_names_next, "haas");
-pin_post!(mazak_setup_change_retracts_and_names_next, "mazak");
+// #4531: Mazak writes its comment text in upper case (the ISO tape code).
+#[test]
+fn mazak_setup_change_retracts_and_names_next() {
+    pin("mazak", "Flip (B);*", "FLIP B", &[(AfterOperation::ProgramStop, "M0"), (AfterOperation::OptionalStop, "M1")]);
+}
 pin_post!(doosan_setup_change_retracts_and_names_next, "doosan-dnm");
 pin_post!(sinumerik_setup_change_retracts_and_names_next, "sinumerik");
 pin_post!(heidenhain_setup_change_retracts_and_names_next, "heidenhain");
