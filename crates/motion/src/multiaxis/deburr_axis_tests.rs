@@ -8,7 +8,7 @@ use crate::geometry::{cube, Point3, Triangle};
 use crate::machining2d::GenError;
 
 use super::avoid::{shank_hits_at, Shank};
-use super::deburr_axis::{multiaxis_deburr, AxisDeburrParams};
+use super::deburr_axis::{multiaxis_deburr, multiaxis_deburr_with_obstacles, AxisDeburrParams, DeburrBand, DeburrObstacle};
 use super::deburr_pose::DeburrAxisMode;
 
 fn boxy() -> Vec<Triangle> {
@@ -208,6 +208,89 @@ fn a_run_ends_where_the_chamfer_plane_turns_at_a_corner() {
     }
 }
 
+#[test]
+fn obstacle_tilts_clear_or_refuses_naming_fixture_and_extra_band() {
+    let f = boxy();
+    let clamp = cube(Point3::new(18.0, -9.0, 0.0), Point3::new(22.0, -5.0, 60.0)).facets.to_vec();
+    let obstacles = [DeburrObstacle { name: "front_clamp", facets: &clamp }];
+    let mut p = params(DeburrAxisMode::Axis5, 0.0);
+    p.base.clearance_z = 50.0;
+    p.base.unreachable = UnreachableEdges::Refuse;
+    p.shank = Some(Shank { flute_len: 8.0, shank_r: 4.0, shank_len: 12.0, holder_r: 8.0, holder_len: 40.0 });
+    // Upright (0 deg tilt) strikes front_clamp and names it.
+    let err = multiaxis_deburr_with_obstacles(&f, &p, &DeburrEdges::default(), &obstacles, &[])
+        .expect_err("upright holder hits front_clamp");
+    let msg = format!("{err:?}");
+    assert!(msg.contains("front_clamp"), "refusal should name blocking fixture: {msg}");
+
+    // With tilt headroom, segments near front_clamp tilt clear (rather than skipping the edge).
+    p.max_tilt_deg = 45.0;
+    p.base.unreachable = UnreachableEdges::SkipWithNote;
+    let path = multiaxis_deburr_with_obstacles(&f, &p, &DeburrEdges::default(), &obstacles, &[])
+        .expect("tilted pose dodges front_clamp");
+    assert!(
+        feeds(&path).any(|(pt, a)| pt.y < 1.0 && pt.z > 12.0 && (pt.x - 20.0).abs() < 8.0 && a[2] < 0.99),
+        "tool axis tilts near front_clamp to avoid it"
+    );
+
+    // Extra spindle band (wide above holder) strikes a high jaw and names it.
+    let jaw = cube(Point3::new(15.0, -18.0, 65.0), Point3::new(25.0, -14.0, 95.0)).facets.to_vec();
+    let jaw_obs = [DeburrObstacle { name: "high_jaw", facets: &jaw }];
+    let spindle_band = [DeburrBand { z: 60.0, radius: 20.0, length: 40.0 }];
+    let mut p_jaw = params(DeburrAxisMode::Axis5, 0.0);
+    p_jaw.base.clearance_z = 110.0;
+    p_jaw.base.unreachable = UnreachableEdges::Refuse;
+    p_jaw.shank = p.shank;
+    let err_jaw = multiaxis_deburr_with_obstacles(&f, &p_jaw, &DeburrEdges::default(), &jaw_obs, &spindle_band)
+        .expect_err("spindle band strikes high_jaw");
+    assert!(format!("{err_jaw:?}").contains("high_jaw"), "{err_jaw:?}");
+}
+
+/// The rapids of a path at or above `z`: (from, to).
+fn rapids_at(path: &Toolpath, z: f64) -> Vec<(Point3, Point3)> {
+    path.moves.windows(2).filter(|w| w[1].kind == MoveKind::Rapid && w[0].to.z >= z && w[1].to.z >= z).map(|w| (w[0].to, w[1].to)).collect()
+}
+
+/// The plan distance from `m` to the segment `a`-`b`.
+fn plan_dist(m: Point3, (a, b): (Point3, Point3)) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((m.x - a.x) * dx + (m.y - a.y) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    (a.x + t * dx - m.x).hypot(a.y + t * dy - m.y)
+}
+
+#[test]
+fn a_fixture_on_the_rapid_between_two_pieces_drops_the_piece_and_is_named() {
+    // #5810: the rapid in air from one piece to the next is checked
+    // against the obstacles too, not only each stretch's own cut,
+    // plunge and exit. A post stands on the longest rapid of the free
+    // path, out of reach of every feed and plunge.
+    let f = boxy();
+    let mut p = params(DeburrAxisMode::Axis5, 45.0);
+    let free = run(&f, &p).expect("the box breaks");
+    let z = p.base.clearance_z;
+    let (a, b) = rapids_at(&free, z - 1e-9)
+        .into_iter()
+        .max_by(|x, y| plan_dist(x.0, (x.1, x.1)).total_cmp(&plan_dist(y.0, (y.1, y.1))))
+        .expect("pieces are joined by rapids");
+    assert!(plan_dist(a, (b, b)) > 12.0, "a long rapid between two pieces: {a:?} -> {b:?}");
+    let m = Point3::new(0.5 * (a.x + b.x), 0.5 * (a.y + b.y), z);
+    let reach = 0.5 * p.tool_diameter + 1.0 + 0.5;
+    let work = free.moves.windows(2).filter(|w| w[1].kind != MoveKind::Rapid).map(|w| (w[0].to, w[1].to));
+    assert!(work.clone().all(|s| plan_dist(m, s) > reach), "the post is out of reach of every feed and plunge");
+    let post = cube(Point3::new(m.x - 1.0, m.y - 1.0, z - 2.0), Point3::new(m.x + 1.0, m.y + 1.0, z + 10.0)).facets.to_vec();
+    let obstacles = [DeburrObstacle { name: "post", facets: &post }];
+
+    let path = multiaxis_deburr_with_obstacles(&f, &p, &DeburrEdges::default(), &obstacles, &[]).expect("other pieces still cut");
+    assert!(path.notes.iter().any(|n| n.contains("strikes post")), "the skip note names the post: {:?}", path.notes);
+    assert!(rapids_at(&path, z - 1e-9).iter().all(|&s| plan_dist(m, s) > 1.0 + 0.5 * p.tool_diameter), "no rapid crosses the post");
+    assert!(feeds(&path).count() > 0, "the other pieces are still ridden");
+
+    p.base.unreachable = UnreachableEdges::Refuse;
+    let err = multiaxis_deburr_with_obstacles(&f, &p, &DeburrEdges::default(), &obstacles, &[]).expect_err("Refuse stops the ride");
+    assert!(format!("{err:?}").contains("post"), "{err:?}");
+}
+
 
 #[path = "deburr_safety_tests.rs"]
 mod safety;
@@ -220,3 +303,6 @@ mod loop_pass;
 
 #[path = "deburr_unreached_tests.rs"]
 mod unreached;
+
+#[path = "deburr_runout_tests.rs"]
+mod runout;
