@@ -201,7 +201,8 @@ fn planned_chords<T>(run: impl FnOnce() -> T) -> (T, Vec<f64>) {
 fn a_trimmed_edge_over_the_cap_is_refused_at_import_by_face() {
     match read("edge_gap/rim_0p030_far_side.step") {
         Ok(m) => panic!("the rim must be refused, it landed at {} mm", m.chord_mm),
-        Err(StepError::Refused(s)) => {
+        // #5792: a body that the mesher refuses is `NotMeshed`, not `Refused`.
+        Err(StepError::NotMeshed(s)) => {
             assert!(s.contains("solid #15"), "names the solid: {s}");
             assert!(s.contains("face 0 capped at"), "names the face: {s}");
             assert!(s.contains("tolerance 2e-2 mm"), "the looser try at 0.02 mm is the last one: {s}");
