@@ -21,6 +21,7 @@ use camcraft_app::stock::StockShape;
 
 use super::super::operation_state::generate_shallow;
 use super::super::pane_fold::{make_stale, seeded};
+use super::super::structural::painted;
 use super::*;
 use crate::egui_app::issues_card::check_class::{CheckClass, class, every_kind};
 use crate::egui_app::issues_card::checks::{self, Verdict};
@@ -214,4 +215,63 @@ fn the_checks_rows_compute_once_for_each_input_change() {
     assert_eq!(h.state().state.checks_cache.computed(), still + 1, "a changed input computes once");
     h.run_steps(10);
     assert_eq!(h.state().state.checks_cache.computed(), still + 1);
+}
+
+/// A mill with stated travel, loaded as the document machine.
+fn with_mill(state: &mut State) {
+    let axis = |name: &str| AxisLimits { name: name.into(), travel: Some((-1000.0, 1000.0)), ..Default::default() };
+    let mill = Machine { kind: Some("mill".into()), axes: vec![axis("X"), axis("Y"), axis("Z")], ..Default::default() };
+    let w = &state.world;
+    state.history.execute(w, LoadMachine::new(w, "mill.mch".to_owned(), Some(mill)).expect("document machine"));
+}
+
+/// #6583: with nothing to check, no row fails and none passes, whether or
+/// not a machine is loaded (the machine case read "The check refused").
+fn assert_none_ran(rows: &[checks::CheckRow], what: &str) {
+    assert_eq!(rows.len(), 3, "{what}: {rows:?}");
+    for r in rows {
+        assert_eq!(r.verdict, Verdict::DidNotRun, "{what}: {r:?}");
+        assert!(!r.cause.contains("refused"), "{what}: {r:?}");
+    }
+}
+
+#[test]
+fn an_empty_project_with_a_machine_shows_no_failed_and_no_passed_check() {
+    let mut state = State::new();
+    with_mill(&mut state);
+    let rows = checks::collect(&state);
+    assert_none_ran(&rows, "empty project, machine loaded");
+    assert_eq!(rows[1].cause, "No operation to check.", "{rows:?}");
+}
+
+#[test]
+fn an_empty_project_without_a_machine_shows_no_failed_and_no_passed_check() {
+    let rows = checks::collect(&State::new());
+    assert_none_ran(&rows, "empty project, no machine");
+}
+
+#[test]
+fn a_program_with_every_operation_suppressed_shows_no_failed_check() {
+    let mut state = two_setups(false);
+    for name in ["Face1", "Face2"] {
+        state.pending.push_back(crate::state::CommandKind::SuppressOperation { name: name.into(), suppressed: true });
+    }
+    state.drain_actions();
+    let rows = checks::collect(&state);
+    assert_ne!(rows[1].verdict, Verdict::Failed, "nothing is in the program: {rows:?}");
+    assert_ne!(rows[1].verdict, Verdict::Passed, "{rows:?}");
+}
+
+#[test]
+fn the_checks_tab_of_a_fresh_project_with_a_machine_has_no_failed_word() {
+    let mut h = super::super::pane_fold::harness();
+    with_mill(&mut h.state_mut().state);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Checks \u{b7}").is_none(), "no failed count in the tab label");
+    open_card(&mut h);
+    h.get_by_label("Checks").click();
+    h.run_steps(3);
+    let texts: Vec<String> = painted(&h).into_iter().map(|(t, _)| t).collect();
+    assert!(!texts.iter().any(|t| t.ends_with(" failed") || t.ends_with(" passed")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.ends_with("did not run")), "{texts:?}");
 }
