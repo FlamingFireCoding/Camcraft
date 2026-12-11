@@ -24,6 +24,12 @@ fn flat() -> ToolGeom {
 /// Judge `moves` in Envelope against the block X/Y [-10, 10], Z [0, 4]
 /// with a finish tolerance of 0.1 mm and a gouge tolerance of 0.01 mm.
 fn judge(moves: Vec<Move>) -> Vec<Warning> {
+    let block = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 4.0));
+    judge_on(&block.facets, moves)
+}
+
+/// [`judge`] against any model inside the same stock.
+fn judge_on(model: &[camcraft_sim::geometry::Triangle], moves: Vec<Move>) -> Vec<Warning> {
     let region = match Loop::new(vec![
         Point2::new(-10.0, -10.0), Point2::new(10.0, -10.0),
         Point2::new(10.0, 10.0), Point2::new(-10.0, 10.0),
@@ -31,10 +37,9 @@ fn judge(moves: Vec<Move>) -> Vec<Warning> {
         Ok(r) => r,
         Err(e) => panic!("stock: {e:?}"),
     };
-    let block = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 4.0));
     let tool = flat();
     verify(&Toolpath::new(moves), &VerifyContext {
-        region: &region, stock: Some(&region), model: Some(&block.facets),
+        region: &region, stock: Some(&region), model: Some(model),
         mode: Mode::Envelope, tool: &tool, cutter: Some(Cutter::flat(&tool)),
         stock_top_z: 4.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 0.001,
         finish_tol: Some(0.1), ..Default::default()
@@ -93,5 +98,39 @@ fn a_rapid_deeper_than_a_finish_depth_cut_is_a_rapid_in_part() {
     for dx in [0.0, 2.0] {
         let w = out_of_a_finish_depth_cut(dx, 0.03);
         assert!(w.contains(&Warning::RapidInPart { at: 1 }), "dx {dx}: {w:?}");
+    }
+}
+
+/// The block with a wall standing on it whose face is at X `wall_x`
+/// (X [wall_x, 10], Z [4, 10]); a cut along Y that ends at (0, 0, 4),
+/// the flat bottom on the block top (zero depth) and the flank biting
+/// the wall by `1 - wall_x`; then one rapid to `to`.
+fn out_of_a_side_wall_bite(wall_x: f64, to: Point3) -> Vec<Warning> {
+    let mut model = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 4.0)).facets.to_vec();
+    model.extend_from_slice(&cube(Point3::new(wall_x, -10.0, 4.0), Point3::new(10.0, 10.0, 10.0)).facets);
+    let end = Point3::new(0.0, 0.0, 4.0);
+    let cut = Move::new(MoveKind::Feed, Point3::new(0.0, -3.0, 4.0), end, None);
+    judge_on(&model, vec![cut, Move::new(MoveKind::Rapid, end, to, None)])
+}
+
+#[test]
+fn a_side_wall_bite_licenses_no_dive_into_the_floor() {
+    // PR #6586, first head: the flank's 0.05 / 0.08 mm in the wall (under
+    // the 0.1 mm finish tolerance) is that cut's engagement sideways; the
+    // tip had none, so a dive of 0.03 / 0.05 mm into the floor is ours.
+    for (wall_x, dive) in [(0.95, 0.03), (0.92, 0.05), (0.92, 0.03)] {
+        for dy in [0.0, 2.0] {
+            let w = out_of_a_side_wall_bite(wall_x, Point3::new(0.0, dy, 4.0 - dive));
+            assert!(w.contains(&Warning::RapidInPart { at: 1 }), "wall {wall_x} dive {dive} dy {dy}: {w:?}");
+        }
+    }
+}
+
+#[test]
+fn a_rapid_along_a_side_wall_bite_keeps_that_cuts_engagement() {
+    // Control: along the wall at the cut's own depth, and away from it.
+    for to in [Point3::new(0.0, 3.0, 4.0), Point3::new(-2.0, 0.0, 4.0)] {
+        let w = out_of_a_side_wall_bite(0.92, to);
+        assert!(!w.iter().any(|w| matches!(w, Warning::RapidInPart { .. })), "to {to:?}: {w:?}");
     }
 }

@@ -251,20 +251,24 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
         // #4684: an envelope rapid out of a cut, under the pose that
         // cut held, starts with the edge where the finish law left it:
         // on the model, by up to the finish tolerance. #4855: the edge
-        // keeps only that cut's own engagement along the rapid, never
-        // more, so a rapid that drives it deeper is ours; the shank
-        // and the holder keep the gouge tolerance.
-        let edge_allow = if m.kind == MoveKind::Rapid && ex.rapids_only && from_cut && mid.is_empty() {
+        // keeps only that cut's own engagement along the rapid, its tip
+        // and its flank each, never more, so a rapid that drives it
+        // deeper is ours; the shank and the holder keep the gouge
+        // tolerance. Read only for a rapid judged below (no lift, no
+        // fine-bore stop).
+        let edge_allow = if m.kind == MoveKind::Rapid && ex.rapids_only && from_cut && mid.is_empty()
+            && up_own_axis(m, axis).is_none() && !stopped.contains(&i)
+        {
             engagement(&mut index, &Frame::new(m.from, axis), &edge, allow, ex.edge_out_of_cut)
         } else {
-            allow
+            (allow, allow)
         };
         let grow_mid = if m.arc.is_some() { ARC_SAG } else { 0.0 };
-        let mut hits = |set: &[Atom], allow: f64, cut_opening: bool| {
+        let mut hits = |set: &[Atom], (tip, allow): (f64, f64), cut_opening: bool| {
             !set.is_empty()
                 && (pieces(m, law.step).into_iter().any(|(a, b, grow)| {
                     let fr = Frame::new(a, axis);
-                    index.hits(&fr, fr.local(b), set, allow, grow, &axes_in(&fr, walls), bores, cut_opening, reliefs)
+                    index.hits_lo(&fr, fr.local(b), set, tip, allow, grow, &axes_in(&fr, walls), bores, cut_opening, reliefs)
                 }) || mid.iter().any(|iv| {
                     // The interval's tip travel swept exactly under the
                     // pose held at its midpoint: the pose's own turn
@@ -272,7 +276,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
                     // (STEP of far-end travel), the same as the fixture
                     // laws' posed sweep.
                     let fr = Frame::new(iv.p0, normalize_axis(iv.am).filter(|a| !is_upright(a)));
-                    index.hits(&fr, fr.local(iv.p1), set, allow, grow_mid, &axes_in(&fr, walls), bores, cut_opening, reliefs)
+                    index.hits_lo(&fr, fr.local(iv.p1), set, tip, allow, grow_mid, &axes_in(&fr, walls), bores, cut_opening, reliefs)
                 }))
         };
         if m.kind == MoveKind::Rapid {
@@ -280,7 +284,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
                 // #1445: a fine bore's stopped rapid. Its edge zone stays in
                 // the cylinder the feed in cut ([`super::fine_bore`]); the
                 // shank and holder are read where the shift puts them.
-                if hits(&body, allow, false) {
+                if hits(&body, (allow, allow), false) {
                     out.push(Warning::RapidInPart { at: i });
                 }
                 continue;
@@ -301,17 +305,17 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
                 // Out of the kerf that cut made: the edge's start pose is
                 // the caller's; everything the lift enters is ours.
                 let (fr, column) = (Frame::new(m.from, axis), rise(&edge, h));
-                if hits(&body, allow, false) || (!column.is_empty() && index.hits(&fr, [0.0; 3], &column, allow, 0.0, &[], &[], false, &[])) {
+                if hits(&body, (allow, allow), false) || (!column.is_empty() && index.hits(&fr, [0.0; 3], &column, allow, 0.0, &[], &[], false, &[])) {
                     out.push(Warning::RapidInPart { at: i });
                 }
                 continue;
             }
-            if hits(&body, allow, false) || hits(&edge, edge_allow, false) {
+            if hits(&body, (allow, allow), false) || hits(&edge, edge_allow, false) {
                 out.push(Warning::RapidInPart { at: i });
             }
-        } else if !stack_only && hits(&edge, allow, m.arc.is_some()) {
+        } else if !stack_only && hits(&edge, (allow, allow), m.arc.is_some()) {
             out.push(Warning::Gouge { at: i });
-        } else if hits(&body, allow, false) {
+        } else if hits(&body, (allow, allow), false) {
             out.push(Warning::ShankHit { at: i, part: true });
         }
     }
@@ -322,23 +326,36 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
 const ENGAGE_TOL: f64 = 1e-6;
 
 /// The edge's budget on an envelope rapid out of a cut (#4855): the
-/// least allowance, from `allow` up to `budget` (the finish tolerance),
-/// under which the edge standing at `fr`'s origin enters nothing - the
-/// engagement the cut left it with, read from above to [`ENGAGE_TOL`].
-/// An edge deeper than `budget` at the start keeps `budget`, so the
-/// rapid is judged as before; it never gets more.
-fn engagement(index: &mut SolidIndex, fr: &Frame, edge: &[Atom], allow: f64, budget: f64) -> f64 {
-    let mut at = |a: f64| index.hits(fr, [0.0; 3], edge, a, 0.0, &[], &[], false, &[]);
-    if budget <= allow || !at(allow) {
-        return allow;
+/// engagement the cut left the edge standing at `fr`'s origin with, as
+/// (tip, flank) allowances from `allow` up to `budget` (the finish
+/// tolerance), read from above to [`ENGAGE_TOL`]. The tip's is the
+/// least raise under which the start clears with the flank at
+/// `budget`; the flank's the least under that raise. So a flank's bite
+/// on a wall buys no dive into the floor, nor a tip's depth a step into
+/// a wall. An edge the start does not clear at `budget` keeps `budget`
+/// for both: judged as before (#4684), never more.
+fn engagement(index: &mut SolidIndex, fr: &Frame, edge: &[Atom], allow: f64, budget: f64) -> (f64, f64) {
+    let mut at = |tip: f64, a: f64| index.hits_lo(fr, [0.0; 3], edge, tip, a, 0.0, &[], &[], false, &[]);
+    if budget <= allow {
+        return (allow, allow);
     }
-    if at(budget) {
-        return budget;
+    if at(budget, budget) {
+        return (budget, budget);
     }
-    let (mut lo, mut hi) = (allow, budget);
+    let tip = least(allow, budget, |t| !at(t, budget));
+    (tip, least(allow, budget, |a| !at(tip, a)))
+}
+
+/// The least value from `lo` to `hi` that `clear` holds for, to
+/// [`ENGAGE_TOL`] from above; `clear(hi)` is the caller's to know.
+fn least(lo: f64, hi: f64, mut clear: impl FnMut(f64) -> bool) -> f64 {
+    if clear(lo) {
+        return lo;
+    }
+    let (mut lo, mut hi) = (lo, hi);
     while hi - lo > ENGAGE_TOL {
         let mid = 0.5 * (lo + hi);
-        if at(mid) { lo = mid } else { hi = mid }
+        if clear(mid) { hi = mid } else { lo = mid }
     }
     hi
 }
