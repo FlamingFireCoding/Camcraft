@@ -70,7 +70,7 @@ pub(super) fn gap(f: &Field<'_>, a: &Row, b: &Row) -> (f64, usize) {
 }
 
 /// The point `a + (b - a) t`.
-fn lerp(a: Point3, b: Point3, t: f64) -> Point3 {
+pub(super) fn lerp(a: Point3, b: Point3, t: f64) -> Point3 {
     Point3::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
 }
 
@@ -80,7 +80,7 @@ fn lerp(a: Point3, b: Point3, t: f64) -> Point3 {
 /// alone where both are), searched over those stations. A twisted
 /// pass's nearest point stands well off `p`'s own station, and the
 /// pass bends between grid stations by more than the cusp.
-fn foot(f: &Field<'_>, b: &Row, j: usize, p: Point3) -> Option<Point3> {
+pub(super) fn foot(f: &Field<'_>, b: &Row, j: usize, p: Point3) -> Option<Point3> {
     let q = b.get(j).copied().flatten()?;
     let at = |i: Option<usize>| i.and_then(|i| Some((f.grid.get(i).copied()?, b.get(i).copied().flatten()?)));
     let (lo, hi) = (at(j.checked_sub(1)), at(Some(j + 1)));
@@ -128,7 +128,7 @@ fn foot(f: &Field<'_>, b: &Row, j: usize, p: Point3) -> Option<Point3> {
 }
 
 /// The part point nearest `c` among the facets of `c`'s station bin.
-fn nearest(f: &Field<'_>, c: Point3) -> Option<Point3> {
+pub(super) fn nearest(f: &Field<'_>, c: Point3) -> Option<Point3> {
     let (facets, boxes) = f.near((c - f.ax.origin).dot(f.ax.dir));
     let (mut best, mut at) = (f64::INFINITY, None);
     for (t, b) in facets.iter().zip(boxes) {

@@ -97,18 +97,52 @@
      Its centres then crease along mid-flat, the valley there is not
      the part point nearest the midpoint, and the rest grows with the
      distance of the nearest pass from the crease. On the fine mesh it
-     reads 0.48 mm before and 0.39 mm after (29 to 31 passes). A
-     pass family that lands a pass on each crease, or a refusal by
-     name when the ball is wider than the fold, is a follow-up.
+     reads 0.48 mm before and 0.39 mm after (29 to 31 passes). That
+     ground is named in the notes (item 5b).
    - The #6462 fixture's bar is one quad per flat and per 0.5 mm row.
      Each warped quad (0.56 mm of warp) folds 77 degrees concave along
      its diagonal, and the walk's grid (every half ball radius) meets
      those folds at one phase: the chord walk's midpoint test sees no
      deviation and the passes ride over every fold. On that mesh the
      4 mm ball reads 0.35 mm before and 0.21 mm after, the 6 mm ball
-     0.62 and 0.54. That is the shared chord walk's sampling (Rotary
-     Flow's too), not the spacing; a finer fixture or a walk that
-     samples the folds is the follow-up.
+     0.62 and 0.54. This is the test part, not the kernel, and the
+     chord walk does not skip the folds. A cover read was tried: it
+     checked each chord against the part every tenth of a ball radius
+     and split the span where the ball would not reach. On this mesh it
+     never split one, so the chords ride within reach of the part. The
+     rest stands ACROSS the passes, in the folds' oblique valleys, and
+     the fold note (5b) names it (a 0.94 mm fold for the 4 mm ball).
+     Every chord's swept ball is checked against all facets and
+     `prove_path` covers every move, so a coarse mesh cannot hide a
+     gouge. The #6462 fixture needs 8 strips per flat and 0.25 mm
+     rows (`reviews/6462-mesh-note.md`).
+5b. **A fold tighter than the ball is named in the notes, not refused.**
+   Where the ground folds concavely across the passes tighter than the
+   ball, no spacing finishes it. The ball rests on both sides and the
+   floor between stays. After the family is planned,
+   `rotary_guided_fold.rs` reads every neighbouring pair at every grid
+   station on the part. It samples the part between the two balls'
+   contacts (the part point nearest each of 7 points of the contacts'
+   chord) and measures the rest that the nearer ball leaves there.
+   Where that rest exceeds the flat-ground promise of the stepover
+   plus the tolerance, the deepest sample lies beyond the chord from
+   the balls (concave), and the circle through the two contacts and
+   that sample is narrower than the ball, one note names it: the
+   stations and azimuths, the tightest fold radius, the largest rest,
+   and "use a ball of radius at most <fold radius> mm there, or leave
+   the floor to rest machining". On the screw with the 6 mm ball it
+   names a 2.52 mm fold (the analytic 2.4 mm) and 0.48 mm of rest.
+   The program still plans, because the rule is "never gouge": the
+   program is proved, and rest belongs to the finish verdict (the
+   post's verify refuses a rest above the tolerance) and to rest
+   machining. Rotary Guided already names ground that it leaves in a
+   note (the lone stations it leaves uncut). A refusal would leave the
+   user with nothing to finish the rest of the part. The note makes
+   the refusal at the post explicable. The pin is
+   `screw::a_ball_wider_than_the_screws_fold_is_named_in_the_notes`.
+   It is red with the note removed, and red with the fold radius test
+   at half the ball radius. The 4 mm screw pin asserts no such note,
+   and no other program in the suite gets one.
 6. **Uniform where it holds.** After the greedy family gives `N`, the
    uniform division `2 pi / N` (then `2 pi / (N + 1)`) is kept when it
    holds the stepover at every station, between each pass and every
@@ -226,14 +260,21 @@
     red. At the rows' ends the nearest point of the other pass is cut
     off at the end station and stood too far: that read added passes
     for no part reason (51 instead of 37 on the screw).
+  - For 5b, a refusal by name when the ball is wider than a fold. The
+    program is safe, and the rest of the part is finished. The note
+    and the post's verify together say what stays and why.
+  - A cover read before the chord walk (each chord read against the
+    part every tenth of a ball radius). It never split a span on the
+    #6462 coarse mesh, so the walk does not skip folds (5a).
   - The other pass's centre at the SAME station as the valley's other
     end: on a steep twist it stands mostly along the pass, and the
     read was wrong in both directions.
 
 **Line counts**
 
-- New: `rotary_guided.rs` 360, `rotary_guided_twist.rs` 337,
+- New: `rotary_guided.rs` 362, `rotary_guided_twist.rs` 337,
   `rotary_guided_family.rs` 368, `rotary_guided_pass.rs` 225,
+  `rotary_guided_fold.rs` 118 (the fold note of 5b),
   `rotary_guided_ridge.rs` 170 (the ridge read of 5a, with the centre
   gap's `gap`, `tangent` and `normal` moved out of the family, which
   stood at 395 before the read).

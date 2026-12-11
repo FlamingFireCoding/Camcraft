@@ -85,6 +85,8 @@ fn the_steep_screw_keeps_the_cusp_on_its_twisted_flanks() {
     let guide = curve(CORNER, |v| K * v, -HALF, HALF, 200);
     let path = plan(&[guide], &facets, &params(&tool, None)).expect("the screw plans");
     no_swept_gouge(&path, &facets, r);
+    // The fold takes this ball: no fold is named.
+    assert!(!says(&path, "folds concavely"), "{:?}", path.notes);
     // The middle stations (screw-symmetric, so any window reads every
     // flank): at the bar's ends the balls hang off the end planes.
     let (lo, hi) = (-1.5, 1.5);
@@ -105,4 +107,30 @@ fn the_steep_screw_keeps_the_cusp_on_its_twisted_flanks() {
     // stations the spacing is read at (the chord walk, the push-out's
     // margin): read 0.250 mm before #6461's ridge read, 0.082 after.
     assert!(worst <= tol + tol, "the part stands {worst:.3} mm outside every ball at {at:?} ({} passes)", near.len());
+}
+
+/// The radius the fold note names as the largest ball that fits.
+fn fits(note: &str) -> f64 {
+    let at = note.find("radius at most ").expect("the note names the ball that fits") + "radius at most ".len();
+    note[at..].split(' ').next().and_then(|w| w.parse().ok()).expect("a number")
+}
+
+#[test]
+fn a_ball_wider_than_the_screws_fold_is_named_in_the_notes() {
+    // The 6 mm ball (the #6462 suite's BN-0600) is wider than the
+    // saddles' fold: it rests on both sides of it at any spacing, and
+    // the floor between stays. The program still plans (it is proved;
+    // the rest is the post's verify to refuse), and the notes say why:
+    // where, the fold's radius, the rest, and the ball that fits.
+    let facets = twisted_hex();
+    let tool = ball(6.0);
+    let guide = curve(CORNER, |v| K * v, -HALF, HALF, 200);
+    let path = plan(&[guide], &facets, &params(&tool, None)).expect("the screw plans");
+    let note = path.notes.iter().find(|n| n.contains("folds concavely")).cloned();
+    let note = note.unwrap_or_else(|| panic!("no fold named: {:?}", path.notes));
+    assert!(note.contains("tighter than the 3.000 mm ball radius"), "{note}");
+    // The saddle's fold across the passes is about 2.4 mm at mid-flat.
+    let r = fits(&note);
+    assert!((1.5..3.0).contains(&r), "{note}");
+    assert!(note.contains("of rest stays on the fold's floor"), "{note}");
 }
