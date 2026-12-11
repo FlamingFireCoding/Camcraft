@@ -231,6 +231,7 @@ function block(words) {  // join the non-empty words onto one line
         seqNextForce = false;
       }
     }
+    if (!commentOnly) spendG43(a);  // #6320
     var line = prefix + body;
     // Omit an explanation that does not fit; never cut executable words.
     if (c && line.length + 1 + c.length <= explainBlockMax) line += " " + c;
@@ -1016,7 +1017,7 @@ function endPreamble() {
 }
 
 function onSection() { seatKnown = false; manualGuideBlank(); startPreamble(); }
-function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; g43Z = null; }  // #1028, #1633: the next section states its own planes; #6320: and its own G43 height
+function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; }  // #1028, #1633: the next section states its own planes
 
 // ------------------------------------------------------------- motions
 // While a canned-cycle group is open its expanded hole chain (rapid,
@@ -1085,15 +1086,33 @@ var traverseRefused = false;  // #1633: once per program
 // goes straight to the compensated height. g43Z is that height, which
 // the first traverse then does not state a second time. The first motion
 // of each kind (rapid, feed, arc, cycle, probe move) passes xyFirst, which
-// spends it; a G43.4 arm and the section's end drop it. A section with
-// neither plane keeps the bare block: its first X/Y traverse is refused
-// by name (#1633), a counted warning that blocks the write.
+// spends it; any later motion block (spendG43: a retract between sections
+// too) and a G43.4 arm drop it. A tool change with neither plane is refused by name: no
+// program carries a G43 block without its Z word.
 var g43Z = null;
 function lengthOffsetOn() {
   var c = traverseZ(null);
-  g43Z = c;
-  if (c !== null) block(["G00", "G43", "H" + pad2(tNo), wo("Z", c, orgZ)]);
-  else block(["G43", "H" + pad2(tNo)]);
+  if (c === null) {
+    // No height to put in the block: a bare G43 H moves Z by the offset
+    // itself on TOS = 0. Refused by name; the write is blocked.
+    msg(coolantWho() + "tool change with no clearance height stated (no ClearancePlane or RetractPlane) - the post will not turn the length offset on (G43 H" + pad2(tNo) + ") without a Z word");
+    return;
+  }
+  block(["G00", "G43", "H" + pad2(tNo), wo("Z", c, orgZ)]);
+  g43Z = c;                  // after the block: spendG43 must not see its own Z
+}
+// Any later block that moves (a motion code, an incremental or machine
+// frame, or a Z word) leaves the G43 height: the first traverse states
+// its own again. One rule for every writer - xyFirst, a probe retreat,
+// a cycle, a reference return - not a clear in each of them.
+var MOVE_CODES = { G00: 1, G01: 1, G02: 1, G03: 1, G0: 1, G1: 1, G2: 1, G3: 1, G28: 1, G30: 1, G31: 1, G53: 1, G91: 1,
+  G73: 1, G74: 1, G76: 1, G81: 1, G82: 1, G83: 1, G84: 1, G85: 1, G86: 1, G87: 1, G88: 1, G89: 1 };
+function spendG43(words) {
+  if (g43Z === null) return;
+  for (var i = 0; i < words.length; i++) {
+    var w = String(words[i]);
+    if (MOVE_CODES[w] || /^Z/.test(w)) { g43Z = null; return; }
+  }
 }
 function traverseZ(z) {
   var c = has(clearZ) ? clearZ : (has(hopZ) ? hopZ : null);

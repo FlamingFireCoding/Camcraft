@@ -5,7 +5,7 @@
 //! (TOS) = 0 moves Z by the offset itself, a move the program never
 //! states (B-64604EN-2, 6.1 and 6.2). With the Z word in the block both
 //! settings go straight to the compensated clearance height. A stream
-//! that states no plane is refused at its first traverse (#1633).
+//! that states no plane is refused at its tool change, by name.
 //! Provenance: our own tests over our own post and stream format.
 //!
 //! Gate map (M4.4): covers assets/posts/fanuc.cps.
@@ -110,34 +110,99 @@ ENDSECTION
     assert_eq!(motions, &["G00 Z50.8", "G00 X0. Y0. Z50.8"], "{}", out.program);
 }
 
-/// No plane: no height to put in the block, and the first X/Y traverse
-/// is refused by name (#1633), so the program is not written.
+/// No plane: no height to put in the block. The tool change is refused
+/// by name, so no program carries a bare `G43 H` - also for a section
+/// that writes no X/Y traverse (whose #1633 refusal would not fire).
 #[test]
-fn with_no_stated_plane_the_program_is_refused_by_name() {
+fn with_no_stated_plane_the_tool_change_is_refused_by_name() {
     let out = post(&two_tools(""));
-    assert!(
-        out.warnings.iter().any(|w| w.contains("first X/Y traverse") && w.contains("no clearance height stated")),
-        "{:?}\n{}",
-        out.warnings,
-        out.program
-    );
+    assert!(out.warnings.iter().any(|w| w.contains("first X/Y traverse")), "{:?}", out.warnings);
+    let empty = post("PARAM SpindleSpeed 6000\nTOOL 1 6MM END MILL\nSECTION\nENDSECTION\n");
+    for out in [&out, &empty] {
+        assert!(
+            out.warnings.iter().any(|w| w.contains("no clearance height stated") && w.contains("G43 H01")),
+            "{:?}\n{}",
+            out.warnings,
+            out.program
+        );
+        assert!(!out.program.lines().any(bare_g43), "{}", out.program);
+    }
 }
 
-/// Every committed Fanuc mill golden: no G43 block without its Z word.
+/// A block that moves Z outside the first traverse (here a probe retreat,
+/// a hand-written stream) leaves the G43 height: the X/Y traverse after
+/// it is made at the stated clearance again, never at the retreat's Z.
 #[test]
-fn no_fanuc_mill_golden_has_a_g43_block_without_a_z_word() {
-    let mut files: Vec<PathBuf> = Vec::new();
-    let dir = repo("crates/post/tests/recorded/golden/fanuc");
-    for e in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
-        let p = e.unwrap_or_else(|e| panic!("{e}")).path();
-        if p.extension().is_some_and(|x| x == "nc") {
-            files.push(p);
+fn a_probe_retreat_first_spends_the_g43_height() {
+    let s = "PARAM ClearancePlane 25.4
+PARAM RetractPlane 12.7
+TOOL 1 PROBE
+SECTION
+RETREAT 0 0 -20000 EXPECT 0 0 5400 F 300000
+Rapid 20000 10000 2000
+ENDSECTION
+";
+    let out = post(s);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let ls: Vec<&str> = out.program.lines().collect();
+    let first_xy = ls.iter().position(|l| *l == "G00 X20. Y10.").unwrap_or_else(|| panic!("{}", out.program));
+    assert_eq!(ls[first_xy - 1], "G00 Z25.4", "{}", out.program);
+}
+
+/// The committed programs of the Fanuc mill post: no G43 block without its
+/// Z word. The post's goldens, the app's Fanuc goldens, the MGI tester kit,
+/// the shipped first part and the catalog cases on the Fanuc machines.
+fn fanuc_programs() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut add_dir = |rel: &str, keep: &dyn Fn(&str) -> bool| {
+        let dir = repo(rel);
+        for e in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+            let p = e.unwrap_or_else(|e| panic!("{e}")).path();
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+            if name.ends_with(".nc") && keep(&name) {
+                files.push(p);
+            }
         }
+    };
+    let all = |_: &str| true;
+    let fanuc_named = |n: &str| n.starts_with("fanuc");
+    add_dir("crates/post/tests/recorded/golden/fanuc", &all);
+    // The top level holds the Fanuc goldens and one synth_<post> file per post.
+    add_dir("crates/app/tests/golden/nc", &|n: &str| !n.starts_with("synth_") || n == "synth_fanuc.nc");
+    add_dir("crates/app/tests/golden/nc/fanuc", &all);
+    add_dir("crates/app/tests/golden/nc/inch/fanuc", &all);
+    for d in ["inverted", "pattern_folder", "program_entry"] {
+        add_dir(&format!("crates/app/tests/golden/nc/{d}"), &fanuc_named);
     }
+    add_dir("docs/tester-kits/fanuc-mgi-blank", &all);
     for kind in ["bore", "explain", "ream"] {
         files.push(repo(&format!("crates/post/tests/golden/{kind}/fanuc.nc")));
     }
-    assert!(files.len() > 3, "the Fanuc goldens are found");
+    files.push(repo("examples/first-part.nc"));
+    for family in std::fs::read_dir(repo("examples/catalog")).unwrap_or_else(|e| panic!("catalog: {e}")) {
+        let family = family.unwrap_or_else(|e| panic!("{e}")).path();
+        if !family.is_dir() {
+            continue;
+        }
+        for case in std::fs::read_dir(&family).unwrap_or_else(|e| panic!("{}: {e}", family.display())) {
+            let case = case.unwrap_or_else(|e| panic!("{e}")).path();
+            let toml = std::fs::read_to_string(case.join("case.toml")).unwrap_or_default();
+            if toml.contains("machine = \"3-axis mill\"") || toml.contains("machine = \"Tilt-head 5-axis\"") {
+                let name = case.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                let nc = case.join(format!("{name}.nc"));
+                if nc.is_file() {
+                    files.push(nc);
+                }
+            }
+        }
+    }
+    files
+}
+
+#[test]
+fn no_fanuc_mill_program_has_a_g43_block_without_a_z_word() {
+    let files = fanuc_programs();
+    assert!(files.len() > 50, "the Fanuc programs are found: {}", files.len());
     let mut seen = 0;
     for f in &files {
         let text = std::fs::read_to_string(f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
@@ -148,13 +213,13 @@ fn no_fanuc_mill_golden_has_a_g43_block_without_a_z_word() {
             assert!(!bare_g43(line), "{}:{}: `{line}` has no Z word", f.display(), n + 1);
         }
     }
-    assert!(seen > 0, "the goldens hold G43 blocks");
+    assert!(seen > 80, "the programs hold G43 blocks: {seen}");
 }
 
-/// A section that moves nothing leaves its G43 height unused. The G43
-/// height belongs to its section: a next section with no tool record (a
-/// hand-written stream; the generator writes TOOL for every section)
-/// starts after the retract, so its first traverse states the clearance.
+/// A section that moves nothing leaves its G43 height unused. The next
+/// section's retract (`G91 G28 Z0`) moves Z, which spends it, so the first
+/// traverse states the clearance. (A hand-written stream: its second
+/// section has no tool record, which the generator never writes.)
 #[test]
 fn a_section_after_an_empty_one_states_its_height_again() {
     let s = "PARAM SpindleSpeed 6000

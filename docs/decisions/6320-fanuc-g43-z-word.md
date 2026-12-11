@@ -5,12 +5,15 @@
 block, right after `T<n> M6`, before the spindle start. The height is the
 section's ClearancePlane, else its RetractPlane: the height that the first
 X/Y traverse already used (#1633). The first traverse then does not
-write that height again. It writes its own Z-only rapid only when its
-height differs (a first rapid above the clearance) or when Z has left the
-G43 height (a G43.4 arm, or a new section). A section
-that states neither plane keeps the bare `G43 H<n>`: its first X/Y
-traverse is already refused by name (#1633), so the program is not
-written. This is option 1 of the issue.
+write that height again. It writes its own Z-only rapid when its height
+differs (a first rapid above the clearance) or when Z has left the G43
+height. Z has left it after any later block that can move: a motion
+code, an incremental or machine-frame block, a Z word (a probe retreat, a
+cycle, the retract before the next section), and after a G43.4 arm. The
+post checks this in one place (`spendG43` in `block()`), not in each
+writer. A tool change in a section that states neither plane is refused
+by name: no program carries a bare `G43 H<n>`, with or without a later
+X/Y traverse. This is option 1 of the issue.
 
 **Why.** G43 adds the H value to the end point of its own block. If the
 block has no axis word, a control with parameter 5006 bit 6 (TOS) = 0
@@ -41,5 +44,12 @@ clearance height. A G43 block below the clearance still fails the
 `clearance` rule at the X/Y traverse after it (pinned in
 `readback/clearance.rs`).
 
-**Cost to change.** Low: one function in `fanuc.cps` (`lengthOffsetOn`)
-and the height check in `xyFirst`. The goldens show each change.
+**Follow-ups named, not changed.** The G43.4 arm (`G43.4 H<n>`) also
+has no axis word; with the same H already on through G43 the offset does
+not change, so no move is expected, but it is the same class. A
+hand-written stream whose later section has no TOOL record runs under the
+preamble's G49 with no new G43 (the generator writes TOOL for every
+section).
+
+**Cost to change.** Low: `lengthOffsetOn`, `spendG43` and the height
+check in `xyFirst` in `fanuc.cps`. The goldens show each change.
