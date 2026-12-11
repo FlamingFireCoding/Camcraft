@@ -59,7 +59,7 @@
    kind's golden and this case pin (no Haas program is pinned for the
    kind). The README names the hand change at X0 and the note's printed
    -0.000. The case was re-verified on the refreshed stack (#6577 with
-   #6576 `cccff3a6e`): `regenerates` and `rebuilds` compare the committed
+   #6576 `0839080d7`): `regenerates` and `rebuilds` compare the committed
    program byte for byte and stay green, so the numbers above hold.
 10. **Screenshots** are rendered by the opt-in evidence generator
    `render_rotary_guided_evidence_6463` (`CAMCRAFT_6463_SHOTS_OUT`,
