@@ -212,3 +212,17 @@ fn an_operation_on_the_word_itself_takes_its_own_row() {
         assert!(out.program.contains("(CONDITION C001 KERF GAP 0.050 MM"), "{}", out.program);
     }
 }
+
+/// Review of #6593: with no row named `C1`, an operation on `C1` takes the
+/// row its padded word names (`C001`): it posts `C001` with no warning and
+/// its kerf note states the `C001` row's gap, on both posts.
+#[test]
+fn a_short_id_takes_the_one_row_its_word_names() {
+    let m = machine_rows(&[("C001", 0.05), ("C2", 0.01)]);
+    for script in [MARK21, LN2W] {
+        let out = run_on(script, &m, &stream("C1", "C2", false));
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        assert_eq!(c_words(&out), ["C001", "C002"], "{}", out.program);
+        assert!(out.program.contains("(CONDITION C001 KERF GAP 0.050 MM"), "{}", out.program);
+    }
+}

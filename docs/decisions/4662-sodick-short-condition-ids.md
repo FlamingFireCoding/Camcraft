@@ -11,8 +11,9 @@ existing C-word check refuses it by name, for the cut and for a skim, as
 before (`C`, `C1000`, `c1`, `C01A`, `C-1`, `1`). The machine-file row
 lookup (`conditionRow`, the #3214 kerf-gap note) takes the row whose id is
 the operation's own id first (the app picks the row by exact id), and only
-then compares the padded forms on both sides, so a table row named `C1`
-still gives `C001` its gap. The machine file may hold `C1` and `C001` as
+then compares the padded forms on both sides, so an operation on `C1`
+takes a row named `C001` when no row is named `C1` (pinned by
+`a_short_id_takes_the_one_row_its_word_names`). The machine file may hold `C1` and `C001` as
 two rows (`edm_conditions.rs` `id_key` keeps them apart), while the control
 has one row `C001`: an operation whose id is padded (`C1`) to a word that
 more than one row pads to is refused by name, for the cut and for a skim
