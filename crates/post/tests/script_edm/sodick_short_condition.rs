@@ -9,9 +9,10 @@
 //! fab.cba.mit.edu/content/tools/sodick_edm/sodick_user_manual_small.pdf),
 //! p. 67 (`N0030 C1`, `G41 H1`); its word list (p. 56: C000
 //! to C999, "C001 for the first cut, C002 for the second cut") gives the
-//! three-digit word. "Recommended to use parameter Approach Pattern =1" is
-//! its chapter 7 (wire offset) note, p. 63. No other CAM product's post or
-//! output was read. Not run on a control.
+//! three-digit word. "Recommended to use parameter "Approach Pattern =1""
+//! stands in the notes of its GLOBAL OFFSET CHANGING / FLAG7D section,
+//! p. 63; the post shows it on each offset program (our inference). No
+//! other CAM product's post or output was read. Not run on a control.
 //! Regenerate the goldens after an intentional change, then read the diff:
 //! `WRITE_GOLDEN=1 cargo test -p camcraft-post --test script_edm sodick_short_condition::`
 //! Gate map: covers assets/posts/sodick-wire.cps, assets/posts/sodick-ln2w.cps,
@@ -91,8 +92,19 @@ fn stream(rough: &str, skim: &str, offset: bool) -> Vec<Record> {
     r
 }
 
+/// The same machine with the condition rows `rows` (id, gap).
+fn machine_rows(rows: &[(&str, f64)]) -> Value {
+    let mut m = machine();
+    m["edm"]["conditions"] = rows.iter().map(|(id, gap)| json!({"id": id, "gap": gap})).collect();
+    m
+}
+
 fn run(script: &str, records: &[Record]) -> engine::PostOutput {
-    engine::run(script, &machine(), &cnc::serialize(records)).expect("the synthetic stream runs")
+    run_on(script, &machine(), records)
+}
+
+fn run_on(script: &str, machine: &Value, records: &[Record]) -> engine::PostOutput {
+    engine::run(script, machine, &cnc::serialize(records)).expect("the synthetic stream runs")
 }
 
 fn c_words(out: &engine::PostOutput) -> Vec<&str> {
@@ -138,8 +150,8 @@ fn ln2w_condition_c1_posts_as_c001_with_the_approach_pattern_note() {
     golden(&out, "sodick_ln2w_short_condition.nc");
 }
 
-/// #4357: the Approach Pattern note is about the control's offset, so a
-/// wire-centre program does not carry it.
+/// #4357: the post shows the Approach Pattern note on offset programs
+/// only, so a wire-centre program does not carry it.
 #[test]
 fn ln2w_wire_centre_program_has_no_approach_pattern_note() {
     let out = run(LN2W, &stream("C1", "C2", false));
@@ -159,5 +171,44 @@ fn other_condition_ids_are_still_refused_by_name() {
             let out = run(script, &stream("C1", bad, false));
             assert!(out.warnings.iter().any(|w| w.contains("skim condition id") && w.contains("is not a Sodick condition word")), "skim {bad:?}: {:?}", out.warnings);
         }
+    }
+}
+
+/// Review of #6593: the machine file may hold `C1` and `C001` as two rows
+/// (`edm_conditions.rs` `id_key`), the control one row `C001`. An
+/// operation on `C1` would post `C001` and the control's other row, so it
+/// is refused by name, for the cut and for the skim, on both posts.
+#[test]
+fn a_short_id_two_rows_pad_to_is_refused_by_name() {
+    let m = machine_rows(&[("C001", 0.05), ("C1", 0.02), ("C2", 0.01)]);
+    for script in [MARK21, LN2W] {
+        let out = run_on(script, &m, &stream("C1", "C2", false));
+        assert!(
+            out.warnings.iter().any(|w| w.contains("Punch1") && w.contains(r#"condition ids "C001" and "C1""#) && w.contains("all post as C001")),
+            "cut: {:?}\n{}",
+            out.warnings,
+            out.program
+        );
+        let out = run_on(script, &m, &stream("C2", "C1", false));
+        assert!(
+            out.warnings.iter().any(|w| w.contains(r#"skim condition ids "C001" and "C1""#) && w.contains("all post as C001")),
+            "skim: {:?}\n{}",
+            out.warnings,
+            out.program
+        );
+    }
+}
+
+/// Review of #6593: an operation on `C001` itself is the `C001` row (the
+/// app picks rows by exact id), even when a `C1` row stands before it:
+/// it posts as before #4662 and its kerf note states the `C001` row's gap.
+#[test]
+fn an_operation_on_the_word_itself_takes_its_own_row() {
+    let m = machine_rows(&[("C1", 0.02), ("C001", 0.05), ("C2", 0.01)]);
+    for script in [MARK21, LN2W] {
+        let out = run_on(script, &m, &stream("C001", "C2", false));
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        assert_eq!(c_words(&out), ["C001", "C002"], "{}", out.program);
+        assert!(out.program.contains("(CONDITION C001 KERF GAP 0.050 MM"), "{}", out.program);
     }
 }
