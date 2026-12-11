@@ -251,6 +251,7 @@ fn base_milling_tool() -> Tool {
             diameter: 10.0,
             corner_r: 0.0,
             tip_angle: 0.0,
+            thread_form: Default::default(),
             pitch: 0.0,
             pitch_min: 0.0,
             thread_hand: Default::default(),
