@@ -100,6 +100,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         mut contour_sel,
         chamfer_edge_z,
         mut sketch_contour,
+        mut sketch_plasma,
         mut sketch_mark,
         mut drive_chains,
         mut slot_bound,
@@ -109,7 +110,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         prior_staged: _,
         verify_prior,
         mut drills_ahead,
-        turned_ahead,
+        turned_ahead, tap_pair,
         is_mill,
         machine_kind,
         machine_rotaries,
@@ -194,12 +195,13 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // model's through-silhouette) cut with the torch's kerf; no milling
     // law has a torch to judge, the generator certifies its kerf law.
     if let OpParams::PlasmaProfile(op) = &params {
+        let sketch_plan = sketch_plasma.take().transpose()?;
         let picks = contour_sel.take().transpose()?.map(|(loops, chains, _)| (loops, chains));
         return super::plasma_op::generate_plasma(
             op,
             &tool,
             &hs,
-            picks,
+            super::plasma_op::PlasmaInput { sketch: sketch_plan, picks },
             || region_for_job(&mut picked_region, &mut section_z, &src, &params, &material, None),
             // #1053: the kerf law gives a coarse model's excess back.
             (&material.facets, material.excess, material.file_tolerance),
@@ -719,7 +721,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     |s| frame.as_ref().map_or_else(|| s.to_vec(), |f| f.local_facets(s)),
                 )
             };
-            let cp = ContourParams {
+            let mut cp = ContourParams {
                 tool_diameter: d,
                 stock_to_leave: *stock_to_leave,
                 clearance_z: hl.clearance,
@@ -743,12 +745,32 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 picks: picks.clone(),
                 stock_footprint,
             };
-            let (region, path) = if let Some(plan_res) = sketch_contour.take() {
+            // #5611: a tab is as thick in the stock as the Tab height says.
+            // Under the stock's bottom the kernel's `bottom_z + tab_height`
+            // took the break-through out of the tab (`tab_stock`). Upright
+            // frames only: a tilted plane's bottom is not a world-Z height.
+            let tab_bottom = cp.bottom_z;
+            let tab_under = super::tab_stock::under(
+                cp.tab_count,
+                cp.tab_height,
+                tab_bottom,
+                if frame.is_none() { stock_aabb.map(|(lo, _)| lo.z) } else { None },
+            );
+            cp.tab_height += tab_under;
+            let cp = cp;
+            // #5611 review: only a closed loop carries tabs; an open run cuts
+            // none (`contour_along_chain`). Each way into this arm says whether
+            // its closed loops cut a tab, read from the path it generated
+            // (#5653 review: not from the loops picked), and the note below is
+            // the path's, not the parameters'.
+            let tabs_cut;
+            let (region, mut path) = if let Some(plan_res) = sketch_contour.take() {
+                let plan = plan_res?;
                 let mut carry = |reach: &Region, candidate: &Toolpath| -> Option<f64> {
                     carry_need!(reach, candidate)
                 };
-                let (reg, path, mat_top) = super::contour_sketch::generate_plan(
-                    plan_res?,
+                let (reg, path, mat_top, cut_tabs) = super::contour_sketch::generate_plan(
+                    plan,
                     &cp,
                     *side,
                     *climb,
@@ -758,9 +780,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     avoid_spec.as_ref(),
                     &mut carry,
                 )?;
+                tabs_cut = cut_tabs;
                 lk.approach.material_top = mat_top;
                 (reg, path)
             } else if contour_open {
+                tabs_cut = false;
                 // The open boundary replaces the selection's own path:
                 // the selection's area only says which side is Inside,
                 // and is what the verify keeps the tool out of.
@@ -884,6 +908,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         }
                         Err(e) => return Err(e),
                     };
+                    // The rings alone: the runs join the path below.
+                    tabs_cut = super::tab_stock::cuts_tabs(&path, &cp);
                     // #1777: a run on a part is cut on its air side, read
                     // from the part's sections; Side applies to rings only.
                     let cut = |f: &[Triangle], b: &[std::ops::Range<usize>], z: f64| match super::material::section(f, b, z) {
@@ -1041,9 +1067,15 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         lk = cp.links;
                         (path, _) = run(&cp)?;
                     }
+                    tabs_cut = super::tab_stock::cuts_tabs(&path, &cp);
                     (region, path)
                 }
             } };
+            path.notes.extend(if tabs_cut {
+                super::tab_stock::note(tab_under, *tab_height, tab_bottom, unit)
+            } else {
+                super::tab_stock::none_cut(*tab_count, *tab_height)
+            });
             (region, path)
         }
         OpParams::Pocket {
@@ -1492,17 +1524,36 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // own region. A selection that cannot limit it is refused
             // by name - never a silent whole-model clear.
             let picked_faces = super::finish_picks::limit(finish_picks.take(), &m_gen.facets, "3D Pocket", true)?;
+            // #5678: a positive Boundary offset grows that footprint,
+            // inside the same region.
+            let offset_grown = match (picked_faces.footprint.as_ref(), picked_faces.grow, picked_faces.open_floor) {
+                (Some(fp), Some(grow), Some(floor)) if frame.is_none() => {
+                    Some(super::open_edge::grown_by_offset(&region, fp, grow, &neighbour_parts, floor)?)
+                }
+                _ => None,
+            };
             let (region, source_built) = match picked_faces.footprint.as_ref() {
                 Some(fp) => (super::finish_picks::keep_region(region, fp)?, false),
                 None => (region, source_built),
             };
             // #5181: the picked floor's open edges are air, as on a 2D
             // pick (#5185): the centre passes them by half a radius.
+            // #5678: the notch refusal reads the offset's growth too.
             let region = match picked_faces.open_floor {
-                Some(floor) if frame.is_none() => {
-                    super::open_edge::past_open_picks(region, &m_gen.facets, &neighbour_parts, floor, d * 0.5, *stock_to_leave)?
-                }
+                Some(floor) if frame.is_none() => super::open_edge::past_open_picks(
+                    region,
+                    &m_gen.facets,
+                    &neighbour_parts,
+                    floor,
+                    d * 0.5,
+                    *stock_to_leave,
+                    offset_grown.as_ref(),
+                )?,
                 _ => region,
+            };
+            let region = match offset_grown {
+                Some(grown) => region.union(&grown)?,
+                None => region,
             };
             // #1749: the silhouette's outside is air, so on a whole model
             // the centre rides up to the silhouette edge - an open-sided
@@ -1530,7 +1581,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 && !*rest_rough;
             let rings_air = rings_out && !tool.center_cutting;
             let air = (matches!(strategy, PocketStrategy::Adaptive) && !*shell && !*rest_rough && !troch) || rings_air;
-            let region = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, air, *stock_to_leave)?;
+            let (region, beside) = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, air, *stock_to_leave)?;
             let air_stock = if air && source_built && matches!(src, SrcRef::Entity(_)) { stock_region.as_ref() } else { None };
             // #5681: the air plan and its entry read the stock's whole
             // silhouette: the sliced footprint misses a thin flange or
@@ -1692,7 +1743,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 generated = ladder(&pp);
             }
             let path = match generated {
-                Ok(path) => path,
+                Ok(path) => super::open_side::uncut_beside(path, beside)?, // #6124
                 // The ladder's words are "the model fills the pocket"
                 // - true of an unmasked nothing-to-cut. With a mask
                 // the truer sentence names the program: it already
@@ -1874,6 +1925,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // path, byte for byte.
             let seam = finishing3d::RasterSeam::of(&params.path_picks());
             let seamed_ends = std::cell::Cell::new(None);
+            let link_ceil = super::finish_links::LinkCeiling::of(&mut verify_prior, d * 0.5, stock_top_z);
             let run = |fp: &Finish3DParams| -> Result<Toolpath, GenError> {
                 let whole = match fp.pattern {
                 _ if !seam.is_empty() => {
@@ -1955,10 +2007,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     crate::multiaxis::flow3d(drive, fp)?
                 }
                 };
-                // M13.10: the clip's re-entries ramp along the kept
-                // chain under the guard's `entry_ramp` retry, from the
-                // solid's top (infinite for a centre-cutting tool, so
-                // its re-entry stays the plunge it may make).
+                // M13.10: the clip's re-entries ramp along the kept chain under the guard's
+                // `entry_ramp` retry, from the solid's top (infinite for a centre-cutting
+                // tool, so its re-entry stays the plunge it may make). #5837: then the links.
                 match &clip {
                     Some(c) => super::finish_clip::clip_path(whole, c, fp, solid_top).map_err(|e| {
                         match avoid_spec.as_ref() {
@@ -1969,7 +2020,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         }
                     }),
                     None => Ok(whole),
-                }
+                }.map(|path| link_ceil.certify(path, drive, fp, clip.as_ref()))
             };
             let mut path = finishing3d::center_cut_guard(tool.center_cutting, &solid, &fp, run)?;
             // #3329: the clip of the area controls may cut the picked
@@ -2087,6 +2138,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             if !keep_parts.is_empty() || !neighbour_parts.is_empty() {
                 return Err(GenError::Invalid("Multi-Axis Deburr cannot judge the posed cutter against other kept parts; use a document with only the source part".into()));
             }
+            super::multiaxis_deburr_op::refuse_unread_fixtures(&unread_steel)?;
             super::multiaxis_deburr_op::audit_stock(stock_facets.as_deref(), m_gen, frame.as_ref())?;
             let cone_d = super::multiaxis_deburr_op::cone_diameter(&tool, &tool_name)?;
             // #3568: Axis4 turns about the mounted machine's own tilting rotary.
@@ -2097,7 +2149,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let window = (hl.clearance, req_z(hl.top, "Window Top Z")?, req_z(hl.bottom, "Window Bottom Z")?);
             let kp = super::multiaxis_deburr_op::kernel_params(&params, window, tool.tip_angle, cone_d, shank_of(&tool), rotary)
                 .ok_or_else(|| unreached("multi-axis deburr params"))?;
-            let path = crate::multiaxis::multiaxis_deburr(&material.facets, &kp, &finishing3d::DeburrEdges { include, exclude })?;
+            let obstacles = super::multiaxis_deburr_op::obstacle_facets(&fixture_names, &fixtures, mesh_steel, yaw_ctx.as_ref().map(|(yw, _)| yw), frame.as_ref());
+            let bands = super::multiaxis_deburr_op::tool_bands(&steel_geom, &holder, spindle);
+            let path = super::multiaxis_deburr_op::ride(&m_gen.facets, &kp, &finishing3d::DeburrEdges { include, exclude }, &obstacles, &bands)?;
             super::plunge_solid::audit_posed(
                 "Multi-Axis Deburr", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,
             )?;
@@ -2299,9 +2353,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 max_tilt_deg: Some(*max_tilt_deg),
             };
             let run = |q: &Finish3DParams| if is_ladder {
-                crate::multiaxis::swarf5d_advanced(&material.facets, q, &axis, passes)
+                crate::multiaxis::swarf5d_advanced(&material.facets, q, &axis, &shank_of(&tool), passes)
             } else {
-                crate::multiaxis::swarf5d(&material.facets, q, &axis)
+                crate::multiaxis::swarf5d(&material.facets, q, &axis, &shank_of(&tool))
             };
             let kind = if is_ladder { "Advanced Swarf" } else { "Swarf" };
             let path = super::plunge_solid::guard_posed(
@@ -2614,7 +2668,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 frame.as_ref(),
             )?;
             // #1950: Multi-Axis Rough keeps the old band (an open choice).
-            let region = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, false, 0.0)?;
+            let (region, beside) = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, false, 0.0)?;
             let pp = Pocket3DParams {
                 links: lk,
                 tool_diameter: d,
@@ -2656,7 +2710,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 mask,
                 shank.as_ref(),
             ) {
-                Ok(path) => path,
+                Ok(path) => super::open_side::uncut_beside(path, beside)?, // #6124
                 // The pocket arm's Empty remap, verbatim: with a mask
                 // the truer sentence names the program, not the model.
                 Err(e) => return Err(machining3d::masked_empty(e, mask.is_some())),
@@ -3271,9 +3325,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // chains read their actual wall side in the motion arm.
                 inside: *side == Side::Inside,
             };
-            let cut_closed = |region: &Region| {
-                machining2d::chamfer_picked(region, &cp, *tolerance, picks, d * 1.5)
-            };
             match &src {
                 _ if sketch_contour.is_some() => {
                     if !picks.is_empty() {
@@ -3286,9 +3337,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     super::chamfer_sketch::generate_plan(plan, &cp, *tolerance, area.take())?
                 }
                 SrcRef::Selection(_) => {
-                    let (loops, runs, _) = contour_sel
+                    let (loops, runs, auto) = contour_sel
                         .take()
                         .ok_or_else(|| unreached("chamfer selection geometry"))??;
+                    // #6382: Auto on picked rings takes the level law's side.
+                    let cp_rings = ChamferParams { inside: super::contour_auto_pick::chamfer_rings_inside(*side, auto, !loops.is_empty())?, ..cp };
                     if !picks.is_empty() && !runs.is_empty() {
                         return Err(GenError::Invalid(
                             "2D Chamfer: start and exit points require closed model boundaries; the selection contains an open edge run".into(),
@@ -3312,7 +3365,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     let mut path = if region.is_empty() && picks.is_empty() {
                         Toolpath::new(Vec::new())
                     } else {
-                        cut_closed(&region)?
+                        machining2d::chamfer_picked(&region, &cp_rings, *tolerance, picks, d * 1.5)?
                     };
                     if !runs.is_empty() {
                         let cut = |facets: &[Triangle],
@@ -3349,7 +3402,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         m_gen,
                         frame.as_ref(),
                     )?;
-                    let path = cut_closed(&region)?;
+                    let path = machining2d::chamfer_picked(&region, &cp, *tolerance, picks, d * 1.5)?;
                     (region, path)
                 }
             }
@@ -4426,7 +4479,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         });
         around_stock.as_ref()
     };
-    let path = super::keep_law::narrow_noted(path, &params, &region, narrow_stock, d, cleared_around, unit);
+    let path = super::tap_pair::noted(super::keep_law::narrow_noted(path, &params, &region, narrow_stock, d, cleared_around, unit), tap_pair.as_ref());
 
     // M3.2 stage B: what the program clamps to. The op's setup context
     // decides - user fixtures bound to it (tagged models, implicit-
@@ -4658,6 +4711,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             );
             // #1091: a dive convicted against the stock's highest point is re-read under the tool.
             super::stock_top_law::acquit(&path, mode, judged_stock.filter(|_| stock_fidelity_known), &material.facets, &geom, material.excess, &mut warns);
+            // #5448: and a band law (c4) held under that point, under the band.
+            super::stock_top_law::acquit_kerf(&path, &ctx, &material.bodies, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).filter(|_| stock_fidelity_known), &material.facets, &mut warns);
             // The program ahead cut too (#96 review): a convicted dive
             // and feed plunge are re-read on the sure prior grid (#6260).
             // The verifier re-reads law (c)'s own reach warnings before
@@ -4902,7 +4957,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 }
             }
             // #266: a tap's cutting moves re-read at its thread's core.
-            super::tap_core::acquit(&mut warns, &tool, &params, |core| {
+            super::tap_core::acquit(&mut warns, &tool, &params, super::tap_pair::on_path(tap_pair.as_ref(), &path), |core| {
                 let g = core.geom();
                 let c = verify::Cutter::of(core).with_body(&g, &crate::tool_body::stack(&g, body.as_ref()).with_neck(holder.neck.clone()));
                 let mut w = verify::verify_bodies(&path, &VerifyContext { tool: &g, cutter: Some(c), ..ctx.clone() }, &material.bodies);
@@ -5013,46 +5068,45 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 .as_deref()
                 .and_then(|t| slice::project(t, FOOTPRINT_SAMPLES).ok())
                 .filter(|r| !r.is_empty());
-            let mut warns = verify::verify_bodies(
-                &path,
-                &VerifyContext {
-                    region: &region,
-                    stock: stock_region_local.as_ref(),
-                    // The local facets: the path is local here, and
-                    // the depth law reads the part in the same frame.
-                    model: (depth_law == DepthLaw::Section).then_some(&m_gen.facets[..]),
-                    tool: &geom,
-                    // The op's real tip for the solid law (M13.7).
-                    cutter: Some(cutter),
-                    mode,
-                    stock_top_z: st_local,
-                    clearance_z: hl.clearance,
-                    stock_to_leave: stl,
-                    gouge_tol: GOUGE_TOL,
-                    z_tol: Z_TOL,
-                    finish_tol: None,
-                    // Steel runs against the world path below.
-                    fixtures: &[],
-                    spindle: None,
-                    // #864: a source imported coarser than promised.
-                    model_excess: material.excess,
-                    file_tolerance: material.file_tolerance,
-                    rims: &rims,
-                    rim_top_z: None,
-                    // No envelope runs in a plane's frame (finish_tol None).
-                    lathe_axis: None,
-                    corner_reliefs: &relief_zones,
-                    // #3679: the plunge law reads world-Z axial descents;
-                    // a tilted plane's descents answer to its own entry
-                    // law, not to the column - so the law stays silent
-                    // here.
-                    plunge_stepdown: None,
-                    thin_stock: None,
-                },
-                &m_gen.bodies,
-            );
+            let ctx_plane = VerifyContext {
+                region: &region,
+                stock: stock_region_local.as_ref(),
+                // The local facets: the path is local here, and
+                // the depth law reads the part in the same frame.
+                model: (depth_law == DepthLaw::Section).then_some(&m_gen.facets[..]),
+                tool: &geom,
+                // The op's real tip for the solid law (M13.7).
+                cutter: Some(cutter),
+                mode,
+                stock_top_z: st_local,
+                clearance_z: hl.clearance,
+                stock_to_leave: stl,
+                gouge_tol: GOUGE_TOL,
+                z_tol: Z_TOL,
+                finish_tol: None,
+                // Steel runs against the world path below.
+                fixtures: &[],
+                spindle: None,
+                // #864: a source imported coarser than promised.
+                model_excess: material.excess,
+                file_tolerance: material.file_tolerance,
+                rims: &rims,
+                rim_top_z: None,
+                // No envelope runs in a plane's frame (finish_tol None).
+                lathe_axis: None,
+                corner_reliefs: &relief_zones,
+                // #3679: the plunge law reads world-Z axial descents;
+                // a tilted plane's descents answer to its own entry
+                // law, not to the column - so the law stays silent
+                // here.
+                plunge_stepdown: None,
+                thin_stock: None,
+            };
+            let mut warns = verify::verify_bodies(&path, &ctx_plane, &m_gen.bodies);
             // #1091: the dive re-read under the tool, in the plane's frame.
             super::stock_top_law::acquit(&path, mode, stock_local.as_deref().filter(|_| stock_fidelity_known), &m_gen.facets, &geom, m_gen.excess, &mut warns);
+            // #5448: law (c4)'s band, re-read under it in the plane's frame, on the turned stock itself.
+            super::stock_top_law::acquit_kerf(&path, &ctx_plane, &m_gen.bodies, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t)).as_deref().filter(|_| stock_fidelity_known), &m_gen.facets, &mut warns);
             // #2121: a traverse at the plane's clearance, re-read under the
             // tool in the plane's frame; one that stands is named.
             let reread = super::clearance_stock::Reread { stock: stock_local.as_deref(), part: &m_gen.facets, fidelity_known: stock_fidelity_known, tool: &geom, clearance: hl.clearance, excess: m_gen.excess, under_plane: false };
