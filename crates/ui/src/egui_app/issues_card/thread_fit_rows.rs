@@ -3,8 +3,8 @@
 //! Choose-tool fix. The page shows the word only. A still frame builds
 //! nothing (the #2238 frame-cost rule in `crates/ui/AGENTS.md`): the walk
 //! borrows each operation in place, tests Threading on the borrow, and
-//! compares the stored inputs - the tool's name, width and kind, the pitch
-//! and the tolerance - with the live ones where they stand, never
+//! compares the stored inputs - the tool's width and kind, the pitch
+//! and the tolerance (the row's text reads no more) - with the live ones where they stand, never
 //! `doc_version`. No key value, no Vec and no String is built unless an
 //! input changed. Entries of an operation that was not seen are dropped on
 //! each collect, so a deleted or renamed operation and a newly opened
@@ -25,7 +25,6 @@ use crate::state::State;
 /// One Threading operation: the inputs its row was built from, and the row.
 struct Entry {
     name: String,
-    tool: String,
     /// The tool's width and kind, `None` while the name is no tool.
     tool_seen: Option<(f64, ToolKind)>,
     pitch: f64,
@@ -37,8 +36,8 @@ struct Entry {
 
 impl Entry {
     /// Whether the stored inputs are the live ones (compared in place).
-    fn reads(&self, op: &Operation, pitch: f64, tolerance: f64, tool_seen: Option<(f64, ToolKind)>) -> bool {
-        self.tool == op.tool && self.pitch.to_bits() == pitch.to_bits() && self.tolerance.to_bits() == tolerance.to_bits() && self.tool_seen == tool_seen
+    fn reads(&self, pitch: f64, tolerance: f64, tool_seen: Option<(f64, ToolKind)>) -> bool {
+        self.pitch.to_bits() == pitch.to_bits() && self.tolerance.to_bits() == tolerance.to_bits() && self.tool_seen == tool_seen
     }
 }
 
@@ -87,7 +86,7 @@ pub(crate) fn collect(state: &State, out: &mut Vec<IssueRow>) {
         let seen = tool_seen(w, &op.tool);
         let at = entries.iter().position(|x| x.name == name.0);
         if let Some(i) = at
-            && entries[i].reads(op, *pitch, *tolerance, seen)
+            && entries[i].reads(*pitch, *tolerance, seen)
         {
             entries[i].seen = true;
             return;
@@ -97,7 +96,7 @@ pub(crate) fn collect(state: &State, out: &mut Vec<IssueRow>) {
         BUILDS.with(|n| n.set(n.get() + 1));
         let row = operation::thread_fit_advice(w, &name.0, op)
             .map(|cause| IssueRow { level: Level::Review, cause, fix: Fix::ChooseTool(name.0.clone()) });
-        let entry = Entry { name: name.0.clone(), tool: op.tool.clone(), tool_seen: seen, pitch: *pitch, tolerance: *tolerance, row, seen: true };
+        let entry = Entry { name: name.0.clone(), tool_seen: seen, pitch: *pitch, tolerance: *tolerance, row, seen: true };
         match at {
             Some(i) => entries[i] = entry,
             None => entries.push(entry),

@@ -12,8 +12,10 @@
   No sentence is on the page.
 - The reason is a row of the Issues card (level Review, fix "Choose tool",
   the shared key shape of #6295). It follows the committed operation. The
-  row text is built only when its inputs change: the cache key is the
-  tool's name, width and kind, the pitch and the tolerance, not `doc_version`.
+  row text is built only when its inputs change: the cache compares, in
+  place, the tool's width and kind, the pitch and the tolerance (the row's
+  text reads no more), never `doc_version`. The walk borrows each operation:
+  a still frame builds nothing.
   Entries of a deleted operation are dropped on each collect. The cache
   lives in the owner of #6219 (`checks_cache`).
 - Generate refuses the same pairs with the same text. No toolpath and no
