@@ -162,6 +162,16 @@ function clean(s) {
 }
 // #3213: the control rejects hashes, brackets and escapes in every comment.
 function note(s) { block(["(" + String(s).replace(/[#\[\]\\]/g, " ") + ")"]); }
+// #4662: a condition id of C and one to three digits is that C word,
+// zero-padded to three digits (C1 -> C001, C2 -> C002): the LN1W / LN2W
+// training manual's program example writes C1 (p. 67), its word list
+// C001 / C002 (p. 56). Any other id is returned as it is, and the C word
+// check refuses it by name.
+function conditionWord(id) {
+  var s = String(id === null || id === undefined ? "" : id);
+  var m = /^C([0-9]{1,3})$/.exec(s);
+  return m ? "C" + ("00" + m[1]).slice(-3) : s;
+}
 // #3214: the posted condition's row in the machine file. The path's kerf
 // offset used its gap; the program states that gap so the operator can
 // compare it with the control's own row, and says so loudly when the row
@@ -169,9 +179,9 @@ function note(s) { block(["(" + String(s).replace(/[#\[\]\\]/g, " ") + ")"]); }
 function conditionRow(id) {
   var e = typeof machine !== "undefined" && machine ? machine.edm : null;
   var list = e && e.conditions ? e.conditions : [];
-  var key = String(id).replace(/\s+/g, "").toUpperCase();
+  var key = conditionWord(String(id).replace(/\s+/g, "").toUpperCase());
   for (var i = 0; i < list.length; i++) {
-    if (list[i] && String(list[i].id).replace(/\s+/g, "").toUpperCase() === key) return list[i];
+    if (list[i] && conditionWord(String(list[i].id).replace(/\s+/g, "").toUpperCase()) === key) return list[i];
   }
   return null;
 }
@@ -311,8 +321,13 @@ function onOpen() {
   note("WORK OFFSET SET AT THE CONTROL - NO G92 IS WRITTEN");
   note("Z0. FOLLOWS EACH MOVE TO A START POINT - SET Z0 AT THE UPPER HEAD HEIGHT ABOVE THE PART BEFORE START");
   dielectricNotes();
-  if (offsetProgram()) note("WIRE OFFSET G41 G42 IS USED IN EACH SECTION THAT NAMES AN H REGISTER - SET EACH H REGISTER AT THE CONTROL BEFORE START - A SECTION WITHOUT ONE IS A WIRE-CENTRE PATH");
-  else note("WIRE-CENTRE PATH - NO WIRE OFFSET G41 G42 IS USED");
+  if (offsetProgram()) {
+    note("WIRE OFFSET G41 G42 IS USED IN EACH SECTION THAT NAMES AN H REGISTER - SET EACH H REGISTER AT THE CONTROL BEFORE START - A SECTION WITHOUT ONE IS A WIRE-CENTRE PATH");
+    // #4357: the LN1W / LN2W training manual's wire offset chapter (p. 63)
+    // recommends the control parameter "Approach Pattern = 1". The post
+    // cannot set a parameter; the header names it for the operator.
+    note("THE LN2W MANUAL RECOMMENDS CONTROL PARAMETER APPROACH PATTERN = 1 WITH THE WIRE OFFSET - CHECK IT AT THE CONTROL BEFORE START");
+  } else note("WIRE-CENTRE PATH - NO WIRE OFFSET G41 G42 IS USED");
   note("EACH C CONDITION NAMED BELOW MUST EXIST IN THE CONTROL CONDITION TABLE BEFORE START");
   if (approach) note("C000 APPROACH CONDITION ON EACH APPROACH MOVE - C000 MUST EXIST IN THE CONTROL CONDITION TABLE");
   block(["G90"]);
@@ -334,7 +349,7 @@ function onParameter(name, value) {
   else if (name === "EdmCondition") {
     // With the wire threaded, a condition is the next skim pass's (#538,
     // #2649): startSkim writes it before that pass's first move.
-    condition = String(value === null || value === undefined ? "" : value);
+    condition = conditionWord(value);
     if (inSection && threaded) skimPending = true;
   }
   else if (name === "WireSide") side = clean(value);
@@ -423,7 +438,8 @@ function onSection() {
   }
   var ok = machineGood && !controlOffset && notFinite === "";
   // The condition word: C and three digits (C000 to C999). The operation's
-  // condition id is that word; anything else is refused.
+  // condition id is that word; anything else is refused (C1 has come
+  // here as C001: conditionWord, #4662).
   if (!/^C[0-9]{3}$/.test(condition)) {
     refuse("cid" + opName, who() + "condition id " + JSON.stringify(condition) + " is not a Sodick condition word (C and three digits, C000 to C999) - name the machine file's condition that way");
     ok = false;

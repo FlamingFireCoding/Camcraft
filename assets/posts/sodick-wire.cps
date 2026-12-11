@@ -127,6 +127,16 @@ function clean(s) {
 }
 // #3213: the control rejects hashes, brackets and escapes in every comment.
 function note(s) { block(["(" + String(s).replace(/[#\[\]\\]/g, " ") + ")"]); }
+// #4662: a condition id of C and one to three digits is that C word,
+// zero-padded to three digits (C1 -> C001, C2 -> C002): the LN1W / LN2W
+// training manual's program example writes C1 (p. 67), its word list
+// C001 / C002 (p. 56). Any other id is returned as it is, and the C word
+// check refuses it by name.
+function conditionWord(id) {
+  var s = String(id === null || id === undefined ? "" : id);
+  var m = /^C([0-9]{1,3})$/.exec(s);
+  return m ? "C" + ("00" + m[1]).slice(-3) : s;
+}
 // #3214: the posted condition's row in the machine file. The path's kerf
 // offset used its gap; the program states that gap so the operator can
 // compare it with the control's own row, and says so loudly when the row
@@ -135,9 +145,9 @@ function note(s) { block(["(" + String(s).replace(/[#\[\]\\]/g, " ") + ")"]); }
 function conditionRow(id) {
   var e = typeof machine !== "undefined" && machine ? machine.edm : null;
   var list = e && e.conditions ? e.conditions : [];
-  var key = String(id).replace(/\s+/g, "").toUpperCase();
+  var key = conditionWord(String(id).replace(/\s+/g, "").toUpperCase());
   for (var i = 0; i < list.length; i++) {
-    if (list[i] && String(list[i].id).replace(/\s+/g, "").toUpperCase() === key) return list[i];
+    if (list[i] && conditionWord(String(list[i].id).replace(/\s+/g, "").toUpperCase()) === key) return list[i];
   }
   return null;
 }
@@ -279,7 +289,7 @@ function onParameter(name, value) {
     // threading point). The LN manual's program example selects the
     // next pass's C word there, before its first move, the wire left
     // threaded: startSkim writes it.
-    condition = String(value === null || value === undefined ? "" : value);
+    condition = conditionWord(value);
     if (inSection && threaded) skimPending = true;
   }
   else if (name === "WireSide") side = clean(value);
@@ -329,7 +339,8 @@ function onSection() {
   }
   var ok = machineGood && !controlOffset;
   // The manual's condition word: C and three digits (C000 to C999). The
-  // operation's condition id is that word; anything else is refused.
+  // operation's condition id is that word; anything else is refused (C1 has come
+  // here as C001: conditionWord, #4662).
   if (!/^C[0-9]{3}$/.test(condition)) {
     refuse("cid" + opName, who() + "condition id " + JSON.stringify(condition) + " is not a Sodick condition word (C and three digits, C000 to C999) - name the machine file's condition that way");
     ok = false;
