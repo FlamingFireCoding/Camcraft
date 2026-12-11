@@ -5,8 +5,9 @@
 //! changes hand, a tapered root with held ends, and a parted bar whose
 //! passes split at air.
 //!
-//! The digests were read off the #6461 kernel (`84e77f3e4`) before the
-//! link options existed, over values quantized to the CL's micron
+//! The digests were read off the #6461 kernel (`84e77f3e4`, and again
+//! on `486509c8d` after its ridge spacing: unchanged) before the link
+//! options existed, over values quantized to the CL's micron
 //! lattice (`cl::lattice`), so the pins hold on every platform and a
 //! change to the default program trips them, never silently.
 //!

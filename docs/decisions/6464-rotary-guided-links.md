@@ -79,6 +79,22 @@
   same law, read the same way, keeps one definition of a wall for the
   kind.
 
+**Kernel merge (#6461 at `486509c8d`)**
+
+The kernel's ridge spacing (`rotary_guided_ridge`), its touch band
+(`touch_reach`, now sizing the station bins) and its fold note were
+merged in. The pass loop in `rotary_guided_link.rs` walks the family
+rows that `family` spaces, so the ridge spacing reaches every link
+option unchanged, and the fold note is read after `link_passes`. The
+three one-way default digests were re-derived on the bare kernel at
+`486509c8d` (the digest test run in a detached worktree of that
+commit): `0x73db8c652dddecae`, `0xca2cf75a7471b567`,
+`0xcca20d81ac3315ba`, the pins as they stood. No pin moves: the
+hand-change cylinder, the tapered root and the parted bar fold no
+ground concavely across their passes, so the ridge read leaves their
+spacing bit for bit (the kernel's own record: only the steep screw and
+the lobed rotor gained passes).
+
 **Considered and dropped**
 
 - Reusing `RotaryLinkStyle` with a separate `both_ways: bool`: two
@@ -104,11 +120,14 @@
 - A whole-program test for the contact guard: a face the link's band
   reads while every pass misses it needs a feature between two passes
   that no pass reaches, and the stepover is under a ball diameter.
-  Beyond the window end the kernel's station bins (`Field::new`) keep
-  facets within the ball radius plus ONE margin, while the band reads
-  two, so a face there sits in a band about 1e-6 mm wide. The guard is
-  pinned on the link read itself instead (`end_ramp` over a hand-built
-  field).
+  Before #6461 `195b0f1a7` the kernel's station bins (`Field::new`)
+  kept facets within the ball radius plus ONE margin while the band
+  reads two; the kernel now sizes the bins by the guard's own
+  `touch_reach` (merged here), so every facet the link's `contact`
+  read reaches is in its bin. The link stations go through the same
+  `Field::ball` and `contact` and have no margin of their own. The
+  guard stays pinned on the link read itself (`end_ramp` over a
+  hand-built field).
 - A link as a plain blend of the two end centres in cylinder
   coordinates (not pushed out): it would float over or cut into the
   ground between the passes. The proof would catch a cut, but a link

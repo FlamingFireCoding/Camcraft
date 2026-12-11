@@ -3,7 +3,8 @@
 //! function of the axial station, spaced on the pushed-out ball
 //! centres, guarded and proved. Joined to the Rotary Flow suite (one
 //! binary, one fixture module): the guide and twist laws (`guides`),
-//! the spacing laws (`spacing`), the flute and end laws (`flutes`) and
+//! the spacing laws (`spacing`), the cusp on a steep screw (`screw`),
+//! the flute and end laws (`flutes`) and
 //! every refusal by its words (`refusals`) share the part builders of
 //! `parts`.
 //!
@@ -17,4 +18,5 @@ mod links;
 mod one_way;
 mod parts;
 mod refusals;
+mod screw;
 mod spacing;
