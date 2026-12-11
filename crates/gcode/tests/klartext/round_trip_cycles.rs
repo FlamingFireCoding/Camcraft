@@ -40,15 +40,36 @@ fn stream_sections(origin: [f64; 3]) -> (Vec<Vec<StreamMove>>, Vec<Vec<String>>)
     let (mut sections, mut cycles) = (Vec::new(), Vec::new());
     let (mut cur, mut cyc): (Vec<StreamMove>, Vec<String>) = (Vec::new(), Vec::new());
     let (mut inside, mut first) = (false, false);
+    let (mut kind, mut kinds): (String, Vec<String>) = (String::new(), Vec::new());
     for l in STREAM.lines() {
         match l {
-            "SECTION" => (inside, first) = (true, true),
+            "SECTION" => {
+                (inside, first) = (true, true);
+                kind.clear();
+            }
             "ENDSECTION" => {
                 inside = false;
+                // #6547: cycle 200 retracts to Q204, the hop plane: the reader
+                // reads one rapid there, not a rapid to R and a rapid up again.
+                let moves = std::mem::take(&mut cur);
+                let keep = |i: usize| {
+                    let m = &moves[i];
+                    let drill = kinds[i] == "DRILL";
+                    let up = moves.get(i + 1).is_some_and(|n| {
+                        n.0 && n.1[0] == m.1[0] && n.1[1] == m.1[1] && n.1[2] > m.1[2]
+                    });
+                    let after_cut = i > 0 && !moves[i - 1].0;
+                    !(drill && m.0 && after_cut && up)
+                };
+                cur = (0..moves.len()).filter(|&i| keep(i)).map(|i| moves[i]).collect();
+                kinds.clear();
                 sections.push(std::mem::take(&mut cur));
                 cycles.push(std::mem::take(&mut cyc));
             }
-            _ if inside && l.starts_with("CYCLE ") => cyc.push(l.to_string()),
+            _ if inside && l.starts_with("CYCLE ") => {
+                kind = l.split_whitespace().nth(1).unwrap_or("").to_string();
+                cyc.push(l.to_string());
+            }
             _ if inside => {
                 let toks: Vec<&str> = l.split_whitespace().collect();
                 let axis = |k: usize, w: &str| word(&toks, w).expect("stream axis") - origin[k];
@@ -59,6 +80,7 @@ fn stream_sections(origin: [f64; 3]) -> (Vec<Vec<StreamMove>>, Vec<Vec<String>>)
                     continue;
                 }
                 cur.push((toks[0] == "Rapid", to, word(&toks, "F")));
+                kinds.push(kind.clone());
             }
             _ => {}
         }
