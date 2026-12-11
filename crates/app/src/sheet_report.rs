@@ -55,12 +55,12 @@ pub fn pierce_delay_of(params: &OpParams) -> f64 {
 pub fn op_row(name: &str, kind: &str, tool: &str, path: Option<&Toolpath>, pierce_s: f64) -> SheetOp {
     let mut row = SheetOp { name: name.to_owned(), kind: kind.to_owned(), tool: tool.to_owned(), pierce_s, ..SheetOp::default() };
     let Some(path) = path else { return row };
-    let (cut, rapid, secs) = crate::tool_list::tally(&path.moves, &path.cycles);
+    let (cut, rapid, cut_s, rapid_s) = crate::tool_list::tally(&path.moves, &path.cycles);
     row.generated = true;
     row.pierces = pierce_count(path);
     row.cut_mm = cut;
     row.rapid_mm = rapid;
-    row.motion_s = secs;
+    row.motion_s = cut_s + rapid_s;
     if let Some(d) = path.plasma.as_ref().and_then(|p| p.pierce_delay).filter(|d| d.is_finite() && *d >= 0.0) {
         row.pierce_s = d;
     }
