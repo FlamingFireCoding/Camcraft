@@ -79,6 +79,8 @@ pub(crate) struct CheckRow {
 #[derive(Default)]
 struct Paths {
     ops: usize,
+    /// Suppressed operations: out of the program, so not judged (#6583).
+    suppressed: usize,
     current: usize,
     collision: Vec<String>,
     fixture: Vec<String>,
@@ -91,7 +93,14 @@ fn paths(state: &State) -> Paths {
         if !model::is_operation(w, &e) || program_entry::is_entry(w, &e) {
             continue;
         }
-        p.ops += 1;
+        // A suppressed operation is out of the program: it does not count as
+        // judged, but a hit on its path still fails the row.
+        let suppressed = camcraft_app::active_program::is_suppressed(w, &e);
+        if suppressed {
+            p.suppressed += 1;
+        } else {
+            p.ops += 1;
+        }
         let word = OperationState::of(w, &e).word;
         if !matches!(word, Word::UpToDate | Word::Review | Word::PostRefused) {
             continue;
@@ -103,7 +112,7 @@ fn paths(state: &State) -> Paths {
             (any(CheckClass::Collision), any(CheckClass::Fixture), any(CheckClass::Unjudged))
         })
         .unwrap_or((false, false, false));
-        if !unjudged {
+        if !unjudged && !suppressed {
             p.current += 1;
         }
         if hit {
@@ -126,9 +135,13 @@ fn names(list: &[String]) -> String {
     }
 }
 
+const SUPPRESSED_CAUSE: &str = "Every operation is suppressed: nothing to check.";
+
 /// Why a check that found nothing still did not judge everything, if so.
 fn coverage(p: &Paths) -> Option<String> {
-    if p.ops == 0 {
+    if p.ops == 0 && p.suppressed > 0 {
+        Some(SUPPRESSED_CAUSE.to_owned())
+    } else if p.ops == 0 {
         Some("No operation to check.".to_owned())
     } else if p.current == 0 {
         Some("No operation has a current toolpath.".to_owned())
@@ -155,7 +168,7 @@ fn travel_row(state: &State, p: &Paths) -> CheckRow {
     // #6583: no program (no operation, or all suppressed) is no input, not a
     // refusal of the check: the row did not run, whatever the machine is.
     if let Some(why) = camcraft_app::active_program::membership(&state.world).refusal() {
-        let cause = if why == camcraft_app::active_program::NO_OPERATIONS { "No operation to check." } else { "Every operation is suppressed: nothing to check." };
+        let cause = if why == camcraft_app::active_program::NO_OPERATIONS { "No operation to check." } else { SUPPRESSED_CAUSE };
         return CheckRow { check, verdict: Verdict::DidNotRun, cause: cause.to_owned() };
     }
     let checks = camcraft_app::posting::machine_checks(&state.world);
