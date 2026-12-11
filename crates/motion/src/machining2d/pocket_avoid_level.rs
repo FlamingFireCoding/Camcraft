@@ -243,6 +243,7 @@ pub(super) fn emit_rest_avoid(
             ring_links: None,
             air: None,
             seam: LevelSeam::default(),
+            stock_footprint: None,
         },
     )
 }

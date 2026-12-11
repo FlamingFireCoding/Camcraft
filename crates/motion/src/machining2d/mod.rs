@@ -261,8 +261,8 @@ pub use pocket::{
     pocket, pocket_entered, pocket_entered_with_relief, pocket_started, pocket_started_on, PocketParams, PocketStrategy,
 };
 pub use pocket_avoid::{
-    pocket_avoid, pocket_avoid_entered_started, pocket_avoid_entered_with_relief, pocket_avoid_started,
-    pocket_avoid_started_on, pocket_avoid_with_relief,
+    pocket_avoid, pocket_avoid_entered_started, pocket_avoid_entered_started_on, pocket_avoid_entered_with_relief,
+    pocket_avoid_started, pocket_avoid_started_on, pocket_avoid_with_relief,
 };
 pub use offset_picks::{OFFSET_PICK_Z_UNREAD, offset_picked_on};
 pub use predrilled::PreHole;
