@@ -4,7 +4,8 @@
 //! Heidenhain drilling cycle) reads it as `HopZ`. Original work over the
 //! stream's own records; no external source.
 
-use super::cnc::{CycleRec, MoveKind, Record};
+use super::cnc::{CycleRec, Record};
+use crate::cl::MoveKind;
 
 /// How close (mm) a move's XY must be to the hole to belong to its chain.
 const SAME_XY: f64 = 1e-6;
