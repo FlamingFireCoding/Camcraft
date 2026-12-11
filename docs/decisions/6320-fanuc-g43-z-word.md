@@ -15,6 +15,14 @@ writer. A tool change in a section that states neither plane is refused
 by name: no program carries a bare `G43 H<n>`, with or without a later
 X/Y traverse. This is option 1 of the issue.
 
+The G43 block moves Z, so it is the section's first move. A touch probe
+(a stated speed of 0) therefore writes its `M5` (#574) between `T<n> M6`
+and the G43 block, not after it (#6510 review). A probe section with no
+tool change writes no G43 block and keeps its `M5` where it was. The
+spindle-stop pin (`script_probe/probe_spindle_stop.rs`) looks for the
+first axis word from the tool-change block on, so a G43 block with its
+Z word counts as that move.
+
 **Why.** G43 adds the H value to the end point of its own block. If the
 block has no axis word, a control with parameter 5006 bit 6 (TOS) = 0
 moves Z by the offset value, and the program does not state that move.
