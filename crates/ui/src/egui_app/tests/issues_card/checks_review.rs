@@ -296,3 +296,74 @@ fn the_checks_tab_of_a_fresh_project_with_a_machine_has_no_failed_word() {
     assert!(!texts.iter().any(|t| t.ends_with(" failed") || t.ends_with(" passed")), "{texts:?}");
     assert!(texts.iter().any(|t| t.ends_with("did not run")), "{texts:?}");
 }
+
+/// #6583 review: suppression reaches the cache key by value. The edit here
+/// does not bump `doc_version`, so only the key's own flag can see it.
+#[test]
+fn suppressing_an_operation_without_an_edit_revision_moves_the_checks_rows() {
+    use camcraft_app::commands::EditOperationParams;
+    let mut st = two_setups(false);
+    assert_eq!(st.check_rows()[0].verdict, Verdict::Passed, "control: both operations are judged");
+    let (computed, version) = (st.checks_cache.computed(), st.doc_version);
+    for name in ["Face1", "Face2"] {
+        let cmd = EditOperationParams::with_suppressed(&st.world, name, true).expect("suppress");
+        st.history.execute(&st.world, cmd);
+    }
+    assert_eq!(st.doc_version, version, "no edit revision moved");
+    let rows = st.check_rows();
+    assert_eq!(rows[0].verdict, Verdict::DidNotRun, "{rows:?}");
+    assert_eq!(st.checks_cache.computed(), computed + 1, "computed once for the change");
+    assert!(st.history.undo(&st.world), "undo the second suppress");
+    assert!(st.history.undo(&st.world), "undo the first suppress");
+    assert_eq!(st.doc_version, version, "still no edit revision");
+    assert_eq!(st.check_rows()[0].verdict, Verdict::Passed, "back in the program, judged again");
+}
+
+fn suppress(h: &mut H, name: &str) {
+    h.state_mut().state.pending.push_back(crate::state::CommandKind::SuppressOperation { name: name.into(), suppressed: true });
+    h.run_steps(3);
+}
+
+/// A harness over the two-setup program (Face1 in Setup1, Face2 in Setup2).
+fn two_op_harness() -> H {
+    let mut h = super::super::pane_fold::harness();
+    h.state_mut().state = two_setups(false);
+    h.run_steps(3);
+    h
+}
+
+#[test]
+fn a_partly_suppressed_program_is_judged_on_its_active_operation_only() {
+    let mut h = two_op_harness();
+    suppress(&mut h, "Face1");
+    let rows = checks::collect(&h.state().state);
+    assert_eq!(rows[0].verdict, Verdict::Passed, "control: the one active operation is judged: {rows:?}");
+    // The active operation's generation fails: it has no current path. The
+    // suppressed one has a current path, which must not stand in for it.
+    let (tx, rx) = mpsc::channel();
+    h.state_mut().state.gen_jobs.run_with("Face2", rx);
+    h.run_steps(1);
+    let err = camcraft_app::commands::CommandError::Machining("Face2: the test refuses it".into());
+    assert!(tx.send(Err(err)).is_ok());
+    h.run_steps(3);
+    let rows = checks::collect(&h.state().state);
+    assert_eq!(rows[0].verdict, Verdict::DidNotRun, "{rows:?}");
+    assert_eq!(rows[0].cause, "No operation has a current toolpath.", "{rows:?}");
+    assert_ne!(rows[2].verdict, Verdict::Passed, "{rows:?}");
+}
+
+#[test]
+fn a_collision_hit_on_a_suppressed_operation_still_fails_its_row() {
+    let mut h = two_op_harness();
+    let hit = every_kind().into_iter().find(|w| w.blocks_post() && class(w) == CheckClass::Collision).expect("a collision kind");
+    {
+        let w = &h.state().state.world;
+        let e = model::find_by_name(w, "Face1").expect("op");
+        let tp = model::toolpath_of(w, &e).expect("generated");
+        e.entity_view(w).set(Toolpath::new(tp.path.clone(), vec![hit]));
+    }
+    suppress(&mut h, "Face1");
+    let rows = checks::collect(&h.state().state);
+    assert_eq!(rows[0].verdict, Verdict::Failed, "a hit is never hidden by suppression: {rows:?}");
+    assert!(rows[0].cause.contains("Face1"), "{rows:?}");
+}
