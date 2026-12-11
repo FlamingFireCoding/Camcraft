@@ -24,5 +24,6 @@ mod pocket_refusal;
 mod posed_subtract;
 mod predrilled;
 mod rest_narrow_band;
+mod rest_thin_sliver;
 mod solid_law;
 mod stock_seam;
