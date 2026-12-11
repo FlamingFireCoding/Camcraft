@@ -137,26 +137,39 @@ fn slice_with(facets: &[Triangle], z: f64, tolerant: bool) -> Result<Region, Sli
     //    arithmetic and it welds exactly; the zero-length guard drops
     //    vertex grazes (a plane touching a triangle at one point encloses
     //    nothing).
+    //    #6536: snap vertices within sub-nanometre floating-point scatter of
+    //    `z` (e.g. +/-1 ULP from quaternion alignment or STEP import) onto `z`
+    //    as a pure function of vertex Z before the half-open straddle test, so
+    //    a horizontal face at `z` cannot split across the plane and emit
+    //    phantom diagonal chords while staying >=100x below `material_above`'s
+    //    1 um probe and the 1 um weld grid.
+    let z_snap = (z.abs() * 1e-12).clamp(1e-10, 1e-8);
+    let snap_z = |vz: f64| if (vz - z).abs() <= z_snap { z } else { vz };
     let mut welder = super::slice_weld::Welder::new(tolerant);
     let mut segs: Vec<[u32; 2]> = Vec::new();
     for t in facets {
         let mut hits: [Point2; 2] = [Point2::default(); 2];
         let mut n = 0usize;
         for (p, q) in [(t.a, t.b), (t.b, t.c), (t.c, t.a)] {
-            let (lo, hi) = if p.z <= q.z { (p, q) } else { (q, p) };
-            if lo.z < z && hi.z >= z {
+            let (pz, qz) = (snap_z(p.z), snap_z(q.z));
+            let (lo, lo_z, hi, hi_z) = if pz <= qz { (p, pz, q, qz) } else { (q, qz, p, pz) };
+            if lo_z < z && hi_z >= z {
                 if n == 2 {
                     // Three crossings of one triangle boundary with one
                     // plane is impossible for finite input; refuse loudly
                     // rather than index out of bounds.
                     return Err(SliceError::Invalid("triangle meets plane 3x".into()));
                 }
-                // lo.z < z <= hi.z keeps the denominator positive.
-                let s = (z - lo.z) / (hi.z - lo.z);
-                hits[n] = Point2::new(
-                    lo.x + s * (hi.x - lo.x),
-                    lo.y + s * (hi.y - lo.y),
-                );
+                hits[n] = if hi_z == z {
+                    Point2::new(hi.x, hi.y)
+                } else {
+                    // lo_z < z < hi_z keeps the denominator positive.
+                    let s = (z - lo_z) / (hi_z - lo_z);
+                    Point2::new(
+                        lo.x + s * (hi.x - lo.x),
+                        lo.y + s * (hi.y - lo.y),
+                    )
+                };
                 n += 1;
             }
         }
