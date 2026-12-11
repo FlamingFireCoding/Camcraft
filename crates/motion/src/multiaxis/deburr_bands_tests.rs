@@ -9,7 +9,7 @@ use crate::machining2d::GenError;
 use crate::multiaxis::avoid::Shank;
 use crate::multiaxis::deburr_axis::AxisDeburrParams;
 use crate::multiaxis::deburr_params::SteelBands;
-use crate::multiaxis::{multiaxis_deburr, DeburrAxisMode};
+use crate::multiaxis::{multiaxis_deburr, multiaxis_deburr_with_obstacles, DeburrAxisMode, DeburrObstacle};
 
 fn block() -> Vec<Triangle> {
     cube(Point3::ZERO, Point3::new(40.0, 40.0, 15.0)).facets.to_vec()
@@ -118,6 +118,27 @@ fn a_pick_on_no_exposed_edge_keeps_the_pick_refusal() {
     let include = [off];
     let err = multiaxis_deburr(&block(), &held(25.0), &DeburrEdges { include: &include, exclude: &[] }).expect_err("nothing picked");
     assert!(format!("{err:?}").contains("the picked edges hold no exposed edge"), "{err:?}");
+}
+
+#[test]
+fn a_slim_outline_keeps_the_obstacle_check_and_a_fixture_is_not_blamed_on_the_holder() {
+    // #5810 re-port: the outline bands judge the part only. The obstacle
+    // check still sweeps the stated shank and holder (D16 here), so a
+    // clamp 5 mm off the edge stays struck although the outline is D6.
+    // A stretch that the clamp blocks is not counted as blocked "by the
+    // shank or holder alone".
+    let clamp = cube(Point3::new(18.0, -9.0, 0.0), Point3::new(22.0, -5.0, 60.0)).facets.to_vec();
+    let obstacles = [DeburrObstacle { name: "front_clamp", facets: &clamp }];
+    let mut p = params(DeburrAxisMode::Axis5, 0.0);
+    p.base.clearance_z = 70.0;
+    p.shank = Some(Shank { flute_len: 8.0, shank_r: 4.0, shank_len: 12.0, holder_r: 8.0, holder_len: 40.0 });
+    p.bands = SteelBands::new(&[(8.0, 3.0, 52.0)]);
+    let path = multiaxis_deburr_with_obstacles(&block(), &p, &DeburrEdges::default(), &obstacles, &[]).expect("the free edges break");
+    assert!(path.notes.iter().any(|n| n.contains("strikes front_clamp")), "{:?}", path.notes);
+    assert!(!path.notes.iter().any(|n| n.contains("by the shank or holder alone")), "{:?}", path.notes);
+    p.base.unreachable = UnreachableEdges::Refuse;
+    let msg = format!("{:?}", multiaxis_deburr_with_obstacles(&block(), &p, &DeburrEdges::default(), &obstacles, &[]).expect_err("refused"));
+    assert!(msg.contains("front_clamp") && !msg.contains("alone"), "{msg}");
 }
 
 #[test]
