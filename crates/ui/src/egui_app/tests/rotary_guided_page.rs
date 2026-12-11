@@ -3,8 +3,10 @@
 //! shift rows and the axial window group, and says in words that the
 //! guides steer and do not bound the area; the window arms, applies and
 //! undoes; on the Geometry tab two guides picked on a twisted bar read
-//! as Guide 1 and Guide 2, and the op generates. Asserted structurally
-//! per crates/ui/AGENTS.md: labels, roles, painted text. No pixels.
+//! as Guide 1 and Guide 2, and the op generates; a stated lead shows
+//! the lead and lag rows. Asserted structurally per crates/ui/AGENTS.md:
+//! labels, roles, painted text. No pixels; the one renderer is the
+//! opt-in evidence generator for the PR's screenshots.
 //! Provenance: our own page law and fixture; no vendor material.
 
 use super::*;
@@ -166,19 +168,24 @@ fn the_axial_window_arms_applies_and_undoes() {
     assert_eq!(window_of(&live(h.state())), None, "one undo restores the whole bar");
 }
 
-#[test]
-fn two_picked_guides_read_as_guide_1_and_2_and_the_op_generates() {
+/// The page with corners 0 and 3 picked as the viewport picks them
+/// (each chain appended to the op), its Geometry tab open.
+fn two_guides_on_geo() -> State {
     let mut state = opened_guided();
     let (a, b) = (corner(&state, 0), corner(&state, 3));
     assert!(!a.is_empty() && !b.is_empty(), "corners 0 and 3 stand as chains");
-    // Picked as the viewport picks them: each chain appended to the op.
     for pick in a.into_iter().chain(b) {
         crate::interact::queue_feature_pick(&mut state, pick, true);
         state.drain_actions();
     }
     state.sync_ops_ui();
     state.op_tab = super::super::op_tabs::SEC_GEO;
-    let mut h = page(state);
+    state
+}
+
+#[test]
+fn two_picked_guides_read_as_guide_1_and_2_and_the_op_generates() {
+    let mut h = page(two_guides_on_geo());
     h.run();
     let texts = painted_texts(&h);
     for want in ["Guide 1 ·", "Guide 2 ·"] {
@@ -199,4 +206,38 @@ fn two_picked_guides_read_as_guide_1_and_2_and_the_op_generates() {
         "the two picks are two guides: {:?}",
         tp.path.notes
     );
+}
+
+/// #6462 review: a lead or lag stated by the project (refused at
+/// generate) shows its rows, so the desktop can set it back to 0.
+#[test]
+fn a_stated_lead_shows_the_lead_and_lag_rows() {
+    let mut state = opened_guided();
+    if let OpParams::RotaryGuided { lead_deg, .. } = &mut state.op_ui.params {
+        *lead_deg = 5.0;
+    }
+    let mut h = page(state);
+    h.run();
+    h.get_by_role_and_label(Role::Label, "Tool lead angle");
+    h.get_by_role_and_label(Role::Label, "Tool lag angle");
+}
+
+/// #6463 evidence for the PR body: the properties panel on the Geometry
+/// tab with two guides picked, and on the Passes tab, as PNGs named
+/// `<tag>-geometry.png` and `<tag>-passes.png`. Run on #6577's head
+/// for "before" (the file copied there) and here for "after".
+#[test]
+#[ignore = "evidence generator: opt-in with CAMCRAFT_6463_SHOTS_OUT"]
+fn render_rotary_guided_evidence_6463() {
+    let _gpu = crate::headless_gpu::gpu_guard(); // #3605: the kittest renderer makes devices
+    let Some(out) = std::env::var_os("CAMCRAFT_6463_SHOTS_OUT").map(std::path::PathBuf::from) else { return };
+    let tag = std::env::var("CAMCRAFT_6463_SHOTS_TAG").unwrap_or_else(|_| "after".into());
+    let _ = std::fs::create_dir_all(&out);
+    for (state, name) in [(two_guides_on_geo(), "geometry"), (opened_guided(), "passes")] {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(620.0, 900.0))
+            .build_ui_state(|ui, st: &mut State| super::super::pages::properties(ui, st, &super::super::theme::current()), state);
+        h.run_steps(4);
+        h.render().expect("render").save(out.join(format!("{tag}-{name}.png"))).expect("save image");
+    }
 }

@@ -17,10 +17,13 @@
    "the guides steer, they do not bound: ..." under Cusp height, where
    Rotary Flow's guide hint sits, and the Axial window group is the only
    control that limits the area along the axis.
-3. **No lead, lag or tilt rows.** The kernel refuses lead and lag until
-   #6467, so the page draws no rows that can only refuse; a hint says the
-   tool stands on the radial. Max tilt has no effect on a radial pose and
-   is not drawn either. The numbers stay in the file and the DTO.
+3. **No lead, lag or tilt rows on a radial op.** The kernel refuses lead
+   and lag until #6467, so the page draws no rows that can only refuse; a
+   hint says the tool stands on the radial. When a project or MCP has
+   stated a non-zero lead or lag (refused at generate), the two rows show,
+   so the desktop can set them back to 0 (#6462). Max tilt has no effect
+   on a radial pose and is not drawn. The numbers stay in the file and
+   the DTO.
 4. **The axial window group seeds -10 to 10 mm** when armed: a band about
    the work offset origin, the usual place of the part's middle on an A
    axis. From and To are numbers in the document unit.
@@ -47,6 +50,22 @@
    its one quad per flat per 0.5 mm row: at this twist (at most
    0.08 rad/mm) the warp is a third of the screw's and the case
    verifies clean, so the embedded mesh stays small.
+
+9. **Review fixes (pre-review).** The guide's step 3 no longer says to
+   pick a second flute "if the twist differs round the part": the kernel
+   has one twist for the whole circumference and refuses overlapping
+   guides that disagree. A second guide is for where the first does not
+   reach along the axis. Step 5 names the PathPilot post, the one this
+   kind's golden and this case pin (no Haas program is pinned for the
+   kind). The README names the hand change at X0 and the note's printed
+   -0.000. The case was re-verified on the refreshed stack (#6577 with
+   #6576 `cccff3a6e`): `regenerates` and `rebuilds` compare the committed
+   program byte for byte and stay green, so the numbers above hold.
+10. **Screenshots** are rendered by the opt-in evidence generator
+   `render_rotary_guided_evidence_6463` (`CAMCRAFT_6463_SHOTS_OUT`,
+   `CAMCRAFT_6463_SHOTS_TAG`), the properties panel at 620 x 900 px,
+   headless on lavapipe: "before" on #6577's head (the test file copied
+   there, never committed), "after" on this branch.
 
 **Considered and dropped**
 
