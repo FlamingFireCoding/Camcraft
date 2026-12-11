@@ -33,6 +33,15 @@ so simulation and verification do not change.
 - A change of the CL or of the intermediate stream. Both keep one record for
   each toolpath move.
 
+**Modal words of a dropped move.** A script writes the mode words of a
+move only when it sees that move. On the Tormach wrapped-A golden, the two
+dropped moves were the only reason for a `G94` line and for the `G93` word
+on the next line. Both go with them, and the program stays in `G93`, as
+it was before and after the two moves. A lathe G32 chain that had a feed
+to the point the tool is on is now one chain, because no `G01` block is
+written between the half turns. A feed that moves still ends the chain
+and is refused by name (`lathe_post_thread_dips`).
+
 **Limit.** A post that writes more digits than the grid (for example
 `tormach-lathe.cps` in inch) does not write a step that is smaller than
 0.0001 in until the steps add up to one grid digit.
