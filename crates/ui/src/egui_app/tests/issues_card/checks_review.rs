@@ -260,6 +260,27 @@ fn a_program_with_every_operation_suppressed_shows_no_failed_check() {
     let rows = checks::collect(&state);
     assert_ne!(rows[1].verdict, Verdict::Failed, "nothing is in the program: {rows:?}");
     assert_ne!(rows[1].verdict, Verdict::Passed, "{rows:?}");
+    // Collision and fixture have nothing to judge either: none passes.
+    assert_none_ran(&rows, "every operation suppressed");
+    for r in &rows {
+        assert_eq!(r.cause, "Every operation is suppressed: nothing to check.", "{r:?}");
+    }
+}
+
+#[test]
+fn the_checks_tab_with_every_operation_suppressed_shows_no_passed_word() {
+    let mut h = super::super::pane_fold::harness();
+    h.state_mut().state = two_setups(false);
+    for name in ["Face1", "Face2"] {
+        h.state_mut().state.pending.push_back(crate::state::CommandKind::SuppressOperation { name: name.into(), suppressed: true });
+    }
+    h.run_steps(3);
+    open_card(&mut h);
+    h.get_by_label("Checks").click();
+    h.run_steps(3);
+    let texts: Vec<String> = painted(&h).into_iter().map(|(t, _)| t).collect();
+    assert!(!texts.iter().any(|t| t.ends_with(" passed") || t.ends_with(" failed")), "{texts:?}");
+    assert_eq!(texts.iter().filter(|t| t.ends_with("did not run")).count(), 3, "{texts:?}");
 }
 
 #[test]
