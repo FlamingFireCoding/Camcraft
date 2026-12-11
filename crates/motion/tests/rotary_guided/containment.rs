@@ -21,9 +21,9 @@ use super::parts::*;
 /// The two-lobe rotor of the spacing suite: lobe tips at radius 11 on
 /// the guide (offset 0 and 180 degrees), valleys at 5 (90 and 270),
 /// one flank between each tip and valley, wound once in `LEAD`.
-const LEAD: f64 = 120.0;
+pub(super) const LEAD: f64 = 120.0;
 
-fn rotor() -> Vec<Triangle> {
+pub(super) fn rotor() -> Vec<Triangle> {
     body(
         |v, th| {
             let x = 2.0 * (th - TAU * v / LEAD);
@@ -37,7 +37,7 @@ fn rotor() -> Vec<Triangle> {
 }
 
 /// A centre's azimuth from the rotor's guide, degrees in (-180, 180].
-fn offset(q: Point3) -> f64 {
+pub(super) fn offset(q: Point3) -> f64 {
     let d = (cyl(q).0 - TAU * q.z / LEAD).rem_euclid(TAU);
     (if d > TAU / 2.0 { d - TAU } else { d }).to_degrees()
 }
@@ -81,17 +81,17 @@ fn an_angular_band_keeps_one_flank_of_a_two_lobe_rotor_and_no_pass_leaves_it() {
 /// One flight per pitch of an injection-screw section: the land at 10,
 /// 45-degree flanks, the root at 8 (ball-centre radius 9 for a 1 mm
 /// ball radius).
-const PITCH: f64 = 24.0;
+pub(super) const PITCH: f64 = 24.0;
 
-fn screw_section() -> Vec<Triangle> {
+pub(super) fn screw_section() -> Vec<Triangle> {
     let knots = [(0.0, 10.0), (8.0, 10.0), (10.0, 8.0), (20.0, 8.0), (22.0, 10.0), (24.0, 10.0)];
     screw(&knots, PITCH, 3, 120)
 }
 
 /// The root's band of ball-centre radii.
-const ROOT: (f64, f64) = (8.9, 9.1);
+pub(super) const ROOT: (f64, f64) = (8.9, 9.1);
 
-fn in_root(q: Point3) -> bool {
+pub(super) fn in_root(q: Point3) -> bool {
     let r = cyl(q).1;
     (ROOT.0 - 1e-6..=ROOT.1 + 1e-6).contains(&r)
 }

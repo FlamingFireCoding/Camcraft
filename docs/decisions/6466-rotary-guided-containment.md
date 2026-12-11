@@ -52,7 +52,7 @@
 7. **The offset scan moved to its own file.** `rotary_guided_family.rs`
    was 393 lines. The scan (`scan`, `advance`, `holds`, `reach_of`,
    `SCAN`) moved unchanged to `rotary_guided_scan.rs` in its own commit,
-   so the family file takes the band and ends at 294 lines.
+   so the family file takes the band and ends at 269 lines.
 8. **The #6461 kernel at `486509c8d` merged in (ridge spacing, touch
    band, fold note).** The kernel's spacing measure now also reads the
    cusp on the part where the ground folds concavely across the passes
@@ -71,6 +71,32 @@
    this branch moved: the existing band fixtures fold no ground
    concavely across their passes.
 
+9. **Restacked on the links PR #6579 (#6464); the band reaches the
+   links.** This branch merged #6579 (itself on the kernel PR #6576,
+   on #6299) and merges after it. #6579 moved the pass loop into
+   `rotary_guided_link::link_passes`; the clip moved with it, in the
+   same place (after `orient`, before the link), so `j == 0` there is
+   the first KEPT stretch of a pass. Air splits are still counted
+   before the clip.
+10. **An in-cut end link is held to the radial band (`Band::holds`).**
+   `end_ramp` reads the link's chain of centres with the clip itself,
+   after the jump law and before the proof; a chain that leaves the
+   band anywhere along a chord takes the Lift hop, named "the link
+   leaves the radial band ... mm". Without it a Spiral end link from
+   one band edge to the next rode the land: 1.91 mm outside a root
+   band of 8.9 to 9.1 mm on the screw section, at feed. The other link
+   kinds need no read: a Lift link (one way, both ways, an air split,
+   a re-entry, a hop) leaves the band only by the radial feed retract
+   and re-enters by the radial plunge after a rapid on the hop
+   cylinder; the opening plunges on its radial, and the exit retracts
+   on its radial. Under an angular band a Spiral link blends between
+   two in-band offsets and the loop never links the last pass to the
+   first, so it cannot leave the band. Pinned by `containment_links`
+   (every option, both bands; the hop by name).
+11. **The note counts passes, not stretches.** "cutting N of the M
+   passes" counted every walked run that kept a stretch, so a pass
+   split by air counted twice. It now counts each pass once.
+
 **Why**
 
 - Angles from `phi` (2): the passes are translates of `phi`, so an
@@ -87,6 +113,13 @@
   centres are pushed out.
 
 **Considered and dropped**
+
+- Porting only the clip into `link_passes` (no `holds`): every move
+  is still proved, but a Spiral end link cuts the ground the band
+  leaves uncut, which breaks "a pass that leaves the band ends".
+- Clipping the end link to the band instead of hopping: the link is a
+  single blend between two pass ends; a clipped link would need its
+  own Lift links inside it, which is the hop with extra moves.
 
 - A `k` range for the angular band (2).
 - Reading the band only at the walked centres: a kept chord could sag

@@ -7,15 +7,19 @@
 //! the flute and end laws (`flutes`) and
 //! every refusal by its words (`refusals`) share the part builders of
 //! `parts`. The #6466 containment (the angular and radial bands, their
-//! refusals) is `containment`.
+//! refusals) is `containment`; the bands under the #6464 link options
+//! are `containment_links`.
 //!
 //! Provenance: our own test layout (AGENTS.md "New tests join a
 //! directory suite"); the parts are elementary radial height fields
 //! and helicoids, built here.
 
 mod containment;
+mod containment_links;
 mod flutes;
 mod guides;
+mod links;
+mod one_way;
 mod parts;
 mod refusals;
 mod screw;

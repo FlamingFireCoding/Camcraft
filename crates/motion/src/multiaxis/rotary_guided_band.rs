@@ -68,7 +68,8 @@ pub(super) struct Tally {
     reentries: usize,
     /// Stretches inside the band no longer than the tolerance, dropped.
     brief: usize,
-    /// Passes with at least one stretch kept.
+    /// Passes with at least one stretch kept (a pass split by air
+    /// counts once).
     passes: usize,
 }
 
@@ -88,6 +89,10 @@ pub(super) struct Band {
 }
 
 impl Band {
+    /// No containment: the whole turn, no radial limit.
+    #[cfg(test)]
+    pub(super) const NONE: Band = Band { span: Span::TURN, angular: None, radial: None };
+
     /// The stated bands, refused by name when one is empty or an
     /// angular band covers a whole turn.
     pub(super) fn read(p: &RotaryGuidedParams<'_>) -> Result<Band, GenError> {
@@ -199,9 +204,27 @@ impl Band {
                 }
             }
             flush(&mut cur, &mut out, t);
-            t.passes += usize::from(kept > 0);
         }
+        // One pass per call: its air-split runs are not passes.
+        t.passes += usize::from(!out.is_empty());
         out
+    }
+
+    /// Refuses a chain of centres (an in-cut end link, #6464) that leaves
+    /// the radial band anywhere along its chords, read by the clip
+    /// itself: a link may not cut what the band leaves uncut. Without a
+    /// radial band every chain holds; an angular band needs no read (an
+    /// end link blends the offsets of two passes inside it, and the
+    /// loop never links the last pass to the first).
+    pub(super) fn holds(&self, f: &Field<'_>, cs: &[Point3]) -> Result<(), String> {
+        let Some((lo, hi)) = self.radial else { return Ok(()) };
+        let mut t = Tally::new();
+        let _ = self.clip(f, vec![cs.to_vec()], 0.0, &mut t);
+        if t.above + t.below == 0 {
+            Ok(())
+        } else {
+            Err(format!("the link leaves the radial band {lo:.3} to {hi:.3} mm"))
+        }
     }
 
     /// The refusal of a program the bands left without a pass, when a

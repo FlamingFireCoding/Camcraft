@@ -16,8 +16,9 @@
 //! shared walk, guarded against radius jumps and equator contact
 //! (`rotary_guided_pass`), oriented by the #6288 cut-sense law, and
 //! emitted one way with Lift links on the retract cylinder
-//! (`rotary_flow_emit`). The swept-ball proof covers every emitted
-//! move (`rotary_flow_guard::prove_path`).
+//! (`rotary_flow_emit`) - or, as stated, both ways or with in-cut
+//! spiral end links (`rotary_guided_link`, #6464). The swept-ball
+//! proof covers every emitted move (`rotary_flow_guard::prove_path`).
 //!
 //! The area is the model's axial extent about the stated axis,
 //! clipped by an optional axial window, and optionally contained by an
@@ -49,7 +50,7 @@ use super::rotary_flow_unwrap::{self, TAU};
 use super::rotary_guided_band::{Band, Tally};
 use super::rotary_guided_family::{Field, family};
 use super::rotary_guided_fold::fold_note;
-use super::rotary_guided_pass::{orient, walk_pass};
+use super::rotary_guided_link::{Linked, Loop, RotaryGuidedLinks, link_passes};
 use super::rotary_guided_twist::{KIND, Twist, lead_words, read_guide};
 use super::tilt::AxisControl;
 
@@ -102,6 +103,9 @@ pub struct RotaryGuidedParams<'a> {
     /// The most passes one program may plan. `None`:
     /// [`ROTARY_GUIDED_MAX_PASSES`].
     pub max_passes: Option<usize>,
+    /// How each pass follows the last (#6464): one way (the default),
+    /// both ways, or both ways with in-cut spiral end links.
+    pub links: RotaryGuidedLinks,
     /// An angular band `(start, end)`, degrees: the pass offsets kept,
     /// measured from the guides' twist `phi(v)` (#6466). Both ends are
     /// passes. `None`: the whole turn.
@@ -288,27 +292,18 @@ pub fn rotary_guided(
     let sense = SenseCtx::new(ax, &basis, facets, &boxes, r, (1.0, 0.0), 1.0);
     let hop = p.retract.unwrap_or(p.clearance);
     let mut emit = Emitter::new(ax, &basis, c, r, p.clearance, p.feed, p.plunge_feed).named(KIND);
-    let (mut last, mut capped, mut lone, mut splits, mut top) = (None, false, 0usize, 0usize, 0.0f64);
     let mut tally = Tally::new();
-    for (i, (off, row)) in fam.offs.iter().zip(&fam.rows).enumerate() {
-        let mut walked = walk_pass(&field, *off, row, i + 1, tol, (facets, &boxes))?;
-        orient(&sense, &mut walked.runs, p.climb, i + 1)?;
-        (capped, lone) = (capped || walked.capped, lone + walked.lone);
-        splits += walked.runs.len().saturating_sub(1);
-        for run in &band.clip(&field, walked.runs, tol, &mut tally) {
-            let Some(&first) = run.first() else { continue };
-            top = run.iter().map(|&q| field.rho(q)).fold(top, f64::max);
-            match last {
-                None => emit.open(first)?,
-                Some(l) => {
-                    emit.retract(l, hop)?;
-                    emit.link(l, first, hop)?;
-                }
-            }
-            emit.pass(run)?;
-            last = run.last().copied();
-        }
-    }
+    let lp = Loop {
+        field: &field,
+        model: (facets, &boxes),
+        sense: &sense,
+        links: p.links,
+        climb: p.climb,
+        hop,
+        tol,
+        band: &band,
+    };
+    let Linked { last, capped, lone, splits, top, notes: link_notes } = link_passes(&lp, &fam, &mut emit, &mut tally)?;
     let Some(l) = last else {
         return Err(band.refuse_none(&tally).unwrap_or_else(|| GenError::Empty(format!(
             "{KIND} found no solid station under its passes - the area holds only air"
@@ -333,11 +328,10 @@ pub fn rotary_guided(
         fam.offs.len()
     ));
     notes.push(format!(
-        "{KIND}: the twist runs from {} (shortest lead) to {} (longest lead); every pass cuts {} \
-         one way, in order around the part",
+        "{KIND}: the twist runs from {} (shortest lead) to {} (longest lead); {}",
         lead_words(kmax),
         lead_words(kmin),
-        if p.climb { "climb" } else { "conventional" }
+        p.links.sense_words(p.climb)
     ));
     for v in flips {
         notes.push(format!("{KIND}: the twist changes hand at axial station {v:.3} mm - the A axis reverses there"));
@@ -368,6 +362,7 @@ pub fn rotary_guided(
     if capped {
         notes.push(format!("{KIND}: a pass reached the chord depth cap at tolerance {tol} mm - check the guides"));
     }
+    notes.extend(link_notes);
     let path = emit.finish(notes)?;
     prove_path(KIND, &path, facets, &boxes, r, tol * 0.25)?;
     Ok(path)
