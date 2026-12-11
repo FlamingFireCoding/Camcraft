@@ -102,7 +102,10 @@ impl<'a> Emitter<'a> {
     fn cut_pose(&self, w: Point3, t: Point3) -> Result<[f64; 3], GenError> {
         let Some(n3) = station_radial(self.ax, self.basis, w) else {
             return Err(GenError::invalid_at(
-                format!("{}: a cut station stands on the axis line - no radial to pose", self.kind),
+                format!(
+                    "{}: a cut station stands on the axis line - no radial to pose",
+                    self.kind
+                ),
                 w,
             ));
         };
@@ -152,7 +155,10 @@ impl<'a> Emitter<'a> {
         let top = station(self.ax, self.basis, th, v, self.clear);
         let Some(rad) = station_radial(self.ax, self.basis, top) else {
             return Err(GenError::invalid_at(
-                format!("{}: the opening station stands on the axis line - no radial to hold", self.kind),
+                format!(
+                    "{}: the opening station stands on the axis line - no radial to hold",
+                    self.kind
+                ),
                 top,
             ));
         };
@@ -187,7 +193,8 @@ impl<'a> Emitter<'a> {
     pub(super) fn pass(&mut self, centers: &[Point3]) -> Result<(), GenError> {
         if centers.len() < 2 {
             return Err(GenError::Invalid(format!(
-                "{}: a flow pass holds fewer than two stations", self.kind
+                "{}: a flow pass holds fewer than two stations",
+                self.kind
             )));
         }
         let feed = self.feed;
@@ -371,14 +378,20 @@ impl<'a> Emitter<'a> {
     /// line, the kernel's own statements of what it did.
     pub(super) fn finish(mut self, notes: Vec<String>) -> Result<Toolpath, GenError> {
         let kind = self.kind;
-        let none = || GenError::Empty(format!("{kind} planned no moves - no band survived the picks"));
+        let none = || {
+            GenError::Empty(format!(
+                "{kind} planned no moves - no band survived the picks"
+            ))
+        };
         let b = self.builder.take().ok_or_else(none)?;
         let mut out = b.finish();
         if out.moves.is_empty() {
             return Err(none());
         }
         if !out.all_finite() {
-            return Err(GenError::Invalid(format!("a {kind} path left the finite horizon")));
+            return Err(GenError::Invalid(format!(
+                "a {kind} path left the finite horizon"
+            )));
         }
         out.notes = notes;
         Ok(out)

@@ -4,11 +4,12 @@
 //! centres, guarded and proved. Joined to the Rotary Flow suite (one
 //! binary, one fixture module): the guide and twist laws (`guides`),
 //! the spacing laws (`spacing`), the cusp on a steep screw (`screw`),
-//! the flute and end laws (`flutes`) and
-//! every refusal by its words (`refusals`) share the part builders of
-//! `parts`. The #6466 containment (the angular and radial bands, their
-//! refusals) is `containment`; the bands under the #6464 link options
-//! are `containment_links`.
+//! the flute and end laws (`flutes`),
+//! every refusal by its words (`refusals`) and the two checks only one
+//! law reads - the final proof and the walked jump law (`guards`) -
+//! share the part builders of `parts`. The #6466 containment (the
+//! angular and radial bands, their refusals) is `containment`; the
+//! bands under the #6464 link options are `containment_links`.
 //!
 //! Provenance: our own test layout (AGENTS.md "New tests join a
 //! directory suite"); the parts are elementary radial height fields
@@ -17,6 +18,7 @@
 mod containment;
 mod containment_links;
 mod flutes;
+mod guards;
 mod guides;
 mod links;
 mod one_way;
