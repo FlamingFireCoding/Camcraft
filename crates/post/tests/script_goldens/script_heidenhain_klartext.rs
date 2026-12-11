@@ -211,16 +211,20 @@ fn raw_and_mirrored_machine_inputs_release_the_same_program() {
 }
 
 #[test]
-fn successive_sections_with_the_same_tool_recheck_transfer_without_another_exchange() {
+fn successive_sections_with_the_same_tool_write_one_exchange_and_one_tip_height_stop() {
+    // #6547: the tool is in the spindle already: the second section writes no
+    // TOOL CALL, no stop, no spindle or coolant toggle; only the retract stays.
     let nc = post(MCH, &format!("{STREAM}{STREAM}"), &Value::Null).unwrap();
     assert_eq!(nc.matches("INSTALL TOOL 2").count(), 1, "{nc}");
-    let calls: Vec<_> = nc.split("TOOL CALL 2 ").skip(1).collect();
-    assert_eq!(calls.len(), 2, "{nc}");
-    for call in calls {
-        let (_, transfer) = call.split_once("M140 MB MAX").expect("post-call retract");
-        let (stationary, _) = transfer.split_once("L X").expect("first XY traverse");
-        assert!(stationary.split_whitespace().any(|w| w == "M0"), "{nc}");
-    }
+    assert_eq!(nc.matches("TOOL CALL 2 ").count(), 1, "{nc}");
+    let (_, call) = nc.split_once("TOOL CALL 2 ").unwrap();
+    let (_, transfer) = call.split_once("M140 MB MAX").expect("post-call retract");
+    let (stationary, _) = transfer.split_once("L X").expect("first XY traverse");
+    assert!(stationary.split_whitespace().any(|w| w == "M0"), "{nc}");
+    let (_, second) = nc.rsplit_once("; OPERATION").expect("the second section");
+    let words: Vec<&str> = second.lines().skip(1).map(|l| l.split_once(' ').map_or("", |(_, w)| w)).collect();
+    assert_eq!(words[0], "L M140 MB MAX", "{nc}");
+    assert!(!words.iter().take_while(|w| !w.starts_with("L X")).any(|w| *w == "M0" || *w == "M3" || *w == "M5"), "{nc}");
 }
 
 /// #5769: the manifest declares `traverseAtAxisTop`, and each section

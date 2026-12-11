@@ -17,29 +17,12 @@ failOnWarning = true;
 workOffsetIndex = true; floatingTapping = true; // #4227: cycle 206 needs the explicit floating-holder choice
 workOffsetMax = 6; manualToolChange = ["manual-retract-top"]; traverseAtAxisTop = true; // #4085: it writes the stop and checks for this change; #5769: onSection traverses X/Y at the M140 MB MAX top after the operator's check, then descends
 
-// #6547: the tip-height stop (M0 after the tool call of a new tool) is the
-// installation's check that the tool and holder clear. It stays on by default;
-// a shop that checks the tool length at the presetter can turn it off.
-declaredOptions = {
-  tipHeightStop: {
-    type: "boolean",
-    title: "Tip-height stop after a tool change",
-    group: "Behavior",
-    description: "Write the comments and an M0 stop to check the tool tip height after the TOOL CALL of a new tool. A call of the tool that is already in the spindle never writes it",
-    default: true,
-  },
-};
-function tipHeightStop() {
-  return typeof postOptions === "undefined" || !postOptions || postOptions.tipHeightStop !== false;
-}
-
 var blockNumber = 0;
 var programName = "";
 var section = Object.create(null);
 var inSection = false;
 var moved = false;
 var installedTool = null;
-var running = null;   // #6547: spindle and coolant still on from the last operation: {tool, rpm, flood}
 var setupSignature = null;
 var lastPoint = null;
 
@@ -828,4 +811,22 @@ function smoothOff() {
   block("CYCL DEF 32.0 TOLERANCE");
   block("CYCL DEF 32.1");
   smoothActive = false;
+}
+
+// ------------------------------------------------------------ plate review (#6547)
+var running = null;   // spindle and coolant still on from the last operation: {tool, rpm, flood}
+// #6547: the tip-height stop (M0 after the tool call of a new tool) is the
+// installation's check that the tool and holder clear. It stays on by default;
+// a shop that checks the tool length at the presetter can turn it off.
+declaredOptions = {
+  tipHeightStop: {
+    type: "boolean",
+    title: "Tip-height stop after a tool change",
+    group: "Behavior",
+    description: "Write the comments and an M0 stop to check the tool tip height after the TOOL CALL of a new tool. A call of the tool that is already in the spindle never writes it",
+    default: true,
+  },
+};
+function tipHeightStop() {
+  return typeof postOptions === "undefined" || !postOptions || postOptions.tipHeightStop !== false;
 }
