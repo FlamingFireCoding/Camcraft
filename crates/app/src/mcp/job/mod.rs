@@ -110,6 +110,7 @@ fn op_full(env: &Env, key: &str, e: &flecs_ecs::prelude::Entity, status: operati
     if let Some(f) = api::failure_view(w, e, status) {
         v["failure"] = f;
     }
+    api::mark_incomplete(w, e, status, &mut v);
     v
 }
 
@@ -272,7 +273,7 @@ pub(super) fn list_operation_types(_env: &mut Env, a: &Map<String, Value>) -> Re
                     ],
                 );
             }
-            if matches!(key.as_str(), "sinker_burn" | "sinker_side_burn") {
+            if key == "sinker_burn" {
                 fields.push(json!({ "name": "cavity_outline", "type": "array", "default": Value::Null }));
                 fields.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
             }
@@ -303,6 +304,9 @@ pub(super) fn list_operation_types(_env: &mut Env, a: &Map<String, Value>) -> Re
             // #3449: every accepted field, optional ones and enum values too.
             let traced = super::kind_fields::complete(&key, &defaults, &mut fields);
             super::kind_ranges::annotate(&key, &mut fields); // #5639
+            if key == "sinker_side_burn" {
+                fields.retain(|f| f["name"] != "cavity_outline");
+            }
             if key == "drill"
                 && let Some(top) = fields.iter_mut().find(|f| f["name"] == "top_z")
             {
@@ -373,10 +377,19 @@ pub(super) fn verify(env: &mut Env, a: &Map<String, Value>) -> Result<Value, Str
     for key in &scope {
         let Some(e) = model::find_by_name(&env.world, key) else { continue };
         let label = model::operation_label(&env.world, key, &e);
+        // #5855: a suppressed operation is not in the program, so its
+        // warnings are shown and block no post.
+        let absent = crate::active_program::is_suppressed(&env.world, &e);
         findings.extend(
             operation::first_traverse_entity_warnings(&env.world, &e)
                 .iter()
-                .map(|w| finding(&label, w)),
+                .map(|w| {
+                    let mut f = finding(&label, w);
+                    if absent {
+                        f["blocks_post"] = json!(false);
+                    }
+                    f
+                }),
         );
     }
     // #3456: a program law's warning (a plasma tip-up, a kerf crossing)
