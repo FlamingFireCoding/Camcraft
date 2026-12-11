@@ -4,7 +4,7 @@
 
 1. **Stacked on the kernel PR #6576.** The branch started from the
    #6461 kernel (`84e77f3e4`) and has merged the kernel PR #6576 up to
-   its head `cccff3a6e`; #6576 is itself stacked on #6299. This PR
+   its head `0839080d7`; #6576 is itself stacked on #6299. This PR
    merges after #6576 and #6299. The containment PR #6580 (#6466) is
    restacked on this one and merges after it.
 2. **A new enum, not `RotaryLinkStyle`.** `RotaryGuidedParams` gets one
