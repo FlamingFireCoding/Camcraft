@@ -58,6 +58,13 @@ every frame.
   work would lag the A shown in the readout on a move whose rotary leg
   arrives before its linear one (the rotary clock holds at 1.0 once
   arrived).
+- One shared window walk for `seg_at` and `Script::at` (review NIT):
+  it means a refactor of `Script::at` in `sim.rs` (1,519 lines, over
+  the 400-line limit), which every sim consumer and the verdict paths
+  read, in a display-only PR. Instead
+  `seg_at_walks_the_windows_as_script_at_does` compares the two walks
+  over t <= 0, t >= total, non-finite t, moves, a dwell, a zero-secs
+  move and every window edge, so a drift on either side goes red.
 
 **Cost to change later**
 

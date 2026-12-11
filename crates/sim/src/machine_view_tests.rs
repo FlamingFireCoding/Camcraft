@@ -105,6 +105,13 @@ fn frame_turn_reads_the_playhead_angle_off_the_frame_axis() {
 /// pose lies square to the line, so the machine reaches each by turning
 /// A alone.
 fn flow_opening() -> (crate::sim::Script, WorkTurn) {
+    (radial_walk(&[150.0, 120.0, 90.0, 60.0, 30.0, 0.0, -30.0]), line())
+}
+
+/// A walk of radial poses (degrees about +X from +Z) on the A rotary of
+/// [`line`]: an approach rapid that states the first pose, then one
+/// feed to each pose in turn (the first a zero-length feed).
+fn radial_walk(degs: &[f64]) -> crate::sim::Script {
     use crate::cl::{Move, MoveKind, Toolpath};
     use crate::geometry::Point3;
     use crate::sim::{RotRate, Traverse, script};
@@ -121,9 +128,9 @@ fn flow_opening() -> (crate::sim::Script, WorkTurn) {
     let mut t = Toolpath::default();
     // The approach states the first pose: #5013's walk turns on it, the
     // canonical law holds home through it - the fix must stand on both.
-    t.moves.push(Move::new(MoveKind::Rapid, Point3::new(0.0, 0.0, 50.0), at(0.0, 150.0), None).with_axis(radial(150.0)));
-    let mut prev = at(0.0, 150.0);
-    for (i, deg) in [150.0, 120.0, 90.0, 60.0, 30.0, 0.0, -30.0].into_iter().enumerate() {
+    t.moves.push(Move::new(MoveKind::Rapid, Point3::new(0.0, 0.0, 50.0), at(0.0, degs[0]), None).with_axis(radial(degs[0])));
+    let mut prev = at(0.0, degs[0]);
+    for (i, &deg) in degs.iter().enumerate() {
         let to = at(i as f64, deg);
         t.moves.push(Move::new(MoveKind::Feed, prev, to, Some(600.0)).with_axis(radial(deg)));
         prev = to;
@@ -132,7 +139,7 @@ fn flow_opening() -> (crate::sim::Script, WorkTurn) {
     for s in &mut sc.segs {
         s.work = Some(line());
     }
-    (sc, line())
+    sc
 }
 
 /// The turn at `t`, which must be a turn.
@@ -195,4 +202,84 @@ fn a_pose_along_the_line_is_named_not_drawn_tilted() {
     sc.segs[2].abc.1 = crate::cl::axis_to_angles(lean);
     let mid = (sc.cum[1] + sc.cum[2]) / 2.0;
     assert_eq!(play_turn(&sc, mid), Some(PlayTurn::Unreachable));
+}
+
+/// The signed difference `a - b`, wrapped to `[-pi, pi)`.
+fn wrapped(a: f64, b: f64) -> f64 {
+    use std::f64::consts::{PI, TAU};
+    (a - b + PI).rem_euclid(TAU) - PI
+}
+
+#[test]
+fn a_turn_across_the_seam_runs_the_short_way() {
+    // 170 deg to -170 deg is a 20 deg turn through 180, not 340 deg
+    // back through 0: the A an A-only machine makes. The opening's
+    // half turn (150 to -30) cannot tell the two ways apart.
+    let mut sc = radial_walk(&[170.0, -170.0]);
+    let seam = sc.segs.len() - 1;
+    // The rotary sets the pace, so the turn runs on the shared clock
+    // and mid-segment is mid-turn.
+    sc.segs[seam].rl = sc.segs[seam].secs;
+    let (s0, s1) = (sc.cum[seam - 1], sc.cum[seam]);
+    let start = turned(&sc, s0);
+    let n = 600;
+    let mut seen = 0;
+    for k in 0..=n {
+        let t = sc.total * f64::from(k) / f64::from(n);
+        if t <= s0 || t > s1 {
+            continue;
+        }
+        seen += 1;
+        let a = turned(&sc, t);
+        // Never further from the start turn than the 20 deg the seam
+        // takes, and never back past the start.
+        assert!((a - start).abs() <= 20f64.to_radians() + 1e-9, "t={t}: {start} -> {a}, the long way");
+    }
+    assert!(seen > 10, "the seam segment got {seen} frames");
+    // Mid-segment the work stands at 180 deg (the long way: 0 deg).
+    let mid = turned(&sc, (s0 + s1) / 2.0);
+    assert!(wrapped(mid, std::f64::consts::PI).abs() < 1e-9, "mid-seam turn {mid}, not 180 deg");
+    // And it ends on the -170 deg pose.
+    let end = frame_turn(&line(), crate::cl::angles_to_axis(sc.segs[seam].abc.1).unwrap()).unwrap();
+    assert!(wrapped(turned(&sc, s1), end).abs() < 1e-9);
+}
+
+#[test]
+fn seg_at_walks_the_windows_as_script_at_does() {
+    // mkinney's NIT on #6346: `seg_at` mirrors `Script::at`'s window
+    // walk. Each seg carries distinct joint words, so the frame's `rot`
+    // names both the seg `Script::at` chose and its rotary fraction; a
+    // drift of either walk goes red here.
+    let (mut sc, _) = flow_opening();
+    for (i, s) in sc.segs.iter_mut().enumerate() {
+        let i = i as f64;
+        s.rot = Some(([i, 0.0, 0.0], [i + 1.0, 0.5, 0.0]));
+    }
+    // A dwell, and a zero-length (zero-secs) move with one.
+    sc.segs[3].dwell = 0.25;
+    sc.segs[5].secs = 0.0;
+    sc.segs[5].pl = 0.0;
+    sc.segs[5].rl = 0.0;
+    sc.segs[5].dwell = 0.1;
+    let mut cum = 0.0;
+    for (i, s) in sc.segs.iter().enumerate() {
+        cum += s.secs + s.dwell;
+        sc.cum[i] = cum;
+    }
+    sc.total = cum;
+    let mut ts: Vec<f64> = vec![-1.0, -0.0, 0.0, sc.total, sc.total + 1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+    for &e in &sc.cum {
+        ts.extend([e - 1e-9, e, e + 1e-9, e - 0.05]);
+    }
+    let n = 2000;
+    ts.extend((0..=n).map(|k| (sc.total + 0.2) * f64::from(k) / f64::from(n) - 0.1));
+    for t in ts {
+        let f = sc.at(t);
+        let (s, g) = seg_at(&sc, t).expect("a script with segs");
+        let (w0, w1) = s.rot.unwrap();
+        let lerp = [w0[0] + (w1[0] - w0[0]) * g, w0[1] + (w1[1] - w0[1]) * g, w0[2] + (w1[2] - w0[2]) * g];
+        assert_eq!(f.rot, Some(lerp), "t={t}: Script::at and seg_at disagree (seg {}, g {g})", w0[0]);
+        assert_eq!(f.op, Some(s.op), "t={t}");
+        assert_eq!(f.work, s.work, "t={t}");
+    }
 }
