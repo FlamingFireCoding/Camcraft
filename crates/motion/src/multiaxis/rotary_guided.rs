@@ -46,6 +46,7 @@ use super::rotary_flow_pass::boxes_of;
 use super::rotary_flow_sense::SenseCtx;
 use super::rotary_flow_unwrap::{self, TAU};
 use super::rotary_guided_family::{Field, family};
+use super::rotary_guided_fold::fold_note;
 use super::rotary_guided_pass::{orient, walk_pass};
 use super::rotary_guided_twist::{KIND, Twist, lead_words, read_guide};
 use super::tilt::AxisControl;
@@ -351,6 +352,7 @@ pub fn rotary_guided(
     if lone > 0 {
         notes.push(format!("{KIND}: {lone} solid station(s) stood alone between air and were left uncut"));
     }
+    notes.extend(fold_note(&field, &fam, step, p.tolerance));
     if capped {
         notes.push(format!("{KIND}: a pass reached the chord depth cap at tolerance {tol} mm - check the guides"));
     }
