@@ -103,6 +103,39 @@ fn the_callers_cancel_flag_stops_the_threaded_parts() {
 }
 
 #[test]
+fn every_worker_thread_sees_the_callers_cancel_flag() {
+    // The caller's own thread runs one group; the others run on workers.
+    // Each part reports what it sees, so a worker without the flag shows.
+    let items: Vec<usize> = (0..24).collect();
+    let flag = Arc::new(AtomicBool::new(true));
+    let seen = pool(4).install(|| {
+        let _cancel = crate::cancel::Scope::install(Arc::clone(&flag));
+        map_parts_with(4, &items, |_| Ok(crate::cancel::requested()))
+    });
+    assert_eq!(seen, Ok(vec![true; 24]));
+}
+
+#[test]
+fn the_parts_after_a_failed_part_are_skipped() {
+    // Part 0 fails at once; each later part takes 5 ms. Without the skip
+    // the 3 other groups of 10 run all 30 of their parts.
+    let items: Vec<usize> = (0..40).collect();
+    let ran = AtomicUsize::new(0);
+    let r = pool(6).install(|| {
+        map_parts_with(4, &items, |&i| {
+            if i == 0 {
+                return Err(GenError::Empty("part 0".into()));
+            }
+            ran.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            Ok(i)
+        })
+    });
+    assert_eq!(r, Err(GenError::Empty("part 0".into())));
+    assert!(ran.load(Ordering::SeqCst) <= 15, "{} later parts ran", ran.load(Ordering::SeqCst));
+}
+
+#[test]
 fn the_callers_progress_counts_every_part_and_changes_no_output() {
     let mut seen = Vec::new();
     for n in [1, 4] {
@@ -118,20 +151,25 @@ fn the_callers_progress_counts_every_part_and_changes_no_output() {
 
 #[test]
 fn at_most_the_limit_of_parts_run_at_one_time() {
-    let now = AtomicUsize::new(0);
-    let peak = AtomicUsize::new(0);
-    let items: Vec<usize> = (0..24).collect();
-    let out = pool(6).install(|| {
-        map_parts_with(2, &items, |&i| {
-            let k = now.fetch_add(1, Ordering::SeqCst) + 1;
-            peak.fetch_max(k, Ordering::SeqCst);
-            std::thread::sleep(std::time::Duration::from_millis(2));
-            now.fetch_sub(1, Ordering::SeqCst);
-            Ok(i)
-        })
-    });
-    assert_eq!(out, Ok(items));
-    assert!(peak.load(Ordering::SeqCst) <= 2, "peak {}", peak.load(Ordering::SeqCst));
+    // Counts that do not divide by the limit: a group size rounded down
+    // would make one group more than the limit.
+    for (count, limit) in [(7, 2), (13, 2), (25, 2), (25, 3)] {
+        let now = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let items: Vec<usize> = (0..count).collect();
+        let out = pool(6).install(|| {
+            map_parts_with(limit, &items, |&i| {
+                let k = now.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(k, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                now.fetch_sub(1, Ordering::SeqCst);
+                Ok(i)
+            })
+        });
+        assert_eq!(out, Ok(items), "{count} parts, limit {limit}");
+        let peak = peak.load(Ordering::SeqCst);
+        assert!(peak <= limit, "{count} parts, limit {limit}: peak {peak}");
+    }
 }
 
 #[test]
