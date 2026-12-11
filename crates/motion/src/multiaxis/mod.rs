@@ -104,6 +104,8 @@ mod wrap_exit;
 mod retip;
 pub mod ruling;
 pub mod stamp_link;
+mod stamp_slide;
+mod stamp_split;
 pub mod swarf;
 pub mod tilt;
 mod twist;
