@@ -27,7 +27,7 @@ use super::contour_whole_say::{
     band_limit, continued_bores, forward_band_notes, no_floor_between, no_region_at, note_rings_without_floor,
 };
 use super::contour_whole_gap::say_gap;
-use super::contour_whole_reach::{grow_cover, reach_up};
+use super::contour_whole_reach::{plan_band, reach_up};
 use super::contour_whole_slice::{next_region, whole_region_at};
 use super::face::GenError;
 use super::fillet_tally::FilletTally;
@@ -263,7 +263,6 @@ pub(super) fn plan_whole(
                 if emitted {
                     note_rings_without_floor(&band, &lad, &trimmed, remaining[0], ceiling, &mut lead_notes);
                     walked.push(current_region.clone());
-                    cover = grow_cover(&cover, &band, &trimmed, r)?;
                     ceiling = trimmed.zs.last().copied().unwrap_or(ceiling);
                     kept = Some((band, lad, trimmed, pick, exit));
                 } else if mid {
@@ -276,7 +275,7 @@ pub(super) fn plan_whole(
                 if let Some((band, lad, trimmed, pick, exit)) = kept {
                     let bores = continued_bores(&band, &current_region, r + p.stock_to_leave)?;
                     forward_band_notes(&band, &lad, last_z, Some(bores.as_slice()), ring_notes, &mut lead_notes);
-                    planned.push(Planned { band, lad: trimmed, pick, exit });
+                    plan_band(&mut planned, &mut cover, Planned { band, lad: trimmed, pick, exit }, r)?;
                 }
             }
             Some(0) => {
@@ -298,7 +297,6 @@ pub(super) fn plan_whole(
                     )));
                 }
                 walked.push(current_region.clone());
-                cover = grow_cover(&cover, &band, &trimmed, r)?;
                 ceiling = trimmed.zs.last().copied().unwrap_or(remaining[j - 1]);
                 remaining = &remaining[j..];
                 used_fallback = true;
@@ -315,7 +313,7 @@ pub(super) fn plan_whole(
                 };
                 let bores = continued_bores(&band, &current_region, r + p.stock_to_leave)?;
                 forward_band_notes(&band, &lad, last_z, Some(bores.as_slice()), ring_notes, &mut lead_notes);
-                planned.push(Planned { band, lad: trimmed, pick, exit });
+                plan_band(&mut planned, &mut cover, Planned { band, lad: trimmed, pick, exit }, r)?;
             }
             None => {
                 forward_band_notes(&band, &lad, last_z, None, ring_notes, &mut lead_notes);

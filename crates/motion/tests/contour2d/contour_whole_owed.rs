@@ -5,18 +5,22 @@
 //! "levels below skipped" when the next band cuts those levels in the
 //! narrower bore (a blind bore still says it). A start pick that no ring of
 //! one band takes waits for a later band; one that no band takes is refused.
+//! The protected planner laps the deeper of two islands once per level: it
+//! grows its cover only from the ladder it emits (#2674, `plan_band`).
 //!
-//! Gate map: covers camcraft_motion::machining2d (contour_whole, contour_whole_say, contour_whole_slice).
+//! Gate map: covers camcraft_motion::machining2d (contour_whole, contour_avoid_whole, contour_whole_reach,
+//! contour_whole_say, contour_whole_slice).
 //!
 //! Provenance: our own extruded and tapered manifold test meshes; no vendor
 //! material.
 
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::geometry::{Point3, Triangle, slice};
-use camcraft_motion::machining2d::{ContourParams, Lead, Side, contour_whole_bodies};
+use camcraft_motion::machining2d::{ContourParams, Lead, Side, contour_whole_bodies, contour_whole_bodies_with_avoid};
 use camcraft_motion::machining3d::Entry3D;
 use camcraft_motion::path_picks::{PathPick, PathPicks};
 use camcraft_motion::geo2d::Point2;
+use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter, ToolGeom};
 
 type Ring = [(f64, f64); 4];
 
@@ -229,4 +233,26 @@ fn a_start_pick_beside_a_lower_outline_waits_for_its_band() {
     // A pick that no band's ring takes is refused by name.
     let err = picked(100.0, 0.0).expect_err("no ring takes the pick");
     assert!(err.contains("start point (100.000, 0.000)") && err.contains("farther than"), "{err}");
+}
+
+#[test]
+fn the_protected_contour_laps_the_deeper_island_once_per_level() {
+    // A far "Do not touch" face takes the protected planner. Emitting a
+    // band's untrimmed ladder (the ladder its cover grows from) cuts the
+    // deeper island twice on the levels the next band cuts again.
+    let f = super::contour_whole::two_islands_part();
+    let top_reg = slice::slice(&f, 15.0 - 1e-3).expect("top slice");
+    let far = |x: f64, y: f64| Point3::new(x, y, 0.0);
+    let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 3.0, shank_len: 40.0, holder_radius: 20.0, holder_len: 60.0 };
+    let tris = vec![Triangle::new(far(200.0, 200.0), far(210.0, 200.0), far(200.0, 210.0))];
+    let spec = AvoidSpec { items: vec![AvoidItem { label: "far face".into(), tris, edges: vec![] }], cutter: Cutter::flat(&tool), clearance: 1.0 };
+    let p = super::contour_whole::params(15.0, 0.0, 2.0);
+    let (path, _) = contour_whole_bodies_with_avoid(&top_reg, &f, &[], &p, &spec, &mut Ok).expect("protected contour");
+    for z in [13.0, 11.0, 9.0, 7.0, 5.0, 3.0, 1.0, 0.0] {
+        let on_b = |m: &&camcraft_motion::cl::Move| {
+            m.kind == MoveKind::Feed && (m.from.z - z).abs() < 1e-6 && (m.to.z - z).abs() < 1e-6 && m.from.x > 10.0 && m.to.x > 10.0
+        };
+        let len_b: f64 = path.moves.iter().filter(on_b).map(|m| (m.to.x - m.from.x).hypot(m.to.y - m.from.y)).sum();
+        assert!((94.0..=102.0).contains(&len_b), "z {z}: one lap around B (~98.8 mm), got {len_b:.3}: {:?}", path.notes);
+    }
 }

@@ -19,6 +19,7 @@ use crate::geometry::Triangle;
 use super::contour::PreparedBand;
 use super::contour_depth::{Ladder, ladder, unread_error};
 use super::contour_params::ContourParams;
+use super::contour_whole_fence::Planned;
 use super::face::GenError;
 use super::levels::stock_over;
 
@@ -49,6 +50,15 @@ pub(super) fn grow_cover(cover: &Region, band: &PreparedBand, kept: &Ladder, r: 
         Region::new(rings.iter().filter_map(|&li| band.loops.get(li).cloned()).collect())?
     };
     Ok(cover.union(&band_sweep(&cut, r)?)?)
+}
+
+/// Plans `entry` and grows `cover` by the rings its ladder cuts (#2674).
+/// The cover is read from the very ladder that is emitted, so no call site
+/// can claim the sweep of a ring that the trim left with no level.
+pub(super) fn plan_band(planned: &mut Vec<Planned>, cover: &mut Region, entry: Planned, r: f64) -> Result<(), GenError> {
+    *cover = grow_cover(cover, &entry.band, &entry.lad, r)?;
+    planned.push(entry);
+    Ok(())
 }
 
 /// The levels a fresh ring takes above its `first` level. With no stock over

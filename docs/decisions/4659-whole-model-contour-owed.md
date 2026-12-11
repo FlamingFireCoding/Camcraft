@@ -32,9 +32,15 @@ Bundle of #2539, #2673 and #2674. One entry for each choice.
   of PR #2659 proved that a trimmed ring in the cover cannot make a later
   pass start too deep, but that proof lived only in a review comment. Now
   the code itself keeps the invariant. No reading of a generated path on
-  `main` shows the old rule (the review's probe found such rings only in
-  band 0, with an empty cover), so the pin is a unit test of `grow_cover`;
-  the old rule turns it red.
+  `main` shows the old rule. A probe over the `contour2d` suite finds 4
+  bands that trim a ring away: 3 in band 0 with an empty cover, and 1 in
+  the in-between band of
+  `contour_whole_no_floor::in_between_band_names_the_uncut_range_of_the_ring_without_a_floor_level`,
+  whose path and notes are identical under both rules. No app catalog,
+  golden or operations case hits it. So the pin is a unit test of
+  `grow_cover`; the old rule turns it red. The planners grow the cover only
+  through `plan_band`, from the ladder of the band they emit, so a call
+  site cannot pass the untrimmed ladder without emitting it too.
 - **Dropped:** a per-ring union of sweeps for every band (the same area, but
   other polygon vertices, which could move the freshness test of later
   bands by offset noise).

@@ -38,7 +38,8 @@ its own operation.
   one outline of a band that cuts other outlines.
 - "stock stays near (x, y) between the sweeps of two outlines": the contour
   does not clear the stock between the passes around two outlines.
-- "levels below skipped": an outline ends on solid part material, or where
-  the part cannot be sectioned, and no later band cuts the levels below it.
+- "levels below skipped": an outline ends on solid part material, and no
+  later band cuts the levels below it. Where the part cannot be sectioned,
+  the contour stops there by name instead.
   A bore that narrows below gives no such note: the narrower bore is cut in
   the next band.
