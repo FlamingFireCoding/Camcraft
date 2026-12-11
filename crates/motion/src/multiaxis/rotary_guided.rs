@@ -43,7 +43,7 @@ use super::rotary_flow::{RotaryFlowParams, RotaryLinkStyle};
 use super::rotary_flow_checks::{shift_note_as, validate_axis, validate_facets_as, validate_numbers_as, validate_reach_as};
 use super::rotary_flow_emit::Emitter;
 use super::rotary_flow_guard::prove_path;
-use super::rotary_flow_pass::boxes_of;
+use super::rotary_flow_pass::{CHORD_CAP, boxes_of};
 use super::rotary_flow_sense::SenseCtx;
 use super::rotary_flow_unwrap::{self, TAU};
 use super::rotary_guided_family::{Field, family};
@@ -258,7 +258,18 @@ pub fn rotary_guided(
     let min_lead = p.min_lead.unwrap_or(TAU * rho_max / STEEP_DEG.to_radians().tan());
     twist.refuse_steep(w, min_lead, rho_max)?;
     let step = p.stepover.unwrap_or_else(|| scallop_stepover(r, p.tolerance));
-    let n = ((hi - lo) / (0.5 * r)).ceil().max(1.0) as usize;
+    // The station grid, half a ball radius apart: refused above the
+    // chord cap by name (every grid station is a chord station of
+    // each pass), never an unbounded allocation.
+    let n = ((hi - lo) / (0.5 * r)).ceil().max(1.0);
+    if n.is_nan() || n > CHORD_CAP as f64 {
+        return Err(GenError::Invalid(format!(
+            "{KIND}: the {:.3} mm area needs {n} stations half the {r:.3} mm ball radius apart, \
+             more than {CHORD_CAP} - use a larger ball or state a shorter axial window",
+            hi - lo
+        )));
+    }
+    let n = n as usize;
     let grid: Vec<f64> = (0..=n).map(|j| lo + (hi - lo) * j as f64 / n as f64).collect();
     let (kmin, kmax, flips) = twist.survey(&grid, w, lo, hi);
     let cap = p.max_passes.unwrap_or(ROTARY_GUIDED_MAX_PASSES);

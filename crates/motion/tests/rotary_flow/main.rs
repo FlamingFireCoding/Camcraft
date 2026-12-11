@@ -10,7 +10,8 @@
 //! the #2829 multi-band and single-chain laws (`bands`) and the #6037
 //! lateral shift laws (`shift`) share one binary and one fixture
 //! module. The #6461 Rotary Guided kernel's suite (`rotary_guided`, a
-//! directory of its own) joins this binary and reads the same fixture.
+//! sub-directory of this suite) joins this binary and reads the same
+//! fixture.
 //!
 //! Gate map (M4.4): covers camcraft_motion::multiaxis (rotary_flow,
 //! the #2824 kernel, and rotary_guided, the #6461 kernel) on this
@@ -23,11 +24,10 @@ mod cut_sense;
 mod fixture;
 mod guides;
 mod lobes;
+mod rotary_guided;
 mod rotor;
 mod seams;
 mod shift;
 mod spiral_band;
 mod spiral_rotors;
 mod sweep;
-#[path = "../rotary_guided/mod.rs"]
-mod rotary_guided;
