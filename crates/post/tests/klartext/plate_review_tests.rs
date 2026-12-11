@@ -243,18 +243,18 @@ fn a_note_between_sections_stops_the_spindle_first_and_a_note_in_a_section_does_
 #[test]
 fn a_cycle_200_level_that_the_post_does_not_write_keeps_the_peck_a_chain() {
     let script = std::fs::read_to_string(recorded::repo().join("assets/posts/heidenhain-klartext.cps")).unwrap();
-    let mut mch = machine::mirror(&parse_mch(MCH).unwrap());
+    let mch = machine::mirror(&parse_mch(MCH).unwrap());
     // Only the Peck operation: the whole stream with the other operations cut out.
     let full = peck_with("24000", "Plunge X 105000 Y 20000 Z 0 F 100000\n");
     let a = full.find("PARAM SetupName Setup1\nPARAM OperationName Peck").unwrap();
     let z = full.find("PARAM SetupName Setup1\nPARAM OperationName Deep").unwrap();
     let only = format!("{}{}", &full[..full.find("PARAM SetupName").unwrap()], &full[a..z]);
-    let level = mch["heidenhainDialect"]["drillC200"].as_str().unwrap().to_owned();
-    assert!(level == "q211" || level == "q395", "{level}");
     let cycle = engine::run_with(&script, &mch, &only, &Value::Null).unwrap();
     assert!(cycle.program.contains("CYCL DEF 200"), "{}", cycle.program);
-    mch["heidenhainDialect"]["drillC200"] = Value::from("base");
-    let chain = engine::run_with(&script, &mch, &only, &Value::Null).unwrap();
+    // No profile that the post accepts has another level, so the script is told one.
+    let other = script.replacen("  dialect = d;", "  d.drillC200 = \"base\";\n  dialect = d;", 1);
+    assert_ne!(other, script);
+    let chain = engine::run_with(&other, &mch, &only, &Value::Null).unwrap();
     assert!(chain.warnings.is_empty(), "{:?}", chain.warnings);
     assert!(!chain.program.contains("CYCL DEF 200") && chain.program.contains("Z-5 R0 F100"), "{}", chain.program);
 }
