@@ -86,14 +86,21 @@ fn a_users_plasma_script_posts_only_when_it_states_plasma() {
         }
     }
     // The plasma script copied without stating its kind: not proven, the
-    // refusal says how to declare it.
-    let undeclared = format!("{plasma}\n// the user's own copy\n");
+    // refusal says how to declare it. The shipped script states it since
+    // #6552, so the copy drops that line.
+    assert!(plasma.lines().any(|l| l.starts_with("serves = [\"plasma\"];")), "the shipped plasma post states its kind");
+    let undeclared: String = plasma
+        .lines()
+        .filter(|l| !l.starts_with("serves ="))
+        .map(|l| format!("{l}\n"))
+        .chain(std::iter::once("// the user's own copy\n".to_owned()))
+        .collect();
     let why = posting::post_script(&world, &file, &undeclared).expect_err("undeclared on a plasma table");
     assert!(why.contains("serves = [\"plasma\"]"), "{why}");
     assert!(!file.exists(), "nothing written");
 
     // Stating it posts, and the program is the shipped post's own.
-    let stated = format!("serves = [\"plasma\"];\n{plasma}");
+    let stated = format!("serves = [\"plasma\"];\n{undeclared}");
     let own = posting::post_script(&world, &file, &stated).expect("a stated plasma script posts");
     let shipped_run = posting::post_script(&world, &file, plasma).expect("the shipped one posts");
     let _ = std::fs::remove_file(&file);
