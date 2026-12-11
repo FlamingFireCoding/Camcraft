@@ -43,7 +43,7 @@ mod torch;
 mod torch_signal;
 mod touch;
 
-pub use arc_floor::{arc_under_floor, move_under_floor, short_arc_on_lattice, MIN_ARC_CHORD};
+pub use arc_floor::{arc_under_floor, move_under_floor, short_arc_on_lattice, ARC_FLOOR_CHORD};
 pub use comp::{CompSide, CompSpan};
 pub use cycle::{Cycle, CycleKind};
 pub use edge_break::EdgeBreak;

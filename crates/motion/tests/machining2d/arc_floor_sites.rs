@@ -3,7 +3,9 @@
 //! `push_arc_in`, and the builder's arc floor (`cl::arc_floor`, #4675)
 //! gives such an arc as the straight move to its end. Each test takes the
 //! site's own output on a fixture that states a sub-micrometre arc today,
-//! and posts it through the builder the way the site's emitter does.
+//! and hands it to the builder the way the site's emitter does (a copy of
+//! the emitter's builder calls): the pins hold the site's geometry plus the
+//! builder, not the emitter itself.
 //!
 //! Provenance: our own invariants; the sites are the ones #3463 names
 //! (the corner fillet at its radius floor, the sweep-capped vertical arc
@@ -35,7 +37,7 @@ fn arc_chords(t: &Toolpath) -> Vec<f64> {
         .collect()
 }
 
-/// The walk at `z`, as `push_segs` posts it: lines through their points,
+/// The walk at `z`, as `push_segs` hands it to the builder (a copy): lines through their points,
 /// one `push_arc` for each arc.
 fn posted(walk: &[Seg], start: Point2, z: f64) -> Toolpath {
     let mut b = PathBuilder::new(Point3::new(start.x, start.y, z));
@@ -51,7 +53,7 @@ fn posted(walk: &[Seg], start: Point2, z: f64) -> Toolpath {
 /// The fillet at its floor: a corner that turns 0.6 degrees (the floor sweep is 0.5), rounded at
 /// `MIN_BLEND_RADIUS`, is an arc of about 0.1 um of chord (#3463).
 #[test]
-fn a_fillet_at_its_radius_floor_on_a_small_corner_posts_no_sub_micrometre_arc() {
+fn a_fillet_at_its_radius_floor_leaves_the_builder_no_sub_micrometre_arc() {
     let room = Region::new(vec![Loop::new(vec![p(-100.0, -100.0), p(100.0, -100.0), p(100.0, 100.0), p(-100.0, 100.0)]).expect("loop")])
         .expect("region");
     let legal = Legal { region: &room, inside: true, air_left: None };
@@ -71,7 +73,7 @@ fn a_fillet_at_its_radius_floor_on_a_small_corner_posts_no_sub_micrometre_arc() 
 /// is an arc of 0.9 um of chord in XZ (#3463: no floor on the sweep; the
 /// lead refuses only a rise or a run that rounds to nothing).
 #[test]
-fn a_sweep_capped_arc_lead_under_one_micrometre_posts_no_arc() {
+fn a_sweep_capped_arc_lead_under_one_micrometre_leaves_the_builder_no_arc() {
     let (e, r, cap) = (p(0.0, 0.0), 0.5, 1.8e-3);
     let lead = arc_lead_swept(e, p(1.0, 0.0), 1.0, 0.0, r, cap, 0.01, |_, _| true).expect("a lead");
     let end = *lead.fan.last().expect("a fan");

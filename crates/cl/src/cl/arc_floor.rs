@@ -13,7 +13,7 @@
 //!   in-plane ends coincide, or (#3474) differ on one ray from the
 //!   rounded centre with some true sweep.
 //! - [`arc_under_floor`]: that law plus the chord floor
-//!   [`MIN_ARC_CHORD`]: a short arc (half a turn or less) whose true
+//!   [`ARC_FLOOR_CHORD`]: a short arc (half a turn or less) whose true
 //!   chord is under one micrometre. The path builder and the `.cl` writer
 //!   take it; such an arc becomes the straight move to its end.
 //!
@@ -31,7 +31,7 @@ use super::plane::ArcPlane;
 /// The shortest chord (mm) an arc may have: one micrometre, the lattice
 /// step of the `.cnc` stream and the `.cl` dump. A shorter arc that turns
 /// half a circle or less is the straight move to its end.
-pub const MIN_ARC_CHORD: f64 = 0.001;
+pub const ARC_FLOOR_CHORD: f64 = 0.001;
 
 /// The lattice word of a length: micrometres, nearest.
 fn um(v: f64) -> i64 {
@@ -109,7 +109,7 @@ pub fn short_arc_on_lattice(from: [f64; 3], to: [f64; 3], center: (f64, f64), cc
 }
 
 /// The arc floor (#3463): [`short_arc_on_lattice`], or a true sweep of
-/// half a turn or less over a true in-plane chord under [`MIN_ARC_CHORD`].
+/// half a turn or less over a true in-plane chord under [`ARC_FLOOR_CHORD`].
 /// Such an arc is the straight move to its end: no output format can show
 /// it, and the `.cl` and `.cnc` readers would read its rounded record as a
 /// full turn. `center` is in the word order of `plane`.
@@ -118,10 +118,10 @@ pub fn arc_under_floor(from: Point3, to: Point3, center: Point2, ccw: bool, plan
     let Some(a) = in_plane(p(from), p(to), (center.x, center.y), ccw, plane) else {
         return false;
     };
-    // The chord in micrometres, with a margin for the float noise of a
-    // chord of exactly one lattice step (1 um read as 0.999999999 um).
-    let chord_um = (a.e.0 - a.s.0).hypot(a.e.1 - a.s.1) * 1000.0;
-    let short = a.sweep <= std::f64::consts::PI && chord_um < 1.0 - 1e-6;
+    // The true chord against the floor, with a margin for the float noise
+    // of a chord of exactly one lattice step (1 um read as 0.999999999 um).
+    let chord = (a.e.0 - a.s.0).hypot(a.e.1 - a.s.1);
+    let short = a.sweep <= std::f64::consts::PI && chord < ARC_FLOOR_CHORD * (1.0 - 1e-6);
     short || lattice_short(&a)
 }
 

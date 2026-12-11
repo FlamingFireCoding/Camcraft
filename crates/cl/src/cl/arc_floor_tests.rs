@@ -96,7 +96,7 @@ fn the_cl_writer_keeps_a_near_full_turn_a_stated_full_turn_and_a_visible_arc() {
 #[test]
 fn the_floor_is_one_micrometre_of_chord_on_half_a_turn_or_less() {
     let (o, c) = (p(0.0, 0.0, 0.0), Point2::new(0.0, 50.0));
-    assert_eq!(MIN_ARC_CHORD, 0.001);
+    assert_eq!(ARC_FLOOR_CHORD, 0.001);
     assert!(arc_under_floor(o, end(50.0, 0.0009, 0.0), c, true, ArcPlane::Xy), "0.9 um");
     assert!(!arc_under_floor(o, end(50.0, 0.001, 0.0), c, true, ArcPlane::Xy), "1 um is an arc");
     assert!(!arc_under_floor(o, end(50.0, 0.0009, 0.0), c, false, ArcPlane::Xy), "the long way round");

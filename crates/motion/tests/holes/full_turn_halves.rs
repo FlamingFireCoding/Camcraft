@@ -16,7 +16,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use camcraft_motion::cl::{ArcPlane, ThreadHand, Toolpath};
+use camcraft_motion::cl::{ARC_FLOOR_CHORD, ArcPlane, Move, ThreadHand, Toolpath};
 use camcraft_motion::entry::Entry3D;
 use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::links::Links;
@@ -25,10 +25,10 @@ use camcraft_motion::machining2d::{
     thread_mill,
 };
 
-/// The true sweep (radians, in the sense of travel) of each arc of `t`
-/// that turns more than half a circle, or whose in-plane ends are equal
-/// (a full turn stated as one record), by move index.
-fn past_half_turns(t: &Toolpath) -> Vec<(usize, f64)> {
+/// The true sweep (radians, in the sense of travel) of each arc of `t`,
+/// by move index; an arc whose in-plane ends are equal (a full turn stated
+/// as one record) reads as a whole turn.
+fn sweeps(t: &Toolpath) -> Vec<(usize, f64)> {
     t.moves
         .iter()
         .enumerate()
@@ -40,18 +40,40 @@ fn past_half_turns(t: &Toolpath) -> Vec<(usize, f64)> {
                 ArcPlane::Xz => (a.center.y, a.center.x),
                 _ => (a.center.x, a.center.y),
             };
+            if u0 == u1 && v0 == v1 {
+                return Some((i, TAU));
+            }
             let (a0, a1) = ((v0 - cv).atan2(u0 - cu), (v1 - cv).atan2(u1 - cu));
-            let sweep = (if a.ccw { a1 - a0 } else { a0 - a1 }).rem_euclid(TAU);
-            let one_record = u0 == u1 && v0 == v1;
-            (one_record || sweep > PI + 1e-9).then_some((i, if one_record { TAU } else { sweep }))
+            Some((i, (if a.ccw { a1 - a0 } else { a0 - a1 }).rem_euclid(TAU)))
         })
         .collect()
 }
 
-fn law(name: &str, t: &Toolpath) {
+/// The law over one toolpath that must cut at least `min_turns` full
+/// turns: no arc turns more than half a circle, the turns are there as
+/// half-turn arcs, and no straight move is shorter than the arc floor.
+/// The last two catch a one-record full turn whose end float noise put a
+/// little *ahead* of its start: the floor makes it a line of about 1e-8 mm,
+/// so it leaves no arc past half a turn, but its turn is gone (#3491 item 2).
+fn law(name: &str, t: &Toolpath, min_turns: usize) {
     assert!(t.arc_count() > 0, "{name}: the fixture makes arcs");
-    let turns = past_half_turns(t);
-    assert!(turns.is_empty(), "{name}: arcs past half a turn (move, sweep) {turns:?}");
+    let all = sweeps(t);
+    let past: Vec<_> = all.iter().filter(|&&(_, s)| s > PI + 1e-9).collect();
+    assert!(past.is_empty(), "{name}: arcs past half a turn (move, sweep) {past:?}");
+    let halves = all.iter().filter(|&&(_, s)| (s - PI).abs() < 1e-6).count();
+    assert!(halves >= 2 * min_turns, "{name}: {halves} half-turn arcs, under {min_turns} full turns");
+    let len = |m: &Move| {
+        let d = m.to - m.from;
+        d.dot(d).sqrt()
+    };
+    let crumbs: Vec<_> = t
+        .moves
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.arc.is_none() && m.from != m.to && len(m) < ARC_FLOOR_CHORD)
+        .map(|(i, m)| (i, len(m)))
+        .collect();
+    assert!(crumbs.is_empty(), "{name}: straight moves under the arc floor (move, length) {crumbs:?}");
 }
 
 fn square(h: f64) -> Region {
@@ -83,7 +105,8 @@ fn circular_writes_each_full_turn_as_two_halves() {
             helix_radius: 1.5,
         };
         let t = circular(&square(12.0), &p).unwrap_or_else(|e| panic!("circular: {e}"));
-        law(&format!("circular {start:?}"), &t);
+        // Three levels (6 mm at 2 mm) of five rings (radius 9 to 1 at 2 mm).
+        law(&format!("circular {start:?}"), &t, 15);
     }
 }
 
@@ -110,7 +133,8 @@ fn bore_writes_each_full_turn_as_two_halves() {
             links: Links::PLANAR,
         };
         let t = bore(&p).unwrap_or_else(|e| panic!("bore {strategy:?}: {e}"));
-        law(&format!("bore {strategy:?}"), &t);
+        // Seven levels of 1 mm; the 6 mm cutter in the 11 mm hole rides one ring.
+        law(&format!("bore {strategy:?}"), &t, 7);
     }
 }
 
@@ -132,7 +156,9 @@ fn thread_writes_each_full_turn_as_two_halves() {
         retract_z: None,
         feed: 400.0,
         plunge_feed: 120.0,
+        form: Default::default(),
     };
     let t = thread_mill(&p).unwrap_or_else(|e| panic!("thread: {e:?}"));
-    law("thread", &t);
+    // 6 mm of thread at a 1.5 mm pitch.
+    law("thread", &t, 4);
 }
