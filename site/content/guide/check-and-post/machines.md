@@ -145,7 +145,11 @@ The post reads these control and tooling settings from the machine file.
   offset of zero, and a marking head on a different machine kind. A Center
   Punch that marks with the marking head needs this block.
 - `tooling.max_tool_number` is the highest tool number of the tool table.
-  Both Heidenhain posts refuse a higher tool number by name.
+  Every post refuses a higher tool number by name, before it writes the
+  program: "tool number ... is above the machine tool table maximum ...".
+  Renumber the tool, or state the control's real limit in the machine file.
+  A machine that states no limit keeps the post's own rule. The shipped
+  Tormach PathPilot mills state 1000, and the PathPilot lathes 99.
 - `tooling.d_number: "tool-number"` makes the Siemens 840D post write a
   cutting edge D equal to the tool number T.
 - `tooling.spindle_mount` states the taper of the spindle. Each taper of
@@ -166,7 +170,10 @@ The post reads these control and tooling settings from the machine file.
 
 The **Fehlmann Picomax 55** file states its travel limits, rigid tapping,
 5 preset rows, tool numbers up to 254 and the two flags of its manual tool
-change. The library also has the
+change. It also states a cutting feed limit for each axis: 11,000 mm/min
+for X and Y and 6,000 mm/min for Z. A milling feed above the limit of an
+axis is refused at post, and the message names the move and the axis. The
+library also has the
 **Haas VF-2SS YT** (`haas-vf2ssyt.mch`), with -508 to 508 mm of Y travel.
 
 In the browser's View controls, select **Show work envelope** to draw the
