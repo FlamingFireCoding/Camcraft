@@ -40,6 +40,8 @@ pub(super) enum Act {
     Guide,
     /// The More menu's Home row.
     Home,
+    /// View > Theme > More themes…: the Settings window's full list (#5964).
+    MoreThemes,
 }
 
 /// The id prefixes of the rows and of the submenus.
@@ -90,6 +92,9 @@ impl Rows {
             Some(Act::Shortcuts) => state.shortcuts_open = true,
             Some(Act::Guide) => super::app_bar::open_guide(ui, state),
             Some(Act::Home) => crate::egui_app::home::toggle(state),
+            Some(Act::MoreThemes) => {
+                crate::egui_app::settings_window::open_at(state, crate::egui_app::settings_window::Section::Appearance);
+            }
             Some(Act::Nothing) | None => {}
         }
     }
@@ -107,8 +112,9 @@ pub(super) fn menu_items(rows: &mut Rows, state: &State, m: Menu, machine: Kind)
             out.push(Item::sep());
         }
         // The section submenus sit between the setup rows (group 0) and
-        // Generate (group 1), as one block with Generate.
-        if m == Menu::Operation && r.group == 1 {
+        // Generate (group 1), as one block with Generate: once, before the
+        // group's first row (#3393: the group has a second row).
+        if m == Menu::Operation && r.group == 1 && last != Some(1) {
             out.extend(section_items(rows, state, machine));
         }
         last = Some(r.group);

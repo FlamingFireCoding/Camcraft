@@ -101,6 +101,21 @@ fn view_menu_has_panels_and_theme_submenus() {
     );
 }
 
+/// #5964: View > Theme keeps the short list (the kit's themes are not
+/// rows of it) and its "More themes…" row opens the Settings window, whose
+/// theme list has every theme.
+#[test]
+fn view_theme_more_themes_opens_the_full_list() {
+    let mut h = shell_harness();
+    h.run();
+    door(&mut h, "View", "Theme").click();
+    assert!(super::menu_acts::run_until(&mut h, |h| button(h, "More themes\u{2026}")), "the row shows");
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Nord").is_none(), "no kit theme in the short list");
+    h.get_by_role_and_label(Role::Button, "More themes\u{2026}").click();
+    h.run_steps(3);
+    assert!(h.state().state.settings.open, "the row opens the Settings window");
+}
+
 /// The submenu rows follow the "…" rule too: Panel setups and Browse open a
 /// dialog or a prompt, and no other row of the two submenus ends with it.
 #[test]
