@@ -53,6 +53,11 @@ fn stream_sections(origin: [f64; 3]) -> (Vec<Vec<StreamMove>>, Vec<Vec<String>>)
                 let toks: Vec<&str> = l.split_whitespace().collect();
                 let axis = |k: usize, w: &str| word(&toks, w).expect("stream axis") - origin[k];
                 let to = [axis(0, "X"), axis(1, "Y"), axis(2, "Z")];
+                // #6547: the first rapid goes to the section start, which the post
+                // reaches by its approach (X/Y, then Z) and does not write twice.
+                if cur.is_empty() && toks[0] == "Rapid" {
+                    continue;
+                }
                 cur.push((toks[0] == "Rapid", to, word(&toks, "F")));
             }
             _ => {}
@@ -96,7 +101,9 @@ fn klartext_cycle_golden_reads_back_into_the_stream_motion_and_cycles() {
         }
         at = start + sec.len();
     }
-    assert_eq!(at, got.len(), "moves after the last stream section");
+    // The program ends with the final retract M140 MB MAX (#6547): one rapid to the top.
+    assert_eq!(at + 1, got.len(), "moves after the last stream section");
+    assert!(got[at].kind == MoveKind::Rapid && near(got[at].to.z, 100.0), "{:?}", got[at]);
 
     // The cycle records: the post writes DRILL as cycle 200, TAP as 207 and
     // FLOATINGTAP as 206; PECK and DEEP are written as explicit L blocks.
