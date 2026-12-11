@@ -46,8 +46,25 @@ tool cannot reach under), where the old text named only the move. The old
 plunge refusal caught the overhang only because it stood over the FIRST
 station. Over a station inside the pass, main accepted the station under
 the overhang, and the kernel's guard judges the ball only, not the radial
-shank above it. With the floor that case is refused at the jump too. (This
-last point is reasoning from the code; no test shows it end to end.)
+shank above it. `sweep::a_mid_pass_overhang_is_refused_not_posted_under_the_shank`
+shows it: the same facet turned half a turn and raised by the groove's lead.
+On main 035dd9b73 the program is POSTED (2180 moves), and the shank of 8
+cut moves runs within a ball radius of the facet - a shank-through-overhang
+collision. With the floor the band is refused at the jump, by name. This
+was a live safety bug on main, not a latent one.
+
+**The plunge pin moved.** With the floor no station stands under an
+overhang, so no kernel test reaches `prove_path`'s plunge refusal any more.
+That refusal is now pinned on its own:
+`rotary_flow_guard_tests::a_radial_plunge_through_an_overhang_is_refused_as_a_plunge`
+judges a radial plunge through the facet and asserts "(a plunge)" at a spot
+under it. The kernel pins now pin the floor.
+
+**Known wording gap.** `cap_words` tells a jump from a narrow band by
+`jump > r`. An overhang that stands only about half a millimetre over the
+ball centre gives a jump of at most `r`, and keeps main's text ("use a
+smaller ball"), though a smaller ball is floored over it too. The text is
+the same as main's there, so this is not a regression.
 
 **Dropped.**
 

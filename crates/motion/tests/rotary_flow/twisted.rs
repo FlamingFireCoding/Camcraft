@@ -37,8 +37,8 @@ const LEN: f64 = 40.0;
 /// each end. Returns the facets and the two end profiles (closed loops
 /// of mesh vertices on the model) - the guides.
 pub(crate) fn twisted_lobes() -> (Vec<Triangle>, Vec<Point3>, Vec<Point3>) {
-    const NT: usize = 120;
-    const NZ: usize = 40;
+    const NT: usize = 60;
+    const NZ: usize = 20;
     let at = |i: usize, j: usize| -> Point3 {
         let z = LEN * j as f64 / NZ as f64;
         let th = TAU * i as f64 / NT as f64;

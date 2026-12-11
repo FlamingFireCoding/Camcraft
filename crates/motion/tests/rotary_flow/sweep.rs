@@ -75,3 +75,55 @@ fn a_radial_plunge_through_an_overhang_is_refused_by_name() {
         "the refusal stands at {at:?}, not under the overhang"
     );
 }
+
+#[test]
+fn a_mid_pass_overhang_is_refused_not_posted_under_the_shank() {
+    // The same floating facet, turned half a turn about the axis and
+    // raised by the groove's own lead, so it hangs over the flow line
+    // INSIDE the pass, not over its first station. On main 035dd9b73
+    // the stations under it were accepted (the ball clears the facet)
+    // and the program was POSTED with the radial shank above those
+    // balls running through the facet (#6600). Since the floor no
+    // station stands under it: the band is refused by name, nothing
+    // posted.
+    let mut facets = groove(N_CIRC, TURNS, 0.0);
+    let th = std::f64::consts::PI;
+    let at = |dy: f64, dz: f64| {
+        let p = gp(13.5, th, law(th) + dz);
+        p3(p.x - dy * th.sin(), p.y + dy * th.cos(), p.z)
+    };
+    let overhang = Triangle::new(at(-0.5, -0.5), at(0.5, -0.5), at(0.0, 0.5));
+    facets.push(overhang);
+    let chains = root_pair(N_CIRC, TURNS, 0.0);
+    let tool = ball(2.0);
+    let mut q = params(&tool, Some(0.9));
+    q.clearance = 16.0;
+    let e = match rotary_flow(&chains, &facets, &stated_axis(), &q, &AxisControl::default()) {
+        Ok(path) => {
+            // What main posted: the shank (12 mm up the move's own
+            // axis from the ball centre) of how many cut moves passes
+            // within a ball radius of the overhang.
+            let hits = path
+                .moves
+                .iter()
+                .filter(|m| m.kind != MoveKind::Rapid)
+                .filter(|m| {
+                    let (c, ax) = (center_of(m, 1.0).unwrap(), m.axis.unwrap());
+                    let top = p3(c.x + 12.0 * ax[0], c.y + 12.0 * ax[1], c.z + 12.0 * ax[2]);
+                    seg_dist(c, top, &[overhang]) < 1.0
+                })
+                .count();
+            panic!(
+                "the kernel posted {} moves; the radial shank of {hits} runs through the overhang",
+                path.moves.len()
+            )
+        }
+        Err(e) => e,
+    };
+    let msg = format!("{e}");
+    assert!(msg.contains("material stands over the flow line"), "the refusal does not name the overhang: {msg}");
+    // At the facet: on its side of the axis, within its half-width
+    // plus one ball radius (the jump's ends stand at its shadow edge).
+    let at = e.location().expect("the refusal names its spot");
+    assert!(at.x < -8.0 && at.y.abs() < 0.5 + 1.0, "the refusal stands at {at:?}");
+}
