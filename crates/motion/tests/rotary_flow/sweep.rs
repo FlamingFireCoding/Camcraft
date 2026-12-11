@@ -37,7 +37,11 @@ fn every_move_of_the_rotor_sweeps_the_ball_clear_of_the_part() {
 fn a_radial_plunge_through_an_overhang_is_refused_by_name() {
     // The review's reproduction: a facet hangs over the first flow
     // station, between it and the 16 mm clearance cylinder. The radial
-    // plunge from (16, 0, 0) toward (11, 0, 0) runs through it.
+    // plunge from (16, 0, 0) toward (11, 0, 0) ran through it. Since
+    // #6600 no station stands below the radial drop's touch, so the
+    // first station rides over the facet and the plunge clears it; the
+    // chord down to the next station under the facet's edge is then
+    // refused, by name, under the facet's edge (docs/decisions/6600-*).
     let mut facets = groove(N_CIRC, TURNS, 0.0);
     facets.push(Triangle::new(
         p3(13.5, -0.5, -0.5),
@@ -58,12 +62,16 @@ fn a_radial_plunge_through_an_overhang_is_refused_by_name() {
     };
     let msg = format!("{e}");
     assert!(
-        msg.contains("sweeps the ball") && msg.contains("plunge"),
-        "the refusal does not name the unsafe plunge: {msg}"
+        msg.contains("sweeps the ball") && msg.contains("material stands over the flow line"),
+        "the refusal does not name the overhang: {msg}"
     );
+    assert!(!msg.contains("smaller ball"), "a smaller ball does not reach under it: {msg}");
+    // Under the facet: below its plane, and within one ball radius
+    // (1 mm) of its 0.5 mm half-width - the jump's low station stands
+    // at the edge of the facet's shadow, not on the plunge's own line.
     let at = e.location().expect("the refusal names its spot");
     assert!(
-        at.x > 8.0 && at.x < 13.5 && at.y.abs() < 1.0,
+        at.x > 8.0 && at.x < 13.5 && at.y.abs() < 0.5 + 1.0,
         "the refusal stands at {at:?}, not under the overhang"
     );
 }

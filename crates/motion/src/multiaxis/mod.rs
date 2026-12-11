@@ -93,6 +93,9 @@ mod rotary_flow_frame;
 mod rotary_flow_guard;
 mod rotary_flow_helix;
 mod rotary_flow_pass;
+#[cfg(test)]
+mod rotary_flow_pass_tests;
+mod rotary_flow_probe;
 mod rotary_flow_ramp;
 mod rotary_flow_set;
 mod rotary_flow_spiral;
