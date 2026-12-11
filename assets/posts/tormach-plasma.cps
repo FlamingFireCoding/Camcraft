@@ -18,7 +18,6 @@ minimumRevision = 1;
 extension = "nc";
 setCodePage = "utf-8";
 capabilities = 1;          // reference contract: integer feature mask
-serves = ["plasma"];       // #6552: the kind it serves, stated (the registry judges it by name: PLASMA_POSTS)
 coolantModes = true;       // reads PARAM Coolant - to refuse every ask but Off
 workOffsetIndex = true; // reads PARAM WorkOffset as the 1-based offset number (#931)
 workOffsetMax = 500;    // #4230: G54-G59.3 (1-9) and G54.1 P10..P500, per the 1300PL manuals (UM10720, UM10770) and the LinuxCNC G-code reference

@@ -20,6 +20,7 @@ use camcraft_post::geometry::Point3;
 use camcraft_post::machine::Kind;
 use camcraft_post::post::dialect::{declared_serves, work_voice, WorkVoice};
 use camcraft_post::post::js::Script;
+use camcraft_post::post::cnc::Record;
 use camcraft_post::post::{cnc, dump, engine, Dump};
 use std::path::Path;
 
@@ -64,7 +65,8 @@ fn run(stem: &str, rpm: f64, sections: usize) -> engine::PostOutput {
 /// `mill`); else `wireEdm = true` is a wire EDM post; else the
 /// `capabilities` mask decides (turning = a lathe post, milling = a mill
 /// post). A script that states none of them fails here by name, so a new
-/// post cannot slip out of the pin unread.
+/// post cannot slip out of the pin unread. A shipped post the app judges
+/// by its registry name is pinned with its kind in [`KIND_BY_NAME`].
 fn mill_posts() -> Vec<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/posts");
     let mut stems: Vec<String> = std::fs::read_dir(&dir)
@@ -79,8 +81,23 @@ fn mill_posts() -> Vec<String> {
     stems
 }
 
+/// Shipped posts whose manifest states no `serves` and whose
+/// `capabilities` mask (the reference contract's milling bit) would read
+/// them as mill posts: the app judges a shipped post by its registry name
+/// (`PLASMA_POSTS`, `posting.rs`), not by its manifest. Pinned here by
+/// name and kind, so the only way out of the mill list is a stated
+/// non-mill kind in this list, never a silent skip; an entry whose post
+/// states `serves` (the manifest then decides) or no longer exists fails
+/// the pin, as does a post that states no kind at all.
+const KIND_BY_NAME: &[(&str, Kind)] = &[("tormach-plasma", Kind::Plasma)];
+
 /// The manifest's kind declaration (see [`mill_posts`]).
 fn is_mill_post(stem: &str, cps: &str) -> bool {
+    if let Some(&(_, kind)) = KIND_BY_NAME.iter().find(|(s, _)| *s == stem) {
+        let stated = declared_serves(cps).unwrap_or_else(|e| panic!("{stem}: serves: {e}"));
+        assert!(stated.is_none(), "{stem} states serves {stated:?}: drop it from KIND_BY_NAME");
+        return kind == Kind::Mill;
+    }
     if let Some(kinds) = declared_serves(cps).unwrap_or_else(|e| panic!("{stem}: serves: {e}")) {
         return kinds.contains(&Kind::Mill);
     }
@@ -110,6 +127,10 @@ fn the_derived_list_holds_every_known_mill_post_and_no_other_kind() {
         "agie-native", "g-edm", "sinker-iso", "waterjet-iso",
     ] {
         assert!(!posts.iter().any(|p| p == stem), "{stem} is no mill post: {posts:?}");
+    }
+    for (stem, _) in KIND_BY_NAME {
+        let cps = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../assets/posts/{stem}.cps"));
+        assert!(cps.exists(), "{stem}: KIND_BY_NAME names no shipped post");
     }
     for (stem, _) in REFUSES_PROBING {
         assert!(posts.iter().any(|p| p == stem), "{stem}: a refusing post must be a mill post");
@@ -298,4 +319,38 @@ fn a_same_tool_probe_section_stops_its_spindle_before_its_first_move() {
         }
     }
     assert!(faults.is_empty(), "{} post(s) wrong:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// #6552 review: a probe section that carries no `TOOL` record (a
+/// hand-written or saved stream; the app always writes one) changes no
+/// tool. The Sinumerik 810M keeps no loaded-tool memory - a section with
+/// a `TOOL` record changes the tool again, so the same-tool case above
+/// stops after that change - and its `else if (touchProbe)` branch is
+/// the only stop a tool-less probe section gets. Pinned on that post
+/// alone: the others close each section with an `M5` and differ in how
+/// they open a tool-less one, which is not this issue's law.
+#[test]
+fn a_sinumerik_810m_probe_section_without_a_tool_record_states_its_stop() {
+    let stem = "sinumerik-810m";
+    let one = cnc::parse(&probe_stream(0.0, 1)).expect("probe stream");
+    let bare: Vec<Record> = one.iter().filter(|r| !matches!(r, Record::Tool { .. })).cloned().collect();
+    assert!(bare.len() < one.len(), "the probe stream carries a TOOL record");
+    let stream = cnc::serialize(&one.iter().cloned().chain(bare).collect::<Vec<_>>());
+    let out = engine::run(&read(&format!("assets/posts/{stem}.cps")), &machine_for(stem), &stream)
+        .unwrap_or_else(|e| panic!("{stem}: must post: {e}"));
+    assert!(out.warnings.is_empty(), "{stem}: warns: {:?}", out.warnings);
+    let out = out.program;
+    let raw: Vec<&str> = out.lines().collect();
+    let opens: Vec<usize> = (0..raw.len()).filter(|&i| raw[i].to_uppercase().contains("PROBE1")).collect();
+    assert!(opens.len() >= 2, "{stem}: two operation notes:\n{out}");
+    let lines: Vec<Vec<String>> = raw.iter().map(|l| words(l)).collect();
+    let start = opens[opens.len() - 1];
+    assert!(!(start..lines.len()).any(|i| lines[i].iter().any(|w| is_tool_word(w))), "{stem}: no tool change:\n{out}");
+    let first = (start + 1..lines.len())
+        .find(|&i| is_motion(&lines[i]))
+        .unwrap_or_else(|| panic!("{stem}: no motion in the second section:\n{out}"));
+    assert!(
+        (start..first).any(|i| lines[i].iter().any(|w| w == STOP)),
+        "{stem}: the tool-less probe section moves before its {STOP}:\n{out}"
+    );
 }

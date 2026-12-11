@@ -510,6 +510,8 @@ function startPreamble() {
     xyUnknown = true;        // the operator may jog X and Y at the stop
     if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
     block(["T" + ni(tNo), "M6"]);
+    // #6552: not a repeat of the M5 above - the probe's stated stop after
+    // the change, which the #574 pin reads from T M6 (keep it).
     if (touchProbe) block(["M5"]);
     block(["M0"]);
     // Touch-off may change Z and jogging may change distance mode.
