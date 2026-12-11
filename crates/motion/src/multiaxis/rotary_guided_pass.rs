@@ -116,7 +116,8 @@ pub(super) fn guard_row(f: &Field<'_>, row: &Row, k: usize) -> Result<(), GenErr
     for w in row.windows(2) {
         if let (Some(a), Some(b)) = (w[0], w[1]) {
             let h = (f.rho(b) - f.rho(a)).abs();
-            if h > f.r {
+            // A NaN height is no proof: it fails closed, refused.
+            if h.is_nan() || h > f.r {
                 return Err(jump(f, k, h, b));
             }
         }
@@ -185,8 +186,9 @@ fn refuse_window_jump(f: &Field<'_>, k: usize, cs: &[Point3]) -> Result<(), GenE
             if (v1 - v0).abs() > 0.5 * f.r {
                 break;
             }
-            if (r1 - r0).abs() > f.r {
-                return Err(jump(f, k, (r1 - r0).abs(), cs[j]));
+            let h = (r1 - r0).abs();
+            if h.is_nan() || h > f.r {
+                return Err(jump(f, k, h, cs[j]));
             }
         }
     }
