@@ -14,10 +14,10 @@ use camcraft_app::commands::{AddTool, ChangeTool, CreateOperation};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 
-use super::dialog_tests::page;
-use super::issues_card::rows::{self, Fix, Level};
-use super::issues_card::thread_fit_rows::ThreadFitRows;
-use super::thread_hand_tests::{edit_number, threading};
+use crate::egui_app::dialog_tests::page;
+use super::{edit_number, threading};
+use crate::egui_app::issues_card::rows::{self, Fix, Level};
+use crate::egui_app::issues_card::thread_fit_rows::ThreadFitRows;
 use crate::state::{CommandKind, State, UiTarget};
 
 const WORD: &str = "Insert too wide";
@@ -45,7 +45,7 @@ fn opened(width: f64) -> State {
     state.drain_actions();
     state.ui_target = UiTarget::Operation("Op".into());
     state.sync_ops_ui();
-    state.op_tab = super::op_tabs::SEC_PASSES;
+    state.op_tab = crate::egui_app::op_tabs::SEC_PASSES;
     state
 }
 

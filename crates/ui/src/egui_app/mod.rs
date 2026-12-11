@@ -404,9 +404,6 @@ mod field_focus_tests;
 mod coolant_tests;
 #[cfg(test)]
 mod thread_hand_tests;
-// #6383: the Threading pitch's state word and its Issues-card row.
-#[cfg(test)]
-mod thread_fit_tests;
 #[cfg(test)]
 mod part_kerf_tests;
 #[cfg(test)]

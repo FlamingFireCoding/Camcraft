@@ -289,3 +289,7 @@ fn the_spring_passes_field_is_named_by_its_row() {
     });
     assert!(named, "the Spring passes field is labelled by its row");
 }
+
+// #6383: the pitch's state word and its Issues-card row, in a file of their own.
+#[path = "thread_fit_tests.rs"]
+mod thread_fit_tests;
