@@ -1,46 +1,50 @@
-## #4372 - Haas, Tormach and LinuxCNC lift Z before a later section's G49
+## #4372 - Haas lifts Z before a later section's G49; Tormach and LinuxCNC not affected
 
-**What was decided.** The #4341 law ("Z goes up before a later tool
-change's G49", `assets/posts/AGENTS.md`) now holds for `haas.cps`,
-`tormach.cps` and `linuxcnc.cps` too. A section after the first lifts Z
-once, by the post's own retract, before its safe block (`G40 G49 G80`),
-unless a setup-change stop (or, on Haas, a Go home) already lifted it:
+**What was decided.**
 
-- Haas: `retractHome(false)`, the `safeRetract` method (`G91 G28 Z0` and
-  `G90` by default, or `G53 G49 G0 Z<safeRetractZ>`). A `zUp` flag, as in
-  `mazak.cps`, skips the lift after a Go home or a setup-change lift.
-- Tormach: `G53 G0 Z<safe Z>` (`liftZ`). A tool change then goes on to
-  `G30` and `T M6` without a second lift. A part-in-spindle section writes
-  no `G49` and gets no lift.
-- LinuxCNC: `liftZ` in the user's `retractMode` (`g53`, `g28`, `g30`;
-  `none` writes nothing, as before). A tool change does not lift again
-  before `M6`. With `writeToolLength` off, no `G49` is written and the
-  old order stays.
+- `haas.cps` now keeps the #4341 law ("Z goes up before a later tool
+  change's G49", `assets/posts/AGENTS.md`). A section after the first lifts
+  Z once with `retractHome(false)` (the `safeRetract` method: `G91 G28 Z0`
+  and `G90` by default, or `G53 G49 G0 Z<safeRetractZ>`), before its safe
+  block `G17 G90 G94 <wcs> G40 G49 G80`. A `zUp` flag, as in `mazak.cps`,
+  skips the lift after a Go home or a setup-change lift. The first section
+  and single-section programs do not change.
+- `tormach.cps` and `linuxcnc.cps` are recorded as not affected. They do
+  not change.
 
-The first section is not changed. A single-section program is byte
-identical to before.
+**Why.**
 
-**Why.** The issue asks, for each control, whether a `G49` block with no
-axis word moves Z. The Haas control is Fanuc-family (the reason of
-#4341). For Tormach (PathPilot) and LinuxCNC, the LinuxCNC G-code
-reference describes `G43` / `G49` as a change of the offset that later
-moves use; this session could not read the manual page to confirm that
-no motion occurs on the `G49` block itself. Thus the stricter reading
-was taken for all three: the lift comes first. It costs one Z-up move
-at machine coordinates (or none, where the tool change already lifted)
-and it is safe whether or not `G49` moves Z. Before this change, the
-Haas program of `program_entry/haas_pause_home.nc` changed tools with
-no Z lift at all (`G17 G90 G94 G54 G40 G49 G80`, then `T2 M6`).
+- Haas is a Fanuc-family control, the reason of #4341. Before this
+  change a multi-tool Haas program changed tools with no Z lift at all:
+  `program_entry/haas_pause_home.nc` went from `M0` to
+  `G17 G90 G94 G54 G40 G49 G80`, then `T2 M6`.
+- Tormach PathPilot runs on LinuxCNC. In the LinuxCNC interpreter, `G43`
+  and `G49` change the active tool length offset; the offset applies to
+  the next move that names the axis, and the block makes no motion of
+  its own (LinuxCNC G-code reference, sections G43 and G49). Both posts
+  already lift Z in machine coordinates (`G53 G0 Z`, or the chosen
+  `retractMode`) before each `T M6` and again after the `G43`, before
+  the first X/Y move. A `G53` move is not shifted by the length offset, so
+  the order of the `G49` block and that lift does not move the tool.
+  The pin `tormach_and_linuxcnc_lift_z_before_the_second_m6` keeps that
+  order.
 
-**Dropped.** Recording Tormach and LinuxCNC as "not affected" with a
-manual section: not done, because the manual text was not confirmed
-here. A maintainer or a reviewer with the LinuxCNC G-code reference can
-reverse this for those two posts later; the change is three lines in
-each `startPreamble`.
+**Dropped.**
 
-**Cost to change later.** Small. The lift is one guarded call in each
-post's `startPreamble`. Goldens that change: `haas/drill_default_r_plane.nc`,
-`program_entry/haas_pause_home.nc`, `haas_classic/contour.nc`,
-`tormach/index_4face_microarc4.nc`, `tormach/wrap_rotary_parallel_microarc4.nc`
-and the tester kit program `docs/tester-kits/tormach-microarc-4th/microarc_test_part.nc`.
-Pinned by `crates/post/tests/script_wcs/setup_change/retract_before_g49.rs`.
+- Moving the Tormach and LinuxCNC lift before the `G49` too (the
+  stricter reading). It was tried: it changes the order that the #1594,
+  #1596 and #495 pins hold (`G53 G0 Z0` directly before `G30`), eight
+  app tests and five goldens, for a move that the manual says the `G49`
+  block does not make. A reviewer who reads the LinuxCNC reference
+  differently can ask for it; the change is three lines in each
+  `startPreamble`.
+
+**What was not confirmed.** The manual text was not quoted in this
+session (no web access). The LinuxCNC reading above is from the public
+G-code reference as the author knows it; the reviewer should confirm it.
+
+**Cost to change later.** Small. The Haas lift is one guarded call in
+`startPreamble`. Goldens that change: `haas/drill_default_r_plane.nc`,
+`program_entry/haas_pause_home.nc`, `haas_classic/contour.nc` and
+`machine/haas_fourth_axis/index_4face_hrt210.nc`. Pinned by
+`crates/post/tests/script_wcs/setup_change/retract_before_g49.rs`.

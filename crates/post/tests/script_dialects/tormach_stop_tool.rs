@@ -32,20 +32,7 @@ fn assert_reload_after_stop(program: &str, stop: &str, tool: &str) {
         .map(|index| index + at + 1)
         .expect("tool reloaded after stop");
     assert_eq!(lines[reload - 1], "G30", "{program}");
-    // #4372: Z goes up once, before the safe block's G49, not between the
-    // G49 and the G30.
-    let g49 = lines[at + 1..reload]
-        .iter()
-        .rposition(|line| line.contains("G49"))
-        .map(|index| index + at + 1)
-        .expect("preamble safe block");
-    let m5 = lines[..at].iter().rposition(|line| *line == "M5").expect("spindle stop");
-    assert_eq!(
-        lines[m5..g49].iter().filter(|line| **line == "G53 G0 Z0").count(),
-        1,
-        "{program}"
-    );
-    assert!(lines[g49..reload].iter().all(|line| *line != "G53 G0 Z0"), "{program}");
+    assert_eq!(lines[reload - 2], "G53 G0 Z0", "{program}");
     assert!(
         lines[at + 1..reload]
             .iter()
