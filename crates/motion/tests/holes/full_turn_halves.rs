@@ -1,6 +1,7 @@
 //! #3491 item 2: a generator writes a full turn as two halves, never as
 //! one arc record whose end is its start: no arc of these generators turns
-//! more than half a circle. Float noise can put the end of
+//! more than half a circle, and each fixture's arcs turn exactly the
+//! circles its parameters ask for. Float noise can put the end of
 //! a one-record full turn a little ahead of its start, and the arc floor
 //! (`cl::arc_floor`, #4675) and the stream writer (#3442) then read it as
 //! a short arc and write a straight move. The law is stated in
@@ -49,19 +50,24 @@ fn sweeps(t: &Toolpath) -> Vec<(usize, f64)> {
         .collect()
 }
 
-/// The law over one toolpath that must cut at least `min_turns` full
-/// turns: no arc turns more than half a circle, the turns are there as
-/// half-turn arcs, and no straight move is shorter than the arc floor.
-/// The last two catch a one-record full turn whose end float noise put a
-/// little *ahead* of its start: the floor makes it a line of about 1e-8 mm,
-/// so it leaves no arc past half a turn, but its turn is gone (#3491 item 2).
-fn law(name: &str, t: &Toolpath, min_turns: usize) {
+/// The law over one toolpath that must cut exactly `arcs` arc records
+/// turning `half_turns` half circles in all: no arc turns more than half a
+/// circle, the arc count and the summed sweep are exact, and no straight
+/// move is shorter than the arc floor. The exact counts catch a one-record
+/// full turn whose end float noise put a little *ahead* of its start: the
+/// floor makes it a line of about 1e-8 mm, or, where the generator snaps
+/// the ends to its lattice first, a move with equal in-plane ends (a
+/// vertical feed, or nothing at all). It leaves no arc past half a turn,
+/// but its turn is gone (#3491 item 2), and a lower bound would not see
+/// one turn of many go.
+fn law(name: &str, t: &Toolpath, arcs: usize, half_turns: usize) {
     assert!(t.arc_count() > 0, "{name}: the fixture makes arcs");
     let all = sweeps(t);
     let past: Vec<_> = all.iter().filter(|&&(_, s)| s > PI + 1e-9).collect();
     assert!(past.is_empty(), "{name}: arcs past half a turn (move, sweep) {past:?}");
-    let halves = all.iter().filter(|&&(_, s)| (s - PI).abs() < 1e-6).count();
-    assert!(halves >= 2 * min_turns, "{name}: {halves} half-turn arcs, under {min_turns} full turns");
+    assert_eq!(all.len(), arcs, "{name}: arc records");
+    let got = all.iter().map(|&(_, s)| s).sum::<f64>() / PI;
+    assert!((got - half_turns as f64).abs() < 1e-6, "{name}: the arcs turn {got:.6} half circles, not {half_turns}");
     let len = |m: &Move| {
         let d = m.to - m.from;
         d.dot(d).sqrt()
@@ -105,8 +111,12 @@ fn circular_writes_each_full_turn_as_two_halves() {
             helix_radius: 1.5,
         };
         let t = circular(&square(12.0), &p).unwrap_or_else(|e| panic!("circular: {e}"));
-        // Three levels (6 mm at 2 mm) of five rings (radius 9 to 1 at 2 mm).
-        law(&format!("circular {start:?}"), &t, 15);
+        // Three levels (6 mm at 2 mm), each of five rings (radius 9 to 1 at
+        // 2 mm) of two halves and four half-turn steps of radius 1 between
+        // them: 14 halves. The helix entry adds two turns (4 halves) into
+        // the first level and one turn (2 halves) into each later one.
+        // 18 + 16 + 16 = 50 arcs, every one a half turn.
+        law(&format!("circular {start:?}"), &t, 50, 50);
     }
 }
 
@@ -133,8 +143,19 @@ fn bore_writes_each_full_turn_as_two_halves() {
             links: Links::PLANAR,
         };
         let t = bore(&p).unwrap_or_else(|e| panic!("bore {strategy:?}: {e}"));
-        // Seven levels of 1 mm; the 6 mm cutter in the 11 mm hole rides one ring.
-        law(&format!("bore {strategy:?}"), &t, 7);
+        // Seven levels of 1 mm.
+        let (arcs, half_turns) = match strategy {
+            // The helix entry: two turns (4 halves) into the first level,
+            // one turn (2 halves) into each later one, 16 halves; then the
+            // 6 mm cutter in the 11 mm hole rides one ring per level, as
+            // three arcs of a third: 16 + 21 = 37 arcs, 16 + 14 half turns.
+            BoreStrategy::Rings => (37, 30),
+            // A helix of 1 mm pitch from z 2 down to the 7 mm
+            // floor: 9 turns, 18 halves; then the floor circle and its
+            // spring pass, 2 halves each: 22 arcs, every one a half turn.
+            BoreStrategy::Helical { .. } => (22, 22),
+        };
+        law(&format!("bore {strategy:?}"), &t, arcs, half_turns);
     }
 }
 
@@ -159,6 +180,9 @@ fn thread_writes_each_full_turn_as_two_halves() {
         form: Default::default(),
     };
     let t = thread_mill(&p).unwrap_or_else(|e| panic!("thread: {e:?}"));
-    // 6 mm of thread at a 1.5 mm pitch.
-    law("thread", &t, 4);
+    // The 1.5 mm pitch is cut in three radial passes at the 0.3 mm infeed.
+    // Each pass is a half-turn lead in, 6 mm of thread at the 1.5 mm pitch
+    // (4 turns, 8 halves) and a half-turn lead out: 3 x 10 = 30 arcs,
+    // every one a half turn.
+    law("thread", &t, 30, 30);
 }

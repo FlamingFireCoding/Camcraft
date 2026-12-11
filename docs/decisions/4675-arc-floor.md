@@ -20,9 +20,12 @@ floor and the writers' lattice law:
   ahead of its start makes it a short arc, and the floor (and the stream
   writer) give it as a straight move. `holes/full_turn_halves.rs` pins the
   law over Circular with its helix entry, both Bore strategies and Thread:
-  no arc past half a turn, at least the fixture's full turns as half-turn
-  arcs, and no straight move under the floor (the trace of a one-record
-  turn whose end drifted ahead of its start).
+  no arc past half a turn, the fixture's exact arc count and summed sweep
+  (derived from its parameters), and no straight move under the floor.
+  The exact counts are what see a one-record turn whose end drifted ahead
+  of its start: the floor makes it a crumb, or, where the generator snaps
+  its ends to the lattice first (Bore, Thread), a vertical feed or no move
+  at all, and a lower bound would miss one turn of many.
   #3491 names `docs/decisions/3442-coincident-arc-blocks.md` for this law;
   that decision is in `RECOMMENDED.md` (`## #3442`, gathered at the 0.26.0
   cut), and AGENTS.md forbids edits there, so the law is stated in this
