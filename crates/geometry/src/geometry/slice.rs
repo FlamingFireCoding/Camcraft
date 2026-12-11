@@ -137,12 +137,11 @@ fn slice_with(facets: &[Triangle], z: f64, tolerant: bool) -> Result<Region, Sli
     //    arithmetic and it welds exactly; the zero-length guard drops
     //    vertex grazes (a plane touching a triangle at one point encloses
     //    nothing).
-    //    #6536: snap vertices within sub-nanometre floating-point scatter of
-    //    `z` (e.g. +/-1 ULP from quaternion alignment or STEP import) onto `z`
-    //    as a pure function of vertex Z before the half-open straddle test, so
-    //    a horizontal face at `z` cannot split across the plane and emit
-    //    phantom diagonal chords while staying >=100x below `material_above`'s
-    //    1 um probe and the 1 um weld grid.
+    //    #6536: snap vertices within [1e-10, 1e-8] mm float scatter of `z`
+    //    (e.g. +/-1 ULP from quaternion alignment or STEP import) onto `z` as
+    //    a pure function of vertex Z before the half-open test, so a flat face
+    //    at `z` cannot split and emit phantom chords while staying >=100x
+    //    below `material_above`'s 1e-6 mm probe and the 1e-6 mm weld grid.
     let z_snap = (z.abs() * 1e-12).clamp(1e-10, 1e-8);
     let snap_z = |vz: f64| if (vz - z).abs() <= z_snap { z } else { vz };
     let mut welder = super::slice_weld::Welder::new(tolerant);

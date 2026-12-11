@@ -242,7 +242,7 @@ fn a_tenth_of_a_millimetre_gap_is_still_open() {
 /// #6536: a sharp box rotated 90 degrees so a non-dyadic face lands at `z = 10.1`
 /// scatters its four coplanar top corners by +/-1 ULP around `10.1`. Slicing at
 /// `10.1` must return the full rectangle (not a sub-polygon torn across a phantom
-/// diagonal chord), and slicing at the scattered bottom face `0.0` must stay empty.
+/// diagonal chord), and slicing a genuinely ULP-scattered bottom face stays empty.
 #[test]
 fn rotated_box_coplanar_top_face_ulp_scatter_returns_full_outline() {
     let rot = [-0.5, -0.5, -0.5, 0.5];
@@ -263,15 +263,28 @@ fn rotated_box_coplanar_top_face_ulp_scatter_returns_full_outline() {
     assert!(close(top.area(), 12.3 * 17.3), "expected full area 212.79, got {}", top.area());
     assert!(top.contains(Point2::new(12.0, 17.0)), "far corner must stay inside the top outline");
 
-    // Half-open z-min contract holds even when bottom corners scatter by +/-ULP.
-    let bottom = slice::slice(&rotated, 0.0).expect("scattered bottom face stays empty");
+    // Exact z-min at 0.0 remains empty.
+    let bottom = slice::slice(&rotated, 0.0).expect("z-min at 0.0 stays empty");
     assert!(bottom.is_empty(), "z-min must remain empty, got area {}", bottom.area());
 
-    // Negative control: offsets at the 1 um material_above scale are never snapped.
-    let just_above = slice::slice(&rotated, 10.1 + 1e-6).expect("1 um above top");
-    assert!(just_above.is_empty(), "1 um above top must stay empty");
-    let just_inside = slice::slice(&rotated, 1e-6).expect("1 um above bottom");
-    assert!(close(just_inside.area(), 12.3 * 17.3), "1 um above bottom must stay full area");
+    // Genuine +/-ULP scatter on a bottom face (raised box x in [10.1, 20.2]
+    // rotated so z-min sits at 10.1): half-open z-min contract still returns empty.
+    let raised = cube(Point3::new(10.1, 0.0, 0.0), Point3::new(20.2, 12.3, 17.3));
+    let raised_rot: Vec<Triangle> = raised.facets.iter().map(|t| Triangle::new(turn(t.a), turn(t.b), turn(t.c))).collect();
+    let bot_zs: Vec<f64> = raised_rot
+        .iter()
+        .flat_map(|t| [t.a.z, t.b.z, t.c.z])
+        .filter(|z| (*z - 10.1).abs() < 1e-6)
+        .collect();
+    assert!(bot_zs.iter().any(|&z| z < 10.1) && bot_zs.iter().any(|&z| z > 10.1), "expected +/-ULP scatter on z-min: {bot_zs:?}");
+    let scattered_bottom = slice::slice(&raised_rot, 10.1).expect("scattered z-min slices cleanly");
+    assert!(scattered_bottom.is_empty(), "scattered z-min must stay empty, got area {}", scattered_bottom.area());
+
+    // Negative control: offsets at the 1e-6 mm material_above scale are never snapped.
+    let just_above = slice::slice(&rotated, 10.1 + 1e-6).expect("1e-6 mm above top");
+    assert!(just_above.is_empty(), "1e-6 mm above top must stay empty");
+    let just_inside = slice::slice(&rotated, 1e-6).expect("1e-6 mm above bottom");
+    assert!(close(just_inside.area(), 12.3 * 17.3), "1e-6 mm above bottom must stay full area");
 }
 
 /// #6536: a horizontal wall seam whose shared vertices scatter by +/-1 ULP across

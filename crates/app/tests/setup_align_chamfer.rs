@@ -284,6 +284,8 @@ fn rotated_sharp_box_with_non_dyadic_top_z_chamfers_without_partly_bevelled_refu
     let entity = model::find_by_name(&world, "Chamf").expect("op");
     let cached = model::toolpath_of(&world, &entity).expect("toolpath");
     assert!(!cached.warnings.iter().any(|w| w.blocks_post()), "blocking warnings: {:?}", cached.warnings);
+    let sim = camcraft_app::stock_sim::simulate_document(&world).expect("stock sim judges the chamfer");
+    assert_eq!(sim.dev.gouge_cells, 0, "gouge {} at {:?}", sim.dev.max_gouge, sim.dev.max_gouge_at);
     let pts = cuts(&cached.path, 10.1);
     assert!(!pts.is_empty(), "chamfer cuts below top");
     let (mut min_x, mut max_x, mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
