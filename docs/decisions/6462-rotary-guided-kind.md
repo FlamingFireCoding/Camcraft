@@ -59,6 +59,36 @@
    beside Rotary Flow. The site reference section and picture also land
    here (`test_operation_reference` covers every OpType).
 
+9. **The test bar follows its true flats (after #6461 `486509c8d`).**
+   The merge of the kernel's fold note took no conflict. The suite's
+   `common::twisted_bar` built each flat as one quad per 0.5 mm row;
+   at the screw's twist each quad warped 0.56 mm and its two triangles
+   folded 77 degrees along the diagonal, a sawtooth the true ruled flat
+   does not have. Each flat is now 8 strips across with rows every
+   0.25 mm (the #6461 pin's density; warp per quad about 0.03 mm). What
+   moved, and why:
+   - The golden `rotary_guided_microarc4.nc` (hand-change bar): the
+     same 29 passes, the same links and A turns; 1388 cut lines, not
+     1827. The passes over the old folds walked 70 to 82 points to
+     follow the sawtooth; on the smooth flats every pass walks 46 to
+     52. Pass and A words moved by thousandths (A-56.580 is A-56.588).
+   - The hand-change note now reads station `-0.000` (the turn found
+     between two samples rounds to signed zero). The pin reads the
+     station as a number within 0.001 mm of the middle instead of
+     matching the text.
+   - The standing-screw refusals (C unwind) and the MCP and process-
+     lane tests keep their words and counts.
+   - New pins (`rotary_guided/screw.rs`), the screw laid on X on the
+     microARC 4 at the scallop law's stepover: the BN-0600 (R3) gets
+     the kernel's fold note ("tighter than the 3.000 mm ball radius",
+     "use a ball of radius at most") and verify's scallop names the
+     rest; the BN-0300 (R1.5, set to the mill's 10000 rpm) gets no
+     fold note, verify holds nothing and the program posts. The BN-0300
+     post is in the heavy lane (~60 s debug: 31 passes on the fine
+     mesh). At the suite's own 2 mm stepover the BN-0300 is held by
+     verify's ridge rest (0.22 mm), as it should be: 2 mm is wider than
+     an R1.5 ball finishes a flat in.
+
 **Found and not fixed here**
 
 - **The C unwind and the kernel's feed-out exit.** The kernel's last
@@ -74,6 +104,13 @@
   takes only the path's largest radius as clear, so Lift links on a
   retract cylinder under the clearance are not rewind points (Rotary
   Flow's law too). Refused by name.
+
+- **Verify does not hold the BN-0600 on the fine screw.** The
+  rest it leaves on the twisted flats' floor (0.35 mm at the scallop
+  law's stepover) is a `Scallop` finding, which does not hold the
+  post; the kernel's note names the fold and the ball that fits
+  (#6461 decision 5b: a note, not a refusal). It is material left on,
+  never a gouge.
 
 **Considered and dropped**
 
