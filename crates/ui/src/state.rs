@@ -172,6 +172,7 @@ mod fixture_profile_ui;
 #[path = "state_sketch.rs"]
 mod sketch_ui;
 pub use sketch_ui::{DxfSource, DxfUnitsPrompt, SketchUi};
+pub(crate) use sketch_ui::off_stock_warning;
 pub use fixture_profile_ui::{FixtureProfileDraft, ProfileEditDraft, ProfileKindChoice};
 #[path = "state_program_entry.rs"]
 mod program_entry;
@@ -4899,7 +4900,7 @@ impl State {
             // status line is overwritten by the next click or command.
             Err(err) => {
                 let reason = err.to_string();
-                *self.status = format!("post refused: {}", camcraft_app::post_refusal_note::status_line(&reason));
+                *self.status = camcraft_app::post_refusal_note::status_line(&reason);
                 self.post_refusal = Some(crate::egui_app::post_refusal::PostRefusal::new(self, path, reason));
             }
         }
