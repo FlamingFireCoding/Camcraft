@@ -339,8 +339,7 @@ fn cam_post_with_per_op_writes_standalone_files() {
     history.execute(&world, CreateSetup::new(&world, None, None).expect("Setup2"));
     let stock = SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 20.0 }, Default::default());
     history.execute(&world, stock.expect("Setup2 stock"));
-    let params = OpParams::Face {
-        floor_stock: 0.0,
+    let params = OpParams::Face { floor_stock: 0.0,
         holes: Default::default(),
         blend_turns: false, blend_radius: None,
         tilt: None,

@@ -25,8 +25,7 @@ mod coaxial_hole;
 mod chord_tolerance;
 #[path = "operations/flecs_module.rs"]
 mod flecs_module;
-#[path = "operations/floor_stock_face.rs"]
-mod floor_stock_face;
+#[path = "operations/floor_stock_face.rs"] mod floor_stock_face;
 #[path = "operations/rotary_contact.rs"]
 mod rotary_contact;
 #[path = "operations/rotary_flow_spiral.rs"]
@@ -117,9 +116,7 @@ fn face_params() -> OpParams {
 }
 
 fn contour_params() -> OpParams {
-    OpParams::Contour {
-        floor_stock: 0.0,
-        tilt: None,
+    OpParams::Contour { floor_stock: 0.0, tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(10.0),
         retract_z: Height::fixed(8.0),
@@ -2623,8 +2620,7 @@ fn a_closed_chain_routes_the_boundary_path_not_a_centerline() {
             .expect("the disc is one planar face"),
     );
     let rim_id = rim_chain_of(&world, "disc");
-    let params = OpParams::Contour {
-        floor_stock: 0.0,
+    let params = OpParams::Contour { floor_stock: 0.0,
         tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(10.0),
@@ -3449,8 +3445,7 @@ fn selection_notes_report_stitching_and_extension() {
 
     // A Contour over the same picks stitches into one boundary pass, so
     // the stitch is reported; nothing was extended, so that stays unsaid.
-    let contour = OpParams::Contour {
-        floor_stock: 0.0,
+    let contour = OpParams::Contour { floor_stock: 0.0,
         tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(25.0),
@@ -3501,8 +3496,7 @@ fn selection_notes_report_stitching_and_extension() {
 
 /// Contour at the band z±1, one level pair deep enough for the fixtures.
 fn contour_at(side: Side, z: f64) -> OpParams {
-    OpParams::Contour {
-        floor_stock: 0.0,
+    OpParams::Contour { floor_stock: 0.0,
         tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(10.0),

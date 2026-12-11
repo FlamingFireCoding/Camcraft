@@ -3727,24 +3727,8 @@ impl State {
             CommandKind::PostProgramDialog => self.post_program_dialog(),
             CommandKind::PostProgramFile(path) => self.post_program_path(path),
             CommandKind::PostProgramFolder(dir) => self.post_program_folder(dir),
-            CommandKind::Undo => {
-                *self.status = match self.history.try_undo(&self.world) {
-                    Ok(true) => {
-                        self.doc_version += 1;
-                        String::from("undo")
-                    }
-                    Ok(false) => String::from("nothing to undo"),
-                    Err(why) => why.into(),
-                };
-            }
-            CommandKind::Redo => {
-                *self.status = if self.history.redo(&self.world) {
-                    self.doc_version += 1;
-                    String::from("redo")
-                } else {
-                    String::from("nothing to redo")
-                };
-            }
+            CommandKind::Undo => self.apply_undo(),
+            CommandKind::Redo => self.apply_redo(),
             CommandKind::DeleteSelected => {
                 let names = model::selected_names(&self.world);
                 let mut done = 0usize;

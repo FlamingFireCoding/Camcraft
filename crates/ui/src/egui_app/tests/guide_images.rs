@@ -285,8 +285,7 @@ fn render_all_guide_images() {
         else {
             panic!("2D Contour1 should be OpParams::Contour");
         };
-        let contour_with_lead = |lead: Lead| OpParams::Contour {
-            floor_stock: 0.0,
+        let contour_with_lead = |lead: Lead| OpParams::Contour { floor_stock: 0.0,
             stock_to_leave, clearance_z, retract_z, top_z, bottom_z, stepdown,
             feed, plunge_feed, climb, side, lead, tolerance, tab_count, tab_width,
             tab_height, entry, helix_radius, blend_turns, blend_radius, links, tilt,

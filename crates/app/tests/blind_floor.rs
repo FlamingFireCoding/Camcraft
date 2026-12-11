@@ -75,8 +75,7 @@ fn block_with_hole(floor: Option<f64>) -> Mesh {
 }
 
 fn contour_op(stepdown: f64, leave: f64) -> OpParams {
-    OpParams::Contour {
-        floor_stock: 0.0,
+    OpParams::Contour { floor_stock: 0.0,
         stock_to_leave: leave,
         clearance_z: Height::fixed(30.0),
         retract_z: Height::fixed(25.0),

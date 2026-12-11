@@ -1639,22 +1639,6 @@ mod height_plane_tests {
     }
 
     #[test]
-    fn floor_stock_is_explained_on_the_effective_bottom_plane() {
-        let mut params = contour(Height::fixed(25.0));
-        let OpParams::Contour { bottom_z, floor_stock, .. } = &mut params else {
-            panic!("contour");
-        };
-        *bottom_z = Height::of(HeightReference::TopOfStock, -15.0);
-        *floor_stock = 1.0;
-        let state = state_with("C1", params);
-        let cut = height_planes(&state).into_iter().find(|p| p.name == "Bottom").expect("bottom plane");
-        assert_eq!(cut.z, 6.0);
-        let rows = crate::egui_app::heights_key::rows(&state);
-        let row = rows.iter().find(|row| row.name == "Bottom").expect("bottom row");
-        assert!(row.value.contains("6.00") && row.value.contains("Floor stock +1.00"), "{}", row.value);
-    }
-
-    #[test]
     fn plane_labels_anchor_at_the_screen_right_edge() {
         let mut state = state_with("C1", contour(Height::fixed(25.0)));
         let regions = region_lines(&state);

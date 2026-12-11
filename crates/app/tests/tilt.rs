@@ -371,8 +371,7 @@ fn tilt_on_a_picked_selection_refuses_by_name() {
             .map(|fa| fa.id)
             .expect("a horizontal planar face"),
     );
-    let contour = |tilt: Option<Tilt>| OpParams::Contour {
-        floor_stock: 0.0,
+    let contour = |tilt: Option<Tilt>| OpParams::Contour { floor_stock: 0.0,
         tilt,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(10.0),

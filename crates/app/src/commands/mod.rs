@@ -6,6 +6,7 @@
 // M13.2: workpiece material + the feeds-and-speeds suggestion.
 pub mod accessory;
 pub mod batch;
+mod history_undo;
 pub mod builtin_vise;
 pub mod cutting_data;
 pub mod delete_entity;
@@ -402,46 +403,6 @@ impl History {
     /// change otherwise.
     pub fn undo_if_top(&mut self, world: &World, id: u64) -> bool {
         self.top_id() == Some(id) && self.undo(world)
-    }
-
-    pub fn undo(&mut self, world: &World) -> bool {
-        self.try_undo(world).unwrap_or(false)
-    }
-
-    /// Check a contiguous undo before any step changes the document.
-    #[must_use]
-    pub fn undo_refusal(&self, steps: usize) -> Option<&'static str> {
-        self.done.iter().rev().take(steps).find_map(|entry| entry.command.undo_refusal())
-    }
-
-    /// Attempt one inverse, leaving both stacks intact on refusal.
-    pub fn try_undo(&mut self, world: &World) -> Result<bool, &'static str> {
-        if let Some(why) = self.undo_refusal(1) {
-            return Err(why);
-        }
-        match self.done.pop() {
-            Some(command) => {
-                tracing::debug!("undo");
-                command.command.invert(world);
-                self.redo.push(command);
-                for frame in &mut self.groups {
-                    frame.start_len = frame.start_len.min(self.done.len());
-                }
-                Ok(true)
-            }
-            None => Ok(false),
-        }
-    }
-
-    pub fn redo(&mut self, world: &World) -> bool {
-        match self.redo.pop() {
-            Some(command) => {
-                command.command.apply(world);
-                self.done.push(command);
-                true
-            }
-            None => false,
-        }
     }
 
     /// Run a command without touching either stack. Selection is a command

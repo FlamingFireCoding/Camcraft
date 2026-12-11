@@ -68,8 +68,7 @@ fn from_ops() -> RestParams {
 }
 
 fn rough(bottom: f64) -> OpParams {
-    OpParams::Pocket {
-        floor_stock: 0.0,
+    OpParams::Pocket { floor_stock: 0.0,
         rest: None,
         blend_radius: None,
         links: Links::PLANAR,

@@ -388,34 +388,6 @@ const _: () = assert!(
     "v94 (#1449) reads as the v88 shape: map the pre-drilled only step again when PROJECT_VERSION moves"
 );
 
-/// v98 (#4718), conditional: an operation has nonzero floor stock.
-/// An older reader must refuse the file, since dropping the allowance
-/// changes the regenerated cut depth. Zero keeps the earlier format. A
-/// floor-stock file has the current PROJECT_VERSION shape plus the key,
-/// and may also hold the records of the other conditional steps
-/// (`apply.rs`). The step stands above v97 (#5455's WCS-from-pivot step) so
-/// that every earlier conditional reader refuses a floor-stock file while
-/// preserving the v92 gap.
-pub const FLOOR_STOCK_PROJECT_VERSION: u32 = 98;
-const _: () = assert!(
-    FLOOR_STOCK_PROJECT_VERSION > WCS_FROM_PIVOT_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > super::shared_geometry_dto::SHARED_GEOMETRY_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > COARSE_CAUSE_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > PREDRILLED_ONLY_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > RETRACT_FEED_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > MODEL_GROUP_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > CONTOUR_FINISH_PROJECT_VERSION
-        && FLOOR_STOCK_PROJECT_VERSION > TRUNNION_MOUNT_PROJECT_VERSION,
-    "the floor stock step of #4718 must stand above every other conditional step"
-);
-// v98 is not the next ladder number. If PROJECT_VERSION moves, a v98 file
-// (the v88 shape plus the key) would read as the new version and skip its
-// migrations. Stop the build so that a person maps v98 again.
-const _: () = assert!(
-    PROJECT_VERSION == 88,
-    "v98 (#4718) reads as the v88 shape: map the floor stock step again when PROJECT_VERSION moves"
-);
-
 /// v79 (#3368), a conditional step of the release it shipped in: only
 /// a file that held a flat or ball taper tip said 79, and an older
 /// reader had to refuse such a file rather than read the tip as sharp
@@ -442,8 +414,7 @@ pub const NEWEST_PROJECT_VERSION: u32 = {
     let coarse = if COARSE_CAUSE_PROJECT_VERSION > predrilled { COARSE_CAUSE_PROJECT_VERSION } else { predrilled };
     let shared = super::shared_geometry_dto::SHARED_GEOMETRY_PROJECT_VERSION;
     let geometry = if shared > coarse { shared } else { coarse };
-    let pivot = if WCS_FROM_PIVOT_PROJECT_VERSION > geometry { WCS_FROM_PIVOT_PROJECT_VERSION } else { geometry };
-    if FLOOR_STOCK_PROJECT_VERSION > pivot { FLOOR_STOCK_PROJECT_VERSION } else { pivot }
+    super::floor_stock_version::newest_above(geometry)
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,

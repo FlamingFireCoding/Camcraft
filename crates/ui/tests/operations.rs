@@ -927,8 +927,7 @@ fn box_run_pick(state: &State, name: &str) -> GeoSel {
 /// Type control no longer builds these over a live operation, but the
 /// refusal must stand behind the pane).
 fn contour_draft() -> OpParams {
-    OpParams::Contour {
-        floor_stock: 0.0,
+    OpParams::Contour { floor_stock: 0.0,
         tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(25.0),
