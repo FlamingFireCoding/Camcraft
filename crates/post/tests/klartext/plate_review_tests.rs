@@ -222,22 +222,13 @@ fn a_new_coolant_on_the_same_tool_stops_and_starts_the_spindle_again() {
 }
 
 #[test]
-fn a_note_between_sections_stops_the_spindle_first_and_a_note_in_a_section_does_not() {
-    let script = std::fs::read_to_string(recorded::repo().join("assets/posts/heidenhain-klartext.cps")).unwrap();
-    let mch = machine::mirror(&parse_mch(MCH).unwrap());
-    let run = |stream: &str| engine::run_with(&script, &mch, stream, &Value::Null).unwrap().program;
-    // Between the Drill and the Peck operation (same tool, so no stop would follow).
+fn a_note_between_sections_refuses_the_program_so_no_note_lands_beside_the_held_stop() {
+    // A WARN record is the only note that reaches onComment between sections, and the
+    // post's failOnWarning refuses the program: the held M9/M5 need no flush there.
     let between = CYCLES.replacen("ENDSECTION\nPARAM SetupName Setup1\nPARAM OperationName Peck", "ENDSECTION\nWARN a note\nPARAM SetupName Setup1\nPARAM OperationName Peck", 1);
     assert_ne!(between, CYCLES);
-    let b = blocks(&run(&between));
-    let note = b.iter().position(|x| x == "; a note").expect("the note");
-    assert_eq!(b[note - 2..note], ["M9", "M5"], "{b:?}");
-    // Inside the Drill operation: no stop in the middle of the operation.
-    let inside = CYCLES.replacen("Rapid X 105000 Y 30000 Z 15000\n", "Rapid X 105000 Y 30000 Z 15000\nWARN a note\n", 1);
-    assert_ne!(inside, CYCLES);
-    let nc = run(&inside);
-    let drill = &nc[nc.find("; OPERATION Drill").unwrap()..nc.find("; OPERATION Peck").unwrap()];
-    assert!(drill.contains("; a note") && !drill.contains("M5") && !drill.contains("M9"), "{drill}");
+    let err = post(MCH, &between, &Value::Null).expect_err("a note record refuses the program");
+    assert!(err.contains("a note"), "{err}");
 }
 
 #[test]

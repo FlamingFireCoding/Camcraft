@@ -23,8 +23,9 @@
    only the retract `L M140 MB MAX` (kept, because the clearance planes of two
    operations can differ). With the same tool and a new speed or coolant it
    writes M9, M5, TOOL CALL, `L M140 MB MAX`, M3 and M8 or M9, with no
-   tip-height stop: the tool did not change. A comment record, and the end of
-   the program, write the held M9 and M5 first.
+   tip-height stop: the tool did not change. The end of the program writes the
+   held M9 and M5 first. A note record between sections refuses the program
+   (failOnWarning), so the held stop needs no flush there.
 4. The tip-height stop of a NEW tool is the post option `tipHeightStop`
    (default on, so the output of a tool change does not change). Off: no
    tip-height comments and no M0 after the TOOL CALL. The stop for the manual

@@ -745,7 +745,6 @@ function onTorchOff() { refuse("unsupported torch operation"); }
 // text (including the accuracy bound) and strip control-language delimiters.
 // A WARN record still blocks the program through the failOnWarning manifest.
 function onComment(text) {
-  if (!inSection) stopSpindle();
   // Preserve word boundaries in multiline notes before the host replaces
   // non-printable characters with question marks.
   var singleLine = String(text || "").replace(/\s+/g, " ");
