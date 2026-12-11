@@ -36,7 +36,8 @@ with no floor depth, then a 0.03 / 0.05 mm dive, gave only
 The solid law already reads the allowance in two places, the raise of the
 atoms' bottoms and the radial penetration (`swept::pen`'s `cut_lo` and
 `allow`), so the engagement is measured in the same two: a tip's depth
-buys no step into a wall and a flank's bite no dive. Both are scalars of
+buys no step into a wall (pinned in `a_tip_depth_licenses_no_step_into_a_wall`)
+and a flank's bite no dive. Both are scalars of
 the start pose, so the rule does not depend on how the model is
 tessellated (an engagement per facet was weighed and dropped below). It
 can only be tighter than the #4684 budget: each is never above the finish
@@ -76,7 +77,7 @@ would be convicted. A swarf bound tied to the tool radius: see Why.
 **Cost.** Two bisections, up to about 40 zero-length edge reads
 (`SolidIndex::hits_lo`), for each envelope rapid out of a cut that is
 judged by the rapid sweep (not a lift, not a fine-bore stop) and whose
-edge touches the model at its start; two reads when it does not; one
+edge touches the model at its start; three reads when it does not; one
 when the finish budget is no larger than the gouge tolerance. No other
 rapid pays; a lift, the most common rapid out of a cut, pays nothing.
 Changing the bound later is the one constant and its pins

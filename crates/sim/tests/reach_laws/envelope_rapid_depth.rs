@@ -134,3 +134,30 @@ fn a_rapid_along_a_side_wall_bite_keeps_that_cuts_engagement() {
         assert!(!w.iter().any(|w| matches!(w, Warning::RapidInPart { .. })), "to {to:?}: {w:?}");
     }
 }
+
+/// The block with a wall standing on it whose face is at X 1.5 (X
+/// [1.5, 10], Z [4, 10]); the cut of [`out_of_a_finish_depth_cut`],
+/// 0.05 mm into the block top and clear of the wall; then one rapid to
+/// `to`.
+fn out_of_a_finish_depth_cut_by_a_wall(to: Point3) -> Vec<Warning> {
+    let mut model = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 4.0)).facets.to_vec();
+    model.extend_from_slice(&cube(Point3::new(1.5, -10.0, 4.0), Point3::new(10.0, 10.0, 10.0)).facets);
+    let end = Point3::new(0.0, 0.0, 3.95);
+    let cut = Move::new(MoveKind::Feed, Point3::new(-3.0, 0.0, 3.95), end, None);
+    judge_on(&model, vec![cut, Move::new(MoveKind::Rapid, end, to, None)])
+}
+
+#[test]
+fn a_tip_depth_licenses_no_step_into_a_wall() {
+    // PR #6586 re-check: the tip's 0.05 mm in the floor is that cut's
+    // engagement downward; the flank touched nothing, so a rapid at the
+    // cut's own depth whose flank enters the wall by 0.04 / 0.08 mm
+    // (under the 0.1 mm finish tolerance) is ours.
+    for bite in [0.04, 0.08] {
+        let w = out_of_a_finish_depth_cut_by_a_wall(Point3::new(0.5 + bite, 0.0, 3.95));
+        assert!(w.contains(&Warning::RapidInPart { at: 1 }), "bite {bite}: {w:?}");
+    }
+    // Control: along the floor short of the wall, at the cut's depth.
+    let w = out_of_a_finish_depth_cut_by_a_wall(Point3::new(0.4, 0.0, 3.95));
+    assert!(!w.iter().any(|w| matches!(w, Warning::RapidInPart { .. })), "{w:?}");
+}
