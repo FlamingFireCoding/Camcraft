@@ -63,7 +63,7 @@ use super::wcs_rotate::chunk_bounds;
 use super::PostError;
 use crate::cl::angles_to_axis;
 use crate::kinematics::{
-    forward_part, solve_g93_solved_moves, solve_path_platter, solve_path_wound, AcTrunnionConfig, G93Decision, G93Options,
+    forward_part, solve_path_platter, solve_path_wound, AcTrunnionConfig, G93Decision, G93Options,
     MachinePose, PathMove, PathOptions, SolvedMove,
 };
 use crate::machine::Machine;
@@ -361,8 +361,7 @@ fn section(
     }
     .map_err(|e| refuse(e.to_string()))?;
     within_travel(machine, &solved, &cfg.c.name).map_err(refuse)?;
-    let feeds = solve_g93_solved_moves(&solved, &limits, g93).map_err(|e| refuse(e.to_string()))?;
-    let feeds = super::trunnion_dogleg::held_rapids(&cfg, &solved, feeds, &limits, g93).map_err(refuse)?;
+    let feeds = super::trunnion_dogleg::g93_feeds(&cfg, &solved, &limits, g93).map_err(refuse)?;
     let mut segs = solved.iter().zip(feeds).peekable();
     for (k, r) in chunk.iter().enumerate() {
         let Record::Move(m) = r else {

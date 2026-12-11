@@ -16,21 +16,21 @@
 //!   a rate for each axis it moves: a straight G93 move at those rates;
 //! - refused by name, never posted as a G0 that may leave the box.
 
-use super::g93::{AxisSpeedLimits, G93Decision, G93Options, G93Timing};
+use super::g93::{solve_g93_solved_moves, AxisSpeedLimits, G93Decision, G93Options, G93Timing};
 use crate::kinematics::{forward_part, AcTrunnionConfig, MachinePose, SolvedMove};
 
 /// How far (mm) a corner may stand outside the part-frame box and count as in it.
 const BOX_TOL_MM: f64 = 1e-6;
 
-/// `feeds` (the G93 decision of each of `solved`, same order) with each held
-/// rapid proved, timed or refused.
-pub(super) fn held_rapids(
+/// The G93 decision of each of `solved` (same order), with each held rapid
+/// proved, timed or refused.
+pub(super) fn g93_feeds(
     cfg: &AcTrunnionConfig,
     solved: &[SolvedMove],
-    feeds: Vec<(usize, G93Decision)>,
     limits: &AxisSpeedLimits,
     opts: &G93Options,
 ) -> Result<Vec<(usize, G93Decision)>, String> {
+    let feeds = solve_g93_solved_moves(solved, limits, opts).map_err(|e| e.to_string())?;
     solved
         .iter()
         .zip(feeds)
