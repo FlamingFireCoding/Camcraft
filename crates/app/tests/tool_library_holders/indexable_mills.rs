@@ -8,6 +8,7 @@
 use camcraft_app::commands::{
     CreateIndexableMill, CreateOperation, GenerateOperation, History, SetStock, SetToolNumber,
 };
+use camcraft_app::component_geometry::ComponentGeometry;
 use camcraft_app::component_library::{LibraryComponent, builtins};
 use camcraft_app::links::{Approach, Links};
 use camcraft_app::machining3d::Entry3D;
@@ -134,6 +135,25 @@ fn create_indexable_mill_undo_redo_and_refusals() {
     assert!(model::find_by_name(&w, "FM50").is_none());
     assert!(h.redo(&w));
     assert!(model::find_by_name(&w, "FM50").is_some());
+}
+
+#[test]
+fn create_indexable_mill_refuses_assembly_derive_error() {
+    let (w, _h) = world_with_stock();
+    let mut broken_body = builtin_by_id("builtin:body:face-mill-50-se1204");
+    // Drop the seat frame so assembly resolution fails by name.
+    broken_body.geometry = ComponentGeometry::default();
+    let seht = builtin_by_id("builtin:insert:SEHT120408");
+
+    let err = CreateIndexableMill::new(&w, "FM50-broken", &broken_body, Some(&seht), 4, &[])
+        .err()
+        .expect("resolver error must refuse the command");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("FM50-broken") && (msg.contains("frame") || msg.contains("port") || msg.contains("assembly")),
+        "expected named resolver refusal, got: {msg}"
+    );
+    assert!(model::find_by_name(&w, "FM50-broken").is_none());
 }
 
 #[test]

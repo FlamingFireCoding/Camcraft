@@ -5,7 +5,6 @@
 
 use flecs_ecs::prelude::World;
 
-use camcraft_tools::component_geometry::ComponentGeometry;
 use camcraft_tools::milling_cutter::{MillingBody, SeatAssignment, derive_seats};
 use camcraft_tools::tool_assembly::Mount;
 
@@ -14,7 +13,7 @@ use crate::component_library::LibraryComponent;
 use crate::model;
 use crate::schema::{AssemblyLink, DocumentComponent, LibraryRef, ToolAssembly, ToolBody};
 use crate::tool_assembly::{self as ta, components, set_assembly, table_set};
-use crate::tool_body::{self, BodyFrame, build_spun};
+use crate::tool_body;
 use crate::tools::{Tool, ToolKind};
 
 /// Create an indexable mill in the document: ensures the body and insert
@@ -153,11 +152,10 @@ impl CreateIndexableMill {
         ];
 
         // Resolve body geometry through the standard assembly derivation so
-        // ToolBody matches what the collision laws judge.
-        let derived_body = ta::derive(tool_name, &tool, &links, &next_components)
-            .ok()
-            .and_then(|d| d.body)
-            .or_else(|| body_from_component(&body.geometry));
+        // ToolBody matches what the collision laws judge; refuse on any
+        // resolver error instead of hiding it behind a fallback body.
+        let derived = ta::derive(tool_name, &tool, &links, &next_components)
+            .map_err(CommandError::Invalid)?;
 
         let add_tool = AddTool::new(world, tool_name, tool)?;
         Ok(Self {
@@ -166,7 +164,7 @@ impl CreateIndexableMill {
             next_components,
             add_tool,
             assembly: ToolAssembly(links),
-            body: derived_body,
+            body: derived.body,
         })
     }
 }
@@ -228,17 +226,6 @@ fn body_row_with_seats(
         milling: Some(spec),
         ..DocumentComponent::new(comp, body.geometry.clone())
     })
-}
-
-fn body_from_component(geometry: &ComponentGeometry) -> Option<ToolBody> {
-    let b = geometry.body()?;
-    let spun = b.profile().clone();
-    let mut tb = build_spun(spun);
-    tb.source = ta::ASSEMBLY_SOURCE.to_owned();
-    if let BodyFrame::Spindle { .. } = &tb.frame {
-        return Some(tb);
-    }
-    None
 }
 
 fn base_milling_tool() -> Tool {

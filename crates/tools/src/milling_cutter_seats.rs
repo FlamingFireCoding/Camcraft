@@ -5,7 +5,7 @@
 
 use crate::component::{ComponentKind, ToolComponent};
 use crate::component_fit::check_insert_fit;
-use crate::milling_cutter::{MillingBody, MillingCutter, MillingError, derive};
+use crate::milling_cutter::{MAX_SEATS, MillingBody, MillingCutter, MillingError, derive};
 
 /// Insert assignment across a cutter body's seats: a shared group insert
 /// plus optional per-seat overrides keyed by seat port name (for example
@@ -84,6 +84,9 @@ pub fn derive_seats(
             n_usize
         }
     };
+    if count > MAX_SEATS {
+        return Err(MillingError::TooManySeats { name, count });
+    }
     let seat_labels: Vec<(String, &str)> = if body_ports.len() == 1 && count > 1 {
         let base_port = body_ports[0];
         (1..=count)

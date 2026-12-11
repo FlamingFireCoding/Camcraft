@@ -20,8 +20,8 @@ fn base_mill() -> Tool {
 
 #[test]
 fn starter_catalog_has_four_families_with_three_inserts_each() {
-    let bodies = starter_bodies();
-    let inserts = starter_inserts();
+    let bodies = starter_bodies().expect("starter bodies");
+    let inserts = starter_inserts().expect("starter inserts");
     assert_eq!(
         bodies.len(),
         4,
@@ -86,8 +86,8 @@ fn starter_catalog_has_four_families_with_three_inserts_each() {
 
 #[test]
 fn effective_teeth_and_diameter_basis_and_chip_thinning() {
-    let bodies = starter_bodies();
-    let inserts = starter_inserts();
+    let bodies = starter_bodies().expect("starter bodies");
+    let inserts = starter_inserts().expect("starter inserts");
 
     // 45-degree face mill with 4-sided SEHT120408 inserts on 4 seats -> 4 teeth, not 16.
     let face = bodies
@@ -156,8 +156,8 @@ fn effective_teeth_and_diameter_basis_and_chip_thinning() {
 
 #[test]
 fn group_assignment_per_seat_override_and_refusals() {
-    let bodies = starter_bodies();
-    let inserts = starter_inserts();
+    let bodies = starter_bodies().expect("starter bodies");
+    let inserts = starter_inserts().expect("starter inserts");
     let face = bodies
         .iter()
         .find(|b| b.family == IndexableFamily::FaceMill45)
@@ -221,4 +221,14 @@ fn group_assignment_per_seat_override_and_refusals() {
         SeatAssignment::uniform(&seht.component).with_override("CSW1_2", Some(&apmt.component));
     let err = derive_seats(&face.component, &face.milling, &bad_seat);
     assert!(matches!(err, Err(MillingError::Fit(_))), "{err:?}");
+
+    // 6. Seat count above MAX_SEATS is refused before seat-label allocation.
+    let mut huge = face.milling;
+    huge.seat_count = Some(u32::MAX);
+    let err = derive_seats(
+        &face.component,
+        &huge,
+        &SeatAssignment::uniform(&seht.component),
+    );
+    assert!(matches!(err, Err(MillingError::TooManySeats { .. })), "{err:?}");
 }

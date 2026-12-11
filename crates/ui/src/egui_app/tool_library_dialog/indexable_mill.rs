@@ -47,6 +47,9 @@ pub(super) fn window(ctx: &egui::Context, state: &mut State) {
         ui.set_width(width);
         ui.heading(TITLE);
         ui.weak("Pick a cutter body, assign an insert, and set the seat count. Incomplete or incompatible seats are refused by name.");
+        if let Some(err) = &lib.error {
+            super::super::error_text::error_text(ui, ui.visuals().error_fg_color, err);
+        }
         ui.separator();
 
         let preview = ScrollArea::vertical().id_salt("new_indexable_mill_body").max_height(max_h).show(ui, |ui| {
