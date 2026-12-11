@@ -8,7 +8,7 @@
 //! (thread_fit).
 //! Provenance: our own page law; no vendor material consulted.
 
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 use camcraft_app::commands::{AddTool, ChangeTool, CreateOperation};
 use camcraft_app::stock::StockShape;
