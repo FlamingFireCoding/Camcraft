@@ -12,8 +12,10 @@
   No sentence is on the page.
 - The reason is a row of the Issues card (level Review, fix "Choose tool",
   the shared key shape of #6295). It follows the committed operation. The
-  rows are built once per edit revision, in the cache of #6219
-  (`checks_cache`), and the cache holds the current revision only.
+  row text is built only when its inputs change: the cache key is the
+  tool's name, width and kind, the pitch and the tolerance, not `doc_version`.
+  Entries of a deleted operation are dropped on each collect. The cache
+  lives in the owner of #6219 (`checks_cache`).
 - Generate refuses the same pairs with the same text. No toolpath and no
   G-code changes. The one difference is for a NaN: the predicate answers
   "does not fit", where the old inline `>=` answered "fits". A NaN never
@@ -28,7 +30,7 @@ failed generation. The link is the existing Choose-tool fix.
 - Putting the check in `tool_problem`: that law gates generation and the
   post, so the check would move a refusal to a new door.
 - A sentence under the field: the owner rules forbid it.
-- A new cache key: the rows use the edit revision, as the setup rows do.
+- The edit revision (`doc_version`) as the key: `crates/ui/AGENTS.md` forbids it alone.
 - The MCP edit reply: `MCP: none`. A follow-up may add the advice there, as
   the 2D Pocket's advice is.
 

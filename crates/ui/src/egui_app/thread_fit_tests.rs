@@ -10,7 +10,7 @@
 
 use egui_kittest::kittest::Queryable;
 
-use camcraft_app::commands::{AddTool, CreateOperation};
+use camcraft_app::commands::{AddTool, ChangeTool, CreateOperation};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 
@@ -82,7 +82,27 @@ fn a_pitch_the_insert_is_wider_than_shows_the_word_then_the_reason_on_the_card()
     assert!(h.query_by_label(WORD).is_none(), "a fitting draft shows no word");
     apply(&mut h);
     assert!(thread_rows(h.state()).is_empty(), "the fixed pair leaves no row");
-    assert_eq!(h.state().checks_cache.thread_fit.len(), 0, "and no cached row");
+}
+
+#[test]
+fn a_deleted_operation_and_a_new_document_leave_no_cache_entry() {
+    let mut h = page(opened(1.2));
+    h.run();
+    edit_number(&mut h, "Pitch", "1.0");
+    apply(&mut h);
+    assert_eq!(thread_rows(h.state()).len(), 1);
+    assert_eq!(h.state().checks_cache.thread_fit.len(), 1, "one entry for the one threading op");
+    let st = h.state_mut();
+    st.pending.push_back(CommandKind::DeleteOperation("Op".into()));
+    st.drain_actions();
+    assert!(thread_rows(h.state()).is_empty(), "a deleted operation leaves no row");
+    assert_eq!(h.state().checks_cache.thread_fit.len(), 0, "and no entry");
+    // A document that is opened later: the world is replaced and nothing stays.
+    let st = h.state_mut();
+    st.world = camcraft_app::world::new_world();
+    st.doc_version += 1;
+    assert!(thread_rows(h.state()).is_empty());
+    assert_eq!(h.state().checks_cache.thread_fit.len(), 0);
 }
 
 #[test]
@@ -109,4 +129,27 @@ fn the_row_is_built_once_per_edit_revision() {
     }
     assert_eq!(ThreadFitRows::builds(), before, "still frames build no row");
     assert_eq!(h.state().checks_cache.thread_fit.len(), 1);
+    // A changed input builds once: the tool's width follows the key, not the edit revision.
+    edit_number(&mut h, "Pitch", "2.0");
+    apply(&mut h);
+    assert!(thread_rows(h.state()).is_empty());
+    assert_eq!(ThreadFitRows::builds(), before + 1, "one changed input, one build");
+}
+
+#[test]
+fn a_regrind_of_the_insert_changes_the_row_through_the_tool_width() {
+    let mut h = page(opened(1.2));
+    h.run();
+    edit_number(&mut h, "Pitch", "1.0");
+    apply(&mut h);
+    assert_eq!(thread_rows(h.state()).len(), 1);
+    let before = ThreadFitRows::builds();
+    let st = h.state_mut();
+    let mut narrow = camcraft_app::model::find_by_name(&st.world, "TD-1732-60")
+        .and_then(|e| camcraft_app::model::tool_of(&st.world, &e))
+        .expect("the insert");
+    narrow.width = 0.4;
+    st.history.execute(&st.world, ChangeTool::new(&st.world, "TD-1732-60", narrow).expect("a sane insert"));
+    assert!(thread_rows(h.state()).is_empty(), "a narrow re-grind: the row goes");
+    assert_eq!(ThreadFitRows::builds(), before + 1, "one changed tool, one build");
 }
