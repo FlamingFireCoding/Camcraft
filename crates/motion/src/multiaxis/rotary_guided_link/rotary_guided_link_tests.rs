@@ -6,7 +6,8 @@
 //! mutation that lets either pass every chain turns these red. And
 //! the whole link read (`end_ramp`): a face square to the tangent of
 //! the ball's travel, at its equator, sends the link to the hop by
-//! the contact guard alone.
+//! the contact guard alone, and a flank too steep to ride sends it to
+//! the hop by the jump law alone.
 //!
 //! Provenance: our own fixture (a faceted cylinder about world Z).
 
@@ -125,6 +126,11 @@ fn lug(th: f64, z0: f64, z1: f64) -> Vec<Triangle> {
 /// link read: the push-out, the contact guard, the walk, the jump law
 /// and the proof.
 fn link_over(facets: &[Triangle]) -> Result<PassOut, String> {
+    link_to(facets, 0.2)
+}
+
+/// [`link_over`] from azimuth 0 to `to`.
+fn link_to(facets: &[Triangle], to: f64) -> Result<PassOut, String> {
     let (ax, r) = (z_axis(), 2.0);
     let b = basis(&ax).expect("the basis");
     let drop = RadialDrop::new(facets, &ax, r).expect("the drop");
@@ -145,7 +151,7 @@ fn link_over(facets: &[Triangle]) -> Result<PassOut, String> {
         tol: 0.01,
     };
     let end = |off: f64| field.ball(20.0, twist.phi(20.0) + off).expect("a station").expect("solid");
-    end_ramp(&lp, (end(0.0), 0.0), (end(0.2), 0.2), 2)
+    end_ramp(&lp, (end(0.0), 0.0), (end(to), to), 2)
 }
 
 #[test]
@@ -165,4 +171,40 @@ fn a_face_at_the_balls_equator_sends_the_link_to_the_hop() {
         Err(e) => e,
     };
     assert!(e.contains("the link touches the part at or above the ball's equator at axial station 20.000 mm"), "{e}");
+}
+
+/// A pad prism over stations 10 to 30 whose section rises from radius
+/// 9.5 at azimuth 0.2 to radius 14 at azimuth 0.3 (a flank about 75
+/// degrees steep: below the ball's equator, steeper than the jump law
+/// lets a link ride) and runs flat at radius 14 to azimuth 0.8.
+fn ramp_pad() -> Vec<Triangle> {
+    let q = |rho: f64, th: f64, z: f64| Point3::new(rho * th.cos(), rho * th.sin(), z);
+    let sec = [(9.5, 0.2), (14.0, 0.3), (14.0, 0.8), (9.5, 0.8)];
+    let c: Vec<Point3> = sec.iter().map(|&(rho, th)| q(rho, th, 10.0)).collect();
+    let d: Vec<Point3> = sec.iter().map(|&(rho, th)| q(rho, th, 30.0)).collect();
+    let mut f = Vec::new();
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        f.push(Triangle::new(c[i], d[i], d[j]));
+        f.push(Triangle::new(c[i], d[j], c[j]));
+    }
+    f.extend([Triangle::new(c[0], c[2], c[1]), Triangle::new(c[0], c[3], c[2])]);
+    f.extend([Triangle::new(d[0], d[1], d[2]), Triangle::new(d[0], d[2], d[3])]);
+    f
+}
+
+#[test]
+fn a_link_that_rides_up_a_steep_flank_is_refused_as_a_wall() {
+    // Up the pad's flank the ball centre climbs about 4.5 mm over
+    // about 1.2 mm of travel: every station is pushed out, below the
+    // equator and proved, so only the jump law, read on the link's own
+    // travel, refuses it.
+    let mut padded = cylinder();
+    padded.extend(ramp_pad());
+    let e = match link_to(&padded, 0.5) {
+        Ok(out) => panic!("the link up the flank stayed in the cut: {} stations", out.centers.len()),
+        Err(e) => e,
+    };
+    assert!(e.contains("within half a ball radius of travel"), "{e}");
+    assert!(e.contains("more than the 2.000 mm ball radius - a wall"), "{e}");
 }

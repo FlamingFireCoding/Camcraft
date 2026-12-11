@@ -2,8 +2,11 @@
 
 **What was decided**
 
-1. **Stacked on #6461.** The branch starts from the #6461 kernel head
-   (`84e77f3e4`, itself stacked on #6299). It merges after #6461.
+1. **Stacked on the kernel PR #6576.** The branch started from the
+   #6461 kernel (`84e77f3e4`) and has merged the kernel PR #6576 up to
+   its head `cccff3a6e`; #6576 is itself stacked on #6299. This PR
+   merges after #6576 and #6299. The containment PR #6580 (#6466) is
+   restacked on this one and merges after it.
 2. **A new enum, not `RotaryLinkStyle`.** `RotaryGuidedParams` gets one
    field, `links: RotaryGuidedLinks`, with `OneWay` (the default),
    `BothWays` and `Spiral`. The app adds the option with a one-line
@@ -58,6 +61,13 @@
    depth-cap branch (which accepts down to the bare ball with no drift
    term). There it turns a whole-program refusal into a hop for one
    link.
+
+9. **An end link that leaves a containment band hops.** With the
+   radial band of #6466, an end link that blends and proves can still
+   ride the ground the band leaves uncut (1.91 mm outside the band on
+   the screw section). The containment PR (#6580, restacked on this
+   one) carries `Band::holds` in `end_ramp` and its test; this PR has
+   no band.
 
 **Why**
 
