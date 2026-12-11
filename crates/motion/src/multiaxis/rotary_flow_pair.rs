@@ -90,6 +90,31 @@ pub(super) fn rotated_closed(pts: &[Point3], j: usize) -> Vec<Point3> {
     out
 }
 
+/// Band `k`'s second boundary as the band loop cuts it (#6076, the
+/// oval part's tool-no-fit): the next track, re-anchored vertex to
+/// vertex when both picked chains are closed rings
+/// ([`reanchor_pair`]). The single-chain lap keeps its own second
+/// boundary - the made-up lap, where `clean` has no entry to index.
+/// The band loop's whole #6076 wiring is this one call, so
+/// `rotary_flow.rs` stays at main's length (AGENTS.md 400-line files).
+#[allow(clippy::too_many_arguments)] // the pairing needs both chains, both unwrapped reads, the frame and the notes
+pub(super) fn second_boundary(
+    lap: bool,
+    k: usize,
+    tracks: &[Unwrapped],
+    clean: &[Vec<Point3>],
+    ax: &Axis,
+    basis: &Basis,
+    eps2: f64,
+    notes: &mut Vec<String>,
+) -> Unwrapped {
+    let mut b = tracks[k + 1].clone();
+    if !lap {
+        reanchor_pair(k, &tracks[k], &mut b, &clean[k], &clean[k + 1], ax, basis, eps2, notes);
+    }
+    b
+}
+
 /// Pair two band boundaries. When BOTH picked chains are closed
 /// rings, re-anchor the second chain's walk at its own vertex
 /// standing nearest the first chain's start azimuth (the law and its
@@ -102,10 +127,10 @@ pub(super) fn rotated_closed(pts: &[Point3], j: usize) -> Vec<Point3> {
 /// Otherwise `b` stays byte for byte the shipped pick: an open
 /// chain's start is its own endpoint, and an already-paired walk
 /// (`j = 0`) is the digest pins' own read. The single-chain lap case
-/// stays with the caller: its second boundary is the made-up lap and
-/// `clean` has no entry to index.
+/// stays with [`second_boundary`]: its second boundary is the made-up
+/// lap and `clean` has no entry to index.
 #[allow(clippy::too_many_arguments)] // the pairing needs both chains, both unwrapped reads, the frame and the notes
-pub(super) fn reanchor_pair(
+fn reanchor_pair(
     k: usize,
     a: &Unwrapped,
     b: &mut Unwrapped,
