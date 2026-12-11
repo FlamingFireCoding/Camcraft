@@ -176,3 +176,45 @@ The findings were file shape, not behavior (AGENTS.md **400-line files**;
   top. The file came under 400 lines (399) by factoring the band width and
   full-wrap assertions - stated byte for byte the same - into one
   documented helper shared by the three pins that owe it.
+
+## #6076 - round-4 review (m3-tnancy, head 553e0682b): the domain reads move to the kernel, the wiring shrinks
+
+Three SHOULD-FIX findings, all file shape and crate placement; no
+behavior change (AGENTS.md **400-line files**; **`app` holds the
+document**).
+
+- **`closure_notes`, `azimuth_step` and `densify` move to
+  `camcraft-motion`** as the new sibling module
+  `crates/motion/src/multiaxis/rotary_flow_closure.rs` (with
+  `CLOSURE_TOL_TURNS`), next to the `side_turns` read they rest on; they
+  read only points and an `Axis`. Bodies moved verbatim. Exported:
+  `closure_notes` and `densify_sides` (renamed from `densify`: a bare
+  `densify` at `multiaxis` level would read as any kind's). The one
+  signature change: `closure_notes` takes the side's name as a
+  `Fn(usize) -> String`, because the panel naming (`side_label`) is the
+  app's and the UI reads it from there. The app passes `side_label`, so
+  the note text is byte for byte the same. Their three unit pins
+  (`a_run_inside_the_step_is_left_byte_for_byte`,
+  `a_run_wider_than_the_step_is_filled_on_its_edge`,
+  `the_closure_margin_holds_across_its_range`) move with them to
+  `rotary_flow_closure_tests.rs` (the `#[path]` sibling pattern of
+  `rotary_flow_pair_tests.rs`). `join_sides`, `side_chains`,
+  `rotary_flow_sides`, `side_label` and `prepare` stay in the app: they
+  read the world or name the panel's sides. Dropped: adding them to
+  `rotary_flow_pair.rs` (it would pass 300 lines and mix pairing with the
+  closure account), and moving `side_label` to the kernel too (it is the
+  panel's naming, and the UI already imports it from the app).
+- **`rotary_flow.rs` returns to main's length (522).** The band loop's
+  whole #6076 wiring is now one line,
+  `rotary_flow_pair::second_boundary(lap, k, &tracks, &clean, ...)`, which
+  replaces the loop's own `tracks[k + 1].clone()`; the `!lap` guard and
+  the `reanchor_pair` call moved behind it. Dropped: splitting
+  `rotary_flow.rs` along another seam (a refactor of shipped safety code
+  this PR does not need).
+- **`generate.rs` grows by 3 lines, not 16** (the round-1 SHOULD-FIX):
+  `side_chains::prepare` takes the chains by value and returns them with
+  every #6076 note (the sides note first, then the closure notes - the
+  order the program always carried), pushed after the kernel's own.
+
+**Cost to change later:** none new; the closure tolerance is still one
+constant, now `rotary_flow_closure::CLOSURE_TOL_TURNS`.

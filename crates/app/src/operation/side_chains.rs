@@ -28,9 +28,6 @@
 
 use super::*;
 
-/// One full turn, in radians: the azimuth step's period.
-const TAU: f64 = std::f64::consts::TAU;
-
 /// The endpoint key: one coordinate quantized to the micron, the
 /// corner-lattice dust two reads of one vertex differ by. The 2D
 /// chain machinery's own law (`boundary_chains::qkey`), spelled for a
@@ -169,133 +166,6 @@ pub(super) fn side_chains(
     Ok(chains)
 }
 
-/// How far from a whole turn a side's winding may sit and still
-/// close (#6076, turns). The closure is the ANGULAR EXTENT, never the
-/// endpoints: a closed ring's unwrapped extent is exact to the vertex
-/// dust, a helical edge that runs one pitch is exact to the mesh
-/// tessellation's float, and an open loop leaves the one facet step
-/// its own closing edge would span. A twentieth of a turn (18 deg) is
-/// far above every one of those and far below any partial arc a pick
-/// could mean - the smallest partial that matters is a quarter turn.
-pub(super) const CLOSURE_TOL_TURNS: f64 = 0.05;
-
-/// The closure account of the grouped sides (#6076, the maintainer's
-/// second decision): each side is measured by its ANGULAR EXTENT
-/// about `ax` - the unwrap's own turns law, the same read the band
-/// cut walks (`crate::multiaxis::side_turns`). A side that winds a
-/// whole number of turns closes and the band covers the full wrap; a
-/// side that does not - the partial arc - refuses the full wrap BY
-/// NAME, and the operation falls back to the lap band between the
-/// sides as picked, the note naming the fallback. A side the read
-/// cannot measure (an off-model or on-axis pick) is left to the
-/// kernel's own refusals, which name it at its own vertex.
-pub(super) fn closure_notes(chains: &[Vec<Point3>], ax: &crate::multiaxis::axis::Axis) -> Vec<String> {
-    let mut out = Vec::new();
-    for (si, ch) in chains.iter().enumerate() {
-        let Some(t) = crate::multiaxis::side_turns(ch, ax) else {
-            continue;
-        };
-        let n = t.round();
-        if n != 0.0 && (t - n).abs() <= CLOSURE_TOL_TURNS {
-            continue;
-        }
-        let side = side_label(si);
-        out.push(format!(
-            "Rotary Flow: {side} winds {t:.2} turns about the axis - not a whole number of \
-             turns, so it does not close for the full wrap; the band falls back to the lap \
-             band between the sides as picked"
-        ));
-    }
-    out
-}
-
-/// The azimuth step a side chain is walked at (#6076). The flow
-/// pass's pose is the radial about the axis, so one emitted move's
-/// pose swing is the azimuth span it covers, and the swept-ball guard
-/// charges that swing (`r·(1-cos(θ/2))`, rotary_flow_guard) against
-/// the push-out's chord budget. A move kept within this step charges
-/// at most half the budget - the step is `2·acos(1 - tol/(2r))` over
-/// the flow pass's own chord tolerance (`ARC_FIT_TOL`, the same
-/// number the kernel chords the band with). The shipped fixtures'
-/// lattices run coarser than this and pass the guard; the step bites
-/// only the sparse chains a CAD import leaves, a straight wall's two
-/// endpoints above all, whose one move would swing a whole flank.
-pub(super) fn azimuth_step(r: f64) -> f64 {
-    let tol = crate::machining2d::ARC_FIT_TOL;
-    if !(r.is_finite() && r > 0.0) {
-        return 0.0;
-    }
-    2.0 * (1.0 - tol / (2.0 * r)).clamp(-1.0, 1.0).acos()
-}
-
-/// The side chains walked at the pose-safe azimuth step: between two
-/// consecutive points that wind farther apart than the step, the
-/// straight run between them is filled with the points at the step.
-/// Every consecutive pair of a side chain is a mesh edge of the pick
-/// (the feature walk and the joins both ride edges), so the inserts
-/// stand on the model the guard proves against. A chain whose points
-/// already wind inside the step comes out byte for byte the same.
-pub(super) fn densify(chains: &mut [Vec<Point3>], ax: &crate::multiaxis::axis::Axis, r: f64) {
-    let step = azimuth_step(r);
-    if !(step.is_finite() && step > 1e-9) {
-        return;
-    }
-    // Any right-handed pair about the axis serves: the step counts on
-    // azimuth DIFFERENCES, and a difference is invariant under a
-    // rotation of the basis about the axis.
-    let any = if ax.dir.z.abs() < 0.9 {
-        Point3::new(0.0, 0.0, 1.0)
-    } else {
-        Point3::new(1.0, 0.0, 0.0)
-    };
-    let c = ax.dir.cross(any);
-    let len = c.dot(c).sqrt();
-    if !(len.is_finite() && len > 1e-12) {
-        return;
-    }
-    let e1 = Point3::new(c.x / len, c.y / len, c.z / len);
-    let e2 = ax.dir.cross(e1);
-    let az = |q: &Point3| -> Option<f64> {
-        let d = *q - ax.origin;
-        let s = d.dot(ax.dir);
-        let w = d - Point3::new(ax.dir.x * s, ax.dir.y * s, ax.dir.z * s);
-        let rr = w.dot(w);
-        (rr > 1e-24).then(|| w.dot(e2).atan2(w.dot(e1)))
-    };
-    for ch in chains.iter_mut() {
-        if ch.len() < 2 {
-            continue;
-        }
-        let mut out: Vec<Point3> = Vec::with_capacity(ch.len() * 2);
-        for w in ch.windows(2) {
-            let (a, b) = (w[0], w[1]);
-            out.push(a);
-            // The run's own unwound azimuth span (a segment longer
-            // than half a turn is not a lattice read; it is left as
-            // it stands, the kernel's own laws own it).
-            let (Some(t0), Some(t1)) = (az(&a), az(&b)) else {
-                continue;
-            };
-            let t1u = t1 + TAU * ((t0 - t1) / TAU).round();
-            let span = (t1u - t0).abs();
-            if !span.is_finite() || span <= step {
-                continue;
-            }
-            let n = (span / step).ceil() as usize;
-            for i in 1..n {
-                let f = i as f64 / n as f64;
-                out.push(Point3::new(
-                    a.x + (b.x - a.x) * f,
-                    a.y + (b.y - a.y) * f,
-                    a.z + (b.z - a.z) * f,
-                ));
-            }
-        }
-        out.push(ch[ch.len() - 1]);
-        *ch = out;
-    }
-}
-
 /// Which side each Rotary Flow pick belongs to, as the generation walk
 /// groups them: one entry per pick, "Side A", "Side B", ... in the
 /// grouping order; `None` for a pick the walk cannot resolve. The
@@ -337,26 +207,28 @@ fn group_names(world: &World, items: &[GeoSel], kind: &str, name: fn(usize) -> S
 }
 
 /// The generation arm's one call on the grouped sides (#6076): the
-/// closure account first (the notes a side that does not wind a
-/// whole number of turns demands, measured on the chains as
-/// resolved), then the pose-safe walk (the chains densified at the
-/// azimuth step, in place). generate.rs carries neither the read
-/// nor the densify - just this call and [`sides_note`].
+/// program's own sides note and the closure account (the notes a side
+/// that does not wind a whole number of turns demands, measured on the
+/// chains as resolved - the kernel's `closure_notes`), then the
+/// pose-safe walk (the chains densified at the kernel's azimuth step,
+/// `densify_sides`). generate.rs carries neither the reads nor the
+/// densify - just this call, and the notes pushed after the kernel's.
 pub(super) fn prepare(
-    chains: &mut [Vec<Point3>],
+    mut chains: Vec<Vec<Point3>>,
     ax: &crate::multiaxis::axis::Axis,
     r: f64,
-) -> Vec<String> {
-    let notes = closure_notes(chains, ax);
-    densify(chains, ax, r);
-    notes
+) -> (Vec<Vec<Point3>>, Vec<String>) {
+    let mut notes = vec![sides_note(chains.len())];
+    notes.extend(crate::multiaxis::closure_notes(&chains, ax, side_label));
+    crate::multiaxis::densify_sides(&mut chains, ax, r);
+    (chains, notes)
 }
 
 /// The program's own sides note: the picked chains group into N
 /// side(s) - Side A, Side B, ... in the grouping order (the same
 /// names the panel's chips read through [`rotary_flow_sides`]).
 #[must_use]
-pub(super) fn sides_note(n: usize) -> String {
+fn sides_note(n: usize) -> String {
     let sides: Vec<String> = (0..n).map(side_label).collect();
     format!(
         "Rotary Flow: the picked chains group into {n} side{} - {}",
