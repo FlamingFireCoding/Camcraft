@@ -23,10 +23,9 @@ use std::process::{Command, Output};
 #[cfg(unix)]
 #[path = "cli/symlink_install.rs"]
 mod symlink_install;
-// #6462: the Rotary Guided fixture for the process lane.
-#[allow(dead_code)]
-#[path = "common/twisted_bar.rs"]
-mod twisted_bar;
+// #6462: Rotary Guided through the process lane.
+#[path = "cli/rotary_guided.rs"]
+mod rotary_guided;
 
 fn tmp(tag: &str, ext: &str) -> PathBuf {
     let mut p = std::env::temp_dir();
@@ -130,25 +129,6 @@ fn process_lane_loads_generates_and_posts_the_project() {
     let text = String::from_utf8_lossy(&o.stdout);
     assert!(text.contains("\"ok\":true"), "verify's answer is on stdout: {text}");
     assert!(text.contains("\"status\":\"ok\""), "the report speaks a fresh op: {text}");
-}
-
-#[test]
-fn process_lane_generates_and_posts_rotary_guided_with_no_special_case() {
-    // #6462: the twisted bar's guided passes on the microARC's A,
-    // through the PathPilot post - the CLI's process lane as is.
-    let world = twisted_bar::world_on(0, twisted_bar::hand_change, twisted_bar::guided(0.0, None), "Tormach 770MX + microARC 4");
-    let cmd = camcraft_app::commands::SelectPost::new(&world, camcraft_app::schema::PostRef::Named("Tormach PathPilot".into()));
-    History::default().execute(&world, cmd.expect("post"));
-    let proj = tmp("guided", "camproj");
-    project::save(&world, &proj).expect("save fixture");
-    let nc = tmp("guided", "nc");
-    let o = cli_str(&["process", proj.to_str().unwrap(), "-o", nc.to_str().unwrap()]);
-    assert_eq!(code(&o), 0, "{:?}", String::from_utf8_lossy(&o.stderr));
-    let program = std::fs::read_to_string(&nc).expect("the -o lane posts");
-    assert!(program.contains("ROTARY GUIDED"), "the section names the kind");
-    assert!(program.lines().any(|l| l.starts_with("G93 G1") && l.contains(" A")), "the passes turn A");
-    let _ = std::fs::remove_file(&proj);
-    let _ = std::fs::remove_file(&nc);
 }
 
 #[test]

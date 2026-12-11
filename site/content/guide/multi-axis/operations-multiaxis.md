@@ -509,14 +509,15 @@ fitted to the model. A **Lateral shift** needs a stated axis.
 | Heights | Retract radius | off: links at the clearance radius |
 | Passes | Rotation axis | follows the machine |
 | Passes | Lateral shift | 0: the ball stands over the axis |
-| Passes | Stepover | Auto: by the scallop law; a stated value is the spacing at the largest radius |
+| Passes | Stepover | Auto: by the scallop law; a stated value is the largest distance between neighbouring passes' ball centres, at every station (the passes are spaced unevenly) |
 | Passes | Cusp height | 0.05: the scallop budget between passes |
 | Passes | Axial window | off: the whole part along the axis; from and to in mm along the axis from the work offset origin |
 | Feeds | Feed / Plunge feed / Climb milling | 1200 / 300 / on |
 
 The tool stands on the radial from the axis. Lead and lag are not
 available on this kind yet; a project that states them is refused by
-name.
+name, and the Passes tab then shows the two angles so you can set them
+to 0.
 
 **Common refusals:** "Rotary Guided machines picked edge chains - pick
 them in the Geometry section, ..."; "Rotary Guided needs a ball-nose tool,

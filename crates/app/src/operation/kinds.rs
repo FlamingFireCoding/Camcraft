@@ -1741,27 +1741,6 @@ fn seed_rotary_flow(c: &Carried) -> OpParams {
     }
 }
 
-/// The guided seed (#6462): Rotary Flow's pace and heights - a ball
-/// nose, climb on, Lift links - with no axial window (the model's
-/// whole axial extent) and the radial pose (lead and lag at zero).
-fn seed_rotary_guided(c: &Carried) -> OpParams {
-    OpParams::RotaryGuided {
-        tolerance: 0.05,
-        stepover: None,
-        clearance_z: c.clearance,
-        retract_z: None,
-        feed: c.feed,
-        plunge_feed: c.plunge,
-        climb: true,
-        lateral_shift: 0.0,
-        axial_window: None,
-        lead_deg: 0.0,
-        lag_deg: 0.0,
-        max_tilt_deg: 90.0,
-        stated_axis: None,
-    }
-}
-
 /// The stage E3 seed: the pocket ladder's numbers verbatim - the
 /// stamp moves no position, so the draft rule reads the SAME carried
 /// stepover/stepdown/strategy the plain pocket does - crossed with
@@ -2788,7 +2767,7 @@ impl KindInfo {
             // cylinders - so the radial field judges it the same way.
             mode: Mode::Rotary,
             section: Section::MultiAxis,
-            seed: seed_rotary_guided,
+            seed: super::rotary_guided_arm::seed_rotary_guided,
             tool_kinds: tk::BALL,
         },
     ];

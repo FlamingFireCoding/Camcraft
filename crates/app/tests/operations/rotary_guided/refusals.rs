@@ -12,8 +12,13 @@
 //! - Lead or lag is refused (the radial pose, until #6467's shank sweep).
 //! - A flat tool, a lateral shift on a fitted axis, and a line the
 //!   machine states no rotary on are refused by name.
+//! - On a mill-turn's spindle C, the first rapid from the turret's
+//!   index position (#3096, `rotary_traverse::judge_about`) is judged:
+//!   a fixed steady on the station line refuses it by name; the same
+//!   steady opposite the station leaves the program standing.
 
-use camcraft_app::commands::{History, LoadMachine};
+use camcraft_app::commands::{History, LoadMachine, SetFixtureFixed, TagFixture};
+use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::machine::{AxisLimits, Machine};
 use camcraft_app::operation::OpParams;
 use flecs_ecs::prelude::World;
@@ -21,8 +26,9 @@ use flecs_ecs::prelude::World;
 use super::{MICROARC, generate};
 use crate::common::twisted_bar::{self, guided, hand_change, screw};
 
-/// A mill-turn bench whose spindle C about Z states `travel` and a rate.
-fn bench(travel: (f64, f64)) -> Machine {
+/// A mill-turn bench whose spindle C about Z states `travel` (None:
+/// continuous) and a rate.
+fn bench(travel: Option<(f64, f64)>) -> Machine {
     let lin = |n: &str| AxisLimits { name: n.into(), feed: Some(4000.0), ..Default::default() };
     Machine {
         model: "Bench mill-turn".into(),
@@ -35,7 +41,7 @@ fn bench(travel: (f64, f64)) -> Machine {
                 name: "C".into(),
                 rotary: true,
                 axis: Some([0.0, 0.0, 1.0]),
-                travel: Some(travel),
+                travel,
                 feed: Some(3600.0),
                 rapid: Some(7200.0),
                 ..Default::default()
@@ -54,7 +60,7 @@ fn screw_on(travel: (f64, f64)) -> World {
         *retract_z = None;
     }
     twisted_bar::world(2, screw, p, |w, h: &mut History| {
-        h.execute(w, LoadMachine::new(w, "millturn.mch".into(), Some(bench(travel))).expect("bench"));
+        h.execute(w, LoadMachine::new(w, "millturn.mch".into(), Some(bench(Some(travel)))).expect("bench"));
     })
 }
 
@@ -147,4 +153,49 @@ fn a_limited_a_travel_on_the_microarc_blocks_the_post_by_name() {
     let _ = std::fs::remove_file(&out);
     let why = posted.expect_err("a pass past the A travel posted");
     assert!(why.contains("post blocked") && why.contains("the travel is -30.000..30.000"), "{why}");
+}
+
+/// The standing hand-change bar on the bench's continuous C.
+fn standing_on_bench() -> World {
+    twisted_bar::world(2, hand_change, guided(0.0, None), |w, h: &mut History| {
+        h.execute(w, LoadMachine::new(w, "millturn.mch".into(), Some(bench(None))).expect("bench"));
+    })
+}
+
+/// The standing bar on the bench with a fixed 4 mm steady at machine
+/// X `x`, on Y0, 80 mm long along Z (any first point's height).
+fn steady_at(x: f64) -> World {
+    let world = standing_on_bench();
+    let mut h = History::default();
+    let e = camcraft_app::model::spawn(&world, "Steady1");
+    let (lo, hi) = (Point3::new(x - 2.0, -2.0, -40.0), Point3::new(x + 2.0, 2.0, 40.0));
+    camcraft_app::model::set_facets(&world, &e, cube(lo, hi).facets.to_vec().into());
+    camcraft_app::model::set_rev(&world, &e, 1);
+    h.execute(&world, TagFixture::new(&world, "Steady1", None).expect("tagged"));
+    h.execute(&world, SetFixtureFixed::new(&world, "Steady1", true).expect("declared fixed"));
+    world
+}
+
+#[test]
+fn a_steady_on_the_turret_station_line_refuses_the_first_rapid_by_name() {
+    // #3096 for this kind: on the spindle C the lathe post turns C to
+    // the first point with the turret at its index position, then
+    // rapids X and Z in along the +X station line. A fixed steady out
+    // on that line, 150 mm past the clearance radius and long enough
+    // along Z to stand at any first point's height, is in that rapid.
+    // One generate each keeps these in the quick lane.
+    let world = steady_at(175.0);
+    let why = generate(&world).map(|_| ()).expect_err("the steady holds the first rapid");
+    for text in ["Rotary Guided: the first rapid comes from the turret's index position", "a fixed fixture"] {
+        assert!(why.contains(text), "{text}: {why}");
+    }
+}
+
+/// The control: the same steady opposite the station (machine -X)
+/// never stands in the rapid - fixed steel is read where it stands.
+#[test]
+fn the_same_steady_opposite_the_station_leaves_the_program_standing() {
+    let world = steady_at(-175.0);
+    let (path, _) = generate(&world).unwrap_or_else(|e| panic!("off the station the rapid is clear: {e}"));
+    assert!(path.moves[0].rotary.is_some(), "the path states the spindle C");
 }

@@ -39,6 +39,47 @@ pub struct RotaryGuidedDto {
 }
 
 impl RotaryGuidedDto {
+    /// The op's numbers as keys: a 0 shift is not written. A non-guided
+    /// `p` is read through the kind's retype, as `ProbeDto` does.
+    pub(super) fn from_op(p: &OpParams) -> Self {
+        let OpParams::RotaryGuided {
+            tolerance,
+            stepover,
+            clearance_z,
+            retract_z,
+            feed,
+            plunge_feed,
+            climb,
+            lateral_shift,
+            axial_window,
+            lead_deg,
+            lag_deg,
+            max_tilt_deg,
+            stated_axis,
+        } = p
+        else {
+            return Self::from_op(&crate::operation::retype_params(
+                p,
+                crate::operation::OpType::RotaryGuided.ordinal(),
+            ));
+        };
+        RotaryGuidedDto {
+            tolerance: *tolerance,
+            stepover: *stepover,
+            clearance_z: (*clearance_z).into(),
+            retract_z: (*retract_z).map(Into::into),
+            feed: *feed,
+            plunge_feed: *plunge_feed,
+            climb: *climb,
+            lateral_shift: (*lateral_shift != 0.0).then_some(*lateral_shift),
+            axial_window: *axial_window,
+            lead_deg: *lead_deg,
+            lag_deg: *lag_deg,
+            max_tilt_deg: *max_tilt_deg,
+            stated_axis: *stated_axis,
+        }
+    }
+
     pub(super) fn to_params(&self) -> OpParams {
         OpParams::RotaryGuided {
             tolerance: self.tolerance,
