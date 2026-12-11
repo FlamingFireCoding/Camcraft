@@ -5,12 +5,11 @@
 1. **Stacked on #6299.** The kernel reads the #6288 cut-sense law
    (`rotary_flow_sense.rs`), which exists only on PR #6299. This branch
    starts from that PR's head (`d71414eeb`) with `origin/main` merged
-   in, last at `dfa3c48c1` (**Overlapping issues stack**). PR #6356 (#6323)
-   and PR #6335 (#6324) also change `rotary_flow_emit.rs`, but this slice
-   needs neither, and a branch can stack on one parent only. Their lines
-   and this branch's emitter lines do not touch, so this PR merges after
-   them (`Merge after #6356`, `Merge after #6335`) and takes
-   `origin/main` then.
+   in (**Overlapping issues stack**), and it merges after #6299. PR
+   #6356 (#6323) and PR #6335 (#6324) also change
+   `rotary_flow_emit.rs`, but this slice needs neither: their lines and
+   this branch's emitter lines do not touch, and each trial-merges
+   cleanly with this branch. So this PR does not wait for them.
 2. **The kind name is passed in, and Rotary Flow keeps its words.** The
    shared checks get `*_as(kind, ...)` forms, and the plain forms keep
    the Rotary Flow words, so their calls in `rotary_flow.rs` do not
@@ -115,7 +114,7 @@
      Every chord's swept ball is checked against all facets and
      `prove_path` covers every move, so a coarse mesh cannot hide a
      gouge. The #6462 fixture needs 8 strips per flat and 0.25 mm
-     rows (`reviews/6462-mesh-note.md`).
+     rows.
 5b. **A fold tighter than the ball is named in the notes, not refused.**
    Where the ground folds concavely across the passes tighter than the
    ball, no spacing finishes it. The ball rests on both sides and the
@@ -164,6 +163,16 @@
    more than the ball radius. It is read on the grid row when the family
    takes it, and again on the walked centres. Air (a radial that meets no
    facet) still splits a pass with a Lift link, as the issue says.
+   The walked read is the only one that sees a jump between two grid
+   stations: on a two-lobed cam under a 2 mm lead the grid stations
+   stand half a turn apart, at one height, while the pass climbs a lobe
+   between them. The pin
+   `guards::a_radius_jump_between_grid_stations_is_refused_by_the_walk`
+   is red with the walked read removed (the program plans, 159309
+   moves; its ball is proved, but it climbs 3 mm in a quarter turn) and asserts
+   that the refusal stands off the grid. A NaN height fails both reads
+   closed (refused), as `prove_path` treats a NaN clearance; so does a
+   NaN gap in the family's scan (read as a crossing).
 8. **The equator contact reads a touch band.** After the push-out, every
    centre stands one chord margin past the ball radius. So the guard
    reads each face within the ball radius plus TWO margins, and refuses
@@ -190,6 +199,27 @@
     an end by more than a tool diameter plus the tolerance (Rotary
     Parallel's #2343 reach), the notes name that end as held. The entry
     plunge at each end is at plunge feed.
+11. **The final proof is the only read of the links, plunges and exit.**
+    The chord walk proves the cut chords; nothing else reads the moves
+    between passes. The reach check (`validate_reach_as`, shared with
+    Rotary Flow) keeps the retract cylinder one chord budget past the
+    work plus the ball, which covers the index chords' sagitta but not
+    the drift of the interpolated pose across a chord
+    (`r (1 - cos(theta / 2))`, about 0.0016 mm for a 2 mm ball at a
+    12 mm hop). A retract cylinder just past that check therefore
+    sweeps the ball inside its radius over a ridge, and only the final
+    `prove_path` refuses it. The pin
+    `guards::a_link_the_retract_cylinder_barely_clears_is_refused_by_the_final_proof`
+    is red with that proof removed (the program plans, 1168 moves); with
+    the retract 0.02 mm higher it plans and is checked by the suite's
+    own swept-ball read. Rotary Flow ends with the same `prove_path`
+    over its own links, so the shared reach check is left as it is
+    (it errs toward a refusal, never toward a posted gouge).
+12. **The station grid is capped.** The grid (every half ball radius)
+    is refused by name above `CHORD_CAP` (16384) stations, the chord
+    cap of one pass, so a tiny ball on a long part never allocates
+    without bound (pin
+    `refusals::a_station_grid_past_the_chord_cap_is_refused`).
 
 **Why**
 
@@ -221,6 +251,9 @@
   ball's side, is not proved and must not be posted (Prime Directive).
 - The feed exit (9) and held ends (10): #6323's law and #2343's reach,
   so the kinds behave alike at their ends.
+- The two pins of 7 and 11: a safety check that no test turns red
+  when it is removed is not pinned; each pin is a part only that check
+  refuses.
 
 **Considered and dropped**
 
@@ -272,8 +305,8 @@
 
 **Line counts**
 
-- New: `rotary_guided.rs` 362, `rotary_guided_twist.rs` 337,
-  `rotary_guided_family.rs` 368, `rotary_guided_pass.rs` 225,
+- New: `rotary_guided.rs` 373, `rotary_guided_twist.rs` 337,
+  `rotary_guided_family.rs` 369, `rotary_guided_pass.rs` 227,
   `rotary_guided_fold.rs` 118 (the fold note of 5b),
   `rotary_guided_ridge.rs` 170 (the ridge read of 5a, with the centre
   gap's `gap`, `tangent` and `normal` moved out of the family, which
@@ -292,6 +325,12 @@
   `boxes_of`, so every caller keeps its path. Line counts after the
   split: `rotary_flow_pass.rs` 364, `rotary_flow_screen.rs` 61,
   `rotary_flow_guard.rs` 393, `rotary_flow_guard_sweep.rs` 95.
+- `rotary_flow_emit.rs` goes from 375 to 399 lines (the kind's name in
+  its refusals, in rustfmt's shape).
+- The tests are a sub-directory of the Rotary Flow suite,
+  `crates/motion/tests/rotary_flow/rotary_guided/` (`mod
+  rotary_guided;` in its `main.rs`), not a `#[path]` to a directory
+  beside it (testing.md **New tests join a directory suite**).
 
 **Cost to change later**
 

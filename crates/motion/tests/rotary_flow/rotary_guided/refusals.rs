@@ -1,6 +1,7 @@
 //! Every refusal of Rotary Guided (#6461), each by its own words: the
 //! guides, the lead and agreement limits, the tool and numbers the
-//! shared Rotary Flow checks read in this kind's name, the pass cap,
+//! shared Rotary Flow checks read in this kind's name, the station
+//! grid's cap, the pass cap,
 //! the equator contact, the station refusals (the ball across the
 //! axis, a blocked push-out, a shift beside the part, air inside a
 //! span, a wall across the passes), and the tilted pose.
@@ -92,6 +93,17 @@ fn the_shared_number_and_reach_checks_speak_this_kinds_name() {
     p.clearance = 11.0;
     let e = refusal(&[straight(2.0, 38.0)], &cylinder(), &p);
     assert!(e.contains("Rotary Guided reads its clearance height as a ball-center radius"), "{e}");
+}
+
+#[test]
+fn a_station_grid_past_the_chord_cap_is_refused() {
+    // A 0.004 mm ball over the 40 mm part: stations 0.001 mm apart,
+    // 40000 of them, past the 16384 chord stations of one pass.
+    let tool = ball(0.004);
+    let mut p = params(&tool, Some(0.002));
+    p.tolerance = 0.0001;
+    let e = refusal(&[straight(2.0, 38.0)], &cylinder(), &p);
+    assert!(e.contains("Rotary Guided: the 40.000 mm area needs 40000 stations half the 0.002 mm ball radius apart, more than 16384"), "{e}");
 }
 
 #[test]
