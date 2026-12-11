@@ -501,6 +501,9 @@ function safeZ() {
   msg((nm ? "machine " + nm + " does not state" : "no machine states") + " its safe Z retract - the LinuxCNC post lifts Z with G53 G0 Z<safe_retract> before each tool change and at the end, and machine Z0 is not always the top of travel; state the Z axis's safe_retract (machine coordinates) in the machine file, or set the post option Retract to G28, G30 or None");
   return safeZValue;
 }
+// #4372: Z stands at its safe height after a setup-change lift; the next
+// preamble clears it.
+var zUp = false;
 // Z straight up, in the chosen form. False when refused (nothing written).
 function liftZ() {
   var mode = retractMode();
@@ -621,12 +624,18 @@ function startPreamble() {
   opNotes();
   // #1649: the operator reads why every sign on a flipped axis is the other one.
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
+  // #4372 (the #4341 law): a later section lifts Z by the chosen retract
+  // before the G49 below cancels the length offset, unless a setup-change
+  // stop already lifted it. The tool change below does not lift again.
+  var lifted = secIdx > 0 && tlo;
+  if (lifted && !zUp) liftZ();
+  zUp = false;
   block(["G17", "G90", wcsWord, "G40", tlo ? "G49" : "", "G80"]);
   planeG = 17;              // the preamble states the plane
   if (toolWait) {
     toolNote();
     if (loadedTool !== tNo) {
-      liftZ();
+      if (!lifted) liftZ();
       if (secIdx > 0 && optBool("optionalStop", false)) block(["M1"]);
       if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
       block(["T" + ni(tNo), "M6"]);
@@ -689,6 +698,7 @@ function afterOp() {
   }
   if (next) {
     liftZ();
+    zUp = true;              // #4372: the next preamble does not lift again
     block(["(MSG, SETUP CHANGE - NEXT: " + next + ")"]);
   }
   block([ask === "stop" ? "M0" : "M1"]);

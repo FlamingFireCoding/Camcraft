@@ -486,6 +486,9 @@ function safeZ() {
 // Z straight up in machine coordinates, the one retract both the tool
 // change and the program end start with (#1594 split them: only the
 // tool change goes on to G30, see onClose).
+// #4372: Z stands at its safe height after a setup-change lift; the next
+// preamble clears it.
+var zUp = false;
 function liftZ() {
   var z = safeZ();
   if (z === null) return null;
@@ -499,8 +502,8 @@ function liftZ() {
 // unset G30 position (LinuxCNC's default is the machine origin) could
 // drive Z back down - so there the retract stands alone and M6 / the
 // control's own tool-change position does the rest.
-function retract() {
-  var z = liftZ();
+function retract(lifted) {
+  var z = lifted ? safeZ() : liftZ();  // #4372: the preamble lifted Z already
   if (z === null) return;
   if (z === 0) {
     block(["G30"]);
@@ -707,6 +710,12 @@ function startPreamble() {
   // #1649: the operator reads why every sign on a flipped axis is the other one.
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
   var pis = pisH > 0;       // #4486: the spindle holds the stock, the tool stands on the table
+  // #4372 (the #4341 law): a later section lifts Z in machine coordinates
+  // before the G49 below cancels the length offset, unless a setup-change
+  // stop already lifted it. The tool change's retract then goes on to G30.
+  var lifted = secIdx > 0 && !pis;
+  if (lifted && !zUp) liftZ();
+  zUp = false;
   // G49 would cancel the stock's length offset between two stations.
   block(["G17", "G90", wcsWord, "G40", pis ? "" : "G49", "G80"]);
   planeG = 17;              // the preamble states the plane
@@ -718,7 +727,7 @@ function startPreamble() {
     // The initial spindle tool is unknown. Only a repeated tool that this
     // program already loaded can skip the trip to G30 and the tool change.
     if (loadedTool !== tNo) {
-      retract();
+      retract(lifted);
       if (secIdx > 0 && optBool("optionalStop", false)) block(["M1"]);
       if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
       block(["T" + ni(tNo), "M6"]);
@@ -809,6 +818,7 @@ function afterOp() {
   }
   if (next) {
     liftZ();
+    zUp = true;              // #4372: the next preamble does not lift again
     block(["(MSG, SETUP CHANGE - NEXT: " + next + ")"]);
   }
   block([ask === "stop" ? "M0" : "M1"]);
