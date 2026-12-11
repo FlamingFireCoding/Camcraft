@@ -21,6 +21,9 @@ mod finish_entry_refusal;
 mod hole_over_opening;
 #[path = "operations/coaxial_hole.rs"]
 mod coaxial_hole;
+// #4855: the swarf kinds' tolerance has a stated upper bound.
+#[path = "operations/swarf_tolerance_bound.rs"]
+mod swarf_tolerance_bound;
 #[path = "operations/chord_tolerance.rs"]
 mod chord_tolerance;
 #[path = "operations/flecs_module.rs"]

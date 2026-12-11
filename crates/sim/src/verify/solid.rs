@@ -247,6 +247,18 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
             .and_then(|&(f, t)| midpose::change(f, t))
             .map(|(a, b)| midpose::intervals(m, a, b, reach, ARC_SAG))
             .unwrap_or_default();
+        let from_cut = i.checked_sub(1).and_then(|j| path.moves.get(j)).is_some_and(|c| c.kind != MoveKind::Rapid && c.to == m.from);
+        // #4684: an envelope rapid out of a cut, under the pose that
+        // cut held, starts with the edge where the finish law left it:
+        // on the model, by up to the finish tolerance. #4855: the edge
+        // keeps only that cut's own engagement along the rapid, never
+        // more, so a rapid that drives it deeper is ours; the shank
+        // and the holder keep the gouge tolerance.
+        let edge_allow = if m.kind == MoveKind::Rapid && ex.rapids_only && from_cut && mid.is_empty() {
+            engagement(&mut index, &Frame::new(m.from, axis), &edge, allow, ex.edge_out_of_cut)
+        } else {
+            allow
+        };
         let grow_mid = if m.arc.is_some() { ARC_SAG } else { 0.0 };
         let mut hits = |set: &[Atom], allow: f64, cut_opening: bool| {
             !set.is_empty()
@@ -285,7 +297,6 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
             } else {
                 None
             };
-            let from_cut = i.checked_sub(1).and_then(|j| path.moves.get(j)).is_some_and(|c| c.kind != MoveKind::Rapid && c.to == m.from);
             if let (Some(h), true) = (lift, from_cut) {
                 // Out of the kerf that cut made: the edge's start pose is
                 // the caller's; everything the lift enters is ours.
@@ -295,12 +306,6 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
                 }
                 continue;
             }
-            // #4684: an envelope rapid out of a cut, under the pose that
-            // cut held, starts with the edge where the finish law left it:
-            // on the model, by up to the finish tolerance. The edge keeps
-            // that budget along the rapid, never more; the shank and the
-            // holder keep the gouge tolerance.
-            let edge_allow = if ex.rapids_only && from_cut && mid.is_empty() { ex.edge_out_of_cut.max(allow) } else { allow };
             if hits(&body, allow, false) || hits(&edge, edge_allow, false) {
                 out.push(Warning::RapidInPart { at: i });
             }
@@ -311,6 +316,31 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
         }
     }
     out
+}
+
+/// Resolution of [`engagement`], mm.
+const ENGAGE_TOL: f64 = 1e-6;
+
+/// The edge's budget on an envelope rapid out of a cut (#4855): the
+/// least allowance, from `allow` up to `budget` (the finish tolerance),
+/// under which the edge standing at `fr`'s origin enters nothing - the
+/// engagement the cut left it with, read from above to [`ENGAGE_TOL`].
+/// An edge deeper than `budget` at the start keeps `budget`, so the
+/// rapid is judged as before; it never gets more.
+fn engagement(index: &mut SolidIndex, fr: &Frame, edge: &[Atom], allow: f64, budget: f64) -> f64 {
+    let mut at = |a: f64| index.hits(fr, [0.0; 3], edge, a, 0.0, &[], &[], false, &[]);
+    if budget <= allow || !at(allow) {
+        return allow;
+    }
+    if at(budget) {
+        return budget;
+    }
+    let (mut lo, mut hi) = (allow, budget);
+    while hi - lo > ENGAGE_TOL {
+        let mid = 0.5 * (lo + hi);
+        if at(mid) { lo = mid } else { hi = mid }
+    }
+    hi
 }
 
 /// What a cutting edge enters, beyond the pose it starts in, on a

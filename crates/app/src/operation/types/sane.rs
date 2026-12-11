@@ -127,6 +127,10 @@ impl OpParams {
             OpParams::Finish3D { direction_angle, .. } => {
                 crate::finishing3d::parallel_angle_refusal(*direction_angle).map(str::to_owned)
             }
+            // #4855: the finish budget, and with it the rapid's edge allowance.
+            OpParams::Swarf { tolerance, .. } | OpParams::AdvancedSwarf { tolerance, .. } => {
+                super::swarf_tol::swarf_tolerance_refusal(*tolerance)
+            }
             OpParams::SinkerBurn(p) => p.compensation_refusal(),
             OpParams::SinkerSideBurn(p) => p.refusal(),
             OpParams::SlotUndercut(p) => p.refusal(),
