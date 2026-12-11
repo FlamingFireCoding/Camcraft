@@ -52,16 +52,18 @@ this on the committed program.
 
 ## What to look at
 
-- In `3D Pocket D12`, the `Z14.2` level starts at NC line 51. It cuts the
+- In `3D Pocket D12`, the `Z14.2` level starts at NC line 54. It cuts the
   rib tops only: its tool centre stays inside `X-17..17`, `Y-15..15`. The
   plate round the ribs keeps the 2 mm stepdown and is cut at `Z14`.
-- NC line 2154 starts `3D Pocket D6 rest`. It has no level at `Z16`:
+  Its entry ramps down along its first cut (NC lines 47 to 54): no helix
+  there misses the `Z16` cuts and still feeds on to that pass start.
+- NC line 2157 starts `3D Pocket D6 rest`. It has no level at `Z16`:
   the 12 mm tool cleared that plane. The rib tops are a flat at `Z14.2`,
   so that band stays off the ribs, and the channel keeps the `Z14`
   stepdown. Its first level is at `Z14`, in the channel only, from NC
-  line 2165. Its last level, at `Z4.2`, starts at NC line 3006.
+  line 2168. Its last level, at `Z4.2`, starts at NC line 3009.
 - The 6 mm program is 1,254 mm of cut (about 1.1 minutes at feed). The 12 mm
-  program is 7,178 mm of cut (about 6.0 minutes at feed). The rest pass does not
+  program is 7,233 mm of cut (about 6.0 minutes at feed). The rest pass does not
   cut the large open areas again.
 - The two operations report `entry:` notes. The helix and the ramp do not
   fit at some pass starts, so they ramp along the pass.

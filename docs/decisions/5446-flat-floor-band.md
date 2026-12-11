@@ -92,3 +92,33 @@ the 30-fold rise of `leave` and the rise of `over`. The pinned table of
 `fig8_pocket_3d_readings_of_the_old_planner` is not changed here. The
 heavy lane reads red until a reviewer accepts the new table or the band
 law changes.
+
+### Re-port onto the #4698 prior-move crossing check
+
+Main (#4698) now reads a level chord as crossed by a helix or a ramp
+whose Z span holds that chord's plane strictly. The `Z14.2` band level of
+the 3d/rest plate enters from `Z16` plus the plunge height, so each helix
+at its pass start crossed a `Z16` row. `find_clear_helix` then took its
+last candidate, the widest room of the level (`dive_room`). On a band
+level that is the other rib's band. The link from that bore to the pass
+start was not proved, so the program bored on the right rib, lifted, and
+fed straight down 1.8 mm into the stock at the left rib's pass start.
+
+Chosen: the `dive_room` candidate counts only when its link to the pass
+start is proved at depth, by the proof that `dive_link` uses
+(`level_ctx::link_proved`). Otherwise no helix fits, and the fallback
+that M11.3 already has runs: a ramp along the first cut, then the
+substituted dive. The 3d/rest `Z14.2` level now ramps along its first
+cut into its own pass. The fallback note names the plain-ladder cause
+("no helix clears the earlier cuts and feeds on to the pass start"); a
+shell keeps its old note. Pinned by
+`flat_band_entry::the_band_level_helix_leads_into_its_own_pass`.
+
+Dropped: relaxing the #4698 crossing law for this case. That law is the
+verifier's, and the review of #4698 chose the whole-segment Z band on
+purpose. Dropped: entering a band level from the plane above without
+the plunge height. Every level of the ladder starts its helix at that
+height, and a change there moves each 3-D roughing program. Dropped:
+keeping the orphan bore and its named second dive. The bore cuts stock
+that no pass asked for, and the pass is still entered by a straight
+feed into stock.
