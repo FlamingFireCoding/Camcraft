@@ -17,12 +17,29 @@ failOnWarning = true;
 workOffsetIndex = true; floatingTapping = true; // #4227: cycle 206 needs the explicit floating-holder choice
 workOffsetMax = 6; manualToolChange = ["manual-retract-top"]; traverseAtAxisTop = true; // #4085: it writes the stop and checks for this change; #5769: onSection traverses X/Y at the M140 MB MAX top after the operator's check, then descends
 
+// #6547: the tip-height stop (M0 after the tool call of a new tool) is the
+// installation's check that the tool and holder clear. It stays on by default;
+// a shop that checks the tool length at the presetter can turn it off.
+declaredOptions = {
+  tipHeightStop: {
+    type: "boolean",
+    title: "Tip-height stop after a tool change",
+    group: "Behavior",
+    description: "Write the comments and an M0 stop to check the tool tip height after the TOOL CALL of a new tool. A call of the tool that is already in the spindle never writes it",
+    default: true,
+  },
+};
+function tipHeightStop() {
+  return typeof postOptions === "undefined" || !postOptions || postOptions.tipHeightStop !== false;
+}
+
 var blockNumber = 0;
 var programName = "";
 var section = Object.create(null);
 var inSection = false;
 var moved = false;
 var installedTool = null;
+var running = null;   // #6547: spindle and coolant still on from the last operation: {tool, rpm, flood}
 var setupSignature = null;
 var lastPoint = null;
 
@@ -289,6 +306,14 @@ function writeSetup() {
   writeln("  Q339=+" + section.WorkOffset);
   block("M137"); // F is mm/min even if the previous program selected feed per revolution.
 }
+// Coolant off, then the spindle off (#6547: written when the next operation
+// changes tool, speed or coolant, and at the end of the program).
+function stopSpindle() {
+  if (running === null) return;
+  block("M9");
+  block("M5");
+  running = null;
+}
 function onSection() {
   if (inSection) refuse("nested operation sections");
   if (section.tool === undefined) refuse("operation has no tool call");
@@ -307,11 +332,16 @@ function onSection() {
   }
   var startXY = coord("X", section.StartX) + " " + coord("Y", section.StartY);
   var startHeight = coord("Z", startZ);
+  // #6547: the next operation uses the tool, the speed and the coolant that
+  // are running: the spindle and the coolant stay on, with no stop.
+  var again = running !== null && running.tool === section.tool && running.rpm === rpm && running.flood === flood;
+  if (!again) stopSpindle();
   if (section.OperationName) block("; OPERATION " + cleanText(section.OperationName));
   // At cold start the incoming tool and active axis are unknown. The first
   // stop requires the quill at the change position before the operator loads
   // the tool. Later changes retract under the previous explicit Z tool call.
-  if (installedTool !== section.tool) {
+  var newTool = installedTool !== section.tool;
+  if (newTool) {
     if (installedTool !== null) block("L M140 MB MAX");
     // The active traverse range or DCM can stop M140 short of the physical
     // change position. Check the actual quill and drive state at every change.
@@ -321,16 +351,24 @@ function onSection() {
     block("; THEN INSTALL TOOL " + section.tool + " " + cleanText(section.toolName));
     block("M0");
   }
-  block("TOOL CALL " + section.tool + " Z S" + rpm);
-  installedTool = section.tool;
-  block("L M140 MB MAX"); // Positive Z is now established by TOOL CALL.
-  // M140 has no completion signal for the intended tip clearance. The tool
-  // may extend farther than its predecessor or stop short of upper travel.
-  block("; CHECK ACTUAL TIP HEIGHT AND ENTIRE XY PATH");
-  block("; ABORT IF TOOL OR HOLDER CANNOT CLEAR");
-  block("M0");
-  block("M3");
-  block(flood ? "M8" : "M9");
+  if (again) {
+    block("L M140 MB MAX"); // the tool is set: only a safe XY travel height
+  } else {
+    block("TOOL CALL " + section.tool + " Z S" + rpm);
+    installedTool = section.tool;
+    block("L M140 MB MAX"); // Positive Z is now established by TOOL CALL.
+    // M140 has no completion signal for the intended tip clearance. The tool
+    // may extend farther than its predecessor or stop short of upper travel.
+    // A tool that stays in the spindle keeps its tip height (#6547).
+    if (newTool && tipHeightStop()) {
+      block("; CHECK ACTUAL TIP HEIGHT AND ENTIRE XY PATH");
+      block("; ABORT IF TOOL OR HOLDER CANNOT CLEAR");
+      block("M0");
+    }
+    block("M3");
+    block(flood ? "M8" : "M9");
+  }
+  running = { tool: section.tool, rpm: rpm, flood: flood };
   smoothOn();
   // Establish the programmed start before the first record, including an arc
   // or a plunge as the first record. Stay at the upper limit during XY travel,
@@ -360,8 +398,12 @@ function motion() {
 function onRapid() {
   if (!inSection) refuse("motion outside an operation section");
   if (holeMove(true)) return;
+  var from = lastPoint;
   var p = motion();
-  block("L " + xyz(p.X, p.Y, p.Z) + " R0 FMAX");
+  var text = xyz(p.X, p.Y, p.Z);
+  // #6547: a rapid to the point that the tool already stands on moves nothing.
+  if (text === xyz(from[0], from[1], from[2])) return;
+  block("L " + text + " R0 FMAX");
 }
 function onLinear() {
   if (!inSection) refuse("motion outside an operation section");
@@ -464,13 +506,15 @@ function onSectionEnd() {
     refuse("operation ends below ClearancePlane; provide a verified retract before stopping the spindle");
   }
   smoothOff();
-  block("M9");
-  block("M5");
+  // #6547: M9 and M5 wait for the next operation: it can use the same tool.
   inSection = false;
   section = Object.create(null);
 }
 function onClose() {
   if (inSection || !setupSignature || Object.keys(section).length) refuse("incomplete program");
+  stopSpindle();
+  // #6547: the program ends with the quill at the upper limit, as a tool change.
+  block("L M140 MB MAX");
   block("M2");
   block("END PGM " + programName + " MM");
 }
@@ -518,6 +562,7 @@ function sameHole(p) {
 function holeMove(rapid) {
   var p = properties;
   if (hole === null) return false;
+  if (hopStep(p, rapid)) return true;
   if (!sameHole(p) || p.Z > hole.r + CYCLE_TOL) {
     if (hole.steps.length) refuse(hole.name + " ends before the hole chain returns to R");
     hole = null;
@@ -533,6 +578,20 @@ function holeMove(rapid) {
       (!rapid && !(Math.abs(feed - step.f) <= CYCLE_TOL * Math.max(1, step.f)))) {
     refuse("the hole chain is not the motion of " + hole.name);
   }
+  motion();
+  return true;
+}
+// #6547: the cycle's second set-up clearance (Q204) is the lift to the hop
+// plane that the chain makes after the cycle's own retract: the control does
+// it, and the post writes no move for it. A cycle whose chain made no other
+// retract (one plunge of a deep drill) may skip the rapid to R: the control
+// passes R on its way up.
+function hopStep(p, rapid) {
+  if (!hole.native || hole.hop === null || hole.hopDone || !rapid || !sameHole(p) ||
+      Math.abs(p.Z - hole.hop) > CYCLE_TOL) return false;
+  if (hole.steps.length > 1 || (hole.steps.length === 1 && !hole.steps[0].optional)) return false;
+  hole.steps.length = 0;
+  hole.hopDone = true;
   motion();
   return true;
 }
@@ -579,7 +638,15 @@ function onCycle() {
   dwellTaken = 0;
   var p = properties, type = String(p.CycleType);
   var tap = type === "TAP", floating = tap && p.TappingMode === "floating";
-  var name = tap ? (floating ? "cycle 206" : "cycle 207") : (type === "PECK" || type === "DEEP" ? type + " chain" : "cycle 200");
+  // #6547: a peck that is at least the whole travel from R to the depth is one
+  // plunge: the chain of PECK and of DEEP is then the chain of DRILL, which
+  // cycle 200 does with Q202 = the whole depth (the auto peck of a hole up to
+  // four diameters deep is three diameters, so it is one plunge for most holes).
+  var travel = Number(p.R) - Number(p.Z);
+  var onePlunge = (type === "PECK" || type === "DEEP") && finite(p.Q) && p.Q > 0 && finite(travel) &&
+    p.Q >= travel - CYCLE_TOL && (dialect.drillC200 === "q211" || dialect.drillC200 === "q395");
+  var chained = (type === "PECK" || type === "DEEP") && !onePlunge;
+  var name = tap ? (floating ? "cycle 206" : "cycle 207") : (chained ? type + " chain" : "cycle 200");
   function bad(why) { refuse("drilling cycle " + type + ": " + why); }
   if (["SPOT", "DRILL", "PECK", "DEEP", "TAP"].indexOf(type) === -1) bad("unsupported cycle kind");
   var kind = toolKindWord();
@@ -599,9 +666,9 @@ function onCycle() {
   if (finite(p.ChainBottomZ) && Math.abs(p.ChainBottomZ - bottom) > CYCLE_TOL) bad("the depth disagrees with the hole chain bottom");
   var dwell = finite(p.P) ? Number(p.P) : 0;
   if (!(dwell >= 0) || dwell > 3600) bad("invalid dwell");
-  if (type === "PECK" || type === "DEEP") {
+  if (chained) {
     // #4224: the checked chain posts as L blocks; cycle 9 dwells at its depth.
-    hole = { x: x, y: y, r: r, steps: [], native: false, name: name };
+    hole = { x: x, y: y, r: r, steps: [], native: false, name: name, hop: null, hopDone: false };
     if (dwell > 0) pendingDwell = { z: bottom, s: dwell };
     dwellTaken = dwell;
     return;
@@ -636,7 +703,10 @@ function onCycle() {
     text = "200 DRILLING";
     words.push(qword(206, feed), qword(202, -depth), qword(210, 0));
   }
-  words.push(qword(203, local(entry, "Z")), qword(204, clearance));
+  // #6547: Q204 is the Z where the chain leaves the hole (the hop plane), so
+  // the moves between holes stay at the second set-up clearance.
+  var hop = finite(p.HopZ) && p.HopZ > r + CYCLE_TOL && p.HopZ - entry <= 99999.9999 ? p.HopZ : null;
+  words.push(qword(203, local(entry, "Z")), qword(204, hop === null ? clearance : hop - entry));
   if (!tap) words.push(qword(211, dwell));
   // Q395 = 0: Q201 is measured to the tool tip, as on the q211 level that
   // has no Q395 (iTNC 530 Cycle Programming 670388-24, printed p74).
@@ -645,9 +715,11 @@ function onCycle() {
   var sig = text + "|" + words.join("|");
   if (sig !== cycleSig) { cycleDef(text, words); cycleSig = sig; }
   block("CYCL CALL");
+  // DEEP has no rapid to R in its chain (it lifts to the hop plane at once).
+  var up = tap ? { rapid: false, z: r, f: feedIn } : { rapid: true, z: r, optional: type === "DEEP" && hop !== null };
   hole = {
-    x: x, y: y, r: r, native: true, name: name,
-    steps: [{ rapid: false, z: bottom, f: feedIn }, tap ? { rapid: false, z: r, f: feedIn } : { rapid: true, z: r }]
+    x: x, y: y, r: r, native: true, name: name, hop: hop, hopDone: false,
+    steps: [{ rapid: false, z: bottom, f: feedIn }, up]
   };
 }
 // #4095 step 3b: "<name> NEW" or the short "<name>" by the flag tapNames.
@@ -687,10 +759,11 @@ function onTorchOff() { refuse("unsupported torch operation"); }
 // text (including the accuracy bound) and strip control-language delimiters.
 // A WARN record still blocks the program through the failOnWarning manifest.
 function onComment(text) {
+  if (!inSection) stopSpindle();
   // Preserve word boundaries in multiline notes before the host replaces
   // non-printable characters with question marks.
   var singleLine = String(text || "").replace(/\s+/g, " ");
-  var words = commentText(singleLine).match(/.{1,64}(?: |$)|.{1,64}/g) || [];
+  var words = commentText(singleLine).match(/.{1,80}(?: |$)|.{1,80}/g) || [];
   for (var i = 0; i < words.length; ++i) block("; " + words[i].trim());
 }
 

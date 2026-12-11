@@ -238,8 +238,11 @@ fn the_manifest_declares_the_axis_top_traverse_that_each_section_writes() {
     let fanuc = std::fs::read_to_string(posts.join("fanuc.cps")).unwrap();
     assert_eq!(traverses_at_axis_top(&fanuc).map_err(|e| e.to_string()), Ok(false));
 
-    let nc = post(MCH, &format!("{STREAM}{STREAM}"), &Value::Null).unwrap();
-    let sections: Vec<_> = nc.split("TOOL CALL 2 ").skip(1).collect();
+    // Two tools (#6547: a call of the tool that runs again writes no tool call).
+    let second = STREAM.replacen("TOOL 2 ", "TOOL 3 ", 1);
+    assert_ne!(second, STREAM);
+    let nc = post(MCH, &format!("{STREAM}{second}"), &Value::Null).unwrap();
+    let sections: Vec<_> = nc.split("TOOL CALL ").skip(1).collect();
     assert_eq!(sections.len(), 2, "{nc}");
     for section in sections {
         let words: Vec<&str> = section.lines().skip(1).map(|l| l.split_once(' ').map_or("", |(_, w)| w)).filter(|w| !w.starts_with(';')).collect();
