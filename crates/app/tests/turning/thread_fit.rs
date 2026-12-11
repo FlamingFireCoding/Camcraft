@@ -41,7 +41,10 @@ fn a_value_that_another_door_refuses_is_not_this_doors_word() {
     assert!(!thread_insert_too_wide(&insert(1.2), f64::NAN, 0.05));
     assert!(!thread_insert_too_wide(&insert(f64::NAN), 1.0, 0.05));
     assert!(!thread_insert_too_wide(&insert(1.2), 1.0, f64::INFINITY));
-    assert!(!thread_insert_too_wide(&insert(0.0), 1.0, 0.05), "no width");
+    // A pitch under twice the tolerance fits no width; a zero width is still "no width".
+    assert!(thread_insert_too_wide(&insert(0.1), 0.05, 0.05), "the predicate says too wide");
+    assert!(!thread_insert_too_wide(&insert(0.0), 0.05, 0.05), "no width");
+    assert!(!thread_insert_too_wide(&insert(-0.1), 0.05, 0.05), "a negative width");
     assert!(!thread_insert_too_wide(&insert(1.2), 0.0, 0.05), "no pitch");
     assert!(!thread_insert_too_wide(&insert(1.2), -1.0, 0.05), "a negative pitch");
     assert!(!thread_insert_too_wide(&insert(1.2), 1.0, -0.1), "a negative tolerance");
