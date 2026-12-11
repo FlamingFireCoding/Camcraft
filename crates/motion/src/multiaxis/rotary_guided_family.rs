@@ -314,7 +314,8 @@ fn scan(f: &Field<'_>, a: &Row, th: f64, rest: f64, step: f64, reach: f64, settl
         h = x - out.lo;
         for (at, r) in [(out.lo + 0.5 * h, mid), (x, row)] {
             let g = gap(f, a, &r).0;
-            if g > step {
+            // A NaN gap fails closed: read as a crossing, never a hold.
+            if g.is_nan() || g > step {
                 out.hi = Some((at, g));
                 return Ok(out);
             }

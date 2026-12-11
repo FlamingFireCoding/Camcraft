@@ -4,15 +4,17 @@
 //! centres, guarded and proved. Joined to the Rotary Flow suite (one
 //! binary, one fixture module): the guide and twist laws (`guides`),
 //! the spacing laws (`spacing`), the cusp on a steep screw (`screw`),
-//! the flute and end laws (`flutes`) and
-//! every refusal by its words (`refusals`) share the part builders of
-//! `parts`.
+//! the flute and end laws (`flutes`),
+//! every refusal by its words (`refusals`) and the two checks only one
+//! law reads - the final proof and the walked jump law (`guards`) -
+//! share the part builders of `parts`.
 //!
 //! Provenance: our own test layout (AGENTS.md "New tests join a
 //! directory suite"); the parts are elementary radial height fields
 //! and helicoids, built here.
 
 mod flutes;
+mod guards;
 mod guides;
 mod parts;
 mod refusals;
