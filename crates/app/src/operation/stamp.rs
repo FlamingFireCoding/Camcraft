@@ -191,8 +191,8 @@ fn stamp_full(
     {
         h.write(b"finish-envelope-hidden-rest-stock-5617");
     }
-    // Closed model chamfers now verify the arcs that will post.
-    if matches!(params, OpParams::Chamfer2D { .. }) {
+    // Closed model chamfers now verify the arcs that will post (#6382: Auto on picked rings is salted too).
+    if super::contour_auto_pick::chamfer_stamp_salt(src, params, &mut h) {
         h.write(b"closed-model-chamfer-arcs-4411");
     }
     // #4649: published sketch chamfers could cache overlapping rides before
@@ -217,8 +217,8 @@ fn stamp_full(
     // #5821: the 2D start-side air entry reads a model stock's whole
     // silhouette; only those caches read Stale once.
     super::stamp_air_stock::write(world, setup, params, &mut h);
-    // The traverse-law salts (#2965 to #3100, #6021), in their old order.
-    traverse::write(world, setup, params, &mut h);
+    traverse::write(world, setup, params, &mut h); // the traverse-law salts (#2965 to #3100, #6021), in their old order
+    super::stamp_6124::write(src, params, &mut h); // #6124: whole-model 3D roughs
     let w = |h: &mut std::hash::DefaultHasher, v: f64| h.write(&v.to_bits().to_le_bytes());
     // #3406: turning the part changes generation and verification,
     // including the axial Drill law. A mode edit invalidates the cache.
@@ -486,12 +486,11 @@ fn stamp_full(
             }
         }
     }
-    // Issue #156 (generalising #77/#91's Drill term): every op whose
-    // verdict reads the setup's stock beside its source - the rapid-in-
-    // stock laws, the prior acquittal, the reach, R-plane and meridian
-    // laws - digests that stock, so a stock edit after generation reads
-    // Stale and the post refuses until it is regenerated. The set is
-    // `stamp_stock::reads_setup_stock`'s.
+    // Issue #156 (generalising #77/#91's Drill term): every op whose verdict reads
+    // the setup's stock beside its source - the rapid-in-stock laws, the prior
+    // acquittal, the reach, R-plane and meridian laws - digests that stock, so a
+    // stock edit after generation reads Stale and the post refuses until it is
+    // regenerated. The set is `stamp_stock::reads_setup_stock`'s.
     if super::stamp_stock::reads_setup_stock(src) {
         super::stamp_stock::write_setup_stock(world, setup, &mut h)?;
     }
@@ -516,6 +515,7 @@ fn stamp_full(
         h.write_u8(b'R');
         h.write_u64(digest);
     }
+    super::tap_pair::stamp_into(&mut h, world, op_name, tool_name, params, setup); // #6125
     // M3.2 B what-the-program-clamps-to is deliberately NOT here.
     // Workholding - user fixtures and the machine-derived table and
     // spindle bands - rides the post's LIVE verification gate, exactly
