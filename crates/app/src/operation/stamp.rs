@@ -55,8 +55,6 @@ thread_local! {
     static SKIP_R_PLANE_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Test seam (#5617): digest as a document saved before the hidden-rest salt did.
     static SKIP_HIDDEN_REST_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Test seam (#5636, #5638): the Multi-Axis Deburr salt of a saved era, empty before #5636.
-    static DEBURR_SALT_ERA: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(DEBURR_SALT) };
 }
 
 #[cfg(test)]
@@ -77,16 +75,6 @@ fn skip_hidden_rest_salt() -> bool {
 #[cfg(not(test))]
 const fn skip_hidden_rest_salt() -> bool {
     false
-}
-
-#[cfg(test)]
-fn deburr_salt() -> &'static [u8] {
-    DEBURR_SALT_ERA.with(std::cell::Cell::get)
-}
-
-#[cfg(not(test))]
-const fn deburr_salt() -> &'static [u8] {
-    DEBURR_SALT
 }
 
 /// The digest at an explicit generator-output version - the test seam for
@@ -124,7 +112,6 @@ fn stamp_salted(
 /// The skin-law salt: #5680, moved by #6190 (a rapid's corner band no
 /// longer reads cleared, so a 5680-era cache reads Stale once).
 const SKIN_SALT: &[u8] = b"pocket3d-skin-lift-6190";
-const DEBURR_SALT: &[u8] = b"multiaxis-deburr-runout-5638";
 
 /// The stamp a project saved under an older skin law carries: `salt` is
 /// that law's salt, empty before #5680 (the test seam of that salt).
@@ -276,13 +263,7 @@ fn stamp_full(
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
-    // #5636 / #5638 (DEBURR_SALT): a Multi-Axis Deburr cache saved before the
-    // joined-corner ride, or before the run-out breaks past a piece's ends,
-    // can hold an old path or a false gouge under `OpStatus::Ok`; it reads
-    // Stale once without moving any other operation's stamp.
-    if matches!(params, OpParams::MultiAxisDeburr { .. }) && !deburr_salt().is_empty() {
-        h.write(deburr_salt());
-    }
+    super::stamp_deburr::write(params, &mut h);
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.
     if matches!(src, SrcRef::Selection(_))
@@ -716,11 +697,6 @@ mod skin_tests;
 #[cfg(test)]
 #[path = "stamp_5681_tests.rs"]
 mod thin_stock_tests;
-
-#[cfg(test)]
-#[path = "stamp_5636_tests.rs"]
-mod deburr_loop_5636_tests;
-
 #[cfg(test)]
 #[path = "stamp_5617_tests.rs"]
 mod hidden_rest_5617_tests;
