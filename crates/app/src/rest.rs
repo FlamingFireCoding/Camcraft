@@ -289,6 +289,7 @@ fn atoms<'a>(ahead: &'a [Ahead], tips: &'a [Vec<Move>]) -> Vec<(SimOp<'a>, bool)
 fn simulate_ahead(held: &mut Held, ops: &[(SimOp, bool)]) -> Result<(), String> {
     let mut i = 0;
     while i < ops.len() {
+        camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
         let drill = ops[i].1;
         let end = ops[i..].iter().position(|o| o.1 != drill).map_or(ops.len(), |d| i + d);
         let batch: Vec<SimOp> = ops[i..end].iter().map(|o| o.0).collect();
