@@ -249,3 +249,58 @@ fn a_cycle_200_level_that_the_post_does_not_write_keeps_the_peck_a_chain() {
     assert!(chain.warnings.is_empty(), "{:?}", chain.warnings);
     assert!(!chain.program.contains("CYCL DEF 200") && chain.program.contains("Z-5 R0 F100"), "{}", chain.program);
 }
+
+#[test]
+fn a_cutting_move_above_r_before_the_lift_keeps_q204_at_r_and_posts_the_moves() {
+    // The probe of the #6563 review: a chamfer mill, cycle 200, then plunge, rapid to R,
+    // a FEED above R and a rapid. The feed is not part of the cycle: no Q204 hop, and
+    // the feed and the rapid are written as they are.
+    let stream = CYCLES
+        .replace("PARAM ToolKind drill\n", "PARAM ToolKind chamfer mill\n")
+        .replacen(
+            "Rapid X 105000 Y 30000 Z 11000\nRapid X 105000 Y 30000 Z 12000\nRapid X 115000 Y 30000 Z 12000",
+            "Rapid X 105000 Y 30000 Z 11000\nFeed X 105000 Y 30000 Z 11500 F 100000\nRapid X 105000 Y 30000 Z 12000\nRapid X 115000 Y 30000 Z 12000",
+            1,
+        );
+    assert_ne!(stream, CYCLES);
+    let nc = post(MCH, &stream, &Value::Null).unwrap();
+    let drill = &nc[nc.find("; OPERATION Drill").unwrap()..nc.find("; OPERATION Peck").unwrap()];
+    assert!(drill.contains("Q204=+1 ~"), "{drill}");
+    let b = blocks(drill);
+    let call = b.iter().position(|x| x == "CYCL CALL").unwrap();
+    assert_eq!(b[call + 1..call + 3], ["L X+5 Y+5 Z+6.5 R0 F100", "L X+5 Y+5 Z+7 R0 FMAX"], "{drill}");
+}
+
+#[test]
+fn a_q204_retract_that_the_chain_does_not_make_refuses_by_name() {
+    let script = std::fs::read_to_string(recorded::repo().join("assets/posts/heidenhain-klartext.cps")).unwrap();
+    let mch = machine::mirror(&parse_mch(MCH).unwrap());
+    // The script is told a hop that the chain never makes (Z+5 above R).
+    let wrong = script.replacen("var hop = finite(p.HopZ)", "var hop = r + 5; var unused = finite(p.HopZ)", 1);
+    assert_ne!(wrong, script);
+    let err = engine::run_with(&wrong, &mch, CYCLES, &Value::Null).expect_err("an unmade Q204 retract refuses");
+    assert!(err.to_string().contains("second set-up clearance Q204"), "{err}");
+}
+
+#[test]
+fn a_floating_tap_after_a_rigid_tap_of_the_same_tool_starts_the_spindle_again() {
+    // Cycle 207 runs the spindle itself: the next operation, tool, speed and coolant equal, writes M5/M9 and M3.
+    let stream = CYCLES.replacen("TOOL 5 TAP-M6-FLOAT", "TOOL 4 TAP-M6", 1);
+    assert_ne!(stream, CYCLES);
+    let nc = post(MCH, &stream, &Value::Null).unwrap();
+    let before = blocks(&nc[..nc.find("; OPERATION Floating tap").unwrap()]);
+    assert_eq!(before[before.len() - 3..], ["M9", "M5", ""], "{nc}");
+    let floating = blocks(&nc[nc.find("; OPERATION Floating tap").unwrap()..]);
+    assert!(floating.iter().any(|x| x == "M3"), "{nc}");
+}
+
+#[test]
+fn the_tip_height_option_is_declared_as_a_boolean_that_is_on() {
+    use camcraft_post::post::options::{declared_options, OptionKind, OptionValue};
+    let script = std::fs::read_to_string(recorded::repo().join("assets/posts/heidenhain-klartext.cps")).unwrap();
+    let options = declared_options(&script).unwrap();
+    assert_eq!(options.len(), 1, "{options:?}");
+    assert_eq!(options[0].key, "tipHeightStop");
+    assert!(matches!(options[0].kind, OptionKind::Boolean));
+    assert_eq!(options[0].default, OptionValue::Bool(true));
+}
