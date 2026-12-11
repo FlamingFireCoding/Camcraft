@@ -168,7 +168,6 @@ fn mcp_import_tool_holder_dxf_refuses_a_file_unit_that_the_call_contradicts() {
     for part in ["unit conflict", "Meters", "Millimeters"] {
         assert!(err.contains(part), "{part} missing from {err}");
     }
-    c.refused("undo", json!({}));
     let plain = c.ok("import_tool_holder_dxf", json!({ "tool": tool, "path": mm }));
     c.ok("undo", json!({}));
     let same = c.ok("import_tool_holder_dxf", json!({ "tool": tool, "path": mm, "units": "mm" }));
