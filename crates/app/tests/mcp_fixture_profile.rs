@@ -218,7 +218,7 @@ fn mcp_import_dxf_fixture_refuses_a_file_unit_that_the_call_contradicts() {
     ] {
         call(&mut srv, "import_dxf_fixture", args).expect("matching or absent unit imports");
     }
-    let profile = |name: &str| call(&mut srv, "get_fixture_profile", json!({ "name": name })).expect("get")["profile"].clone();
+    let mut profile = |name: &str| call(&mut srv, "get_fixture_profile", json!({ "name": name })).expect("get")["profile"].clone();
     assert_eq!(profile("Jaw plain"), profile("Jaw mm"));
     assert_eq!(profile("Block plain"), profile("Block mm"));
 }
