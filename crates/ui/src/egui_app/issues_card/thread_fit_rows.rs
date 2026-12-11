@@ -14,18 +14,10 @@
 
 use std::sync::Mutex;
 
-use camcraft_app::tools::ToolKind;
-use camcraft_app::{model, operation, program_entry};
-
-use super::rows::{Fix, IssueRow, Level};
-use crate::state::State;
-
-use std::sync::Mutex;
-
 use camcraft_app::operation::OpParams;
 use camcraft_app::schema::{Name, Operation};
 use camcraft_app::tools::ToolKind;
-use camcraft_app::{model, operation};
+use camcraft_app::operation;
 
 use super::rows::{Fix, IssueRow, Level};
 use crate::state::State;
