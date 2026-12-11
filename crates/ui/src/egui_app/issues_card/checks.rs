@@ -152,6 +152,12 @@ fn from_hits(check: Check, hits: &[String], p: &Paths, what: &str) -> CheckRow {
 /// The machine travel row: the machine's limit check over the program.
 fn travel_row(state: &State, p: &Paths) -> CheckRow {
     let check = Check::Travel;
+    // #6583: no program (no operation, or all suppressed) is no input, not a
+    // refusal of the check: the row did not run, whatever the machine is.
+    if let Some(why) = camcraft_app::active_program::membership(&state.world).refusal() {
+        let cause = if why == camcraft_app::active_program::NO_OPERATIONS { "No operation to check." } else { "Every operation is suppressed: nothing to check." };
+        return CheckRow { check, verdict: Verdict::DidNotRun, cause: cause.to_owned() };
+    }
     let checks = camcraft_app::posting::machine_checks(&state.world);
     if checks.is_empty() {
         return CheckRow { check, verdict: Verdict::DidNotRun, cause: "No machine: the travel limits are not known.".to_owned() };
