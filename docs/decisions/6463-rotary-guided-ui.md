@@ -40,6 +40,13 @@
    opposite corners picked as guides from `list_features` in the script,
    on the microARC through the PathPilot post. It regenerates in about
    6 s in debug, so its two case tests run in the quick lane.
+   Rebuilt on #6461 `486509c8d` (via #6462 `798ef43b4`): the same 37
+   passes, the narrowest spacing 4.787 degrees (was 4.701: the kernel's
+   steep-twist ridge spacing), no fold note (a 3 mm ball fits this
+   mild twist's folds), and 2473 NC lines (was 2470). The model keeps
+   its one quad per flat per 0.5 mm row: at this twist (at most
+   0.08 rad/mm) the warp is a third of the screw's and the case
+   verifies clean, so the embedded mesh stays small.
 
 **Considered and dropped**
 

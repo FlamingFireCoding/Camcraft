@@ -30,7 +30,7 @@ area. The passes cover the whole bar along X and all the way round.
 `Twist finish` uses a 1.5 mm stepover between neighbouring ball centres, a
 clearance radius of 20 mm and a retract radius of 12 mm. The recorded notes
 say that the two guides steer 37 passes from X−16 to X16, spaced unevenly
-(4.7 to 10.4 degrees apart) to hold the stepover on the flat flanks, with
+(4.8 to 10.4 degrees apart) to hold the stepover on the flat flanks, with
 the largest ball-centre radius at 9.010 mm. Every pass cuts climb in the
 same direction along X and lifts to the retract radius to return. The notes
 also say that the twist changes hand at axial station 0 mm, where the A axis
