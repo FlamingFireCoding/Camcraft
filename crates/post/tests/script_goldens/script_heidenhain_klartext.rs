@@ -266,6 +266,9 @@ mod helix_tests;
 #[path = "../klartext/manual_change_tests.rs"]
 mod manual_change_tests;
 
+#[path = "../klartext/plate_review_tests.rs"]
+mod plate_review_tests;
+
 #[path = "../klartext/refusal_tests.rs"]
 mod refusal_tests;
 

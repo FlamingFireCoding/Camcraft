@@ -484,6 +484,8 @@ pub fn run_program_with(
                 }
                 props.insert("ChainFeedRate".into(), json!(chain.first().and_then(|m| m.feed)));
                 props.insert("ChainBottomZ".into(), json!(chain.iter().map(|m| m.z).reduce(f64::min)));
+                // #6547: where the tool leaves the hole, for a post that states it.
+                props.insert("HopZ".into(), json!(super::cycle_hop::hop_z(c, &records[i + 1..])));
                 s.set_properties(&merged(&base, &props, pos))?;
                 s.set_current(pos.0, pos.1, pos.2)?;
                 if is_false(&s.call("onCommand", &json!("Drilling").to_string())?) {
