@@ -77,6 +77,9 @@ mod pattern_folder_post;
 // #2074: list_posts, select_post, preview_post and save_post_script.
 #[path = "mcp/post_tools.rs"]
 mod post_tools;
+// #2070: the user post store and the shared preview service.
+#[path = "mcp/post_store.rs"]
+mod post_store;
 // #3631: a 2D Pocket tool that no position fits, warned at edit time.
 #[path = "mcp/pocket_tool_fit.rs"]
 mod pocket_tool_fit;
@@ -124,9 +127,15 @@ mod multiaxis_deburr_range;
 // #3592: a setup's trunnion pivot and work datum.
 #[path = "mcp/setup_trunnion.rs"]
 mod setup_trunnion;
+// #5605: closed DXF sketch chains as area include / exclude boundaries.
+#[path = "mcp/area_sketch.rs"]
+mod area_sketch;
 // #5949: set_stock keeps the stock's placement; origin places it.
 #[path = "mcp/set_stock_placement.rs"]
 mod set_stock_placement;
+// #6108: get_job carries each operation's estimated time.
+#[path = "mcp/op_time.rs"]
+mod op_time;
 
 use camcraft_app::mcp::{self, Server};
 
