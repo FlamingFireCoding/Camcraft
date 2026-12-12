@@ -101,13 +101,14 @@
   law on this stack reads that feed's end as cut reach, so on a
   mill-turn with a stated C travel no radial link counts as clear and
   every Rotary Guided program is refused by name (safe, never posted).
-  PR #6356 teaches `unwind_c` the exit-feed shape; with it, each pass
-  unwinds at its links. The control pin
-  `a_720_degree_c_unwinds_each_guided_pass_at_its_links` carries the
-  known-fail marker of #6323 until then. #6356 is not in this stack:
-  when it merges (and closes #6323), this branch's refresh onto main
-  removes the marker and makes the test a plain pin, or the known-fail
-  gate fails on a closed issue whose test passes.
+  The plan was that PR #6356 would make each pass unwind at its links.
+  #6356 has merged (and closed #6323), but it gives Rotary Flow's
+  kernel the exit the law knows (a radial feed to clearance minus the
+  ball radius); the guided kernel still feeds out to clearance, so the
+  control pin `a_720_degree_c_unwinds_each_guided_pass_at_its_links`
+  stays red after the refresh onto main. Its known-fail marker now
+  names #6703 (the guided kernel takes #6356's exit), which removes the
+  marker when it lands.
 - **A retract radius below clearance on a C machine.** The unwind law
   takes only the path's largest radius as clear, so Lift links on a
   retract cylinder under the clearance are not rewind points (Rotary
