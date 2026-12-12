@@ -23,7 +23,7 @@ pub(crate) fn toggle_feature_pick(state: &mut State, pick: GeoSel) {
     state.last_pick_entry = None;
     let name = state.op_ui.name.clone();
     if name.is_empty() {
-        state.status = String::from("open an operation first - geometry picks fill the open one");
+        *state.status = String::from("open an operation first - geometry picks fill the open one");
         return;
     }
     if let Some(target) = state.boundary_pick {
@@ -40,7 +40,7 @@ pub(crate) fn toggle_feature_pick(state: &mut State, pick: GeoSel) {
     if let Some(idx) = items.iter().position(|g| g.entity == pick.entity && g.feature == pick.feature) {
         let what = pick::geo_label(&state.world, &pick);
         items.remove(idx);
-        state.status = format!("{what} removed from {name}");
+        *state.status = format!("{what} removed from {name}");
         if items.is_empty() {
             state.pending.push_back(CommandKind::EditOperationLinks {
                 name,
@@ -61,7 +61,7 @@ pub(crate) fn select_all(state: &mut State) {
     state.last_pick_entry = None;
     let name = state.op_ui.name.clone();
     if name.is_empty() {
-        state.status = String::from("open an operation first - geometry picks fill the open one");
+        *state.status = String::from("open an operation first - geometry picks fill the open one");
         return;
     }
     let (kinds, what) = match state.geo_pick {
@@ -72,7 +72,7 @@ pub(crate) fn select_all(state: &mut State) {
     };
     let mut found = pick::all_pickable(&state.world, kinds, |entity| state.hidden_in_view(entity));
     if found.is_empty() {
-        state.status = format!("no {what}s to select");
+        *state.status = format!("no {what}s to select");
         return;
     }
     // If the operation refuses the full set (for example, vertical walls on a
@@ -82,7 +82,7 @@ pub(crate) fn select_all(state: &mut State) {
             camcraft_app::commands::SetOperationGeometry::new(&state.world, &name, vec![g.clone()]).is_ok()
         });
         if found.is_empty() {
-            state.status = format!("no {what}s can be selected for {name}");
+            *state.status = format!("no {what}s can be selected for {name}");
             return;
         }
     }
@@ -90,10 +90,10 @@ pub(crate) fn select_all(state: &mut State) {
         .and_then(|e| model::operation_of(&state.world, &e))
         .map(|op| op.src);
     if current == Some(SrcRef::Selection(found.clone())) {
-        state.status = format!("every {what} is already selected in {name}");
+        *state.status = format!("every {what} is already selected in {name}");
         return;
     }
     let count = found.len();
-    state.status = format!("{count} {what}(s) selected in {name}");
+    *state.status = format!("{count} {what}(s) selected in {name}");
     state.pending.push_back(CommandKind::SetOperationGeometry { name, items: found });
 }
