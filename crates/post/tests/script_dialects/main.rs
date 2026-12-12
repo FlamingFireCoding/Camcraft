@@ -51,5 +51,6 @@ mod tip_comments; // #3372: the tool comment of a tip-formed tool says its tip
 mod tormach_coolant;
 mod tormach_post;
 mod tormach_same_tool;
+mod tormach_same_tool_spindle; // #6139: the same tool, speed and direction run on
 mod tormach_stop_tool;
 mod tormach_traverse_clearance;

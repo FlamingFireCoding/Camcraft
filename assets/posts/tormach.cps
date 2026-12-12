@@ -225,7 +225,8 @@ function msg(s) {  // counted warning where the host offers message()
 var tapRefused = false;   // the rigid-tap refusal, once per program
 
 // #1357: a cut needs a turning spindle. spindleOn is true from the
-// preamble's S.. M3 to the next M5 (every section end); a touch probe's
+// preamble's S.. M3 to the next M5 (a section end, or the next section's
+// start when the spindle runs on into it, #6139); a touch probe's
 // section feeds its stylus with the spindle stopped on purpose. A
 // section is a probe's only when it states 0 rpm (#574) AND its tool is
 // a touch probe (PARAM ToolKind) - a cutter whose speed reads 0 is not
@@ -699,8 +700,42 @@ function stationPreamble() {
   xyUnknown = true;
 }
 
+// #6139: a section end holds its spindle and coolant stop (held). The
+// next section runs on without them only when nothing about the spindle
+// changes: the same tool already loaded (#1626, no stop since it), the
+// same stated rpm and direction, the same setup and work offset, and no
+// part-in-spindle station. Then no M5, no S M3 and no trip to the top of
+// Z travel: the first traverse rapids to the section's own clearance
+// height (#1614, xyFirst). Every other case writes the held stop first.
+var held = null;           // { coolant, rpm, rev, wcs } of the section that ended
+function stopCoolant(c) {
+  // #4519: PathPilot's through-spindle coolant (M207, the 1500MX) has
+  // its own stop word, M210 (Tormach's "Supported M-Codes Reference").
+  // No Tormach page says that M9 stops it, so M210 goes first and M9
+  // stays. A shop's own through-spindle word keeps M9 only: never guessed.
+  if (c === "M207") block(["M210"]);
+  if (c) block(["M9"]);
+}
+function stopHeld() {
+  var h = held;
+  if (!h) return;
+  held = null;
+  stopCoolant(h.coolant);
+  block(["M5"]);
+  spindleOn = false;
+}
+function keepSpindle() {
+  var h = held;
+  if (!h || !(h.rpm > 0) || pisH > 0) return false;
+  if (!toolWait || loadedTool === null || tNo !== loadedTool) return false;
+  if (!spindleWait || sRpm !== h.rpm || spinRev !== h.rev) return false;
+  return wcsWord === h.wcs && setupName === setupSaid;
+}
+
 function startPreamble() {
   if (sectionOpen) return;
+  var kept = keepSpindle() ? held : null;
+  if (kept) held = null; else stopHeld();
   sectionOpen = true;
   var secIdx = secStarted;
   secStarted += 1;
@@ -737,7 +772,9 @@ function startPreamble() {
     // the part top (a PathPilot Hub run had machine Z -1.5611) would
     // otherwise carry the tool sideways at that height into the part or
     // the vise. Also after a non-G30 retract: M6 may move Z.
-    liftZ();
+    // #6139: a kept spindle had no G30 and no M6; the tool stands where
+    // the last section left it, and xyFirst rapids Z to the clearance.
+    if (!kept) liftZ();
     toolWait = false;
   }
   // A touch probe (#108, #362) states 0 rpm: no spindle start, no belt
@@ -746,7 +783,7 @@ function startPreamble() {
   if (pis && !(spindleWait && sRpm > 0)) {
     msg("part-in-spindle section" + inOp() + " states no spindle speed - the part must turn under a table tool");
   }
-  if (spindleWait && sRpm > 0) {
+  if (spindleWait && sRpm > 0 && !kept) {
     block([beltNote(sRpm)]);
     block(["S" + ni(sRpm), pis ? pisSpin : (spinRev ? "M4" : "M3")]);
     spindleOn = true;
@@ -754,8 +791,14 @@ function startPreamble() {
   if (probeStop) { block(["M5"]); spindleOn = false; }
   probeSection = touchProbe && kindProbe;
   spindleWait = false;
-  coolant = touchProbe ? "" : coolantFor(coolantAsk);
-  if (coolant) block([coolant]);
+  var want = touchProbe ? "" : coolantFor(coolantAsk);
+  // #6139: a kept spindle keeps its coolant when the ask is the same code;
+  // a different one stops the old code and starts the new one.
+  if (!(kept && want === kept.coolant)) {
+    if (kept) stopCoolant(kept.coolant);
+    if (want) block([want]);
+  }
+  coolant = want;
   smoothOn();
 }
 
@@ -766,8 +809,9 @@ function endPreamble() {
     compG = ""; compD = ""; compOn = false;
   }
   compNoted = false;
+  var revWas = spinRev;
   spinRev = false;
-  restorePlane();            // the plane never leaks past its section
+  restorePlane();           // the plane never leaks past its section
   g94();                     // #796: no section leaves G93 behind
   sectionOpen = false;
   if (aSection !== null) previousA = aSection;
@@ -780,15 +824,11 @@ function endPreamble() {
   smoothOff();
   if (inCycle) block(["G80"]);
   inCycle = false;
-  // #4519: PathPilot's through-spindle coolant (M207, the 1500MX) has
-  // its own stop word, M210 (Tormach's "Supported M-Codes Reference").
-  // No Tormach page says that M9 stops it, so M210 goes first and M9
-  // stays. A shop's own through-spindle word keeps M9 only: never guessed.
-  if (coolant === "M207") block(["M210"]);
-  if (coolant) block(["M9"]);
+  // #6139: the M9 / M5 are held until the next section shows whether it
+  // runs on (keepSpindle). A stop, a setup change, the program end and
+  // every other next section write them, in the place they always had.
+  held = { coolant: coolant, rpm: (spindleOn && !probeSection) ? sRpm : 0, rev: revWas, wcs: wcsWord };
   coolantAsk = "flood";      // #3446: the next section states its own ask
-  block(["M5"]);
-  spindleOn = false;
   probeSection = false;
   kindProbe = false;         // the next section states its own tool kind
   afterOp();
@@ -805,6 +845,9 @@ function afterOp() {
   var next = setupNext;
   afterAsk = "";
   setupNext = "";
+  // #6139: a stop or a setup change after the op stops the spindle and
+  // the coolant first, as before; only a plain run-on is held.
+  if (ask || next) stopHeld();
   if (!ask) return;
   if (ask !== "optional-stop" && ask !== "stop") {
     msg(ask === "home"
@@ -1750,7 +1793,8 @@ function endUnitsWord() {
 }
 function onClose() {
   endPreamble();
-  liftZ();               // #1594: straight up and stay there - no G30
+  stopHeld();            // #6139: the last section's M9 / M5
+  liftZ();              // #1594: straight up and stay there - no G30
   var u = endUnitsWord();
   if (u) block([u]);
   block(["M30"]);
