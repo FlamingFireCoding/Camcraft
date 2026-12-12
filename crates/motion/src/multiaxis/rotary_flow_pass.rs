@@ -13,9 +13,11 @@
 //! The push-out MARCHES before it bisects: the clearance along a
 //! radial is monotone on a star-shaped band, but a neighbouring
 //! flute can overhang, so the first clear radius the march finds
-//! wins and the bisection only refines inside its step. A station
-//! the ball cannot clear within five radii of room is refused by
-//! name, at the station's own spot - never posted.
+//! wins and the bisection only refines inside its step. No radius
+//! below the radial drop's own touch is a station (#6600): the
+//! distance is unsigned and reads a centre buried in the solid as
+//! clear. A station the ball cannot clear within five radii of room
+//! is refused by name, at the station's own spot - never posted.
 //!
 //! Provenance: iso-parametric flow-line machining on developed
 //! cylindrical surfaces and gouge-free radial ball offsets are
@@ -27,13 +29,13 @@ use crate::machining2d::GenError;
 
 use super::axis::Axis;
 use super::rotary_flow_guard::seg_clearance;
-use super::rotary_flow_screen::{mesh_dist, near};
+use super::rotary_flow_probe::{mesh_dist, near};
 use super::rotary_flow_unwrap::{Basis, Unwrapped, lerp_at};
 
 /// The oracle's float allowance - the finishing kinds' own TOUCH_EPS.
 pub(super) const TOUCH: f64 = 1e-7;
-/// The farthest a station may be pushed out along its radial, in
-/// ball radii, before the pass is refused.
+/// The farthest a station may be pushed out along its radial past its
+/// seed (or the drop's touch, if higher), in ball radii, before refusal.
 pub(super) const PUSH_CAP: f64 = 5.0;
 /// Bisection depth of the chord walk: 2^12 spans inside one knot
 /// span is beyond any honest tessellation; past it the span is
@@ -52,9 +54,9 @@ pub(super) struct PassOut {
 // The station law lives in the frame module (#6037, the lateral
 // shift); the pass and the ramp read it from here as before.
 pub(super) use super::rotary_flow_frame::station;
-// The reach screen moved to its own module (#6461); callers keep
-// reading `boxes_of` from here.
-pub(super) use super::rotary_flow_screen::boxes_of;
+// The reach screen lives in the probe module with the mesh probes
+// (#6461, #6600); callers keep reading `boxes_of` from here.
+pub(super) use super::rotary_flow_probe::boxes_of;
 
 /// Why a station has no ball center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,12 +130,24 @@ pub(super) fn ball_center(
         Some(c) if c.is_finite() && c > 0.0 && c + margin < rho => c,
         _ => rho,
     };
-    // The march: quarter-radius steps to the cap, a fixed count. Each
-    // step must move the radius, or the march stops by name - a step
-    // lost in the float spacing would repeat forever.
+    // The floor (#6600): the drop's touch is the OUTERMOST touch on
+    // this radial, so a centre below it that the unsigned distance
+    // clears is buried in the solid - a lobe a twisted part turns
+    // across the blend's azimuth - or under an overhang the radial
+    // shank cuts through. Neither is a station. Above the touch the
+    // law is unchanged: on a band the blend never buries, every radius
+    // the oracle clears already stands there, bit for bit.
+    let floor = match contact {
+        Some(c) if c.is_finite() && c > 0.0 => c,
+        _ => f64::NEG_INFINITY,
+    };
+    // The march: quarter-radius steps to the cap. Each step must move
+    // the radius, or the march stops by name - a step lost in the
+    // float spacing would repeat forever. A floor above the seed
+    // lengthens the corridor so a buried seed can march out past it.
     const STEPS: usize = (PUSH_CAP * 4.0) as usize;
     let step = 0.25 * r;
-    let cap = seed + PUSH_CAP * r;
+    let cap = seed.max(floor) + PUSH_CAP * r;
     if !(cap.is_finite() && cap > seed && seed + step > seed) {
         return Err(PushFail::Precision);
     }
@@ -148,7 +162,7 @@ pub(super) fn ball_center(
     );
     let clear = |rr: f64| -> bool {
         let q = station(ax, b, th, v, rr);
-        mesh_dist(q, facets, &idx) >= need - TOUCH
+        rr >= floor && mesh_dist(q, facets, &idx) >= need - TOUCH
     };
     if clear(seed) {
         return Ok(station(ax, b, th, v, seed));
@@ -157,7 +171,8 @@ pub(super) fn ball_center(
     // its step.
     let mut lo = seed;
     let mut hi = None;
-    for _ in 0..STEPS {
+    let steps = (((cap - seed) / step).ceil() as usize).max(STEPS);
+    for _ in 0..steps {
         let x = (lo + step).min(cap);
         if x.is_nan() || x <= lo {
             return Err(PushFail::Precision);
@@ -330,17 +345,8 @@ impl Walk<'_> {
         if depth >= CHORD_DEPTH {
             let got = self.sweep(p0, p1);
             if got.is_nan() || got < self.r - TOUCH {
-                return Err(GenError::invalid_at(
-                    format!(
-                        "{}: a flow chord sweeps the ball {:.4} mm off the part, inside \
-                         its {:.3} mm radius, at the chord depth cap - the band is narrower than \
-                         the tool there; use a smaller ball",
-                        self.kind,
-                        got.max(0.0),
-                        self.r
-                    ),
-                    p1,
-                ));
+                let jump = (p1 - p0).dot(p1 - p0).sqrt();
+                return Err(GenError::invalid_at(cap_words(self.kind, got, self.r, jump), p1));
             }
             out.depth_capped = true;
             out.centers.push(p1);
@@ -360,5 +366,28 @@ impl Walk<'_> {
         }
         self.flatten(x0, p0, xm, pm, depth + 1, out)?;
         self.flatten(xm, pm, x1, p1, depth + 1, out)
+    }
+}
+
+/// The depth-cap refusal's words. Two stations a depth-cap span apart
+/// that stand more than a ball radius apart are no narrow band: the
+/// floored push-out jumped over material that stands above the flow
+/// line (#6600) - an overhang, or a lobe the guides' blend crosses -
+/// and a smaller ball does not help there. The words open with the
+/// planning kind's name (#6461).
+fn cap_words(kind: &str, got: f64, r: f64, jump: f64) -> String {
+    let swept = format!(
+        "{kind}: a flow chord sweeps the ball {:.4} mm off the part, inside its {r:.3} mm \
+         radius, at the chord depth cap",
+        got.max(0.0)
+    );
+    if jump > r {
+        format!(
+            "{swept} - two neighbouring flow stations stand {jump:.3} mm apart there: material \
+             stands over the flow line (an overhang, or a lobe the guides' blend crosses), and \
+             the radial tool cannot reach under it; pick flow lines on exposed ground"
+        )
+    } else {
+        format!("{swept} - the band is narrower than the tool there; use a smaller ball")
     }
 }

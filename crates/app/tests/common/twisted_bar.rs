@@ -9,7 +9,9 @@
 
 use flecs_ecs::prelude::World;
 
-use camcraft_app::commands::{AddTool, CreateOperation, History, ImportModel, LoadMachine, SetStock};
+use camcraft_app::commands::{
+    AddTool, CreateOperation, CreateSetup, History, ImportModel, LoadMachine, SetSetupWcsFromPivot, SetStock,
+};
 use camcraft_app::geometry::{feature, quat_from_axis_angle, Mesh, Point3, Triangle, IDENTITY_Q};
 use camcraft_app::model;
 use camcraft_app::operation::{FeatureSel, GeoSel, Height, OpParams, SrcRef};
@@ -160,4 +162,17 @@ pub fn world_with(ball: &str, axis: usize, phi: fn(f64) -> f64, params: OpParams
 /// [`world`] on a registry machine.
 pub fn world_on(axis: usize, phi: fn(f64) -> f64, params: OpParams, machine: &str) -> World {
     world(axis, phi, params, |w, h| h.execute(w, LoadMachine::builtin(w, machine).expect("machine")))
+}
+
+/// States where the WCS origin stands from the rotary pivot (#5455)
+/// before a post, for the bar on world X (`axis` 0): the bar turns
+/// about its own axis, the X axis through the origin, so the figure is
+/// the WCS origin less its foot on that line, `[0, y, z]` (`[0, 0, 0]`
+/// when the origin is on the line). A document with no setup gets
+/// "Setup1", which adopts the stock and G54.
+pub fn state_pivot(world: &World) {
+    let mut h = History::default();
+    h.execute(world, CreateSetup::new(world, None, None).expect("setup"));
+    let (_, wcs) = camcraft_app::posting::wcs_context(world, Some("Setup1"));
+    h.execute(world, SetSetupWcsFromPivot::new(world, "Setup1", Some([0.0, wcs[1], wcs[2]])).expect("pivot"));
 }

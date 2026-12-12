@@ -28,7 +28,7 @@
 //! (`rotary_links` states the star-shaped argument); our own
 //! composition. No vendor material consulted.
 
-use crate::cl::{ArcPlane, MoveKind, PathBuilder, Toolpath};
+use crate::cl::{ArcPlane, MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 use crate::machining2d::{ARC_FIT_TOL, GenError};
@@ -40,6 +40,7 @@ use super::rotary_flow_unwrap::{Basis, TAU};
 use super::tilt::{AxisControl, command_axis};
 
 mod exit;
+mod finish;
 
 /// Chord cap of one cylinder index (`rotary_links`' own clamp).
 const INDEX_CHORDS: usize = 8192;
@@ -374,28 +375,5 @@ impl<'a> Emitter<'a> {
             }
         }
         self.plunge_from(cyl, next)
-    }
-
-    /// The finished program; `notes` ride the path to the status
-    /// line, the kernel's own statements of what it did.
-    pub(super) fn finish(mut self, notes: Vec<String>) -> Result<Toolpath, GenError> {
-        let kind = self.kind;
-        let none = || {
-            GenError::Empty(format!(
-                "{kind} planned no moves - no band survived the picks"
-            ))
-        };
-        let b = self.builder.take().ok_or_else(none)?;
-        let mut out = b.finish();
-        if out.moves.is_empty() {
-            return Err(none());
-        }
-        if !out.all_finite() {
-            return Err(GenError::Invalid(format!(
-                "a {kind} path left the finite horizon"
-            )));
-        }
-        out.notes = notes;
-        Ok(out)
     }
 }

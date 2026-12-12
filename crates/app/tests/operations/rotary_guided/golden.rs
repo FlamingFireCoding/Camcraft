@@ -61,6 +61,7 @@ fn same(actual: &str, expected: &str) -> Result<(), String> {
 #[test]
 fn the_guided_program_posts_to_its_microarc_golden() {
     let world = twisted_bar::world_on(0, hand_change, guided(0.0, None), MICROARC);
+    twisted_bar::state_pivot(&world);
     let mut h = History::default();
     h.execute(&world, SelectPost::new(&world, PostRef::Named("Tormach PathPilot".into())).expect("post"));
     h.execute(&world, camcraft_app::commands::GenerateOperation::new(&world, "OP").expect("generate"));

@@ -39,6 +39,7 @@ fn screw_with(ball: &str) -> World {
 
 /// The setup's program through the PathPilot post, or its refusal.
 fn post(world: &World) -> Result<String, String> {
+    twisted_bar::state_pivot(world);
     let mut h = History::default();
     h.execute(world, SelectPost::new(world, PostRef::Named("Tormach PathPilot".into())).expect("post"));
     h.execute(world, GenerateOperation::new(world, "OP").expect("generate"));
