@@ -213,11 +213,23 @@ pub struct VerifyContext<'a> {
     pub plunge_stepdown: Option<f64>,
     /// The machine's stated rotary strokes (#5013): `letter_poses` walks the branch the NC commands.
     pub rotary_travel: crate::cl::RotaryTravel,
+    /// The stated stepdown of a flat or bull-nose Waterline (#1531): given,
+    /// law (f) measures that path's rest (`shaped_rest`) instead of
+    /// reporting it unmeasured. `None` - every other path - keeps every
+    /// verdict as it was.
+    pub level_stepdown: Option<f64>,
     /// The real stock where the prism footprint `stock` misses it (#5681,
     /// law (d4)): a thin flange or skirt between two footprint slices.
     /// `None` - every prism stock and every kind that names none - keeps
     /// the law silent and every stored verdict byte-identical.
     pub thin_stock: Option<super::thin_stock::ThinStock<'a>>,
+    /// Every solid the corner-max [`Self::stock_top_z`] was raised over,
+    /// in the path's frame (#4816; #5645 review: the stock and the part,
+    /// not the stock alone). A stock conviction from that cap is dropped
+    /// only when the whole band disc stands above all of them, and each
+    /// is a closed shell. A miss of that reading keeps the hit. Empty
+    /// keeps the corner cap, the reading every upright call already had.
+    pub cap_solids: &'a [&'a [crate::geometry::Triangle]],
 }
 
 /// The inert tool of [`VerifyContext::default`].
@@ -262,7 +274,9 @@ impl Default for VerifyContext<'_> {
             corner_reliefs: &[],
             plunge_stepdown: None,
             rotary_travel: crate::cl::RotaryTravel::unstated(),
+            level_stepdown: None,
             thin_stock: None,
+            cap_solids: &[],
         }
     }
 }
