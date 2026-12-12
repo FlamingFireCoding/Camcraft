@@ -259,6 +259,14 @@ pub(super) fn drive_chains_of(world: &World, op: &Operation) -> Result<Vec<Vec<P
         _ => "Multi-Axis Contour",
     };
     match &op.src {
+        // #6076: the flow band's picks group into SIDE chains - the
+        // picked segments that connect end to end join into one guide
+        // per side (Side A, Side B), so the kernel receives the two
+        // band boundaries, not one chain per segment. Every other
+        // kind keeps the one-chain-per-pick shape.
+        SrcRef::Selection(items) if matches!(op.params, OpParams::RotaryFlow { .. }) => {
+            super::side_chains::side_chains(world, op.setup.as_deref(), items, kind)
+        }
         SrcRef::Selection(items) => drive_chains(world, op.setup.as_deref(), items, kind),
         SrcRef::Stock => Err(GenError::Invalid(format!(
             "{kind} machines picked edge chains - pick them in the Geometry section, \

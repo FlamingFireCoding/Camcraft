@@ -273,7 +273,7 @@ pub fn rotary_flow(
     let mut prev_dir: Option<(f64, f64)> = None;
     for k in 0..tracks.len() - 1 {
         let a = &tracks[k];
-        let mut b = tracks[k + 1].clone();
+        let mut b = super::rotary_flow_pair::second_boundary(lap, k, &tracks, &clean, ax, &basis, eps2, &mut notes);
         let shift = if lap && k == 0 {
             0.0
         } else {

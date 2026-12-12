@@ -3142,6 +3142,11 @@ impl State {
         // own walk - the same one the region geometry is built through,
         // so a row's `· → ring k` cannot disagree with the preview.
         let stitched = operation::stitched_rings(&self.world, &self.op_ui.geo);
+        // #6076: the Rotary Flow's guides read as the grouped sides -
+        // the same walk generation joins the picks through, so a
+        // chip's side name is the side the program cuts with.
+        let sides = matches!(self.op_ui.params, OpParams::RotaryFlow { .. })
+            .then(|| operation::rotary_flow_sides(&self.world, &self.op_ui.geo));
         // One lens for the whole row set: chip numbers follow the
         // document's unit (M1.1); the mm law underneath is untouched.
         let unit = units::of(&self.world);
@@ -3345,6 +3350,12 @@ impl State {
                 };
                 if !missing && let Some(k) = stitched.get(gi).copied().flatten() {
                     label.push_str(&format!(" · -> ring {}", k + 1));
+                }
+                // #6076: the side the grouping gave the pick, in front
+                // of the pick's own description - the two guide slots
+                // read Side A / Side B in the grouping order.
+                if !missing && let Some(side) = sides.as_ref().and_then(|s| s.get(gi)).and_then(|s| s.as_ref()) {
+                    label = format!("{side} · {label}");
                 }
                 GeoChip {
                     sel: g.clone(),
