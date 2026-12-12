@@ -86,6 +86,14 @@ pub fn signals_at(p: &PlasmaCut, mi: usize, end: bool) -> Vec<SignalRec> {
     v
 }
 
+/// The signal records due before a record that stands for the moves
+/// `from..=mi` (#5054: a programmed move of a compensated span stands
+/// for a run of centre moves): the spans that open in that run.
+#[must_use]
+pub fn signals_opening(p: &PlasmaCut, from: usize, mi: usize) -> Vec<SignalRec> {
+    p.signals.iter().filter(|g| from <= g.first && g.first <= mi).map(|g| SignalRec { signal: g.signal.clone(), start: true }).collect()
+}
+
 /// Fire the hook of a signal record the law admitted.
 pub fn fire_signal(s: &mut Script, g: &SignalRec) -> Result<(), PostError> {
     let (on, off) = g.hooks();

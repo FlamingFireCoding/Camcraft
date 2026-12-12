@@ -30,7 +30,7 @@ pub enum CompSide {
 /// centre walk the generator proved. The post never emits a
 /// compensated span through a script that cannot voice it - the engine
 /// refuses by name.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct CompSpan {
     pub side: CompSide,
     /// The nominal cutter radius, mm: what the control's register must
@@ -50,6 +50,34 @@ pub struct CompSpan {
     /// `moves[last].to`); its first move carries the engage, its last
     /// the cancel.
     pub programmed: Vec<Move>,
+    /// Which cutter-centre moves each programmed move stands for
+    /// (#5054): `anchors[k]` is the index of the LAST centre move that
+    /// `programmed[k]` stands for, so it stands for the moves after
+    /// `anchors[k - 1]` (after `first - 1` for the engage) up to
+    /// `anchors[k]`. A post places a record that sits on the centre
+    /// moves (a plasma THC lock) between the programmed moves by it.
+    /// Empty is the old law: the engage stands for `first` and every
+    /// other programmed move for `last`.
+    pub anchors: Vec<usize>,
+}
+
+/// The derived form, with `anchors` only when set (#5054): a span with
+/// none prints as it did before the field, so the fingerprints of
+/// recorded cuts keep their values.
+impl std::fmt::Debug for CompSpan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("CompSpan");
+        d.field("side", &self.side)
+            .field("radius", &self.radius)
+            .field("wear", &self.wear)
+            .field("first", &self.first)
+            .field("last", &self.last)
+            .field("programmed", &self.programmed);
+        if !self.anchors.is_empty() {
+            d.field("anchors", &self.anchors);
+        }
+        d.finish()
+    }
 }
 
 impl CompSpan {
@@ -74,5 +102,29 @@ impl CompSpan {
             && p1.arc.is_none()
             && self.programmed.windows(2).all(|w| w[0].to == w[1].from)
             && self.programmed.iter().all(|m| m.is_finite())
+            && self.anchors_sane()
+    }
+
+    /// Are the anchors absent, or one for each programmed move, in
+    /// order, inside `first..=last`, with the cancel standing for
+    /// `last`?
+    #[must_use]
+    pub fn anchors_sane(&self) -> bool {
+        self.anchors.is_empty()
+            || (self.anchors.len() == self.programmed.len()
+                && self.anchors.first().is_some_and(|a| *a >= self.first)
+                && self.anchors.last() == Some(&self.last)
+                && self.anchors.windows(2).all(|w| w[0] <= w[1]))
+    }
+
+    /// The centre move each programmed move is placed at (the anchor
+    /// of the post's records): the stated anchors, or the old law.
+    #[must_use]
+    pub fn anchor(&self, k: usize) -> usize {
+        match self.anchors.get(k) {
+            Some(a) => *a,
+            None if k == 0 => self.first,
+            None => self.last,
+        }
     }
 }

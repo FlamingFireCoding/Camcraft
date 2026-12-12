@@ -187,7 +187,7 @@ fn path_rules_refuse_by_name() {
     let part = Region::new(loops.clone()).unwrap();
     let rules = PathRules { corner: Some(corner_rule()), ..PathRules::default() };
     let comp = PlasmaParams { control_comp: true, ..params(rules.clone()) };
-    assert!(plasma_profile(&loops, &[], &part, &comp).unwrap_err().to_string().contains("computer's kerf offset"));
+    assert!(plasma_profile(&loops, &[], &part, &comp).is_ok(), "#5054: the rules are cut under G41/G42");
     let auto = PlasmaParams { feed: None, ..params(rules) };
     assert!(plasma_profile(&loops, &[], &part, &auto).unwrap_err().to_string().contains("AutoFS"));
     let lock_only = PathRules { small_hole_thc_lock: true, ..PathRules::default() };

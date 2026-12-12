@@ -23,6 +23,17 @@ pub(super) fn program_order<'a>(t: &'a Toolpath, out: &mut Vec<Record>) -> Vec<(
             });
         }
     }
+    // #5054: a signal span that opens or closes inside a compensated
+    // span needs the span's anchors to stand between the right
+    // programmed moves; without them it is refused, never misplaced.
+    let signals = t.plasma.as_ref().map_or(&[][..], |p| p.signals.as_slice());
+    for c in spans.iter().filter(|c| c.anchors.is_empty()) {
+        if signals.iter().any(|g| (c.first < g.first && g.first <= c.last) || (c.first <= g.last && g.last < c.last)) {
+            out.push(Record::Warn {
+                text: "control compensation: a THC lock or signal opens or closes inside a compensated span whose programmed moves are not anchored to its cut - refused".into(),
+            });
+        }
+    }
     let mut si = 0usize;
     let mut program: Vec<(usize, &Move, Option<Record>)> = Vec::with_capacity(t.moves.len());
     let mut mi = 0usize;
@@ -38,8 +49,10 @@ pub(super) fn program_order<'a>(t: &'a Toolpath, out: &mut Vec<Record>) -> Vec<(
                     None
                 };
                 // Cycles anchor on the engage index; every programmed
-                // move after it shares the cancel's slot.
-                program.push((if k == 0 { c.first } else { c.last }, pm, pre));
+                // move after it shares the cancel's slot - unless the
+                // span states the centre move each one stands for
+                // (#5054).
+                program.push((c.anchor(k), pm, pre));
             }
             mi = c.last + 1;
             si += 1;
@@ -50,3 +63,7 @@ pub(super) fn program_order<'a>(t: &'a Toolpath, out: &mut Vec<Record>) -> Vec<(
     }
     program
 }
+
+#[cfg(test)]
+#[path = "program_tests.rs"]
+mod tests;

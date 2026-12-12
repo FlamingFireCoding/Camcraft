@@ -348,7 +348,7 @@ pub(super) fn push_span(b: &mut PathBuilder, ctx: &SpanCtx, first: usize, last: 
         programmed.push(Move::new(MoveKind::Feed, at, s3, Some(feed)));
     }
     programmed.push(Move::new(MoveKind::Feed, s3, m_out.to, m_out.feed));
-    let span = CompSpan { side: side_of(p), radius: r, wear: false, first, last, programmed };
+    let span = CompSpan { side: side_of(p), radius: r, wear: false, first, last, programmed, anchors: Vec::new() };
     if !span.is_sane(b.moves()) {
         return Err(refused(format!("could not chain its programmed contour at ({:.3}, {:.3})", s_c.x, s_c.y)));
     }
@@ -373,7 +373,7 @@ pub(super) fn side_of(p: &ContourParams) -> CompSide {
 /// proved path shifted by that delta and nothing more.
 fn push_wear(b: &mut PathBuilder, p: &ContourParams, first: usize, last: usize, s_c: Point2) -> Result<(), GenError> {
     let programmed: Vec<Move> = b.moves().get(first..=last).map(<[Move]>::to_vec).unwrap_or_default();
-    let span = CompSpan { side: side_of(p), radius: p.tool_diameter * 0.5, wear: true, first, last, programmed };
+    let span = CompSpan { side: side_of(p), radius: p.tool_diameter * 0.5, wear: true, first, last, programmed, anchors: Vec::new() };
     if !span.is_sane(b.moves()) {
         return Err(refused_as(p, format!("could not chain its centre walk at ({:.3}, {:.3})", s_c.x, s_c.y)));
     }

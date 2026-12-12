@@ -172,7 +172,7 @@ fn a_tilted_move_and_a_compensated_span_are_named_unsupported() {
     let tilted = Toolpath::new(vec![line(a, b).attach_axis(Some([1.0, 0.0, 0.0]))]);
     assert_eq!(what(err(&tilted, &facts("Op", 1, 5.0, 5.0), &PlanFrame::IDENTITY)), "a tilted or rotary move");
     let mut comp = Toolpath::new(vec![line(a, b)]);
-    comp.comps.push(CompSpan { side: CompSide::Left, radius: 3.0, wear: false, first: 0, last: 0, programmed: vec![line(a, b), line(a, b)] });
+    comp.comps.push(CompSpan { side: CompSide::Left, radius: 3.0, wear: false, first: 0, last: 0, programmed: vec![line(a, b), line(a, b)], anchors: Vec::new() });
     assert_eq!(what(err(&comp, &facts("Op", 1, 5.0, 5.0), &PlanFrame::IDENTITY)), "control cutter compensation");
 }
 

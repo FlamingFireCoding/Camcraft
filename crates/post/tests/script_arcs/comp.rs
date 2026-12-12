@@ -177,7 +177,7 @@ fn picked_start_posts_compensation_on_straight_leads() {
         ..Dump::default()
     };
     for (mode, wear, programmed, lead_y) in [("Control", false, part, 27), ("Wear", true, centre, 30)] {
-        let span = CompSpan { side: CompSide::Left, radius, wear, first, last, programmed };
+        let span = CompSpan { side: CompSide::Left, radius, wear, first, last, programmed, anchors: Vec::new() };
         assert!(span.is_sane(&path.moves), "{mode}: the lead and contour moves must chain");
         path.comps = vec![span];
         let out = engine::run(&cps, &Value::Null, &cnc::serialize(&dump(&path, &settings))).unwrap();

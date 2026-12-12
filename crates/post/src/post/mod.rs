@@ -516,9 +516,9 @@ pub fn dump(t: &Toolpath, d: &Dump) -> Vec<Record> {
         {
             out.push(Record::Torch(cnc_torch::TorchRec::on(sp)));
         }
-        // #4583: the THC locks and signals that open at this move.
+        // #4583: the THC locks and signals that open in the moves this record stands for (#5054).
         if let Some(p) = plasma.filter(|_| k == 0 || anchors[k - 1] < mi) {
-            out.extend(cnc_signal::signals_at(p, mi, false).into_iter().map(Record::Signal));
+            out.extend(cnc_signal::signals_opening(p, if k == 0 { 0 } else { anchors[k - 1] + 1 }, mi).into_iter().map(Record::Signal));
         }
         while ci < cycles.len() && cycles[ci].first_move <= mi {
             out.push(Record::Cycle(cycles[ci].clone()));

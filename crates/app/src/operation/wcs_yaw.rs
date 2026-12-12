@@ -152,6 +152,7 @@ impl Rot2 {
                 first: remap(cs.first),
                 last: remap(cs.last.saturating_add(1)).saturating_sub(1),
                 programmed: cs.programmed.iter().map(|m| self.mv_xy(m)).collect(),
+                anchors: cs.anchors.iter().map(|a| remap(a.saturating_add(1)).saturating_sub(1)).collect(),
                 ..*cs
             })
             .collect();

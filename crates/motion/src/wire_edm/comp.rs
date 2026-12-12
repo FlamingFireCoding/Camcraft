@@ -158,7 +158,7 @@ fn wear_span(moves: &[Move], b: usize, e: usize, die: bool, k: f64, n: usize) ->
     let mode = Compensation::Wear;
     let side = pass_side(moves, b, e, die, mode, n)?;
     let programmed = moves.get(b..=e).map(<[Move]>::to_vec).unwrap_or_default();
-    let span = CompSpan { side, radius: k, wear: true, first: b, last: e, programmed };
+    let span = CompSpan { side, radius: k, wear: true, first: b, last: e, programmed, anchors: Vec::new() };
     if !span.is_sane(moves) {
         return Err(refused(mode, format!("could not chain pass {n}'s wire-centre walk")));
     }
@@ -282,7 +282,7 @@ fn control_span(moves: &[Move], b: usize, e: usize, die: bool, k: f64, n: usize)
         here = *p2;
     }
     programmed.push(Move::new(MoveKind::Feed, at(here), lead_out.to, lead_out.feed));
-    let span = CompSpan { side, radius: k, wear: false, first: b, last: e, programmed };
+    let span = CompSpan { side, radius: k, wear: false, first: b, last: e, programmed, anchors: Vec::new() };
     if !span.is_sane(moves) {
         return Err(refused(mode, format!("could not chain pass {n}'s part contour")));
     }

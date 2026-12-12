@@ -107,3 +107,64 @@ fn the_tormach_post_refuses_a_lock_with_no_stated_block_and_a_named_signal() {
         out.warnings
     );
 }
+
+/// #5054: the plate of [`ruled`], compensated in the control.
+fn ruled_in_control(rules: PathRules) -> Toolpath {
+    let loops = vec![rect(0.0, 0.0, 120.0, 80.0), circle(Point2::new(35.0, 40.0), 20.0, 64)];
+    let part = Region::new(loops.clone()).unwrap();
+    let p = PlasmaParams {
+        kerf: 1.5,
+        control_comp: true,
+        reversed: false,
+        lead_in: 4.0,
+        lead_out: 3.0,
+        small_hole_dia: 32.0,
+        small_hole_feed: 0.65,
+        overburn: 1.5,
+        thickness: 6.0,
+        feed: Some(2500.0),
+        clearance_z: 15.0,
+        cut_z: 6.0,
+        pierce_height: None,
+        cut_height: None,
+        pierce_delay: None,
+        model_excess: 0.0,
+        file_tolerance: false,
+        rules,
+        tabs: None,
+        leads: Default::default(),
+        finish: Default::default(),
+    };
+    plasma_profile(&loops, &[], &part, &p).unwrap()
+}
+
+/// The number of the `c` word of a block.
+fn word(line: &str, c: char) -> Option<f64> {
+    line.split_whitespace().find_map(|w| w.strip_prefix(c)).and_then(|v| v.parse().ok())
+}
+
+#[test]
+fn under_g41_g42_the_tormach_post_slows_and_locks_the_programmed_corners() {
+    let t = ruled_in_control(corners());
+    let out = run(&t, serde_json::json!({ "Units": "mm", "thcOffCode": "M64 P2", "thcOnCode": "M65 P2" }));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let lines: Vec<&str> = out.program.lines().collect();
+    let at = |code: &str| -> Vec<usize> { lines.iter().enumerate().filter(|(_, l)| l.starts_with(code)).map(|(i, _)| i).collect() };
+    let (offs, ons, g41s, g40s) = (at("M64 P2"), at("M65 P2"), at("G42.1").into_iter().chain(at("G41.1")).collect::<Vec<_>>(), at("G40"));
+    assert_eq!((offs.len(), ons.len()), (4, 4), "{}", out.program);
+    let (Some(engage), Some(cancel)) = (g41s.iter().min(), g40s.iter().max()) else { panic!("no G41/G42 span: {}", out.program) };
+    let corners = [(0.0, 0.0), (120.0, 0.0), (120.0, 80.0), (0.0, 80.0)];
+    for (a, b) in offs.iter().zip(&ons) {
+        assert!(engage < a && b < cancel, "the lock sits inside the compensated span");
+        let inside: Vec<&str> = lines[*a + 1..*b].iter().copied().filter(|l| !l.starts_with('(')).collect();
+        assert!(inside.iter().all(|l| l.starts_with("G1") || l.starts_with("G2") || l.starts_with("G3")), "{inside:?}");
+        assert!(inside.iter().any(|l| l.contains("F1250")), "the lock spans the half-feed corner: {inside:?}");
+        // The programmed (part) corner itself is inside the lock.
+        assert!(
+            inside.iter().any(|l| corners.iter().any(|&(x, y)| word(l, 'X') == Some(x) && word(l, 'Y') == Some(y))),
+            "the part corner stands inside the lock: {inside:?}"
+        );
+        // Full feed again after the release.
+        assert!(lines[*b + 1..].iter().find(|l| l.contains(" F")).is_some_and(|l| l.contains("F2500")), "{:?}", &lines[*b..]);
+    }
+}

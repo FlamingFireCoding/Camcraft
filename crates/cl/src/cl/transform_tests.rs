@@ -41,6 +41,7 @@ pub(super) fn contour() -> Toolpath {
         first: 3,
         last: 8,
         programmed: t.moves[3..=8].to_vec(),
+        anchors: Vec::new(),
     });
     assert!(t.comps[0].is_sane(&t.moves));
     t

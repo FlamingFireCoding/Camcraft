@@ -335,7 +335,7 @@ impl<'a> Interpreter<'a> {
                         }
                     })
                     .collect();
-                let span = CompSpan { side: cfg.side, radius: cfg.radius, wear: false, first, last: len - 1, programmed };
+                let span = CompSpan { side: cfg.side, radius: cfg.radius, wear: false, first, last: len - 1, programmed, anchors: Vec::new() };
                 self.current.builder.push_comp(span);
             } else {
                 self.current.builder.note(

@@ -115,7 +115,7 @@ pub(super) fn cut(cs: &[Contour], order: &[usize], part: &Region, p: &WaterjetPa
                 push_piece(&mut pb, *q, p.cut_z, feed, p.linearize);
             }
             let programmed: Vec<Move> = pb.finish().moves;
-            let span = CompSpan { side: *side, radius: r, wear: false, first: on, last: off, programmed };
+            let span = CompSpan { side: *side, radius: r, wear: false, first: on, last: off, programmed, anchors: Vec::new() };
             if !span.is_sane(b.moves()) {
                 return Err(invalid(p.voice, format!(
                     "contour C{pos}: the G41/G42 span does not chain onto its cut - cut it with the computer's offset"

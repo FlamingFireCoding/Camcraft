@@ -206,7 +206,7 @@ pub(super) fn push_span(
     }
     if wear(p) {
         let programmed = moves[first..=last].to_vec();
-        let span = CompSpan { side: side_of(p), radius: r, wear: true, first, last, programmed };
+        let span = CompSpan { side: side_of(p), radius: r, wear: true, first, last, programmed, anchors: Vec::new() };
         if !span.is_sane(moves) {
             return Err(refused_as(p, format!("could not chain its centre walk at ({:.3}, {:.3})", s_c.x, s_c.y)));
         }
@@ -264,7 +264,7 @@ pub(super) fn push_span(
             }
         }
     }
-    let span = CompSpan { side: side_of(p), radius: r, wear: false, first, last, programmed };
+    let span = CompSpan { side: side_of(p), radius: r, wear: false, first, last, programmed, anchors: Vec::new() };
     if !span.is_sane(moves) {
         return Err(refused(format!("could not chain its programmed open contour at ({:.3}, {:.3})", s_c.x, s_c.y)));
     }

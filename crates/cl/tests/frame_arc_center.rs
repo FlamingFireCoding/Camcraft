@@ -40,6 +40,7 @@ fn comp_center(plane: ArcPlane, from: Point3, to: Point3, center: Point2) -> Poi
         first: 0,
         last: 0,
         programmed: vec![Move::new(MoveKind::Feed, from, to, Some(800.0)).with_arc_in(center, true, plane)],
+        anchors: Vec::new(),
     });
     let world = upright().world_path(&local, 0.001);
     let m = &world.comps[0].programmed[0];

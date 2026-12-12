@@ -181,8 +181,16 @@ shows as a percent of the cut feed.
   point acts on the stretch of the cut nearest its position, for its
   length. At most 256 points are kept; **Remove action point** deletes one.
 
-The rules need the computer's kerf offset, not G41/G42. Apply commits them
-as one undoable edit.
+Apply commits them as one undoable edit.
+
+Under control compensation (G41/G42) the rules read the part contour the
+program states: a corner is a corner of the part, and each distance runs
+along the part contour. The lead-in rule covers the whole G41/G42 entry
+line; a stretch that reaches into the entry line or the G40 exit line
+covers that whole line, and the notes say so. A stretch that starts or
+ends where the control's offset path does not pass (inside a corner
+closer than the kerf radius) is refused by name. A small hole is cut on
+the computer's offset in either mode.
 
 **Heights and feeds.** One through-cut at the plate top; there are no
 depth steps. Blank heights, feed and pierce delay are left to the

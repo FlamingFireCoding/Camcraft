@@ -151,6 +151,10 @@ pub struct CompSpanDto {
     pub first: u64,
     pub last: u64,
     pub programmed: Vec<MoveDto>,
+    /// #5054: the centre move each programmed move stands for; absent
+    /// is the old law (every cache before the anchors).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors: Vec<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +176,7 @@ impl CompSpanDto {
             first: c.first as u64,
             last: c.last as u64,
             programmed: c.programmed.iter().map(MoveDto::from_move).collect(),
+            anchors: c.anchors.iter().map(|a| *a as u64).collect(),
         }
     }
 
@@ -186,6 +191,7 @@ impl CompSpanDto {
             first: usize::try_from(self.first).unwrap_or(usize::MAX),
             last: usize::try_from(self.last).unwrap_or(usize::MAX),
             programmed: self.programmed.iter().map(|m| m.to_move()).collect(),
+            anchors: self.anchors.iter().map(|a| usize::try_from(*a).unwrap_or(usize::MAX)).collect(),
         }
     }
 }

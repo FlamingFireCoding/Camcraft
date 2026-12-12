@@ -243,6 +243,11 @@ fn reverse_comp(c: &CompSpan, index: &[Option<usize>]) -> Result<CompSpan, Trans
     if c.last.checked_sub(c.first).and_then(|n| l.checked_add(n)) != Some(*f) {
         return refuse("a compensated span spans two passes");
     }
+    if !c.anchors.is_empty() {
+        // #5054: the anchors place records on the centre moves in cut
+        // order; run backwards they would stand on the wrong moves.
+        return refuse("a compensated span whose programmed moves are anchored to its cut does not run backwards");
+    }
     let programmed = c.programmed.iter().rev().map(reversed).collect();
     Ok(CompSpan { side: swap_side(c.side), first: *l, last: *f, programmed, ..c.clone() })
 }

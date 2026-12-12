@@ -32,6 +32,7 @@
 //! notch narrower than the kerf, bridged by the offset - `crate::sheet::laws`, #672)
 //! - each is refused by name, never trimmed.
 
+mod comp_rules;
 mod emit;
 mod path_rules;
 mod picks;
@@ -184,11 +185,6 @@ impl PlasmaParams {
         self.rules.door(Voice::PLASMA)?;
         if let Some(t) = &self.tabs {
             t.door(Voice::PLASMA)?;
-        }
-        if self.control_comp && !self.rules.is_empty() {
-            return bad(
-                "path rules and action points need the computer's kerf offset - under control compensation (G41/G42) the post writes the part contour, so the slowed and locked stretches would not reach the program; compensate in the computer or clear the rules".into(),
-            );
         }
         if self.feed.is_none() && self.rules.slows() {
             return bad(

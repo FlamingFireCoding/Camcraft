@@ -9,7 +9,7 @@
 //! PathPilot G41/G42 entry rule; lead arcs are plain circle geometry.
 //! Our own code.
 
-use crate::cl::{CompSide, CompSpan, ContourRole, Move, MoveKind, PathBuilder, Toolpath, TorchSpan};
+use crate::cl::{CompSide, CompSpan, ContourRole, MoveKind, PathBuilder, Toolpath, TorchSpan};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::Point3;
 use crate::machining2d::GenError;
@@ -26,6 +26,7 @@ use crate::sheet::start::open_edge_door;
 use crate::sheet::tabs::{self, Gap};
 use crate::sheet::{Lit, Voice};
 
+use super::comp_rules;
 use super::path_rules::{self, Planned};
 use super::picks::{assign, length, run_on, Ask};
 use super::roles::build_forbidden;
@@ -256,25 +257,15 @@ pub(super) fn cut(
     let Some((_, first)) = plans.first() else {
         return Err(GenError::Empty("plasma profile: no contour to cut".into()));
     };
-    // #4583: the path rules split and mark each contour's lit pieces.
-    let planned: Vec<Planned> = plans
-        .iter()
-        .map(|(k, q)| Planned {
-            id: id_of[*k],
-            pierce: q.pierce,
-            lit: &q.lit,
-            n_in: q.n_in,
-            n_out: q.n_out,
-            small: q.small.is_some(),
-            lap: q.lap,
-            contour: q.under.as_ref().unwrap_or(&cs[*k]),
-            detours: &q.detours,
-        })
-        .collect();
-    let marked = path_rules::lay(&planned, p, &mut notes)?;
+    // #4583: the path rules split and mark each contour's lit pieces;
+    // under G41/G42 they read the programmed contour (#5054).
+    let planned: Vec<Planned> = plans.iter().map(|(k, q)| comp_rules::planned(id_of[*k], q, &cs[*k], p)).collect();
+    let mut marked = path_rules::lay(&planned, p, &mut notes)?;
+    let ids: Vec<(u32, &Plan)> = plans.iter().map(|(k, q)| (id_of[*k], q)).collect();
+    let comps = comp_rules::carry(&ids, &mut marked, p, &mut notes)?;
     let mut b = PathBuilder::new(Point3::new(first.pierce.x, first.pierce.y, p.clearance_z));
     let mut rec = header(p);
-    for ((k, plan), pieces) in plans.iter().zip(&marked) {
+    for (((k, plan), pieces), cm) in plans.iter().zip(&marked).zip(&comps) {
         let c = &cs[*k];
         if b.at().z < p.clearance_z {
             b.push(MoveKind::Rapid, Point3::new(b.at().x, b.at().y, p.clearance_z), None);
@@ -297,12 +288,9 @@ pub(super) fn cut(
         }
         let off = b.moves_len() - 1;
         if let Some((side, prog)) = &plan.comp {
-            let mut pb = PathBuilder::new(Point3::new(plan.pierce.x, plan.pierce.y, p.cut_z));
-            for q in prog {
-                push_piece(&mut pb, *q, p.cut_z, feed, None);
-            }
-            let programmed: Vec<Move> = pb.finish().moves;
-            let span = CompSpan { side: *side, radius: r, wear: false, first: on, last: off, programmed };
+            let ranges: Vec<(usize, usize)> = laid.iter().map(|l| (l.0, l.1)).collect();
+            let (programmed, anchors) = comp_rules::programmed(plan.pierce, prog, cm.as_ref(), &ranges, p, feed)?;
+            let span = CompSpan { side: *side, radius: r, wear: false, first: on, last: off, programmed, anchors };
             if !span.is_sane(b.moves()) {
                 return Err(invalid(format!(
                     "contour C{}: the G41/G42 span does not chain onto its cut - cut it with the computer's offset",

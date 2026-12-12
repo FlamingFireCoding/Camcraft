@@ -77,6 +77,7 @@ fn append(mut joined: Toolpath, next: Toolpath, link_z: f64) -> Toolpath {
     joined.comps.extend(next.comps.into_iter().map(|mut c| {
         c.first = c.first.saturating_add(base);
         c.last = c.last.saturating_add(base);
+        c.anchors.iter_mut().for_each(|a| *a = a.saturating_add(base));
         c
     }));
     joined.breaks.extend(next.breaks);

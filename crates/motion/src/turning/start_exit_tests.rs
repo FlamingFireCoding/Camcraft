@@ -179,7 +179,7 @@ fn a_path_with_a_canned_cycle_takes_no_pick() {
     let facets = bar();
     let f = Frame::about(&facets).expect("a frame");
     let mut p = path(&f);
-    p.comps.push(CompSpan { side: CompSide::Left, radius: 0.8, wear: false, first: 1, last: 2, programmed: Vec::new() });
+    p.comps.push(CompSpan { side: CompSide::Left, radius: 0.8, wear: false, first: 1, last: 2, programmed: Vec::new(), anchors: Vec::new() });
     let got = with_picks(p, &facets, None, &picks(Some(pick(-2.0, 9.0)), None), &law());
     let Err(GenError::Invalid(why)) = got else { panic!("refused") };
     assert!(why.contains("canned cycles"), "{why}");

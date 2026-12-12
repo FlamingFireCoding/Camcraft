@@ -156,12 +156,11 @@ fn each_unsafe_pair_is_refused_at_the_door_by_name() {
     let comp = |p: PlasmaParams| PlasmaParams { control_comp: true, ..p };
     let rules = PathRules { corner: Some(CornerRule { angle: 100.0, feed: 0.5, before: 2.0, after: 2.0, thc_lock: false }), ..Default::default() };
     let finish_comp = "corner loops and the overcut are cut on the computer's kerf offset";
-    let rules_comp = "path rules and action points need the computer's kerf offset";
     // The finish under G41/G42.
     assert!(refuse(&comp(params(finish(2.0)))).contains(finish_comp));
     assert!(refuse(&comp(params(ContourFinish { overcut: 2.0, corner_loops: None }))).contains(finish_comp));
-    // The path rules under G41/G42, with the finish plain: main's words.
-    assert!(refuse(&comp(PlasmaParams { rules: rules.clone(), ..params(ContourFinish::default()) })).contains(rules_comp));
+    // The path rules under G41/G42, with the finish plain: cut (#5054).
+    assert!(plasma_profile(&loops, &[], &part, &comp(PlasmaParams { rules: rules.clone(), ..params(ContourFinish::default()) })).is_ok());
     // Both under G41/G42: refused, the finish first.
     assert!(refuse(&comp(PlasmaParams { rules: rules.clone(), ..params(finish(2.0)) })).contains(finish_comp));
     // The finish's own numbers, beside the rules.
