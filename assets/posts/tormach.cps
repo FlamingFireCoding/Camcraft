@@ -1592,14 +1592,18 @@ function onCycle() {
 //   the control stores #5221.. in (the reference does not say) - G10 L2
 //   from #5221 + 20 x slot would mix units on a G21 program run on an
 //   inch-configured control.
-// - #575: each axis's deviation (#190.., found - expected: the value the
-//   G10 L20 write subtracts) is reported, after its tolerance test and
-//   before the offset write (or the measure-only stop), as a
+// - #575, #6140: each axis's deviation (#190.., found - expected: the value
+//   the G10 L20 write subtracts) is reported as a
 //   (DEBUG, PROBE <axis> ERROR #19n MM) comment - IN in a G20 program:
-//   the value is in the program's unit, and the line says which. The LinuxCNC G-code
-//   reference ("Messages" / "Comments" section): DEBUG shows its text like
-//   MSG - in the operator's status display, without stopping the program -
-//   with each #n / #<name> in it replaced by the parameter's value.
+//   the value is in the program's unit, and the line says which. In a
+//   set-WCS op it goes after the tolerance test (inside #<_task> EQ 1) and
+//   before G10 L20. In a measure-only op (#6140) it goes before the
+//   tolerance test so an out-of-tolerance M2 stop still shows the value,
+//   inside its own #<_task> EQ 1 test (#6142).
+//   The LinuxCNC G-code reference ("Messages" / "Comments" section): DEBUG
+//   shows its text like MSG - in the operator's status display, without
+//   stopping the program - with each #n / #<name> in it replaced by the
+//   parameter's value.
 // - arming: PathPilot's probe input is always live (the probe type is a
 //   Settings-tab choice); no M-code arms it, and none is written.
 var probeBase = 100;
@@ -1651,17 +1655,21 @@ function onProbeResult() {
     var ex = a.Expected - org[ai];
     var op = ex < 0 ? "+" : "-";
     block(["#" + (dev + i) + "=[" + mean + op + fu(Math.abs(ex)) + "]"]);
+    if (!setOffset) {
+      // #575, #6140: in a measure-only op, report the deviation before the
+      // tolerance test so an out-of-tolerance M2 still shows the value, in
+      // the program's own unit (the G20/G21 onOpen wrote). #6142: inside
+      // #<_task> EQ 1, so the preview interpreter prints no unprobed value.
+      var m = nextO();
+      block([m, "if", "[#<_task> EQ 1]"]);
+      block(["(DEBUG, PROBE " + a.Axis + " ERROR #" + (dev + i) + (inch ? " IN" : " MM") + ")"]);
+      block([m, "endif"]);
+    }
     var o = nextO();
     block([o, "if", "[[#<_task> EQ 1] AND [ABS[#" + (dev + i) + "] GT " + fu(p.Tolerance) + "]]"]);
-    block(["(MSG, PROBE " + a.Axis + " OUT OF TOLERANCE)"]);
+    block(["(MSG, PROBE " + a.Axis + " OUT OF TOLERANCE" + (setOffset ? "" : " - CHECK DEBUG") + ")"]);
     block(["M2"]);
     block([o, "endif"]);
-    if (!setOffset) {
-      // #575: the deviation that passed is reported before the measure-only stop,
-      // in the program's own unit (the G20/G21 onOpen wrote), named so the
-      // operator never reads an inch value as mm.
-      block(["(DEBUG, PROBE " + a.Axis + " ERROR #" + (dev + i) + (inch ? " IN" : " MM") + ")"]);
-    }
   }
   if (setOffset) {
     // #2683: the write is exact (target = active offset + deviation) only
