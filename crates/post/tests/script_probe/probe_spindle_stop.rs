@@ -30,6 +30,8 @@ const MILL_POSTS: &[(&str, &str)] = &[
     ("mazak", "M5"),
     // #1035: added after #574, and missed it.
     ("doosan-dnm", "M5"),
+    // #6525: PathPilot's LinuxCNC base, the same preamble as Tormach.
+    ("linuxcnc", "M5"),
 ];
 
 fn read(rel: &str) -> String {
@@ -48,6 +50,12 @@ fn program() -> Toolpath {
 }
 
 fn post(stem: &str, rpm: f64) -> String {
+    post_sections(stem, rpm, 1)
+}
+
+/// `sections` copies of the section, one after the other: the second one
+/// keeps the loaded tool.
+fn post_sections(stem: &str, rpm: f64, sections: usize) -> String {
     let d = Dump {
         op_name: "Probe1",
         tool_number: 99,
@@ -61,7 +69,8 @@ fn post(stem: &str, rpm: f64) -> String {
         retract_z: 50.0,
         ..Dump::default()
     };
-    let stream = cnc::serialize(&dump(&program(), &d));
+    let one = dump(&program(), &d);
+    let stream = cnc::serialize(&(0..sections).flat_map(|_| one.clone()).collect::<Vec<_>>());
     let mch: serde_json::Value =
         serde_json::from_str(&read("assets/machines/3axis-vmc.mch")).expect("machine json");
     let cps = read(&format!("assets/posts/{stem}.cps"));
@@ -92,16 +101,16 @@ fn is_motion(ws: &[String]) -> bool {
 /// after it) in the program's lines. The span starts at the tool change
 /// itself, not at the length offset: a length-offset block that carries
 /// an axis word (Fanuc's `G00 G43 H99 Z50.`, #6320) is the section's
-/// first move and must follow the stop (#6510 review). A `G53` block is
-/// a straight-up retract in machine coordinates (Tormach's lift after the
-/// tool change, #1596), not the section's first move.
+/// first move and must follow the stop (#6510 review). A `G53` block
+/// moves too: Tormach's straight-up lift after the tool change (#1596)
+/// is an axis move, so it also follows the stop (#6525).
 fn preamble_span(stem: &str, lines: &[Vec<String>]) -> (usize, usize) {
     let anchor = lines
         .iter()
         .position(|ws| ws.iter().any(|w| w == "T99"))
         .unwrap_or_else(|| panic!("{stem}: no tool change block"));
     let first = (anchor + 1..lines.len())
-        .find(|&i| is_motion(&lines[i]) && !lines[i].iter().any(|w| w == "G53"))
+        .find(|&i| is_motion(&lines[i]))
         .unwrap_or_else(|| panic!("{stem}: no motion after the tool change"));
     (anchor, first)
 }
@@ -131,5 +140,29 @@ fn a_cutting_section_states_no_spindle_stop_before_its_first_move() {
         let (anchor, first) = preamble_span(stem, &lines);
         let stray = (anchor + 1..first).any(|i| lines[i].iter().any(|w| w == stop));
         assert!(!stray, "{stem}: a cutting section posts {stop} before its first move:\n{out}");
+    }
+}
+
+/// #6525: a probe section that keeps the loaded tool writes no `T99 M6`,
+/// but PathPilot / LinuxCNC still restate `G43 H99` and lift Z with a
+/// `G53` (or plain) `G0 Z` block. Its stop comes before that lift too.
+#[test]
+fn a_same_tool_probe_section_stops_its_spindle_before_its_first_move() {
+    for stem in ["tormach", "linuxcnc"] {
+        let out = post_sections(stem, 0.0, 2);
+        let lines: Vec<Vec<String>> = out.lines().map(words).collect();
+        // The second section opens at its safe-start block (G17 G90 G54 ..).
+        let opens: Vec<usize> = (0..lines.len())
+            .filter(|&i| ["G17", "G90", "G54"].iter().all(|w| lines[i].iter().any(|x| x == w)))
+            .collect();
+        assert!(opens.len() >= 2, "{stem}: two sections:\n{out}");
+        let start = opens[opens.len() - 1];
+        let change = (start..lines.len()).any(|i| lines[i].iter().any(|w| w == "T99"));
+        assert!(!change, "{stem}: the second section keeps the tool:\n{out}");
+        let first = (start + 1..lines.len())
+            .find(|&i| is_motion(&lines[i]))
+            .unwrap_or_else(|| panic!("{stem}: no motion in the second section:\n{out}"));
+        let stop = (start + 1..first).any(|i| lines[i].iter().any(|w| w == "M5"));
+        assert!(stop, "{stem}: the same-tool probe section moves before its M5:\n{out}");
     }
 }
