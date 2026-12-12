@@ -125,7 +125,9 @@ in time: `main` continues while the cut runs on its own branch. The
   required to correct an error of the cut: a cut fix, or a correction of a
   release commit in the release PR. A runner fault or an unreliable test is
   a new gate run of the same commit. An unreliable test gets an issue.
-- The release tier runs on the cut runner (`cut.yml` stage `gate`).
+- The release tier runs on the cut runner (`cut.yml` stage `gate`), or across
+  the `camcraft-cut` / `camcraft-post-merge` lanes of `CUT_GATE_RUNNERS` when
+  set (`docs/process/testing.md` **The cut runner**).
 - **Local full rerun** (#2569). After a red cut gate, the author runs the
   red steps in full, locally, in release mode: `cargo xtask gate release
   --failed gate-logs/<run>` (the logs of the red run), or `--only "<step>"`.
