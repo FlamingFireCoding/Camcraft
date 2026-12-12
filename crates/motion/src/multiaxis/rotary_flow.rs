@@ -159,9 +159,28 @@ pub enum RotaryLinkStyle {
 /// screw or an auger). Two chains span one band. Three or more
 /// machine one band per adjacent pair, and the shared boundary chain
 /// is cut once - the band above already walked it.
+///
+/// No stock is stated here, so the exit feeds all the way out to the
+/// clearance cylinder (#6323); [`rotary_flow_over`] names the stock.
 pub fn rotary_flow(
     chains: &[Vec<Point3>],
     facets: &[Triangle],
+    ax: &Axis,
+    p: &RotaryFlowParams<'_>,
+    c: &AxisControl,
+) -> Result<Toolpath, GenError> {
+    rotary_flow_over(chains, facets, None, ax, p, c)
+}
+
+/// [`rotary_flow`] over the setup's raw `stock` (#6323): the exit
+/// feeds out past the stock's largest radius about `ax` (never less
+/// than the part's own) plus a tool diameter, then rapids to the
+/// clearance cylinder. `None`, or an empty stock, feeds the exit all
+/// the way to clearance.
+pub fn rotary_flow_over(
+    chains: &[Vec<Point3>],
+    facets: &[Triangle],
+    stock: Option<&[Triangle]>,
     ax: &Axis,
     p: &RotaryFlowParams<'_>,
     c: &AxisControl,
@@ -271,13 +290,16 @@ pub fn rotary_flow(
         None => scallop_stepover(r, p.tolerance),
     };
     let tol_chord = ARC_FIT_TOL.min(p.tolerance);
-    let mut emit = Emitter::new(ax, &basis, c, r, p.clearance, p.feed, p.plunge_feed);
+    let stock_rho = stock
+        .filter(|s| !s.is_empty())
+        .map(|s| rotary_flow_unwrap::mesh_radius(ax, s).max(rho_mesh));
+    let mut emit = Emitter::new(ax, &basis, c, r, p.clearance, p.feed, p.plunge_feed).with_stock(stock_rho);
     let mut opened = false;
     let mut prev_last: Option<Point3> = None;
     let mut prev_dir: Option<(f64, f64)> = None;
     for k in 0..tracks.len() - 1 {
         let a = &tracks[k];
-        let mut b = tracks[k + 1].clone();
+        let mut b = super::rotary_flow_pair::second_boundary(lap, k, &tracks, &clean, ax, &basis, eps2, &mut notes);
         let shift = if lap && k == 0 {
             0.0
         } else {
