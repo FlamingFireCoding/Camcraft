@@ -47,6 +47,7 @@ mod mazak_spindle_words;
 mod plasma_resume;
 mod sinumerik_810m_post;
 mod tinyg_realtime_comments;
+mod tip_comments; // #3372: the tool comment of a tip-formed tool says its tip
 mod tormach_coolant;
 mod tormach_post;
 mod tormach_same_tool;
