@@ -189,7 +189,6 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
     let deep_face = op_for(
         "FM45",
         OpParams::Face {
-            floor_stock: 0.0,
             holes: Default::default(),
             tilt: None,
             blend_turns: false,
@@ -213,7 +212,6 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
     let ok_face = op_for(
         "FM45",
         OpParams::Face {
-            floor_stock: 0.0,
             holes: Default::default(),
             tilt: None,
             blend_turns: false,

@@ -31,7 +31,6 @@ fn catalog_tool(name: &str) -> Tool {
 
 fn contour(comp: Compensation) -> OpParams {
     OpParams::Contour {
-        floor_stock: 0.0,
         tilt: None,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(10.0),
