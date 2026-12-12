@@ -12,7 +12,7 @@ use flecs_ecs::prelude::World;
 use serde_json::{json, Value};
 
 use camcraft_app::cl::MoveKind;
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SetStock, SetWorkMaterial};
+use camcraft_app::commands::{AddTool, ChangeTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SetStock, SetWorkMaterial};
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::machine;
 use camcraft_app::model;
@@ -120,6 +120,31 @@ fn a_waterjet_profile_takes_its_cut_data_from_the_nozzle_recipe() {
     assert_eq!(camcraft_app::operation::status_of(&world, &e), OpStatus::Ok);
     h.execute(&world, SetWorkMaterial::new(&world, Some(WorkMaterial::Brass)).expect("brass"));
     assert_eq!(camcraft_app::operation::status_of(&world, &e), OpStatus::Stale, "the material moved under the recipe");
+}
+
+#[test]
+fn an_edited_recipe_row_marks_the_waterjet_profile_stale() {
+    // Each recipe number the op reads is an input of the cache: an edit
+    // of the kerf, a dwell or the feed leaves no old path at Ok.
+    let (world, mut h) = doc(WorkMaterial::MildSteel);
+    create(&world, &mut h, params(&op_json(true, 0.0)));
+    let e = model::find_by_name(&world, "Jet1").expect("op");
+    type Edit = (&'static str, fn(&mut CuttingRow));
+    let edits: [Edit; 4] = [
+        ("kerf", |r| if let Some(w) = r.waterjet.as_mut() { w.kerf = 1.4 }),
+        ("pierce time", |r| if let Some(w) = r.waterjet.as_mut() { w.pierce_time = 3.0 }),
+        ("abrasive delay", |r| if let Some(w) = r.waterjet.as_mut() { w.abrasive_delay = 0.8 }),
+        ("feed", |r| r.feed = 200.0),
+    ];
+    for (what, edit) in edits {
+        h.execute(&world, GenerateOperation::new(&world, "Jet1").expect("generates"));
+        assert_eq!(camcraft_app::operation::status_of(&world, &e), OpStatus::Ok, "{what}: fresh");
+        let t = model::find_by_name(&world, NOZZLE).and_then(|n| model::tool_of(&world, &n)).expect("nozzle");
+        let mut next = t.clone();
+        next.cutting.iter_mut().filter(|r| r.waterjet.is_some()).for_each(edit);
+        h.execute(&world, ChangeTool::new(&world, NOZZLE, next).expect("the edit is sane"));
+        assert_eq!(camcraft_app::operation::status_of(&world, &e), OpStatus::Stale, "the recipe's {what} moved");
+    }
 }
 
 #[test]
