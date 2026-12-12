@@ -82,7 +82,7 @@ pub(in crate::mcp) fn list_operation_types(_env: &mut Env, a: &Map<String, Value
                     ],
                 );
             }
-            if matches!(key.as_str(), "sinker_burn" | "sinker_side_burn") {
+            if key == "sinker_burn" {
                 fields.push(json!({ "name": "cavity_outline", "type": "array", "default": Value::Null }));
                 fields.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
             }
@@ -113,6 +113,9 @@ pub(in crate::mcp) fn list_operation_types(_env: &mut Env, a: &Map<String, Value
             // #3449: every accepted field, optional ones and enum values too.
             let traced = crate::mcp::kind_fields::complete(&key, &defaults, &mut fields);
             crate::mcp::kind_ranges::annotate(&key, &mut fields); // #5639
+            if key == "sinker_side_burn" {
+                fields.retain(|f| f["name"] != "cavity_outline");
+            }
             if key == "drill"
                 && let Some(top) = fields.iter_mut().find(|f| f["name"] == "top_z")
             {
