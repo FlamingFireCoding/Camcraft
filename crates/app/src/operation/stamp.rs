@@ -263,6 +263,9 @@ fn stamp_full(
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
+    // #5637 (holder's own outline): a Multi-Axis Deburr cache saved before the holder
+    // sweep can hold an old path or a false gouge under `OpStatus::Ok`: Stale once.
+    super::stamp_deburr_holder::salt(world, tool_name, params, &mut h);
     super::stamp_deburr::write(params, &mut h);
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.

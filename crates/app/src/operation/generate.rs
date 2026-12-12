@@ -2150,7 +2150,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 .ok_or_else(|| unreached("multi-axis deburr params"))?;
             let obstacles = super::multiaxis_deburr_op::obstacle_facets(&fixture_names, &fixtures, mesh_steel, yaw_ctx.as_ref().map(|(yw, _)| yw), frame.as_ref());
             let bands = super::multiaxis_deburr_op::tool_bands(&steel_geom, &holder, spindle);
-            let path = super::multiaxis_deburr_op::ride(&m_gen.facets, &kp, &finishing3d::DeburrEdges { include, exclude }, &obstacles, &bands)?;
+            let path = super::multiaxis_deburr_op::ride(&m_gen.facets, &kp, &cutter, &finishing3d::DeburrEdges { include, exclude }, &obstacles, &bands)?;
             super::plunge_solid::audit_posed(
                 "Multi-Axis Deburr", tool.center_cutting, stock_facets.as_deref(), m_gen, frame.as_ref(), &path, d * 0.5,
             )?;
