@@ -163,34 +163,41 @@ fn last_n_before(program: &str, mark: &str) -> Option<u64> {
     None
 }
 
+/// The Mazak post with its first probe label after N`start`, so a test
+/// reaches N99999 with a short program.
+fn mazak_labels_from(start: u64) -> String {
+    let src = MAZAK.replacen("var probeLabel = 9000;", &format!("var probeLabel = {start};"), 1);
+    assert_ne!(src, MAZAK, "the probe label seam `var probeLabel = 9000;` is in mazak.cps");
+    src
+}
+
+/// The `N` word that starts a line (a numbered block or a label).
+fn n_word(line: &str) -> Option<u64> {
+    line.split_whitespace().next()?.strip_prefix('N')?.parse().ok()
+}
+
 /// Review of #6597 (mazak.cps:1156): a probe alarm whose label would be
 /// past N99999 cannot be written. The probe move (or result) it guards is
 /// refused by name before its first block, so a G31 is never posted
-/// without its check. Every block is numbered from N9001 by 1, so the
-/// numbered blocks fill N9001.. and the labels come after them. Just
-/// under the limit the last label is N99999 and the probe still posts.
+/// without its check. The labels start just below the limit. With
+/// `labels` labels from N(99999 - labels + 1) the last one is N99999 and
+/// the program is clean; one more label refuses the move.
 fn assert_refused_past_n99999(probe: &str, what: &str, mark: &str, labels: u64) {
-    let options = json!({ "showSequenceNumbers": "every-block", "sequenceNumberStart": 9001, "sequenceNumberIncrement": 1 });
-    let post = |s: &str| engine::run_with(MAZAK, &Value::Null, s, &options).expect("post engine");
-    let short = post(&numbered_probe_stream(0, probe)).program;
-    let first = last_n_before(&short, mark).unwrap_or_else(|| panic!("{what}: numbered, with {mark}:\n{short}"));
-    // The numbered blocks before the probe end at N99999 - labels.
-    let fill = usize::try_from(99_999 - labels - first).expect("a fill");
-    let under = post(&numbered_probe_stream(fill, probe));
-    assert_eq!(last_n_before(&under.program, mark), Some(99_999 - labels), "{what}: the fill");
-    assert!(!under.warnings.iter().any(|w| w.starts_with(what)), "{what}: under the limit: {:?}", under.warnings);
-    assert!(under.program.lines().any(|l| l.contains(mark)), "{what}: under the limit it posts");
+    let stream = numbered_probe_stream(0, probe);
+    let post = |start: u64| engine::run_with(&mazak_labels_from(start), &Value::Null, &stream, &Value::Null).expect("post engine");
+    let under = post(99_999 - labels);
+    assert!(under.warnings.is_empty(), "{what}: under the limit the program is clean: {:?}\n{}", under.warnings, under.program);
+    assert_eq!(under.program.lines().filter(|l| l.contains(mark)).count(), 1, "{what}: posts:\n{}", under.program);
     let gotos = under.program.lines().filter(|l| l.contains("GOTO")).count();
-    assert_eq!(gotos as u64, labels, "{what}: each check is written");
-    assert!(under.program.lines().any(|l| l == "N99999"), "{what}: the last label is N99999");
-    let over = post(&numbered_probe_stream(fill + 1, probe));
-    assert!(
-        over.warnings.iter().any(|w| w.starts_with(what) && w.contains("N99999") && w.contains("refused")),
-        "{what}: an alarm label past N99999 refuses it by name: {:?}",
-        over.warnings
-    );
+    assert_eq!(gotos as u64, labels, "{what}: each check is written:\n{}", under.program);
+    assert_eq!(under.program.lines().filter_map(n_word).max(), Some(99_999), "{what}: the last label is N99999");
+    let over = post(100_000 - labels);
+    let who = format!("operation Probe1: {what}");
+    assert_eq!(over.warnings.len(), 1, "{what}: one refusal: {:?}", over.warnings);
+    let w = &over.warnings[0];
+    assert!(w.starts_with(&who) && w.contains("N100000 is past N99999") && w.contains("refused"), "{what}: an alarm label past N99999 refuses it by name: {w}");
     for kept in [mark, "GOTO", "#3000=", "G10"] {
-        assert!(!over.program.contains(kept), "{what}: refused, so no `{kept}` is written");
+        assert!(!over.program.contains(kept), "{what}: refused, so no `{kept}` is written:\n{}", over.program);
     }
 }
 
@@ -209,4 +216,66 @@ fn mazak_guard_whose_alarm_labels_would_pass_n99999_is_refused() {
 #[test]
 fn mazak_probe_result_whose_alarm_label_would_pass_n99999_is_refused() {
     assert_refused_past_n99999("FOUND SET 0 TOL 500 AXIS X 5000 0", "a probe result", "#190=", 1);
+}
+
+/// The labels are taken before the probe's first block, so the next
+/// numbered block must skip them. Every block is numbered by 1 from
+/// N50000 and the labels start after N49999, so each label lands right
+/// after the last numbered block, on the number the next block would
+/// take. Each N word stays unique and each GOTO has its one label.
+#[test]
+fn mazak_probe_labels_taken_first_are_skipped_by_block_numbers() {
+    let options = json!({ "showSequenceNumbers": "every-block", "sequenceNumberStart": 50_000, "sequenceNumberIncrement": 1 });
+    for (probe, labels) in [
+        ("TOUCH 5000 5000 -1000 EXPECT 4000 5000 -1000 F 300000 M -", 1),
+        ("GUARD 5000 5000 10000 F 300000", 3),
+        ("FOUND SET 0 TOL 500 AXIS X 5000 0", 1),
+    ] {
+        let out = engine::run_with(&mazak_labels_from(49_999), &Value::Null, &numbered_probe_stream(0, probe), &options).expect("post engine");
+        assert!(out.warnings.is_empty(), "{probe}: {:?}\n{}", out.warnings, out.program);
+        let mut seen = std::collections::BTreeSet::new();
+        for n in out.program.lines().filter_map(n_word) {
+            assert!(seen.insert(n), "{probe}: N{n} is written twice, so a GOTO has two targets:\n{}", out.program);
+        }
+        let targets: Vec<&str> = out.program.lines().filter_map(|l| l.split("GOTO").nth(1)).collect();
+        assert_eq!(targets.len(), labels, "{probe}: each check is written:\n{}", out.program);
+        for t in targets {
+            let label = format!("N{}", t.trim());
+            assert_eq!(out.program.lines().filter(|l| l.trim() == label).count(), 1, "{probe}: {label} is its own line:\n{}", out.program);
+        }
+    }
+}
+
+/// The same refusal on the real path, with the default first label:
+/// every block numbered from N9001 by 1 behind about 91,000 feeds, so the
+/// numbered blocks fill N9001.. and the label comes after them. Just
+/// under the limit the label is N99999 and the G31 posts with its check;
+/// its G31 then needs N100000, so the block-number warning is the one
+/// warning. One more feed refuses the touch by name.
+#[test]
+#[ignore = "heavy lane: about 94 s in debug (91,000 numbered feeds); release --ignored"]
+fn mazak_touch_label_past_n99999_after_91k_numbered_blocks_is_refused() {
+    let (probe, what, mark) = ("TOUCH 5000 5000 -1000 EXPECT 4000 5000 -1000 F 300000 M -", "a probing move", "G31");
+    let options = json!({ "showSequenceNumbers": "every-block", "sequenceNumberStart": 9001, "sequenceNumberIncrement": 1 });
+    let post = |s: &str| engine::run_with(MAZAK, &Value::Null, s, &options).expect("post engine");
+    let short = post(&numbered_probe_stream(0, probe)).program;
+    let first = last_n_before(&short, mark).unwrap_or_else(|| panic!("numbered, with {mark}:\n{short}"));
+    // The numbered blocks before the probe end at N99998.
+    let fill = usize::try_from(99_998 - first).expect("a fill");
+    let under = post(&numbered_probe_stream(fill, probe));
+    assert_eq!(last_n_before(&under.program, mark), Some(99_998), "the fill");
+    assert_eq!(under.warnings.len(), 1, "{:?}", under.warnings);
+    assert!(under.warnings[0].starts_with("block number N100000 is past N99999"), "{:?}", under.warnings);
+    assert_eq!(under.program.lines().filter(|l| l.contains("GOTO")).count(), 1, "the check is written");
+    assert!(under.program.lines().any(|l| l == "N99999"), "the label is N99999");
+    let over = post(&numbered_probe_stream(fill + 1, probe));
+    let who = format!("operation Probe1: {what}");
+    assert!(
+        over.warnings.iter().any(|w| w.starts_with(&who) && w.contains("N99999") && w.contains("refused")),
+        "an alarm label past N99999 refuses it by name: {:?}",
+        over.warnings
+    );
+    for kept in [mark, "GOTO", "#3000=", "G10"] {
+        assert!(!over.program.contains(kept), "refused, so no `{kept}` is written");
+    }
 }
