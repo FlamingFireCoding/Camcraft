@@ -69,6 +69,9 @@ mod contour5d_window;
 // #5890: a plain click picks one face (the flat top beside fillets), a double-click the tangent faces.
 #[path = "operations/fillet_top_face.rs"]
 mod fillet_top_face;
+// #5617: 3D Finish envelope hidden-rest check against the setup stock solid.
+#[path = "operations/finish_hidden_rest.rs"]
+mod finish_hidden_rest;
 // #5837: the 3D Finish split and floors through the operation layer.
 #[path = "operations/finish_split_floors.rs"]
 mod finish_split_floors;
