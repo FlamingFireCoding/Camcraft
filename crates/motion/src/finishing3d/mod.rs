@@ -112,6 +112,8 @@ mod ring_seam_tests;
 mod profile_tests;
 #[cfg(test)]
 mod rings_opening_tests;
+#[cfg(test)]
+mod rings_tests;
 mod ladder;
 // #4753: the link law of Pencil, Corner and Geodesic.
 mod link;
