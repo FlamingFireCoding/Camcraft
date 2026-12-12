@@ -46,9 +46,11 @@ impl TurnView {
 pub(crate) const NO_TURN: [u64; 8] = [0; 8];
 
 /// The playhead's work turn, when the transport is up on this document's
-/// timeline and the pose will stand upright under it: the same read
-/// every work-side element makes, so the whole display frame shares one
-/// transform. `None` is the fallback draw (no turn at all).
+/// timeline and the machine turns the work there: the same read every
+/// work-side element makes, so the whole display frame shares one
+/// transform - the machine's A at the frame (`play_turn`, #6327), not
+/// the frame's lerped axis. `None` is the fallback draw (no turn at
+/// all; an unreachable pose is named by the playback place).
 #[must_use]
 pub(crate) fn play_view(state: &State) -> Option<TurnView> {
     let sim = state.sim.as_ref()?;
@@ -56,10 +58,10 @@ pub(crate) fn play_view(state: &State) -> Option<TurnView> {
     if *version != state.doc_version || sc.is_empty() {
         return None;
     }
-    let f = sc.at(sim.t);
-    let w = f.work.as_ref()?;
-    let t = camcraft_app::sim_machine_view::frame_turn(w, f.axis)?;
-    Some(TurnView::key(w.origin, w.dir, t))
+    match camcraft_app::sim_machine_view::play_turn(sc, sim.t)? {
+        camcraft_app::sim_machine_view::PlayTurn::Turned { work: w, angle } => Some(TurnView::key(w.origin, w.dir, angle)),
+        camcraft_app::sim_machine_view::PlayTurn::Unreachable => None,
+    }
 }
 
 /// Whether this model's steel turns with the work: not a fixture, or a

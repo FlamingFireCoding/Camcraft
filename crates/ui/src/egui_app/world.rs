@@ -350,17 +350,17 @@ pub(crate) fn sim_tool_tris(state: &State) -> Option<Vec<camcraft_app::geometry:
     // #4266: on a work-turning rotary the machine turns the WORK about
     // its axis line and the spindle stays vertical - the pose is read
     // in the machine frame, the same turn the gate's posed-steel laws
-    // judge with. A pose the rotary cannot stand upright (or no line
-    // carried) keeps today's tip-relative draw - the fallback, never a
-    // guessed picture.
-    let (tip, axis) = work.and_then(|w| camcraft_app::sim_machine_view::posed_tool(tip, axis, &w)).unwrap_or((tip, axis));
+    // judge with, the machine's A at the frame (#6327). No line keeps
+    // today's draw; a pose the turn cannot reach is named by the place.
+    use camcraft_app::sim_machine_view::{PlayTurn, turned_tool};
+    let (tip, axis) = if let Some(PlayTurn::Turned { work, angle }) = work { turned_tool(tip, &work, angle) } else { (tip, axis) };
     cache.posed(&state.world, op, tip, axis)
 }
 
 /// The operation at the playhead with its tool tip and axis, when the
-/// transport is up on this document's timeline; the work-turn line the
-/// frame carries (`sim::Frame::work`), if any.
-type ToolPose<'a> = Option<(&'a str, [f64; 3], [f64; 3], Option<camcraft_app::sim::WorkTurn>)>;
+/// transport is up on this document's timeline; the frame's work turn
+/// (`sim_machine_view::play_turn`, #6327), if any.
+type ToolPose<'a> = Option<(&'a str, [f64; 3], [f64; 3], Option<camcraft_app::sim_machine_view::PlayTurn>)>;
 
 fn sim_tool_pose(state: &State) -> ToolPose<'_> {
     let sim = state.sim?;
@@ -370,7 +370,7 @@ fn sim_tool_pose(state: &State) -> ToolPose<'_> {
     }
     let f = sc.at(sim.t);
     let op = sc.ops.get(f.op?)?;
-    Some((op.as_str(), [f.pos.x, f.pos.y, f.pos.z], f.axis, f.work))
+    Some((op.as_str(), [f.pos.x, f.pos.y, f.pos.z], f.axis, camcraft_app::sim_machine_view::play_turn(sc, sim.t)))
 }
 
 /// The work-side vertices under the playhead's turn, cached by their
