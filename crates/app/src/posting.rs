@@ -728,9 +728,8 @@ fn post_script_body_with(
         let hint = offer::document_rotary_hint(world, post, mount_setup.as_deref(), &out.warnings)
             .unwrap_or_default();
         return Err(format!(
-            "post blocked - {} warning(s): {}{hint}",
-            out.warnings.len(),
-            out.warnings.join("; ")
+            "post blocked - {}{hint}",
+            crate::post_refusal_groups::warning_list(&out.warnings)
         ));
     }
     let ops = records
