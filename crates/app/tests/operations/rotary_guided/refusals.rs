@@ -146,6 +146,7 @@ fn a_limited_a_travel_on_the_microarc_blocks_the_post_by_name() {
     let world = twisted_bar::world(0, hand_change, guided(0.0, None), |w, h: &mut History| {
         h.execute(w, LoadMachine::new(w, "arc4".into(), Some(m)).expect("machine"));
     });
+    twisted_bar::state_pivot(&world);
     let mut h = History::default();
     h.execute(&world, camcraft_app::commands::GenerateOperation::new(&world, "OP").expect("generate"));
     let out = std::env::temp_dir().join(format!("camcraft_guided_a_travel_{}.nc", std::process::id()));

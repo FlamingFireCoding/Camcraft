@@ -20,6 +20,7 @@ fn process_lane_generates_and_posts_rotary_guided_with_no_special_case() {
     // #6462: the twisted bar's guided passes on the microARC's A,
     // through the PathPilot post - the CLI's process lane as is.
     let world = twisted_bar::world_on(0, twisted_bar::hand_change, twisted_bar::guided(0.0, None), "Tormach 770MX + microARC 4");
+    twisted_bar::state_pivot(&world);
     let cmd = SelectPost::new(&world, PostRef::Named("Tormach PathPilot".into()));
     History::default().execute(&world, cmd.expect("post"));
     let proj = tmp("guided", "camproj");

@@ -75,6 +75,9 @@ fn rotary_guided_lists_creates_edits_picks_generates_and_posts() {
     assert!(why.contains("is not an edge chain") && why.contains("Rotary Guided"), "{why}");
     c.ok("set_operation_geometry", json!({ "operation": "G1", "picks": picks }));
     c.ok("generate", json!({ "name": "G1" }));
+    // #5455: the bar is centred on the A line, so the WCS origin is on it.
+    c.ok("add_setup", json!({ "name": "Setup1" }));
+    c.ok("set_setup_wcs_from_pivot", json!({ "setup": "Setup1", "wcs_from_pivot": [0.0, 0.0, 0.0] }));
     let nc = dir.join("job.nc");
     c.ok("post", json!({ "output": nc.display().to_string(), "post": "Tormach PathPilot" }));
     let program = std::fs::read_to_string(&nc).expect("the posted program");
