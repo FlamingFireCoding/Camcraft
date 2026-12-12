@@ -33,6 +33,8 @@ mod contour_unreadable_section;
 mod contour_whole;
 mod contour_whole_new_outline;
 mod contour_whole_no_floor;
+mod contour_whole_owed;
+mod contour_whole_strip;
 mod control_comp;
 mod lead_room;
 mod open_comp;
