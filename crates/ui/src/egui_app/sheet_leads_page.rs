@@ -101,8 +101,8 @@ fn override_rows(ui: &mut Ui, u: Unit, id: &str, rows: &mut Vec<ContourLead>, le
         contour_row(ui, &format!("{what} contour"), &mut c.contour);
         own_style_rows(ui, &format!("{id}.override.{k}.in"), &format!("{what} lead-in"), &mut c.style_in);
         own_style_rows(ui, &format!("{id}.override.{k}.out"), &format!("{what} lead-out"), &mut c.style_out);
-        auto_opt(ui, &format!("{what} lead-in length"), "Operation's", &mut c.lead_in, "the operation's", lead_in, |ui, v| num(ui, u, v));
-        auto_opt(ui, &format!("{what} lead-out length"), "Operation's", &mut c.lead_out, "the operation's", lead_out, |ui, v| num(ui, u, v));
+        auto_opt(ui, &format!("{what} lead-in length"), "Operation's", &mut c.lead_in, &format!("{} {}", units::len(lead_in, u, 1), u.suffix()), lead_in, |ui, v| num(ui, u, v));
+        auto_opt(ui, &format!("{what} lead-out length"), "Operation's", &mut c.lead_out, &format!("{} {}", units::len(lead_out, u, 1), u.suffix()), lead_out, |ui, v| num(ui, u, v));
         let mut ci = match c.corner_start {
             None => 0,
             Some(true) => 1,

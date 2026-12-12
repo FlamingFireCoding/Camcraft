@@ -197,6 +197,11 @@ fn a_set_plan_shows_on_the_page_without_changing_the_draft() {
         assert!(h.query_by_label(label).is_some(), "the set plan shows {label:?}");
     }
     assert_eq!(draft(h.state()), set, "showing the plan does not change the draft");
+    // The override's lead-out is the operation's: the row says which length that is.
+    assert!(
+        h.query_all_by_label("3.0 mm").next().is_some(),
+        "an override length left to the operation shows the operation's length"
+    );
 }
 
 #[test]
