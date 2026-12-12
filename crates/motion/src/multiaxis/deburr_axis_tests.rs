@@ -96,6 +96,15 @@ fn axis4_keeps_every_axis_in_the_rotary_plane_and_skips_the_corners() {
 }
 
 #[test]
+fn skipped_stretches_count_on_the_path_and_a_complete_ride_counts_zero() {
+    // #5942: Axis4 has no pose for the vertical corners and skips them.
+    let skip = run(&boxy(), &params(DeburrAxisMode::Axis4, 45.0)).expect("the rotary ride runs");
+    assert!(skip.skipped > 0, "the corner stretches are counted: {:?}", skip.notes);
+    let whole = run(&boxy(), &params(DeburrAxisMode::Axis5, 45.0)).expect("the tilted ride runs");
+    assert_eq!(whole.skipped, 0, "every stretch has a pose: {:?}", whole.notes);
+}
+
+#[test]
 fn axis4_about_y_keeps_every_axis_square_to_the_stated_rotary() {
     // #3568: a B rotary about Y. A 60-deg cone leans 15 deg on the
     // top edges along Y (in the XZ plane); the edges along X need A.
@@ -114,6 +123,38 @@ fn a_rotary_axis_that_is_not_unit_is_refused_at_the_door() {
     p.rotary = Point3::new(0.0, 0.0, 0.0);
     let err = run(&boxy(), &p).expect_err("no rotary line");
     assert!(format!("{err:?}").contains("unit Axis4 rotary axis"), "{err:?}");
+}
+
+#[test]
+fn axis4_keeps_the_tangent_upright_pose_whatever_the_last_bit_of_the_half_angle() {
+    // #6305: a level 90-deg edge along Y under a 90-deg cone and an A
+    // axis about X. The upright axis is the one rotary-plane pose: a
+    // tangent root `q = sin(h) n.x / (cos(h) |c.x|) = 1`. The window
+    // mouth's walls give `n.x` one ulp above `|c.x|`; glibc and macOS
+    // round sin(45) one ulp under cos(45), the MSVC runtime rounds it
+    // equal, and `q` came out one ulp past 1 there. The cross carries
+    // those bits and the half-angle is swept a few ulps each way.
+    use super::deburr_pose::{Cross, Lean};
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let c = f64::from_bits(s.to_bits() - 1);
+    let cr = Cross { o1: Point3::new(-0.5, 0.0, -0.5), c: Point3::new(-c, 0.0, c), n: Point3::new(s, 0.0, s), wedge_deg: 90.0 };
+    let t = Point3::new(0.0, 1.0, 0.0);
+    let quarter = 45f64.to_radians();
+    for ulps in -4i64..=4 {
+        let half = f64::from_bits(quarter.to_bits().wrapping_add_signed(ulps));
+        let lean = Lean { mode: DeburrAxisMode::Axis4, half, flank: 3.0 / half.sin(), lean: 0.0, max_tilt_deg: 85.0, rotary: Point3::new(1.0, 0.0, 0.0) };
+        let poses = lean.candidates(&cr, t, cr.chord(1.0));
+        let first = poses.first().unwrap_or_else(|| panic!("half {half:e} ({ulps} ulps) drops the upright pose"));
+        assert!((first.a[2] - 1.0).abs() < 1e-9, "half {half:e}: upright, got {:?}", first.a);
+        assert!(first.a[0].abs() < 1e-9, "half {half:e}: in the rotary plane, got {:?}", first.a);
+    }
+    // Control: a real miss of the rotary plane still has no pose. Tip
+    // the edge's cross 1 deg about Y and no axis square to X lays the
+    // flank on it.
+    let (sn, cs) = 46f64.to_radians().sin_cos();
+    let tipped = Cross { c: Point3::new(-cs, 0.0, sn), n: Point3::new(sn, 0.0, cs), ..cr };
+    let lean = Lean { mode: DeburrAxisMode::Axis4, half: quarter, flank: 3.0 / quarter.sin(), lean: 0.0, max_tilt_deg: 85.0, rotary: Point3::new(1.0, 0.0, 0.0) };
+    assert!(lean.candidates(&tipped, t, cr.chord(1.0)).is_empty(), "a 1-deg miss of the rotary plane stays refused");
 }
 
 #[test]
@@ -185,10 +226,11 @@ fn the_holder_tilts_clear_of_the_post_inside_the_cap() {
 
 #[test]
 fn a_run_ends_where_the_chamfer_plane_turns_at_a_corner() {
-    // A square sheet's four rims chain into one loop (two rims meet at
-    // each corner), and each keeps the upright axis, so no axis turn
-    // ends the run at a corner: only the plane law does. A run that
-    // turned the corner at the contact would drag the tip across it.
+    // A square sheet's four rims chain into one loop. When adjacent rims
+    // share one upright axis (no lead), #5943 joins them at the mitre
+    // without dragging the tip across any corner; when a lean gives each
+    // rim a distinct axis (no joint), the piece still ends at each corner
+    // so the tip never drags across it.
     let (a, b, c, d) = (
         Point3::new(0.0, 0.0, 15.0),
         Point3::new(40.0, 0.0, 15.0),
@@ -196,15 +238,30 @@ fn a_run_ends_where_the_chamfer_plane_turns_at_a_corner() {
         Point3::new(0.0, 40.0, 15.0),
     );
     let sheet = [Triangle { a, b, c }, Triangle { a, b: c, c: d }];
-    let path = run(&sheet, &params(DeburrAxisMode::Axis5, 30.0)).expect("the sheet breaks");
-    assert!(!path.breaks.is_empty());
-    for b in &path.breaks {
-        let frames = &b.volume.as_ref().expect("a framed cap").frames;
+    // Unjoined corners (distinct leaned axes): each piece keeps one plane.
+    let mut leaned = params(DeburrAxisMode::Axis5, 30.0);
+    leaned.lead_deg = 10.0;
+    let split = run(&sheet, &leaned).expect("the leaned sheet breaks");
+    assert_eq!(split.breaks.len(), 4, "each rim is its own piece without a shared axis");
+    for br in &split.breaks {
+        let frames = &br.volume.as_ref().expect("a framed cap").frames;
         let n0 = frames[0].outward;
         for f in frames {
-            let d = n0[0] * f.outward[0] + n0[1] * f.outward[1] + n0[2] * f.outward[2];
-            assert!(d > 10f64.to_radians().cos() - 1e-9, "a run turns its chamfer plane: {n0:?} to {:?}", f.outward);
+            let dot_n = n0[0] * f.outward[0] + n0[1] * f.outward[1] + n0[2] * f.outward[2];
+            assert!(dot_n > 10f64.to_radians().cos() - 1e-9, "an unjoined run turns its chamfer plane: {n0:?} to {:?}", f.outward);
         }
+    }
+    // Joined corners (one upright axis): one closed piece turned at the mitre.
+    let joined = run(&sheet, &params(DeburrAxisMode::Axis5, 30.0)).expect("the upright sheet breaks");
+    assert_eq!(joined.breaks.len(), 1, "one closed mitred loop round the upright sheet");
+    let setback = 0.5 / (2.0 * 45f64.to_radians().sin());
+    let off = 3.0 - (15.0 - feeds(&joined).next().expect("a feed").0.z);
+    assert!((15.0 - feeds(&joined).next().expect("a feed").0.z - off - setback).abs() < 1e-9);
+    for (tip, _) in feeds(&joined).filter(|(q, _)| q.z < 15.0) {
+        let dx = (0.0 - tip.x).max(tip.x - 40.0).max(0.0);
+        let dy = (0.0 - tip.y).max(tip.y - 40.0).max(0.0);
+        let dist = dx.hypot(dy);
+        assert!(dist >= off - 1e-9, "mitred sheet tip {tip:?} drags across corner (dist {dist} < {off})");
     }
 }
 
@@ -300,6 +357,9 @@ mod degenerate;
 
 #[path = "deburr_loop_tests.rs"]
 mod loop_pass;
+
+#[path = "deburr_convex_tests.rs"]
+mod convex_pass;
 
 #[path = "deburr_unreached_tests.rs"]
 mod unreached;
