@@ -1,9 +1,11 @@
-//! The facet reach screen of the Rotary Flow push-out (#2824, split
-//! out of `rotary_flow_pass` for the 400-line law, #6461): each
-//! facet's axis-aligned box, the facets whose boxes meet the ball's
-//! push corridor, and the smallest distance from a ball center to
-//! the mesh over that screened set. Moved verbatim - the pass reads
-//! them exactly as before.
+//! The mesh probes of the Rotary Flow push-out (#2824; split out of
+//! the pass module for #6600 and #6461): each facet's axis-aligned box,
+//! the reach screen of a station's radial corridor and the unsigned
+//! distance from a ball centre to the mesh
+//! (the clearance oracle). The distance is UNSIGNED: it cannot tell a
+//! centre in the air from one buried deeper than a ball radius inside
+//! the solid, so the push-out also floors each station at the radial
+//! drop's own touch (`ball_center`).
 //!
 //! Provenance: axis-aligned box screening is textbook broad-phase
 //! collision culling; the closest-point oracle is the codebase's own
@@ -58,4 +60,3 @@ pub(super) fn mesh_dist(q: Point3, facets: &[Triangle], idx: &[usize]) -> f64 {
         })
         .fold(f64::INFINITY, f64::min)
 }
-
