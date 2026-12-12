@@ -24,6 +24,12 @@ written stop comes first in `startPreamble`, before the sequence-number
 force and the operation note. Thus each case that does not run on posts the
 same text as before.
 
+**A 4th-axis index between two sections that run on.** The index keeps its
+own `G53 G0 Z0`, then `G0 A..` (#3100), with the spindle on. The old output
+also had the spindle on at the index: its `S M3` came before the index
+lift. Thus the change adds no new move with the spindle on. It only removes
+the `M5` / `S M3` pair and one `G53 G0 Z0` before it.
+
 **Dropped.**
 
 - A whole-stream lookahead global in the Rust engine (as `programOffsets`).
