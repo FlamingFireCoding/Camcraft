@@ -6,6 +6,7 @@
 // M13.2: workpiece material + the feeds-and-speeds suggestion.
 pub mod accessory;
 pub mod batch;
+mod history_undo;
 pub mod builtin_vise;
 pub mod cutting_data;
 pub mod delete_entity;
@@ -292,6 +293,10 @@ pub trait Command {
     fn apply(&self, world: &World);
     /// Exact inverse of `apply`.
     fn invert(&self, world: &World);
+    /// Refuse an inverse that would restore an invalid Face from a saved job.
+    fn undo_refusal(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 // Globally unique identities survive Undo/Redo but never a replacement edit or document.
@@ -398,32 +403,6 @@ impl History {
     /// change otherwise.
     pub fn undo_if_top(&mut self, world: &World, id: u64) -> bool {
         self.top_id() == Some(id) && self.undo(world)
-    }
-
-    pub fn undo(&mut self, world: &World) -> bool {
-        match self.done.pop() {
-            Some(command) => {
-                tracing::debug!("undo");
-                command.command.invert(world);
-                self.redo.push(command);
-                for frame in &mut self.groups {
-                    frame.start_len = frame.start_len.min(self.done.len());
-                }
-                true
-            }
-            None => false,
-        }
-    }
-
-    pub fn redo(&mut self, world: &World) -> bool {
-        match self.redo.pop() {
-            Some(command) => {
-                command.command.apply(world);
-                self.done.push(command);
-                true
-            }
-            None => false,
-        }
     }
 
     /// Run a command without touching either stack. Selection is a command
