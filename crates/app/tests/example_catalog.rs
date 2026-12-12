@@ -26,6 +26,18 @@ mod refusal;
 #[path = "example_catalog/klartext_readback.rs"]
 mod klartext_readback;
 
+/// #6558: `coverage` fails the stepped plunge of each tab entry (feed to Z4, up, feed to Z2, up,
+/// feed to Z0 at one XY), which the program writes in full. The RS-274 read-back of the committed
+/// Fanuc program fails the same three moves, so the finding is the rule's, not the dialect's.
+#[test]
+#[ignore = "known-fail #6558 | example_catalog | contour_tabs_reads_back_as_klartext | 2d/contour-tabs: ["]
+fn contour_tabs_reads_back_as_klartext() {
+    let (label, outcome) = klartext_readback::contour_tabs_outcome();
+    let problems = outcome.unwrap_or_else(|r| panic!("{label}: the Klartext post refuses: {r}"));
+    // known-fail-assert
+    assert!(problems.is_empty(), "{label}: {problems:#?}");
+}
+
 /// #2865: three original parts demonstrate the five additional turning kinds.
 #[test]
 fn turning_cases_cover_five_additional_kinds() {

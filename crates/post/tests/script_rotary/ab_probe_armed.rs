@@ -147,7 +147,9 @@ fn armed_every_move_of_a_probe_operation_is_a_g31_that_alarms_on_a_touch() {
     let at = |h: &[&str]| b.iter().position(|w| head(w, h)).unwrap_or_else(|| panic!("{h:?}:\n{p}"));
     let g31_at: Vec<usize> = b.iter().enumerate().filter(|(_, w)| is(w, "G31")).map(|(i, _)| i).collect();
     assert!(at(&["G65", "P9832"]) < g31_at[0] && at(&["G65", "P9833"]) > g31_at[g31_at.len() - 1], "{p}");
-    assert!(at(&["G65", "P9833"]) < at(&["G91", "G28"]), "{p}");
+    // Before the home at the end (#4372 retracts with G91 G28 Z0 before each later operation too).
+    let home = b.iter().rposition(|w| head(w, &["G91", "G28"])).unwrap_or_else(|| panic!("no home:\n{p}"));
+    assert!(at(&["G65", "P9833"]) < home, "{p}");
 }
 
 #[test]
