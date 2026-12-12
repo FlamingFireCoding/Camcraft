@@ -6,6 +6,8 @@
 //! through the offsets between the two (`spiral_morph.rs`, #4714).
 //! The spiral of the outer chain ends on the seam of the wall ring at the
 //! finish offset, and the wall ring is cut last as one lap from that seam.
+//! A centre area of more than one piece is a spiral and a wall ring for
+//! each piece (`spiral_piece.rs`, #4760); an island still falls back.
 //! Where the levels branch (two lobes), each lobe is a spiral of its own,
 //! cut before the level that joins them; where the first level in is in
 //! pieces, the law adds a joined level before the wall ring (#4852), so the
@@ -22,11 +24,9 @@
 
 use super::law::{Read, Stock, read};
 use super::rings::geo;
-use super::spiral_law::law_depths;
-use super::spiral_morph::Band;
-use super::spiral_walk::{Walk, chain, signed, tree};
+use super::spiral_piece::piece_spiral;
 #[cfg(test)]
-use super::spiral_walk::Node;
+use super::spiral_walk::{Node, Walk, chain};
 use super::stage::{FRESH_CUT, Outcome, beside, finish, on_span};
 use super::{Controlled, OrderedSet, PLAN_TOL};
 use crate::frame::PlanePoint;
@@ -55,21 +55,14 @@ pub(super) const NOT_INSIDE: &str = "the passes start outside: the spiral grows 
 pub(super) const OPEN_SIDE: &str = "the area has a stock edge: the rings are not closed levels of the walls";
 pub(super) const LOAD_ABOVE_HALF: &str = "the optimal load is above half the tool diameter";
 pub(super) const NOT_PLAIN: &str = "the guide has curves that are not plain rings (exact circles or other families)";
-pub(super) const NOT_ONE_AREA: &str = "the area has an island or more than one piece";
+pub(super) const NOT_ONE_AREA: &str = "the area has an island, or no piece";
 pub(super) const NO_WALL_RING: &str = "no single wall ring at the finish offset";
 pub(super) const NOT_NESTED: &str = "a level of the area is not inside the level before it";
 pub(super) const TOO_DEEP: &str = "the levels branch too many times";
 pub(super) const LEAVES_AREA: &str = "the spiral leaves area of the pocket uncut that the rings cut";
 
-/// The ring edges are split to this share of the load width before the
-/// morph, so that a revolution follows its rings, not chords across them.
-const DENSE_PER_AE: f64 = 0.25;
 /// The most area (mm2) that the spiral may leave uncut beyond the rings.
 const LEFT_TOL: f64 = 0.1;
-/// The core level stands at most this share of the tool radius in from the
-/// deepest point: its lap after the entry then has much of the tool's own
-/// last disc beside it (a round core reads near the load, not as a slot).
-const CORE_PER_R: f64 = 0.5;
 
 /// The area of `center` that a tool of radius `r` on `paths` leaves uncut.
 fn left(center: &Region, paths: &[Vec<Point2>], r: f64) -> Result<f64, Refusal> {
@@ -105,7 +98,7 @@ pub(crate) fn control(s: &OrderedSet, p: &PlanarRegion, stock: &Stock, load: f64
         Some(LOAD_ABOVE_HALF)
     } else if curves.iter().any(|c| c.family() != Family::Ring || c.arc().is_some() || c.lead().is_some()) {
         Some(NOT_PLAIN)
-    } else if center.loops().len() != 1 {
+    } else if center.loops().is_empty() || center.loops().iter().any(|l| l.area() <= 0.0) {
         Some(NOT_ONE_AREA)
     } else {
         None
@@ -113,45 +106,38 @@ pub(crate) fn control(s: &OrderedSet, p: &PlanarRegion, stock: &Stock, load: f64
     if let Some(why) = why {
         return Ok(Err(why));
     }
+    // A spiral for each piece of the area (#4760), in the order of the
+    // pieces' wall rings in the guide; one piece is the whole area.
     let walls = center.loops();
-    let at_wall: Vec<usize> = (0..curves.len())
-        .filter(|&i| curves[i].closed() && curves[i].pts().iter().all(|q| to_loops(q.at(), walls) <= tol))
-        .collect();
-    let [wi] = at_wall.as_slice() else { return Ok(Err(NO_WALL_RING)) };
-    let wall = &curves[*wi];
-    let z = wall.pts().first().map_or(0.0, PlanePoint::depth);
-    let rim = r + 0.75 * stock.cell_size();
-    let depths = match law_depths(center, ae, (r, rim), CORE_PER_R * r)? {
-        Ok(d) => d,
-        Err(why) => return Ok(Err(why)),
-    };
-    let wall_pts: Vec<Point2> = wall.pts().iter().map(PlanePoint::at).collect();
-    let nodes = match tree(center, &depths, wall_pts.clone(), DENSE_PER_AE * ae)? {
-        Ok(n) => n,
-        Err(why) => return Ok(Err(why)),
-    };
-    let band = Band { center: center.clone(), depths: depths.clone(), ae, fine: DENSE_PER_AE * ae, ccw: signed(&wall_pts) > 0.0 };
-    let mut w = Walk { fine: DENSE_PER_AE * ae, band: Some(band), refused: None, breaks: Vec::new(), done: Vec::new(), cur: Vec::new(), core: Vec::new(), k: 0, at: None };
-    let seam = match chain(&nodes, 0, &mut w, 0) {
-        Ok(k) => k,
-        Err(why) => return Ok(Err(why)),
-    };
-    if let Some(e) = w.refused.take() {
-        return Err(e);
+    let mut pieces: Vec<(usize, Region)> = Vec::with_capacity(walls.len());
+    for l in walls {
+        let own = std::slice::from_ref(l);
+        let at_wall: Vec<usize> = (0..curves.len())
+            .filter(|&i| curves[i].closed() && curves[i].pts().iter().all(|q| to_loops(q.at(), own) <= tol))
+            .collect();
+        let [wi] = at_wall.as_slice() else { return Ok(Err(NO_WALL_RING)) };
+        if pieces.iter().any(|(w, _)| w == wi) {
+            return Ok(Err(NO_WALL_RING));
+        }
+        let piece = if walls.len() == 1 { center.clone() } else { geo(Region::new(vec![l.clone()]))? };
+        pieces.push((*wi, piece));
     }
-    w.cut();
-    // The wall ring: the guide's own curve, restarted at the seam.
-    let seam = seam.min(wall_pts.len().saturating_sub(1));
-    let ring: Vec<PlanePoint> = wall.pts()[seam..].iter().chain(&wall.pts()[..seam]).copied().collect();
-    let mut out: Vec<Curve> = Vec::with_capacity(w.done.len() + 1);
+    pieces.sort_by_key(|(wi, _)| *wi);
+    let mut out: Vec<Curve> = Vec::new();
     let mut cores: Vec<Vec<Point2>> = Vec::new();
-    for piece in &w.done {
-        let pp: Result<Vec<PlanePoint>, Refusal> = piece.pts.iter().map(|q| PlanePoint::new(*q, z)).collect();
-        out.push(Curve::new(pp?, None, false, piece.k, Family::Ring)?);
-        cores.push(piece.core.clone());
+    let mut breaks: Vec<Point2> = Vec::new();
+    // Each wall ring's guide index and its index in `out`.
+    let mut wall_at: Vec<(usize, usize)> = Vec::with_capacity(pieces.len());
+    for (wi, piece) in &pieces {
+        let cuts = match piece_spiral(piece, &curves[*wi], stock, (ae, r))? {
+            Ok(c) => c,
+            Err(why) => return Ok(Err(why)),
+        };
+        out.extend(cuts.curves);
+        cores.extend(cuts.cores);
+        breaks.extend(cuts.breaks);
+        wall_at.push((*wi, out.len().saturating_sub(1)));
     }
-    out.push(wall.with_points(ring)?);
-    cores.push(Vec::new());
     // The completeness guard: the spiral never leaves area that the rings cut.
     let mine: Vec<Vec<Point2>> = out.iter().map(closed_walk).collect();
     let theirs: Vec<Vec<Point2>> = curves.iter().map(closed_walk).collect();
@@ -160,22 +146,21 @@ pub(crate) fn control(s: &OrderedSet, p: &PlanarRegion, stock: &Stock, load: f64
     }
     let reads = read(stock, &out, r);
     let cap = cap(load);
-    // The wall ring's marks go with it; a full-width stretch with no read
+    // Each wall ring's marks go with it; a full-width stretch with no read
     // above the cap is resolved.
-    let last = out.len().saturating_sub(1);
     let marks = s
         .marks()
         .iter()
-        .filter(|m| m.curve() == *wi)
-        .filter(|m| m.kind() != MarkKind::FullWidth || reads.iter().any(|rd| rd.curve == last && rd.load > cap && on_span(m, rd.at)))
-        .map(|m| m.clone().renumber(last))
+        .filter_map(|m| wall_at.iter().find(|(wi, _)| m.curve() == *wi).map(|&(_, at)| (m, at)))
+        .filter(|&(m, at)| m.kind() != MarkKind::FullWidth || reads.iter().any(|rd| rd.curve == at && rd.load > cap && on_span(m, rd.at)))
+        .map(|(m, at)| m.clone().renumber(at))
         .collect();
     let reason = |rd: &Read| -> &'static str {
         let core = cores.get(rd.curve).is_some_and(|c| c.windows(2).any(|s| crate::seg_dist(rd.at, s[0], s[1]) <= 1e-6));
         if core && !beside(&out, rd.curve, rd.at, 2.0 * r + tol) { FRESH_CUT } else { SPIRAL_CORNER }
     };
     let v = finish(s, Outcome { curves: Some(out.clone()), marks, reads }, load, "offset spiral", reason)?;
-    Ok(Ok(with_breaks(v, &w.breaks)?))
+    Ok(Ok(with_breaks(v, &breaks)?))
 }
 
 /// The verdict `v` with the breaks of the spiral (#3933): none leaves it

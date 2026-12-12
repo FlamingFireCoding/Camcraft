@@ -13,6 +13,7 @@ mod rings;
 mod spiral;
 mod spiral_law;
 mod spiral_morph;
+mod spiral_piece;
 mod spiral_walk;
 mod stage;
 mod trochoid;

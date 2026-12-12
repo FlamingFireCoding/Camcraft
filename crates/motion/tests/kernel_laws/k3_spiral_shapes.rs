@@ -2,8 +2,8 @@
 //! shapes as one spiral, with no break, at the usual stepovers (a load of
 //! 0.1 to 0.5 of the tool diameter): the operation is complete, and the
 //! load stage names no fallback. The dog bone, whose cutter-centre area is
-//! two pieces at this tool, is cut ring by ring with a named fallback, and
-//! is complete too. Before #4714 (read on the side branch at 58e0b9665)
+//! two pieces at this tool, is a spiral for each piece (#4760; before, it
+//! was cut ring by ring with a named fallback), and is complete too. Before #4714 (read on the side branch at 58e0b9665)
 //! the T broke at 0.1 to 0.5, the kite at 0.2 to 0.4 and the rectangle at
 //! 0.1, 0.35 and 0.5. The shape of the cuts (one spiral, the wall ring
 //! last) is pinned in `camcraft-pathkernel` (`load_spiral`).
@@ -90,12 +90,18 @@ fn k3_common_pockets_plan_a_spiral_at_each_load() {
             assert_spiral(name, &part, load);
         }
     }
-    // The dog bone: two centre pieces, the rings one by one, complete.
+    // The dog bone: two centre pieces, a spiral for each (#4760).
     for load in LOADS {
-        let notes = planned("dog bone", &dog_bone(), load);
-        assert!(notes.iter().any(|n| n.contains(SPIRAL_FALLBACK)), "dog bone at {load}: the fallback is named: {notes:?}");
-        assert!(!notes.iter().any(|n| n.contains(SPIRAL_BREAK)), "dog bone at {load}: no break: {notes:?}");
+        assert_spiral("dog bone", &dog_bone(), load);
     }
+}
+
+/// #4760: the dog bone (two centre pieces at this tool) plans a spiral for
+/// each piece with no fallback and no break. Before, the load stage cut
+/// its rings one by one with the named fallback.
+#[test]
+fn k3_the_dog_bone_plans_a_spiral_for_each_piece() {
+    assert_spiral("dog bone", &dog_bone(), 0.25);
 }
 
 /// #5003: the last spiral revolution and the wall ring meet at the wall
