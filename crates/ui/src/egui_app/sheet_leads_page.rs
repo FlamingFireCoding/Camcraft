@@ -24,7 +24,7 @@ const ANGLE_SEED: f64 = 45.0;
 /// The most overrides and sequence entries the page adds.
 const MAX_ROWS: usize = 256;
 /// The largest contour number a row takes.
-const MAX_CONTOUR: f64 = 9999.0;
+const MAX_CONTOUR: usize = 9999;
 
 fn style_index(s: LeadStyle) -> usize {
     match s {
@@ -74,15 +74,9 @@ fn own_style_rows(ui: &mut Ui, id: &str, what: &str, s: &mut Option<LeadStyle>) 
     }
 }
 
-/// A contour number row. Written back only on an edit, so opening the
-/// page never changes the draft.
+/// A contour number row: a whole number from 1.
 fn contour_row(ui: &mut Ui, label: &str, n: &mut usize) {
-    let shown = *n as f64;
-    let mut v = shown;
-    prop_row(ui, label, |ui| num_plain(ui, &mut v));
-    if v != shown {
-        *n = v.clamp(1.0, MAX_CONTOUR).round() as usize;
-    }
+    prop_row(ui, label, |ui| int_range_row(ui, n, 1..=MAX_CONTOUR));
 }
 
 /// The lead plan rows of the Lead in / Lead out tab. `id` keeps the
@@ -144,12 +138,7 @@ fn sequence_rows(ui: &mut Ui, order: &mut Vec<usize>) {
     for (i, n) in order.iter_mut().enumerate() {
         let k = i + 1;
         prop_row(ui, &format!("Cut {k}"), |ui| {
-            let shown = *n as f64;
-            let mut v = shown;
-            num_plain(ui, &mut v);
-            if v != shown {
-                *n = v.clamp(1.0, MAX_CONTOUR).round() as usize;
-            }
+            int_range_row(ui, n, 1..=MAX_CONTOUR);
             if button(ui, format!("Remove cut {k}")).clicked() {
                 remove = Some(i);
             }
