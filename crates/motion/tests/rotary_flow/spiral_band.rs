@@ -4,7 +4,7 @@
 //! direction, entry on the first edge's guide point, exit on the
 //! second edge, no lap seam, no link move, no wrap the long way round.
 //! The pins: the retraction count is the minimum (one plunge in, one
-//! rapid out - no mid-pass retract), the azimuth never steps
+//! feed out, #6323 - no mid-pass retract), the azimuth never steps
 //! backwards, a turn never advances past the stepover in station, the
 //! revolution parts' helix rides fitted G2/G3 arcs (the lobed band
 //! stays chords), and the covered band keeps no uncut sliver at the
@@ -118,7 +118,9 @@ fn worst_backstep(path: &Toolpath, r: f64) -> f64 {
 fn stepover_gaps(path: &Toolpath, r: f64) -> Vec<f64> {
     let mut out = Vec::new();
     let mut unwound: Vec<(f64, f64)> = Vec::new();
-    for m in path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
+    // The last move is the exit's feed out to clearance (#6323), no cut.
+    let cuts = &path.moves[..path.moves.len().saturating_sub(1)];
+    for m in cuts.iter().filter(|m| m.kind != MoveKind::Rapid) {
         let Some(c) = center_of(m, r) else { continue };
         let (th_raw, _) = cyl(c);
         let (_, v) = cyl(c);
@@ -237,7 +239,7 @@ fn the_cylinder_seam_band_machines_as_one_continuous_spiral() {
     // The full band: two closed rings at one radius, stations 0 and
     // 20 - the whole cylinder wall between them. Spiral machines it
     // as one curve: 10 revolutions at the 2.0 mm stepover, one plunge
-    // in, one rapid out, no mid-pass retract, no link move.
+    // in, one feed out (#6323), no mid-pass retract, no link move.
     let facets = cylinder(180, 10.0, 0.0, 20.0);
     let chains = vec![ring(180, 10.0, 0.0), ring(180, 10.0, 20.0)];
     let tool = ball(6.0);
@@ -269,7 +271,7 @@ fn the_cylinder_seam_band_machines_as_one_continuous_spiral() {
         .iter()
         .filter(|m| m.kind == MoveKind::Rapid)
         .count();
-    assert_eq!(rapids, 2, "the spiral indexed mid-pass: {:?}", path.notes);
+    assert_eq!(rapids, 1, "the spiral indexed mid-pass: {:?}", path.notes);
     assert!(
         path.notes
             .iter()
@@ -404,7 +406,7 @@ fn the_seam_gap_band_crosses_the_seam_and_cuts_it() {
         .filter(|m| m.kind == MoveKind::Rapid)
         .count();
     assert_eq!(
-        rapids, 2,
+        rapids, 1,
         "the gapped spiral indexed mid-pass: {:?}",
         path.notes
     );
@@ -535,7 +537,7 @@ fn the_lobed_band_machines_as_one_continuous_spiral_of_chords() {
         .filter(|m| m.kind == MoveKind::Rapid)
         .count();
     assert_eq!(
-        rapids, 2,
+        rapids, 1,
         "the oval spiral indexed mid-pass: {:?}",
         path.notes
     );
