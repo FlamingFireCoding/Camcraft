@@ -71,6 +71,32 @@ pub(crate) fn turns_with_work(state: &State, entity: &flecs_ecs::prelude::Entity
     !camcraft_app::fixture::def_of(&state.world, entity).is_some_and(|d| d.fixed)
 }
 
+/// Whether the picks of model `name` ride the work turn (#6290): its
+/// steel turns with the work ([`turns_with_work`], the mesh's rule). A
+/// DXF sketch's chains stay unturned, as `sketch_overlay` draws them.
+#[must_use]
+pub(crate) fn pick_turns(state: &State, name: &str) -> bool {
+    if camcraft_app::sketch::find(&state.world, name).is_some() {
+        return false;
+    }
+    camcraft_app::model::find_by_name(&state.world, name).is_none_or(|e| turns_with_work(state, &e))
+}
+
+/// One pick's resolved highlight (`pick_highlight`: its outlines and
+/// points, world frame) turned in place when the pick's steel rides
+/// `view` (#6290). `view: None` or fixed steel leaves it as it is.
+pub(crate) fn turn_pick_outline(
+    state: &State,
+    view: Option<&TurnView>,
+    name: &str,
+    polylines: &mut [crate::pick_highlight::WorldPolyline],
+    points: &mut [[f64; 3]],
+) {
+    let Some(v) = view.filter(|_| pick_turns(state, name)) else { return };
+    let turn = |p: &mut [f64; 3]| *p = camcraft_app::sim_machine_view::turn_point(v.origin, v.dir, *p, v.angle);
+    polylines.iter_mut().flat_map(|l| l.pts.iter_mut()).chain(points.iter_mut()).for_each(turn);
+}
+
 /// The work-side vertices turned in place. `view: None` (no playhead
 /// turn, or fixed steel) leaves them as they are.
 pub(crate) fn turn_verts(verts: &mut [[f32; 3]], view: Option<&TurnView>) {

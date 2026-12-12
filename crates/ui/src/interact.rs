@@ -1538,14 +1538,14 @@ pub(crate) fn height_plane_lines(state: &State) -> Vec<[f32; 6]> {
 /// [`crate::pick_line_memo`] on other frames.
 pub(crate) fn selection_feature_lines(state: &State) -> std::sync::Arc<[[f32; 6]]> {
     let items = shown_picks(state);
-    crate::pick_line_memo::lines(state, &items, overlay(Overlay::Pick), || gizmo_len(state), || feature_lines(state, &items))
+    crate::pick_line_memo::lines(state, &items, overlay(Overlay::Pick), || gizmo_len(state), |its| feature_lines(state, its))
 }
 
 /// [`selection_feature_lines`] without the memo: one real build, for the
 /// pins that prove a hit equals a fresh build.
 #[cfg(test)]
 pub(crate) fn selection_feature_lines_fresh(state: &State) -> Vec<[f32; 6]> {
-    feature_lines(state, &shown_picks(state))
+    crate::pick_line_memo::fresh(state, &shown_picks(state), |its| feature_lines(state, its))
 }
 
 /// The picks shown: the collecting Setups page draft, else the open operation's.
