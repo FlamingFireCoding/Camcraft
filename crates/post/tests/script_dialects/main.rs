@@ -49,5 +49,6 @@ mod tinyg_realtime_comments;
 mod tormach_coolant;
 mod tormach_post;
 mod tormach_same_tool;
+mod tormach_same_tool_spindle; // #6139: the same tool, speed and direction run on
 mod tormach_stop_tool;
 mod tormach_traverse_clearance;
