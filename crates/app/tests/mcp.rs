@@ -40,6 +40,9 @@ mod drill_deep;
 // #5613: default Drill R plane clearance, MCP R-plane schema and on-face note.
 #[path = "mcp/drill_r_plane.rs"]
 mod drill_r_plane;
+// #5802: add_program_entry, edit_program_entry, and `after` on operations.
+#[path = "mcp/program_entry.rs"]
+mod program_entry;
 #[path = "mcp/finish3d_direction.rs"]
 mod mcp_finish3d_direction;
 #[path = "mcp/finish3d_pass_start.rs"]
