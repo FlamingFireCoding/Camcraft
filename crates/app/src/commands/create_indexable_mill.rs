@@ -5,7 +5,7 @@
 
 use flecs_ecs::prelude::World;
 
-use camcraft_tools::milling_cutter::{MillingBody, SeatAssignment, derive_seats};
+use camcraft_tools::milling_cutter::{MillingBody, SeatAssignment, effective_seats};
 use camcraft_tools::tool_assembly::Mount;
 
 use crate::commands::{AddTool, Command, CommandError};
@@ -59,8 +59,9 @@ impl CreateIndexableMill {
         };
         spec.seat_count = Some(seat_count);
 
-        // Validate group + per-seat overrides: incomplete or incompatible seats
-        // stay unresolved and are refused by name.
+        // Resolve every seat's effective insert (group + per-seat overrides):
+        // incomplete or incompatible seats are refused by name, and an unused
+        // group insert (when all seats are overridden) is never mounted.
         let mut seat_assign = SeatAssignment {
             group_insert: group_insert.map(|i| &i.component),
             overrides: Vec::with_capacity(overrides.len()),
@@ -70,37 +71,44 @@ impl CreateIndexableMill {
                 .overrides
                 .push((port.clone(), ov.map(|i| &i.component)));
         }
-        let cutter = derive_seats(&body.component, &spec, &seat_assign)
+        let resolved_seats = effective_seats(&body.component, &spec, &seat_assign)
             .map_err(|e| CommandError::Invalid(e.to_string()))?;
+        let seat_entries: Vec<(String, &LibraryComponent)> = resolved_seats
+            .iter()
+            .map(|(label, comp)| {
+                let entry = overrides
+                    .iter()
+                    .filter_map(|(_, ov)| *ov)
+                    .chain(group_insert)
+                    .find(|c| c.component.id() == comp.id())
+                    .ok_or_else(|| {
+                        CommandError::Invalid(format!(
+                            "seat '{label}' insert '{}' is missing from the library selection",
+                            comp.id()
+                        ))
+                    })?;
+                Ok((label.clone(), entry))
+            })
+            .collect::<Result<Vec<_>, CommandError>>()?;
+        let Some((_, primary_insert)) = seat_entries.first() else {
+            return Err(CommandError::Invalid(
+                "pick a compatible insert for the cutter body".into(),
+            ));
+        };
 
-        // Pick the primary insert for assembly mounting and running data.
-        let primary_insert = group_insert
-            .or_else(|| overrides.iter().find_map(|(_, ov)| *ov))
-            .ok_or_else(|| {
-                CommandError::Invalid("pick a compatible insert for the cutter body".into())
-            })?;
-
-        // Build base tool record from the insert's running data.
+        // Seed base tool record from the primary effective insert's running data.
         let mut base = base_milling_tool();
-        let mut insert_grade = None;
-        if let Some(run) = &primary_insert.running {
-            base.tool_material = run.tool_material;
-            base.cutting = run.cutting.clone();
-            insert_grade.clone_from(&run.insert_grade);
-            if let Some(first) = run.cutting.first() {
-                base.rpm = first.rpm;
-                base.feed = first.feed;
-            }
-        }
-        let mut tool = cutter
-            .tool(&base)
-            .map_err(|e| CommandError::Invalid(e.to_string()))?;
-        if let Some(facts) = tool.indexable.as_mut() {
-            facts.insert_grade = insert_grade;
+        if let Some(first) = primary_insert
+            .running
+            .as_ref()
+            .and_then(|run| run.cutting.first())
+        {
+            base.rpm = first.rpm;
+            base.feed = first.feed;
         }
 
         // Prepare document components table (copy body with chosen seat_count
-        // if needed, and insert).
+        // if needed, plus every effective insert row).
         let prev_components = components(world);
         let mut next_components = prev_components.clone();
 
@@ -109,55 +117,65 @@ impl CreateIndexableMill {
         if !next_components.iter().any(|r| r.component.id() == body_id) {
             next_components.push(body_row);
         }
-
-        let insert_id = primary_insert.component.id().to_owned();
-        if !next_components
-            .iter()
-            .any(|r| r.component.id() == insert_id)
-        {
-            next_components.push(linked_row(primary_insert));
-        }
-        for (_, ov) in overrides {
-            if let Some(ins) = ov
-                && !next_components
-                    .iter()
-                    .any(|r| r.component.id() == ins.component.id())
+        for (_, ins) in &seat_entries {
+            if !next_components
+                .iter()
+                .any(|r| r.component.id() == ins.component.id())
             {
                 next_components.push(linked_row(ins));
             }
         }
 
-        // Build assembly stack: body (root) -> primary insert on first seat port.
-        let first_port = body
-            .component
-            .ports()
-            .first()
-            .copied()
-            .unwrap_or("CSW1")
-            .to_owned();
-        let links = vec![
-            AssemblyLink {
-                component: body_id,
-                mount: None,
-            },
-            AssemblyLink {
-                component: insert_id,
+        // Build assembly stack: body (root) -> effective seat inserts. Uniform
+        // seats mount one shared insert on the first port; mixed seats mount
+        // every effective seat explicitly so rederivation via SetToolAssembly
+        // preserves exact mixed-seat geometry.
+        let first_id = primary_insert.component.id();
+        let uniform = seat_entries
+            .iter()
+            .all(|(_, ins)| ins.component.id() == first_id);
+        let mut links = Vec::with_capacity(if uniform { 2 } else { 1 + seat_entries.len() });
+        links.push(AssemblyLink {
+            component: body_id,
+            mount: None,
+        });
+        if uniform {
+            let first_port = body
+                .component
+                .ports()
+                .first()
+                .copied()
+                .unwrap_or("CSW1")
+                .to_owned();
+            links.push(AssemblyLink {
+                component: first_id.to_owned(),
                 mount: Some(Mount {
                     parent: 0,
                     port: Some(first_port),
                     z_rot_deg: 0.0,
                     projection_mm: None,
                 }),
-            },
-        ];
+            });
+        } else {
+            for (seat_label, ins) in &seat_entries {
+                links.push(AssemblyLink {
+                    component: ins.component.id().to_owned(),
+                    mount: Some(Mount {
+                        parent: 0,
+                        port: Some(seat_label.clone()),
+                        z_rot_deg: 0.0,
+                        projection_mm: None,
+                    }),
+                });
+            }
+        }
 
-        // Resolve body geometry through the standard assembly derivation so
-        // ToolBody matches what the collision laws judge; refuse on any
-        // resolver error instead of hiding it behind a fallback body.
-        let derived = ta::derive(tool_name, &tool, &links, &next_components)
+        // Derive both Tool and ToolBody through the standard assembly derivation
+        // so creation and later SetToolAssembly rederivation share one path.
+        let derived = ta::derive(tool_name, &base, &links, &next_components)
             .map_err(CommandError::Invalid)?;
 
-        let add_tool = AddTool::new(world, tool_name, tool)?;
+        let add_tool = AddTool::new(world, tool_name, derived.tool)?;
         Ok(Self {
             tool_name: tool_name.to_owned(),
             prev_components,

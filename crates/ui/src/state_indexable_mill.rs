@@ -7,7 +7,7 @@
 use camcraft_app::commands::CreateIndexableMill;
 use camcraft_app::component_fit::check_insert_fit;
 use camcraft_app::component_library::LibraryComponent;
-use camcraft_app::milling_cutter::{MillingCutter, MillingError, SeatAssignment, derive_seats};
+use camcraft_app::milling_cutter::{MillingCutter, MillingError, SeatAssignment, derive_seats, effective_seats};
 use camcraft_app::model;
 
 use crate::state::{ErrorScope, State, ToolSource};
@@ -72,9 +72,14 @@ impl IndexableMillDraft {
                 .overrides
                 .push((port.clone(), ov.map(|i| &i.component)));
         }
+        let seats = effective_seats(&body.component, &spec, &seat_assign)
+            .map_err(|e: MillingError| e.to_string())?;
         let cutter = derive_seats(&body.component, &spec, &seat_assign)
             .map_err(|e: MillingError| e.to_string())?;
-        let grade = group
+        let primary = seats
+            .first()
+            .and_then(|(_, comp)| lib.iter().find(|c| c.component.id() == comp.id()));
+        let grade = primary
             .and_then(|i| i.running.as_ref())
             .and_then(|r| r.insert_grade.clone());
         Ok((cutter, grade))

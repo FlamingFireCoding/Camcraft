@@ -6,7 +6,8 @@
 //! and round-insert bull-nose 3D behavior).
 
 use camcraft_app::commands::{
-    CreateIndexableMill, CreateOperation, GenerateOperation, History, SetStock, SetToolNumber,
+    CreateIndexableMill, CreateOperation, GenerateOperation, History, SetStock, SetToolAssembly,
+    SetToolNumber,
 };
 use camcraft_app::component_geometry::ComponentGeometry;
 use camcraft_app::component_library::{LibraryComponent, builtins};
@@ -342,4 +343,54 @@ fn indexable_operation_guards_enforce_apmx_lead_angle_plunge_and_ramp() {
     h.execute(&w, op_cmd);
     let gen_cmd = GenerateOperation::new(&w, "FaceRnd").expect("generate with round insert");
     h.execute(&w, gen_cmd);
+}
+
+#[test]
+fn mixed_seats_survive_rederivation() {
+    let (w, mut h) = world_with_stock();
+    let body = builtin_by_id("builtin:body:face-mill-50-se1204");
+    let seht = builtin_by_id("builtin:insert:SEHT120408");
+    let wiper = builtin_by_id("builtin:insert:SEKT1204AF");
+    let overrides = vec![("CSW1_1".to_owned(), Some(&wiper))];
+
+    let cmd = CreateIndexableMill::new(&w, "MixedProbe", &body, Some(&seht), 4, &overrides)
+        .expect("create mixed-seat face mill");
+    h.execute(&w, cmd);
+
+    let e = model::find_by_name(&w, "MixedProbe").expect("MixedProbe exists");
+    let before = model::tool_of(&w, &e).expect("tool before rederivation");
+    assert_eq!(before.corner_r, 0.0, "wiper on CSW1_1 yields 0.0 corner_r");
+
+    let links = assembly_of(&w, &e).expect("assembly recorded").0;
+    let rederive =
+        SetToolAssembly::new(&w, "MixedProbe", links).expect("reapply unchanged assembly");
+    h.execute(&w, rederive);
+
+    let after = model::tool_of(&w, &e).expect("tool after rederivation");
+    assert_eq!(after.corner_r, before.corner_r);
+    assert_eq!(after.corner_r, 0.0);
+}
+
+#[test]
+fn fully_overridden_unused_group_is_not_mounted() {
+    let (w, mut h) = world_with_stock();
+    let body = builtin_by_id("builtin:body:face-mill-50-se1204");
+    let seht = builtin_by_id("builtin:insert:SEHT120408");
+    let apmt = builtin_by_id("builtin:insert:APMT113508");
+    let overrides: Vec<(String, Option<&LibraryComponent>)> = (1..=4)
+        .map(|i| (format!("CSW1_{i}"), Some(&seht)))
+        .collect();
+
+    let cmd = CreateIndexableMill::new(&w, "AllOverridden", &body, Some(&apmt), 4, &overrides)
+        .expect("unused incompatible group insert must not be mounted");
+    h.execute(&w, cmd);
+
+    let e = model::find_by_name(&w, "AllOverridden").expect("AllOverridden exists");
+    let asm = assembly_of(&w, &e).expect("assembly recorded");
+    assert!(
+        asm.0.iter().all(|l| l.component != apmt.component.id()),
+        "unused group insert must not appear in assembly: {asm:?}"
+    );
+    let t = model::tool_of(&w, &e).expect("tool derived");
+    assert!((t.corner_r - 0.8).abs() < 1e-9);
 }

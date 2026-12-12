@@ -32,7 +32,7 @@ mod facts;
 mod seats;
 pub use error::MillingError;
 pub use facts::{BodyMaterial, DiameterBasis, IndexableFacts};
-pub use seats::{SeatAssignment, derive_seats};
+pub use seats::{SeatAssignment, derive_seats, effective_seats};
 
 /// The most seats one cutter has: a tool record counts 1..=32 flutes.
 pub const MAX_SEATS: usize = 32;
@@ -121,10 +121,10 @@ pub struct MillingCutter {
     pub insert_d: f64,
     /// How high above the tip the inserts reach.
     pub insert_top: f64,
-    /// The cutter body and the shared insert this cutter was derived
-    /// from: an assembly must mount exactly these (#3646 review).
+    /// The cutter body and the effective seat inserts this cutter was
+    /// derived from: an assembly must mount exactly these (#3646 review, #6120).
     body: ToolComponent,
-    insert: ToolComponent,
+    seat_inserts: Vec<(String, ToolComponent)>,
 }
 
 /// Resolve the cutter `body` with its facts `spec` and the shared
@@ -182,6 +182,14 @@ pub fn derive(body: &ToolComponent, spec: &MillingBody, insert: &ToolComponent) 
         ToolKind::BullNose
     };
     let lead_angle_deg = if ins.shape == InsertShape::R { None } else { Some(spec.kapr_deg) };
+    let seat_inserts = if ports.len() == 1 && occupied_seats > 1 {
+        let base = ports[0];
+        (1..=occupied_seats)
+            .map(|i| (format!("{base}_{i}"), insert.clone()))
+            .collect()
+    } else {
+        ports.iter().map(|&p| (p.to_owned(), insert.clone())).collect()
+    };
     Ok(MillingCutter {
         name,
         dc: spec.dc,
@@ -199,7 +207,7 @@ pub fn derive(body: &ToolComponent, spec: &MillingBody, insert: &ToolComponent) 
         insert_d: shape.insert_d,
         insert_top: shape.insert_top,
         body: body.clone(),
-        insert: insert.clone(),
+        seat_inserts,
     })
 }
 

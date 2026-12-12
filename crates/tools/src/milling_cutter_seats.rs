@@ -53,14 +53,15 @@ impl<'a> SeatAssignment<'a> {
     }
 }
 
-/// Resolve a multi-seat cutter body using group assignment and optional
-/// per-seat overrides. Every seat must have a compatible insert; any
-/// incomplete or incompatible seat is refused by name.
-pub fn derive_seats(
+/// Resolve the effective `(seat_label, insert)` pair for every seat on
+/// `body` under `spec` and `assignment`. Every seat must have a compatible
+/// insert; any unknown override port, incomplete seat, or incompatible
+/// insert is refused by name.
+pub fn effective_seats<'a>(
     body: &ToolComponent,
     spec: &MillingBody,
-    assignment: &SeatAssignment<'_>,
-) -> Result<MillingCutter, MillingError> {
+    assignment: &SeatAssignment<'a>,
+) -> Result<Vec<(String, &'a ToolComponent)>, MillingError> {
     let name = body.name().to_owned();
     if !matches!(body.kind(), ComponentKind::ToolItem { .. }) {
         return Err(MillingError::NotABody { name });
@@ -106,15 +107,34 @@ pub fn derive_seats(
         }
     }
 
-    let mut derived: Vec<MillingCutter> = Vec::with_capacity(seat_labels.len());
-    for (label, fit_port) in &seat_labels {
-        let Some(insert) = assignment.insert_for(label) else {
+    let mut seats = Vec::with_capacity(seat_labels.len());
+    for (label, fit_port) in seat_labels {
+        let Some(insert) = assignment.insert_for(&label) else {
             return Err(MillingError::IncompleteSeat {
                 name,
-                port: label.clone(),
+                port: label,
             });
         };
         check_insert_fit(body, fit_port, insert)?;
+        seats.push((label, insert));
+    }
+    Ok(seats)
+}
+
+/// Resolve a multi-seat cutter body using group assignment and optional
+/// per-seat overrides. Every seat must have a compatible insert; any
+/// incomplete or incompatible seat is refused by name.
+pub fn derive_seats(
+    body: &ToolComponent,
+    spec: &MillingBody,
+    assignment: &SeatAssignment<'_>,
+) -> Result<MillingCutter, MillingError> {
+    let name = body.name().to_owned();
+    let seats = effective_seats(body, spec, assignment)?;
+    let count = seats.len();
+
+    let mut derived: Vec<MillingCutter> = Vec::with_capacity(count);
+    for (_, insert) in &seats {
         derived.push(derive(body, spec, insert)?);
     }
 
@@ -154,5 +174,9 @@ pub fn derive_seats(
     combined.flutes = combined
         .occupied_seats
         .saturating_mul(combined.engaged_edges_per_insert);
+    combined.seat_inserts = seats
+        .into_iter()
+        .map(|(label, insert)| (label, insert.clone()))
+        .collect();
     Ok(combined)
 }
