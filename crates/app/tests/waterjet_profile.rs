@@ -83,6 +83,7 @@ fn waterjet_op() -> WaterjetOp {
         linearize: None,
         picks: Default::default(),
         finish: Default::default(),
+        leads: Default::default(),
     }
 }
 
