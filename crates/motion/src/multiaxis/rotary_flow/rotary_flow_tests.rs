@@ -87,9 +87,14 @@ fn front() -> Vec<Point3> {
     vec![p3(5.0, 0.0, 15.0), p3(20.0, 0.0, 15.0), p3(35.0, 0.0, 15.0)]
 }
 
-/// A chain on the top face, in from the edge, winding the same way.
+/// A chain down the front face, 5 mm below the edge, winding the same
+/// way. The band lies on the front face: it advances ALONG the stated
+/// axis while the passes travel round it, so every pass states a cut
+/// sense (#6288). The pre-#6288 second chain lay on the top face,
+/// normal to the axis, a band with no sense - see
+/// `an_axis_normal_band_with_no_cut_sense_is_refused_by_name`.
 fn inner() -> Vec<Point3> {
-    vec![p3(5.0, 5.0, 15.0), p3(20.0, 5.0, 15.0), p3(35.0, 5.0, 15.0)]
+    vec![p3(5.0, 0.0, 10.0), p3(20.0, 0.0, 10.0), p3(35.0, 0.0, 10.0)]
 }
 
 #[test]
@@ -365,7 +370,12 @@ fn the_lift_link_is_the_program_the_kernel_rode_before_spirals() {
     // it, never silently.
     let t = ball(6.0);
     let d = flow_digest(&[front(), inner()], &boxy(), &params(&t));
-    assert_eq!(d, 0x473ba0a87e8ea6a7, "the Lift program moved: {d:#x}");
+    // #6288 re-pin: the box band moved to the front face (the old
+    // top-face band has no cut sense and is refused by name). This
+    // digest is the pre-#6288 kernel's own on the new band (main
+    // 22faa186c), where the as-picked walk is the climb walk: the Lift
+    // program is bit for bit the one the kernel rode before.
+    assert_eq!(d, 0x3e91745b40ab28e1, "the Lift program moved: {d:#x}");
 }
 
 #[test]
@@ -656,4 +666,27 @@ fn the_guard_still_refuses_a_move_that_sweeps_the_angled_end() {
     let msg = format!("{e}");
     assert!(msg.contains("sweeps the ball"), "{msg}");
     assert!(e.location().is_some(), "the refusal names its spot: {msg}");
+}
+
+#[test]
+fn an_axis_normal_band_with_no_cut_sense_is_refused_by_name() {
+    // #6288, the safety floor: two chains on the box's top face,
+    // normal to the stated axis. The radial push-out sets every ball
+    // centre at the face's own station, so the tool axis, the travel
+    // and the contact all lie in one plane normal to the axis: the
+    // edge at the contact moves along the axis, across the travel,
+    // and the band advances along the tool axis - neither climb nor
+    // conventional exists. Refused by name, never posted at a guessed
+    // sense (the program the kernel posted for this band before).
+    let t = ball(6.0);
+    let top_edge = vec![p3(5.0, 0.0, 15.0), p3(20.0, 0.0, 15.0), p3(35.0, 0.0, 15.0)];
+    let top_inner = vec![p3(5.0, 5.0, 15.0), p3(20.0, 5.0, 15.0), p3(35.0, 5.0, 15.0)];
+    for climb in [true, false] {
+        let mut q = params(&t);
+        q.climb = climb;
+        let e = rotary_flow(&[top_edge.clone(), top_inner.clone()], &boxy(), &axis(), &q, &AxisControl::default())
+            .unwrap_err();
+        assert!(format!("{e}").contains("pass 1 of band 1 states no cut sense"), "{e}");
+        assert!(e.location().is_some(), "the refusal names no station");
+    }
 }
