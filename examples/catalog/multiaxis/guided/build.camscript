@@ -6,6 +6,8 @@ cam.call("add_setup", { name: "Twist" });
 cam.call("set_setup_post", { post: "Tormach PathPilot" });
 cam.call("set_stock", { cylinder: { diameter: 13.0, height: 32.0 }, axis: "x" });
 cam.call("fit_stock", { shape: "cylinder", margin: 0.2 });
+// The bar lies on the A line, so the WCS origin is on the rotary pivot (#5455).
+cam.call("set_setup_wcs_from_pivot", { setup: "Twist", wcs_from_pivot: [0.0, 0.0, 0.0] });
 cam.call("add_tool", { catalog: "BN-0600", holder: "none" });
 
 // The guides: the edge chains of two opposite corners (0 and 180 degrees
