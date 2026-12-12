@@ -24,6 +24,7 @@ fn chamfer(tip_form: TaperTip, corner_r: f64, tip_diameter: f64) -> Tool {
         pitch: 0.0,
         pitch_min: 0.0,
         thread_hand: Default::default(),
+        thread_form: Default::default(),
         cutter_hand: Default::default(),
         nose_radius: 0.0,
         width: 0.0,
