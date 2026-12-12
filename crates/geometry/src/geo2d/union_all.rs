@@ -39,8 +39,12 @@ pub(super) fn fuse_units(mut units: Vec<Paths64>) -> Paths64 {
     if units.is_empty() {
         return Vec::new();
     }
-    if units.len() > 256 {
-        units.sort_by_key(|u| (u[0][0].x, u[0][0].y));
+    if units.len() > 512 {
+        units.sort_by_key(|u| {
+            u.first()
+                .and_then(|p| p.first())
+                .map_or((0, 0), |pt| (pt.x, pt.y))
+        });
         let mut first_round = true;
         while units.len() > 8 {
             let chunk_size = if first_round { 32 } else { 8 };
