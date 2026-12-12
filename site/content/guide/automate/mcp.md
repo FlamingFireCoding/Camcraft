@@ -291,7 +291,7 @@ time. The current, authoritative tool list is whatever the client's
 | Hole patterns from numbers (no model) | `add_hole_pattern` |
 | One picked hole in or out of a hole list | `add_picked_hole`, `remove_picked_hole` |
 | Picking geometry | `list_features`, `get_operation_geometry`, `set_operation_geometry`, `set_operation_area`, `get_operation_do_not_touch`, `set_operation_do_not_touch`, `detect_holes`, `detect_pockets`, `pick_in_box`, `measure` |
-| Generate, verify, post | `generate`, `verify`, `render_stock`, `get_post_options`, `set_post_options`, `list_posts`, `select_post`, `preview_post`, `save_post_script`, `post` |
+| Generate, verify, post | `generate`, `verify`, `get_sheet_report`, `render_stock`, `get_post_options`, `set_post_options`, `list_posts`, `select_post`, `preview_post`, `save_post_script`, `post` |
 | Agie nominal inspection | `create_agie_inspection`, `export_agie_inspection` |
 
 A shared geometry is a named pick list that operations will be able to
