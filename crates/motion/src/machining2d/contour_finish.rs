@@ -156,6 +156,9 @@ pub fn contour_finish_rings_runs(
     rings_and_runs(region, part, p, finish, finish_feed, Some(&mut cut_runs))
 }
 
+/// The cutter of the open runs of one band, as the shared body takes it.
+type RunCutter<'a> = &'a mut dyn FnMut(&ContourParams) -> Result<Toolpath, GenError>;
+
 /// The shared body: `cut_runs` is `None` for rings alone.
 fn rings_and_runs(
     region: &Region,
@@ -163,7 +166,7 @@ fn rings_and_runs(
     p: &ContourParams,
     finish: &ContourFinish,
     finish_feed: Option<f64>,
-    mut cut_runs: Option<&mut dyn FnMut(&ContourParams) -> Result<Toolpath, GenError>>,
+    mut cut_runs: Option<RunCutter<'_>>,
 ) -> Result<Toolpath, GenError> {
     p.validate()?;
     if let Some(why) = finish_feed_refusal(finish_feed) {

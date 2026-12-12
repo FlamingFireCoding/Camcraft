@@ -92,8 +92,11 @@ fn the_finish_allowance_never_moves_the_floor_of_an_open_run() {
     }
 }
 
+/// Feed cuts as (from, to) pairs.
+type Cuts = Vec<(Point3, Point3)>;
+
 /// The feed cuts of `path` before and from its first finish-feed cut.
-fn split_at_finish(path: &Toolpath, finish_feed: f64) -> (Vec<(Point3, Point3)>, Vec<(Point3, Point3)>) {
+fn split_at_finish(path: &Toolpath, finish_feed: f64) -> (Cuts, Cuts) {
     let all = cuts(path);
     let at = path
         .moves
