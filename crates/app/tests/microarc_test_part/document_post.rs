@@ -1,8 +1,10 @@
-//! #4422: our microARC wrap fixture, posted through the document and a setup.
+//! #4422: our microARC wrap fixture, posted through the document's post and
+//! the setup's own post.
 //! Provenance: our own commands, fixture, and built-in posts.
 
-use super::wrap_world;
-use camcraft_app::commands::{CreateSetup, GenerateOperation, History, SelectPost, SetSetupPost};
+use super::{wrap_world, wrap_world_with};
+use camcraft_app::posting::swing_pivot::PIVOT_NOT_STATED;
+use camcraft_app::commands::{GenerateOperation, History, SelectPost, SetSetupPost};
 use camcraft_app::schema::PostRef;
 use camcraft_app::{posting, setup};
 use flecs_ecs::prelude::World;
@@ -31,7 +33,10 @@ fn wrapped_document_post_matches_the_setup_post() {
     let setup_nc = dir.path().join("setup.nc");
     let default_nc = dir.path().join("default.nc");
     let pathpilot = PostRef::Named("Tormach PathPilot".into());
-    assert!(setup::names(&world).is_empty(), "the document has no setup");
+    // #5455: a rotary document states its pivot on a setup, so the fixture
+    // has one; it names no post of its own, so the document's post applies.
+    assert_eq!(setup::names(&world), ["Setup1"], "the fixture's one setup");
+    assert_eq!(setup::def_of(&world, "Setup1").and_then(|d| d.post), None, "the setup names no post");
 
     posting::post_mounts(&world, &document_nc).expect("explicit document PathPilot posts");
     let mut h = History::default();
@@ -49,8 +54,7 @@ fn wrapped_document_post_matches_the_setup_post() {
     posting::post_mounts(&world, &default_nc).expect("Fanuc posts the wrap on the walk's A branch");
     let fanuc = executable_lines(&default_nc);
 
-    h.execute(&world, CreateSetup::new(&world, Some("Wrap"), None).expect("create setup"));
-    h.execute(&world, SetSetupPost::new(&world, "Wrap", Some(pathpilot)).expect("select setup PathPilot"));
+    h.execute(&world, SetSetupPost::new(&world, "Setup1", Some(pathpilot)).expect("select setup PathPilot"));
     regenerate(&world, &mut h);
     posting::post_mounts(&world, &setup_nc).expect("explicit setup PathPilot posts");
     let document = executable_lines(&document_nc);
@@ -76,4 +80,26 @@ fn a_words(lines: &[String]) -> Vec<i64> {
         .filter_map(|word| word.strip_prefix('A'))
         .map(|v| (v.parse::<f64>().expect("A word") * 1000.0).round() as i64)
         .collect()
+}
+
+/// #5455: a setup-free document that turns the work on a level A line has
+/// no setup to state its pivot on, so the gate refuses it by name before
+/// any post runs, under the document's PathPilot and the default post.
+#[test]
+fn a_setup_free_wrap_document_is_refused_for_its_unstated_pivot() {
+    let world = wrap_world_with(false);
+    let dir = tempfile::tempdir().expect("post output directory");
+    let out = dir.path().join("document.nc");
+    assert!(setup::names(&world).is_empty(), "the document has no setup");
+    let mut h = History::default();
+    // The fixture's own document post first, then the default post.
+    for post in [PostRef::Named("Tormach PathPilot".into()), PostRef::Builtin] {
+        if posting::post_of(&world) != post {
+            h.execute(&world, SelectPost::new(&world, post.clone()).expect("select the document post"));
+            regenerate(&world, &mut h);
+        }
+        let refusal = posting::post_mounts(&world, &out).expect_err("an unstated pivot refuses the post");
+        assert!(!out.exists(), "{post:?}: a refusal writes no program");
+        assert!(refusal.contains(PIVOT_NOT_STATED) && refusal.contains("the document's setup"), "{post:?}: {refusal}");
+    }
 }
