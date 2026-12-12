@@ -1166,7 +1166,7 @@ function probeLabels(k, what) {
     labels.push(n);
   }
   if (n > N_MAX) {
-    msg(what + ": its alarm label N" + n + " is past N99999 - the Mazak N word has five digits; refused, not written: split the program, or turn block numbers off or lower the first number or the step");
+    msg(coolantWho() + what + ": its alarm label N" + n + " is past N99999 - the Mazak N word has five digits; refused, not written: split the program, or turn block numbers off or lower the first number or the step");
     return null;
   }
   probeLabel = n;
