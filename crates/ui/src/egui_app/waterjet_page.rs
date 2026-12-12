@@ -38,7 +38,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
         pierce_time,
         abrasive_delay,
         linearize, picks: _,
-        finish: _,
+        finish,
     } = p;
     if tab == SEC_GEO {
         auto_opt(ui, "Kerf width", "Nozzle", kerf, "the nozzle's diameter", 0.8, |ui, v| num(ui, u, v));
@@ -76,6 +76,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
     }
     if tab == SEC_PASSES {
         super::sheet_tabs_page::tab_fields(ui, u, tabs);
+        super::sheet_tabs_page::finish_fields(ui, u, finish, *control_comp, "waterjet");
     }
     if tab == SEC_LEADS {
         let mut li = usize::from(*lead == JetLead::Straight);
