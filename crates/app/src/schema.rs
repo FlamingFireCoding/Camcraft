@@ -452,6 +452,8 @@ pub struct LibraryRef {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InsertRunning {
     pub tool_material: Option<camcraft_tools::cutting::ToolMaterial>,
+    /// #6120: insert grade (kept separate from the cutter body material).
+    pub insert_grade: Option<String>,
     pub cutting: Vec<camcraft_tools::cutting_rows::CuttingRow>,
 }
 
