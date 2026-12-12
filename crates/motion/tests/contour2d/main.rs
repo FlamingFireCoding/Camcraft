@@ -14,6 +14,7 @@ mod contour_auto_side;
 mod contour_dive_stock;
 mod contour_finish_bands;
 mod contour_finish_each;
+mod contour_finish_rings_runs;
 mod contour_finish_whole;
 mod contour_inside_ramp;
 mod contour_later_entry;
