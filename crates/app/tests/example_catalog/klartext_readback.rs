@@ -131,13 +131,16 @@ fn hole_work_without_thread_mills_reads_back_as_klartext() {
     run_case("2d", "hole-work", "reads back as Klartext without thread mills", reads_back_without_thread_mills);
 }
 
-/// #6558: the post outcome of the contour-tabs case. Its known-fail test is at the root of the
-/// `example_catalog` binary, where the known-fail check of `xtask` reads the marker and the test.
-pub(super) fn contour_tabs_outcome() -> (String, Result<Vec<String>, String>) {
+/// #6558: the stepped plunge of each tab entry (feed to Z4, up, feed to Z2, up, feed to Z0 at one
+/// XY) reads back clean: `coverage` matches each step to its own read feed. Regression pin.
+#[test]
+fn contour_tabs_reads_back_as_klartext() {
     let case = CatalogCase {
         family: "2d".into(),
         name: "contour-tabs".into(),
         dir: super::support::repo("examples/catalog/2d/contour-tabs"),
     };
-    outcome(&case, false)
+    let (label, outcome) = outcome(&case, false);
+    let problems = outcome.unwrap_or_else(|r| panic!("{label}: the Klartext post refuses: {r}"));
+    assert!(problems.is_empty(), "{label}: {problems:#?}");
 }

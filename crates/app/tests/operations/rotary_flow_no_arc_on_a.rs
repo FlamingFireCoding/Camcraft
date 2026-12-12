@@ -16,7 +16,9 @@
 use flecs_ecs::prelude::World;
 
 use camcraft_app::cl::{Move, MoveKind};
-use camcraft_app::commands::{CreateOperation, CreateSetup, GenerateOperation, History, SelectPost, SetSetupWcsFromPivot};
+use camcraft_app::commands::{
+    CreateOperation, CreateSetup, GenerateOperation, History, SelectPost, SetSetupWcsFromPivot,
+};
 use camcraft_app::geometry::feature;
 use camcraft_app::model;
 use camcraft_app::multiaxis::RotaryLinkStyle;
@@ -69,10 +71,6 @@ fn end_rings(world: &World) -> SrcRef {
 fn world() -> World {
     let world = rotary_bar::world_for_stated(Kind::Flow);
     let mut h = History::default();
-    // #5455: the laid bar is coaxial with the stated A line through the work offset origin, so
-    // the WCS origin is on the pivot.
-    h.execute(&world, CreateSetup::new(&world, None, None).expect("setup"));
-    h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", Some([0.0; 3])).expect("pivot"));
     for (tag, style) in STYLES {
         let picks = end_rings(&world);
         let op = CreateOperation::new(&world, tag, "BN-0600", picks, flow(style)).expect("create");
@@ -138,6 +136,13 @@ fn every_link_style_posts_on_the_tormach_4th_axis() {
         &world,
         SelectPost::new(&world, PostRef::Named("Tormach PathPilot".into())).expect("post"),
     );
+    // #5455: the fixture's A states its line through the work offset
+    // origin, so the setup states its WCS origin on the pivot.
+    if camcraft_app::setup::names(&world).is_empty() {
+        History::default().execute(&world, CreateSetup::new(&world, None, None).expect("setup"));
+    }
+    let setup = camcraft_app::setup::names(&world).into_iter().next().expect("a setup");
+    History::default().execute(&world, SetSetupWcsFromPivot::new(&world, &setup, Some([0.0; 3])).expect("pivot"));
     let out = std::env::temp_dir().join(format!("camcraft_6324_{}.nc", std::process::id()));
     let posted = posting::post_setup(&world, &out);
     let _ = std::fs::remove_file(&out);
