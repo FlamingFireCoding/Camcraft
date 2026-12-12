@@ -309,7 +309,7 @@ fn assert_klartext_header_notes(script: &str, id: &ProgramId, note: &str) {
     let baseline = klartext_blocks(&baseline);
     let with_notes = klartext_blocks(&with_notes);
     let header: Vec<_> = with_notes[1..].iter().map_while(|line| line.strip_prefix("; ")).collect();
-    assert!(header.len() > id.notes.len(), "the long note spans several blocks");
+    assert!(header.iter().all(|l| l.len() <= 72), "no header block is longer than 72: {header:?}"); // #6547
     assert_eq!(header.join(" "), format!("{note} Reduced accuracy: model bad G0 X999 M3 checked to 0.024 mm"));
     // The only difference allowed is the numbered header comments immediately after BEGIN PGM.
     assert_eq!(with_notes[0], baseline[0]);

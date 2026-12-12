@@ -34,6 +34,7 @@ mod haas_source_header; // the program names its source project, its sha256 and 
 mod heidenhain_arc_centre;
 mod heidenhain_block_form;
 mod heidenhain_helix;
+mod klartext_header_wrap;
 mod lathe_gcode_system;
 mod lathe_live_feed_cap;
 mod lathe_post_refusals;
