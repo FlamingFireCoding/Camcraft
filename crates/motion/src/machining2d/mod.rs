@@ -247,7 +247,7 @@ pub use corner_relief::{
     InsideCorner, ResolvedRelief, TBoneDirection, capsule_region, inside_corners, plan_corner_reliefs,
 };
 pub use corner_relief_spur::pocket_relief_plan;
-pub use level_rings::level_ring_plan;
+pub use level_rings::{level_ring_plan, level_ring_plan_links};
 pub use kernel_region::{
     bounds_of as kernel_bounds_of, contour_material, pocket_region as kernel_pocket_region,
     pocket_selection as kernel_pocket_selection, selection_of_area, selection_of_picks,
