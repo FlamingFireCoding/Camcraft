@@ -349,6 +349,27 @@ fn the_lateral_shift_row_draws_on_the_passes_tab_with_the_seed_zero() {
     }
 }
 
+/// #6762: the Lead in/out row reads None, choosing Tangential writes a
+/// lead into the draft and draws its radius row.
+#[test]
+fn the_pass_lead_row_writes_tangential_and_draws_its_radius() {
+    use camcraft_app::multiaxis::RotaryLead;
+    let mut h = page(opened_flow());
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::Label, "Lead in/out");
+    assert!(h.query_by_label("Lead arc radius").is_none(), "no radius row while off");
+    h.get_by(|n| n.role() == Role::ComboBox && n.value().as_deref() == Some("None")).click();
+    h.run_steps(2);
+    h.get_by_label("Tangential").click();
+    h.run_steps(2);
+    let lead = match &h.state().op_ui.params {
+        OpParams::RotaryFlow { pass_lead, .. } => *pass_lead,
+        _ => panic!("the draft is not a Rotary Flow"),
+    };
+    assert_eq!(lead, RotaryLead::Tangential { radius: 2.0 }, "choosing Tangential writes the seed radius");
+    h.get_by_role_and_label(egui::accesskit::Role::Label, "Lead arc radius");
+}
+
 #[test]
 fn the_stated_axis_arms_edits_applies_and_undoes_on_the_flow() {
     let mut h = page(opened_flow());

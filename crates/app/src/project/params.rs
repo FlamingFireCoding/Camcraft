@@ -1549,6 +1549,10 @@ pub enum ParamsDto {
         /// it is not 0.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lateral_shift: Option<f64>,
+        /// #6762, additive: the tangential pass lead. Absent (every
+        /// older file) is off - the plunge and lift.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass_lead: Option<RotaryLeadDto>,
     },
     /// The laser profile (#4081): additive - no older file names it.
     LaserProfile(LaserDto),

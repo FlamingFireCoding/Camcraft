@@ -285,6 +285,8 @@ mod params_page;
 mod rotary_page;
 // #6463: Rotary Guided's fields (multiaxis_page.rs is at the line law).
 mod rotary_guided_page;
+// #6762: Rotary Flow's link style and pass lead rows.
+mod rotary_link_rows;
 mod turning_more_page;
 mod thread_infeed_page;
 mod turning_page;

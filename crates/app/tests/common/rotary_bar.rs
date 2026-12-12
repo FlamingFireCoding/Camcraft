@@ -169,6 +169,7 @@ pub fn params(kind: Kind) -> OpParams {
             climb: true,
             link_style: camcraft_app::multiaxis::RotaryLinkStyle::Lift,
             lateral_shift: 0.0,
+            pass_lead: Default::default(),
             lead_deg: 0.0,
             lag_deg: 0.0,
             max_tilt_deg: 60.0,

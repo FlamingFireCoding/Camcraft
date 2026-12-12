@@ -481,6 +481,7 @@ impl ParamsDto {
                 stated_axis,
                 link_style,
                 lateral_shift,
+                pass_lead,
             } => ParamsDto::RotaryFlow {
                 tolerance: *tolerance,
                 stepover: *stepover,
@@ -496,6 +497,7 @@ impl ParamsDto {
                 link_style: (*link_style).into(),
                 // #6037: 0 stays off the file (every older file's read).
                 lateral_shift: (*lateral_shift != 0.0).then_some(*lateral_shift),
+                pass_lead: RotaryLeadDto::from_lead(*pass_lead),
             },
             OpParams::Chamfer2D {
                 width,
@@ -1997,6 +1999,7 @@ impl ParamsDto {
                 stated_axis,
                 link_style,
                 lateral_shift,
+                pass_lead,
             } => OpParams::RotaryFlow {
                 tolerance: *tolerance,
                 stepover: *stepover,
@@ -2011,6 +2014,7 @@ impl ParamsDto {
                 stated_axis: *stated_axis,
                 link_style: (*link_style).into(),
                 lateral_shift: lateral_shift.unwrap_or(0.0),
+                pass_lead: RotaryLeadDto::lead(*pass_lead),
             },
             ParamsDto::Chamfer2D {
                 width,

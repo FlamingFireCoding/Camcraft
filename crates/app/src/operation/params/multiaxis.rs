@@ -234,6 +234,7 @@ impl OpParams {
                 climb,
                 link_style,
                 lateral_shift,
+                pass_lead,
                 lead_deg,
                 lag_deg,
                 max_tilt_deg,
@@ -277,6 +278,11 @@ impl OpParams {
                 if *lateral_shift != 0.0 {
                     h.write(b"rotary-flow-lateral-shift");
                     w(h, *lateral_shift);
+                }
+                // #6762: a lead edit regenerates; off adds no bytes.
+                if let crate::multiaxis::RotaryLead::Tangential { radius } = pass_lead {
+                    h.write(b"rotary-flow-pass-lead");
+                    w(h, *radius);
                 }
             }
             // The guided passes' digest (#6462, tag 51): every number

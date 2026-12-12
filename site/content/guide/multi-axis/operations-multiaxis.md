@@ -437,6 +437,7 @@ shift that is too large for the ball to reach the part is refused by name.
 | Passes | Lateral shift | 0: the ball stands over the axis |
 | Passes | Stepover | Auto: by the scallop law; a stated value is the spacing at the outermost radius of the band |
 | Passes | Link style | Lift |
+| Passes | Lead in/out | None: the radial plunge and lift |
 | Passes | Lead / lag / max tilt | 0 / 0 / 90 |
 | Passes | Cusp height | 0.05: the scallop budget between passes |
 | Feeds | Feed / Plunge feed / Climb milling | 1200 / 300 / on |
@@ -454,6 +455,21 @@ that lap-and-ramp pattern, also on a full band. When the band turns on a C
 axis whose travel is limited, both spiral styles are refused by name: they
 have no retract link at which to unwind the C axis. Use **Lift** there, or
 a machine whose C turns without limit.
+
+**Lead in/out.** **None**, the default, plunges straight onto each pass
+and lifts straight off it. **Tangential** with a **Lead arc radius** enters
+each pass that a Lift hop joins (the first pass, the last, every pass after
+a Lift hop, and a spiral seam that falls back to the Lift hop) along a half
+circle: the tool comes down to twice the radius off the pass start, moves
+back along the pass, curves over and meets the start moving along the
+pass. The pass leaves along the mirrored half circle. The circle lies in
+the plane of the pass and the radial, and the rotary axis does not turn
+during a lead, so the plunge and lift marks stay off the finished surface.
+A spiral seam that stays in the cut takes no lead. Each lead is checked for
+gouges like the passes; a lead that would gouge, or whose twice-the-radius
+rise does not fit under the link cylinder, is not written: that pass keeps
+its plunge or lift, and the notes name the pass and the reason. A radius
+that is not a number above 0 is refused by name.
 
 **Common refusals:** "Rotary Flow needs at least one picked guide chain;
 got 0 - pick one helical edge for a full revolution, or the two edges that

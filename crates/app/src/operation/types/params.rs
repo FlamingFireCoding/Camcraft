@@ -6,7 +6,7 @@ use crate::geo2d::Point2;
 use crate::links::Links;
 use crate::machining2d::{BoreStrategy, FaceHoles, Lead, PocketStrategy, RestParams, Side};
 use crate::machining3d::Entry3D;
-use crate::multiaxis::RotaryLinkStyle;
+use crate::multiaxis::{RotaryLead, RotaryLinkStyle};
 
 use super::height::{Height, RadialHeight};
 use super::sel::{GeoSel, OpType};
@@ -353,6 +353,9 @@ pub enum OpParams {
         /// so the contact lands on the side of the ball. 0 is the
         /// unshifted program.
         lateral_shift: f64,
+        /// #6762: the tangential lead-in and lead-out where a Lift hop
+        /// joins a pass; `None` is the plunge and lift, bit for bit.
+        pass_lead: RotaryLead,
         lead_deg: f64,
         lag_deg: f64,
         max_tilt_deg: f64,

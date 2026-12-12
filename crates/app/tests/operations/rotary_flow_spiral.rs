@@ -183,6 +183,7 @@ fn generate(world: &World, style: camcraft_app::multiaxis::RotaryLinkStyle) -> R
         climb: true,
         link_style: style,
         lateral_shift: 0.0,
+        pass_lead: Default::default(),
         lead_deg: 0.0,
         lag_deg: 0.0,
         max_tilt_deg: 60.0,

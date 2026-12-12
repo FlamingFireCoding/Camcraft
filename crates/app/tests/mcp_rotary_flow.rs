@@ -189,3 +189,22 @@ fn the_lateral_shift_edits_through_mcp_and_refuses_a_fitted_axis() {
     assert!(!back.contains("\"lateral_shift\""), "one undo did not restore 0: {back}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn the_pass_lead_edits_through_mcp_and_refuses_a_zero_radius_by_name() {
+    // #6762: `pass_lead` edits through the generic params door, a radius
+    // not above 0 is refused by name, and one undo restores the lead off
+    // (the key rides only when a lead is on).
+    let (mut c, dir) = job("lead");
+    let on = json!({ "name": "F1", "params": { "pass_lead": { "tangential": { "radius": 2.0 } } } });
+    let edit = c.ok("edit_operation", on);
+    assert!(edit["params"].to_string().contains("\"pass_lead\":{\"tangential\":{\"radius\":2.0}}"), "{edit}");
+    let zero = json!({ "name": "F1", "params": { "pass_lead": { "tangential": { "radius": 0.0 } } } });
+    let why = c.refused("edit_operation", zero);
+    assert!(why.contains("tangential lead radius"), "{why}");
+    let undone = c.ok("undo", json!({}));
+    assert_eq!(undone["undone"], json!(true), "{undone}");
+    let back = c.ok("get_job", json!({})).to_string();
+    assert!(!back.contains("\"pass_lead\""), "one undo did not restore the lead off: {back}");
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -34,6 +34,9 @@ mod cache_compression;
 // #6462: the Rotary Guided arm's file grammar.
 #[path = "project_roundtrip/rotary_guided.rs"]
 mod rotary_guided;
+// #6762: the Rotary Flow pass lead's file key.
+#[path = "project_roundtrip/rotary_flow_lead.rs"]
+mod rotary_flow_lead;
 
 use std::path::PathBuf;
 

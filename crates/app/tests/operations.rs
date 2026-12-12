@@ -58,6 +58,9 @@ mod shaped_waterline;
 mod thread_bore_mouth;
 #[path = "operations/rotary_flow_exit.rs"]
 mod rotary_flow_exit;
+// #6762: the Rotary Flow tangential lead through the operation.
+#[path = "operations/rotary_flow_lead.rs"]
+mod rotary_flow_lead;
 #[path = "operations/contour_dive_stock.rs"]
 mod contour_dive_stock;
 #[path = "operations/contour_dive_carried.rs"]
@@ -7420,6 +7423,7 @@ fn rotary_flow_params(clearance: f64) -> OpParams {
         climb: true,
         link_style: camcraft_app::multiaxis::RotaryLinkStyle::Lift,
         lateral_shift: 0.0,
+        pass_lead: Default::default(),
         lead_deg: 0.0,
         lag_deg: 0.0,
         max_tilt_deg: 60.0,

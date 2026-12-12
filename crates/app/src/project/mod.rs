@@ -121,6 +121,8 @@ pub use post_source_dto::PostDto;
 pub use pick_dto::*;
 mod params;
 pub use params::*;
+mod rotary_lead_dto;
+pub use rotary_lead_dto::RotaryLeadDto;
 mod pass_start_dto;
 pub use pass_start_dto::PassStartDto;
 mod path_picks_dto;
