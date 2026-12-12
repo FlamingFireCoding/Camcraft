@@ -93,7 +93,7 @@ pub(super) fn lead_plan_rows(ui: &mut Ui, u: Unit, id: &str, leads: &mut LeadPla
     style_rows(ui, &format!("{id}.lead_out_style"), "Lead-out", &mut leads.style_out);
     check_row(ui, "Corner start", &mut leads.corner_start);
     check_row(ui, "Edge start", &mut leads.edge_start);
-    hint(ui, "an angled lead turns from the cut's tangent to the scrap side (0 to 180 degrees); a corner start begins each contour at an outside corner with room for the leads; an edge start begins off the plate edge, with no pierce");
+    hint(ui, "an angled lead turns from the cut's tangent to the scrap side (0 to 180 degrees); a corner start begins each contour at an outside corner with room for the leads; an edge start leads each outer contour in from off the plate, with no pierce (a hole or an open run on the plate cannot take one)");
     override_rows(ui, u, id, &mut leads.contours, lead_in, lead_out);
     sequence_rows(ui, &mut leads.order);
 }
@@ -135,7 +135,7 @@ fn override_rows(ui: &mut Ui, u: Unit, id: &str, rows: &mut Vec<ContourLead>, le
             rows.push(ContourLead { contour, ..ContourLead::default() });
         }
     });
-    hint(ui, "an override gives one closed contour its own leads; contours are numbered from 1, the closed contours in pick order, then the open runs (an open run takes no lead)");
+    hint(ui, "an override gives one closed contour its own leads; contours are numbered from 1 as Generate's messages name them: the closed contours first, then the open runs (an open run takes no lead)");
 }
 
 /// One row for each place of the manual cut sequence, then the add button.
