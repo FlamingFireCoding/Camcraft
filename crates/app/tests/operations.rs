@@ -42,6 +42,8 @@ mod contour_tab_depth;
 mod slot_round_floor;
 #[path = "operations/thread_bore_mouth.rs"]
 mod thread_bore_mouth;
+#[path = "operations/rotary_flow_exit.rs"]
+mod rotary_flow_exit;
 #[path = "operations/contour_dive_stock.rs"]
 mod contour_dive_stock;
 #[path = "operations/contour_dive_carried.rs"]
