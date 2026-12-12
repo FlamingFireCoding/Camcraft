@@ -23,6 +23,7 @@ mod post_engine;
 mod post_output_budget;
 mod post_preview;
 mod session_files;
+mod shipped_strokes;
 mod tool_change_macros;
 mod tool_number_max;
 mod tool_reservations;

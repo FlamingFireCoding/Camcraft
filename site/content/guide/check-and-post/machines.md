@@ -75,7 +75,10 @@ set-up, not only each position: a move from X-300 to X+300 is refused on a
 500 mm slide. Rapids and arc bulges count. A program that fits still gets a
 note, because the file does not say where the preset stands on the slide:
 check at the control that the preset leaves the whole span on the slide.
-The Picomax 55 file states its three strokes.
+The shipped files that name a public source for their travel state their
+strokes: the Picomax 55, the Doosan DNM 5700 (both files), the EMCO
+VMC-200, the MAXICAM S0609 and the Mikron WF3 DCM. The other shipped files
+state none, so no span is judged on them.
 
 The Z slide carries the spindle, so its span is measured at the gauge line:
 the tip Z plus the length of the tool. Two tools of different lengths in one
