@@ -404,11 +404,11 @@ before the next band starts. A band that cannot be cut refuses the
 operation by name, with the band and its distance from the wall, for
 example `rough band 1 of 2 at 6.0000 mm from the wall`.
 
-A finish sequence on closed rings together with open runs in one pick list
-is refused by name: use one kind of pick for each operation. Tabs, **Do not
-touch** items, Control or Wear compensation, a 3+2 tilt and a DXF sketch
-source are refused with the sequence, by name, and not cut as a single
-pass.
+One pick list can hold closed rings together with open runs. Each radial
+band then cuts its rings first and its runs after them, and the tool rises
+to the clearance plane between the two. Tabs, **Do not touch** items,
+Control or Wear compensation, a 3+2 tilt and a DXF sketch source are
+refused with the sequence, by name, and not cut as a single pass.
 
 **Start point on an open run.** A start point that you pick on an open run
 of the part or of the stock is taken at the end of the run where the cut
