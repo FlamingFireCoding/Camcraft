@@ -3,7 +3,7 @@
 //! move and the collision row may run the stock sim (#6238), so the rows
 //! are computed only when their inputs change. The key
 //! is the inputs themselves, read cheaply each frame: for each operation
-//! its name, state word, stored generation stamp, warning counts and the
+//! its name, state word, stored generation stamp, whether it is suppressed, warning counts and the
 //! live work offset the machine check judges it in (the WCS index, origin
 //! and axis flips: `machine::check_ops` reads them, and moving the offset
 //! changes no stamp); for each setup its machine; and the document's edit
@@ -27,6 +27,8 @@ struct OpKey {
     name: String,
     word: Word,
     stamp: Option<GenStamp>,
+    /// Out of the program: the rows count it as not judged (#6583).
+    suppressed: bool,
     warnings: usize,
     refusing: usize,
     /// The work offset its travel is judged in: (index, origin), flips.
@@ -58,6 +60,7 @@ impl Key {
                     name,
                     word: st.word,
                     stamp: op.as_ref().and_then(|o| o.stamp),
+                    suppressed: op.as_ref().is_some_and(|o| o.suppressed),
                     warnings: st.warnings,
                     refusing: st.refusing,
                     wcs: posting::wcs_context(w, setup),
