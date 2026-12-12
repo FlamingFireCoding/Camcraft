@@ -5,8 +5,8 @@
 //!   travel is refused by the C unwind law (`cl::unwind_c`, through
 //!   `rotary_gate::stamp_spindle_c`): the standing screw bar winds
 //!   about 440 degrees per pass, past a 400-degree travel. The control
-//!   (a 720-degree travel unwinds it at the links) waits for #6356 and
-//!   carries the known-fail marker of #6323.
+//!   (a 720-degree travel unwinds it at the links) waits for #6703 (the
+//!   guided kernel takes #6356's exit) and carries its known-fail marker.
 //! - On the microARC's A table, a stated A travel the passes turn past
 //!   blocks the post by name (the machine check), never posted.
 //! - Lead or lag is refused (the radial pose, until #6467's shank sweep).
@@ -72,13 +72,13 @@ fn a_pass_that_spans_past_a_limited_c_travel_is_refused_by_the_unwind_law() {
 }
 
 /// The control: the same passes unwind at their clearance links on a
-/// travel that holds one pass. Red until #6356 (#6323) lands: the
-/// kernel's exit FEEDS out to clearance as its last move, and the
-/// unwind law on this stack still reads that feed's end as cut reach,
-/// so no radial link counts as clear and the whole path is refused
-/// (safe, by name). #6356 teaches the law the exit-feed shape.
+/// travel that holds one pass. Red until #6703: the guided kernel's
+/// exit FEEDS out to clearance as its last move, and the unwind law
+/// reads that feed's end as cut reach, so no radial link counts as
+/// clear and the whole path is refused (safe, by name). #6356 gave
+/// Rotary Flow the exit the law knows; #6703 takes it here.
 #[test]
-#[ignore = "known-fail #6323 | operations | rotary_guided::refusals::a_720_degree_c_unwinds_each_guided_pass_at_its_links | a 720-degree C holds each pass"]
+#[ignore = "known-fail #6703 | operations | rotary_guided::refusals::a_720_degree_c_unwinds_each_guided_pass_at_its_links | a 720-degree C holds each pass"]
 fn a_720_degree_c_unwinds_each_guided_pass_at_its_links() {
     let r = generate(&screw_on((-360.0, 360.0)));
     // known-fail-assert
