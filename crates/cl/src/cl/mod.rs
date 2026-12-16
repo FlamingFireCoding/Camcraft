@@ -66,7 +66,7 @@ pub use rotary_unwind::unwind_c;
 pub mod tilt_chain;
 pub use pose::{
     angles_to_axis, axis_to_angles, is_vertical, letters, nearest_letters, nearest_letters_in_travel, normalize_axis,
-    pose_walk, tilt_letters, RotaryTravel, Step,
+    pose_walk, tilt_letters, turn_backs, RotaryTravel, Step, TurnBack,
 };
 
 #[cfg(test)]

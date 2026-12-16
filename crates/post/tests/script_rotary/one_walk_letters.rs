@@ -6,7 +6,9 @@
 //! A -170..170, B -180..180; the return to upright commands the
 //! in-stroke branch home, never the [180, 180] swing; the second
 //! operation's first lean reads canonical (the fresh walk); and the
-//! machine check passes the record because it judges the SAME walk.
+//! machine check judges the SAME walk: it passes the record but for
+//! the feed back to upright, whose in-stroke branch home is a turn
+//! back inside the cut (refused by name, as the record refuses it).
 //! Two more probes on a narrow-stroke machine: a lean that fits only
 //! on its canonical branch commands the canonical pair (never the
 //! unchecked A100 the round-2 review saw), and a lean no branch fits
@@ -162,17 +164,26 @@ fn the_one_walk_posts_the_same_letters() {
             w
         );
     }
-    // The machine check reads the SAME walk: clean.
+    // The check reads the SAME walk: it passes each move but move 5, the
+    // FEED back to upright, whose in-stroke branch home lies farther than
+    // its near branch A180 B180 - a turn back inside the cut, refused by
+    // name in the record's own words (the review of e96edce6e).
     let m =
         parse_mch(&head((-170.0, 170.0), (-180.0, 180.0)).to_string()).expect("the machine parses");
     let mut check = MachineCheck::default();
     check.check_path(&m, None, &op1, [0.0; 3], [false; 3], true);
     check.check_path(&m, None, &op2, [0.0; 3], [false; 3], true);
-    assert!(
-        check.problems.is_empty(),
-        "the check judged the same walk: {:?}",
-        check.problems
-    );
+    let refusal = "move 5 turns back inside a cut, A120.000 B120.000 to A0.000 B0.000: \
+                   its near branch A180.000 B180.000 is outside the stated rotary travel - refused";
+    assert_eq!(check.problems, vec![format!("program: {refusal}")], "the check judged the same walk");
+    let warned: Vec<&str> = records
+        .iter()
+        .filter_map(|r| match r {
+            post::cnc::Record::Warn { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(warned, vec![refusal], "the record refuses the same move");
 }
 
 #[test]

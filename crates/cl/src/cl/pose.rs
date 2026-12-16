@@ -128,13 +128,20 @@ pub fn nearest_letters_in_travel(canonical: [f64; 3], held: Option<[f64; 3]>, tr
         return canonical;
     }
     let distance = |q: [f64; 3]| (q[0] - ha).abs() + (q[1] - hb).abs() + (q[2] - hc).abs();
+    // Each branch's turns are counted from the HELD letters, not from
+    // the canonical pair: the turn of a letter nearest the held one,
+    // and one turn to each side. A wrap that counts A on past any
+    // multiple of 360 thus always finds its near branch (no turn back
+    // and no B swing at the end of a fixed band of turns).
+    let near_turn = |v0: f64, held: f64| v0 + 360.0 * ((held - v0) / 360.0).round();
     // Canonical first, so ties keep the canonical reading (strict `<`),
     // exactly as `nearest_letters` has always ordered them.
     let candidates: Vec<[f64; 3]> = [(a, b), (180.0 - a, b + 180.0)]
         .iter()
-        .flat_map(|(a0, b0)| {
+        .flat_map(|&(a0, b0)| {
+            let (a0, b0) = (near_turn(a0, ha), near_turn(b0, hb));
             (-1..=1).flat_map(move |ka| {
-                (-1..=1).map(move |kb| [*a0 + 360.0 * f64::from(ka), *b0 + 360.0 * f64::from(kb), c])
+                (-1..=1).map(move |kb| [a0 + 360.0 * f64::from(ka), b0 + 360.0 * f64::from(kb), c])
             })
         })
         .collect();
@@ -265,6 +272,73 @@ pub fn letters(moves: &[Move], travel: &RotaryTravel) -> Vec<Step> {
             Step { to, commanded: true }
         })
         .collect()
+}
+
+/// A cutting move the stated stroke pushed off the branch nearest the
+/// held letters `from` (#5013): `to` the walk's in-stroke branch, `near`
+/// the branch without the stroke. Inside a cut the in-stroke branch is
+/// a turn back (an A wrap at the end of its stroke turns a revolution
+/// back in one feed, the tool in the part), so the post and the machine
+/// check refuse it by name ([`turn_backs`]). A rapid keeps the
+/// in-stroke preference: a stated rapid turns clear of the part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TurnBack {
+    pub index: usize,
+    pub from: [f64; 3],
+    pub to: [f64; 3],
+    pub near: [f64; 3],
+}
+
+impl TurnBack {
+    /// The refusal, in the words the post and the machine check share.
+    #[must_use]
+    pub fn refusal(&self) -> String {
+        // The letters that turn: those the walk or the near branch moves.
+        let turns: Vec<usize> = (0..3)
+            .filter(|&k| (self.to[k] - self.from[k]).abs() > 1e-9 || (self.near[k] - self.from[k]).abs() > 1e-9)
+            .collect();
+        let word = |q: [f64; 3]| {
+            turns.iter().map(|&k| format!("{}{:.3}", ["A", "B", "C"][k], q[k])).collect::<Vec<_>>().join(" ")
+        };
+        let (i, from, to, near) = (self.index, word(self.from), word(self.to), word(self.near));
+        format!("move {i} turns back inside a cut, {from} to {to}: its near branch {near} is outside the stated rotary travel - refused")
+    }
+}
+
+/// Every cutting move of `steps` (the walk of `moves`, [`letters`] or
+/// [`pose_walk`]) whose commanded letters lie farther from the held
+/// letters than the nearest branch of the same pose: the stroke forced
+/// a turn back inside the cut (#5013). The ONE rule behind the post
+/// record's warning and the machine check's refusal. The turn into the
+/// path's first lean (from home, or the #3300 opening zeros: no wrap to
+/// turn back on yet), a rapid and a C live-tool command are never turn
+/// backs.
+#[must_use]
+pub fn turn_backs(moves: &[Move], steps: &[Step]) -> Vec<TurnBack> {
+    let mut held: Option<[f64; 3]> = None;
+    let mut leaned = false;
+    let mut out = Vec::new();
+    for (index, (m, s)) in moves.iter().zip(steps).enumerate() {
+        if !s.commanded {
+            continue;
+        }
+        let stated = m.axis.and_then(normalize_axis);
+        if let Some(from) = held.filter(|_| leaned)
+            && m.kind != super::MoveKind::Rapid
+            && m.rotary.is_none()
+            && let Some(unit) = stated
+        {
+            let canonical = if is_vertical(&unit) { [0.0; 3] } else { axis_to_angles(unit) };
+            let near = nearest_letters(canonical, Some(from));
+            let travel = |q: [f64; 3]| (q[0] - from[0]).abs() + (q[1] - from[1]).abs() + (q[2] - from[2]).abs();
+            if travel(s.to) > travel(near) + 1e-6 {
+                out.push(TurnBack { index, from, to: s.to, near });
+            }
+        }
+        held = Some(s.to);
+        leaned |= m.rotary.is_none() && stated.is_some_and(|u| !is_vertical(&u));
+    }
+    out
 }
 
 /// The axis a commanded letter triple (degrees) holds, composed in the

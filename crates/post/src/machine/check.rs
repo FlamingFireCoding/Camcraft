@@ -182,12 +182,22 @@ impl MachineCheck {
         // commands letters exactly as a stated-axis cut does; a move
         // stating no axis commands nothing and holds.
         let steps = crate::cl::letters(&path.moves, &machine.rotary_travel());
+        // A cut whose letters the stroke pushed off the near branch turns
+        // back inside the part (an A wrap at the end of its stroke turns
+        // a whole revolution back in one feed): refused by name, by the
+        // same rule the post record warns by (`cl::turn_backs`, #5013).
+        // Its end word can lie inside the stroke, so the pose judgment
+        // below - which reads `step.to` - cannot see it.
+        let mut turn_backs = crate::cl::turn_backs(&path.moves, &steps).into_iter().peekable();
         // #4417: the held angles of this path, as the post keeps them -
         // stepped from the walk's letters, so the joints it judges and
         // the prelude's `chainAngles` solve read the same words.
         let mut track = super::tilt_chain::JointTrack::new(machine);
         for (i, mv) in path.moves.iter().enumerate() {
             let step = &steps[i];
+            if let Some(tb) = turn_backs.next_if(|tb| tb.index == i) {
+                say(self, format!("{name}: {}", tb.refusal()));
+            }
             // Pose (M5.1 stage A): a move that leans the tool asks
             // the machine to hold an angle, and the machine answers
             // with its rotaries - by name, never silently. Absence

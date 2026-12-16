@@ -488,6 +488,12 @@ pub fn dump(t: &Toolpath, d: &Dump) -> Vec<Record> {
     // (`Dump::rotary_travel`): the walk prefers an in-stroke branch, so the
     // NC never commands a turn the machine cannot make while one exists.
     let steps = crate::cl::letters(&t.moves, &d.rotary_travel);
+    // ...but never by a turn back inside a cut (an A wrap at the end of
+    // its stroke): the record carries the walk's letters and refuses
+    // the move by name, the machine check's own rule (`cl::turn_backs`).
+    for tb in crate::cl::turn_backs(&t.moves, &steps) {
+        out.push(Record::Warn { text: tb.refusal() });
+    }
     // Threading cycles (issue #34) bracket their passes: THREAD before
     // the span's first move, THREAD END after its last. A record that
     // does not sit on these moves is not trusted and not written - the

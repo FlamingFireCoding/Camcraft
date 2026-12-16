@@ -360,3 +360,48 @@ counts follow the 400-line law. Each regenerated golden comes from its
 generator and is never edited by hand.
 
 **Cost to change later.** None.
+
+## Rework after the review of e96edce6e (PR #6281)
+
+**What was decided.** Four changes:
+- **A turn back inside a cut is refused by name** (the BLOCKER). The walk
+  prefers an in-stroke branch. At the end of a stated A stroke, a wrap's
+  only in-stroke branch is a whole turn back in one feed (A360 to A10 on
+  A -360..360), and its end word lies inside the stroke, so the travel
+  check passed it. `cl::pose::turn_backs` finds each cutting move whose
+  commanded letters lie farther from the held letters than the nearest
+  branch of the same pose. The machine check (`check.rs`, beside the pose
+  judgment of `step.to`) and the post record (`post::dump`, a `Warn`, which
+  holds the post) refuse it in the same words. The walk itself is
+  unchanged: the record still carries the letters that the replay turns.
+  The in-stroke preference stays where the machine turns clear of the
+  part: a rapid, and the turn into the path's first lean (from home or
+  the #3300 opening zeros). `main` refused each such wrap on Fanuc and
+  Doosan ("tilted move commands B"); this refusal names the move and the
+  near branch instead.
+- **The candidate turns are counted from the held letters** (the
+  SHOULD-FIX). Each branch takes the turn nearest the held letter and one
+  turn to each side, so A counts on past 630 and below -450 with no turn
+  back and no 180 deg B swing (the shipped `doosan-dnm.mch` states
+  A -360000..360000).
+- `verify::mesh_posed::judge_posed` tests the move's own `m.axis`, as
+  `posed_steel::sweep` and `radial_rapids` do: a stated axis that is no
+  direction is Unjudged, so the box's conviction stands (the walk holds
+  the last letters over such a move).
+- The joined comment in `verify::avoid` is split.
+
+**Why.** The review asked for one rule for the class: in a cut,
+continuity comes first. Refusing the forced branch (the review's second
+way) keeps one walk for the record, the replay and the laws, and puts
+the refusal in the place that judges `step.to`. The feed back to upright
+of `one_walk_letters` (A120 B120 to A0 B0, near branch A180 B180 out of
+the A stroke) is the same class: the pin now expects its refusal.
+
+**Pins.** `script_rotary::one_walk_wrap` (3 turns about X at R25, 10 deg
+for each feed, on Fanuc and Doosan: counted on as shipped, refused at
+moves 37 and 73 on A -360..360, kept as rapids),
+`one_walk_letters::the_one_walk_posts_the_same_letters`,
+`fixture_laws::fixture_mesh_posed::a_no_direction_pose_keeps_the_box_conviction`.
+
+**Cost to change later.** Low: one function in `cl::pose` and its two
+callers.
