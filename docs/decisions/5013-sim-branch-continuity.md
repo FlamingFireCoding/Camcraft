@@ -328,3 +328,35 @@ splitting the file is out of scope for this issue:
 would move code that this issue does not touch.
 
 **Cost to change later.** None beyond the split itself.
+
+## Rework after the reviews of 1ef26d960 and 1ab8d530b (PR #6281)
+
+**What was decided.** Four changes:
+- The machine check gets the pin the review of 1ef26d960 asked for
+  (`script_rotary::one_walk_narrow_b`). It uses a Letters nest with
+  B -120..120: the lean whose canonical pair A85 B-175 is out of stroke
+  resolves to A95 B5. The record commands A95 B5 and the check passes it.
+  If `check.rs` judged `axis_to_angles(a)` in place of `step.to`
+  (mutation M2), it would refuse B-175 and the pin goes red. The pin has
+  its own file, so `one_walk_letters.rs` stays under 400 lines.
+- `verify/solid.rs` goes back under 400 lines (403 -> 399). Only two doc
+  comments are shortened.
+- The midpose swing-bound case `([95,10,5],[80,175,-5])` gets its C turn
+  back (the audit NIT on b71385c08). C moves the axis about Z, so the
+  case again samples a C turn. It does not pin the |dC| rate term. On a
+  C turn the angles to the interval ends already bound the swing, so the
+  test stays green when that term is removed.
+- Main's new case `examples/catalog/multiaxis/wrap-right-inch` (#7109) is
+  rebuilt from its `build.camscript` on this branch. Against main,
+  25 of 22501 lines change: 22 A words by at most 0.001 deg and 3 F words
+  on G93 lines. No X, Y or Z word changes. The cause is the same as for
+  the other wrapped goldens: the walk takes the letters of the unit axis.
+  The A values that the README quotes (A88.475, A-267.977, A-261.352) are
+  unchanged. `wrap-right-inch.camproj` stays as on main (only its cache
+  blob would differ).
+
+**Why.** The review's mutation M2 survived every earlier pin. Both line
+counts follow the 400-line law. Each regenerated golden comes from its
+generator and is never edited by hand.
+
+**Cost to change later.** None.
