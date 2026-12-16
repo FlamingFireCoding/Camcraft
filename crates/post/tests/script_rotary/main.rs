@@ -23,6 +23,7 @@ mod g93_feed;
 mod linuxcnc_rotary_a; // #6743: the LinuxCNC post's A about X, indexed and wrapped
 mod mach4_trunnion;
 mod one_walk_letters;
+mod one_walk_narrow_b; // #5013: the check judges the walk's branch on a narrow B stroke
 mod opening_rotary_pose;
 mod rotary_chain;
 mod rotary_sign;

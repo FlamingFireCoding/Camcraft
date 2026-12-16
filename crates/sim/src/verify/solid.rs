@@ -60,11 +60,8 @@ pub struct SolidLaw {
 }
 
 impl SolidLaw {
-    /// The machine-less law (#5013): no rotary stroke stated, so the
-    /// stack intervals resolve branches on letter travel alone, exactly
-    /// as before the travel law existed. A caller that holds a mounted
-    /// machine's strokes builds the literal with them instead, so every
-    /// future field is closed in this one place.
+    /// The machine-less law (#5013): no stroke stated, so branches
+    /// resolve on letter travel alone. A mounted machine sets `travel`.
     #[must_use]
     pub fn new(step: f64, allow: f64, hole_walls: bool) -> Self {
         Self { step, allow, hole_walls, travel: crate::cl::RotaryTravel::unstated() }
@@ -247,8 +244,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
     // The pose along each move by the modal rule (M13.7, mid-move):
     // a move whose pose CHANGES is also judged at the poses between
     // its ends, interval by interval; every other move pays nothing.
-    // The letters lerp branch-continuous as the replay holds them
-    // (#5013).
+    // The letters lerp branch-continuous as the replay holds (#5013).
     let letters = midpose::letter_poses(path, &law.travel);
     let reach = atoms.iter().map(|a| a.z1).fold(0.0, f64::max);
     let stopped = super::fine_bore::stopped_rapids(path, cutter.radius, cutter.shank_radius);

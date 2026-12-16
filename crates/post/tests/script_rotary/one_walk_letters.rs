@@ -10,7 +10,8 @@
 //! Two more probes on a narrow-stroke machine: a lean that fits only
 //! on its canonical branch commands the canonical pair (never the
 //! unchecked A100 the round-2 review saw), and a lean no branch fits
-//! is refused by name.
+//! is refused by name. The narrow-B-stroke probe of the same check is
+//! in `one_walk_narrow_b`.
 //!
 //! Provenance: RS-274 modal rotary words; the branch law is
 //! `cl::pose`'s own. Gate map: covers post::dump (the walk), the
@@ -27,11 +28,11 @@ fn p(x: f64, y: f64, z: f64) -> Point3 {
     Point3 { x, y, z }
 }
 
-fn axis(a: f64, b: f64) -> [f64; 3] {
+pub(super) fn axis(a: f64, b: f64) -> [f64; 3] {
     angles_to_axis([a, b, 0.0]).expect("the letters state a direction")
 }
 
-fn feed(from: [f64; 3], to: [f64; 3], axis: Option<[f64; 3]>) -> Move {
+pub(super) fn feed(from: [f64; 3], to: [f64; 3], axis: Option<[f64; 3]>) -> Move {
     let m = Move::new(
         MoveKind::Feed,
         p(from[0], from[1], from[2]),
@@ -82,7 +83,7 @@ fn program() -> (Toolpath, Toolpath) {
 /// rotary nearest the work), so `tilt_nest` is Letters - the chain's
 /// joint angles ARE the letters, and the check judges the words the
 /// record commands, move for move.
-fn head(a: (f64, f64), b: (f64, f64)) -> serde_json::Value {
+pub(super) fn head(a: (f64, f64), b: (f64, f64)) -> serde_json::Value {
     serde_json::json!({
         "general": { "model": "ONE WALK TILTHEAD" },
         "kinematics": { "default": { "parts": [
@@ -94,7 +95,7 @@ fn head(a: (f64, f64), b: (f64, f64)) -> serde_json::Value {
     })
 }
 
-fn dump_of(path: &Toolpath, name: &str, travel: RotaryTravel) -> Vec<post::cnc::Record> {
+pub(super) fn dump_of(path: &Toolpath, name: &str, travel: RotaryTravel) -> Vec<post::cnc::Record> {
     let d = Dump {
         op_name: name,
         tool_number: 1,
@@ -115,7 +116,7 @@ fn dump_of(path: &Toolpath, name: &str, travel: RotaryTravel) -> Vec<post::cnc::
 }
 
 /// The commanded A/B letters of the record's moves.
-fn letters_of(records: &[post::cnc::Record]) -> Vec<[f64; 3]> {
+pub(super) fn letters_of(records: &[post::cnc::Record]) -> Vec<[f64; 3]> {
     records
         .iter()
         .filter_map(|r| match r {
@@ -125,7 +126,7 @@ fn letters_of(records: &[post::cnc::Record]) -> Vec<[f64; 3]> {
         .collect()
 }
 
-fn close(a: [f64; 3], b: [f64; 3]) -> bool {
+pub(super) fn close(a: [f64; 3], b: [f64; 3]) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
 }
 

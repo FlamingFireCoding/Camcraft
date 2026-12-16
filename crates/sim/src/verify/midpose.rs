@@ -278,13 +278,14 @@ mod tests {
     /// #4262: B weighted by |cos A| still bounds every pose between the
     /// samples near the pole, where B turns the axis least; and a B
     /// 180 -> 0 flip AT the pole swings nothing (one pose, two spellings).
+    /// The last case keeps a C turn (5 -> -5, as before #5014).
     #[test]
     fn the_cos_a_weighted_bound_holds_near_the_pole() {
         let cases = [
             ([-89.0, 0.0, 0.0], [-80.0, 180.0, 0.0]),
             ([85.0, -170.0, 0.0], [88.0, 30.0, 0.0]),
             ([-86.25, 180.0, 0.0], [-86.25, 0.0, 0.0]),
-            ([95.0, 10.0, 0.0], [80.0, 175.0, 0.0]),
+            ([95.0, 10.0, 5.0], [80.0, 175.0, -5.0]),
         ];
         for (la, lb) in cases {
             let m = Move::new(MoveKind::Feed, Point3::new(0.0, 0.0, 0.0), Point3::new(0.3, 0.0, 0.0), Some(100.0));
