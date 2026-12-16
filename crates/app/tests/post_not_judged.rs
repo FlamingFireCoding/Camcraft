@@ -234,6 +234,14 @@ fn mount_b_carries_a(world: &World, history: &mut History) {
     b["axis"] = aa;
     a["name"] = bn;
     a["axis"] = ba;
+    // The wrap counts its A letter on lap after lap: at the shipped
+    // -120..120 (or any band) its in-stroke branch at the band's end is a
+    // turn back inside the cut (a 180 deg B flip, or a whole A turn),
+    // which the check and the post refuse by name (#5013). A rotary that
+    // counts on keeps this suite on the not-judged line.
+    let on = serde_json::json!({ "min": -36000.0, "max": 36000.0 });
+    a["travel"] = on.clone();
+    a["parts"][0]["travel"] = on;
     let path = std::env::temp_dir().join(format!("camcraft-notjudged-b-carries-a-{}.mch", std::process::id()));
     std::fs::write(&path, v.to_string()).expect("write machine");
     history.execute(world, LoadMachine::from_file(world, &path).expect("mount"));
