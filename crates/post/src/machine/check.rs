@@ -182,9 +182,9 @@ impl MachineCheck {
         // commands letters exactly as a stated-axis cut does; a move
         // stating no axis commands nothing and holds.
         let steps = crate::cl::letters(&path.moves, &machine.rotary_travel());
-        // A cut whose letters the stroke pushed off the near branch turns
-        // back inside the part (an A wrap at the end of its stroke turns
-        // a whole revolution back in one feed): refused by name, by the
+        // A cut whose letters the stroke pushed off the near branch takes
+        // the far branch inside the part (an A wrap at the end of its stroke
+        // turns a whole revolution back in one feed): refused by name, by the
         // same rule the post record warns by (`cl::turn_backs`, #5013).
         // Its end word can lie inside the stroke, so the pose judgment
         // below - which reads `step.to` - cannot see it.

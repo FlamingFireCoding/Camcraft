@@ -488,9 +488,10 @@ pub fn dump(t: &Toolpath, d: &Dump) -> Vec<Record> {
     // (`Dump::rotary_travel`): the walk prefers an in-stroke branch, so the
     // NC never commands a turn the machine cannot make while one exists.
     let steps = crate::cl::letters(&t.moves, &d.rotary_travel);
-    // ...but never by a turn back inside a cut (an A wrap at the end of
-    // its stroke): the record carries the walk's letters and refuses
-    // the move by name, the machine check's own rule (`cl::turn_backs`).
+    // ...but never by the far branch inside a cut (a turn back or a
+    // branch return at the end of a stroke): the record carries the walk's
+    // letters and refuses the move by name, the check's own rule
+    // (`cl::turn_backs`).
     for tb in crate::cl::turn_backs(&t.moves, &steps) {
         out.push(Record::Warn { text: tb.refusal() });
     }

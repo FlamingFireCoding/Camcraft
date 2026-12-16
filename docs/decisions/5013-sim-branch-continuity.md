@@ -405,3 +405,45 @@ moves 37 and 73 on A -360..360, kept as rapids),
 
 **Cost to change later.** Low: one function in `cl::pose` and its two
 callers.
+
+## Main against head for the far-branch refusal (pre-review of 16410c890)
+
+**What main does and what this head does.** Two programs that `main`
+posts with no refusal are refused by this head:
+- (a) The `one_walk_letters` program on an A/B head with A -170..170 and
+  B -180..180. From upright, move 2 leans to the canonical pair
+  A85 B-175. The walk takes the nearer branch A95 B5 (the letter travel
+  from the held zeros), and moves 3 and 4 follow it to A120 B120. Move 5,
+  a feed back to upright, then has its near branch A180 B180 outside the
+  A stroke. The in-stroke branch home is a return of 120 deg on each
+  letter inside the cut, so it is refused. `main` posts the canonical
+  letters (A85 B-175, A60 B-120, A60 B-60, home), and none of them is a
+  far branch.
+- (b) The Rotary Contour wrap of `app` `post_not_judged` on the
+  B-carries-A tilt head at its shipped A and B -120..120. The tool axis
+  lies in the XY plane, which is the A=+-90 pole of this convention.
+  `main`'s canonical letters flip B by 180 deg at the pole, where the
+  axis barely moves. The walk keeps its branch past the pole (A-91,
+  A-117) until the A stroke ends inside the cut. There the only in-stroke
+  branch is a 180 deg B flip and about 67 deg of A in one feed: 28
+  refusals, pinned by `post_not_judged::the_wrap_at_the_shipped_stroke_takes_no_far_branch_in_the_cut`.
+
+**What was tried and dropped.** A lean taken from upright could prefer
+the canonical pair, which is `main`'s letters. That fixes (a), but it
+turns 7 existing pins red in `cl`, `sim` and `post`, for example
+`pose_walk_tests::unstated_travel_resolves_on_letter_travel_alone` and
+`opening_rotary_pose::a_stated_rapid_arms_the_next_lean_against_the_held_branch`.
+Each of them pins the PR's rule that a lean leaving home resolves against
+the held zeros by letter travel. It does not fix (b): (b) turns at the
+pole, not from upright. A pole preference would swing B on A-only wraps,
+which pass A90 exactly. Both changes are a design choice for the
+maintainer, so this PR keeps the walk and refuses both programs by name,
+in the same words.
+
+**The wording.** The refusal reads `move N takes the far branch inside a
+cut, ... : its near branch ... is outside the stated rotary travel -
+refused`. The words are true for a whole turn back and for a branch
+return.
+
+**Cost to change later.** Low for the walk rule: one candidate pool in
+`cl::pose::nearest_letters_in_travel` and the pins named above.

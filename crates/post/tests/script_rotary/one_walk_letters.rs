@@ -166,14 +166,14 @@ fn the_one_walk_posts_the_same_letters() {
     }
     // The check reads the SAME walk: it passes each move but move 5, the
     // FEED back to upright, whose in-stroke branch home lies farther than
-    // its near branch A180 B180 - a turn back inside the cut, refused by
+    // its near branch A180 B180 - the far branch inside the cut, refused by
     // name in the record's own words (the review of e96edce6e).
     let m =
         parse_mch(&head((-170.0, 170.0), (-180.0, 180.0)).to_string()).expect("the machine parses");
     let mut check = MachineCheck::default();
     check.check_path(&m, None, &op1, [0.0; 3], [false; 3], true);
     check.check_path(&m, None, &op2, [0.0; 3], [false; 3], true);
-    let refusal = "move 5 turns back inside a cut, A120.000 B120.000 to A0.000 B0.000: \
+    let refusal = "move 5 takes the far branch inside a cut, A120.000 B120.000 to A0.000 B0.000: \
                    its near branch A180.000 B180.000 is outside the stated rotary travel - refused";
     assert_eq!(check.problems, vec![format!("program: {refusal}")], "the check judged the same walk");
     let warned: Vec<&str> = records

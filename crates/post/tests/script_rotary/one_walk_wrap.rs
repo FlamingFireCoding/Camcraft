@@ -106,7 +106,7 @@ fn a_wrap_counts_a_on_past_630_and_below_minus_450() {
             // letters) nor a turn back. Doosan's clamp-code note is not
             // about the wrap.
             assert!(
-                !out.warnings.iter().any(|w| w.contains("tilted move") || w.contains("turns back")),
+                !out.warnings.iter().any(|w| w.contains("tilted move") || w.contains("far branch")),
                 "{name}, sign {sign}: {:?}",
                 out.warnings
             );
@@ -130,7 +130,7 @@ fn a_wrap_past_the_a_stroke_is_refused_inside_the_cut() {
     let read = letters_of(&records);
     assert_eq!(read[36][0], 360.0, "{:?}", read[36]);
     assert!((read[37][0] - 10.0).abs() < 1e-9, "{:?}", read[37]);
-    let named = |text: &str, i: usize| text.contains(&format!("move {i} turns back inside a cut"));
+    let named = |text: &str, i: usize| text.contains(&format!("move {i} takes the far branch inside a cut"));
     let w = warns(&records);
     assert!(
         w.iter().any(|s| named(s, 37) && s.contains("A360.000 to A10.000") && s.contains("A370.000")),
@@ -158,5 +158,5 @@ fn a_rapid_keeps_the_in_stroke_turn() {
     assert!(warns(&records).is_empty(), "{:?}", warns(&records));
     let mut check = MachineCheck::default();
     check.check_path(&m, None, &t, [0.0; 3], [false; 3], true);
-    assert!(!check.problems.iter().any(|s| s.contains("turns back")), "{:?}", check.problems);
+    assert!(!check.problems.iter().any(|s| s.contains("far branch")), "{:?}", check.problems);
 }

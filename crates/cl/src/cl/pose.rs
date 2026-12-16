@@ -277,10 +277,11 @@ pub fn letters(moves: &[Move], travel: &RotaryTravel) -> Vec<Step> {
 /// A cutting move the stated stroke pushed off the branch nearest the
 /// held letters `from` (#5013): `to` the walk's in-stroke branch, `near`
 /// the branch without the stroke. Inside a cut the in-stroke branch is
-/// a turn back (an A wrap at the end of its stroke turns a revolution
-/// back in one feed, the tool in the part), so the post and the machine
-/// check refuse it by name ([`turn_backs`]). A rapid keeps the
-/// in-stroke preference: a stated rapid turns clear of the part.
+/// the far one: a turn back (an A wrap at the end of its stroke turns a
+/// revolution back in one feed, the tool in the part) or a branch return
+/// (a 180 deg B flip, or both letters swung the long way), so the post
+/// and the machine check refuse it by name ([`turn_backs`]). A rapid
+/// keeps the in-stroke preference: a stated rapid turns clear of the part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TurnBack {
     pub index: usize,
@@ -301,18 +302,17 @@ impl TurnBack {
             turns.iter().map(|&k| format!("{}{:.3}", ["A", "B", "C"][k], q[k])).collect::<Vec<_>>().join(" ")
         };
         let (i, from, to, near) = (self.index, word(self.from), word(self.to), word(self.near));
-        format!("move {i} turns back inside a cut, {from} to {to}: its near branch {near} is outside the stated rotary travel - refused")
+        format!("move {i} takes the far branch inside a cut, {from} to {to}: its near branch {near} is outside the stated rotary travel - refused")
     }
 }
 
 /// Every cutting move of `steps` (the walk of `moves`, [`letters`] or
 /// [`pose_walk`]) whose commanded letters lie farther from the held
 /// letters than the nearest branch of the same pose: the stroke forced
-/// a turn back inside the cut (#5013). The ONE rule behind the post
+/// the far branch inside the cut (#5013). The ONE rule behind the post
 /// record's warning and the machine check's refusal. The turn into the
-/// path's first lean (from home, or the #3300 opening zeros: no wrap to
-/// turn back on yet), a rapid and a C live-tool command are never turn
-/// backs.
+/// path's first lean (from home, or the #3300 opening zeros), a rapid
+/// and a C live-tool command are never refused here.
 #[must_use]
 pub fn turn_backs(moves: &[Move], steps: &[Step]) -> Vec<TurnBack> {
     let mut held: Option<[f64; 3]> = None;
