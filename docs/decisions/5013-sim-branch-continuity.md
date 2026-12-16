@@ -133,7 +133,7 @@ reconstruction with the controller's own words.
 
 ## Pins
 
-- `cl::pose_tests` - the walker's law itself: the in-stroke preference
+- `cl::pose_walk_tests` - the walker's law itself: the in-stroke preference
   (the return to upright takes home over the [180, 180] swing under an
   A -120..120 stroke), the refusal case, the rapid/hold/no-axis/C rules,
   the #3300 fires.
