@@ -128,6 +128,22 @@ fn a_tilted_pass_and_index_down_the_vise_gap_is_clean() {
     assert_eq!(f.refusal(), None);
 }
 
+/// The same lean down the gap, then a move whose stated axis is no
+/// direction (#5013): the walk holds the lean's letters, so only the
+/// move's own axis shows the corrupt pose. The mesh leaves it unjudged
+/// and the box's conviction stands - never acquitted under the held pose.
+#[test]
+fn a_no_direction_pose_keeps_the_box_conviction() {
+    let f = fixture(vise());
+    let mut corrupt = feed(p(0.0, 0.0, 25.0), p(20.0, 0.0, 25.0));
+    corrupt.axis = Some([f64::NAN, 0.0, 1.0]); // a corrupt cache: `with_axis` refuses it
+    let path = Toolpath::new(vec![feed(p(-40.0, 0.0, 25.0), p(0.0, 0.0, 25.0)).with_axis(pose(10.0, 20.0)), corrupt]);
+    let (boxed, meshed) = judge(&path, &f);
+    assert!(hit_at(&boxed, 1).is_some(), "the box convicts the corrupt pose: {boxed:?}");
+    assert_eq!(hit_at(&meshed, 0), None, "the lean itself is clear: {meshed:?}");
+    assert!(hit_at(&meshed, 1).is_some(), "unjudged, the box hit stands: {meshed:?}");
+}
+
 /// The same index in place, swung about A to 40 deg: the flute and
 /// shank lean 19 mm sideways at the jaw's height - into jaw A.
 #[test]

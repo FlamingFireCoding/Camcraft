@@ -128,8 +128,12 @@ struct Turn {
 /// A posed move not turned by C: path frame, or the machine frame of a
 /// rotary turning the part about `frame` (steel declared fixed). The
 /// letters are branch-continuous (`midpose::letter_poses`' rule,
-/// #5013); a pair that is no finite direction is Unjudged - fail
-/// toward the reading that asks again, as the axis always did.
+/// #5013); a move whose stated axis is no direction, or a pair that is
+/// no finite direction, is Unjudged - fail toward the reading that asks
+/// again, as the axis always did. The walk holds the last letters over
+/// a stated no-direction axis, so the letters alone cannot show it:
+/// the move's own axis is read here, as `posed_steel::sweep` and
+/// `radial_rapids` read it.
 pub(super) fn judge_posed(
     mesh: &FixtureMesh,
     m: &Move,
@@ -138,6 +142,9 @@ pub(super) fn judge_posed(
     rapids: bool,
     frame: Option<&RotaryAxis>,
 ) -> Read {
+    if m.axis.is_some_and(|a| crate::cl::normalize_axis(a).is_none()) {
+        return Read::Unjudged;
+    }
     if !(la.iter().all(|x| x.is_finite()) && lb.iter().all(|x| x.is_finite())) {
         return Read::Unjudged;
     }

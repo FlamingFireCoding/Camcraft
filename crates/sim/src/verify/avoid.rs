@@ -157,7 +157,8 @@ impl AvoidSpec {
         let poses = midpose::poses(path);
         // The letters the mid-move swings lerp, branch-continuous as
         // the replay holds them (#5013).
-        let letters = midpose::letter_poses(path, &self.rotary_travel);        // Every assembly point lies within this radius of the tip. Rotating it
+        let letters = midpose::letter_poses(path, &self.rotary_travel);
+        // Every assembly point lies within this radius of the tip. Rotating it
         // through at most `swing` radians moves it by at most `swing * reach`.
         let reach = atoms.iter().map(|a| a.z0.abs().max(a.z1.abs()).hypot(a.rho_max())).fold(0.0, f64::max);
         if !atoms.iter().all(|a| a.z0.is_finite() && a.z1.is_finite() && a.rho_max().is_finite()) || !reach.is_finite()
