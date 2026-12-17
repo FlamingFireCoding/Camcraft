@@ -4,6 +4,7 @@
 //! `solid`) and machine check (`post::machine::check`); RS-274 line numbers.
 
 use crate::cl::Toolpath;
+use crate::fixture::MeshedFixture;
 use crate::geometry::Triangle;
 use crate::machine::{Machine, MachineCheck, SourceLocation};
 use crate::verify::{self, Cutter, SolidLaw, Warning};
@@ -99,10 +100,11 @@ pub(super) fn push_warnings(s: &Resolved<'_>, warns: Vec<Warning>, out: &mut Vec
 }
 
 /// The solid law against the target and the two fixture laws, per section.
+/// A fixture with no mesh in `meshes` is judged by its box alone.
 pub(super) fn verify_sections(
     sections: &[Resolved<'_>],
     target: &[Triangle],
-    fixtures: &[FixtureBox],
+    (fixtures, meshes): (&[FixtureBox], &[MeshedFixture]),
     spindle: Option<(f64, f64)>,
     tol: f64,
     travel: crate::cl::RotaryTravel,
@@ -124,11 +126,16 @@ pub(super) fn verify_sections(
         if !fixtures.is_empty() {
             // #4824: an electrode reaches its farthest corner, a lollipop its pole.
             let steel = crate::undercut::fixture_geom(&installed.judged);
-            warns.extend(verify::bands_vs_fixtures_held(&s.path, &steel, &holder, fixtures, spindle, tol, travel));
-            warns.extend(verify::rapids_vs_fixtures_held(&s.path, &steel, &holder, fixtures, spindle, travel));
+            // #7191: the post gate's law - a closed mesh can clear a box hit.
+            // No NC move is posed, so no axis and no fixed steel; the
+            // rotary travel still reaches the turning laws (#5013).
+            let wh = verify::Workholding { turning: fixtures, fixed: &[], axis: None };
+            let tool = (&steel, &holder);
+            warns.extend(crate::fixture_struck::path_hits_at(&s.path, tool, &wh, spindle, meshes, tol, travel));
         }
         push_warnings(s, warns, &mut out);
     }
+    crate::fixture::log_mesh_refusals(meshes);
     out.sort_by_key(|f| (f.line, f.section));
     out
 }
