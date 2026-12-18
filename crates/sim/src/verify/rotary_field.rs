@@ -86,10 +86,6 @@ pub(super) struct Field {
     cs: Vec<(f64, f64)>,
     m: Vec<f64>,
     p: Vec<f64>,
-    /// #7575: per cell, |cos| of the angle between the ray and the
-    /// normal of the part facet `P` was read on - the factor from a
-    /// radial depth under that facet to the depth along its normal.
-    pn: Vec<f64>,
     top: f64,
 }
 
@@ -117,7 +113,7 @@ impl Field {
                 rmax = rmax.max(dot(add_s(d, u, -v), add_s(d, u, -v)).sqrt());
             }
         }
-        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), pn: Vec::new(), top: 0.0 };
+        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), top: 0.0 };
         if vhi < vlo || rmax <= 0.0 {
             return Some(f); // no material: nothing to meet
         }
@@ -136,8 +132,8 @@ impl Field {
         f.nth = nth;
         f.dth = std::f64::consts::TAU / nth as f64;
         f.cs = (0..nth).map(|j| ((j as f64 + 0.5) * f.dth).sin_cos()).collect();
-        let stock_m = stock.map(|s| f.cast(s).0);
-        (f.p, f.pn) = f.cast(part);
+        let stock_m = stock.map(|s| f.cast(s));
+        f.p = f.cast(part);
         f.m = match stock_m {
             Some(s) => s.iter().zip(&f.p).map(|(a, b)| a.max(*b)).collect(),
             None => f.p.clone(),
@@ -154,10 +150,8 @@ impl Field {
     }
 
     /// The outermost radius each cell's ray meets the mesh at, 0 where
-    /// it meets nothing, and the |cos| between the ray and that facet's
-    /// normal (1 where nothing is met, or the facet has no normal: the
-    /// radial reading, which over-reads). Facets bucket by station row.
-    fn cast(&self, tris: &[Triangle]) -> (Vec<f64>, Vec<f64>) {
+    /// it meets nothing. Facets bucket by station row.
+    fn cast(&self, tris: &[Triangle]) -> Vec<f64> {
         let mut rows: Vec<Vec<usize>> = vec![Vec::new(); self.nv];
         for (k, t) in tris.iter().enumerate() {
             let vs = [t.a, t.b, t.c].map(|q| dot(sub(p3(q), self.o), self.u));
@@ -168,25 +162,19 @@ impl Field {
             }
         }
         let mut out = vec![0.0; self.nv * self.nth];
-        let mut cos = vec![1.0; self.nv * self.nth];
         for (iv, row) in rows.iter().enumerate() {
             for j in 0..self.nth {
                 let (o, d) = self.ray(iv, j);
-                let (mut best, mut at) = (0.0f64, None);
+                let mut best = 0.0f64;
                 for &k in row {
-                    if let Some(t) = ray_tri(o, d, &tris[k])
-                        && t > best
-                    {
-                        (best, at) = (t, Some(k));
+                    if let Some(t) = ray_tri(o, d, &tris[k]) {
+                        best = best.max(t);
                     }
                 }
                 out[iv * self.nth + j] = best;
-                if let Some(n) = at.and_then(|k| unit(normal(&tris[k]))) {
-                    cos[iv * self.nth + j] = dot(n, d).abs();
-                }
             }
         }
-        (out, cos)
+        out
     }
 
     fn row(&self, v: f64) -> usize {
@@ -252,29 +240,37 @@ impl Field {
     /// their intervals are merged before the carve rule reads them, so
     /// the ball's reach below the cylinder is never lost.
     ///
-    /// #7575: each flute piece's entry on a ray is also read against
-    /// the part's own radius `P`, which no cut lowers (the deepest
-    /// entry of the merged runs is the deepest piece's). An entry more
-    /// than `allow` below it, read along the normal of the facet `P`
-    /// stands on (the radial depth times the cosine: exact under a
-    /// plane facet, so a flute lying in tangent contact on a flat at
-    /// any azimuth is not over-read), is the flute in the finished
-    /// part: true. The read rides the walk of the cells, in its order;
-    /// the carve itself does not change.
+    /// #7575: the flute is also read against the part's own radius
+    /// `P`, which no cut lowers: the flute SHRUNK by `allow`
+    /// ([`Shape::shrunk`]) entering below `P` on any ray is the flute
+    /// more than `allow` deep in the finished part, whatever face it
+    /// meets - exact for a plane at any angle to the ray (a flat off the
+    /// crown, a 45 degree flank) and for a wall normal to the axis that
+    /// no ray reads (a shoulder: the ray past the wall reads the higher
+    /// step's top, never the wall). True then. A piece too thin to
+    /// shrink is read by its radial depth (an over-read). The read rides
+    /// the walk of the cells, in its order; the carve does not change.
     pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, fl: f64, allow: f64) -> bool {
         let mut per: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
         let mut gouge = false;
-        for (s, flute, carve) in shapes(atoms, tip, a, fl) {
-            if !(flute && carve) {
-                continue;
-            }
-            self.cells(&s, |iv, j| {
+        let pieces: Vec<Shape> = shapes(atoms, tip, a, fl).into_iter().filter(|(_, flute, carve)| *flute && *carve).map(|(s, ..)| s).collect();
+        let low = pieces.iter().map(|s| s.foot(a)).fold(f64::INFINITY, f64::min);
+        for s in &pieces {
+            let inner = s.shrunk(allow, s.foot(a) <= low + 1e-9);
+            self.cells(s, |iv, j| {
                 let (o, d) = self.ray(iv, j);
                 if let Some(iv_) = s.interval(o, d) {
                     let k = iv * self.nth + j;
-                    // The radial depth bounds the normal one: most cells stop here.
-                    let depth = self.p[k] - iv_.0;
-                    gouge = gouge || (depth > allow && depth * self.pn[k] > allow);
+                    // A shrunk entry below `P` puts the whole piece's
+                    // entry more than `allow` below it along the ray (or
+                    // on the axis): most cells stop at this subtraction.
+                    let p = self.p[k];
+                    if !gouge && (p - iv_.0 > allow || iv_.0 <= 0.0) {
+                        gouge = match inner {
+                            Some(sh) => sh.interval(o, d).is_some_and(|(lo, _)| lo < p),
+                            None => p - iv_.0 > allow,
+                        };
+                    }
                     per.entry(k).or_default().push(iv_);
                 }
             });
@@ -346,10 +342,4 @@ impl Field {
             _ => None,
         }
     }
-}
-
-/// A facet's (unnormalized) normal.
-fn normal(t: &Triangle) -> V3 {
-    let (a, b, c) = (p3(t.a), p3(t.b), p3(t.c));
-    cross(sub(b, a), sub(c, a))
 }

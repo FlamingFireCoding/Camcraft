@@ -20,9 +20,11 @@
 //! sample first CARVES: on every ray its flute (the ball, the flute
 //! cylinder above it) enters below `M` and leaves at or beyond it,
 //! `M` drops to where the flute entered - never below `P`. The same
-//! carve reads the flute against `P` itself (#7575): a flute entering
-//! the part more than `flute_allow` on any ray is a [`Warning::Gouge`],
-//! whatever the pose (a lateral shift, a lean, a side contact). A flute
+//! carve reads the flute against `P` itself (#7575): the flute shrunk
+//! by `flute_allow` entering the part on any ray - the flute more than
+//! `flute_allow` deep along the face's normal, whatever the face - is a
+//! [`Warning::Gouge`], whatever the pose (a lateral shift, a lean, a
+//! side contact). A flute
 //! buried along its ray (cut deeper than its length) carves nothing,
 //! so the shank behind it meets what stands. Then the shank and
 //! holder bands are checked: a band entering below `M` (less `allow`)
@@ -43,6 +45,10 @@
 //! enclosing solids when checking (a bull or point cone as its
 //! cylinder) and their enclosed ones when carving (a bull's flat
 //! core, a cone not at all) - both directions err toward a warning.
+//! The flute read (#7575) reads the carving solids, so there it is the
+//! other way: a bull's corner and a cone's flank are not judged against
+//! the part, and a wall normal to the axis is seen only where a ray's
+//! station falls inside the shrunk flute's reach past it.
 //!
 //! The field itself (cells, carve, conviction and the spot each
 //! conviction names) is [`super::rotary_field`].
@@ -171,7 +177,7 @@ pub fn rotary_hits(
             }
             // #7575: the flute in the part. A band hit on the same move
             // keeps its named finding; a flute gouge outranks the
-            // advisory sweep.
+            // pose-sweep finding (both block the post).
             (false, None, _) if gouge => out.push(Warning::Gouge { at: i }),
             (false, None, Some(part)) => out.push(Warning::SweepHit { at: i, part }),
             _ => {}
@@ -201,3 +207,7 @@ fn dist(a: Point3, b: Point3) -> f64 {
 #[cfg(test)]
 #[path = "rotary_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rotary_flute_tests.rs"]
+mod flute_tests;

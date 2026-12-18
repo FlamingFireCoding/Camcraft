@@ -116,3 +116,7 @@ pub(super) fn rotary_into(
 #[cfg(test)]
 #[path = "rotary_law_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rotary_law_flute_tests.rs"]
+mod flute_tests;
