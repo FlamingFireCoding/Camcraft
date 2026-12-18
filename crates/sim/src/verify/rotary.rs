@@ -19,7 +19,10 @@
 //! as the controller lerps them ([`crate::cl::pose`]). A cutting
 //! sample first CARVES: on every ray its flute (the ball, the flute
 //! cylinder above it) enters below `M` and leaves at or beyond it,
-//! `M` drops to where the flute entered - never below `P`. A flute
+//! `M` drops to where the flute entered - never below `P`. The same
+//! carve reads the flute against `P` itself (#7575): a flute entering
+//! the part more than `flute_allow` on any ray is a [`Warning::Gouge`],
+//! whatever the pose (a lateral shift, a lean, a side contact). A flute
 //! buried along its ray (cut deeper than its length) carves nothing,
 //! so the shank behind it meets what stands. Then the shank and
 //! holder bands are checked: a band entering below `M` (less `allow`)
@@ -74,6 +77,9 @@ pub struct RotaryLaw {
     pub allow: f64,
     /// Penetration excused for a rapid's flute, mm (the finish budget).
     pub rapid_allow: f64,
+    /// Penetration excused for a cut's flute into the part, mm (#7575:
+    /// the finish budget - the cut may stand that far off the model).
+    pub flute_allow: f64,
 }
 
 /// Turn fractions sampled on a move that changes pose (endpoints
@@ -103,7 +109,7 @@ pub fn rotary_hits(
     let Some(mut f) = Field::build(ax, stock, part, law.cell) else {
         return fail();
     };
-    if atoms.is_empty() || !(law.step.is_finite() && law.step > 0.0) {
+    if atoms.is_empty() || !(law.step.is_finite() && law.step > 0.0) || !(law.flute_allow.is_finite() && law.flute_allow >= 0.0) {
         return fail();
     }
     let fl = cutter.flute_len;
@@ -128,12 +134,13 @@ pub fn rotary_hits(
         let air = m.kind == MoveKind::Rapid;
         let allow = if air { law.rapid_allow } else { law.allow };
         let mut hit: Option<Hit> = None;
+        let mut gouge = false;
         let k0 = usize::from(i != 0);
         for k in k0..=n {
             let s = k as f64 / n as f64;
             let (tip, a) = (lerp(from, m.to, s), pose(from_pose, to_pose, s));
             if !air {
-                f.carve(&atoms, tip, a, fl);
+                gouge |= f.carve(&atoms, tip, a, fl, law.flute_allow);
             }
             if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, allow) {
                 hit = Some(hit.map_or(h, |prev| prev.join(h)));
@@ -159,6 +166,10 @@ pub fn rotary_hits(
                 let spot = h.named();
                 out.push(Warning::ShankHit { at: i, part: h.part, point: Some(spot.point), short_mm: spot.short_mm })
             }
+            // #7575: the flute in the part. A band hit on the same move
+            // keeps its named finding; a flute gouge outranks the
+            // advisory sweep.
+            (false, None, _) if gouge => out.push(Warning::Gouge { at: i }),
             (false, None, Some(part)) => out.push(Warning::SweepHit { at: i, part }),
             _ => {}
         }

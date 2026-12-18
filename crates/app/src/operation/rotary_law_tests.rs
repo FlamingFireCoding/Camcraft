@@ -135,3 +135,69 @@ fn a_real_hit_names_its_spot_and_its_shortfall() {
         assert!(text.contains("X") && text.contains("mm short of the standing stock"), "{text}");
     }
 }
+
+/// The obround of #7565 (two R19 halves, 50 mm flats) grown by `g`,
+/// extruded along X from -20 to 20: arcs of 72 chords, open ends.
+fn obround(g: f64) -> Vec<Triangle> {
+    let mut s = Vec::new();
+    for (cy, a0) in [(25.0, -90.0f64), (-25.0, 90.0)] {
+        for k in 0..=72 {
+            let a = (a0 + 180.0 * f64::from(k) / 72.0).to_radians();
+            s.push((cy + (19.0 + g) * a.cos(), (19.0 + g) * a.sin()));
+        }
+    }
+    let mut f = Vec::new();
+    for i in 0..s.len() {
+        let ((ya, za), (yb, zb)) = (s[i], s[(i + 1) % s.len()]);
+        let (a, b) = (Point3::new(-20.0, ya, za), Point3::new(-20.0, yb, zb));
+        let (c, d) = (Point3::new(20.0, yb, zb), Point3::new(20.0, ya, za));
+        f.push(Triangle::new(a, b, c));
+        f.push(Triangle::new(a, c, d));
+    }
+    f
+}
+
+/// #7575 probe: a 1/4 in ball laid flute-first on the obround's top
+/// flat (tool axis +Y, tip at Y 10, the flute's underside on Z 19 from
+/// Y 10 to Y 32), one 20 mm feed along X, moved `push` mm into the
+/// flat. Read by the rotary kinds' verdict at a 0.01 mm budget under
+/// 0.3 mm of finish stock. The shank (Y 32 to 48) and the holder (from
+/// Y 48) stand clear of the R19 arc at every push here.
+fn flute_pass_verdict(push: f64) -> Vec<Warning> {
+    let r = 3.175;
+    let z = 19.0 + r - push;
+    let m = Move { rotary: None, kind: MoveKind::Feed, from: Point3::new(-10.0, 10.0, z), to: Point3::new(10.0, 10.0, z), feed: Some(300.0), arc: None, axis: Some([0.0, 1.0, 0.0]) };
+    let path = Toolpath { moves: vec![m], cycles: Vec::new(), notes: Vec::new(), comps: Vec::new(), threads: Vec::new(), probes: Vec::new(), breaks: Vec::new(), plasma: None, skipped: 0 };
+    let cut = verify::Cutter { radius: r, corner_r: r, tip_angle: 0.0, flute_len: 22.0, shank_radius: r, shank_len: 16.0, holder_radius: 16.0, holder_len: 20.0, body: None, neck: None, undercut: None, pilot: None };
+    let ax = verify::RotaryAxis { origin: Point3::new(0.0, 0.0, 0.0), dir: [1.0, 0.0, 0.0] };
+    let mut warns = Vec::new();
+    rotary_into(&mut warns, &path, &obround(0.0), Some(&obround(0.3)), &cut, (0.01, 0.0), Some(&ax));
+    warns
+}
+
+/// #7575 pin: the flute is judged against the part on a rotary feed.
+/// 0.05 mm and 0.5 mm into the flat are a gouge that holds the post;
+/// before #7575 both were silent (only the shank meeting the arc, at
+/// 2 mm, was ever read).
+#[test]
+fn a_flute_in_the_part_is_a_gouge_that_blocks_the_post() {
+    for push in [0.05, 0.5] {
+        let w = flute_pass_verdict(push);
+        assert_eq!(w, vec![Warning::Gouge { at: 0 }], "{push} mm into the flat: {w:?}");
+        assert!(w.iter().all(Warning::blocks_post), "{push} mm: the gouge holds the post");
+    }
+    // Deep enough for the shank to meet the arc: the band's named
+    // finding is kept, as before.
+    let w = flute_pass_verdict(2.0);
+    assert!(matches!(w.as_slice(), [Warning::ShankHit { at: 0, part: true, .. }]), "2 mm: {w:?}");
+}
+
+/// #7575 pin: the flute in tangent contact with the flat, and inside
+/// the budget, is the cut itself - silent. Clear of it, silent too.
+#[test]
+fn a_flute_in_tangent_contact_is_silent() {
+    for push in [0.0, 0.005, 0.009, -0.5] {
+        let w = flute_pass_verdict(push);
+        assert!(w.is_empty(), "{push} mm into the flat: {w:?}");
+    }
+}

@@ -86,6 +86,10 @@ pub(super) struct Field {
     cs: Vec<(f64, f64)>,
     m: Vec<f64>,
     p: Vec<f64>,
+    /// #7575: per cell, |cos| of the angle between the ray and the
+    /// normal of the part facet `P` was read on - the factor from a
+    /// radial depth under that facet to the depth along its normal.
+    pn: Vec<f64>,
     top: f64,
 }
 
@@ -113,7 +117,7 @@ impl Field {
                 rmax = rmax.max(dot(add_s(d, u, -v), add_s(d, u, -v)).sqrt());
             }
         }
-        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), top: 0.0 };
+        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), pn: Vec::new(), top: 0.0 };
         if vhi < vlo || rmax <= 0.0 {
             return Some(f); // no material: nothing to meet
         }
@@ -132,8 +136,8 @@ impl Field {
         f.nth = nth;
         f.dth = std::f64::consts::TAU / nth as f64;
         f.cs = (0..nth).map(|j| ((j as f64 + 0.5) * f.dth).sin_cos()).collect();
-        let stock_m = stock.map(|s| f.cast(s));
-        f.p = f.cast(part);
+        let stock_m = stock.map(|s| f.cast(s).0);
+        (f.p, f.pn) = f.cast(part);
         f.m = match stock_m {
             Some(s) => s.iter().zip(&f.p).map(|(a, b)| a.max(*b)).collect(),
             None => f.p.clone(),
@@ -150,8 +154,10 @@ impl Field {
     }
 
     /// The outermost radius each cell's ray meets the mesh at, 0 where
-    /// it meets nothing. Facets bucket by station row.
-    fn cast(&self, tris: &[Triangle]) -> Vec<f64> {
+    /// it meets nothing, and the |cos| between the ray and that facet's
+    /// normal (1 where nothing is met, or the facet has no normal: the
+    /// radial reading, which over-reads). Facets bucket by station row.
+    fn cast(&self, tris: &[Triangle]) -> (Vec<f64>, Vec<f64>) {
         let mut rows: Vec<Vec<usize>> = vec![Vec::new(); self.nv];
         for (k, t) in tris.iter().enumerate() {
             let vs = [t.a, t.b, t.c].map(|q| dot(sub(p3(q), self.o), self.u));
@@ -162,19 +168,25 @@ impl Field {
             }
         }
         let mut out = vec![0.0; self.nv * self.nth];
+        let mut cos = vec![1.0; self.nv * self.nth];
         for (iv, row) in rows.iter().enumerate() {
             for j in 0..self.nth {
                 let (o, d) = self.ray(iv, j);
-                let mut best = 0.0f64;
+                let (mut best, mut at) = (0.0f64, None);
                 for &k in row {
-                    if let Some(t) = ray_tri(o, d, &tris[k]) {
-                        best = best.max(t);
+                    if let Some(t) = ray_tri(o, d, &tris[k])
+                        && t > best
+                    {
+                        (best, at) = (t, Some(k));
                     }
                 }
                 out[iv * self.nth + j] = best;
+                if let Some(n) = at.and_then(|k| unit(normal(&tris[k]))) {
+                    cos[iv * self.nth + j] = dot(n, d).abs();
+                }
             }
         }
-        out
+        (out, cos)
     }
 
     fn row(&self, v: f64) -> usize {
@@ -239,8 +251,18 @@ impl Field {
     /// The flute's pieces (ball, flute cylinder) are one solid: per ray
     /// their intervals are merged before the carve rule reads them, so
     /// the ball's reach below the cylinder is never lost.
-    pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, fl: f64) {
-        let mut per: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
+    ///
+    /// #7575: the same merged runs are read against the part's own
+    /// radius `P`, which no cut lowers. A run entering more than
+    /// `allow` below it, read along the normal of the facet `P` stands
+    /// on (the radial depth times the cosine: exact under a plane
+    /// facet, so a flute lying in tangent contact on a flat at any
+    /// azimuth is not over-read), is the flute in the finished part:
+    /// true. The carve itself does not change.
+    pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, fl: f64, allow: f64) -> bool {
+        // (cell, interval), sorted by cell: the field is then walked in
+        // memory order, each cell's intervals together.
+        let mut per: Vec<(usize, (f64, f64))> = Vec::new();
         for (s, flute, carve) in shapes(atoms, tip, a, fl) {
             if !(flute && carve) {
                 continue;
@@ -248,24 +270,30 @@ impl Field {
             self.cells(&s, |iv, j| {
                 let (o, d) = self.ray(iv, j);
                 if let Some(iv_) = s.interval(o, d) {
-                    per.entry(iv * self.nth + j).or_default().push(iv_);
+                    per.push((iv * self.nth + j, iv_));
                 }
             });
         }
-        for (k, mut ivs) in per {
-            ivs.sort_by(|x, y| x.0.total_cmp(&y.0));
-            let mut runs: Vec<(f64, f64)> = Vec::with_capacity(ivs.len());
-            for (lo, hi) in ivs {
+        per.sort_unstable_by(|x, y| x.0.cmp(&y.0).then(x.1 .0.total_cmp(&y.1 .0)));
+        let mut gouge = false;
+        let mut runs: Vec<(f64, f64)> = Vec::new();
+        for ivs in per.chunk_by(|x, y| x.0 == y.0) {
+            let k = ivs[0].0;
+            runs.clear();
+            for &(_, (lo, hi)) in ivs {
                 match runs.last_mut() {
                     Some(l) if lo <= l.1 + 1e-9 => l.1 = l.1.max(hi),
                     _ => runs.push((lo, hi)),
                 }
             }
-            let m = self.m[k];
+            let (m, p) = (self.m[k], self.p[k]);
+            // The radial depth bounds the normal one: most cells stop here.
+            gouge = gouge || runs.first().is_some_and(|&(lo, _)| p - lo > allow && (p - lo) * self.pn[k] > allow);
             if let Some(&(tin, _)) = runs.iter().find(|(lo, hi)| *lo < m && *hi >= m - 1e-9) {
-                self.m[k] = m.min(tin.max(self.p[k]));
+                self.m[k] = m.min(tin.max(p));
             }
         }
+        gouge
     }
 
     /// Whether the assembly above `from_z` (the bands for a cut, the
@@ -318,4 +346,10 @@ impl Field {
             _ => None,
         }
     }
+}
+
+/// A facet's (unnormalized) normal.
+fn normal(t: &Triangle) -> V3 {
+    let (a, b, c) = (p3(t.a), p3(t.b), p3(t.c));
+    cross(sub(b, a), sub(c, a))
 }
