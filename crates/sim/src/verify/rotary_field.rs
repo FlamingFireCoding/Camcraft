@@ -252,17 +252,18 @@ impl Field {
     /// their intervals are merged before the carve rule reads them, so
     /// the ball's reach below the cylinder is never lost.
     ///
-    /// #7575: the same merged runs are read against the part's own
-    /// radius `P`, which no cut lowers. A run entering more than
-    /// `allow` below it, read along the normal of the facet `P` stands
-    /// on (the radial depth times the cosine: exact under a plane
-    /// facet, so a flute lying in tangent contact on a flat at any
-    /// azimuth is not over-read), is the flute in the finished part:
-    /// true. The carve itself does not change.
+    /// #7575: each flute piece's entry on a ray is also read against
+    /// the part's own radius `P`, which no cut lowers (the deepest
+    /// entry of the merged runs is the deepest piece's). An entry more
+    /// than `allow` below it, read along the normal of the facet `P`
+    /// stands on (the radial depth times the cosine: exact under a
+    /// plane facet, so a flute lying in tangent contact on a flat at
+    /// any azimuth is not over-read), is the flute in the finished
+    /// part: true. The read rides the walk of the cells, in its order;
+    /// the carve itself does not change.
     pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, fl: f64, allow: f64) -> bool {
-        // (cell, interval), sorted by cell: the field is then walked in
-        // memory order, each cell's intervals together.
-        let mut per: Vec<(usize, (f64, f64))> = Vec::new();
+        let mut per: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
+        let mut gouge = false;
         for (s, flute, carve) in shapes(atoms, tip, a, fl) {
             if !(flute && carve) {
                 continue;
@@ -270,27 +271,26 @@ impl Field {
             self.cells(&s, |iv, j| {
                 let (o, d) = self.ray(iv, j);
                 if let Some(iv_) = s.interval(o, d) {
-                    per.push((iv * self.nth + j, iv_));
+                    let k = iv * self.nth + j;
+                    // The radial depth bounds the normal one: most cells stop here.
+                    let depth = self.p[k] - iv_.0;
+                    gouge = gouge || (depth > allow && depth * self.pn[k] > allow);
+                    per.entry(k).or_default().push(iv_);
                 }
             });
         }
-        per.sort_unstable_by(|x, y| x.0.cmp(&y.0).then(x.1 .0.total_cmp(&y.1 .0)));
-        let mut gouge = false;
-        let mut runs: Vec<(f64, f64)> = Vec::new();
-        for ivs in per.chunk_by(|x, y| x.0 == y.0) {
-            let k = ivs[0].0;
-            runs.clear();
-            for &(_, (lo, hi)) in ivs {
+        for (k, mut ivs) in per {
+            ivs.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let mut runs: Vec<(f64, f64)> = Vec::with_capacity(ivs.len());
+            for (lo, hi) in ivs {
                 match runs.last_mut() {
                     Some(l) if lo <= l.1 + 1e-9 => l.1 = l.1.max(hi),
                     _ => runs.push((lo, hi)),
                 }
             }
-            let (m, p) = (self.m[k], self.p[k]);
-            // The radial depth bounds the normal one: most cells stop here.
-            gouge = gouge || runs.first().is_some_and(|&(lo, _)| p - lo > allow && (p - lo) * self.pn[k] > allow);
+            let m = self.m[k];
             if let Some(&(tin, _)) = runs.iter().find(|(lo, hi)| *lo < m && *hi >= m - 1e-9) {
-                self.m[k] = m.min(tin.max(p));
+                self.m[k] = m.min(tin.max(self.p[k]));
             }
         }
         gouge

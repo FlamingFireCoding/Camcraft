@@ -37,11 +37,20 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   move keeps its named `ShankHit`, so the verdict of every case that
   was convicted before stays the same. A flute gouge outranks the
   advisory `SweepHit`.
-- The carve's per-cell intervals are gathered in a vector that is
-  sorted by cell, not in a hash map. The new read loads `P` for every
-  carved cell, and in the hash map's order those loads made the
-  oval-scale verify 24 % slower (2.42 s → 2.99 s for 1,984 moves).
-  In memory order it is 2.46 s. The carve rule itself does not change.
+- The read rides the carve's own walk of the cells: each flute piece's
+  entry on a ray is read against `P` where the carve gathers it (the
+  deepest entry of the merged runs is the deepest piece's entry). The
+  carve rule and its hash map are main's, unchanged. A first cut sorted
+  the intervals into a vector instead, and that cost 25 % on the
+  oval-scale verify (13.5 s → 16.8 s for 1,984 moves in the test
+  profile, three interleaved runs of each binary). Read in the walk it
+  costs 0.5 % (13.49 s → 13.56 s).
+- A legitimately side-cutting program stays silent: a flute that rides
+  the part within the finish budget (the Contact mode of #7565/#7566)
+  is read at its depth along the facet normal, and tangent contact or a
+  depth inside the budget is no gouge. Pinned off the crown, where a
+  radial read would over-read
+  (`the_flute_depth_is_read_along_the_flats_normal_not_the_ray`).
 
 **Limits, stated.** The field reads cell centres (0.25 mm): a gouge
 narrower than a cell between two rays is not seen, as for the bands.
@@ -67,10 +76,19 @@ the same intrusion from the facets next to it.
   sample. It is more exact at edges, but it costs a facet search per
   sample. The facet normal costs one cosine per cell, computed once.
 
-**Pins.** `rotary_law_tests::a_flute_in_the_part_is_a_gouge_that_blocks_the_post`
-(0.05 and 0.5 mm into the flat are a `Gouge` that blocks the post, and 2 mm keeps
-its `ShankHit`) and `a_flute_in_tangent_contact_is_silent` (0, 0.005,
-0.009 mm into the flat, and 0.5 mm clear of it, are silent), on main's own obround fixture.
+**Pins.** On main's own fixtures. In `operation::rotary_law_tests`
+(the obround of #7565, through `rotary_into`):
+`a_flute_in_the_part_is_a_gouge_that_blocks_the_post` (0.02, 0.05 and
+0.5 mm into the flat are a `Gouge` that blocks the post; 2 mm keeps its
+`ShankHit`, which also blocks), `a_flute_in_tangent_contact_is_silent`,
+and `the_flute_budget_is_the_finish_budget_less_a_coarse_models_excess`.
+In `verify::rotary_tests` (a square bar, flats 6 mm off the axis):
+`a_flute_below_the_parts_surface_is_a_gouge_and_at_the_budget_silent`
+(on the crown and 4 mm off it), `the_flute_depth_is_read_along_the_flats_normal_not_the_ray`,
+`the_flute_read_does_not_hang_on_the_facets_winding`,
+`a_flute_budget_no_number_holds_fails_closed`,
+`a_flute_gouge_is_never_ranked_under_the_sweep_finding` and
+`a_band_hit_on_the_same_move_keeps_its_named_finding`.
 
 **Cost to change later.** Low. One field allowance, one read in the
 carve, and one cosine per cell. A named flute variant can replace the
