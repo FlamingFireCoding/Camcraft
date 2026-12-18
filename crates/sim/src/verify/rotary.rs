@@ -58,6 +58,7 @@ use crate::geometry::{Point3, Triangle};
 use super::probe::Cutter;
 use super::rotary_field::{Field, Hit};
 use super::types::Warning;
+use super::warning::{unjudged, EnvelopeUnjudgedWhy};
 
 /// The fitted axis of the work, in the path's own (part) frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,8 +94,8 @@ const GRID_PATH: [f64; 5] = [0.2, 0.4, 0.6, 0.8, 1.0];
 const MAX_SAMPLES: usize = 2048;
 
 /// The radial field law over one path; ascending, one warning per move.
-/// A degenerate axis fails closed: a [`Warning::Gouge`] at the first
-/// cutting move, never a pass.
+/// A degenerate axis, field or tool fails closed (#7156): an
+/// [`Warning::EnvelopeUnjudged`] naming the refusal, never a pass.
 pub fn rotary_hits(
     path: &Toolpath,
     ax: &RotaryAxis,
@@ -104,13 +105,15 @@ pub fn rotary_hits(
     law: &RotaryLaw,
 ) -> Vec<Warning> {
     let first_cut = path.moves.iter().position(|m| m.kind != MoveKind::Rapid);
-    let fail = || first_cut.map(|at| vec![Warning::Gouge { at }]).unwrap_or_default();
     let atoms = cutter.atoms();
     let Some(mut f) = Field::build(ax, stock, part, law.cell) else {
-        return fail();
+        return unjudged(first_cut, EnvelopeUnjudgedWhy::ScanRefused);
     };
-    if atoms.is_empty() || !(law.step.is_finite() && law.step > 0.0) || !(law.flute_allow.is_finite() && law.flute_allow >= 0.0) {
-        return fail();
+    // #7575: a flute budget that is no number is a law that cannot judge
+    // the flute, the same as a dead step (#7156's rule).
+    let bad_budget = !(law.flute_allow.is_finite() && law.flute_allow >= 0.0);
+    if atoms.is_empty() || !(law.step.is_finite() && law.step > 0.0) || bad_budget {
+        return unjudged(first_cut, EnvelopeUnjudgedWhy::Unjudgeable);
     }
     let fl = cutter.flute_len;
     let mut out = Vec::new();

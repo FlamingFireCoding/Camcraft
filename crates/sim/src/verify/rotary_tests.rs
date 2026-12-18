@@ -8,8 +8,8 @@
 //! own surface on every cutting sample, on a square bar (flats 6 mm off
 //! the axis) - past the budget a `Gouge`, at the budget silent, along
 //! the facet's normal wherever on the flat it stands, never ranked
-//! under the sweep finding, and failed closed on a budget no number
-//! holds.
+//! under the sweep finding, and not judged (never a pass) on a budget
+//! no number holds.
 
 use super::*;
 use crate::cl::Move;
@@ -168,9 +168,14 @@ fn the_flute_read_does_not_hang_on_the_facets_winding() {
 #[test]
 fn a_flute_budget_no_number_holds_fails_closed() {
     // The tool a full 14 mm clear of the bar: nothing to read, and still
-    // never a pass on a budget that is no budget.
+    // never a pass on a budget that is no budget - the law cannot judge
+    // the flute, so the path reads not judged (#7156's rule), which
+    // holds the post.
+    use crate::verify::EnvelopeUnjudgedWhy;
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01] {
-        assert_eq!(flat_pass(0.0, -14.0, bad), vec![Warning::Gouge { at: 0 }], "flute_allow {bad}");
+        let w = flat_pass(0.0, -14.0, bad);
+        assert_eq!(w, vec![Warning::EnvelopeUnjudged { at: 0, why: EnvelopeUnjudgedWhy::Unjudgeable }], "flute_allow {bad}");
+        assert!(w.iter().all(Warning::blocks_post), "flute_allow {bad}: the post is held");
     }
     assert!(flat_pass(0.0, -14.0, 0.0).is_empty(), "a zero budget is a budget");
 }

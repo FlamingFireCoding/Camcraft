@@ -30,7 +30,12 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   `tolerance.max(GOUGE_TOL)`, tightened by the model's excess like the
   other two allowances. A cut may stand that far off the model, as the
   envelope law's gouge gate allows for a 3-D finish. A non-finite or
-  negative `flute_allow` fails closed (a `Gouge` at the first cut).
+  negative `flute_allow` is a law that cannot judge the flute: the path
+  reads `EnvelopeUnjudged { why: Unjudgeable }` at the first cut, as
+  main's #7156 reads a dead step, never a pass. It holds the post. (The
+  first head of this PR said `Gouge` there; main's #7156 moved every
+  could-not-judge arm of this law to `EnvelopeUnjudged`, and this
+  refusal follows it.)
 - The finding is the existing blocking `Warning::Gouge { at }` ("move N
   cuts past the finish surface"). There is no new variant, so the cache
   format does not change. One warning per move: a band hit on the same
