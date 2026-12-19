@@ -35,6 +35,7 @@ use super::upright::is_upright;
 use super::warning::{unjudged, EnvelopeUnjudgedWhy};
 use crate::cl::{MoveKind, Toolpath, normalize_axis};
 use crate::geometry::{Point3, Triangle};
+mod law; // `SolidLaw::new` (the 400-line law)
 
 /// How the solid law samples and what it excuses.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,15 +60,6 @@ pub struct SolidLaw {
     /// intervals prefers an in-stroke branch exactly as the post's
     /// record does. Unstated: letter travel alone.
     pub travel: crate::cl::RotaryTravel,
-}
-
-impl SolidLaw {
-    /// The machine-less law (#5013): no stroke stated, so branches
-    /// resolve on letter travel alone. A mounted machine sets `travel`.
-    #[must_use]
-    pub fn new(step: f64, allow: f64, hole_walls: bool) -> Self {
-        Self { step, allow, hole_walls, travel: crate::cl::RotaryTravel::unstated() }
-    }
 }
 
 /// Sagitta of the chords an XY arc is swept along, mm; every atom is

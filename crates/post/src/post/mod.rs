@@ -220,11 +220,10 @@ pub struct Dump<'a> {
     /// is the stream's silent default; any other choice rides a
     /// `PARAM AfterOperation`.
     pub after: AfterOperation,
-    /// The machine's stated rotary strokes (#5013), in the program
-    /// letters' own sense. The walk prefers an in-stroke branch when
-    /// it resolves a pose, so the NC commands a turn the machine can
-    /// make; unstated (the default), the walk resolves on letter
-    /// travel alone. The machine check judges the same strokes.
+    /// The machine's stated rotary strokes (#5013), in the program letters' own
+    /// sense. The walk prefers an in-stroke branch when it resolves a pose, so the NC
+    /// commands a turn the machine can make; unstated (the default), the walk
+    /// resolves on letter travel alone. The machine check judges the same strokes.
     pub rotary_travel: crate::cl::RotaryTravel,
     /// The probing result (#108): `Some` for a Probe op, whose path
     /// carries touches - the stream then closes the section with a

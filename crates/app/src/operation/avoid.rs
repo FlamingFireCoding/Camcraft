@@ -221,14 +221,8 @@ pub(super) fn spec_of(
     rotary_travel: crate::cl::RotaryTravel,
 ) -> AvoidSpec {
     let stl = stock_to_leave_of(params).max(0.0);
-    AvoidSpec {
-        items,
-        cutter,
-        clearance: clearance.max(0.0) + stl,
-        // #5013: the strokes the avoid law's letter walk prefers
-        // branches under - the mounted machine's own read.
-        rotary_travel,
-    }
+    // #5013: `rotary_travel`, the mounted machine's strokes the avoid law's letter walk prefers branches under.
+    AvoidSpec { items, cutter, clearance: clearance.max(0.0) + stl, rotary_travel }
 }
 
 /// Elevate upright rapid moves over protected items; return refusal notes if `z_ceiling` blocks them.
