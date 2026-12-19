@@ -16,6 +16,7 @@ use flecs_ecs::prelude::*;
 use super::NotCopyable;
 use crate::model;
 use crate::modeled_threads::ModeledThreads;
+use crate::operation::planner_choice::PlannerChoice;
 use crate::post_source::{PostRef, PostSource};
 use crate::schema::*;
 
@@ -69,6 +70,10 @@ impl Row {
 const ACKNOWLEDGEMENT: SessionPart = SessionPart { field: "incoming_stock_print", post_reads: true, carried: true };
 const MODEL_BASE: SessionPart = SessionPart { field: "base", post_reads: false, carried: false };
 const SESSION: SessionPart = SessionPart { field: "*", post_reads: false, carried: false };
+/// #7382: the Settings choice of the path planner. The project file never holds it, and the post
+/// reads it: the stock simulation and the re-judge of a kept path collect the job again. A world
+/// that holds it (the person turned the setting on) posts in the window.
+const PLANNER: SessionPart = SessionPart { field: "v2", post_reads: true, carried: false };
 
 macro_rules! row {
     ($t:ident, $class:ident, $session:expr, $compare:expr) => {
@@ -133,7 +138,6 @@ pub fn rows() -> Vec<Row> {
         row!(SolidRanges, entity),
         row!(SourceFaces, entity),
         row!(BrepFaces, entity),
-        row!(Selected, session),
         row!(StockDef, entity),
         row!(StockSourceOnly, Collected, Some(ACKNOWLEDGEMENT), Some(|l: &World, c: &World| by_entity("StockSourceOnly", l, c, |w, e| {
             e.entity_view(w).try_get::<&StockSourceOnly>(|v| format!("{v:?}"))
@@ -172,6 +176,7 @@ pub fn rows() -> Vec<Row> {
         row!(ActiveSetup, singleton),
         row!(FixtureDef, entity),
         row!(ModeledThreads, entity),
+        row!(PlannerChoice, SessionOnly, Some(PLANNER), None),
     ]
 }
 

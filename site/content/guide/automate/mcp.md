@@ -281,7 +281,7 @@ time. The current, authoritative tool list is whatever the client's
 | Quick ops (shapes by dimensions) | `add_sketch_recipe`, `edit_sketch_recipe`, `add_quick_op` |
 | Outline-font text (closed shapes) | `insert_outline_text` |
 | Setups and work offsets | `add_setup`, `finish_setup_guide`, `activate_setup`, `set_wcs`, `set_wcs_from_features`, `set_wcs_circle_centre`, `place_setup_origin`, `set_work_offset`, `load_machine`, `set_workholding_max_rpm`, `set_sheet_job`, `set_part_in_spindle`, `set_table_station`, `get_setup_trunnion`, `set_setup_trunnion`, `set_stock`, `fit_stock`, `set_raw_stock_only`, `set_setup_stock_source`, `set_operation_setup`, `reorder_setup`, `delete_setup`, `set_program`, `set_setup_post`, `set_wcs_flip`, `edit_machine`, `get_rotary_stack`, `set_setup_nose_to_axis`, `set_setup_wcs_from_pivot` |
-| Fixtures and workholding | `add_fixture`, `remove_fixture`, `move_fixture`, `locate_part`, `get_fixture_findings`, `add_builtin_vise`, `set_vise`, `add_mod_vise_pair`, `set_mod_jaw`, `refit_mod_vise`, `add_accessory`, `set_accessory`, `add_fixture_plate`, `set_fixture_plate`, `place_on_plate`, `detect_plate_grid`, `get_plate_grid`, `turn_fixture`, `import_dxf_fixture`, `set_fixture_profile`, `derive_fixture_profile`, `get_fixture_profile`, `export_fixture_dxf` |
+| Fixtures and workholding | `add_fixture`, `remove_fixture`, `move_fixture`, `locate_part`, `get_fixture_findings`, `set_fixture_fixed`, `add_builtin_vise`, `set_vise`, `add_mod_vise_pair`, `set_mod_jaw`, `refit_mod_vise`, `add_accessory`, `set_accessory`, `add_fixture_plate`, `set_fixture_plate`, `place_on_plate`, `detect_plate_grid`, `get_plate_grid`, `turn_fixture`, `import_dxf_fixture`, `set_fixture_profile`, `derive_fixture_profile`, `get_fixture_profile`, `export_fixture_dxf` |
 | Tools and holders | `list_tool_catalog`, `add_tool`, `set_tool`, `import_tool_library`, `export_tool_library`, `list_holder_library`, `set_tool_holder`, `get_tool_cutter_profile`, `set_tool_cutter_profile`, `set_tool_cutter_params`, `edit_tool`, `delete_tool`, `duplicate_tool`, `rename_tool`, `import_tool_holder_dxf`, `export_tool_holder_dxf`, `convert_tool_step_to_profile` |
 | Materials and cutting data | `set_work_material`, `set_stock_material`, `suggest_cutting_data`, `apply_cutting_data` |
 | Setup sheet | `export_setup_sheet_pdf` |
@@ -535,6 +535,13 @@ While a headless `generate` worker runs:
   path still match what was staged; if they changed, the result is discarded
   and `generate` answers with an error
   (`generate: <name> - discarded: the operation changed while it generated - generate it again`).
+- Deleting the target operation while its worker runs (`delete_operation`,
+  an `undo` of its add, or a rename) stops the generate. The call that
+  removed it answers first. Then `generate` answers at once with an error
+  (`generate: <name> - stopped: the operation was deleted or renamed while it generated`),
+  with a line `not generated: A, B` for the queued operations that it
+  leaves. The worker is cancelled as below and frees its slot when it
+  reaches its next cancel point.
 - Sending the JSON-RPC notification `notifications/cancelled` with
   `{ "requestId": <id> }` cancels a matching headless `generate`: remaining
   queued operations are cleared, no response is sent for the notification or
@@ -544,7 +551,8 @@ While a headless `generate` worker runs:
   3D Pocket ladder and the waterline rings at each Z level, the raster
   family (Parallel, Scallop, Blend and Swarf) at its next line, the Morph
   loft at its next level, the Pencil and Corner passes at their next edge
-  or run, and the start and post-rest boundaries of a generation job. A
+  or run, the shank and holder check of the verifier at each cut height,
+  and the start and post-rest boundaries of a generation job. A
   cancelled generator returns no toolpath. Other passes finish their
   current step before releasing the slot, so a second `generate` can be
   refused for a while. On standard input EOF, the server waits for a
