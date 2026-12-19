@@ -54,8 +54,8 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   0.05 mm budget, tangent 1 of 50, 0.025 mm in 6 of 50, 0.045 mm in 10
   of 50; r 0.1 at 0.1: 0.05 mm in 11 of 50, 0.09 mm in 19 of 50). And
   like any flute narrower than a field pitch it is seen only where a
-  ray passes through it: r 0.04 at 0.05, 0.1, 0.2 or 2 mm into a flat
-  between the rays is silent, as on main. It is kept, not refused: a
+  ray passes through it: r 0.04 at a 0.05 budget, 0.1, 0.2 or 2 mm
+  into a flat away from the rays, is silent, as on main. It is kept, not refused: a
   refusal (`Unjudgeable` for such a tool) would block micro-tool rotary
   programs that main posts, which is a policy change and not this one.
   Pinned where a ray crosses it
