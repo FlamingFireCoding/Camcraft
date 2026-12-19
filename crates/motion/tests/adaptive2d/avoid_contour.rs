@@ -267,6 +267,7 @@ fn south_block() -> AvoidSpec {
         }],
         cutter: stepped_cutter(),
         clearance: 1.0,
+        rotary_travel: camcraft_motion::cl::RotaryTravel::unstated(),
     }
 }
 

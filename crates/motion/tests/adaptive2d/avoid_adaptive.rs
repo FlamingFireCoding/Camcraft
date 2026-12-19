@@ -208,6 +208,7 @@ fn mid_pin_and_wide_pocket() -> (Region, AvoidSpec) {
         items: vec![AvoidItem { label: "mid pin".into(), tris: box_facets([15.0, 6.0, -10.0], [21.0, 10.0, 2.0]), edges: vec![] }],
         cutter: stepped_cutter(),
         clearance: 0.5,
+        rotary_travel: camcraft_motion::cl::RotaryTravel::unstated(),
     };
     (rect(-4.0, -12.0, 40.0, 28.0), mid)
 }
