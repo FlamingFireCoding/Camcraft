@@ -244,12 +244,14 @@ impl Field {
     /// `P`, which no cut lowers: the flute SHRUNK by `allow`
     /// ([`Shape::shrunk`]) entering below `P` on any ray is the flute
     /// more than `allow` deep in the finished part, whatever face it
-    /// meets - exact for a plane at any angle to the ray (a flat off the
-    /// crown, a 45 degree flank) and for a wall normal to the axis that
-    /// no ray reads (a shoulder: the ray past the wall reads the higher
-    /// step's top, never the wall). True then. A piece too thin to
-    /// shrink is read by its radial depth (an over-read). The read rides
-    /// the walk of the cells, in its order; the carve does not change.
+    /// meets - exact where the part is solid from the axis out to `P`
+    /// (a plane at any angle to the ray, a 45 degree flank, a concave
+    /// corner, a wall normal to the axis that no ray reads: the ray past
+    /// the wall reads the higher step's top, never the wall), on the
+    /// rays the field casts. A piece too thin to shrink is read by its
+    /// radial depth on the rays it crosses (beside a wall that can
+    /// over-read; between rays it can miss). The read rides the walk of
+    /// the cells, in its order; the carve does not change.
     pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, fl: f64, allow: f64) -> bool {
         let mut per: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
         let mut gouge = false;
@@ -263,7 +265,9 @@ impl Field {
                     let k = iv * self.nth + j;
                     // A shrunk entry below `P` puts the whole piece's
                     // entry more than `allow` below it along the ray (or
-                    // on the axis): most cells stop at this subtraction.
+                    // on the axis, where the piece holds the axis and the
+                    // part stands within `allow` of it on this ray):
+                    // most cells stop at this subtraction.
                     let p = self.p[k];
                     if !gouge && (p - iv_.0 > allow || iv_.0 <= 0.0) {
                         gouge = match inner {

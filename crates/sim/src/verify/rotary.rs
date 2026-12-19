@@ -47,8 +47,11 @@
 //! core, a cone not at all) - both directions err toward a warning.
 //! The flute read (#7575) reads the carving solids, so there it is the
 //! other way: a bull's corner and a cone's flank are not judged against
-//! the part, and a wall normal to the axis is seen only where a ray's
-//! station falls inside the shrunk flute's reach past it.
+//! the part, a wall is seen only where a ray falls inside the shrunk
+//! flute's reach past it (up to the budget plus one pitch is missed),
+//! a flute thinner than the budget plus half a pitch can pass between
+//! rays, and the off-diagonal pose sweep reads no flute (decision
+//! file 7575).
 //!
 //! The field itself (cells, carve, conviction and the spot each
 //! conviction names) is [`super::rotary_field`].
@@ -176,8 +179,9 @@ pub fn rotary_hits(
                 out.push(Warning::ShankHit { at: i, part: h.part, point: Some(spot.point), short_mm: spot.short_mm })
             }
             // #7575: the flute in the part. A band hit on the same move
-            // keeps its named finding; a flute gouge outranks the
-            // pose-sweep finding (both block the post).
+            // keeps its named finding, in stock too (a shank or holder
+            // crash outranks the gouge, which shows once it is cleared);
+            // a flute gouge outranks the pose-sweep finding (all block).
             (false, None, _) if gouge => out.push(Warning::Gouge { at: i }),
             (false, None, Some(part)) => out.push(Warning::SweepHit { at: i, part }),
             _ => {}

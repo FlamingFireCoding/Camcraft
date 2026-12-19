@@ -324,3 +324,39 @@ fn a_flat_end_mills_bottom_is_read_by_its_depth_too() {
         assert_eq!(pass(push), vec![Warning::Gouge { at: 0 }], "{push} mm in");
     }
 }
+
+#[test]
+fn a_tool_no_wider_than_the_budget_keeps_the_radial_read() {
+    // A 0.08 mm ball at a 0.05 mm budget cannot be shrunk: its piece
+    // is read by its radial depth on the rays it crosses. Fed with its
+    // samples on the row centres over the crown column, past the budget
+    // it is a gouge, inside it silent.
+    let tool = Cutter { radius: 0.04, corner_r: 0.04, flute_len: 10.0, shank_radius: 3.0, holder_radius: 5.0, ..cutter() };
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.05, flute_allow: 0.05 };
+    let pass = |push: f64| {
+        let z = 6.0 - push;
+        let p = path(vec![feed(Point3::new(-1.875, 0.0, z), Point3::new(2.125, 0.0, z), [0.0, 0.0, 1.0])]);
+        rotary_hits(&p, &X_AXIS, None, &square(6.0), &tool, &law)
+    };
+    for push in [0.06, 0.2, 2.0] {
+        assert_eq!(pass(push), vec![Warning::Gouge { at: 0 }], "{push} mm in");
+    }
+    for push in [0.0, 0.03, 0.045] {
+        let w = pass(push);
+        assert!(w.is_empty(), "{push} mm in: {w:?}");
+    }
+}
+
+#[test]
+fn a_ball_across_the_axis_is_read_where_the_part_is_thinner_than_the_budget() {
+    // A rod 0.005 mm off the axis, thinner than the 0.01 mm budget on
+    // every ray: no ray's whole-piece entry stands a budget below `P`,
+    // so only the on-axis arm admits the read. The ball's centre on
+    // the axis holds the rod deep inside the shrunk ball: a gouge. The
+    // ball's tip on the axis (0.005 mm into the rod): silent.
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
+    let pass = |z: f64| rotary_hits(&path(vec![feed(Point3::new(-2.0, 0.0, z), Point3::new(2.0, 0.0, z), [0.0, 0.0, 1.0])]), &X_AXIS, None, &square(0.005), &long_flute(), &law);
+    assert_eq!(pass(-3.0), vec![Warning::Gouge { at: 0 }], "the ball's centre on the axis");
+    let w = pass(0.0);
+    assert!(w.is_empty(), "the ball's tip on the axis: {w:?}");
+}
