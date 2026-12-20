@@ -59,7 +59,8 @@ const TOOLS: &[Tool] = &[
 /// Every row: this table, then the setup furniture's (#181), then the
 /// part placement (#716), ..., then operation names and order (#45), then the DXF profiles (#1862).
 pub(super) fn all(headless: bool) -> impl Iterator<Item = &'static Tool> {
-    TOOLS
+    // Boxed half-way: one chain of every table is a type too deep for the compiler's layout query.
+    let first: Box<dyn Iterator<Item = &'static Tool>> = Box::new(TOOLS
         .iter()
         .chain(headless.then_some(&super::nc_sim_tools::TOOL))
         .chain(super::document_tools::TOOLS)
@@ -90,7 +91,8 @@ pub(super) fn all(headless: bool) -> impl Iterator<Item = &'static Tool> {
         .chain(super::modvise_tools::TOOLS)
         .chain(super::units_tools::TOOLS)
         .chain(super::stock_fit_tools::TOOLS)
-        .chain(super::box_pick::TOOLS)
+        .chain(super::box_pick::TOOLS));
+    first
         .chain(super::rotary_tools::TOOLS)
         .chain(super::trunnion_tools::TOOLS)
         .chain(super::thread_infeed_tools::TOOLS)
