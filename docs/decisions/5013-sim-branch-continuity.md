@@ -447,3 +447,33 @@ return.
 
 **Cost to change later.** Low for the walk rule: one candidate pool in
 `cl::pose::nearest_letters_in_travel` and the pins named above.
+
+## Merge with #2902's connector (2026-12-21)
+
+**Chosen.** Land the one walk on main's `connector::build` (#2902). The
+connector's routing is unchanged: one logical seg, its Z lift to the
+highest of the end Z, the next opening Z and the last operation's
+opening Z, then the XY leg, then the drop. Only its letters change:
+`ConnectorPose` carries the letters and joint words the connector
+arrives holding. `script_capped` passes home there (the section's
+upright return), so the connector leaves at the letters the last
+section posts and arrives home, and the next operation's walk starts
+from home, as the post's next section does. Pin:
+`replay_strokes::the_connector_routes_through_clearance_and_carries_the_posted_walk`.
+
+**Also chosen.** Main's #7520 leaning sweep (`verify/posed_gouge.rs`)
+read canonical letters from the axes. It now takes the walk's letters
+(`midpose::letter_poses`), as every other law on this branch does.
+
+**Dropped.** Re-deriving #2902's routing over this branch's old
+single-rapid connector: it would copy main's routing into a second
+place.
+
+**Open.** The return turn is drawn over the whole connector with no
+rotary leg time (`rl` 0, as before the merge): the replay shows the head
+home from the connector's first instant, before the Z lift. The NC turns
+at a safe height before the XY traverse. This is the replay picture
+only; no verdict law reads connector segs.
+
+**Cost to change later.** Low: `ConnectorPose`'s two arrival fields and
+the call in `script_capped`.
