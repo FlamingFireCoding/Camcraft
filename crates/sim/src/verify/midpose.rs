@@ -175,11 +175,11 @@ pub(super) fn pose(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
     angles_to_axis(l).unwrap_or([0.0, 0.0, 1.0])
 }
 
-/// The letters' whole sweep between poses `a` and `b`, radians (the
+/// The letters' whole sweep from letters `la` to `lb`, radians (the
 /// bound `walk` uses): the axis turns at most this much over the move,
-/// whatever path the letters trace on the sphere.
-pub(super) fn letter_rate(a: [f64; 3], b: [f64; 3]) -> f64 {
-    let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
+/// whatever path the letters trace on the sphere. The letters are the
+/// one walk's (#5013, [`letter_poses`]), never a canonical re-read.
+pub(super) fn letter_rate(la: [f64; 3], lb: [f64; 3]) -> f64 {
     ((lb[0] - la[0]).abs() + max_abs_cos(la[0], lb[0]) * (lb[1] - la[1]).abs() + (lb[2] - la[2]).abs()).to_radians()
 }
 
