@@ -182,7 +182,7 @@ fn side_pass_verdict(tip: f64, push: f64, g: f64) -> Vec<Warning> {
     let ax = verify::RotaryAxis { origin: Point3::new(0.0, 0.0, 0.0), dir: [1.0, 0.0, 0.0] };
     let stock = obround(g);
     let mut warns = Vec::new();
-    rotary_into(&mut warns, &path, &part, Some(&stock), &cut, (0.01, 0.0), Some(&ax));
+    rotary_into(&mut warns, &path, &part, Some(&stock), &cut, (0.01, 0.0), Some(&ax), Default::default());
     warns
 }
 
