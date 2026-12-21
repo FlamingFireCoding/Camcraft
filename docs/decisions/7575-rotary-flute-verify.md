@@ -239,6 +239,16 @@ the move does not need (`gimbal_held` in `verify/rotary.rs`). The
 step then lerps A alone, about X. No other pose changes: an end with
 any lean off ±Y keeps its letters.
 
+**Why in the verify, not in `axis_to_angles`.** The canonical form is
+bit-exact for the dump and the goldens, so it stays. The post's
+`tilt_letters` already floors dust (it emits B 0 for (0, 1, -1.2e-16)),
+but a floor alone does not fix this: the steps onto -Y read B 180 at
+the start (axis (0, -0.995, -0.098)) and B 0 at an exact (0, -1, 0)
+end, with no dust at all. At A = ±90 B is free in any form, so the
+verify holds it, the way a controller holds a letter a move does not
+need. What a 5-axis post writes at such an end (a B that changes while
+A sits at ±90) is the post's own question, not this law's.
+
 **Dropped.** Loosening the flute budget (hides real gouges); turning
 every move's axis about the stated line (changes the pose of 5-axis
 moves, which the controller does lerp by letters).
@@ -252,3 +262,6 @@ own `midpose::pose` has the same letter lerp. Follow-up, not filed.
 short of a flange wall reads nothing (red as `[Gouge { at: 1 }]` with
 the hold removed), the same step 0.3 mm into the wall is still a
 `Gouge`, and the hold's own cases (free end, neither, both).
+
+**Cost to change later.** Low. One function on the two end poses of a
+move; a general great-circle pose for the rotary law can replace it.

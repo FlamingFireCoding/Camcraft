@@ -192,6 +192,10 @@ pub fn rotary_hits(
     out
 }
 
+/// |cos A| under which B fixes no axis: float dust is about 1e-16, and a
+/// lean left unheld at this bound is under 1e-9 rad.
+const GIMBAL_COS: f64 = 1e-9;
+
 /// #7667: at A = ±90 degrees the axis is ±Y whatever B says, and the
 /// canonical B there is float dust (`atan2` of an az of 1e-16 reads 0
 /// or 180). B fixes nothing at such an end, so it keeps the other
@@ -199,7 +203,7 @@ pub fn rotary_hits(
 /// ring turning about X to ±Y then lerps A alone, about X, and never
 /// swings the axis through X on a B the machine does not turn.
 fn gimbal_held(mut a: [f64; 3], mut b: [f64; 3]) -> ([f64; 3], [f64; 3]) {
-    let free = |l: [f64; 3]| l[0].to_radians().cos().abs() < 1e-9;
+    let free = |l: [f64; 3]| l[0].to_radians().cos().abs() < GIMBAL_COS;
     match (free(a), free(b)) {
         (true, false) => a[1] = b[1],
         (false, true) => b[1] = a[1],

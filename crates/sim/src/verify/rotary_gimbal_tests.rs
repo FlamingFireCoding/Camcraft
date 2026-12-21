@@ -67,8 +67,8 @@ fn ring_step(gap: f64) -> Vec<Warning> {
 fn a_ring_step_onto_y_turns_about_x_and_reads_no_wall_it_never_meets() {
     // 0.1 mm short of the wall all the way round: the machine turns A
     // alone, so nothing is met. A B lerped from 0 to 180 would lean the
-    // flute 5.6 degrees toward the wall: 0.6 mm at the flange's rim, 0.5
-    // mm into it.
+    // flute 5.6 degrees toward the wall: 0.88 mm at the flange's rim,
+    // 0.78 mm into it.
     let w = ring_step(0.1);
     assert!(w.is_empty(), "a ring step about X meets nothing: {w:?}");
 }
