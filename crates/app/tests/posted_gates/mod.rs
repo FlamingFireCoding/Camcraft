@@ -86,6 +86,7 @@ fn region_law(t: &Toolpath, region: &Region, tool: &ToolGeom, mode: Mode, top: f
             stock: None,
             model: None,
             stock_model: None,
+            finish_scope: None,
             tool,
             cutter: None,
             mode,
@@ -108,6 +109,7 @@ fn region_law(t: &Toolpath, region: &Region, tool: &ToolGeom, mode: Mode, top: f
             // law stays silent.
             plunge_stepdown: None,
             rotary_travel: Default::default(),
+            open_centerline: false,
             level_stepdown: None,
             thin_stock: None,
             cap_solids: &[],
