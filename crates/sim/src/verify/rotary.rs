@@ -16,7 +16,8 @@
 //! with the pose the machine holds there - the start on the pose held
 //! coming in (the post keeps the tilt modal; a move stating nothing
 //! keeps it), the end on the one it states, the letters between lerped
-//! as the controller lerps them ([`crate::cl::pose`]). A cutting
+//! as the controller lerps them ([`crate::cl::pose`]); at an end where
+//! B fixes nothing (A = ±90) B holds the other end's (#7667). A cutting
 //! sample first CARVES: on every ray its flute (the ball, the flute
 //! cylinder above it) enters below `M` and leaves at or beyond it,
 //! `M` drops to where the flute entered - never below `P`. The same
@@ -136,8 +137,7 @@ pub fn rotary_hits(
         if !(m.from.is_finite() && m.to.is_finite()) {
             continue; // the NonFinite law owns it
         }
-        let from_pose = held;
-        let to_pose = m.axis.map_or(held, axis_to_angles);
+        let (from_pose, to_pose) = gimbal_held(held, m.axis.map_or(held, axis_to_angles));
         let from = if i == 0 { m.from } else { at };
         let turns = from_pose != to_pose;
         let len = dist(from, m.to);
@@ -192,6 +192,22 @@ pub fn rotary_hits(
     out
 }
 
+/// #7667: at A = ±90 degrees the axis is ±Y whatever B says, and the
+/// canonical B there is float dust (`atan2` of an az of 1e-16 reads 0
+/// or 180). B fixes nothing at such an end, so it keeps the other
+/// end's B, as a controller holds a letter the move does not need: a
+/// ring turning about X to ±Y then lerps A alone, about X, and never
+/// swings the axis through X on a B the machine does not turn.
+fn gimbal_held(mut a: [f64; 3], mut b: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let free = |l: [f64; 3]| l[0].to_radians().cos().abs() < 1e-9;
+    match (free(a), free(b)) {
+        (true, false) => a[1] = b[1],
+        (false, true) => b[1] = a[1],
+        _ => {}
+    }
+    (a, b)
+}
+
 /// The axis the letters `deg` hold, lerped `s` of the way from `a` to
 /// `b` - each letter on its own straight line, as the controller runs
 /// them. Upright when the letters say nothing a vector can hold.
@@ -215,3 +231,7 @@ mod tests;
 #[cfg(test)]
 #[path = "rotary_flute_tests.rs"]
 mod flute_tests;
+
+#[cfg(test)]
+#[path = "rotary_gimbal_tests.rs"]
+mod gimbal_tests;

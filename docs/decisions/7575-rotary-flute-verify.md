@@ -217,3 +217,38 @@ column wrap, upright and leaning),
 **Cost to change later.** Low. One field allowance, one read in the
 carve, and one shrunk interval on the cells past the pre-filter. A named flute variant can replace the
 `Gouge` word later, with no change to the law.
+
+## #7667 refresh - B is held at an end where it fixes nothing (A = ±90)
+
+**Found.** With main after #7508 (Rotary Contour rings on non-round
+parts), the flute read flagged 10 `Gouge` findings on
+`rotary_contour_rings_hold_the_stepover_on_an_ellipsoid`, one at each
+ring step that ends on the axis ±Y. Measured on those moves: the ring
+generator writes the end axis as (0, 1, -1.2e-16), so the canonical
+letters read A -84.375 / B 0 at the start and A -90 / B 180 at the
+end. The law lerps the letters, so B swept 0 to 180 and leaned the
+axis up to 0.057 (3.3 degrees) along X, a turn the A-only machine
+never makes. On that lean the flute stood 0.152 mm in the ellipsoid;
+with the axis turned about X (the machine's motion) the same steps
+are 0.006 to 0.008 mm clear. A false finding of the pose lerp, not of
+the flute read and not of #7508's path.
+
+**Chosen.** At an end where |A| = 90 degrees (cos A under 1e-9) B fixes
+nothing: it takes the other end's B, as a controller holds a letter
+the move does not need (`gimbal_held` in `verify/rotary.rs`). The
+step then lerps A alone, about X. No other pose changes: an end with
+any lean off ±Y keeps its letters.
+
+**Dropped.** Loosening the flute budget (hides real gouges); turning
+every move's axis about the stated line (changes the pose of 5-axis
+moves, which the controller does lerp by letters).
+
+**Left.** A single move that crosses ±Y in its middle (neither end at
+A = ±90, B 0 at one end and 180 at the other) still lerps B across;
+the ring generator splits its steps at ±Y, so this suite has none. The general verify's
+own `midpose::pose` has the same letter lerp. Follow-up, not filed.
+
+**Pins.** `verify::rotary_gimbal_tests`: a ring step onto +Y 0.1 mm
+short of a flange wall reads nothing (red as `[Gouge { at: 1 }]` with
+the hold removed), the same step 0.3 mm into the wall is still a
+`Gouge`, and the hold's own cases (free end, neither, both).
