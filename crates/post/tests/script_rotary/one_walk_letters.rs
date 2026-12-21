@@ -179,7 +179,7 @@ fn the_one_walk_posts_the_same_letters() {
     let warned: Vec<&str> = records
         .iter()
         .filter_map(|r| match r {
-            post::cnc::Record::Warn { text } => Some(text.as_str()),
+            post::cnc::Record::Warn { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect();

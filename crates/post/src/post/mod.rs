@@ -504,7 +504,7 @@ pub fn dump(t: &Toolpath, d: &Dump) -> Vec<Record> {
     // letters and refuses the move by name, the check's own rule
     // (`cl::turn_backs`).
     for tb in crate::cl::turn_backs(&t.moves, &steps) {
-        out.push(Record::Warn { text: tb.refusal() });
+        out.push(Record::Warn { text: tb.refusal(), info: None });
     }
     // Threading cycles (issue #34) bracket their passes: THREAD before
     // the span's first move, THREAD END after its last. A record that
