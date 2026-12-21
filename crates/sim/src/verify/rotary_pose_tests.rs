@@ -150,30 +150,89 @@ fn a_lone_a_counts_on_through_a_whole_turn_the_short_way() {
     }
 }
 
+/// The shaft, and a block 3 mm thick 9 mm out from the axis, straight
+/// under it (`side` -1) or over it (1), beside the shaft's free end.
+fn block(side: f64) -> Vec<Triangle> {
+    let mut f = round(4.0, -4.0, 10.0);
+    let p = |k: usize| {
+        let on = |b: usize, lo: f64, hi: f64| if k & b == 0 { lo } else { hi };
+        Point3::new(on(1, -12.0, -6.0), on(2, -1.0, 1.0), side * on(4, 9.0, 12.0))
+    };
+    for [a, b, c, d] in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
+        f.extend([Triangle::new(p(a), p(b), p(c)), Triangle::new(p(a), p(c), p(d))]);
+    }
+    f
+}
+
+/// Turns through `axes` with the tip standing 8 mm out from the axis on
+/// the far side of the block, all of one kind.
+fn turn_beside(side: f64, kind: MoveKind, axes: &[[f64; 3]]) -> Toolpath {
+    let mut p = path_of(0.0, axes);
+    for m in &mut p.moves {
+        (m.from, m.to, m.kind) = (Point3::new(-9.0, 0.0, -8.0 * side), Point3::new(-9.0, 0.0, -8.0 * side), kind);
+    }
+    p
+}
+
+fn beside(turns: &RotaryTurns, side: f64, kind: MoveKind, axes: &[[f64; 3]]) -> Vec<Warning> {
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
+    let x_axis = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
+    rotary_hits_on(turns, &turn_beside(side, kind, axes), &x_axis, None, &block(side), &tool(30.0), &law)
+}
+
 #[test]
-fn a_half_turn_of_a_lone_a_is_read_by_its_letters() {
-    // From +Y to -Y in one step: one post writes A-90 then A90 and turns
-    // over the top, another rounds to A-270 and turns underneath. The
-    // letters stand (here B 0 on both sides: A 0 half way), and the count
-    // goes on from the end.
-    let axes = [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0], radial(180.0 + 45.0)];
-    let p = path_of(0.0, &axes);
+fn a_half_turn_of_a_lone_a_is_read_on_both_sides() {
+    // From +Y to -Y in one move: one post writes A-90 then A90 and turns
+    // over the top, another rounds to A-270 and turns underneath.
+    let axes = [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]];
+    // Back again the count goes over the top by itself.
+    for (axes, turns) in [axes, [axes[1], axes[0]]].iter().flat_map(|a| [(a, RotaryTurns::LoneA), (a, a_outer())]) {
+        for side in [-1.0, 1.0] {
+            assert_eq!(beside(&turns, side, MoveKind::Feed, axes), vec![Warning::Gouge { at: 1 }], "{turns:?} {side} {axes:?}");
+            assert_eq!(beside(&turns, side, MoveKind::Rapid, axes), vec![Warning::RapidInStock { at: 1 }], "{turns:?} {side} {axes:?}");
+        }
+    }
+    // The letters still stand first, and the count goes on from the end.
+    let p = path_of(0.0, &[axes[0], axes[1], radial(225.0)]);
     let mut t = Track::new(&RotaryTurns::LoneA, p.moves.first());
     t.step(&p.moves[0]);
     let half = t.step(&p.moves[1]);
-    assert!(half.turns() && (half.widest() - 180.0).abs() < 1e-6);
-    let mut by_letters = Track::new(&RotaryTurns::Letters, p.moves.first());
-    by_letters.step(&p.moves[0]);
-    let main = by_letters.step(&p.moves[1]);
-    for s in [0.0, 0.25, 0.5, 0.75, 1.0] {
-        assert_eq!(half.axis(s), main.axis(s), "at {s}");
-    }
-    assert!(half.axis(0.5)[2] > 0.99, "over the top: {:?}", half.axis(0.5));
+    assert_eq!(half.first, Swing::Letters(axis_to_angles(axes[0]), axis_to_angles(axes[1])));
     let next = t.step(&p.moves[2]);
-    assert!((next.widest() - 45.0).abs() < 1e-3, "{next:?}");
-    // Just short of the half turn the way is known again.
-    let near = words(&RotaryTurns::LoneA, &[radial(90.0), radial(-89.0)]);
-    assert!((near[1].expect("reached")[0].abs() - 179.0).abs() < 1e-3, "{near:?}");
+    assert!((next.first.widest() - 45.0).abs() < 1e-3 && next.also.is_empty(), "{next:?}");
+    // Just short of the half turn there is one way again.
+    let near = path_of(0.0, &[radial(90.0), radial(-89.0)]);
+    let mut t = Track::new(&RotaryTurns::LoneA, near.moves.first());
+    let near = t.step(&near.moves[1]);
+    assert!((near.first.widest() - 179.0).abs() < 1e-3 && near.also.is_empty(), "{near:?}");
+}
+
+#[test]
+fn a_pair_whose_joints_go_the_long_way_is_read_on_the_short_way_too() {
+    // A rapid from 150 to -150 degrees about X: inside 200 degrees of
+    // travel the joints turn A 300 degrees over the top, and a post that
+    // writes one angle about X turns 60 degrees underneath.
+    let tilt = |t: f64| [0.0, -t.to_radians().sin(), t.to_radians().cos()];
+    let axes = [tilt(150.0), tilt(-150.0)];
+    for side in [-1.0, 1.0] {
+        assert_eq!(beside(&a_outer(), side, MoveKind::Rapid, &axes), vec![Warning::RapidInStock { at: 1 }], "{side}");
+    }
+    // A lone A has the short way alone.
+    assert_eq!(beside(&RotaryTurns::LoneA, -1.0, MoveKind::Rapid, &axes), vec![Warning::RapidInStock { at: 1 }]);
+    assert_eq!(beside(&RotaryTurns::LoneA, 1.0, MoveKind::Rapid, &axes), vec![]);
+}
+
+#[test]
+fn the_other_arc_of_a_half_turn_takes_no_stock_away() {
+    // The block is stock. The half turn may pass over the top and leave
+    // it standing, so the rapid that then points at it is a finding.
+    let axes = [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]];
+    let mut p = turn_beside(-1.0, MoveKind::Feed, &axes);
+    p.moves[2].kind = MoveKind::Rapid;
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
+    let x_axis = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
+    let w = rotary_hits_on(&RotaryTurns::LoneA, &p, &x_axis, Some(&block(-1.0)), &round(4.0, -4.0, 10.0), &tool(30.0), &law);
+    assert_eq!(w, vec![Warning::RapidInStock { at: 2 }]);
 }
 
 #[test]

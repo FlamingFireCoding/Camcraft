@@ -241,10 +241,9 @@ carries `axis_to_angles` as it is, B 180 included. Then:
 | Nest not stated, other letters, no machine | not known | taken as yes |
 
 Other shipped paths to a turned pose are read by the letters, as on main:
-the Haas trunnion pass (an A along X that carries a B along Z, a pair that
-is not A-and-B of this table) and the index rapids that Mach4 writes before
-a cut. So the 10 findings are false on the A-only machine and true on a
-B-outer pair.
+the Haas trunnion pass (an A along X that carries a rotary along Z) and
+the index rapids that Mach4 writes before a cut. So the 10 findings are
+false on the A-only machine and true on a B-outer pair.
 
 **Chosen.** One rule: the verify reads the words that the post writes
 (`verify::rotary_pose`). `operation::rotary_turns` names them from the
@@ -258,17 +257,20 @@ it too) with the posts' own rounding for the lone A.
 **Fail closed.** Where the words are not known - the last table row, a
 pose out of the rotary's reach, joints out of the travel, no continuous
 branch, a C-axis live-tool move - the letters are lerped as on main, so no
-finding of main is taken away there. The same holds for a half turn of a
-lone A in one move (180 degrees within 0.01): Fanuc and Doosan write A-90
-then A90 and turn over the top, the others round to the short way, where
-float dust picks the side. The direction is not known, so main's reading
-stands.
+finding of main is taken away there.
 
-**The machine names the turns, not the post.** Tormach, Haas and LinuxCNC
-write one angle about X also on a machine that has a second rotary. Where
-the pair's joints hold B still, that angle runs the same arc. Where they
-turn B, the verify reports the turn, so it can report more there, not less.
-Thus the stamp carries the machine's turns and not the post.
+**Two arcs where the posts can differ.** The machine does not name its
+post. Tormach, Haas and LinuxCNC write one angle about X, counted on the
+short way, also on a machine that has a second rotary; Fanuc and Doosan
+write the joints. So on an A-outer pair a move is read by the joints and,
+where these turn B or turn A another way round, by the one angle too: a
+rapid from 170 to -170 about X turns the joints 340 degrees over the top
+and the one angle 20 degrees underneath. A half turn in one move (180
+degrees within 0.01) is read by the letters and on both sides: Fanuc and
+Doosan write A-90 then A90, the others round, where float dust picks the
+side. The other arc is judged on a copy of the field, so it adds findings
+and takes no standing stock away. The stamp carries the machine's turns
+and needs no post: the verdict covers both kinds.
 
 **The A-outer pair still reports its branch change.** On 200 degrees of
 travel a whole ring cannot stay on one branch; the block that comes back
@@ -287,14 +289,18 @@ the pose itself, before post and verify read it: it changes the posted
 program of every 5-axis machine; it stays a possible later improvement,
 as such a pair now refuses these rings. Loosening the flute budget.
 
-**Limit.** A post script of the user's own that turns an A-only machine
-by other words than one short-way angle is not read. The replay timeline
-turns the letters on an A-only machine, as before.
+**Limit.** On a pair with B outer, and on a machine whose chain is not
+known, a post that writes one angle about X turns another arc than the
+letters that are read, as on main. A post script of the user's own that
+turns an A-only machine by other words than one short-way angle is not
+read. The replay timeline turns the letters on an A-only machine, as
+before.
 
 **Pins.** `verify::rotary_pose_tests` (flute and shank beside a wall on
 each chain, a flute really in it, a step across ±Y, A counting on, the
-refused poses, a half turn, a C-axis move), `operation::rotary_turns` and `stamp_7575` tests, and end
-to end `operations::rotary_contour_chain`: the lone A posts without a B
+refused poses, both sides of a half turn, the long and the short way of a
+pair, a C-axis move), `operation::rotary_turns` and `stamp_7575` tests,
+and end to end `operations::rotary_contour_chain`: the lone A posts without a B
 word, B outer reports 10 and the post refuses, A outer reports only
 where its joints turn B, and a changed chain is out of date.
 

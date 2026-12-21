@@ -66,9 +66,9 @@
 use crate::cl::{MoveKind, Toolpath};
 use crate::geometry::{Point3, Triangle};
 
-use super::probe::Cutter;
+use super::probe::{Atom, Cutter};
 use super::rotary_field::{Field, Hit};
-use super::rotary_pose::{RotaryTurns, Track};
+use super::rotary_pose::{RotaryTurns, Swing, Track};
 use super::types::Warning;
 use super::warning::{unjudged, EnvelopeUnjudgedWhy};
 
@@ -119,7 +119,8 @@ pub fn rotary_hits(
 }
 
 /// The radial field law over one path, on a machine whose post writes
-/// the words of `turns`; ascending, one warning per move. A degenerate axis, field or tool fails closed (#7156): an
+/// the words of `turns`; ascending, one warning per move. A degenerate
+/// axis, field or tool fails closed (#7156): an
 /// [`Warning::EnvelopeUnjudged`] naming the refusal, never a pass.
 pub fn rotary_hits_on(
     turns: &RotaryTurns,
@@ -153,36 +154,13 @@ pub fn rotary_hits_on(
         if !(m.from.is_finite() && m.to.is_finite()) {
             continue; // the NonFinite law owns it
         }
-        let swing = track.step(m);
-        let from = if i == 0 { m.from } else { at };
-        let len = dist(from, m.to);
-        let n = ((len / law.step).ceil() as usize).max((swing.widest() / 2.0).ceil() as usize).clamp(1, MAX_SAMPLES);
-        let air = m.kind == MoveKind::Rapid;
-        let allow = if air { law.rapid_allow } else { law.allow };
-        let mut hit: Option<Hit> = None;
-        let mut gouge = false;
-        let k0 = usize::from(i != 0);
-        for k in k0..=n {
-            let s = k as f64 / n as f64;
-            let (tip, a) = (lerp(from, m.to, s), swing.axis(s));
-            if !air {
-                gouge |= f.carve(&atoms, tip, a, fl, law.flute_allow);
-            }
-            if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, allow) {
-                hit = Some(hit.map_or(h, |prev| prev.join(h)));
-            }
-        }
-        let mut swept: Option<bool> = None;
-        if hit.is_none() && swing.turns() {
-            for &s in &GRID_PATH {
-                for &t in &TURN_FRACS {
-                    let (tip, a) = (lerp(from, m.to, s), swing.axis(t));
-                    if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, allow) {
-                        swept = Some(swept.unwrap_or(false) || h.part);
-                    }
-                }
-            }
-        }
+        let ways = track.step(m);
+        let run = Run { atoms: &atoms, from: if i == 0 { m.from } else { at }, to: m.to, air: m.kind == MoveKind::Rapid, whole: i == 0, fl, law };
+        // Another arc that the post may turn is judged on a copy: only the
+        // first one takes standing material away (#7667).
+        let others: Vec<Read> = ways.also.iter().map(|w| run.read(&mut f.clone(), w)).collect();
+        let Read { hit, gouge, swept } = others.into_iter().fold(run.read(&mut f, &ways.first), Read::join);
+        let air = run.air;
         match (air, hit, swept) {
             (true, Some(_), _) | (true, None, Some(_)) => out.push(Warning::RapidInStock { at: i }),
             (false, Some(h), _) => {
@@ -203,6 +181,68 @@ pub fn rotary_hits_on(
         at = m.to;
     }
     out
+}
+
+/// What one turn of one move met: a band hit on the coordinated samples,
+/// the flute in the part, a band hit off them (`true`: in the part).
+struct Read {
+    hit: Option<Hit>,
+    gouge: bool,
+    swept: Option<bool>,
+}
+
+impl Read {
+    fn join(self, o: Read) -> Read {
+        let hit = match (self.hit, o.hit) {
+            (Some(a), Some(b)) => Some(a.join(b)),
+            (a, b) => a.or(b),
+        };
+        let swept = self.swept.max(o.swept); // none, in stock, in the part
+        Read { hit, gouge: self.gouge || o.gouge, swept }
+    }
+}
+
+/// One move as the law samples it, whatever way its rotaries turn.
+struct Run<'a> {
+    atoms: &'a [Atom],
+    from: Point3,
+    to: Point3,
+    air: bool,
+    /// Sample the start too (the path's first move).
+    whole: bool,
+    fl: f64,
+    law: &'a RotaryLaw,
+}
+
+impl Run<'_> {
+    fn read(&self, f: &mut Field, swing: &Swing) -> Read {
+        let law = self.law;
+        let len = dist(self.from, self.to);
+        let n = ((len / law.step).ceil() as usize).max((swing.widest() / 2.0).ceil() as usize).clamp(1, MAX_SAMPLES);
+        let (allow, fl) = if self.air { (law.rapid_allow, 0.0) } else { (law.allow, self.fl) };
+        let mut r = Read { hit: None, gouge: false, swept: None };
+        for k in usize::from(!self.whole)..=n {
+            let s = k as f64 / n as f64;
+            let (tip, a) = (lerp(self.from, self.to, s), swing.axis(s));
+            if !self.air {
+                r.gouge |= f.carve(self.atoms, tip, a, fl, law.flute_allow);
+            }
+            if let Some(h) = f.check(self.atoms, tip, a, fl, allow) {
+                r.hit = Some(r.hit.map_or(h, |prev| prev.join(h)));
+            }
+        }
+        if r.hit.is_none() && swing.turns() {
+            for &s in &GRID_PATH {
+                for &t in &TURN_FRACS {
+                    let (tip, a) = (lerp(self.from, self.to, s), swing.axis(t));
+                    if let Some(h) = f.check(self.atoms, tip, a, fl, allow) {
+                        r.swept = Some(r.swept.unwrap_or(false) || h.part);
+                    }
+                }
+            }
+        }
+        r
+    }
 }
 
 fn lerp(a: Point3, b: Point3, s: f64) -> Point3 {

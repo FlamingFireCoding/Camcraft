@@ -73,6 +73,7 @@ impl Hit {
 }
 
 /// The developed field: rows of stations, columns of azimuth.
+#[derive(Clone)]
 pub(super) struct Field {
     o: V3,
     u: V3,
