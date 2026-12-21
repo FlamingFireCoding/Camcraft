@@ -73,8 +73,8 @@ pub(super) fn crossings(path: &Toolpath, cx: &VerifyContext, chord_tol: f64) -> 
     // same reading the stand-downs above carry. The gouge and solid laws
     // still judge the cut against the region and the mesh, and the stock
     // check still reads the result against the part, so nothing unsafe
-    // passes unseen. The app sets this only where every source chain is
-    // an open drawn run; a closed profile keeps law (a) in force.
+    // passes unseen. The app sets this only where centre-line passes cross
+    // each other (#7858); a run cut beside its line keeps law (a) in force.
     if cx.open_centerline {
         return Vec::new();
     }

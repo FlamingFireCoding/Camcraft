@@ -43,15 +43,10 @@ const CUT_AREA: f64 = 1e-4;
 /// material at that height.
 pub type SectionAt<'a> = dyn Fn(f64) -> Result<Option<Region>, GenError> + 'a;
 
-pub(super) fn open_run_ride(
-    pts: &[Point2],
-    p: &ContourParams,
-    section: &SectionAt,
-) -> Result<OpenRide, GenError> {
-    p.validate()?;
-    let run = simple(pts)?;
+/// The part's section just over each cut level that has material.
+fn part_levels(p: &ContourParams, section: &SectionAt) -> Result<Vec<(f64, Region)>, GenError> {
     let zs = p.levels()?;
-    let mut levels: Vec<(f64, Region)> = Vec::with_capacity(zs.len());
+    let mut levels = Vec::with_capacity(zs.len());
     for &z in &zs {
         if let Some(r) = section(z + LIFT)?
             && !r.is_empty()
@@ -59,6 +54,23 @@ pub(super) fn open_run_ride(
             levels.push((z, r));
         }
     }
+    Ok(levels)
+}
+
+/// Whether [`contour_open_run`] rides the run's own line: no part material
+/// stands beside it at any cut level (#7858).
+pub(super) fn open_run_rides_its_line(pts: &[Point2], p: &ContourParams, section: &SectionAt) -> Result<bool, GenError> {
+    Ok(material_side(&simple(pts)?, &part_levels(p, section)?, &PART_WORDS)?.is_none())
+}
+
+pub(super) fn open_run_ride(
+    pts: &[Point2],
+    p: &ContourParams,
+    section: &SectionAt,
+) -> Result<OpenRide, GenError> {
+    p.validate()?;
+    let run = simple(pts)?;
+    let levels = part_levels(p, section)?;
     let Some(material_left) = material_side(&run, &levels, &PART_WORDS)? else {
         if contour_comp::wanted(p) {
             return Err(contour_comp::refused_as(

@@ -9,6 +9,9 @@
 //! machining2d (contour_run_stock, contour_run_side), app::posting.
 
 mod area_support;
+// #7858: which picked open runs may cross in one operation.
+#[path = "contour_stock_run/crossing_runs.rs"]
+mod crossing_runs;
 
 use area_support::*;
 use camcraft_app::commands::{GenerateOperation, SetStockSourceOnly};

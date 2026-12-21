@@ -10,7 +10,7 @@ use crate::machining2d::{self, ContourParams, GenError, Side, SidedWall};
 use crate::model;
 use crate::schema::Operation;
 
-use super::contour_sketch::{ResolvedSketchChain, resolve_plan, validate_plan};
+use super::contour_sketch::{ResolvedSketchChain, SketchContourPlan, resolve_plan, validate_plan};
 use super::{ChainSide, OpParams, SrcRef};
 
 pub(super) fn notes(items: &[ResolvedSketchChain], outside: usize, inside: usize, open: usize) -> Vec<String> {
@@ -22,6 +22,15 @@ pub(super) fn notes(items: &[ResolvedSketchChain], outside: usize, inside: usize
         format!("DXF sketch contour: {outside} outside, {inside} inside, {} open centerline, {sided} sided open", open - sided)
     };
     vec![summary]
+}
+
+/// The plan's open chains as the crossing law reads them (#7858): a chain
+/// with a side is cut from beside, every other one rides its drawn line.
+/// Beside a closed ring no chain may cross.
+pub(super) fn open_runs(plan: &SketchContourPlan, p: &ContourParams) -> machining2d::OpenRuns {
+    let sided = plan.items.iter().filter(|item| !item.closed && item.open_side.is_some()).map(|item| item.pts.clone()).collect();
+    let centre_line = plan.region_loops.is_empty() && plan.items.iter().any(|item| !item.closed && item.open_side.is_none());
+    machining2d::OpenRuns::new(centre_line, sided, p)
 }
 
 pub(super) fn side_refusal(world: &World, src: &SrcRef, params: &OpParams) -> Option<String> {

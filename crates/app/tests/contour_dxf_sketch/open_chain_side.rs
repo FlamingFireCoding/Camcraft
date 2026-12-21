@@ -43,6 +43,9 @@ mod review_compat;
 #[path = "open_chain_drawn_direction.rs"]
 mod drawn_direction;
 
+#[path = "open_centerline_crossing.rs"]
+mod centerline_crossing;
+
 fn mcp_call(server: &mut Server, name: &str, args: Value) -> (bool, Value) {
     let reply = server
         .handle(&json!({ "jsonrpc": "2.0", "id": 1,

@@ -456,9 +456,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // #1557: the through holes' break-through, said and judged below.
     let mut broke: Option<super::break_through::Broke> = None;
     let mut relief_zones: Vec<verify::CornerReliefZone> = Vec::new();
-    // #5811: the crossing law (a) stands down for a 2D Contour whose source
-    // is open drawn centre-line chains (no closed profile): its centre-line
-    // runs may cross, the drawing's own substance. The Contour arm sets it.
+    // #5811, #7858: the crossing law (a) stands down for a 2D Contour whose
+    // centre-line passes cross each other, the drawing's own substance. The
+    // Contour arm sets it (`machining2d::OpenRuns`).
     let mut open_centerline = false;
     let (region, path) = match &params {
         OpParams::Probe { .. } | OpParams::PlasmaProfile(_) | OpParams::WaterjetProfile(_) | OpParams::LaserProfile(_) | OpParams::CenterPunch(_) | OpParams::WireContour(_) | OpParams::SinkerBurn(_) | OpParams::SinkerSideBurn(_) => {
@@ -688,15 +688,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let tabs_cut;
             let mut lv = Vec::new(); // #6555 (S2): the level read's notes.
             let (region, mut path) = if let Some(plan_res) = sketch_contour.take() {
-                // #5811: a sketch whose chains are all open centre-lines (no
-                // closed profile region) lets its runs cross; law (a) stands down.
-                if let Ok(p) = plan_res.as_ref()
-                    && p.region_loops.is_empty()
-                    && !p.items.is_empty()
-                {
-                    open_centerline = true;
-                }
                 let plan = plan_res?;
+                // #5811, #7858: only centre-line runs may cross each other.
+                let runs = super::contour_sketch_open::open_runs(&plan, &cp);
                 // #6555 (S2): the levels read the stock at the start over the
                 // box of the first plan, then plan once more (`LevelStock::reread`).
                 let again = ls.may_read(&verify_prior).then(|| (plan.clone(), area.clone()));
@@ -711,6 +705,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     }, |g| &g.1)? { Some(g) => { got = g; lk.approach.stock_top = cp.links.approach.stock_top; } None => cp.links.approach.stock_top = raw }
                 }
                 let (reg, path, mat_top, cut_tabs) = got;
+                open_centerline = runs.may_cross(&path, GOUGE_TOL);
                 tabs_cut = cut_tabs;
                 lk.approach.material_top = mat_top;
                 (reg, path)
@@ -753,9 +748,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                             "nothing in the selection bounds an area or a run".into(),
                         ));
                     }
-                    // #5811: picks that are only open centre-line runs (no
-                    // closed ring) let their runs cross; law (a) stands down.
-                    open_centerline = loops.is_empty() && !runs.is_empty();
+                    let only_runs = loops.is_empty(); // #5811
                     let mut cp = cp;
                     cp.side = match (side, auto) {
                         (Side::Auto, machining2d::AutoSide::Inside) => Side::Inside,
@@ -993,6 +986,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     }
                     tabs_cut = cut_tabs;
                     path.notes.extend(limit_note);
+                    if only_runs { open_centerline = machining2d::OpenRuns::picked(&runs, &cp, part_solid.then_some(&section_at), finish.is_some())?.may_cross(&path, GOUGE_TOL); }
                     (region, path)
                 }
                 _ => {
