@@ -14,13 +14,19 @@
 //!   the letters, as they are.
 //!
 //! A move that the post refuses (a pose out of reach, a joint out of
-//! its travel, no continuous branch) is read by its letters too: where
-//! the words are not known, no finding is taken away.
+//! its travel, no continuous branch), a C-axis live-tool move and a half
+//! turn of a lone A in one move are read by their letters too: where the
+//! words or their direction are not known, no finding is taken away.
 //! Provenance: our own `cl::pose` and `cl::tilt_chain` laws, read the
 //! way our own posts write them; no vendor material consulted.
 
 use crate::cl::tilt_chain::{chain_axis, lattice_angle, Chain};
 use crate::cl::{angles_to_axis, axis_to_angles, x_tool_angle, Move, MoveKind};
+
+/// A lone A's turn this close to 180 degrees has no known direction: some
+/// posts write the angle as it is, the others round to the short way,
+/// where float dust picks the side. Ten times the stream's 0.001 degree.
+const HALF_TURN_EPS: f64 = 0.01;
 
 /// Which rotary words the machine's posts write for a pose.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,11 +53,13 @@ struct End {
 pub(super) struct Swing {
     from: End,
     to: End,
+    /// The ends' words are known, the way between them is not.
+    way_unknown: bool,
 }
 
 impl Swing {
     fn words(&self) -> Option<([f64; 2], [f64; 2])> {
-        self.from.words.zip(self.to.words)
+        self.from.words.zip(self.to.words).filter(|_| !self.way_unknown)
     }
 
     /// The tool axis `s` of the way along, each word on its own straight
@@ -98,13 +106,19 @@ impl<'a> Track<'a> {
         t
     }
 
-    /// The move's swing; a move that states no axis keeps the pose.
+    /// The move's swing; a move that states no axis keeps the pose. A
+    /// C-axis live-tool move writes its C and no pose of ours, so the
+    /// words after it are not known.
     pub(super) fn step(&mut self, m: &Move) -> Swing {
         let from = self.at;
-        if let Some(a) = m.axis {
+        if m.rotary.is_some() {
+            self.at = End { letters: m.axis.map_or(from.letters, axis_to_angles), words: None };
+        } else if let Some(a) = m.axis {
             self.at = self.end(axis_to_angles(a), m.kind != MoveKind::Rapid);
         }
-        Swing { from, to: self.at }
+        let half = |(a, b): ([f64; 2], [f64; 2])| (b[0] - a[0]).abs() > 180.0 - HALF_TURN_EPS;
+        let way_unknown = *self.turns == RotaryTurns::LoneA && from.words.zip(self.at.words).is_some_and(half);
+        Swing { from, to: self.at, way_unknown }
     }
 
     /// The words held now (the tests' view).

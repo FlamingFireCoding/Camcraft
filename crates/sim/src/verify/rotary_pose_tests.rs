@@ -148,9 +148,52 @@ fn a_lone_a_counts_on_through_a_whole_turn_the_short_way() {
         let a = w.expect("reached")[0];
         assert!((a.abs() - 45.0 * k as f64).abs() < 1e-3, "step {k}: A {a}");
     }
-    // Half a turn in one step goes the way the posts' Math.round sends it.
-    let half = words(&RotaryTurns::LoneA, &[[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]]);
-    assert_eq!(half[1], Some([-180.0, 0.0]));
+}
+
+#[test]
+fn a_half_turn_of_a_lone_a_is_read_by_its_letters() {
+    // From +Y to -Y in one step: one post writes A-90 then A90 and turns
+    // over the top, another rounds to A-270 and turns underneath. The
+    // letters stand (here B 0 on both sides: A 0 half way), and the count
+    // goes on from the end.
+    let axes = [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0], radial(180.0 + 45.0)];
+    let p = path_of(0.0, &axes);
+    let mut t = Track::new(&RotaryTurns::LoneA, p.moves.first());
+    t.step(&p.moves[0]);
+    let half = t.step(&p.moves[1]);
+    assert!(half.turns() && (half.widest() - 180.0).abs() < 1e-6);
+    let mut by_letters = Track::new(&RotaryTurns::Letters, p.moves.first());
+    by_letters.step(&p.moves[0]);
+    let main = by_letters.step(&p.moves[1]);
+    for s in [0.0, 0.25, 0.5, 0.75, 1.0] {
+        assert_eq!(half.axis(s), main.axis(s), "at {s}");
+    }
+    assert!(half.axis(0.5)[2] > 0.99, "over the top: {:?}", half.axis(0.5));
+    let next = t.step(&p.moves[2]);
+    assert!((next.widest() - 45.0).abs() < 1e-3, "{next:?}");
+    // Just short of the half turn the way is known again.
+    let near = words(&RotaryTurns::LoneA, &[radial(90.0), radial(-89.0)]);
+    assert!((near[1].expect("reached")[0].abs() - 179.0).abs() < 1e-3, "{near:?}");
+}
+
+#[test]
+fn a_c_axis_move_leaves_no_known_words() {
+    // The post writes C alone there: that move and the next one are read
+    // by their letters, then the words are known again.
+    for turns in [RotaryTurns::LoneA, a_outer()] {
+        let mut p = path_of(0.0, &[radial(80.0), radial(70.0), radial(60.0), radial(50.0)]);
+        p.moves[1].rotary = Some(30.0);
+        let mut t = Track::new(&turns, p.moves.first());
+        let known: Vec<_> = p.moves.iter().map(|m| { t.step(m); t.words().is_some() }).collect();
+        assert_eq!(known, [true, false, true, true], "{turns:?}");
+    }
+    // The jump of B in the C-axis move itself stays a finding.
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
+    let x_axis = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
+    let mut p = path_of(2.9, &onto_y());
+    p.moves[1].rotary = Some(0.0);
+    let w = rotary_hits_on(&RotaryTurns::LoneA, &p, &x_axis, None, &flanged(), &tool(10.0), &law);
+    assert_eq!(w, vec![Warning::Gouge { at: 1 }]);
 }
 
 #[test]
