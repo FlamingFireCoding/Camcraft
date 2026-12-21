@@ -8,7 +8,7 @@
 //! stepped shaft and a tapered bar; no vendor material.
 
 use super::*;
-use crate::cl::Move;
+use crate::cl::{angles_to_axis, Move};
 
 /// A 6 mm ball on a 3 mm flute under a 10 mm shank: the shank's bottom
 /// stands 3 mm above the tip, wider than the cut.

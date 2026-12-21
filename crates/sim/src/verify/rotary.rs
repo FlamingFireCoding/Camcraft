@@ -16,8 +16,9 @@
 //! with the pose the machine holds there - the start on the pose held
 //! coming in (the post keeps the tilt modal; a move stating nothing
 //! keeps it), the end on the one it states, the letters between lerped
-//! as the controller lerps them ([`crate::cl::pose`]); at an end where
-//! B fixes nothing (A = ±90) B holds the other end's (#7667). A cutting
+//! as the controller lerps them ([`crate::cl::pose`]) - or, on a machine
+//! whose post re-expresses them, the rotary words that it writes
+//! ([`super::rotary_pose`], #7667). A cutting
 //! sample first CARVES: on every ray its flute (the ball, the flute
 //! cylinder above it) enters below `M` and leaves at or beyond it,
 //! `M` drops to where the flute entered - never below `P`. The same
@@ -62,11 +63,12 @@
 //! literature; the ray geometry is [`super::rotary_geom`]'s (sources
 //! cited there). Our own design; no vendor source consulted.
 
-use crate::cl::{angles_to_axis, axis_to_angles, MoveKind, Toolpath};
+use crate::cl::{MoveKind, Toolpath};
 use crate::geometry::{Point3, Triangle};
 
 use super::probe::Cutter;
 use super::rotary_field::{Field, Hit};
+use super::rotary_pose::{RotaryTurns, Track};
 use super::types::Warning;
 use super::warning::{unjudged, EnvelopeUnjudgedWhy};
 
@@ -103,10 +105,24 @@ const GRID_PATH: [f64; 5] = [0.2, 0.4, 0.6, 0.8, 1.0];
 /// coarser, never in an unbounded loop).
 const MAX_SAMPLES: usize = 2048;
 
-/// The radial field law over one path; ascending, one warning per move.
-/// A degenerate axis, field or tool fails closed (#7156): an
-/// [`Warning::EnvelopeUnjudged`] naming the refusal, never a pass.
+/// [`rotary_hits_on`] with the pose letters as they are: the reading for
+/// a machine whose chain is not known.
 pub fn rotary_hits(
+    path: &Toolpath,
+    ax: &RotaryAxis,
+    stock: Option<&[Triangle]>,
+    part: &[Triangle],
+    cutter: &Cutter,
+    law: &RotaryLaw,
+) -> Vec<Warning> {
+    rotary_hits_on(&RotaryTurns::Letters, path, ax, stock, part, cutter, law)
+}
+
+/// The radial field law over one path, on a machine whose post writes
+/// the words of `turns`; ascending, one warning per move. A degenerate axis, field or tool fails closed (#7156): an
+/// [`Warning::EnvelopeUnjudged`] naming the refusal, never a pass.
+pub fn rotary_hits_on(
+    turns: &RotaryTurns,
     path: &Toolpath,
     ax: &RotaryAxis,
     stock: Option<&[Triangle]>,
@@ -128,21 +144,19 @@ pub fn rotary_hits(
     let fl = cutter.flute_len;
     let mut out = Vec::new();
     let mut at = path.moves.first().map_or(Point3::ZERO, |m| m.from);
-    // Letters; the first move starts on its own pose - the path holds
+    // The first move starts on its own pose - the path holds
     // no record of the approach that brought the head there (the
     // post's own positioning before the first block), so no turn is
     // invented for it.
-    let mut held = path.moves.first().and_then(|m| m.axis).map_or([0.0, 0.0, 0.0f64], axis_to_angles);
+    let mut track = Track::new(turns, path.moves.first());
     for (i, m) in path.moves.iter().enumerate() {
         if !(m.from.is_finite() && m.to.is_finite()) {
             continue; // the NonFinite law owns it
         }
-        let (from_pose, to_pose) = gimbal_held(held, m.axis.map_or(held, axis_to_angles));
+        let swing = track.step(m);
         let from = if i == 0 { m.from } else { at };
-        let turns = from_pose != to_pose;
         let len = dist(from, m.to);
-        let dth = (to_pose[0] - from_pose[0]).abs().max((to_pose[1] - from_pose[1]).abs());
-        let n = ((len / law.step).ceil() as usize).max((dth / 2.0).ceil() as usize).clamp(1, MAX_SAMPLES);
+        let n = ((len / law.step).ceil() as usize).max((swing.widest() / 2.0).ceil() as usize).clamp(1, MAX_SAMPLES);
         let air = m.kind == MoveKind::Rapid;
         let allow = if air { law.rapid_allow } else { law.allow };
         let mut hit: Option<Hit> = None;
@@ -150,7 +164,7 @@ pub fn rotary_hits(
         let k0 = usize::from(i != 0);
         for k in k0..=n {
             let s = k as f64 / n as f64;
-            let (tip, a) = (lerp(from, m.to, s), pose(from_pose, to_pose, s));
+            let (tip, a) = (lerp(from, m.to, s), swing.axis(s));
             if !air {
                 gouge |= f.carve(&atoms, tip, a, fl, law.flute_allow);
             }
@@ -159,10 +173,10 @@ pub fn rotary_hits(
             }
         }
         let mut swept: Option<bool> = None;
-        if hit.is_none() && turns {
+        if hit.is_none() && swing.turns() {
             for &s in &GRID_PATH {
                 for &t in &TURN_FRACS {
-                    let (tip, a) = (lerp(from, m.to, s), pose(from_pose, to_pose, t));
+                    let (tip, a) = (lerp(from, m.to, s), swing.axis(t));
                     if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, allow) {
                         swept = Some(swept.unwrap_or(false) || h.part);
                     }
@@ -187,37 +201,8 @@ pub fn rotary_hits(
             _ => {}
         }
         at = m.to;
-        held = to_pose;
     }
     out
-}
-
-/// |cos A| under which B fixes no axis: float dust is about 1e-16, and a
-/// lean left unheld at this bound is under 1e-9 rad.
-const GIMBAL_COS: f64 = 1e-9;
-
-/// #7667: at A = ±90 degrees the axis is ±Y whatever B says, and the
-/// canonical B there is float dust (`atan2` of an az of 1e-16 reads 0
-/// or 180). B fixes nothing at such an end, so it keeps the other
-/// end's B, as a controller holds a letter the move does not need: a
-/// ring turning about X to ±Y then lerps A alone, about X, and never
-/// swings the axis through X on a B the machine does not turn.
-fn gimbal_held(mut a: [f64; 3], mut b: [f64; 3]) -> ([f64; 3], [f64; 3]) {
-    let free = |l: [f64; 3]| l[0].to_radians().cos().abs() < GIMBAL_COS;
-    match (free(a), free(b)) {
-        (true, false) => a[1] = b[1],
-        (false, true) => b[1] = a[1],
-        _ => {}
-    }
-    (a, b)
-}
-
-/// The axis the letters `deg` hold, lerped `s` of the way from `a` to
-/// `b` - each letter on its own straight line, as the controller runs
-/// them. Upright when the letters say nothing a vector can hold.
-fn pose(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
-    let l = [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s];
-    angles_to_axis(l).unwrap_or([0.0, 0.0, 1.0])
 }
 
 fn lerp(a: Point3, b: Point3, s: f64) -> Point3 {
@@ -237,5 +222,5 @@ mod tests;
 mod flute_tests;
 
 #[cfg(test)]
-#[path = "rotary_gimbal_tests.rs"]
-mod gimbal_tests;
+#[path = "rotary_pose_tests.rs"]
+mod pose_tests;

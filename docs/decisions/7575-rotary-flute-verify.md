@@ -218,50 +218,72 @@ column wrap, upright and leaning),
 carve, and one shrunk interval on the cells past the pre-filter. A named flute variant can replace the
 `Gouge` word later, with no change to the law.
 
-## #7667 refresh - B is held at an end where it fixes nothing (A = ±90)
+## #7667 - the rotary verify reads the letters that the post writes
 
 **Found.** With main after #7508 (Rotary Contour rings on non-round
-parts), the flute read flagged 10 `Gouge` findings on
+parts), the flute read gave 10 `Gouge` findings on
 `rotary_contour_rings_hold_the_stepover_on_an_ellipsoid`, one at each
-ring step that ends on the axis ±Y. Measured on those moves: the ring
-generator writes the end axis as (0, 1, -1.2e-16), so the canonical
-letters read A -84.375 / B 0 at the start and A -90 / B 180 at the
-end. The law lerps the letters, so B swept 0 to 180 and leaned the
-axis up to 0.057 (3.3 degrees) along X, a turn the A-only machine
-never makes. On that lean the flute stood 0.152 mm in the ellipsoid;
-with the axis turned about X (the machine's motion) the same steps
-are 0.006 to 0.008 mm clear. A false finding of the pose lerp, not of
-the flute read and not of #7508's path.
+ring step that ends on the axis ±Y. The pose letters jump there: A
+-84.375 B 0 at the start, A -90 B 180 at the end (B is free at A = ±90,
+and `atan2` reads one side as 0 and the other as 180). The law lerped
+the letters, so the axis leaned up to 3.3 degrees along X and the flute
+stood 0.152 mm in the part. With the axis turned about X the same steps
+are 0.006 to 0.008 mm clear.
 
-**Chosen.** At an end where |A| = 90 degrees (cos A under 1e-9) B fixes
-nothing: it takes the other end's B, as a controller holds a letter
-the move does not need (`gimbal_held` in `verify/rotary.rs`). The
-step then lerps A alone, about X. No other pose changes: an end with
-any lean off ±Y keeps its letters.
+**Which motion is the real one depends on the machine.** The stream
+carries `axis_to_angles` as it is, B 180 included. Then:
 
-**Why in the verify, not in `axis_to_angles`.** The canonical form is
-bit-exact for the dump and the goldens, so it stays. The post's
-`tilt_letters` already floors dust (it emits B 0 for (0, 1, -1.2e-16)),
-but a floor alone does not fix this: the steps onto -Y read B 180 at
-the start (axis (0, -0.995, -0.098)) and B 0 at an exact (0, -1, 0)
-end, with no dust at all. At A = ±90 B is free in any form, so the
-verify holds it, the way a controller holds a letter a move does not
-need. What a 5-axis post writes at such an end (a B that changes while
-A sits at ±90) is the post's own question, not this law's.
+| Machine | What the posts write in the cut | Does B turn? |
+|---|---|---|
+| One A rotary about X | Tormach, Haas, LinuxCNC: one angle about X, counted on the short way. Fanuc and Doosan refuse the letter B by name | no |
+| A and B, A outer | Fanuc, Doosan (`G43.4`): the joints of `Chain::solve` | only where the solver changes branch |
+| A and B, B outer | the letters as they are: `A-90. B180.` | yes, 180 degrees in the block |
+| Nest not stated, other letters, no machine | not known | taken as yes |
 
-**Dropped.** Loosening the flute budget (hides real gouges); turning
-every move's axis about the stated line (changes the pose of 5-axis
-moves, which the controller does lerp by letters).
+The other shipped posts refuse a rotary motion in a cut. So the 10
+findings are false on the A-only machine and true on a B-outer pair.
 
-**Left.** A single move that crosses ±Y in its middle (neither end at
-A = ±90, B 0 at one end and 180 at the other) still lerps B across;
-the ring generator splits its steps at ±Y, so this suite has none. The general verify's
-own `midpose::pose` has the same letter lerp. Follow-up, not filed.
+**Chosen.** One rule: the verify reads the words that the post writes
+(`verify::rotary_pose`). `operation::rotary_turns` names them from the
+setup's machine; the law steps them over the path as the post does and
+lerps each word on its own line. The same poses go to every check of the
+law (flute, shank, holder, sweep, rapid). Verify and post agree because
+they share the code or its rule: `Chain::solve` with the held joints for
+the pair, `cl::x_tool_angle` (moved out of the machine check, which reads
+it too) with the posts' own rounding for the lone A.
 
-**Pins.** `verify::rotary_gimbal_tests`: a ring step onto +Y 0.1 mm
-short of a flange wall reads nothing (red as `[Gouge { at: 1 }]` with
-the hold removed), the same step 0.3 mm into the wall is still a
-`Gouge`, and the hold's own cases (free end, neither, both).
+**Fail closed.** Where the words are not known - the last table row, a
+pose out of the rotary's reach, joints out of the travel, no continuous
+branch - the letters are lerped as on main, so no finding of main is
+taken away there.
 
-**Cost to change later.** Low. One function on the two end poses of a
-move; a general great-circle pose for the rotary law can replace it.
+**The A-outer pair still reports its branch change.** On 200 degrees of
+travel a whole ring cannot stay on one branch; the block that comes back
+upright writes A0 B0 from A-174 B180, and that turn of B is in the
+posted words. The post refuses such a program already.
+
+**The stamp.** A rotary cache judged before the flute read may hold a
+clean verdict on a program that gouges, so each rotary kind reads Stale
+once (`stamp_7575`). The salt carries the turns too: a program judged
+clean on an A-only machine must not post on a pair with B outer.
+
+**Dropped.** Holding B at A = ±90 for every machine (the first head of
+this refresh, `f9ed70caf7`): it hid the real B turn of a B-outer pair,
+the shank finding of main with it, and the program posted. Holding B in
+the pose itself, before post and verify read it: it changes the posted
+program of every 5-axis machine; it stays a possible later improvement,
+as such a pair now refuses these rings. Loosening the flute budget.
+
+**Limit.** A post script of the user's own that turns an A-only machine
+by other words than one short-way angle is not read. The replay timeline
+turns the letters on an A-only machine, as before.
+
+**Pins.** `verify::rotary_pose_tests` (flute and shank beside a wall on
+each chain, a flute really in it, a step across ±Y, A counting on, the
+refused poses), `operation::rotary_turns` and `stamp_7575` tests, and end
+to end `operations::rotary_contour_chain`: the lone A posts without a B
+word, B outer reports 10 and the post refuses, A outer reports only
+where its joints turn B, and a changed chain is out of date.
+
+**Cost to change later.** Low. A machine whose post learns other words
+is one more arm of `RotaryTurns`.

@@ -43,7 +43,7 @@ fn flute_pass(push: f64, tolerance: f64, excess: f64) -> Vec<Warning> {
     let cut = verify::Cutter { radius: r, corner_r: r, tip_angle: 0.0, flute_len: 22.0, shank_radius: r, shank_len: 16.0, holder_radius: 16.0, holder_len: 20.0, body: None, neck: None, undercut: None, pilot: None };
     let ax = verify::RotaryAxis { origin: Point3::new(0.0, 0.0, 0.0), dir: [1.0, 0.0, 0.0] };
     let mut warns = Vec::new();
-    rotary_into(&mut warns, &path, &obround(0.0), Some(&obround(0.3)), &cut, (tolerance, excess), Some(&ax));
+    rotary_into(&mut warns, &path, &obround(0.0), Some(&obround(0.3)), &cut, (tolerance, excess), (Some(&ax), &verify::RotaryTurns::Letters));
     warns
 }
 
