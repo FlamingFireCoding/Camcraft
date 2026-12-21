@@ -1,6 +1,8 @@
 //! Pins of the #7575 stamp salt: a rotary cache judged without the flute
-//! read is Stale, the turns that a verdict read are part of the stamp
-//! (#7667), and no other kind's stamp moves. Our own fixtures.
+//! read is Stale, no other kind's stamp moves, and a mounted machine
+//! moves none (#7667: the live gate reads its chain). Our own fixtures.
+
+use flecs_ecs::prelude::World;
 
 use super::*;
 use crate::commands::{AddTool, History, ImportModel, LoadMachine};
@@ -41,17 +43,10 @@ fn a_rotary_cache_judged_before_the_flute_read_is_stale() {
 }
 
 #[test]
-fn turning_the_nest_over_makes_a_rotary_cache_stale() {
-    let mut m = crate::machine::parse_mch(include_str!("../../../../assets/machines/tilthead.mch")).expect("tilt head");
+fn a_mounted_chain_moves_no_stamp() {
     let world = world();
-    let mut h = History::default();
-    h.execute(&world, LoadMachine::new(&world, "a.mch".into(), Some(m.clone())).expect("A outer"));
-    let a_outer = [OpType::RotaryContour, OpType::Pocket].map(|k| stamp(&world, k));
-    for a in m.axes.iter_mut().filter(|a| a.rotary) {
-        a.parent = (a.name == "A").then(|| "B".to_owned());
-    }
-    h.execute(&world, LoadMachine::new(&world, "b.mch".into(), Some(m)).expect("B outer"));
-    let b_outer = [OpType::RotaryContour, OpType::Pocket].map(|k| stamp(&world, k));
-    assert_ne!(a_outer[0], b_outer[0], "the verdict read other turns");
-    assert_eq!(a_outer[1], b_outer[1], "a pocket reads none");
+    let bare = ROTARY.map(|k| stamp(&world, k));
+    let m = crate::machine::parse_mch(include_str!("../../../../assets/machines/tilthead.mch")).expect("tilt head");
+    History::default().execute(&world, LoadMachine::new(&world, "a.mch".into(), Some(m)).expect("mount"));
+    assert_eq!(bare, ROTARY.map(|k| stamp(&world, k)));
 }

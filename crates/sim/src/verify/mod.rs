@@ -372,7 +372,7 @@ pub use workholding::{
 };
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
-pub use rotary::{rotary_hits, rotary_hits_on, RotaryAxis, RotaryLaw}; pub use rotary_pose::RotaryTurns;
+pub use rotary::{rotary_hits, rotary_hits_on, RotaryAxis, RotaryLaw}; pub use rotary_pose::{rotary_turns_matter, RotaryTurns};
 pub use hole_wall::{HoleAxis, WALL_SAG, hole_is_round};
 pub use seat::{seat_skin, undersides, MARK_FLOOR};
 pub use solid::{SolidLaw, solid_hits, solid_hits_relieved, solid_hits_threaded, solid_hits_walled, stack_hits};

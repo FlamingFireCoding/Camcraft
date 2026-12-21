@@ -26,7 +26,7 @@
 //! way our own posts write them; no vendor material consulted.
 
 use crate::cl::tilt_chain::{chain_axis, lattice_angle, Chain};
-use crate::cl::{angles_to_axis, axis_to_angles, x_tool_angle, Move, MoveKind};
+use crate::cl::{angles_to_axis, axis_to_angles, x_tool_angle, Move, MoveKind, Toolpath};
 
 /// Two turns about X closer than this are one arc, and a turn this close
 /// to 180 degrees has no known direction: some posts write the angle as
@@ -101,6 +101,29 @@ impl Swing {
             Swing::Letters(a, b) => of(a, b),
         }
     }
+}
+
+/// Whether a machine with another chain can turn some move of `path` by
+/// another arc than `turns` or than the pose letters: a verdict read on
+/// one chain then says nothing sure about the next. Every chain agrees
+/// where the tool turns about X alone, by less than half a turn, with B
+/// still, and the words of `turns` run the letters' own arc.
+#[must_use]
+pub fn rotary_turns_matter(turns: &RotaryTurns, path: &Toolpath) -> bool {
+    let mut track = Track::new(turns, path.moves.first());
+    path.moves.iter().any(|m| {
+        let from = track.at.letters;
+        let ways = track.step(m);
+        let to = track.at.letters;
+        if from == to && ways.also.is_empty() && !ways.first.turns() {
+            return false;
+        }
+        let x = |l: [f64; 3]| x_tool_angle(l.map(lattice_angle));
+        let one_arc = x(from).zip(x(to)).is_some_and(|(a, b)| from[1] == to[1] && (b - a).abs() < 180.0 - ARC_EPS);
+        let mid = Swing::Letters(from, to).axis(0.5);
+        let same = |w: &Swing| w.axis(0.5).iter().zip(&mid).all(|(p, q)| (p - q).abs() < 1e-4);
+        m.rotary.is_some() || !one_arc || !same(&ways.first) || !ways.also.iter().all(same)
+    })
 }
 
 /// The pose held over a path, stepped move by move as a post steps it.

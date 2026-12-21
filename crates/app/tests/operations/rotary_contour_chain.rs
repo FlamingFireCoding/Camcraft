@@ -9,7 +9,7 @@
 //! - on a pair with B outer the control turns B 180 degrees inside the
 //!   cut and leans the flute into the part: the verify reports it and
 //!   the post refuses;
-//! - a program judged clean on one chain does not post on another.
+//! - a program judged clean on one chain is judged again on another.
 //!
 //! Provenance: our own fixtures, machine files and posts. No vendor
 //! material consulted.
@@ -25,7 +25,7 @@ use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::verify::Warning;
-use camcraft_app::{model, posting};
+use camcraft_app::{model, operation, posting};
 
 use super::rotary_parallel_non_round::{MICROARC, ellipsoid};
 
@@ -86,6 +86,13 @@ fn blocking(world: &World) -> Vec<Warning> {
     let e = model::find_by_name(world, "RC").expect("op");
     let cached = model::toolpath_of(world, &e).expect("a cached path");
     cached.warnings.into_iter().filter(|w| w.blocks_post()).collect()
+}
+
+/// The blocking findings that the post, the verify tool and the rows read
+/// on the machine that is mounted now.
+fn live(world: &World) -> usize {
+    let e = model::find_by_name(world, "RC").expect("op");
+    operation::first_traverse_entity_warnings(world, &e).iter().filter(|w| w.blocks_post()).count()
 }
 
 /// The program the post script writes, or its refusal.
@@ -163,11 +170,18 @@ fn a_pair_with_b_outer_reports_the_turn_of_b_and_the_post_refuses() {
 }
 
 #[test]
-fn a_program_judged_on_one_chain_does_not_post_on_another() {
+fn a_program_judged_on_one_chain_is_judged_again_on_another() {
     let world = world_on(|w| LoadMachine::builtin(w, MICROARC).expect("machine"));
     assert_eq!(blocking(&world), vec![]);
+    let nc = post(&world, "before", TORMACH).unwrap_or_else(|e| panic!("posts: {e}"));
     let mount = LoadMachine::new(&world, "b.mch".into(), Some(tilt_head("B"))).expect("machine");
     History::default().execute(&world, mount);
-    let why = post(&world, "swapped", FANUC).expect_err("the clean verdict was read on another chain");
-    assert!(why.contains("inputs moved since generation"), "refused as out of date: {why}");
+    assert_eq!(live(&world), 10, "the live gate reads the turns of the new chain");
+    let why = post(&world, "swapped", FANUC).expect_err("its control swings B into the part");
+    assert!(why.contains("RC") && !why.contains("inputs moved"), "refused by its finding: {why}");
+    // Back on the first machine the same program posts, not regenerated.
+    let mount = LoadMachine::builtin(&world, MICROARC).expect("machine");
+    History::default().execute(&world, mount);
+    assert_eq!(live(&world), 0);
+    assert_eq!(post(&world, "back", TORMACH).unwrap_or_else(|e| panic!("posts: {e}")), nc);
 }

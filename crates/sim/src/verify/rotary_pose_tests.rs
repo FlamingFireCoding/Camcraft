@@ -7,6 +7,7 @@
 //! own fixtures: a round shaft with a round flange; no vendor material.
 
 use super::*;
+use super::super::rotary_pose::rotary_turns_matter;
 use crate::cl::tilt_chain::Chain;
 use crate::cl::{axis_to_angles, Move};
 
@@ -253,6 +254,27 @@ fn a_c_axis_move_leaves_no_known_words() {
     p.moves[1].rotary = Some(0.0);
     let w = rotary_hits_on(&RotaryTurns::LoneA, &p, &x_axis, None, &flanged(), &tool(10.0), &law);
     assert_eq!(w, vec![Warning::Gouge { at: 1 }]);
+}
+
+#[test]
+fn a_verdict_holds_on_every_chain_only_where_each_turns_the_same_arc() {
+    let all = [RotaryTurns::Letters, RotaryTurns::LoneA, a_outer()];
+    let matter = |axes: &[[f64; 3]]| all.each_ref().map(|t| rotary_turns_matter(t, &path_of(0.0, axes)));
+    // Over the top with B 0 on both sides, and a held lean along X.
+    assert_eq!(matter(&[radial(20.0), radial(60.0), radial(150.0)]), [false; 3]);
+    let lean = [0.5, 0.0, 0.75f64.sqrt()];
+    assert_eq!(matter(&[lean, lean]), [false; 3]);
+    // The jump of B at Y, the way round underneath, a half turn, a turn
+    // about Y, and a lean that A turns.
+    assert_eq!(matter(&onto_y()), [true; 3]);
+    assert_eq!(matter(&[radial(10.0), radial(-10.0)]), [true; 3]);
+    assert_eq!(matter(&[radial(0.0), radial(180.0)]), [true; 3]);
+    assert_eq!(matter(&[[0.0, 0.0, 1.0], lean]), [true; 3]);
+    let s = 0.5f64.sqrt();
+    assert_eq!(matter(&[lean, [0.5, -s, 0.5]]), [true; 3]);
+    let mut c = path_of(0.0, &[radial(20.0), radial(60.0)]);
+    c.moves[1].rotary = Some(5.0);
+    assert!(all.iter().all(|t| rotary_turns_matter(t, &c)));
 }
 
 #[test]

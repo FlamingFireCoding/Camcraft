@@ -220,18 +220,17 @@ carve, and one shrunk interval on the cells past the pre-filter. A named flute v
 
 ## #7667 - the rotary verify reads the letters that the post writes
 
-**Found.** With main after #7508 (Rotary Contour rings on non-round
-parts), the flute read gave 10 `Gouge` findings on
-`rotary_contour_rings_hold_the_stepover_on_an_ellipsoid`, one at each
-ring step that ends on the axis ±Y. The pose letters jump there: A
--84.375 B 0 at the start, A -90 B 180 at the end (B is free at A = ±90,
-and `atan2` reads one side as 0 and the other as 180). The law lerped
-the letters, so the axis leaned up to 3.3 degrees along X and the flute
-stood 0.152 mm in the part. With the axis turned about X the same steps
-are 0.006 to 0.008 mm clear.
+**Found.** With main after #7508 (Rotary Contour rings on non-round parts),
+the flute read gave 10 `Gouge` findings on
+`rotary_contour_rings_hold_the_stepover_on_an_ellipsoid`, one at each ring
+step that ends on the axis ±Y. The pose letters jump there: A -84.375 B 0 at
+the start, A -90 B 180 at the end (B is free at A = ±90, and `atan2` reads
+one side as 0 and the other as 180). The law lerped the letters, so the axis
+leaned up to 3.3 degrees along X and the flute stood 0.152 mm in the part.
+With the axis turned about X the same steps are 0.006 to 0.008 mm clear.
 
-**Which motion is the real one depends on the machine.** The stream
-carries `axis_to_angles` as it is, B 180 included. Then:
+**Which motion is the real one depends on the machine.** The stream carries
+`axis_to_angles` as it is, B 180 included. Then:
 
 | Machine | What the posts write in the cut | Does B turn? |
 |---|---|---|
@@ -241,68 +240,83 @@ carries `axis_to_angles` as it is, B 180 included. Then:
 | Nest not stated, other letters, no machine | not known | taken as yes |
 
 Other shipped paths to a turned pose are read by the letters, as on main:
-the Haas trunnion pass (an A along X that carries a rotary along Z) and
-the index rapids that Mach4 writes before a cut. So the 10 findings are
-false on the A-only machine and true on a B-outer pair.
+the Haas trunnion pass (an A along X that carries a rotary along Z) and the
+index rapids that Mach4 writes before a cut. So the 10 findings are false on
+the A-only machine and true on a B-outer pair.
 
 **Chosen.** One rule: the verify reads the words that the post writes
 (`verify::rotary_pose`). `operation::rotary_turns` names them from the
-setup's machine; the law steps them over the path as the post does and
-lerps each word on its own line. The same poses go to every check of the
-law (flute, shank, holder, sweep, rapid). Verify and post agree because
-they share the code or its rule: `Chain::solve` with the held joints for
-the pair, `cl::x_tool_angle` (moved out of the machine check, which reads
-it too) with the posts' own rounding for the lone A.
+setup's machine; the law steps them over the path as the post does and lerps
+each word on its own line. The same poses go to every check of the law
+(flute, shank, holder, sweep, rapid). Verify and post agree because they
+share the code or its rule: `Chain::solve` with the held joints for the
+pair, `cl::x_tool_angle` (moved out of the machine check, which reads it
+too) with the posts' own rounding for the lone A.
 
-**Fail closed.** Where the words are not known - the last table row, a
-pose out of the rotary's reach, joints out of the travel, no continuous
-branch, a C-axis live-tool move - the letters are lerped as on main, so no
-finding of main is taken away there.
+**Fail closed.** Where the words are not known - the last table row, a pose
+out of the rotary's reach, joints out of the travel, no continuous branch, a
+C-axis live-tool move - the letters are lerped as on main, so no finding of
+main is taken away there.
 
-**Two arcs where the posts can differ.** The machine does not name its
-post. Tormach, Haas and LinuxCNC write one angle about X, counted on the
-short way, also on a machine that has a second rotary; Fanuc and Doosan
-write the joints. So on an A-outer pair a move is read by the joints and,
-where these turn B or turn A another way round, by the one angle too: a
-rapid from 170 to -170 about X turns the joints 340 degrees over the top
-and the one angle 20 degrees underneath. A half turn in one move (180
-degrees within 0.01) is read by the letters and on both sides: Fanuc and
-Doosan write A-90 then A90, the others round, where float dust picks the
-side. The other arc is judged on a copy of the field, so it adds findings
-and takes no standing stock away. The stamp carries the machine's turns
-and needs no post: the verdict covers both kinds.
+**Two arcs where the posts can differ.** The machine does not name its post.
+Tormach, Haas and LinuxCNC write one angle about X, counted on the short
+way, also on a machine that has a second rotary; Fanuc and Doosan write the
+joints. So on an A-outer pair a move is read by the joints and, where these
+turn B or turn A another way round, by the one angle too: a rapid from 170
+to -170 about X turns the joints 340 degrees over the top and the one angle
+20 degrees underneath. A half turn in one move (180 degrees within 0.01) is
+read as on that machine (the letters on a lone A, the joints on a pair) and
+on both sides: Fanuc and Doosan write A-90 then A90, the others round, where
+float dust picks the side. The other arc is judged on a copy of the field,
+so it adds findings and takes no standing stock away. So on these two
+machines the verdict covers both kinds of post.
 
 **The A-outer pair still reports its branch change.** On 200 degrees of
 travel a whole ring cannot stay on one branch; the block that comes back
-upright writes A0 B0 from A-174 B180, and that turn of B is in the
-posted words. The post refuses such a program already.
+upright writes A0 B0 from A-174 B180, and that turn of B is in the posted
+words. The post refuses such a program already.
 
-**The stamp.** A rotary cache judged before the flute read may hold a
-clean verdict on a program that gouges, so each rotary kind reads Stale
-once (`stamp_7575`). The salt carries the turns too: a program judged
-clean on an A-only machine must not post on a pair with B outer.
+**The machine is judged live.** A machine is no part of an operation's stamp
+(the M2.3 law: "load the roomy one and the same program still posts"); the
+post's gate reads it here and now. The chain follows that law:
+`operation::rotary_live` runs the radial law again on the chain that is
+mounted now, for the post, the verify tool and the operation rows alike (the
+live read of #5769). It runs only for a path with a move that two chains can
+turn differently (`verify::rotary_turns_matter`), keeps each verdict by
+stamp, path and chain, only adds findings, and fails closed when the inputs
+cannot be read. So a program judged clean on an A-only machine is refused on
+a pair with B outer and posts again on the first machine, with no
+regenerate. A finding of the generate stands until the next generate.
 
-**Dropped.** Holding B at A = ±90 for every machine (the first head of
-this refresh, `f9ed70caf7`): it hid the real B turn of a B-outer pair,
-the shank finding of main with it, and the program posted. Holding B in
-the pose itself, before post and verify read it: it changes the posted
-program of every 5-axis machine; it stays a possible later improvement,
-as such a pair now refuses these rings. Loosening the flute budget.
+**The stamp.** A rotary cache judged before the flute read may hold a clean
+verdict on a program that gouges, so each rotary kind reads Stale once
+(`stamp_7575`). The four example projects with a rotary operation are
+stamped again; their programs do not change.
+
+**Dropped.** Holding B at A = ±90 for every machine (the first head of this
+refresh, `f9ed70caf7`): it hid the real B turn of a B-outer pair, the shank
+finding of main with it, and the program posted. Holding B in the pose
+itself, before post and verify read it: it changes the posted program of
+every 5-axis machine; it stays a possible later improvement, as such a pair
+now refuses these rings. The chain in the stamp: it made a program out of
+date for each other machine, against the M2.3 law, and seven tests of main
+said so. Loosening the flute budget.
 
 **Limit.** On a pair with B outer, and on a machine whose chain is not
 known, a post that writes one angle about X turns another arc than the
-letters that are read, as on main. A post script of the user's own that
-turns an A-only machine by other words than one short-way angle is not
-read. The replay timeline turns the letters on an A-only machine, as
-before.
+letters that are read, as on main. A feed of half a turn whose letter B
+jumps carves the stock along the letters, as on main. A post script of the
+user's own that turns an A-only machine by other words than one short-way
+angle is not read. The replay timeline turns the letters on an A-only
+machine, as before.
 
-**Pins.** `verify::rotary_pose_tests` (flute and shank beside a wall on
-each chain, a flute really in it, a step across ±Y, A counting on, the
-refused poses, both sides of a half turn, the long and the short way of a
-pair, a C-axis move), `operation::rotary_turns` and `stamp_7575` tests,
-and end to end `operations::rotary_contour_chain`: the lone A posts without a B
-word, B outer reports 10 and the post refuses, A outer reports only
-where its joints turn B, and a changed chain is out of date.
+**Pins.** `verify::rotary_pose_tests` (flute and shank beside a wall on each
+chain, a flute really in it, a step across ±Y, A counting on, the refused
+poses, both sides of a half turn, the long and the short way of a pair, a
+C-axis move), `operation::rotary_turns` and `stamp_7575` tests, and end to
+end `operations::rotary_contour_chain`: the lone A posts without a B word, B
+outer reports 10 and the post refuses, A outer reports only where its joints
+turn B, and a changed chain is judged again.
 
-**Cost to change later.** Low. A machine whose post learns other words
-is one more arm of `RotaryTurns`.
+**Cost to change later.** Low. A machine whose post learns other words is
+one more arm of `RotaryTurns`.

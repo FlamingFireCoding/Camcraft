@@ -349,7 +349,7 @@ mod rest_op_tests;
 mod predrilled_entry_tests;
 #[cfg(test)]
 mod authored_law_tests;
-mod rotary_law; mod rotary_turns;
+mod rotary_law; mod rotary_live; mod rotary_turns;
 #[cfg(test)]
 mod rotary_leave_tests;
 #[cfg(test)]
