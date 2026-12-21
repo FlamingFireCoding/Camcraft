@@ -80,7 +80,7 @@ pub(super) fn rotary_into(
     (tolerance, excess): (f64, f64),
     (axis, turns): (Option<&crate::verify::RotaryAxis>, &verify::RotaryTurns),
 ) {
-    let hits = match axis
+    let run = || match axis
         .map(|a| verify::RotaryAxis { origin: a.origin, dir: a.dir })
         .or_else(|| crate::multiaxis::axis::fit(part).ok().map(|ax| verify::RotaryAxis { origin: ax.origin, dir: [ax.dir.x, ax.dir.y, ax.dir.z] }))
     {
@@ -109,6 +109,7 @@ pub(super) fn rotary_into(
                 .unwrap_or_default()
         }
     };
+    let hits = super::rotary_live::once(path, (part, stock), &format!("{cutter:?} {tolerance} {excess} {axis:?} {turns:?}"), run);
     for w in hits {
         if !warns.contains(&w) {
             warns.push(w);

@@ -283,10 +283,13 @@ post's gate reads it here and now. The chain follows that law:
 mounted now, for the post, the verify tool and the operation rows alike (the
 live read of #5769). It runs only for a path with a move that two chains can
 turn differently (`verify::rotary_turns_matter`), keeps each verdict by
-stamp, path and chain, only adds findings, and fails closed when the inputs
-cannot be read. So a program judged clean on an A-only machine is refused on
-a pair with B outer and posts again on the first machine, with no
-regenerate. A finding of the generate stands until the next generate.
+stamp, path and chain (a refused read is not kept), only adds findings, and
+fails closed when the inputs cannot be read. So a program judged clean on an
+A-only machine is refused on a pair with B outer and posts again on the
+first machine, with no regenerate. A finding of the generate stands until
+the next generate. The law's runs are remembered by their full input for all
+threads, so the read after a generate on the same machine costs no second
+run.
 
 **The stamp.** A rotary cache judged before the flute read may hold a clean
 verdict on a program that gouges, so each rotary kind reads Stale once
@@ -308,12 +311,15 @@ letters that are read, as on main. A feed of half a turn whose letter B
 jumps carves the stock along the letters, as on main. A post script of the
 user's own that turns an A-only machine by other words than one short-way
 angle is not read. The replay timeline turns the letters on an A-only
-machine, as before.
+machine, as before. After a change of the machine, and after a document is
+opened, the first read of such a path runs the law on the thread that asks
+(0.1 to 1.9 s for each operation of 1,000 to 20,000 moves, measured on the
+catalog cases in a release build).
 
 **Pins.** `verify::rotary_pose_tests` (flute and shank beside a wall on each
 chain, a flute really in it, a step across ±Y, A counting on, the refused
 poses, both sides of a half turn, the long and the short way of a pair, a
-C-axis move), `operation::rotary_turns` and `stamp_7575` tests, and end to
+C-axis move), `operation::rotary_turns`, `rotary_live` and `stamp_7575` tests, and end to
 end `operations::rotary_contour_chain`: the lone A posts without a B word, B
 outer reports 10 and the post refuses, A outer reports only where its joints
 turn B, and a changed chain is judged again.
