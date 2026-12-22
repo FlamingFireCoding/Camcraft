@@ -81,3 +81,81 @@ fn an_unused_own_block_edit_does_not_move_a_carried_stock_op() {
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 22.0 }, at1).expect("Setup1 stock"));
     assert!(!fresh(&world, "Face2"), "the carried stock moves the stamp: the op stands on the carried box");
 }
+/// #8175: a TILTED operation's stock heights read the same carried box.
+/// Setup2 carries Setup1's stock (Z -2..18) and keeps an unused own
+/// block Z -1..10. Turned 45 degrees about X, `fold_height` and
+/// `OpFrame::height_z_local` take Top/Bottom of Stock off the carried
+/// box's corners along the tool axis, never off the own block's.
+#[test]
+fn a_tilted_op_in_a_from_previous_setup_reads_the_carried_stock_heights() {
+    use camcraft_app::geometry::Aabb;
+    use camcraft_app::operation::{HeightReference, OpFrame, Tilt, fold_height};
+
+    let (world, mut h) = document(17.5);
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    let unused = Location { pos: Point3::new(0.0, 0.0, -1.0), ..Default::default() };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 11.0 }, unused).expect("Setup2 stock"));
+    pick(&world, &mut h, StockSource::FromPrevious);
+
+    let tilt = Tilt { basis_version: 1, a_deg: 45.0, b_deg: 0.0, origin: [0.0, 0.0, 0.0] };
+    let frame = tilt.frame().expect("A45 states a direction");
+    // The box's extremes along the tool axis are at its corners.
+    let span = |b: Aabb| {
+        let zs = (0..8usize).map(|i| {
+            let p = Point3::new([b.min.x, b.max.x][i >> 2 & 1], [b.min.y, b.max.y][i >> 1 & 1], [b.min.z, b.max.z][i & 1]);
+            frame.z_local(p)
+        });
+        zs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)))
+    };
+    let carried = span(setup_stock::effective_stock_aabb(&world, Some("Setup2")).expect("carried box"));
+    let own = span(camcraft_app::model::stock_world_aabb_for(&world, Some("Setup2")).expect("own block"));
+    assert!((carried.0 - own.0).abs() > 0.5 && (carried.1 - own.1).abs() > 0.5, "the fixture tells the boxes apart: {carried:?} {own:?}");
+
+    let at = |reference| Height { reference, offset: 0.0 };
+    let opframe = OpFrame::new(Some("Setup2".into()), Some(tilt));
+    for (reference, want) in [(HeightReference::TopOfStock, carried.1), (HeightReference::BottomOfStock, carried.0)] {
+        let folded = fold_height(&world, Some("Setup2"), Some(&SrcRef::Stock), Some(&frame), at(reference)).expect("folded");
+        assert!(near(folded, want, 1e-9), "{reference:?}: fold {folded} must stand on the carried box {want}, not the own block {own:?}");
+        let local = opframe.height_z_local(&world, at(reference)).expect("local");
+        assert!(near(local, want, 1e-9), "{reference:?}: OpFrame {local} must stand on the carried box {want}, not the own block {own:?}");
+    }
+}
+
+/// #8175: a rotary operation's stock radius reads the carried stock too.
+/// A bar of radius 5 along X; Setup1's bar stock is d20, Setup2 carries
+/// it and keeps an unused own d12 bar. The stock radius about X is 10.
+#[test]
+fn a_rotary_op_in_a_from_previous_setup_reads_the_carried_stock_radius() {
+    use camcraft_app::geometry::{Mesh, Triangle, quat_from_axis_angle};
+
+    let ring = |x: f64, j: usize| {
+        let th = std::f64::consts::TAU * j as f64 / 72.0;
+        Point3::new(x, 5.0 * th.cos(), 5.0 * th.sin())
+    };
+    let mut bar = Vec::new();
+    for j in 0..72 {
+        let k = (j + 1) % 72;
+        bar.push(Triangle::new(ring(-16.0, j), ring(16.0, k), ring(16.0, j)));
+        bar.push(Triangle::new(ring(-16.0, j), ring(-16.0, k), ring(16.0, k)));
+        bar.push(Triangle::new(Point3::new(-16.0, 0.0, 0.0), ring(-16.0, k), ring(-16.0, j)));
+        bar.push(Triangle::new(Point3::new(16.0, 0.0, 0.0), ring(16.0, j), ring(16.0, k)));
+    }
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(bar)));
+    let along_x = Location { pos: Point3::new(-16.0, 0.0, 0.0), rot: quat_from_axis_angle(1, std::f64::consts::FRAC_PI_2) };
+    let rod = |d: f64| StockShape::Cylinder { diameter: d, height: 32.0 };
+    h.execute(&world, SetStock::new(&world, rod(20.0), along_x).expect("Setup1 stock"));
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("materialize Setup1"));
+    h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    h.execute(&world, SetStock::new(&world, rod(12.0), along_x).expect("Setup2 stock"));
+    pick(&world, &mut h, StockSource::FromPrevious);
+    assert!(setup_stock::carried_origin_stock(&world, Some("Setup2")).is_some(), "the carry resolves");
+
+    let src = SrcRef::Entity("bar".into());
+    let c = camcraft_app::operation::radial_context_about(&world, Some("Setup2"), &src, Some([1.0, 0.0, 0.0])).expect("radial context");
+    assert!(near(c.part_rho, 5.0, 1e-6), "the bar's radius: {}", c.part_rho);
+    let rho = c.stock_rho.expect("a stock radius");
+    assert!(near(rho, 10.0, 1e-6), "the stock radius must be the carried d20 bar's 10, not the own d12 block's 6: {rho}");
+}
