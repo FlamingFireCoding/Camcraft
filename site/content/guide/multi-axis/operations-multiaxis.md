@@ -318,6 +318,34 @@ ring after ring, and the next operation unwinds it. This costs cycle time: at
 an A rate of 360 degrees a minute, each ring takes at least one minute. The
 program's note states the turns.
 
+### Height cylinders of the rotary kinds
+
+A height that is a radius about the rotation axis shows in the 3D view as a
+see-through cylinder about that axis. It has the colour of its height
+(Clearance, Retract, Top, Bottom), a circle at each end, lines along its
+length, a light fill and a name tag. It starts a little before the stock and
+stops a little after it. With no stock it spans the model.
+
+- On Rotary Contour, Rotary Parallel and Rotary Offset the cylinder stands
+  where the **tool tip** goes. A height with no radius is a Z, and it shows
+  as a flat plane. While **Clearance radius** is on, the rapid moves use that
+  radius and not the Clearance Z above it on the page.
+- On Rotary Parallel with **Stock to leave**, the rapid moves and the links
+  stand the allowance further out than the cylinder. For example, with
+  0.5 mm to leave, a Clearance cylinder at 16.2 mm has its rapid moves at
+  16.7 mm.
+- On Rotary Flow and Rotary Guided the cylinder stands where the **ball
+  center** goes. The name tag and the heights key say "(ball center)".
+- Links hop at the lower of the two radii on Rotary Contour and Rotary
+  Parallel. If you set Retract above Clearance there, its cylinder shows at
+  the Clearance radius.
+- The cylinder follows a value while you edit it. The heights key gives the
+  value with an "R".
+- A click goes through the cylinder to the part. The cylinder changes no
+  toolpath.
+- If the view shows no cylinder, the axis or the radius cannot be read. For
+  example, "Stock OD" needs a stock.
+
 ## Rotary Parallel
 
 <!-- catalog:examples:start -->
@@ -334,7 +362,9 @@ around the turn. Choose it for a bar lying on the table.
 
 Settings as Rotary Contour, plus **Stepover** (Auto: by the scallop law,
 around the turn; a stated value is the spacing around the turn). Its
-heights are read as radii about the bar's axis.
+heights are read as radii about the bar's axis. The 3D view shows a
+set radius as a see-through cylinder (see
+[Height cylinders](#height-cylinders-of-the-rotary-kinds)).
 
 **Stock to leave** on the Passes tab (mm, 0 by default) leaves a radial
 allowance on the part, as on Rotary Flow (see
@@ -372,7 +402,39 @@ before Rotary Contour or Rotary Parallel.
 | Passes | Strategy | Auto (Zigzag, Waterline, Adaptive, Offset rings) |
 | Passes | Lead / lag / max tilt | 0 / 0 / 90 |
 | Passes | Tolerance | 0.05 (the verify budget) |
-| Lead in / Lead out | Entry | Plunge, down the radial |
+| Lead in / Lead out | Entry | Plunge, down the radial (also Ramp, Helix, Arc) |
+| Lead in / Lead out | Level end | Straight lift (also Arc) |
+
+**Entry and level end.** With **Entry** set to **Plunge**, each level starts
+with a dive down the radial into the stock. **Ramp** and **Helix** go down
+into each level along the cut or around a bore. The ramp angle and the
+helix angle are true angles at the tool tip, at the radius of each level,
+not on the unwrapped sheet, so no part of an entry is steeper than the
+angle you set (the ball centre, farther out, is shallower). A helix set
+by its pitch keeps that drop per turn. A Ramp with no angle of its own
+zig-zags at the level-to-level ramp angle. With **Entry** set to
+**Plunge**, nothing is mapped: a Keep down level link that ramps along a
+ring keeps its level-to-level ramp angle as measured on the unwrapped
+sheet.
+With **Level end** set to **Arc**, each level ends with a quarter arc that
+rises along its last cut, instead of a straight lift. Its radius is the arc
+radius, or the tool diameter when no arc radius is set.
+
+Each entry and each lead-out must fit in the area that the level has
+cleared, below the clearance radius, and clear of the part in the posed
+program. Where one does not fit, that level keeps the plunge or the
+straight lift. The status line names the level by its radius and gives
+the reason, for example "level R 12.000: lead-out: the arc's lead room is
+blocked - a straight lift instead". If an entry or lead-out comes too
+close to the part in the posed program (the ball, or the tool above it
+along its pose, leaning with any lead or lag: its flutes, its shank and
+its holder at their own diameters, or the tool's drawn neck and modelled
+holder body where it has them), every level uses the plunge and the
+straight lift, and the status line says why. That program is checked the
+same way; if it fails too, the operation is refused with both reasons. **Level end: Arc** is
+available on Rotary Offset only. Over MCP it is the operation parameter
+`links.approach.level_exit_arc` (`true` for the arc). The project file
+writes this key only when the arc is on.
 
 With **Strategy** set to **Zigzag**, each level finishes its walls with a closing
 ring. This removes the cusps between row ends on flats and other walls
@@ -474,7 +536,7 @@ pass's leaned pose in the air, above the part, and plunges under it.
 
 | Tab | Setting | Default |
 |---|---|---|
-| Heights | Clearance radius | 25 above the stock top, read as a ball-center radius about the axis |
+| Heights | Clearance radius | 25 above the stock top, read as a ball-center radius about the axis; it shows as a [cylinder](#height-cylinders-of-the-rotary-kinds) |
 | Heights | Retract radius | off: links at the clearance radius |
 | Passes | Rotation axis | follows the machine |
 | Passes | Lateral shift | 0: the ball stands over the axis |
@@ -513,8 +575,8 @@ the allowance. The NC program still states the tip of the real ball.
   generate.
 - The Notes give the allowance.
 - The clearance and retract radii are ball-center radii, so they do not
-  change. On Rotary Parallel they are tip radii: the links then stand the
-  allowance further out.
+  change. On Rotary Parallel they are tip radii: the rapid moves and the
+  links then stand the allowance further out.
 - On Rotary Parallel, a stated radial band holds the cut: the passes stay
   between the stated Top R and Bottom R with the allowance. If a pass
   cannot stay in the band, the operation is refused and the move is
@@ -694,7 +756,7 @@ the same way.
 
 | Tab | Setting | Default |
 |---|---|---|
-| Heights | Clearance radius | 25 above the stock top, read as a ball-center radius about the axis |
+| Heights | Clearance radius | 25 above the stock top, read as a ball-center radius about the axis; it shows as a [cylinder](#height-cylinders-of-the-rotary-kinds) |
 | Heights | Retract radius | off: links at the clearance radius |
 | Passes | Rotation axis | follows the machine |
 | Passes | Lateral shift | 0: the ball stands over the axis |

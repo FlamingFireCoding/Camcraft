@@ -80,6 +80,9 @@ mod radial_band;
 mod radial_guard;
 pub mod rotary;
 pub mod rotary_offset;
+mod rotary_offset_column;
+mod rotary_offset_entry;
+mod rotary_offset_tool;
 mod rotary_uncut;
 mod rotary_uncut_surface;
 pub mod radial_drop;
@@ -144,6 +147,8 @@ pub mod rotary_pick;
 mod rotary_side_column;
 pub mod rotary_side_drop;
 #[cfg(test)]
+mod rotary_side_column_tests;
+#[cfg(test)]
 mod rotary_side_drop_tests;
 mod wrap_exit;
 mod retip;
@@ -154,6 +159,8 @@ mod rotary_contour_ring;
 mod rotary_contour_rings;
 // #7470: the radial stepdown's levels and air test.
 mod rotary_ladder;
+mod rotary_parallel_dense;
+mod rotary_parallel_ladder;
 pub mod ruling;
 pub mod stamp_link;
 pub mod rotary_keepout;
@@ -194,6 +201,8 @@ pub use rotary_flow_pair::side_turns;
 // #7407: the rotary finishes kept clear of 'Do not touch' items.
 pub use rotary_avoid::{rotary_guided_avoiding, rotary_parallel_over_stated_avoiding};
 pub use rotary_offset::{rotary_offset, rotary_offset_developed, rotary_offset_in, rotary_offset_radial, rotary_offset_stated};
+pub use rotary_offset_tool::rotary_offset_stated_tool;
+pub use rotary_offset_column::ToolColumn;
 pub use stamp_link::{guard_turns, link_swings, LINK_TURN_DEG};
 pub use stamp_rapid::rapid_in_air;
 pub use swarf::{swarf5d, swarf5d_advanced};
@@ -204,3 +213,4 @@ pub use rotary_flow_ladder::{
     rotary_flow_held_level, rotary_flow_ladder, rotary_flow_ladder_by, rotary_flow_levels, rotary_flow_levels_by, AirRead, Levels,
 };
 pub use rotary_ladder::{allowances, check_ladder, level_floors, Ladder, MAX_LEVELS};
+pub use rotary_parallel_ladder::{rotary_parallel_held_level, rotary_parallel_ladder, rotary_parallel_levels, ParallelJob};
