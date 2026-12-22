@@ -84,9 +84,11 @@
 6. **Refused by name for a flat or bull-nose tool** (pinned in
    `rotary_flow_shaped_tests.rs` and through the app in
    `tests/rotary_flow_flat_tool.rs`): a stock to leave, "Do not touch"
-   items, a stepdown (or max passes), a pass lead, a lead or lag angle, a
-   lateral shift, and the Spiral and Spiral lap link styles (their ramps
-   and helix arcs are planned for a ball). The app reads Flow's settings by
+   items, a pass lead, a lead or lag angle and a lateral shift. (This
+   slice also refused a stepdown and the Spiral and Spiral lap link
+   styles; #8246 lifts both: each spiral point and each stepdown level is
+   seated and proved by this seat, a level also held over its floor -
+   `docs/decisions/8246-flow-flat-spiral.md`.) The app reads Flow's settings by
    the names the project file gives them (`tool_law_shaped.rs`, `FLOW`),
    with slice 1's rule: a setting the list does not know, or a key nested
    in a known one that the list does not know, is refused by name.
@@ -130,9 +132,9 @@ blocks lifting the rotary rest-law hold for the bull nose.
 
 - Measuring the rest of the program so that it can post: slice 1's
   follow-up (the rotary rest law for the flat cutter), unchanged here.
-- The spiral link styles, stepdown, lead and lag, lateral shift and stock
-  to leave for a flat tool: each needs its own proof for the shaped
-  cutter.
+- Lead and lag, lateral shift and stock to leave for a flat tool: each
+  needs its own proof for the shaped cutter. (The spiral link styles and
+  the stepdown were dropped here too; #8246 carries them.)
 - Splitting the `B` wrap (a part turned about Y): no move short enough
   makes the letters follow the circle there; it is refused.
 - Joining the seat's pieces of a plunge: they stay in pieces (correct, only

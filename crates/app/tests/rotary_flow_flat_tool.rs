@@ -6,6 +6,7 @@
 //! gouge that law lets pass: no gouge, no "not judged", and the rest -
 //! not measured yet for a flat tool - holds the post by name. The
 //! settings the slice does not prove refuse by name through the app.
+//! #8246: the spiral link styles and the stepdown, judged the same way.
 //!
 //! Provenance: our own fixtures (a turned bar with a taper, a stadium bar).
 //! Gate map (#7523): covers app::operation, sim::verify, motion::multiaxis.
@@ -184,16 +185,42 @@ fn the_settings_the_seat_does_not_prove_are_refused_by_name_through_the_app() {
     let leave = |o: &mut OpParams| if let OpParams::RotaryFlow { stock_to_leave, .. } = o { *stock_to_leave = 0.2 };
     let lead = |o: &mut OpParams| if let OpParams::RotaryFlow { lead_deg, .. } = o { *lead_deg = 5.0 };
     let shift = |o: &mut OpParams| if let OpParams::RotaryFlow { lateral_shift, .. } = o { *lateral_shift = 0.5 };
-    let lap = |o: &mut OpParams| if let OpParams::RotaryFlow { link_style, .. } = o { *link_style = RotaryLinkStyle::SpiralLap };
-    let down = |o: &mut OpParams| if let OpParams::RotaryFlow { stepdown, .. } = o { *stepdown = Some(0.5) };
+    // #8246: each refusal holds under a spiral style and a stepdown too.
+    let down = |o: &mut OpParams| if let OpParams::RotaryFlow { stepdown, link_style, .. } = o { (*stepdown, *link_style) = (Some(0.5), RotaryLinkStyle::Spiral) };
+    let both = |f: &dyn Fn(&mut OpParams)| with(&|o: &mut OpParams| { down(o); f(o) });
     for (tool, op, want) in [
         ("EM-0600-4FL", with(&leave), "Rotary Flow with a flat end mill: a stock to leave"),
         ("BB-0600-R1", with(&lead), "Rotary Flow with a bull-nose tool: a lead or lag angle"),
         ("EM-0600-4FL", with(&shift), "Rotary Flow with a flat end mill: a lateral shift"),
-        ("EM-0600-4FL", with(&lap), "Rotary Flow with a flat end mill: a spiral link style"),
-        ("BB-0600-R1", with(&down), "Rotary Flow with a bull-nose tool: a stepdown"),
+        ("EM-0600-4FL", both(&leave), "Rotary Flow with a flat end mill: a stock to leave"),
+        ("BB-0600-R1", both(&lead), "Rotary Flow with a bull-nose tool: a lead or lag angle"),
+        ("BB-0600-R1", both(&shift), "Rotary Flow with a bull-nose tool: a lateral shift"),
     ] {
         let msg = refusal(tool, op);
         assert!(msg.contains(want), "{want}: {msg}");
+    }
+}
+
+/// #8246: each spiral link style, and a stepdown with the Lift style and
+/// with a spiral style, generate through the app with a flat end mill
+/// and a bull nose, judged on the real cutter: no gouge, and the post
+/// held by the rest that is not measured.
+#[test]
+fn a_flat_end_mill_and_a_bull_nose_flow_with_a_spiral_and_a_stepdown_judged_on_their_real_shape() {
+    let with = |style: RotaryLinkStyle, step: Option<f64>| {
+        let mut op = flow();
+        if let OpParams::RotaryFlow { link_style, stepdown, .. } = &mut op {
+            (*link_style, *stepdown) = (style, step);
+        }
+        op
+    };
+    for tool in ["EM-0600-4FL", "BB-0600-R1"] {
+        for (style, step) in [(RotaryLinkStyle::Spiral, None), (RotaryLinkStyle::SpiralLap, None), (RotaryLinkStyle::Lift, Some(0.2)), (RotaryLinkStyle::Spiral, Some(0.2))] {
+            let c = run(tool, with(style, step), turned_bar()).unwrap_or_else(|e| panic!("{tool}, {style:?}, {step:?} generates: {e}"));
+            judged_clean_and_held(&c, tool);
+            if step.is_some() {
+                assert!(c.path.notes.iter().any(|n| n.contains("level 1 of")), "{tool}, {style:?}: the ladder's levels: {:?}", c.path.notes);
+            }
+        }
     }
 }
