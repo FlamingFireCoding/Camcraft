@@ -327,7 +327,6 @@ pub(super) fn solid(
         .into_iter()
         .copied()
         .collect();
-        // #8172: a negative leave grants its depth radially, never at the tip.
         for w in super::solid_hits_undersize(path, f, cutter, &law, &zones, cx.tightened(cx.gouge_tol)) {
             if !warns.contains(&w) {
                 warns.push(w);

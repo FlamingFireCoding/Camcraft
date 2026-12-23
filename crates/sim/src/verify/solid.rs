@@ -126,12 +126,9 @@ pub fn solid_hits_relieved(
     judged(path, facets, cutter, law, Exemptions { reliefs, ..Exemptions::none() })
 }
 
-/// [`solid_hits_relieved`] with the edge's tip held to `tip` (#8172): an
-/// undersize wall's [`SolidLaw::allow`] grants its depth radially only,
-/// never into a floor. `tip` above `allow` grants no more than `allow`.
-pub fn solid_hits_undersize(
-    path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw, reliefs: &[CornerReliefZone], tip: f64,
-) -> Vec<Warning> {
+/// [`solid_hits_relieved`] with the edge's tip held to `tip` (#8172, at most `allow`): an
+/// undersize wall's [`SolidLaw::allow`] grants its depth radially only, never into a floor.
+pub fn solid_hits_undersize(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw, reliefs: &[CornerReliefZone], tip: f64) -> Vec<Warning> {
     judged(path, facets, cutter, law, Exemptions { reliefs, tip: Some(tip), ..Exemptions::none() })
 }
 
@@ -194,8 +191,7 @@ struct Exemptions<'a> {
     /// The edge's penetration budget on a [`envelope_rapid_hits`] rapid
     /// out of a cut: the finish tolerance (0 for none).
     edge_out_of_cut: f64,
-    /// The edge's tip allowance, apart from the radial one (#8172).
-    tip: Option<f64>,
+    tip: Option<f64>, // #8172: the edge's tip allowance, apart from the radial one
 }
 
 impl<'a> Exemptions<'a> {
