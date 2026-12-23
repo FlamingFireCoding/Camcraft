@@ -15,7 +15,8 @@ use serde_json::Value;
 use crate::machining2d::GenError;
 use crate::cl::Toolpath;
 use crate::geometry::{Point3, Triangle};
-use crate::multiaxis::{Axis, AxisControl, Ladder, PriorCut, RotaryFlowParams, ShapedCutter, ShapedOptions};
+use crate::multiaxis::axis::Axis;
+use crate::multiaxis::{AxisControl, Ladder, PriorCut, RotaryFlowParams, ShapedCutter, ShapedOptions};
 use crate::operation::OpParams;
 
 /// The settings the seat reads (from the params the kernel takes) or
