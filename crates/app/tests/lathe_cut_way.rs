@@ -192,6 +192,23 @@ fn a_ride_toward_the_free_end_with_orientation_2_is_refused_by_name() {
     q1.orientation = Some(1);
     let e = posting::nose::posted_path(&rough(), TN, &q1, &toward, [0.0; 3]).expect_err("a -Z ride with a +Z insert");
     assert!(e.contains("toward the chuck") && e.contains("-Z") && e.contains("is orientation 1"), "{e}");
+    // A feed that lifts off the material toward +Z (an exit pick's move
+    // away from the cut) leads with no Z side; one that holds its radius
+    // toward +Z does.
+    let mut lifted = toward.clone();
+    let end = lifted.moves.last().copied().expect("moves");
+    let lift = |dr: f64| camcraft_app::cl::Move {
+        kind: MoveKind::Feed,
+        from: end.to,
+        to: Point3::new(end.to.x, end.to.y + dr, end.to.z + 3.0),
+        feed: Some(80.0),
+        ..end
+    };
+    lifted.moves.push(lift(1.0));
+    posting::nose::posted_path(&rough(), TN, &q2, &lifted, [0.0; 3]).expect("a lift-off leads with no Z side");
+    lifted.moves.pop();
+    lifted.moves.push(lift(0.0));
+    posting::nose::posted_path(&rough(), TN, &q2, &lifted, [0.0; 3]).expect_err("a feed along its radius toward +Z leads with +Z");
 }
 
 #[test]
