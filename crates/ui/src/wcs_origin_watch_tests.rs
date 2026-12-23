@@ -126,3 +126,21 @@ fn a_part_move_of_a_cylinder_stock_says_bounds() {
     assert!(near(origin(&st), [was[0] + 10.0, was[1], was[2]]), "{}", st.status);
     assert!(st.status.contains("G54 moved with the stock") && st.status.contains("(the corner of the cylinder's bounds)"), "{}", st.status);
 }
+
+/// A re-import that lands from the import worker (outside the command
+/// queue) and rewrites a from-model stock names the origin it carried.
+#[test]
+fn a_worker_reimport_names_the_origin_it_carried() {
+    let cube = |x: f64| camcraft_app::geometry::cube(camcraft_app::geometry::Point3::ZERO, camcraft_app::geometry::Point3::new(x, 30.0, 10.0));
+    let mut st = State::new();
+    st.land_import_for_test("part.stl".into(), camcraft_app::commands::ImportModel::from_mesh("part", cube(50.0)));
+    let stock = camcraft_app::commands::SetStock::new(&st.world, StockShape::FromModel { source: "part".into() }, Default::default());
+    st.history.execute(&st.world, stock.expect("stock from part"));
+    let at = camcraft_app::commands::SetWcsOrigin::on_stock_point(&st.world, None, [2, 2, 2], camcraft_app::geometry::IDENTITY_Q);
+    st.history.execute(&st.world, at.expect("max corner"));
+    let was = origin(&st);
+    st.land_import_for_test("part.stl".into(), camcraft_app::commands::ImportModel::from_mesh("part", cube(80.0)));
+    assert!(st.status.starts_with("updated part"), "{}", st.status);
+    assert!(near(origin(&st), [was[0] + 30.0, was[1], was[2]]), "{was:?} -> {:?}: {}", origin(&st), st.status);
+    assert!(st.status.contains("G54 moved with the stock"), "{}", st.status);
+}
