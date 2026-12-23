@@ -108,15 +108,21 @@ const LEAD_EPS: f64 = 0.0005;
 /// The Z contacts the cuts of `path` lead with (#8351): a feed that runs
 /// along Z by more than [`LEAD_EPS`] and does not move off the material
 /// (outward on an OD ride, toward the axis in a bore) pushes that Z side
-/// of the nose into the cut. A rapid, a radial lead and a lift-off lead
-/// with no Z side.
+/// of the nose into the cut. A rapid, a radial lead, a lift-off lead and
+/// a feed in the air the rapids ride in (at or beyond their largest
+/// radius outside, at or inside the centred bar's radius in a bore: a
+/// pick's air feed) lead with no Z side.
 fn leading_contacts(path: &Toolpath, origin: [f64; 3], inside: bool) -> Vec<Contact> {
     let radius = |p: crate::geometry::Point3| (p.x - origin[0]).hypot(p.y - origin[1]);
+    let rapids = path.moves.iter().filter(|m| m.kind == MoveKind::Rapid).flat_map(|m| [radius(m.from), radius(m.to)]);
+    let air = if inside { rapids.fold(f64::INFINITY, f64::min) } else { rapids.fold(f64::NEG_INFINITY, f64::max) };
+    let in_air = |r: f64| if inside { r <= air + LEAD_EPS } else { r >= air - LEAD_EPS };
     let (mut plus, mut minus) = (false, false);
     for m in path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
+        let (r0, r1) = (radius(m.from), radius(m.to));
         let dz = m.to.z - m.from.z;
-        let off = if inside { radius(m.from) - radius(m.to) } else { radius(m.to) - radius(m.from) };
-        if dz.abs() > LEAD_EPS && off <= LEAD_EPS {
+        let off = if inside { r0 - r1 } else { r1 - r0 };
+        if dz.abs() > LEAD_EPS && off <= LEAD_EPS && !(in_air(r0) && in_air(r1)) {
             plus |= dz > 0.0;
             minus |= dz < 0.0;
         }

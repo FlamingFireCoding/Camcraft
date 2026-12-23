@@ -55,7 +55,10 @@ fn a_bored_op_runs_clean_in_the_document() {
     for m in t.moves.iter().filter(|m| m.kind == camcraft_app::cl::MoveKind::Rapid) {
         assert!((rho(m.to) - (5.0 - D * 0.5)).abs() < 1e-6, "a boring rapid off the bar's centred line: {:?}", m.to);
     }
-    assert!((feeds.last().unwrap().to.z - 40.0).abs() < 0.05, "the ride spends the window's top");
+    // #8351: the default bar (orientation 3) leads with -Z: it rides
+    // from the window's top toward the chuck and spends its bottom.
+    assert!((feeds[0].to.z - 40.0).abs() < 0.05, "the ride starts at the window's top: {:?}", feeds[0]);
+    assert!((feeds.last().unwrap().to.z + 10.0).abs() < 0.05, "the ride spends the window's bottom");
     assert!(t.is_chained(), "the chain holds");
 }
 
@@ -131,7 +134,13 @@ fn a_bar_whose_shank_outgrows_its_head_is_judged_by_its_full_shank() {
     let c = cache(&world, "BR1").expect("cached");
     let r0 = rho(c.path.moves[0].to);
     assert!((r0 - 5.0).abs() < 1e-6, "the kernel centres the whole bar, nose r 5: {r0}");
-    assert!(c.warnings.contains(&camcraft_app::verify::Warning::RapidInStock { at: 0 }), "the shank rode through the pilot wall: {:?}", c.warnings);
+    // #8351: the default bar rapids in only to the window's top, so the
+    // shank meets the pilot wall on the ride down: convicted either way.
+    let convicted = c.warnings.iter().any(|w| {
+        matches!(w, camcraft_app::verify::Warning::RapidInStock { at: 0 })
+            || matches!(w, camcraft_app::verify::Warning::ShankHit { part: true, .. })
+    });
+    assert!(convicted, "the shank rode through the pilot wall: {:?}", c.warnings);
 }
 
 #[test]

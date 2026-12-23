@@ -192,23 +192,31 @@ fn a_ride_toward_the_free_end_with_orientation_2_is_refused_by_name() {
     q1.orientation = Some(1);
     let e = posting::nose::posted_path(&rough(), TN, &q1, &toward, [0.0; 3]).expect_err("a -Z ride with a +Z insert");
     assert!(e.contains("toward the chuck") && e.contains("-Z") && e.contains("is orientation 1"), "{e}");
-    // A feed that lifts off the material toward +Z (an exit pick's move
-    // away from the cut) leads with no Z side; one that holds its radius
-    // toward +Z does.
-    let mut lifted = toward.clone();
-    let end = lifted.moves.last().copied().expect("moves");
-    let lift = |dr: f64| camcraft_app::cl::Move {
-        kind: MoveKind::Feed,
-        from: end.to,
-        to: Point3::new(end.to.x, end.to.y + dr, end.to.z + 3.0),
-        feed: Some(80.0),
-        ..end
+    // A feed that lifts off the material toward +Z leads with no Z side,
+    // nor does one along +Z in the air the rapids ride in (a pick's air
+    // feed); one along its radius toward +Z on the material does.
+    let end = toward.moves.last().copied().expect("moves");
+    let air = toward.moves.iter().filter(|m| m.kind == MoveKind::Rapid).map(|m| m.to.x.hypot(m.to.y)).fold(0.0, f64::max);
+    let with = |from: Point3, dr: f64| {
+        let mut t = toward.clone();
+        t.moves.push(camcraft_app::cl::Move {
+            kind: MoveKind::Feed,
+            from,
+            to: {
+                let k = 1.0 + dr / from.x.hypot(from.y); // dr outward along the radius
+                Point3::new(from.x * k, from.y * k, from.z + 3.0)
+            },
+            feed: Some(300.0),
+            ..end
+        });
+        t
     };
-    lifted.moves.push(lift(1.0));
-    posting::nose::posted_path(&rough(), TN, &q2, &lifted, [0.0; 3]).expect("a lift-off leads with no Z side");
-    lifted.moves.pop();
-    lifted.moves.push(lift(0.0));
-    posting::nose::posted_path(&rough(), TN, &q2, &lifted, [0.0; 3]).expect_err("a feed along its radius toward +Z leads with +Z");
+    let on = toward.moves.iter().rev().find(|m| m.kind == MoveKind::Feed && m.to.x.hypot(m.to.y) < air - 0.01).expect("a cut").to;
+    let k = air / on.x.hypot(on.y);
+    let aloft = Point3::new(on.x * k, on.y * k, on.z);
+    posting::nose::posted_path(&rough(), TN, &q2, &with(on, 1.0), [0.0; 3]).expect("a lift-off leads with no Z side");
+    posting::nose::posted_path(&rough(), TN, &q2, &with(aloft, 0.0), [0.0; 3]).expect("an air feed leads with no Z side");
+    posting::nose::posted_path(&rough(), TN, &q2, &with(on, 0.0), [0.0; 3]).expect_err("a cut along its radius toward +Z leads with +Z");
 }
 
 #[test]

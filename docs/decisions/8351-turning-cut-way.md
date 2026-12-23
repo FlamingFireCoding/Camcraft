@@ -24,12 +24,17 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
 - The post reads the path itself: a feed that runs along Z and does not
   move off the material (outward on an OD ride, toward the axis in a
   bore) leads with that Z side, and a lead the orientation cannot
-  present is refused by name with the orientations that fit. Facing
-  keeps its own contacts.
-- The generation stamp gets a byte only for a ride cut away from the
-  chuck. An orientation edit that flips the way marks the ride stale;
-  one that keeps it (2 to 6) does not, as #630 pinned. No stored stamp
-  of the default way moves.
+  present is refused by name with the orientations that fit. A feed in
+  the air the rapids ride in (at or beyond their radius outside, on the
+  centred bar's route in a bore: the air feeds of start and exit picks)
+  is not read. Facing keeps its own contacts.
+- The generation stamp gets a byte only for a ride cut toward the chuck.
+  Each ride stored before this change was cut away from the chuck, so a
+  stored ride of a tool that leads with -Z (the defaults) reads stale
+  and a Generate all regenerates it; a stored ride of a tool that leads
+  with +Z keeps its stamp, and its path is still right. An orientation
+  edit that flips the way marks the ride stale; one that keeps it (2 to
+  6) does not, as #630 pinned.
 
 **Why.** The issue's numbers: orientation 2 rode 480 mm toward the free
 end and 0 mm toward the chuck, with the trailing side of the insert.
@@ -37,10 +42,11 @@ Machine-tool practice starts a turning pass in front of the free end and
 feeds toward the chuck; the orientation chart says which side leads.
 
 **Considered and dropped.**
-- Marking every stored default-way ride stale (a byte for "toward the
-  chuck"). It would churn every stored lathe stamp. A stored ride of the
-  old walk is refused at the post by the lead check, with "generate the
-  operation again", so no wrong-way program posts either way.
+- A byte only for the way away from the chuck, so that no stored stamp
+  moves. A stored ride of the old walk would then read current: Generate
+  all would skip it, and only the post's lead check would refuse it. The
+  stale state is the true one, and the four committed turning examples
+  are rebuilt here anyway.
 - A field on each kernel's params struct. It touches 80 test literals
   for no reader; the kernels take the way through `*_way` functions, and
   the old entry points keep the walk away from the chuck.
@@ -49,9 +55,9 @@ feeds toward the chuck; the orientation chart says which side leads.
 
 **Open.** A lead-in at the window's top where the part runs on past it,
 and a ride whose bar runs past the window's top on the old walk, still
-move radially through bar beside the nose (#229). A start or exit pick
-that feeds along Z toward the side the tool does not lead, without
-lifting off, is refused by the lead check.
+move radially through bar beside the nose (#229). An OD pick's air feed along Z inside the rapids radius is read by
+the lead check as a cut, so one toward the side the tool does not lead
+is refused at the post.
 
 **Cost to change.** The way is one enum (`turning::CutWay`) chosen in one
 function (`posting::nose::cut_way`); the lead check is one function
