@@ -74,6 +74,8 @@ mod f0_wcs_rotation_control;
 mod f0_wcs_start;
 #[path = "../wcs_stock_anchor.rs"]
 mod f0_wcs_stock_anchor;
+#[path = "../wcs_stock_anchor_paths.rs"]
+mod f0_wcs_stock_anchor_paths;
 #[path = "../wcs_tilt.rs"]
 mod f0_wcs_tilt;
 #[path = "../wcs_view_pose.rs"]

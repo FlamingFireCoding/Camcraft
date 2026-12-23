@@ -4,14 +4,33 @@
 one of the 27 points of the stock box (an Origin page cell while the page
 anchors on the stock box, or MCP `set_wcs` with a `stock_point` and no
 offset) stores that point with the WCS: `schema::WcsStockAnchor` (the
-stock entity and the min/centre/max index on X, Y and Z). `SetStock`
-moves each origin anchored on its stock to the same point of the new box,
-in the same undo step, and the Stock page's status line names the old and
-the new place. A typed, picked, circle-centre or offset origin, and a cell
-on the model bounds, has no anchor and stays where it is. Any later
-placement of the WCS replaces the anchor (a typed origin clears it). The
-project file writes the anchor as an optional `stock_anchor` key on the
-WCS row; a file without the key opens with a fixed origin.
+stock entity and the min/centre/max index on X, Y and Z). Each command
+that writes a stock box moves each origin anchored on that stock to the
+same point of the new box, in the same undo step: `SetStock`, `MoveModel`
+(a stock that follows the part), `AlignPartToSetup` (a re-fitted stock)
+and `UpdateModel` (a re-import that rewrites a from-model stock). The
+Stock page's status line names the posted word (`G57`, not the entity
+name) with the old and the new place, and says "G54 stayed: moved off its
+point" for an anchored origin that something moved off its point. A
+typed, picked, circle-centre or offset origin, and a cell on the model
+bounds, has no anchor and stays where it is. A later placement that keeps
+the origin on its anchored point (the Origin page's turns, the angle
+fields' Apply, MCP `set_wcs` with that corner as `origin`) keeps the
+anchor; any other placement ends it. The undo of a setup delete or a WCS
+delete brings the anchor back with the origin. The Origin page brackets
+a compass cell only while the origin is on it (the live cell: the stored
+anchor with the origin on its point, or the #7665 position match); before
+any cell placed the origin no cell is bracketed. The project file writes
+the anchor as an optional `stock_anchor` key on the WCS row; a file
+without the key opens with a fixed origin.
+
+`face_to_size` with a new stock is the one exception: its Z values are
+program Z, measured from the origin as it stands, and it places the new
+box from them. An anchored origin that the new box would move along Z
+stays where it is and drops its anchor in the same undo step, so the post
+writes the final Z the user typed; the answer names it in
+`origins_fixed`. A move in X and Y only (the box changes size, the top
+stays) goes ahead.
 
 **Why.** The operator touches off on the corner that was chosen, not on a
 coordinate. A stored fixed point posts the part in the wrong place after a
@@ -31,13 +50,18 @@ the program true without a new question for the user.
   ignores it keeps the stored origin, which is the behaviour before this
   change.
 
-**Not covered here.** Commands that write the stock placement without
-`SetStock` (`MoveModel` carrying the stock, `AlignPartToSetup`) do not move
-an anchored origin; the origin then is no longer on the old point, so a
-later `SetStock` leaves it too. The compass bracket of a typed origin is
-unchanged (it still names the last clicked cell, the default-centre law
-pinned in the shell tests). A model-bounds anchor (following a moved
-model) is not stored.
+**Considered and dropped (review round).**
+- Letting `face_to_size` move the origin and computing the heights after
+  the move. The typed numbers would then mean another place than the
+  origin the user typed them against (typed final Z -1, posted Z-2).
+- Clearing the anchor, with a status line, on a part move, an alignment
+  or a re-import. Carrying it keeps the operator's corner true, as for
+  `SetStock`, and the commands already list the stock they carry.
+
+**Not covered here.** A model-bounds anchor (following a moved model) is
+not stored. A corner anchor on a cylinder goes to the corner of its
+bounding box, which lies in the air; the status line says "the corner of
+the cylinder's bounds" (edge-finding on the bounds gives that point).
 
 **Cost to change later.** Small: the anchor is one optional component and
 one optional file key; removing it returns every origin to a fixed point.

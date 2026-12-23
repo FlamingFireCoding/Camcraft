@@ -39,7 +39,7 @@ pub struct SetStock {
     marks: super::stock_source_only::MarkDrops,
     /// #8281: each WCS anchored on a point of this stock goes to the same
     /// point of the new box, in this one undo step.
-    follow: Vec<super::SetWcsOrigin>,
+    follow: super::wcs_follow_stock::WcsFollow,
 }
 
 /// The stock's prior state, including its saved geometry revision.
@@ -56,11 +56,25 @@ struct Prev {
 }
 
 impl SetStock {
-    /// #8281: the WCS origins this stock change moves with it, as
-    /// (WCS entity, new origin).
+    /// #8281: the WCS origins this stock change moves with it, and the
+    /// anchored ones it leaves.
     #[must_use]
-    pub fn moved_origins(&self) -> Vec<(&str, crate::geometry::Point3)> {
-        self.follow.iter().map(|w| (w.entity_name(), w.origin())).collect()
+    pub fn origin_follow(&self) -> &super::wcs_follow_stock::WcsFollow {
+        &self.follow
+    }
+
+    /// #8281: whether the new stock is a cylinder (a corner anchor lands on
+    /// the corner of its bounds).
+    #[must_use]
+    pub fn is_cylinder(&self) -> bool {
+        matches!(self.shape, StockShape::Cylinder { .. })
+    }
+
+    /// #8281: the same change, but an origin it would move along Z stays
+    /// and drops its anchor (`face_to_size`: program Z keeps its meaning).
+    pub(super) fn holding_program_z(mut self, world: &World) -> Result<Self, CommandError> {
+        self.follow = self.follow.holding_program_z(world)?;
+        Ok(self)
     }
 
     /// Validates against the world now. `location` places the stock; for
@@ -190,7 +204,7 @@ impl SetStock {
             }
             None => None,
         };
-        let follow = super::wcs_follow_stock::followers(world, &stock_name, model::placed_facets_aabb(&facets, location))?;
+        let follow = super::wcs_follow_stock::WcsFollow::of(world, [(stock_name.as_str(), model::placed_facets_aabb(&facets, location))])?;
         Ok(SetStock {
             follow,
             marks: super::stock_source_only::MarkDrops::of_stock(world, &stock_name),
@@ -226,15 +240,11 @@ impl Command for SetStock {
             .entity_view(world)
             .remove(world.component::<crate::schema::CopiedStock>());
         self.marks.write(world, true);
-        for wcs in &self.follow {
-            wcs.apply(world);
-        }
+        self.follow.apply(world);
     }
 
     fn invert(&self, world: &World) {
-        for wcs in self.follow.iter().rev() {
-            wcs.invert(world);
-        }
+        self.follow.invert(world);
         let Some(entity) = model::find_by_name(world, &self.stock_name) else {
             return; // already undone (idempotent undo path)
         };

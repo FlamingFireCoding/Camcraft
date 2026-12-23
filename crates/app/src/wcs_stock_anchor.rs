@@ -1,7 +1,8 @@
 //! #8281: a WCS origin placed on one of the 27 points of the stock box
-//! remembers that point (`schema::WcsStockAnchor`), so a later change of
-//! the stock moves the origin with it (`SetStock`, one undo step). An
-//! origin typed, picked or placed any other way has no anchor and stays.
+//! remembers that point ([`WcsStockAnchor`]), so a later change of the
+//! stock moves the origin with it (`commands::wcs_follow_stock`, in the
+//! undo step of the stock change). An origin typed, picked or placed any
+//! other way has no anchor and stays.
 //! This module reads and writes the anchor and turns its point words.
 //!
 //! Provenance: our own design notes over our own WCS and stock model; no
@@ -10,7 +11,18 @@
 use flecs_ecs::prelude::*;
 
 use crate::geometry::Aabb;
-use crate::schema::WcsStockAnchor;
+
+/// The stock box point a WCS origin was placed on - the stock entity and
+/// the low (0), centre (1) or high (2) index on each axis, as
+/// `model::anchor_point` reads them. Rides the `Wcs` entity beside its
+/// `Location`; a stock change moves an anchored origin to the same point
+/// of the new box. Absent is a fixed origin (typed, picked, every older
+/// file).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct WcsStockAnchor {
+    pub stock: String,
+    pub cell: [u8; 3],
+}
 
 /// How far apart, in mm, an origin and an anchor point can be and still
 /// count as "the origin is on that point" (the commands store the point
@@ -73,20 +85,50 @@ pub fn index_of_word(word: &str) -> Option<u8> {
     }
 }
 
+/// The cell of three MCP stock point words (x, y, z); `None` when any
+/// word is missing or not "min", "center" or "max".
+#[must_use]
+pub fn cell_of_words(words: [Option<&str>; 3]) -> Option<[u8; 3]> {
+    let [x, y, z] = words.map(|w| w.and_then(index_of_word));
+    Some([x?, y?, z?])
+}
+
 /// Whether `at` is on `cell` of box `b`.
 #[must_use]
 pub fn is_on(b: &Aabb, cell: [u8; 3], at: [f64; 3]) -> bool {
     point(b, cell).iter().zip(at).all(|(p, a)| (p - a).abs() <= SAME_MM)
 }
 
+/// Whether `at` is on the point `anchor` names of its stock's box as it
+/// stands now (`false` when that stock has no box).
+#[must_use]
+pub fn holds(world: &World, anchor: &WcsStockAnchor, at: [f64; 3]) -> bool {
+    crate::model::stock_world_aabb_named(world, &anchor.stock).is_some_and(|b| is_on(&b, anchor.cell, at))
+}
+
+/// The word the post writes for the WCS entity `wcs` (`G57`, or a
+/// declared setup's own offset), for the status line; the entity name
+/// when no setup places that WCS.
+#[must_use]
+pub fn posted_word(world: &World, wcs: &str) -> String {
+    let declared = crate::setup::names(world);
+    std::iter::once(None)
+        .chain(declared.iter().map(|n| Some(n.as_str())))
+        .find(|s| crate::setup::wcs_entity_name(world, *s) == wcs)
+        .map_or_else(|| wcs.trim_end_matches("/WCS").to_owned(), |s| crate::setup::wcs_name(world, s))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{cell, index_of_word};
+    use super::{cell, cell_of_words, index_of_word};
 
     #[test]
     fn a_cell_takes_three_indices_up_to_two() {
         assert_eq!(cell([0, 1, 2]), Some([0, 1, 2]));
         assert_eq!(cell([0, 3, 2]), None, "3 is not an index");
         assert_eq!(["min", "center", "max", "mid"].map(index_of_word), [Some(0), Some(1), Some(2), None]);
+        assert_eq!(cell_of_words([Some("min"), Some("center"), Some("max")]), Some([0, 1, 2]));
+        assert_eq!(cell_of_words([Some("min"), None, Some("max")]), None, "a missing word");
+        assert_eq!(cell_of_words([Some("min"), Some("mid"), Some("max")]), None, "an unknown word");
     }
 }

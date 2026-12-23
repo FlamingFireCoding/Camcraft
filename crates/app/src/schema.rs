@@ -303,17 +303,7 @@ pub struct Wcs;
 /// X or Y into the program (#1649) and refuses a flipped Z by name.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WcsFlip(pub [bool; 3]);
-
-/// #8281: the stock box point a WCS origin was placed on - the stock
-/// entity and the low (0), centre (1) or high (2) index on each axis, as
-/// `model::anchor_point` reads them. Rides the `Wcs` entity beside its
-/// `Location`; `SetStock` moves an anchored origin to the same point of
-/// the new box. Absent is a fixed origin (typed, picked, every older file).
-#[derive(Component, Debug, Clone, PartialEq, Eq)]
-pub struct WcsStockAnchor {
-    pub stock: String,
-    pub cell: [u8; 3],
-}
+pub use crate::wcs_stock_anchor::WcsStockAnchor; // #8281: the stock point a WCS origin is on
 
 /// A cutting tool definition, on the entity named by the catalog or the
 /// user. Tools never have facets; operations and the verifier read their

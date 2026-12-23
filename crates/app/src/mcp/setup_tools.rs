@@ -162,10 +162,8 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
                 .ok_or("the active setup has no stock to measure from - set_stock first")?;
             let word = |k: &str| sp.get(k).and_then(Value::as_str);
             let d = offset.unwrap_or([0.0; 3]);
-            if d == [0.0; 3] {
-                // #8281: a bare stock point anchors the origin to the stock.
-                anchor = ["x", "y", "z"].map(|k| word(k).and_then(crate::wcs_stock_anchor::index_of_word)).into_iter().collect::<Option<Vec<u8>>>();
-            }
+            // #8281: a bare stock point (no offset) anchors the origin to the stock.
+            anchor = crate::wcs_stock_anchor::cell_of_words(["x", "y", "z"].map(word)).filter(|_| d == [0.0; 3]);
             Point3::new(
                 pick((b.min.x, b.max.x), word("x"), "x")? + d[0],
                 pick((b.min.y, b.max.y), word("y"), "y")? + d[1],
@@ -181,11 +179,8 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
         Some(q) => q,
         None => current.map_or(IDENTITY_Q, |l| l.rot),
     };
-    let cmd = match anchor.as_deref() {
-        Some(&[x, y, z]) => SetWcsOrigin::on_stock_point(w, active.as_deref(), [x, y, z], rot),
-        _ => SetWcsOrigin::new(w, Location { pos, rot }),
-    }
-    .map_err(cmd_err)?;
+    let on_cell = |cell| SetWcsOrigin::on_stock_point(w, active.as_deref(), cell, rot);
+    let cmd = anchor.map_or_else(|| SetWcsOrigin::new(w, Location { pos, rot }), on_cell).map_err(cmd_err)?;
     env.history.execute(&env.world, cmd);
     let w = &env.world;
     let placed = setup::wcs_entity(w, active.as_deref()).and_then(|e| model::transform_of(w, &e)).unwrap_or_default();

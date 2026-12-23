@@ -193,9 +193,9 @@ fn an_offset_stock_point_is_a_fixed_origin() {
     assert!(near(origin(&mut s), [-1.0, -2.0, 32.0]), "the offset origin stays: {:?}", origin(&mut s));
 }
 
-/// An origin that a write outside `SetWcsOrigin` moved off its anchored
-/// point (a part alignment or a model move that writes the placement) is
-/// no longer on the corner: a stock change leaves it where it is.
+/// An origin that a raw write moved off its anchored point is no longer
+/// on the corner: a stock change leaves it where it is (the status line
+/// says so, `wcs_anchor_z_tests`).
 #[test]
 fn an_origin_moved_off_its_point_does_not_follow() {
     let (world, mut h) = block();

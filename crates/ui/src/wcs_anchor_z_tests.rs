@@ -130,3 +130,104 @@ fn a_cell_on_the_stock_box_follows_a_new_stock_in_one_undo_step() {
     st.sync_setup_ui();
     assert_eq!(origin(&st), corner, "undo returns stock and origin");
 }
+
+fn grow(st: &mut State, shape: camcraft_app::stock::StockShape) {
+    st.pending.push_back(CommandKind::SetStock { shape, pos: [0.0, 0.0, 0.0], yaw_deg: 0.0 });
+    settle(st);
+}
+
+fn bigger() -> camcraft_app::stock::StockShape {
+    camcraft_app::stock::StockShape::Box { dx: 120.0, dy: 30.0, dz: 50.0 }
+}
+
+/// B1 (probe P7): the page's turn (a plain `SetWcs` at the same point with
+/// new angles) keeps the cell's anchor, so the stock change still moves
+/// the origin and the status line says so.
+#[test]
+fn a_turn_on_the_page_keeps_the_follow() {
+    let mut st = with_stock();
+    st.wcs_ui.anchor_z = 2;
+    let corner = cell(&st, SW);
+    place_cell(&mut st, SW, corner);
+    settle(&mut st);
+    st.pending.push_back(CommandKind::SetWcs { pos: corner, roll_deg: 0.0, pitch_deg: 0.0, yaw_deg: 90.0 });
+    settle(&mut st);
+    assert_eq!(origin(&st), corner);
+    assert_eq!(live_cell(&st), Some(SW), "the turned origin is still on the cell");
+    grow(&mut st, bigger());
+    assert_eq!(origin(&st), cell(&st, SW), "the origin is on the new SW top corner: {}", st.status);
+    assert!(st.status.contains("G54 moved with the stock"), "{}", st.status);
+}
+
+/// S5 (probe P8): the status line names the word the post writes (G57
+/// here), not the WCS entity's name.
+#[test]
+fn the_status_names_the_posted_word() {
+    let mut st = with_stock();
+    st.wcs_ui.anchor_z = 2;
+    let corner = cell(&st, SW);
+    place_cell(&mut st, SW, corner);
+    settle(&mut st);
+    let cmd = camcraft_app::commands::SetSetupWorkOffset::for_context(&st.world, None, Some(3)).expect("G57");
+    st.history.execute(&st.world, cmd);
+    assert_eq!(camcraft_app::setup::wcs_name(&st.world, None), "G57");
+    grow(&mut st, bigger());
+    assert!(st.status.contains("G57 moved with the stock"), "{}", st.status);
+    assert!(!st.status.contains("G54"), "{}", st.status);
+}
+
+/// S2: an anchored origin that something moved off its point stays on a
+/// stock change, and the status line says so instead of nothing.
+#[test]
+fn an_origin_off_its_point_stays_and_the_status_says_so() {
+    let mut st = with_stock();
+    st.wcs_ui.anchor_z = 2;
+    let corner = cell(&st, SW);
+    place_cell(&mut st, SW, corner);
+    settle(&mut st);
+    let e = model::find_by_name(&st.world, "G54").expect("G54");
+    let loc = camcraft_app::schema::Location { pos: camcraft_app::geometry::Point3::new(3.0, 4.0, 5.0), ..Default::default() };
+    model::set_transform(&st.world, &e, loc);
+    grow(&mut st, bigger());
+    assert_eq!(origin(&st), [3.0, 4.0, 5.0], "the moved origin stays");
+    assert!(st.status.contains("G54 stayed: moved off its point"), "{}", st.status);
+    assert_eq!(live_cell(&st), None, "the page shows no cell for an origin off its point");
+}
+
+/// NIT 9: a corner anchor on a new cylinder goes to the corner of its
+/// bounds, and the status line says so.
+#[test]
+fn a_corner_on_a_cylinder_is_named_as_its_bounds() {
+    let mut st = with_stock();
+    st.wcs_ui.anchor_z = 2;
+    let corner = cell(&st, SW);
+    place_cell(&mut st, SW, corner);
+    settle(&mut st);
+    grow(&mut st, camcraft_app::stock::StockShape::Cylinder { diameter: 60.0, height: 30.0 });
+    assert!(st.status.contains("the corner of the cylinder's bounds"), "{}", st.status);
+}
+
+/// NIT 8 (mutation O6): a cell placed on the model bounds is not live
+/// when a stock anchor placed the origin elsewhere since.
+#[test]
+fn a_model_bounds_cell_is_not_live_on_a_stock_anchor() {
+    let mut st = with_stock();
+    let part = camcraft_app::geometry::cube(
+        camcraft_app::geometry::Point3::new(-10.0, -10.0, 2.0),
+        camcraft_app::geometry::Point3::new(10.0, 10.0, 8.0),
+    );
+    st.history.execute(&st.world, camcraft_app::commands::ImportModel::from_mesh("Part", part));
+    st.wcs_ui.anchor_source = 1;
+    settle(&mut st);
+    let on_part = cell(&st, SW);
+    place_cell(&mut st, SW, on_part);
+    settle(&mut st);
+    assert_eq!(origin(&st), on_part);
+    assert_eq!(live_cell(&st), Some(SW), "the model-bounds cell placed it");
+    let cmd = camcraft_app::commands::SetWcsOrigin::on_stock_point(&st.world, None, [0, 0, 2], camcraft_app::geometry::IDENTITY_Q)
+        .expect("on the stock corner");
+    st.history.execute(&st.world, cmd);
+    settle(&mut st);
+    assert_ne!(origin(&st), on_part);
+    assert_eq!(live_cell(&st), None, "the origin is on the stock, not on the model-bounds cell");
+}

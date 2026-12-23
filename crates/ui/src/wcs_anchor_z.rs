@@ -18,6 +18,10 @@ use crate::state::{CommandKind, State};
 /// still count as "the cell placed it" (the command stores the point as is).
 const SAME_MM: f64 = 1e-6;
 
+/// The name [`interact::anchor_reference`] gives the stock box (#8281: a
+/// cell on it anchors the origin to the stock).
+pub(crate) const STOCK_BOX: &str = "stock box";
+
 /// The compass cell that placed the WCS last. Display memory only, never a
 /// document field: the world stores the origin, and [`live_cell`] checks
 /// the world before the memory is used.
@@ -31,6 +35,8 @@ pub(crate) struct CellPlace {
     setup: Option<String>,
     /// The point the cell placed the origin at.
     pos: [f64; 3],
+    /// #8281: the cell was on the stock box, so it anchored the origin.
+    on_stock: bool,
 }
 
 /// Places the WCS at cell `k`, point `pos`, with the drafted angles, as
@@ -39,11 +45,12 @@ pub(crate) fn place_cell(state: &mut State, k: usize, pos: [f64; 3]) {
     let w = &mut state.wcs_ui;
     w.anchor_xy = k;
     [w.x, w.y, w.z] = pos;
-    w.cell_place = Some(CellPlace { cell: k, source: w.anchor_source.min(1), setup: setup::active(&state.world), pos });
     let (roll_deg, pitch_deg, yaw_deg) = (w.roll_deg, w.pitch_deg, w.yaw_deg);
     // #8281: a cell on the stock box anchors the origin there, so a later
     // stock change moves it with the box; on the model bounds it is fixed.
-    let on_stock = interact::anchor_reference(state).is_some_and(|(_, what)| what == interact::STOCK_BOX);
+    let on_stock = interact::anchor_reference(state).is_some_and(|(_, what)| what == STOCK_BOX);
+    let source = state.wcs_ui.anchor_source.min(1);
+    state.wcs_ui.cell_place = Some(CellPlace { cell: k, source, setup: setup::active(&state.world), pos, on_stock });
     state.pending.push_back(if on_stock {
         CommandKind::SetWcsStockCell { cell: [k % 3, 2 - (k / 3).min(2), state.wcs_ui.anchor_z.min(2)], roll_deg, pitch_deg, yaw_deg }
     } else {
@@ -59,15 +66,24 @@ pub(crate) fn live_cell(state: &State) -> Option<usize> {
     if rec.source != state.wcs_ui.anchor_source.min(1) || rec.setup != active {
         return None;
     }
-    // #8281: a cell on the stock box is stored with the origin, which then
-    // follows the stock: the stored point, not the remembered one, says it.
-    if let Some(a) = camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref()) {
-        let k = usize::from(a.cell[0]) + 3 * (2 - usize::from(a.cell[1]).min(2));
-        return (rec.source == 0 && k == rec.cell).then_some(k);
-    }
     let loc = setup::wcs_entity(&state.world, active.as_deref()).and_then(|e| model::transform_of(&state.world, &e))?;
     let at = [loc.pos.x, loc.pos.y, loc.pos.z];
+    // #8281: a cell on the stock box is stored with the origin, which then
+    // follows the stock: the stored anchor, with the origin on its point
+    // of the box as it stands, says it - not the remembered point.
+    let anchor = camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref());
+    if let Some(a) = anchor.filter(|_| rec.on_stock) {
+        let k = usize::from(a.cell[0]) + 3 * (2 - usize::from(a.cell[1]).min(2));
+        return (k == rec.cell && camcraft_app::wcs_stock_anchor::holds(&state.world, &a, at)).then_some(k);
+    }
     at.iter().zip(rec.pos).all(|(a, b)| (a - b).abs() <= SAME_MM).then_some(rec.cell)
+}
+
+/// #8281 done means 4: the compass cell the page brackets - the live
+/// cell only, so the page never shows a cell as selected when the origin
+/// is not on it.
+pub(crate) fn bracket_cell(state: &State) -> Option<usize> {
+    live_cell(state)
 }
 
 /// Call after the Z level changed: places the live cell again at the new

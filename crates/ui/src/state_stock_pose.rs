@@ -77,24 +77,30 @@ impl State {
 }
 
 impl State {
-    /// #8281: "; G54 moved with the stock from X.. to X.." for each origin
-    /// anchored on a stock point that `command` moves; empty when none.
+    /// #8281: "; G57 moved with the stock from X.. to X.." for each origin
+    /// anchored on a stock point that `command` moves, and "; G57 stayed:
+    /// moved off its point" for each it leaves; the posted word names the
+    /// WCS. Empty when none.
     fn moved_origins_text(&self, command: &SetStock) -> String {
         let u = self.units();
         let xyz = |p: Point3| {
             let n = |v: f64| camcraft_app::units::len(v, u, 3);
             format!("X{} Y{} Z{}", n(p.x), n(p.y), n(p.z))
         };
-        command
-            .moved_origins()
-            .into_iter()
-            .map(|(name, to)| {
-                let was = camcraft_app::model::find_by_name(&self.world, name)
-                    .and_then(|e| camcraft_app::model::transform_of(&self.world, &e))
-                    .map_or_else(String::new, |l| format!(" from {}", xyz(l.pos)));
-                format!("; {} moved with the stock{was} to {}", name.trim_end_matches("/WCS"), xyz(to))
-            })
-            .collect()
+        let word = |name: &str| camcraft_app::wcs_stock_anchor::posted_word(&self.world, name);
+        let follow = command.origin_follow();
+        let moved = follow.moved().into_iter().map(|(name, to)| {
+            let wcs = camcraft_app::model::find_by_name(&self.world, name);
+            let was = wcs
+                .and_then(|e| camcraft_app::model::transform_of(&self.world, &e))
+                .map_or_else(String::new, |l| format!(" from {}", xyz(l.pos)));
+            // NIT 9: a corner of a cylinder's bounds lies in the air.
+            let corner = wcs.and_then(|e| camcraft_app::wcs_stock_anchor::of_entity(&self.world, &e)).is_some_and(|a| a.cell[0] != 1 && a.cell[1] != 1);
+            let bounds = if corner && command.is_cylinder() { " (the corner of the cylinder's bounds)" } else { "" };
+            format!("; {} moved with the stock{was} to {}{bounds}", word(name), xyz(to))
+        });
+        let stayed = follow.stayed().iter().map(|name| format!("; {} stayed: moved off its point", word(name)));
+        moved.chain(stayed).collect()
     }
 }
 

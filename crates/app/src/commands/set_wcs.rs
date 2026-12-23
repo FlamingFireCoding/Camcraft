@@ -69,8 +69,8 @@ impl SetWcsOrigin {
         let location = Self::normalized_pose(&label, location)?;
         let prev = Self::previous(world, &entity_name)?;
         let pivots = Self::kept_pivots(world, &entity_name, prev, location.pos)?;
-        let prev_anchor = Self::held_anchor(world, &entity_name);
-        Ok(Self { entity_name, location, prev, pivots, anchor: None, prev_anchor })
+        let (anchor, prev_anchor) = Self::anchors(world, &entity_name, location.pos);
+        Ok(Self { entity_name, location, prev, pivots, anchor, prev_anchor })
     }
 
     /// Place the NAMED setup's WCS at `location` as a move (#6883): the
@@ -98,8 +98,8 @@ impl SetWcsOrigin {
         let location = Location { pos, ..prev.flatten().unwrap_or_default() };
         let location = Self::normalized_pose(label, location)?;
         let pivots = Self::kept_pivots(world, entity_name, prev, location.pos)?;
-        let prev_anchor = Self::held_anchor(world, entity_name);
-        Ok(Self { entity_name: entity_name.to_owned(), location, prev, pivots, anchor: None, prev_anchor })
+        let (anchor, prev_anchor) = Self::anchors(world, entity_name, location.pos);
+        Ok(Self { entity_name: entity_name.to_owned(), location, prev, pivots, anchor, prev_anchor })
     }
 
     /// #8281: place a setup's WCS (`None`: the active setup) on point
@@ -137,8 +137,28 @@ impl SetWcsOrigin {
         self.location.pos
     }
 
-    fn held_anchor(world: &World, entity_name: &str) -> Option<WcsStockAnchor> {
-        model::find_by_name(world, entity_name).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e))
+    /// #8281: this origin as a fixed point - the placement drops any
+    /// anchor (`face_to_size` keeps the origin its program Z is measured
+    /// from).
+    pub(super) fn unanchored(mut self) -> Self {
+        self.anchor = None;
+        self
+    }
+
+    /// Whether this placement moves the origin along Z.
+    #[must_use]
+    pub(super) fn moves_z(&self) -> bool {
+        self.prev.flatten().is_none_or(|p| (p.pos.z - self.location.pos.z).abs() > crate::wcs_stock_anchor::SAME_MM)
+    }
+
+    /// (the anchor this placement keeps, the anchor the WCS holds now). A
+    /// placement that leaves the origin on its anchored point (a turn, the
+    /// angle fields' Apply, the same corner typed) keeps the anchor; any
+    /// other ends it.
+    fn anchors(world: &World, entity_name: &str, pos: Point3) -> (Option<WcsStockAnchor>, Option<WcsStockAnchor>) {
+        let held = model::find_by_name(world, entity_name).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e));
+        let kept = held.clone().filter(|a| crate::wcs_stock_anchor::holds(world, a, [pos.x, pos.y, pos.z]));
+        (kept, held)
     }
 
     /// Restate the `wcs_from_pivot` of each setup placed by this WCS so

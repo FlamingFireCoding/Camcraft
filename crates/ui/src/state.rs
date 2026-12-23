@@ -469,9 +469,7 @@ pub enum CommandKind {
         pitch_deg: f64,
         yaw_deg: f64,
     },
-    /// #8281: the active setup's WCS on point `cell` of its stock box (0
-    /// low, 1 centre, 2 high on X, Y and Z), with the angles. The origin
-    /// then follows that point when the stock changes.
+    /// #8281: the WCS on stock box point `cell` (0/1/2 per axis); it then follows the stock.
     SetWcsStockCell { cell: [usize; 3], roll_deg: f64, pitch_deg: f64, yaw_deg: f64 },
     /// #739: the active setup's WCS on the centre of a picked circular
     /// edge (`SetWcsAtCircleCentre`), at the pane's angles.
@@ -2207,9 +2205,7 @@ impl State {
             CommandKind::SetWcs { pos, roll_deg, pitch_deg, yaw_deg } => {
                 self.dispatch_set_wcs(pos, [roll_deg, pitch_deg, yaw_deg]);
             }
-            CommandKind::SetWcsStockCell { cell, roll_deg, pitch_deg, yaw_deg } => {
-                self.dispatch_set_wcs_stock_cell(cell, [roll_deg, pitch_deg, yaw_deg]);
-            }
+            CommandKind::SetWcsStockCell { cell, roll_deg, pitch_deg, yaw_deg } => self.dispatch_set_wcs_stock_cell(cell, [roll_deg, pitch_deg, yaw_deg]),
             CommandKind::SetWcsCircle { pick, roll_deg, pitch_deg, yaw_deg } => {
                 self.dispatch_set_wcs_circle(&pick, [roll_deg, pitch_deg, yaw_deg]);
             }

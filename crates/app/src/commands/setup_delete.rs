@@ -19,8 +19,9 @@ pub struct DeleteSetup {
     /// names. Shared legacy names (`Stock`, `G54`..) and anything
     /// another setup points at are NOT deleted.
     stock: Option<StockSnap>,
-    /// The owned WCS: its name, placement and (#1720) flipped axes.
-    wcs: Option<(String, Location, [bool; 3])>,
+    /// The owned WCS: its name, placement, (#1720) flipped axes and
+    /// (#8281) stock anchor.
+    wcs: Option<(String, Location, [bool; 3], Option<crate::wcs_stock_anchor::WcsStockAnchor>)>,
     prev_active: Option<String>,
 }
 
@@ -84,7 +85,8 @@ impl DeleteSetup {
                 .filter(|e| model::is_wcs(world, e))
                 .and_then(|e| {
                     let flip = crate::setup_wcs_flip::of_entity(world, &e);
-                    model::transform_of(world, &e).map(|loc| (def.wcs.clone(), loc, flip))
+                    let anchor = crate::wcs_stock_anchor::of_entity(world, &e);
+                    model::transform_of(world, &e).map(|loc| (def.wcs.clone(), loc, flip, anchor))
                 })
         } else {
             None
@@ -106,7 +108,7 @@ impl Command for DeleteSetup {
         {
             model::remove(world, &e);
         }
-        if let Some((wname, _, _)) = &self.wcs
+        if let Some((wname, ..)) = &self.wcs
             && let Some(e) = model::find_by_name(world, wname)
         {
             model::remove(world, &e);
@@ -133,11 +135,12 @@ impl Command for DeleteSetup {
             });
             crate::stock_material::land_entity(world, &e, s.material);
         }
-        if let Some((wname, loc, flip)) = &self.wcs {
+        if let Some((wname, loc, flip, anchor)) = &self.wcs {
             let e = model::spawn(world, wname);
             e.entity_view(world).add(Wcs);
             model::set_transform(world, &e, *loc);
             crate::setup_wcs_flip::set(world, &e, *flip);
+            crate::wcs_stock_anchor::set(world, &e, anchor.as_ref());
         }
         setup::set_active(world, self.prev_active.clone());
     }
