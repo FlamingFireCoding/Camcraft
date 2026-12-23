@@ -69,6 +69,13 @@
    could not see a dive into a floor under the axis.
 7. The experimental V2 contour planner (debug only, never posted) refuses
    a negative stock: its walls are not read against the part.
+8. A scoped stamp salt (`stamp_8172`, the #3704 law) marks every operation
+   whose wall allowance is negative as `Stale` once. A drawn-chain Contour
+   at a negative stock could be saved with main. Its verify verdict can
+   change (the capped edge convicts a floor dive that main let pass), and
+   so can its status (a value within the tolerance of the radius is now
+   refused). At a stock of 0 or more no law reads anything new, so those
+   stamps do not move.
 
 **Why**
 
