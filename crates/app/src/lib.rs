@@ -222,6 +222,8 @@ pub mod setup_wcs_tilt;
 pub mod setup_wcs_flip;
 // #8281: a WCS origin on a stock point follows the stock.
 pub mod wcs_stock_anchor;
+// #8281: the anchored origins one command moved, for its status and answer.
+pub mod wcs_origin_watch;
 pub mod setup_post_options;
 // #1031: a setup's workholding (chuck/collet) rpm limit.
 pub mod setup_workholding;

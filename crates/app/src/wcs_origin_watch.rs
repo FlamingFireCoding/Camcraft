@@ -1,0 +1,133 @@
+//! #8281: what one command did to the WCS origins anchored on a stock
+//! point. [`OriginWatch::take`] notes each anchored origin and its stock
+//! box before the command; after it, [`OriginWatch::moved`] lists each
+//! origin that went with a changed stock and [`OriginWatch::stayed`] each
+//! that a stock change left off its point. One before/after check, so
+//! every path that writes a stock (the Stock page, a part move, an
+//! alignment, a re-import, an agent's call, and paths added later) names
+//! the origins it carried the same way.
+//!
+//! Provenance: our own design notes over our own WCS and stock model; no
+//! vendor material.
+
+use flecs_ecs::prelude::*;
+
+use crate::geometry::{Aabb, Point3};
+use crate::model;
+use crate::schema::Name;
+use crate::stock::StockShape;
+use crate::wcs_stock_anchor::{SAME_MM, WcsStockAnchor, is_on};
+
+/// One anchored origin as it stood before the command.
+struct Seen {
+    wcs: String,
+    anchor: WcsStockAnchor,
+    at: Point3,
+    stock_box: Option<Aabb>,
+}
+
+/// One origin that a stock change carried.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OriginMove {
+    /// The posted word (`G54`, or a declared setup's own offset).
+    pub word: String,
+    pub from: Point3,
+    pub to: Point3,
+    /// The anchor is a corner (X and Y off centre) of a cylinder stock's
+    /// bounds, so the point lies in the air beside the cylinder.
+    pub cylinder_corner: bool,
+}
+
+/// The anchored origins before a command (see the module notes).
+pub struct OriginWatch(Vec<Seen>);
+
+impl OriginWatch {
+    /// Each placed WCS anchored on a stock point, with its origin and its
+    /// stock's box as they stand now.
+    #[must_use]
+    pub fn take(world: &World) -> Self {
+        let mut named = Vec::new();
+        world.each_entity::<(&Name, &WcsStockAnchor)>(|_, (name, anchor)| named.push((name.0.clone(), anchor.clone())));
+        named.sort_by(|a, b| a.0.cmp(&b.0));
+        Self(
+            named
+                .into_iter()
+                .filter_map(|(wcs, anchor)| {
+                    let at = origin(world, &wcs)?;
+                    let stock_box = model::stock_world_aabb_named(world, &anchor.stock);
+                    Some(Seen { wcs, anchor, at, stock_box })
+                })
+                .collect(),
+        )
+    }
+
+    /// Each origin whose stock box changed since [`OriginWatch::take`]
+    /// and that moved with it.
+    #[must_use]
+    pub fn moved(&self, world: &World) -> Vec<OriginMove> {
+        self.changed(world)
+            .filter_map(|(seen, now, _)| {
+                let to = now?;
+                (dist(seen.at, to) > SAME_MM).then(|| OriginMove {
+                    word: crate::wcs_stock_anchor::posted_word(world, &seen.wcs),
+                    from: seen.at,
+                    to,
+                    cylinder_corner: seen.anchor.cell[0] != 1 && seen.anchor.cell[1] != 1 && is_cylinder(world, &seen.anchor.stock),
+                })
+            })
+            .collect()
+    }
+
+    /// The posted words of [`OriginWatch::moved`], for an agent's answer.
+    #[must_use]
+    pub fn moved_words(&self, world: &World) -> Vec<String> {
+        self.moved(world).into_iter().map(|m| m.word).collect()
+    }
+
+    /// The posted word of each origin still anchored whose stock box
+    /// changed but that stayed where it was, off the point it names.
+    #[must_use]
+    pub fn stayed(&self, world: &World) -> Vec<String> {
+        self.changed(world)
+            .filter(|(seen, now, new)| {
+                let still = model::find_by_name(world, &seen.wcs).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e)).is_some();
+                still
+                    && now.is_some_and(|p| dist(seen.at, p) <= SAME_MM)
+                    && new.is_none_or(|b| !is_on(&b, seen.anchor.cell, [seen.at.x, seen.at.y, seen.at.z]))
+            })
+            .map(|(seen, _, _)| crate::wcs_stock_anchor::posted_word(world, &seen.wcs))
+            .collect()
+    }
+
+    /// (seen, origin now, stock box now) of each origin whose stock box
+    /// changed.
+    fn changed<'a>(&'a self, world: &'a World) -> impl Iterator<Item = (&'a Seen, Option<Point3>, Option<Aabb>)> + 'a {
+        self.0.iter().filter_map(move |seen| {
+            let new = model::stock_world_aabb_named(world, &seen.anchor.stock);
+            (!same_box(seen.stock_box, new)).then(|| (seen, origin(world, &seen.wcs), new))
+        })
+    }
+}
+
+fn origin(world: &World, wcs: &str) -> Option<Point3> {
+    let e = model::find_by_name(world, wcs).filter(|e| model::is_wcs(world, e))?;
+    Some(model::transform_of(world, &e)?.pos)
+}
+
+fn dist(a: Point3, b: Point3) -> f64 {
+    (a.x - b.x).abs().max((a.y - b.y).abs()).max((a.z - b.z).abs())
+}
+
+fn same_box(a: Option<Aabb>, b: Option<Aabb>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => dist(a.min, b.min) <= SAME_MM && dist(a.max, b.max) <= SAME_MM,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn is_cylinder(world: &World, stock: &str) -> bool {
+    model::find_by_name(world, stock)
+        .and_then(|e| model::stock_def_of(world, &e))
+        .is_some_and(|s| matches!(s, StockShape::Cylinder { .. }))
+}

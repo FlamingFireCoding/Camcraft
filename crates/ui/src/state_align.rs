@@ -61,7 +61,6 @@ impl State {
                 return;
             }
         };
-        let moved = self.moved_origins_text(command.origin_follow(), false);
         self.history.execute(&self.world, command);
         self.doc_version += 1;
         match draft {
@@ -85,6 +84,6 @@ impl State {
             Draft::None => {}
         }
         let words = crate::egui_app::align_text(setup_align::stored(&self.world, &setup));
-        *self.status = format!("{setup} {done}: {words}{moved}");
+        *self.status = format!("{setup} {done}: {words}");
     }
 }

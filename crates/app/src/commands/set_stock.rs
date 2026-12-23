@@ -63,13 +63,6 @@ impl SetStock {
         &self.follow
     }
 
-    /// #8281: whether the new stock is a cylinder (a corner anchor lands on
-    /// the corner of its bounds).
-    #[must_use]
-    pub fn is_cylinder(&self) -> bool {
-        matches!(self.shape, StockShape::Cylinder { .. })
-    }
-
     /// #8281: the same change, but an origin it would move along Z stays
     /// and drops its anchor (`face_to_size`: program Z keeps its meaning).
     pub(super) fn holding_program_z(mut self, world: &World) -> Result<Self, CommandError> {

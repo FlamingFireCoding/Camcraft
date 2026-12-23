@@ -22,9 +22,6 @@ use crate::wcs_stock_anchor::{WcsStockAnchor, is_on, point};
 pub struct WcsFollow {
     /// Origins that go to the same point of the new box.
     moves: Vec<SetWcsOrigin>,
-    /// Anchored origins that something moved off their point: they stay,
-    /// and the status line says so.
-    stayed: Vec<String>,
     /// Origins held where they are with the anchor dropped
     /// ([`WcsFollow::holding_program_z`]).
     fixed: Vec<SetWcsOrigin>,
@@ -42,8 +39,9 @@ impl WcsFollow {
                 if is_on(&new, anchor.cell, at) {
                     continue;
                 }
+                // Something moved it off its point: it stays
+                // (`wcs_origin_watch` names it on the status line).
                 if !is_on(&old, anchor.cell, at) {
-                    out.stayed.push(name);
                     continue;
                 }
                 let [x, y, z] = point(&new, anchor.cell);
@@ -75,18 +73,6 @@ impl WcsFollow {
             self.fixed.push(SetWcsOrigin::for_planned_origin(world, m.entity_name(), m.entity_name(), here.pos)?.unanchored());
         }
         Ok(self)
-    }
-
-    /// (WCS entity, new origin) of each origin this change moves.
-    #[must_use]
-    pub fn moved(&self) -> Vec<(&str, Point3)> {
-        self.moves.iter().map(|w| (w.entity_name(), w.origin())).collect()
-    }
-
-    /// The WCS entities anchored on the stock that stay, off their point.
-    #[must_use]
-    pub fn stayed(&self) -> &[String] {
-        &self.stayed
     }
 
     /// The WCS entities held where they are with the anchor dropped.

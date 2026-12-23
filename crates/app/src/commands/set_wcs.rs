@@ -131,12 +131,6 @@ impl SetWcsOrigin {
         Ok(cmd)
     }
 
-    /// The point this command places the origin at.
-    #[must_use]
-    pub fn origin(&self) -> Point3 {
-        self.location.pos
-    }
-
     /// #8281: this origin as a fixed point - the placement drops any
     /// anchor (`face_to_size` keeps the origin its program Z is measured
     /// from).

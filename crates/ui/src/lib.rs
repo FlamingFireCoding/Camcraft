@@ -177,6 +177,8 @@ pub mod wcs_circle_pick;
 pub(crate) mod wcs_anchor_z;
 #[cfg(test)]
 mod wcs_anchor_z_tests;
+#[cfg(test)]
+mod wcs_origin_watch_tests;
 
 #[cfg(test)]
 mod file_pick_tests;

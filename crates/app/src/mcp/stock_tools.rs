@@ -70,10 +70,11 @@ pub(super) fn set_stock(env: &mut Env, a: &Map<String, Value>) -> Result<Value, 
     };
     let at = crate::schema::Location { pos, rot };
     let cmd = SetStock::new(&env.world, shape.clone(), at).map_err(|e| e.to_string())?;
+    let watch = crate::wcs_origin_watch::OriginWatch::take(&env.world);
     env.history.execute(&env.world, cmd);
     let (axis, angles) = stock_axis_of(rot);
     Ok(json!({ "stock": project::stock_to_json(&shape), "axis": axis.label(), "angles_deg": angles,
-               "origin": [at.pos.x, at.pos.y, at.pos.z] }))
+               "origin": [at.pos.x, at.pos.y, at.pos.z], "origins_moved": watch.moved_words(&env.world) }))
 }
 
 /// The active setup's stock placement point, when its stock is a box or a

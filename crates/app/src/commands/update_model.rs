@@ -302,13 +302,6 @@ impl UpdateModel {
         self.follow.report()
     }
 
-    /// #8281: the origins anchored on a stock this change moves, and the
-    /// anchored ones it leaves (the status line names them).
-    #[must_use]
-    pub fn origin_follow(&self) -> &super::wcs_follow_stock::WcsFollow {
-        &self.wcs
-    }
-
     /// The re-import phrase for the window: what moved (`changes`), then
     /// the picks that followed their SolidCraft names and each that could
     /// not (#3915).

@@ -204,6 +204,7 @@ fn face_to_size_with_a_new_stock_keeps_the_typed_program_z() {
     }));
     assert!(near(job_origin(&mut s, None), o0), "the origin stays: {:?} was {o0:?}", job_origin(&mut s, None));
     assert_eq!(out["origins_fixed"], json!(["G54"]), "the answer names the origin it fixed: {out}");
+    assert_eq!(out["origins_moved"], json!([]), "nothing carried: {out}");
     let g = call(&mut s, "generate", json!({}));
     assert_eq!(g["generated"][0]["status"], json!("ok"), "{g}");
     let mut path = std::env::temp_dir();
@@ -216,6 +217,30 @@ fn face_to_size_with_a_new_stock_keeps_the_typed_program_z() {
         .filter_map(|w| w.strip_prefix('Z').and_then(|v| v.parse::<f64>().ok()))
         .fold(f64::INFINITY, f64::min);
     assert!((lowest + 1.0).abs() < 1e-6, "the deepest posted Z is the typed final Z -1: {lowest}");
+}
+
+/// R3 SF1: an agent's set_stock and an XY-only face_to_size that carry
+/// an anchored origin name it in origins_moved, as the status line does.
+#[test]
+fn the_answers_name_the_origins_they_carried() {
+    let mut s = server();
+    call(&mut s, "add_tool", json!({ "catalog": "EM-1000-4FL" }));
+    call(&mut s, "set_stock", json!({ "box": { "dx": 80.0, "dy": 60.0, "dz": 20.0 } }));
+    call(&mut s, "set_wcs", json!({ "stock_point": { "x": "min", "y": "min", "z": "max" } }));
+    let o0 = job_origin(&mut s, None);
+    let out = call(&mut s, "set_stock", json!({ "box": { "dx": 90.0, "dy": 60.0, "dz": 20.0 } }));
+    assert!(!near(job_origin(&mut s, None), o0), "the stock carried G54 (precondition)");
+    assert_eq!(out["origins_moved"], json!(["G54"]), "{out}");
+    let o1 = job_origin(&mut s, None);
+    let out = call(&mut s, "face_to_size", json!({
+        "stock": { "dx": 100.0, "dy": 60.0, "dz": 20.0 },
+        "top_z": 0.0, "final_z": -1.0, "stepdown": 0.5, "stepover": 6.0,
+        "tool": "EM-1000-4FL", "feed": 900.0, "plunge_feed": 250.0,
+    }));
+    assert!(!near(job_origin(&mut s, None), o1), "the XY-only box carried G54 (precondition)");
+    assert_eq!((out["origins_moved"].clone(), out["origins_fixed"].clone()), (json!(["G54"]), json!([])), "{out}");
+    let out = call(&mut s, "set_stock", json!({ "box": { "dx": 100.0, "dy": 60.0, "dz": 20.0 } }));
+    assert_eq!(out["origins_moved"], json!([]), "an unchanged box carries nothing: {out}");
 }
 
 /// NIT (mutation O2): a stock change of one stock leaves an origin

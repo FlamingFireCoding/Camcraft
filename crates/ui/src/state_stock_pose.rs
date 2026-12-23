@@ -5,13 +5,13 @@
 //! (`stock_follow::sim_frame`), so the page and the refusal never differ.
 //! Provenance: our own page state over our own stock command.
 
-use camcraft_app::commands::wcs_follow_stock::WcsFollow;
 use camcraft_app::commands::{SetStock, from_euler_degrees};
 use camcraft_app::geometry::Point3;
 use camcraft_app::geometry::stock_axis::stock_axis_rot;
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::stock_follow::sim_frame;
+use camcraft_app::wcs_origin_watch::OriginWatch;
 
 use super::{ErrorScope, State, StockUi};
 
@@ -67,10 +67,9 @@ impl State {
         let location = Location { pos: Point3::new(pos[0], pos[1], pos[2]), rot };
         match SetStock::new(&self.world, shape, location) {
             Ok(command) => {
-                let moved = self.moved_origins_text(command.origin_follow(), command.is_cylinder());
                 self.history.execute(&self.world, command);
                 self.doc_version += 1;
-                *self.status = format!("stock set{moved}");
+                *self.status = "stock set".into();
             }
             Err(err) => self.refuse(ErrorScope::Setup, format!("stock not set: {err}")),
         }
@@ -78,30 +77,28 @@ impl State {
 }
 
 impl State {
-    /// #8281: "; G57 moved with the stock from X.. to X.." for each origin
-    /// anchored on a stock point that `follow` moves, and "; G57 stayed:
-    /// moved off its point" for each it leaves; the posted word names the
-    /// WCS. Empty when none. Read before the command runs (the "from"
-    /// point is the origin as it stands). `cylinder`: the new stock is one.
-    pub(super) fn moved_origins_text(&self, follow: &WcsFollow, cylinder: bool) -> String {
+    /// #8281: append to the status line "; G57 moved with the stock from
+    /// X.. to X.." for each anchored origin the command since `watch`
+    /// carried with a changed stock, and "; G57 stayed: moved off its
+    /// point" for each such change left behind; the posted word names the
+    /// WCS. The drain calls this after every command and every landed
+    /// import, so no path moves an anchored origin without a word.
+    pub(crate) fn tell_moved_origins(&mut self, watch: &OriginWatch) {
         let u = self.units();
         let xyz = |p: Point3| {
             let n = |v: f64| camcraft_app::units::len(v, u, 3);
             format!("X{} Y{} Z{}", n(p.x), n(p.y), n(p.z))
         };
-        let word = |name: &str| camcraft_app::wcs_stock_anchor::posted_word(&self.world, name);
-        let moved = follow.moved().into_iter().map(|(name, to)| {
-            let wcs = camcraft_app::model::find_by_name(&self.world, name);
-            let was = wcs
-                .and_then(|e| camcraft_app::model::transform_of(&self.world, &e))
-                .map_or_else(String::new, |l| format!(" from {}", xyz(l.pos)));
+        let moved = watch.moved(&self.world).into_iter().map(|m| {
             // NIT 9: a corner of a cylinder's bounds lies in the air.
-            let corner = wcs.and_then(|e| camcraft_app::wcs_stock_anchor::of_entity(&self.world, &e)).is_some_and(|a| a.cell[0] != 1 && a.cell[1] != 1);
-            let bounds = if corner && cylinder { " (the corner of the cylinder's bounds)" } else { "" };
-            format!("; {} moved with the stock{was} to {}{bounds}", word(name), xyz(to))
+            let bounds = if m.cylinder_corner { " (the corner of the cylinder's bounds)" } else { "" };
+            format!("; {} moved with the stock from {} to {}{bounds}", m.word, xyz(m.from), xyz(m.to))
         });
-        let stayed = follow.stayed().iter().map(|name| format!("; {} stayed: moved off its point", word(name)));
-        moved.chain(stayed).collect()
+        let stayed = watch.stayed(&self.world).into_iter().map(|w| format!("; {w} stayed: moved off its point"));
+        let text: String = moved.chain(stayed).collect();
+        if !text.is_empty() {
+            *self.status = format!("{}{text}", self.status);
+        }
     }
 
     /// #8281: "; G54 kept where it is (program Z holds); click a cell to

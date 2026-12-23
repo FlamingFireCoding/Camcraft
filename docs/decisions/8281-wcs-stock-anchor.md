@@ -9,10 +9,19 @@ that writes a stock box moves each origin anchored on that stock to the
 same point of the new box, in the same undo step: `SetStock`, `MoveModel`
 (a stock that follows the part), `AlignPartToSetup` (a re-fitted stock)
 and `UpdateModel` (a re-import that rewrites a from-model stock). The
-status line of each (the Stock page, a part move or turn, an alignment,
-a re-import) names the posted word (`G57`, not the entity name) with the
-old and the new place, and says "G54 stayed: moved off its
-point" for an anchored origin that something moved off its point. A
+status line names each origin a command carried: one before/after check
+in the drain (`wcs_origin_watch::OriginWatch`, around every queued
+command and every landed import) compares each anchored origin and its
+stock box, and appends "; G57 moved with the stock from X.. to X.." (the
+posted word, not the entity name) for an origin that moved with a
+changed stock, and "; G54 stayed: moved off its point" for one a stock
+change left off its point. So Fit stock, Set stock, face to size, a part
+move, turn or alignment (`AlignModelToZPlane`, the setup alignment verbs,
+`SetSetupRelative`), a re-import, a linked-model reload, a repair, an
+undo or redo of any of them, and any later stock writer all say it the
+same way, with no per-command call to forget. The MCP answers of
+`set_stock`, `fit_stock`, `move_model` and `face_to_size` list the same
+origins in `origins_moved`. A
 typed, picked, circle-centre or offset origin, and a cell on the model
 bounds, has no anchor and stays where it is. A later placement that keeps
 the origin on its anchored point (the Origin page's turns, the angle
@@ -34,7 +43,8 @@ writes the final Z the user typed; the answer names it in
 is (program Z holds); click a cell to place it on the new stock"; the
 page then brackets no cell, since the origin is off the new box's point.
 A move in X and Y only (the box changes size, the top
-stays) goes ahead.
+stays) goes ahead, and is named like any other carried origin (status
+line and `origins_moved`).
 
 **Why.** The operator touches off on the corner that was chosen, not on a
 coordinate. A stored fixed point posts the part in the wrong place after a
@@ -61,6 +71,9 @@ the program true without a new question for the user.
 - Clearing the anchor, with a status line, on a part move, an alignment
   or a re-import. Carrying it keeps the operator's corner true, as for
   `SetStock`, and the commands already list the stock they carry.
+- A status call in each command's handler (round 2). Fit stock and an
+  XY-only face to size were missed that way and moved G54 with no word;
+  one check in the drain covers every path, also ones added later.
 
 **Not covered here.** A model-bounds anchor (following a moved model) is
 not stored. A corner anchor on a cylinder goes to the corner of its
