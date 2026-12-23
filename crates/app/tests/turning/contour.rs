@@ -360,6 +360,30 @@ fn a_taper_rides_the_modeled_cone_and_a_square_bar_refuses() {
 }
 
 #[test]
+fn a_taper_over_the_raw_bar_with_an_exit_pick_leaves_by_the_pick_both_ways() {
+    // #8351: the same one-pass taper over the raw Ø20 bar as TP0, with an exit pick in air at
+    // (Z 10, r 30), which both ways lift to. Away from the chuck the pick's feed replaces the radial rapid at Z 40, so main
+    // names no rapid. Toward the chuck the law that judges that lost exit skips the last rung when an
+    // exit pick is set, and the verdict is the same.
+    for q in [None, Some(1)] {
+        let (world, mut history) = contour_world();
+        if let Some(q) = q {
+            crate::common::bore::set_orientation(&world, &mut history, "TN-1600-0R8", q);
+        }
+        let mut p = tp_params(20.0, 16.0);
+        p.path_picks_mut().expect("a path kind").exit =
+            vec![camcraft_app::path_picks::PathPick { xy: camcraft_app::geo2d::Point2::new(30.0, 0.0), z: Some(10.0) }];
+        create_on(&world, &mut history, "TP2", "TN-1600-0R8", "taper", p);
+        let c = cache(&world, "TP2").expect("cached");
+        assert!(
+            !c.warnings.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. })),
+            "orientation {q:?}: the exit pick's feed replaced the exit: {:?}",
+            c.warnings
+        );
+    }
+}
+
+#[test]
 fn the_multipass_program_runs_ladder_and_springs_silent() {
     // One cached path: the roughing ladder down to the leave, then
     // three spring rides halving toward the profile - four plunging

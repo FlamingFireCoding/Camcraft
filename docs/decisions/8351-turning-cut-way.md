@@ -34,6 +34,34 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   outward is exempt as a lift-off, so a +Z cut up a cone that grows
   toward the free end is not read; and a path with no rapid reads every
   feed as air.
+- A ride toward the chuck answers for the exit it no longer makes. The
+  old walk left each rung radially at the window's top, and where the
+  bar does not run on past that top (`Exit::Rapid`) that move is a
+  rapid: the rapid law convicts it (`RapidInStock`) when uncut stock
+  stands there, as for a finish posted ahead of its rough (#159) or a
+  one-pass ride over a raw bar. The ride toward the chuck has no move
+  that crosses that ring at rapid, so a law in the app's turning rapids
+  (`judge_lost_exits`) judges a move that is not in the program: for
+  each rung, the radial segment from the ride's top point out to the
+  rapids radius at the same station. It uses the same test as every
+  turned rapid, against the stock less the program ahead and less this
+  path's own cuts up to the end of that rung, which is the state in
+  which the old walk judged its exit. The cuts are the same as the old
+  walk's: a rung's radial lead is left out (the old walk had no such
+  feed), and a front entry feed is kept, as it runs in air in front of
+  the bar's end. It counts only where the old walk's exit was a rapid
+  (`Exit::inside`, read from the same setup stock), and it skips the
+  last rung when an exit pick is set, because the pick replaces that
+  exit on the old walk. A conviction is `RapidInStock` on the rapid that
+  brings the nose to that rung, so the post refuses in the same words
+  as on main ("rapid move N travels through stock"). The program does
+  not change; only the verdict. Why: putting the old exit rapid back in
+  front of each rung convicts every roughing rung (the band below the
+  previous rung is still uncut when the entry is judged), and leaving
+  it out loses the #159 refusal for every default OD tool. This law
+  keeps parity with main's `RapidInStock`: a parity probe over the
+  lathe catalog and the app test fixtures found no case that main
+  refuses and the head posts.
 - The generation stamp gets a byte only for a ride cut toward the chuck.
   Each ride stored before this change was cut away from the chuck, so a
   stored ride of a tool that leads with -Z (the defaults) reads stale
