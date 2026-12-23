@@ -6,7 +6,7 @@
 //! until it is closed or replaced. The import's result comes through a
 //! channel the test holds, so no frame races a real importer.
 //!
-//! Gate map: covers ui::egui_app::view_notices, ui::egui_app::import_failure, ui::state.
+//! Gate map: covers ui::egui_app::view_notices, ui::egui_app::import_failure, ui::state, ui::origin_notice.
 //! Provenance: our own tests over our own UI; no HSMWorks material.
 
 use std::sync::mpsc;
@@ -15,7 +15,7 @@ use camcraft_app::commands::CommandError;
 
 use std::sync::atomic::Ordering;
 
-use super::super::view_notices::{CANCEL, CANCEL_IMPORT, STATUS_CHARS, STATUS_SECONDS};
+use super::super::view_notices::{CANCEL, CANCEL_IMPORT, ORIGIN_CLOSE, STATUS_CHARS, STATUS_SECONDS};
 use super::structural::painted;
 use super::*;
 use egui_kittest::kittest::NodeT;
@@ -313,4 +313,30 @@ fn the_same_words_written_twice_with_a_drop_between_show_again() {
     *h.state_mut().state.status = said.to_owned();
     h.run_steps(2);
     assert!(shows(&h, said), "a second write of the same words is a new message");
+}
+
+/// #8281 r5: the origin notice is its own toast. It outlives the status
+/// toast's lifetime and later writes of the status (an agent's next call),
+/// goes only by its close, and a new move shows again after a close.
+#[test]
+fn the_origin_notice_stays_until_it_is_closed() {
+    let mut h = shell_harness();
+    h.run();
+    let told = "G54 moved with the stock from X-2.000 Y-2.000 Z32.000 to X-10.000 Y-10.000 Z38.000";
+    *h.state_mut().state.status = format!("agent: set_stock; {told}");
+    h.state_mut().state.origin_notice.tell(&[told.to_owned()]);
+    h.run_steps(2);
+    assert!(shows(&h, told), "the notice shows its words on their own");
+    *h.state_mut().state.status = "agent: get_job".to_owned();
+    h.run_steps(past());
+    assert!(!shows(&h, "agent: get_job"), "the status toast went by itself");
+    assert!(shows(&h, told), "the origin notice does not go by itself");
+    let (_, spot) = solidcraft_ui_registry::handles(ORIGIN_CLOSE).into_iter().next().expect("the notice's close");
+    let close = h.query_all_by_role(egui::accesskit::Role::Button).find(|n| n.rect().contains(spot)).expect("the close button");
+    close.click();
+    h.run_steps(2);
+    assert!(!shows(&h, told), "its close ends it");
+    h.state_mut().state.origin_notice.tell(&[told.to_owned()]);
+    h.run_steps(2);
+    assert!(shows(&h, told), "the same move told again shows again");
 }

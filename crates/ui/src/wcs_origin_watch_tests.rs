@@ -4,7 +4,8 @@
 //! move of a cylinder stock, an undo). Each pin moves the origin and asks
 //! the status line for its posted word. Round 4: the frame's batch (the
 //! Stock page's Fit is two queued commands) and an agent's calls through
-//! the window's MCP host are watched too.
+//! the window's MCP host are watched too. Round 5: the origin notice keeps
+//! the words after the next agent call writes the status over.
 //! Provenance: our own tests over our own page logic; no vendor material.
 
 use camcraft_app::model;
@@ -218,4 +219,26 @@ fn an_agent_part_turn_names_the_origin_it_carried() {
     assert!(!near(origin(&st), was), "the turn carried G54 (precondition): {}", st.status);
     assert_eq!(out["origins_moved"], serde_json::json!(["G54"]), "{out}");
     assert!(st.status.starts_with("agent: turn_part; G54 moved with the stock"), "{}", st.status);
+}
+
+/// R5 SHOULD-FIX (probe U7): an agent's set_stock moves G54, and its very
+/// next call (a read) writes the status over within a frame. The origin
+/// notice keeps the words, whole and on their own (so a long status
+/// cannot cut the from and to), until it is closed.
+#[test]
+fn the_next_agent_call_keeps_the_origin_notice() {
+    let mut st = boxed();
+    let (tx, inbox) = camcraft_app::mcp::Inbox::channel();
+    st.mcp = Some(inbox);
+    assert_eq!(st.origin_notice.text(), "", "nothing moved yet");
+    agent(&mut st, &tx, "set_stock", serde_json::json!({ "box": { "dx": 80.0, "dy": 60.0, "dz": 40.0 }, "origin": [30.0, 20.0, -2.0] }));
+    let told = "G54 moved with the stock from X-2.000 Y-2.000 Z32.000 to X-10.000 Y-10.000 Z38.000";
+    assert_eq!(st.origin_notice.text(), told);
+    agent(&mut st, &tx, "get_job", serde_json::json!({}));
+    assert_eq!(*st.status, *"agent: get_job", "the read wrote the status over");
+    assert_eq!(st.origin_notice.text(), told, "the notice still names G54 with its from and to");
+    let serial = st.origin_notice.serial();
+    agent(&mut st, &tx, "undo", serde_json::json!({}));
+    assert_eq!(st.origin_notice.text(), FROM_10, "the undo's move replaces it");
+    assert_ne!(st.origin_notice.serial(), serial, "a new tell shows again after a close");
 }

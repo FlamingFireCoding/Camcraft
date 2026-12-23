@@ -1289,6 +1289,9 @@ pub struct State {
     /// has no close). The status says it too, but the next click or
     /// command writes over the status; this keeps the reason.
     pub post_refusal: Option<crate::egui_app::post_refusal::PostRefusal>,
+    /// #8281: the last anchored origin a command carried, as a toast that
+    /// stays until closed (the status line's note is replaced at the next write).
+    pub origin_notice: crate::origin_notice::OriginNotice,
     /// #157, #2262: the Debug info panel is in the dock (docked or
     /// floating). Mirrored from the dock each frame by `Workspace::settle`;
     /// view state - never a command.

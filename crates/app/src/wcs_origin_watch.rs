@@ -87,6 +87,27 @@ impl OriginWatch {
         self.moved(world).into_iter().map(|m| m.word).collect()
     }
 
+    /// What a person is told, one line per origin: "G54 moved with the
+    /// stock from X.. Y.. Z.. to X.. Y.. Z.." (in the document's unit) for
+    /// each [`OriginWatch::moved`], then "G54 stayed: moved off its point"
+    /// for each [`OriginWatch::stayed`]. The window's status and notice
+    /// and a headless script's log say the same words.
+    #[must_use]
+    pub fn notes(&self, world: &World) -> Vec<String> {
+        let u = crate::units::of(world);
+        let xyz = |p: Point3| {
+            let n = |v: f64| crate::units::len(v, u, 3);
+            format!("X{} Y{} Z{}", n(p.x), n(p.y), n(p.z))
+        };
+        let moved = self.moved(world).into_iter().map(|m| {
+            // A corner of a cylinder's bounds lies in the air.
+            let bounds = if m.cylinder_corner { " (the corner of the cylinder's bounds)" } else { "" };
+            format!("{} moved with the stock from {} to {}{bounds}", m.word, xyz(m.from), xyz(m.to))
+        });
+        let stayed = self.stayed(world).into_iter().map(|w| format!("{w} stayed: moved off its point"));
+        moved.chain(stayed).collect()
+    }
+
     /// The posted word of each origin still anchored whose stock box
     /// changed but that stayed where it was, off the point it names.
     #[must_use]

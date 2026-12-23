@@ -94,23 +94,18 @@ impl State {
     /// point" for each such change left behind; the posted word names the
     /// WCS. The drain calls this after each frame's batch of commands,
     /// every landed import, every agent call and the AI chat's Undo Turn,
-    /// so no path moves an anchored origin without a word.
+    /// so no path moves an anchored origin without a word. The same words
+    /// go to the origin notice, a toast that stays until it is closed.
     pub(crate) fn tell_moved_origins(&mut self, watch: &OriginWatch) {
-        let u = self.units();
-        let xyz = |p: Point3| {
-            let n = |v: f64| camcraft_app::units::len(v, u, 3);
-            format!("X{} Y{} Z{}", n(p.x), n(p.y), n(p.z))
-        };
-        let moved = watch.moved(&self.world).into_iter().map(|m| {
-            // NIT 9: a corner of a cylinder's bounds lies in the air.
-            let bounds = if m.cylinder_corner { " (the corner of the cylinder's bounds)" } else { "" };
-            format!("; {} moved with the stock from {} to {}{bounds}", m.word, xyz(m.from), xyz(m.to))
-        });
-        let stayed = watch.stayed(&self.world).into_iter().map(|w| format!("; {w} stayed: moved off its point"));
-        let text: String = moved.chain(stayed).collect();
-        if !text.is_empty() {
-            *self.status = format!("{}{text}", self.status);
+        let notes = watch.notes(&self.world);
+        if notes.is_empty() {
+            return;
         }
+        let text: String = notes.iter().map(|n| format!("; {n}")).collect();
+        *self.status = format!("{}{text}", self.status);
+        // The status is written over at the next click or agent call; the
+        // notice keeps the words, whole, until it is closed.
+        self.origin_notice.tell(&notes);
     }
 
     /// The AI chat's Undo Turn (it takes back the turn's history steps

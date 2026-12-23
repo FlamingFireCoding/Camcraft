@@ -268,7 +268,13 @@ fn dispatch(raw: *const RefCell<Env>, args: &[JsValue]) -> String {
         env.errors.push(line.clone());
         return err_envelope(line);
     }
-    match window::verb(&mut env, verb, list) {
+    // #8281: a headless run has no status line, so its log (the CLI's
+    // stdout) names each anchored origin a verb carried, with from and to.
+    let label = verb_label(&name, &list);
+    let watch = crate::wcs_origin_watch::OriginWatch::take(env.session.world());
+    let result = window::verb(&mut env, verb, list);
+    let result = told_origins(&mut env, &watch, &label, result);
+    match result {
         Ok(v) => {
             env.last_value = v.clone();
             drop(env);
@@ -281,6 +287,32 @@ fn dispatch(raw: *const RefCell<Env>, args: &[JsValue]) -> String {
             err_envelope(line)
         }
     }
+}
+
+/// `cam.call("set_stock")` for a tool call, else `cam.import`.
+fn verb_label(name: &str, list: &[Value]) -> String {
+    match (name, list.first().and_then(Value::as_str)) {
+        ("call", Some(tool)) => format!("cam.call(\"{tool}\")"),
+        _ => format!("cam.{name}"),
+    }
+}
+
+/// #8281: one log line per anchored origin the verb carried in this run's
+/// world ("cam.call(\"set_stock\"): G54 moved with the stock from X.. to
+/// X.."), and the posted words in the answer's `origins_moved` for a verb
+/// whose answer does not have them yet (`cam.import`); `cam.call` has them
+/// from `tools::call`.
+fn told_origins(env: &mut Env, watch: &crate::wcs_origin_watch::OriginWatch, label: &str, result: Result<Value, String>) -> Result<Value, String> {
+    let world = env.session.world();
+    let notes = watch.notes(world);
+    let moved = watch.moved_words(world);
+    env.logs.extend(notes.into_iter().map(|note| format!("{label}: {note}")));
+    result.map(|mut v| {
+        if let (false, Some(out)) = (moved.is_empty(), v.as_object_mut()) {
+            out.entry("origins_moved").or_insert_with(|| json!(moved));
+        }
+        v
+    })
 }
 
 fn ok_envelope(v: Value) -> String {

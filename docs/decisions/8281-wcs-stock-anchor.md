@@ -26,11 +26,22 @@ which queues the drafted pose and then the fit, is named once, from
 where the origin stood before the click), around each landed import
 (a re-import, a linked-model reload), around each agent call through
 the window's MCP host (the AI chat, an external MCP client,
-`camcraft-cli --ui`), and around the AI chat's Undo Turn. In the MCP
-server the check sits in the one `tools/call` dispatch, so every tool's
-answer, `undo` and `redo` included, lists the origins it carried in
-`origins_moved` (absent when none; an open of another document names
-none). The descriptions of `set_part_axes`, `lay_part_on_points` and
+`camcraft-cli --ui`), and around the AI chat's Undo Turn. Because the
+status line is written over at the next click or agent call, the window
+also keeps the last move as its own toast with the from and to, which
+stays until it is closed (or a later move replaces it, or the document
+is switched). For every caller of an MCP tool (the MCP server, the
+window's live bridge and a script's `cam.call`) the check sits in the one
+tool dispatch (`mcp::tools::call`), so every tool's answer, `undo` and
+`redo` included, lists the origins it carried in `origins_moved` (absent
+when none; an open of another document names none). A headless camscript
+(`camcraft-cli script`, `process`, `sim-job`, the exports) has no status
+line: the script host takes the check around every `cam` verb, so the
+run's log, which the CLI prints on stdout, names each carried origin with
+its from and to (`cam.call("set_stock"): G54 moved with the stock from
+.. to ..`), and a `cam.import` re-import's answer carries
+`origins_moved` too. A script driving a window (`--ui script`) logs the
+origins the window's answers name. The descriptions of `set_part_axes`, `lay_part_on_points` and
 `lay_part_on_face` say that an anchored WCS moves with the re-fitted
 stock. A
 typed, picked, circle-centre or offset origin, and a cell on the model
@@ -93,6 +104,13 @@ the program true without a new question for the user.
   covers any later two-command click too.
 - An `origins_moved` key added tool by tool (round 3). Ten tools and
   undo/redo were missed; the key now comes from the dispatch.
+- The key added in the MCP server's `tools/call` only (round 4). A
+  script's `cam.call` reaches the tools without the server, so a headless
+  script moved G54 with no word; the key now comes from the tool
+  dispatch every caller shares, and the script host logs the move.
+- The note on the status line alone (round 4). An agent's next call
+  (even a read) writes the status over within a frame; the origin toast
+  keeps the words until the person closes it.
 
 **Not covered here.** A model-bounds anchor (following a moved model) is
 not stored. A corner anchor on a cylinder goes to the corner of its

@@ -18,6 +18,7 @@
 pub mod diag;
 pub mod status_reasons;
 pub mod status_text;
+pub mod origin_notice;
 pub mod display_mode;
 pub mod display_quality;
 pub mod draw_list;

@@ -59,6 +59,7 @@ impl State {
         self.shown_setups.clear();
         self.post_view = None; // the old document's program is not this one's
         self.post_refusal = None; self.clear_reasons(); // nor its refused post
+        self.origin_notice.clear(); // nor its origins' moves (#8281)
         self.program_sim = None; // and neither is its stock verdict
         self.field_view = None; // nor its traced stock
         self.field_play = None; // nor its playback
