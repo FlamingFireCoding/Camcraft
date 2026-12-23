@@ -135,6 +135,8 @@ mod modvise_tools;
 mod sim_job_tools;
 mod sinker_tools;
 mod units_tools;
+// #8180: the session's planner choice, v1 or v2.
+mod planner_tools;
 // #1538: Fit to Models over the parts, never the fixtures.
 mod stock_fit_tools;
 // #2576: set_stock, upright or turned.
@@ -182,6 +184,8 @@ mod holder_shape_tools;
 // #4389: holder files.
 mod holder_file_tools;
 mod convert_tools;
+#[cfg(test)]
+mod session_env_tests;
 
 // #183: the same tool table served live from inside the GUI, over a
 // loopback socket, against the app's own document and History.
@@ -328,7 +332,7 @@ impl Server {
         // #8281: every answer names the origins anchored on a stock point
         // that its call carried (a stock change, a part move or alignment,
         // a re-import, undo and redo alike); no key when none moved.
-        let watch = crate::wcs_origin_watch::OriginWatch::take(&self.env.world);
+        let watch = crate::wcs_origin_watch::OriginWatch::take(self.env.session.world());
         let env = &mut self.env;
         let headless = self.headless;
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools::call(env, name, &args, headless)));
@@ -337,7 +341,7 @@ impl Server {
             Err(_) => Err(format!("{name}: internal error - the tool stopped unexpectedly (a bug; please report it)")),
         };
         let outcome = outcome.map(|mut value| {
-            let moved = watch.moved_words(&self.env.world);
+            let moved = watch.moved_words(self.env.session.world());
             if let (false, Some(out)) = (moved.is_empty(), value.as_object_mut()) {
                 out.insert("origins_moved".into(), json!(moved));
             }
