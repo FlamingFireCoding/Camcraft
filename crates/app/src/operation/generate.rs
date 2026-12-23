@@ -26,6 +26,7 @@ mod shank; // the 400-line law: the tool-above-the-ball builder
 mod flow_lead; // #6762 1b: the lead with a stepdown or a leave, refused
 use shank::shank_of;
 mod v2;
+pub(super) mod shadow; // #8351: main's decision kept for a turned op
 mod leave;
 pub(crate) use leave::stock_to_leave_of;
 pub use run_job::run_job;
@@ -111,7 +112,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         has_marking_head,
         sinker_pass,
         sinker_wear,
+        walk,
+        shadow: _,
     } = job;
+    // #8351: the way a nose ride cuts - the insert's, or the one a
+    // shadow job asks for (`generate::shadow`: main's walk).
+    let way = walk.map_or_else(|| crate::posting::nose::cut_way(&tool), |w| w.way);
     let avoid_ok = avoid.transpose()?;
     // The sinker burn (#541) is its own law: one electrode plunged to a
     // depth read from its datum; no milling law has an electrode to
@@ -4072,7 +4078,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock, crate::posting::nose::cut_way(&tool),
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Profile Rough", nose: tool.nose_radius, leave: *stock_to_leave, tolerance: *tolerance };
@@ -4110,7 +4116,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock, crate::posting::nose::cut_way(&tool),
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Profile Finish", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
@@ -4374,7 +4380,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock, crate::posting::nose::cut_way(&tool),
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Chamfering", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
@@ -4416,7 +4422,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock, crate::posting::nose::cut_way(&tool),
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Taper Turning", nose: tool.nose_radius, leave: 0.0, tolerance: *tolerance };
@@ -4463,7 +4469,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     nose_radius: tool.nose_radius,
                     tolerance: *tolerance,
                 },
-                turn_stock, crate::posting::nose::cut_way(&tool),
+                turn_stock, way,
             )?;
             // #3331: the user's start and exit picks, in the lathe (Z, X) plane.
             let law = crate::turning::PickLaw { kind: "Multi-Pass Turning", nose: tool.nose_radius, leave: *stock_to_leave, tolerance: *tolerance };
@@ -4558,7 +4564,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // approach and retract (#103).
                     head_d: tool.diameter,
                     shank_d: tool.shank_d,
-                }, crate::posting::nose::cut_way(&tool),
+                }, way,
             )?;
             let path = crate::turning::with_radial_picks(
                 path, &material.facets, stock_facets.as_deref(), picks, crate::turning::RadialCut::Bore, tool.width, *tolerance,
@@ -4597,6 +4603,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     } else {
         (region, path, relief_zones, finish_scope)
     };
+    // #8351: a walk of the program ahead is read for its cuts only.
+    if walk.is_some_and(|w| w.only) {
+        return Ok((path, Vec::new()));
+    }
     let judged_stock = super::material_source::judged_stock(stock_facets.as_deref(), &src, &params, &material);
     let stock_region = if was_yaw {
         judged_stock
@@ -4977,8 +4987,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 }),
             };
             super::turning_rapids::judge_axial_rapids(&params, &path, &meridian, &mut verify_prior, &mut warns);
-            // #8351: a ride toward the chuck answers for the rapids the other way makes.
-            super::turning_rapids::lost::judge(&params, &path, &meridian, &tool, &mut verify_prior, &mut warns);
             // #2878: a Fanuc-type G76 moves to each pass's depth at rapid
             // traverse, so record whether the start band stands in free air
             // (in front of the end face or in a relief groove wider than

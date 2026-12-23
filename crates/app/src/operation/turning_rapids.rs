@@ -415,8 +415,6 @@ pub(super) fn seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     (p.0 - a.0 - vx * t).hypot(p.1 - a.1 - vy * t)
 }
 
-#[path = "turning_rapids_lost.rs"]
-pub(super) mod lost;
 #[cfg(test)]
 #[path = "turning_rapids_tests.rs"]
 mod tests;

@@ -74,7 +74,7 @@ pub use face::{facing, FacingParams};
 pub use form::{form, form_in, form_warnings, form_warnings_excess, FormParams};
 pub use offset::profile_offset;
 pub use prof::{
-    profile_finish, profile_finish_in, profile_finish_way, profile_rough, profile_rough_in, profile_rough_way, Exit,
+    profile_finish, profile_finish_in, profile_finish_way, profile_rough, profile_rough_in, profile_rough_way,
     ProfileFinishParams, ProfileRoughParams,
 };
 pub use profile::{profile_of, silhouette, Profile};

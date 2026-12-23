@@ -34,45 +34,39 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   outward is exempt as a lift-off, so a +Z cut up a cone that grows
   toward the free end is not read; and a path with no rapid reads every
   feed as air.
-- A ride toward the chuck answers for the exit it no longer makes. The
-  old walk left each rung radially at the window's top, and where the
-  bar does not run on past that top (`Exit::Rapid`) that move is a
-  rapid: the rapid law convicts it (`RapidInStock`) when uncut stock
-  stands there, as for a finish posted ahead of its rough (#159) or a
-  one-pass ride over a raw bar. The ride toward the chuck has no move
-  that crosses that ring at rapid, so a law in the app's turning rapids
-  (`judge_lost_exits`) judges a move that is not in the program: for
-  each rung, the radial segment from the ride's top point out to the
-  rapids radius at the same station. It uses the same test as every
-  turned rapid, against the stock less the program ahead and less this
-  path's own cuts up to the end of that rung, which is the state in
-  which the old walk judged its exit. The cuts are the same as the old
-  walk's: a rung's radial lead is left out (the old walk had no such
-  feed), and a front entry feed is kept, as it runs in air in front of
-  the bar's end. It counts only where the old walk's exit was a rapid
-  (`Exit::inside`, read from the same setup stock), and it skips the
-  last rung when an exit pick is set, because the pick replaces that
-  exit on the old walk. A conviction is `RapidInStock` on the rapid that
-  brings the nose to that rung, so the post refuses in the same words
-  as on main ("rapid move N travels through stock"). The old walk's
-  first approach is lost the same way: it rapids from the opening point
-  down the rapids radius to the first rung's bottom before any cut,
-  which convicts it where that radius stands inside a bar no wider than
-  the part. The ride toward the chuck stops that rapid in front of the
-  bar, so the law judges that segment too, with none of the path's own
-  cuts, as move 0 (the old walk's number for it), unless a start pick
-  replaces it. The old walk's later approaches run along the rapids
-  radius over rungs already cut, and the real rapids back to the next
-  rung's entry retrace them. The program does not change; only the
-  verdict. This refuses some programs whose own moves are clear (the
-  ride toward the chuck never makes those rapids); that is main's
-  decision kept, not a new one. Why: putting the old exit rapid back in
-  front of each rung convicts every roughing rung (the band below the
-  previous rung is still uncut when the entry is judged), and leaving
-  it out loses the #159 refusal for every default OD tool. This law
-  keeps parity with main's `RapidInStock`: a parity probe over the
-  lathe catalog and the app test fixtures found no case that main
-  refuses and the head posts.
+- Main's refusal stands for every turned op whose program differs from
+  main's (`operation/generate/shadow.rs`). An op differs when its own
+  ride cuts toward the chuck, or when a ride ahead of it does (its
+  rapids are judged against the cuts of the program ahead, #159). Such
+  an op is also generated as main generates it: the same job, collected
+  again with the walk away from the chuck for its own ride, the same
+  kernel, picks law, verify and rapid laws, and the program ahead read
+  as main walks it (each ride ahead toward the chuck is walked away from
+  the chuck by its own job, its kernel and picks only, for its cuts).
+  When main's run refuses at generation, the op is refused with main's
+  own words. When main's run holds the post and the head's does not,
+  the head is held too: `RapidInStock` on the head's rapid nearest
+  main's convicted move, so the post refuses in main's words ("rapid
+  move N travels through stock"); any other held kind of main's is a
+  generation refusal that quotes it. The posted path never changes; only
+  the verdict. This refuses some programs whose own moves are clear,
+  for example a finish over a raw bar whose exit pick main's pick law
+  refuses, or a chamfer after a Multi-Pass whose walk toward the chuck
+  turned down an overhang that main's walk leaves standing. That is
+  main's decision kept, not a new one (the safety-floor rule: no case
+  where main refuses and the head posts).
+  Why not a law that judges main's lost moves on the head's path (the
+  previous round): it cannot see main's pick law refusing main's own
+  pick move (an exit pick at Z -41, r 24 over the raw bar posted a
+  finish main refuses), and it judged against the head's program ahead,
+  not main's (a Multi-Pass toward the chuck clears an overhang that
+  main's leaves, and the chamfer after it posted where main refuses).
+  Why not putting main's exit rapid back in front of each rung: every
+  roughing rung is then convicted (the band below the previous rung is
+  still uncut when that entry is judged).
+  Cost: a second generation for each such op, and one kernel walk for
+  each ride toward the chuck ahead of it. A ride ahead whose walk cannot
+  be collected again (a stale op) is read as the head cut it.
 - The generation stamp gets a byte only for a ride cut toward the chuck.
   Each ride stored before this change was cut away from the chuck, so a
   stored ride of a tool that leads with -Z (the defaults) reads stale
@@ -113,6 +107,24 @@ default-insert ride reads stale (the stamp byte), and Generate all then
 fails on it by name; the user moves or clears the pick, or sets an
 orientation that cuts away from the chuck.
 
+Where main posts and this change refuses (over-refusal, never a loss):
+a random probe of 2,100 documents with picks, against main, found 140
+such ops of 4,224 (none in 900 pick-free documents): the lead check at
+the post, 52 on a feed toward the free end (+Z) with a -Z insert and 42
+on a feed toward the chuck (-Z) with a +Z insert (orientations 1 and 5
+included), almost all the feed from a start pick to the ride or from
+the ride to an exit pick; the pick law of the new walk at generation,
+27 exit picks and 15 start picks; and 4 `RapidInStock` on the
+program's own rapids (a start pick with a bar running past the window's
+top: the rapids back to each next rung cross the overhang). Some of
+the lead-check refusals are feeds in air that the check reads as cut:
+it reads air from the setup stock, not from the stock the program ahead
+leaves, so a pick feed through material an earlier op already turned
+off is refused. Reading air from the program ahead's stock at the post
+is not the shadow's machinery (that runs at generation) and is left
+open.
+
 **Cost to change.** The way is one enum (`turning::CutWay`) chosen in one
 function (`posting::nose::cut_way`); the lead check is one function
-(`posting::nose::checked_lead`).
+(`posting::nose::checked_lead`); main's decision is kept in one module
+(`operation::generate::shadow`), which can go once main's walk is gone.

@@ -292,40 +292,35 @@ fn profile_rough_and_finish_post_to_the_lathe_golden() {
     common::write_golden("nc/fanuc-lathe/profile_rough_finish.nc", &text);
 }
 
+#[path = "lathe_post_ways.rs"]
+mod ways; // #8351: the same verdicts with an insert that cuts away from the chuck
+
 #[test]
 fn a_finish_posted_ahead_of_its_rough_is_convicted_by_name() {
-    // #159: ops created without an order post by name - P1 ahead of R1. The finish rides the raw Ø12 bar,
-    // and the radial rapid at Z 16 between r 4.3 and r 6.85 drives the nose through the neck's uncut
-    // r 5.1..6 band: a rapid in stock, named on P1, and the post refuses. #8351: both ways - the default
-    // insert (orientation 2, toward the chuck) rapids in at Z 16 where orientation 1 rapids out.
-    for q in [None, Some(1)] {
-        let (world, mut history) = flanged_world();
-        if let Some(q) = q {
-            common::bore::set_orientation(&world, &mut history, "TN-1600-0R8", q);
-        }
-        let (rough, finish) = rough_finish(-16.0);
-        // P1 is made first: R1 runs behind it, so its stamp digests P1
-        // (#109) - made the other way round, R1 would read Stale and the
-        // post would refuse it as stale before P1's rapid is reached.
-        create(&world, &mut history, "P1", "TN-1600-0R8", finish);
-        create(&world, &mut history, "R1", "TN-1600-0R8", rough);
-        let e = camcraft_app::model::find_by_name(&world, "P1").expect("op");
-        let warns = camcraft_app::model::toolpath_of(&world, &e).expect("cache").warnings;
-        assert!(
-            warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. })),
-            "orientation {q:?}: the finish ahead of its rough went unnamed: {warns:?}"
-        );
-        let out = std::env::temp_dir().join(format!("camcraft-finish-first-{q:?}-{}.nc", std::process::id()));
-        let _ = std::fs::remove_file(&out);
-        match posting::post_setup(&world, &out) {
-            Ok(_) => panic!("orientation {q:?}: a finish ahead of its rough posted"),
-            Err(e) => assert!(
-                e.contains("post blocked") && e.contains("P1: rapid move"),
-                "orientation {q:?}: refused, but not by the rapid law on P1: {e}"
-            ),
-        }
-        assert!(!out.exists(), "a refused post writes nothing");
+    // #159: ops created without an order post by name - P1 ahead of R1.
+    // The finish then rides the raw Ø12 bar, and its radial retract at
+    // Z 16 (r 4.3 -> 6.85) drives the nose through the neck's uncut
+    // r 5.1..6 band: a rapid in stock, named on P1, and the post refuses.
+    let (world, mut history) = flanged_world();
+    let (rough, finish) = rough_finish(-16.0);
+    // P1 is made first: R1 runs behind it, so its stamp digests P1
+    // (#109) - made the other way round, R1 would read Stale and the
+    // post would refuse it as stale before P1's rapid is reached.
+    create(&world, &mut history, "P1", "TN-1600-0R8", finish);
+    create(&world, &mut history, "R1", "TN-1600-0R8", rough);
+    let e = camcraft_app::model::find_by_name(&world, "P1").expect("op");
+    let warns = camcraft_app::model::toolpath_of(&world, &e).expect("cache").warnings;
+    assert!(
+        warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. })),
+        "the finish ahead of its rough went unnamed: {warns:?}"
+    );
+    let out = std::env::temp_dir().join(format!("camcraft-finish-first-{}.nc", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    match posting::post_setup(&world, &out) {
+        Ok(_) => panic!("a finish ahead of its rough posted"),
+        Err(e) => assert!(e.contains("post blocked") && e.contains("P1: rapid move"), "refused, but not by the rapid law on P1: {e}"),
     }
+    assert!(!out.exists(), "a refused post writes nothing");
 }
 
 #[test]

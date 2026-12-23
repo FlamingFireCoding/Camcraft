@@ -25,12 +25,14 @@ fn mcp_edits_undoes_redoes_and_posts_each_final_turning_pick() {
             // The shipped hollow blank already has clearance for the centred
             // bar. Its bar rides toward the chuck (#8351): the native
             // approach is Z70 to the window's top (Z60 below), the retract
-            // Z42 to Z70.
+            // Z42 to Z70. Main's walk away from the chuck approaches Z70 to
+            // Z42 and retracts Z60 to Z70, and its refusal stands, so the
+            // picks lie on both walks.
             (
                 bushing_project(),
                 "Bore finish",
-                pick(62.0, 4.8),
-                pick(53.0, 4.8),
+                pick(66.0, 4.8),
+                pick(63.0, 4.8),
             )
         } else {
             let (w, mut h, p, tool) = fixture(ty);

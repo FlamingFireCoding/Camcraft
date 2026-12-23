@@ -129,11 +129,9 @@ pub(crate) fn setup(
     Ok((f, pts, prof, (s_lo, s_hi)))
 }
 
-/// How a ride leaves its cut at the window's top (#229). Public from
-/// #8351: the app's rapid law reads it for a ride toward the chuck,
-/// which has no exit move at the top.
+/// How a ride leaves its cut at the window's top (#229).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Exit {
+pub(crate) enum Exit {
     /// Nothing stands past the pass end: a rapid out to the clear radius.
     Rapid,
     /// The bar runs on past the pass end, so the move out cuts through
@@ -143,7 +141,7 @@ pub enum Exit {
 
 impl Exit {
     /// The exit for a ride ending at station `s_end` inside `stock`.
-    pub fn inside(stock: Option<StockEnv>, s_end: f64) -> Exit {
+    pub(crate) fn inside(stock: Option<StockEnv>, s_end: f64) -> Exit {
         if StockEnv::runs_past(stock, s_end) {
             Exit::Feed
         } else {
