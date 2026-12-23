@@ -24,6 +24,8 @@ mod chamfer;
 mod wall_stock;
 #[path = "contour_auto_level/wall_stock_deep.rs"]
 mod wall_stock_deep;
+#[path = "contour_auto_level/wall_stock_pick.rs"]
+mod wall_stock_pick;
 
 use common::solid_part::{P2, cap, circle, plate, plate_cell, rect, walls};
 use flecs_ecs::prelude::World;

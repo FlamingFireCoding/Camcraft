@@ -970,7 +970,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     if cp.links.approach.stock_top != raw || cp.links.approach.material_top.is_some() {
                         lk = cp.links;
                     }
-                    tabs_cut = cut_tabs;
+                    tabs_cut = cut_tabs; super::contour_sketch_open::undersize_pick(part_solid, &region, &runs, &path, (&m_gen.facets[..], &m_gen.bodies[..]), d * 0.5, *stock_to_leave)?; // #8172
                     path.notes.extend(limit_note);
                     (region, path)
                 }

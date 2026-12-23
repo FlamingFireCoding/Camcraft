@@ -107,3 +107,7 @@ mod tests {
         assert_eq!((e.len(), law), (2, (0.01, 5.01)));
     }
 }
+
+#[cfg(test)]
+#[path = "undersize_edge_tests.rs"]
+mod law_tests;

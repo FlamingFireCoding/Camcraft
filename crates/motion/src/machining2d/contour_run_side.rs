@@ -86,8 +86,12 @@ pub(super) fn open_run_ride(
     let mut ride = side.ride;
     ride.reverse();
     // #8172: an undersize wall (a negative stock to leave) is cut into the
-    // run's wall by that much; the part beyond it still is not.
-    clear_of_part(&ride, p.tool_diameter * 0.5 + p.stock_to_leave.min(0.0), &levels)?;
+    // run's own wall by that much; every other wall keeps the full radius.
+    if p.stock_to_leave < 0.0 {
+        super::contour_undersize_reach::open_run_beyond_pick(&run, &ride, p.tool_diameter * 0.5, p.stock_to_leave, &levels)?;
+    } else {
+        clear_of_part(&ride, p.tool_diameter * 0.5, &levels)?;
+    }
     let wall = (contour_comp::wanted(p) && !contour_comp::wear(p))
         .then(|| open_wall_at_leave(&run, p.stock_to_leave, tool_left))
         .transpose()?;

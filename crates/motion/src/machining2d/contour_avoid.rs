@@ -116,9 +116,6 @@ fn contour_impl_avoid(
         Some((_, _, false)) => check_band_unread(&band.plan, &flat, &lad, p.bottom_z)?,
         None => {}
     }
-    if let Some((f, bodies, true)) = part {
-        sink.lead_notes.extend(super::contour_undersize_reach::reach_note(region, p, (f, bodies), &lad)); // #8172
-    }
     if lad.zs.is_empty() {
         return Err(GenError::Invalid(format!(
             "every contour ring cuts into the part at its first level - nothing to machine without a gouge ({})",

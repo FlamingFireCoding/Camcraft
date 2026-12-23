@@ -52,6 +52,27 @@ pub(super) fn file_backstop(no_sketch: bool, side: Side, src: &SrcRef) -> Result
     Ok(())
 }
 
+/// #8172: the generated `path` of picked rings and runs of a part solid at
+/// a negative stock to leave cuts the picked wall only
+/// ([`machining2d::undersize_pick_refusal`]); anything else it would reach
+/// is refused by name. Not read off a part, or at 0 or more.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn undersize_pick(
+    part_solid: bool,
+    region: &crate::geo2d::Region,
+    runs: &[Vec<Point2>],
+    path: &Toolpath,
+    (facets, bodies): (&[crate::geometry::Triangle], &[std::ops::Range<usize>]),
+    radius: f64,
+    stock_to_leave: f64,
+) -> Result<(), GenError> {
+    if !part_solid || stock_to_leave >= 0.0 {
+        return Ok(());
+    }
+    let rings: Vec<Vec<Point2>> = region.loops().iter().map(|l| l.points().to_vec()).collect();
+    machining2d::undersize_pick_refusal(path, &rings, runs, facets, bodies, radius, stock_to_leave)
+}
+
 /// Loaded sided rows must resolve even when the source is an ordinary solid.
 pub(super) fn override_refusal(world: &World, src: &SrcRef, params: &OpParams) -> Option<String> {
     super::contour_chain_rows::generation_refusal(world, src, params)
