@@ -30,6 +30,7 @@ mod overhang_2d;
 mod pocket_counter_touch;
 mod pocket_ramp_default;
 mod pocket_retract_feed;
+mod pocket_smooth_motion;
 mod pocket_wall_finish;
 mod pocket_wall_finish_levels;
 mod rest2d;

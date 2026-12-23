@@ -7,9 +7,11 @@
 
 use crate::cl::lattice;
 use crate::entry::{disc_clears, dive_room};
+use crate::entry_arc::{pts_dir, seg_dir};
 use crate::geo2d::{Point2, Region};
 use crate::links::helix_turns;
 
+use super::arcs::Seg;
 use super::descent::{Hel, Lvl};
 use super::descent_pass_room::{along_pass, links_to};
 use super::levels::{Cert, Motion};
@@ -36,6 +38,8 @@ pub(super) fn plan_helix(
         }
     }
     let room: &Region = l.cen.room();
+    let ccw = !m.links.approach.helix_cw;
+    let first = l.walk.and_then(<[Seg]>::first).map_or_else(|| pts_dir(e, l.pass.get(1..).unwrap_or(&[])), |s| seg_dir(e, s));
     let mut why = "the widened disc fits nowhere at this level";
     for r in m.links.approach.helix_radii(m.helix_radius) {
         let Some(t) = helix_turns(from - z, r, pitch_of(r)) else {
@@ -51,11 +55,16 @@ pub(super) fn plan_helix(
         }
         // On the pass start, else on the first pass a little along it
         // (linked back to the start at depth on the pass's own line).
+        // #8273: the centre that ends the orbit tangent to the first cut
+        // goes first; the eight fixed directions stay the fallback.
         let starts = std::iter::once(e).chain(along_pass(l, m).into_iter().filter(|&q| links_to(l, q, e)));
         for q in starts {
-            for k in 0..8 {
+            let to = if q == e { first } else { Some(Point2::new(e.x - q.x, e.y - q.y)) };
+            let fixed = (0..8).map(|k| {
                 let (sn, cs) = (f64::from(k) * std::f64::consts::FRAC_PI_4).sin_cos();
-                let c = Point2::new(lattice(q.x + r * cs), lattice(q.y + r * sn));
+                Point2::new(lattice(q.x + r * cs), lattice(q.y + r * sn))
+            });
+            for c in to.and_then(|d| tangent_center(q, d, r, ccw)).into_iter().chain(fixed) {
                 if disc_clears(room, c, r + 1e-3) {
                     return Ok(Hel { start: q, center: c, turns: t, r, from, link_arc: None });
                 }
@@ -71,4 +80,16 @@ pub(super) fn plan_helix(
         }
     }
     Err(why)
+}
+
+/// The centre of the orbit through `q` whose travel at `q` runs along
+/// `d` (#8273): left of `d` for a counter-clockwise orbit, right for a
+/// clockwise one, `r` off `q`. `None` for a zero direction.
+fn tangent_center(q: Point2, d: Point2, r: f64, ccw: bool) -> Option<Point2> {
+    let l = d.x.hypot(d.y);
+    if !(l.is_finite() && l > 1e-12) {
+        return None;
+    }
+    let s = if ccw { r / l } else { -r / l };
+    Some(Point2::new(lattice(q.x - d.y * s), lattice(q.y + d.x * s)))
 }

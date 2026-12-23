@@ -95,14 +95,14 @@ pub(super) fn emit_pocket_passes(
     let zs = cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)?;
     // #3325: the picks seat the rings last, so no re-seat above moves them.
     super::offset_picks::seat(&seam, &mut passes, zs.first().copied().unwrap_or(p.bottom_z), p.tool_diameter)?;
-    let fit = match strategy {
-        PocketStrategy::Zigzag | PocketStrategy::Auto => None,
-        PocketStrategy::Waterline | PocketStrategy::OffsetRings => Some(ARC_FIT_TOL),
-        PocketStrategy::Adaptive => Some(ARC_FIT_TOL * 0.25),
-    };
+    // #8273: Zigzag and Auto fit their closing rings as an Offset ring is fitted; the rows stay lines.
+    let fit = Some(if strategy == PocketStrategy::Adaptive { ARC_FIT_TOL * 0.25 } else { ARC_FIT_TOL });
+    let rows = matches!(strategy, PocketStrategy::Zigzag | PocketStrategy::Auto);
     let mut proof = ProofTally::default();
     let mut fit_pass = |pass: &[Point2], tol: f64| -> Vec<Seg> {
-        if strategy == PocketStrategy::Adaptive {
+        if rows && pass.first() != pass.last() {
+            vec![Seg::Line(pass.get(1..).unwrap_or(&[]).to_vec())]
+        } else if strategy == PocketStrategy::Adaptive {
             fit_proved(pass, tol, center, &mut proof)
         } else {
             let segs = ring_fit(pass, tol, center);
@@ -171,11 +171,7 @@ pub(super) fn emit_pocket_passes(
     // #2240: enforce the crossing law on every arc-fitted pocket pass,
     // including Offset rings (used directly or as Adaptive's fallback) and
     // Waterline, so arcs across micron-quantized vertices never cross.
-    let hold_fitted = hold_crossings
-        || matches!(
-            strategy,
-            PocketStrategy::Adaptive | PocketStrategy::OffsetRings | PocketStrategy::Waterline
-        );
+    let hold_fitted = hold_crossings || fit.is_some();
     let mut seed_bans = Bans::default();
     if blend.is_some() && !corner_reliefs.is_empty() {
         for (pi, pass) in passes.iter().enumerate() {
