@@ -5,8 +5,8 @@
 //! radius, so the part may come within `radius - under` of the axis and no
 //! closer - the wall. Granting `under` radially at every height (the plain
 //! [`super::SolidLaw::allow`]) is that law only where the profile is the full
-//! radius. Where the profile is narrower - a corner radius, a ball, a cone
-//! - the profile less `under` shrinks to nothing above the tip, and a dive
+//! radius. Where the profile is narrower (a corner radius, a ball, a
+//! cone), the profile less `under` shrinks to nothing above the tip, and a dive
 //! into a floor under the axis reads as a radial bite smaller than the
 //! grant: hidden. So the edge is judged as its own profile capped at
 //! `radius - under`, at the plain tolerance: where the profile is wider
