@@ -147,3 +147,54 @@ pub fn undersize_pick_refusal(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cl::{Move, MoveKind};
+
+    /// An axis-aligned box, its faces turned out.
+    fn block(lo: [f64; 3], hi: [f64; 3], f: &mut Vec<Triangle>) {
+        let p = |i: usize| Point3::new([lo[0], hi[0]][i & 1], [lo[1], hi[1]][(i >> 1) & 1], [lo[2], hi[2]][(i >> 2) & 1]);
+        for q in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+            f.push(Triangle::new(p(q[0]), p(q[1]), p(q[2])));
+            f.push(Triangle::new(p(q[0]), p(q[2]), p(q[3])));
+        }
+    }
+
+    /// A x [-20, 0] to Z 10 (picked: its top outline) and B x [5.5, 25.5]
+    /// to Z 6; a Ø6 tool at -0.3 rides x 2.7 and reaches 5.7.
+    fn judge(moves: Vec<Move>) -> Result<(), GenError> {
+        let mut f = Vec::new();
+        block([-20.0, -20.0, 0.0], [0.0, 20.0, 10.0], &mut f);
+        block([5.5, -20.0, 0.0], [25.5, 20.0, 6.0], &mut f);
+        let a = vec![Point2::new(-20.0, -20.0), Point2::new(0.0, -20.0), Point2::new(0.0, 20.0), Point2::new(-20.0, 20.0)];
+        let path = Toolpath { moves, ..Toolpath::default() };
+        undersize_pick_refusal(&path, &[a], &[], &f, &[], 3.0, -0.3)
+    }
+
+    fn feed(from: (f64, f64, f64), to: (f64, f64, f64)) -> Move {
+        Move::new(MoveKind::Feed, Point3::new(from.0, from.1, from.2), Point3::new(to.0, to.1, to.2), Some(500.0))
+    }
+
+    #[test]
+    fn the_path_may_cut_the_picked_wall_only() {
+        // Beside A over B's top: A's own skin only.
+        assert!(judge(vec![feed((2.7, -20.0, 7.0), (2.7, 20.0, 7.0))]).is_ok());
+        // Under B's top: B is cut by 0.2 mm, refused by name.
+        let e = judge(vec![feed((2.7, -20.0, 3.0), (2.7, 20.0, 3.0))]).expect_err("B is cut");
+        assert!(e.to_string().contains("beyond the picked wall at Z 3.000"), "{e}");
+        // 0.3 mm nearer A it cuts A's wall past the undersize: refused too.
+        assert!(judge(vec![feed((2.4, -20.0, 7.0), (2.4, 20.0, 7.0))]).is_err());
+        // A ramp that ends 0.1 mm under B's top is read at its low end.
+        assert!(judge(vec![feed((2.7, -20.0, 6.2), (2.7, 0.0, 5.9))]).is_err(), "the ramp's low piece cuts B");
+        // A plunge beside B, and the same over it.
+        assert!(judge(vec![feed((2.7, 0.0, 9.0), (2.7, 0.0, 4.0))]).is_err());
+        assert!(judge(vec![feed((2.7, 0.0, 9.0), (2.7, 0.0, 6.5))]).is_ok());
+        // Nothing is read at 0 or more.
+        let mut f = Vec::new();
+        block([-20.0, -20.0, 0.0], [0.0, 20.0, 10.0], &mut f);
+        let path = Toolpath { moves: vec![feed((0.5, -20.0, 3.0), (0.5, 20.0, 3.0))], ..Toolpath::default() };
+        assert!(undersize_pick_refusal(&path, &[], &[], &f, &[], 3.0, 0.0).is_ok());
+    }
+}
