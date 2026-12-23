@@ -25,8 +25,8 @@ mod common;
 use flecs_ecs::prelude::World;
 
 use camcraft_app::commands::{
-    AddTool, CreateOperation, DeleteOperation, EditOperationParams, GenerateOperation, History, ImportModel,
-    LoadMachine, ReorderOperation, SelectPost, SetStock,
+    AddTool, ChangeTool, CreateOperation, DeleteOperation, EditOperationParams, GenerateOperation, History,
+    ImportModel, LoadMachine, ReorderOperation, SelectPost, SetStock,
 };
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
@@ -299,6 +299,14 @@ fn a_finish_posted_ahead_of_its_rough_is_convicted_by_name() {
     // Z 16 (r 4.3 -> 6.85) drives the nose through the neck's uncut
     // r 5.1..6 band: a rapid in stock, named on P1, and the post refuses.
     let (world, mut history) = flanged_world();
+    // #8351: an insert that leads with +Z (orientation 1) rides away
+    // from the chuck and leaves each pass by the radial retract this pin
+    // reads; the default insert rides toward the chuck and enters in
+    // free air in front of the bar.
+    let tn = camcraft_app::model::find_by_name(&world, "TN-1600-0R8").expect("tool");
+    let mut q1 = camcraft_app::model::tool_of(&world, &tn).expect("a tool");
+    q1.orientation = Some(1);
+    history.execute(&world, ChangeTool::new(&world, "TN-1600-0R8", q1).expect("orientation 1"));
     let (rough, finish) = rough_finish(-16.0);
     // P1 is made first: R1 runs behind it, so its stamp digests P1
     // (#109) - made the other way round, R1 would read Stale and the

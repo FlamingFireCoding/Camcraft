@@ -55,6 +55,8 @@ mod f0_lathe_blade_corner;
 mod f0_lathe_chuck;
 #[path = "../lathe_cross_drill.rs"]
 mod f0_lathe_cross_drill;
+#[path = "../lathe_cut_way.rs"]
+mod f0_lathe_cut_way;
 #[path = "../lathe_cycle_exit.rs"]
 mod f0_lathe_cycle_exit;
 #[path = "../lathe_field_sim.rs"]
