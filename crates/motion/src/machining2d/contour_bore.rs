@@ -180,8 +180,15 @@ pub(super) fn bore_entry(
             }
             let st = a.ramp_start(leg, e2);
             let st = if chord_clears(center, st, e2) { st } else { leg };
+            // #8469: a lower level whose Ramp transition is not the entry's
+            // arm never ramps in a straight chord. The level above cut only
+            // its path (its entry another arm, or the zig-zag below), so
+            // the core still stands at the top of the cut: a chord off the
+            // path cuts it two or more stepdowns deep. It zig-zags along
+            // the lead-in and the ring, which every level above cut.
+            let on_path_only = p.entry != Entry3D::Ramp && !s.first && prev_z < p.clearance_z;
             let go = |b: &mut PathBuilder, leg: Point2, zf: f64| {
-                if within_angle(st, e2, zf - z, angle) {
+                if !on_path_only && within_angle(st, e2, zf - z, angle) {
                     let cz = b.at().z;
                     if st.x != leg.x || st.y != leg.y {
                         b.push(MoveKind::Rapid, Point3::new(st.x, st.y, cz), None);
