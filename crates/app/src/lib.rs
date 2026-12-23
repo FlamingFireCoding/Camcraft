@@ -111,6 +111,7 @@ pub mod posting_readback;
 // #2070: the user post store and the read-only post preview service.
 pub mod post_preview;
 pub mod post_store;
+pub use camcraft_post::post_library;
 // #6239: the line on the old NC file in a post refusal.
 pub mod post_refusal_note;
 // #6126: a long warning list of a blocked post, grouped.
@@ -164,6 +165,10 @@ mod prefs_setups;
 mod prefs_library;
 // #3812: the external MCP servers of prefs.json.
 mod prefs_mcp;
+// #7558: the mouse wheel settings of prefs.json.
+mod prefs_wheel;
+// #7947: the serde layout of prefs.json, split from prefs.rs.
+mod prefs_disk;
 // #2428: startup update check against GitHub Releases (native only for HTTP).
 pub mod update_check;
 pub mod recent;
