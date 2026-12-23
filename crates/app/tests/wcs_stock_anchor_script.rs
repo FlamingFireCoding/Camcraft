@@ -7,8 +7,8 @@
 //! anchored origin logs nothing about origins.
 //! Provenance: our own fixtures over our own script host and WCS commands.
 //!
-//! Gate map (#8281): covers app::script (dispatch's origin log),
-//! app::mcp::tools (tools::call's origins_moved), app::wcs_origin_watch
+//! Gate map (#8281): covers app::script::origin_log (the run's origin log),
+//! app::mcp::origin_answer (tools::call's origins_moved), app::wcs_origin_watch
 //! (OriginWatch::notes).
 //! Lane shape (M4.4): all tests here run in seconds.
 

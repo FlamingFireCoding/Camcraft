@@ -21,6 +21,7 @@ pub mod catalog;
 pub mod tips;
 mod provider_calls;
 mod fallback;
+mod origin_answer;
 // #3425: the system prompt of a Native chat turn.
 mod native_system;
 // #6883: the nested-key checks live with the operation commands' params patch.
