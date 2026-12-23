@@ -98,7 +98,7 @@ pub struct MoveModel {
     stock: Vec<StockMove>,
     warning: Option<String>,
     /// #8281: the origins anchored on a stock that follows, moved with it.
-    follow: super::wcs_follow_stock::WcsFollow,
+    follow: Box<super::wcs_follow_stock::WcsFollow>,
 }
 
 impl MoveModel {
@@ -222,7 +222,7 @@ impl MoveModel {
         let mut command = MoveModel { name: name.to_string(), prev, next, stock, warning: None, follow: Default::default() };
         let moved = command.moved_stock(world);
         let boxes = moved.iter().map(|(n, tris)| (n.as_str(), model::placed_facets_aabb(tris, Location::default())));
-        command.follow = super::wcs_follow_stock::WcsFollow::of(world, boxes)?;
+        command.follow = Box::new(super::wcs_follow_stock::WcsFollow::of(world, boxes)?);
         if check {
             command.warning = crate::fixture_clash::after_part_move(world, name, next, &command.moved_stock(world));
         }
