@@ -265,11 +265,12 @@ impl State {
             }) {
                 Ok(update) => {
                     let summary = update.summary();
+                    let moved = self.moved_origins_text(update.origin_follow(), false);
                     self.history.execute(&self.world, update);
                     self.doc_version += 1;
                     self.note_recent_model(file);
                     *self.status = format!(
-                        "{}{changed}",
+                        "{}{changed}{moved}",
                         timed_import_status(
                             secs,
                             &format!("updated {name}"),

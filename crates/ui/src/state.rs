@@ -2702,6 +2702,7 @@ impl State {
                 match MoveModel::new(&self.world, &name, location) {
                     Ok(command) => {
                         let warning = command.warning().map(str::to_owned);
+                        let moved = self.moved_origins_text(command.origin_follow(), false);
                         self.history.execute(&self.world, command);
                         self.doc_version += 1;
                         self.model_ui = ModelUi {
@@ -2713,7 +2714,7 @@ impl State {
                             pitch_deg,
                             yaw_deg,
                         };
-                        *self.status = with_warning(format!("moved {name}"), warning);
+                        *self.status = with_warning(format!("moved {name}{moved}"), warning);
                     }
                     Err(err) => self.refuse(ErrorScope::Setup, format!("part not moved: {err}")),
                 }

@@ -135,6 +135,13 @@ impl AlignPartToSetup {
         Ok(AlignPartToSetup { main, carried, follow })
     }
 
+    /// #8281: the origins anchored on a stock this change moves, and the
+    /// anchored ones it leaves (the status line names them).
+    #[must_use]
+    pub fn origin_follow(&self) -> &super::wcs_follow_stock::WcsFollow {
+        &self.follow
+    }
+
     /// The main setup's following stock where the change leaves it
     /// (setup frame) - what a locate's interpenetration check reads.
     #[must_use]

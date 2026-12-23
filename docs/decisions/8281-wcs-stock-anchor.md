@@ -9,8 +9,9 @@ that writes a stock box moves each origin anchored on that stock to the
 same point of the new box, in the same undo step: `SetStock`, `MoveModel`
 (a stock that follows the part), `AlignPartToSetup` (a re-fitted stock)
 and `UpdateModel` (a re-import that rewrites a from-model stock). The
-Stock page's status line names the posted word (`G57`, not the entity
-name) with the old and the new place, and says "G54 stayed: moved off its
+status line of each (the Stock page, a part move or turn, an alignment,
+a re-import) names the posted word (`G57`, not the entity name) with the
+old and the new place, and says "G54 stayed: moved off its
 point" for an anchored origin that something moved off its point. A
 typed, picked, circle-centre or offset origin, and a cell on the model
 bounds, has no anchor and stays where it is. A later placement that keeps
@@ -18,9 +19,9 @@ the origin on its anchored point (the Origin page's turns, the angle
 fields' Apply, MCP `set_wcs` with that corner as `origin`) keeps the
 anchor; any other placement ends it. The undo of a setup delete or a WCS
 delete brings the anchor back with the origin. The Origin page brackets
-a compass cell only while the origin is on it (the live cell: the stored
-anchor with the origin on its point, or the #7665 position match); before
-any cell placed the origin no cell is bracketed. The project file writes
+a compass cell only while the origin is on it (the live cell: for a stock cell the stored
+anchor with the origin on its point, for a model-bounds cell the #7665
+position match); before any cell placed the origin no cell is bracketed. The project file writes
 the anchor as an optional `stock_anchor` key on the WCS row; a file
 without the key opens with a fixed origin.
 
@@ -29,7 +30,10 @@ program Z, measured from the origin as it stands, and it places the new
 box from them. An anchored origin that the new box would move along Z
 stays where it is and drops its anchor in the same undo step, so the post
 writes the final Z the user typed; the answer names it in
-`origins_fixed`. A move in X and Y only (the box changes size, the top
+`origins_fixed`, and the Stock page's status line says "G54 kept where it
+is (program Z holds); click a cell to place it on the new stock"; the
+page then brackets no cell, since the origin is off the new box's point.
+A move in X and Y only (the box changes size, the top
 stays) goes ahead.
 
 **Why.** The operator touches off on the corner that was chosen, not on a

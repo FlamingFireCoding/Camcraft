@@ -236,6 +236,13 @@ impl MoveModel {
         self.next
     }
 
+    /// #8281: the origins anchored on a stock this change moves, and the
+    /// anchored ones it leaves (the status line names them).
+    #[must_use]
+    pub fn origin_follow(&self) -> &super::wcs_follow_stock::WcsFollow {
+        &self.follow
+    }
+
     /// The interpenetration warning (#582), by name: the part or its
     /// stock would sit inside a fixture where this move leaves it.
     #[must_use]

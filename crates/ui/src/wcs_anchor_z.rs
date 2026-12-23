@@ -71,8 +71,10 @@ pub(crate) fn live_cell(state: &State) -> Option<usize> {
     // #8281: a cell on the stock box is stored with the origin, which then
     // follows the stock: the stored anchor, with the origin on its point
     // of the box as it stands, says it - not the remembered point.
-    let anchor = camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref());
-    if let Some(a) = anchor.filter(|_| rec.on_stock) {
+    // A stock cell without its anchor (face to size held the origin for
+    // program Z) is not live: the box moved under the remembered point.
+    if rec.on_stock {
+        let a = camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref())?;
         let k = usize::from(a.cell[0]) + 3 * (2 - usize::from(a.cell[1]).min(2));
         return (k == rec.cell && camcraft_app::wcs_stock_anchor::holds(&state.world, &a, at)).then_some(k);
     }
