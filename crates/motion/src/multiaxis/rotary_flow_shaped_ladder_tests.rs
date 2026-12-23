@@ -112,4 +112,16 @@ fn a_join_rapid_through_the_part_is_refused_by_name() {
     let through = [rapid(over_a, Point3::new(5.0, 0.0, 4.0)), rapid(Point3::new(5.0, 0.0, 4.0), over_b)];
     let e = with_seat(&part, &ax, &p, &cut, None, |s| s.clear_rapids(&through)).expect_err("refused").to_string();
     assert!(e.contains("Rotary Flow with a flat end mill: the rapid of move 0 would carry the cutter into the part"), "{e}");
+    // Both ends clear of the bar, the middle through it: proved along its
+    // whole length, not at its end points.
+    let (side_a, side_b) = (Point3::new(5.0, -12.0, 4.0), Point3::new(5.0, 12.0, 4.0));
+    let across = [rapid(over_a, side_a), rapid(side_a, side_b)];
+    let e = with_seat(&part, &ax, &p, &cut, None, |s| s.clear_rapids(&across)).expect_err("refused").to_string();
+    assert!(e.contains("Rotary Flow with a flat end mill: the rapid of move 1 would carry the cutter into the part"), "{e}");
+    // The joined ladder's own finish proves its rapids: a join through
+    // the part is refused there, one over it is sent.
+    let joined = Toolpath::new;
+    let e = finish(joined(across.to_vec()), &part, &ax, &p, &cut).expect_err("refused").to_string();
+    assert!(e.contains("the rapid of move 1 would carry the cutter into the part"), "{e}");
+    finish(joined(vec![rapid(over_a, over_b)]), &part, &ax, &p, &cut).expect("a join over the bar is sent");
 }

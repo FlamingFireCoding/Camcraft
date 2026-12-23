@@ -50,10 +50,9 @@ fn each_setting_the_seat_does_not_prove_is_refused_by_name() {
     let t = flat_tool();
     let base = params(&t);
     let c = AxisControl::default();
-    let cases: [(&str, RotaryFlowParams<'_>, AxisControl, ShapedOptions); 6] = [
+    let cases: [(&str, RotaryFlowParams<'_>, AxisControl, ShapedOptions); 5] = [
         ("a stock to leave", params(&t), c, ShapedOptions { leave: 0.2, ..NONE }),
         ("\"Do not touch\" items", params(&t), c, ShapedOptions { avoid: true, ..NONE }),
-        ("a stepdown", params(&t), c, ShapedOptions { stepdown: true, ..NONE }),
         ("a pass lead", params(&t), c, ShapedOptions { pass_lead: true, ..NONE }),
         ("a pass lead", RotaryFlowParams { pass_lead: RotaryLead::Tangential { radius: 2.0 }, ..base }, c, NONE),
         ("a lateral shift", RotaryFlowParams { lateral_shift: 1.0, ..base }, c, NONE),
@@ -62,6 +61,12 @@ fn each_setting_the_seat_does_not_prove_is_refused_by_name() {
         let e = refusal(&p, &c, o);
         assert!(e.contains(&format!("Rotary Flow with a flat end mill: {what}")) && e.contains("is not proved for a flat or bull-nose tool yet"), "{what}: {e}");
     }
+    // #8246: a stepdown takes the ladder entry; Max passes with no
+    // stepdown is refused in the user's words, and not as "not proved".
+    assert_eq!(
+        refusal(&base, &c, ShapedOptions { stepdown: true, ..NONE }),
+        "invalid machining parameters: Rotary Flow with a flat end mill: Max passes caps a stepdown's levels, and no stepdown is set - set a stepdown, or clear Max passes"
+    );
     // Each refusal holds under a spiral link style too (#8246).
     let lap = RotaryFlowParams { link_style: RotaryLinkStyle::SpiralLap, lateral_shift: 1.0, ..base };
     assert!(refusal(&lap, &c, NONE).contains("Rotary Flow with a flat end mill: a lateral shift"));

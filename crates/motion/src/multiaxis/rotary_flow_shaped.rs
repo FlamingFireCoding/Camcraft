@@ -55,6 +55,9 @@ use super::rotary_shaped_geom::{dist, p3, part_rho};
 use super::tilt::AxisControl;
 
 pub(super) const KIND: &str = "Rotary Flow";
+/// The refusal of Max passes on the one-level program: it caps the
+/// levels of a stepdown, and there is none.
+pub(super) const CAP_ALONE: &str = "Max passes caps a stepdown's levels, and no stepdown is set - set a stepdown, or clear Max passes";
 /// Two pieces of a chord whose joint stands this far off the line of
 /// their ends, mm, or less, are one chord.
 const IN_LINE: f64 = 1e-9;
@@ -152,7 +155,9 @@ pub(super) fn refuse(cut: &ShapedCutter, p: &RotaryFlowParams<'_>, c: &AxisContr
         return no("\"Do not touch\" items (their keep-out is built around a ball)", "clear them on this operation or use a ball-nose tool");
     }
     if o.stepdown {
-        return no("a stepdown on the one-level program (`rotary_flow_shaped_ladder` cuts the levels)", "leave the stepdown empty");
+        // #8246: a stepdown takes the ladder entry, so what reaches this
+        // one is a cap with no levels to cap.
+        return Err(GenError::Invalid(format!("{KIND} with {}: {CAP_ALONE}", cut.name())));
     }
     if o.pass_lead || p.pass_lead != RotaryLead::None {
         return no("a pass lead (its moves are planned and proved for a ball)", "set the pass lead to none");

@@ -12,9 +12,10 @@
 //!   that holds the floor cylinder inside it (its faces touch the
 //!   cylinder; they stand at most [`SAG`] outside it). So the seat's
 //!   proof that no move carries the cutter deeper into that mesh than its
-//!   proved depth (0.002 mm at most) is the proof that the level never
-//!   cuts under its own floor by more than that - so never as deep as the
-//!   level after it, one stepdown lower. The ladder plans such a level on
+//!   proved depth (0.002 mm at most for the cutter read a tenth of a
+//!   micron narrower, so about 0.0021 mm for the real one) is the proof
+//!   that the level never cuts under its own floor by more than that - so
+//!   never as deep as the level after it, one stepdown lower. The ladder plans such a level on
 //!   the station radials, so it is seated under the radial.
 //! - The last level is seated against the part under Flow's own pose law
 //!   (the flat-face normal where it holds), as the one-level program is.
@@ -69,8 +70,16 @@ pub fn rotary_flow_shaped_ladder(
     let q = RotaryFlowParams { tool: &ball, ..*p };
     let hop = lv.hop;
     let (levels, notes) = said_once(lv);
-    let mut path = join(KIND, ax, &q, (c, None), cut.radius, hop, levels, notes)?;
-    // The indexes between levels are the ball's: proved for the cutter.
+    let path = join(KIND, ax, &q, (c, None), cut.radius, hop, levels, notes)?;
+    finish(path, facets, ax, p, cut)
+}
+
+/// The joined ladder made ready to send: every rapid proved clear of the
+/// part for the real cutter (the indexes between levels are the ball's),
+/// the controller's letters walked, the "cannot be posted" note added.
+/// The joins ride the hop cylinder, clear by construction; the proof here
+/// is what refuses one that is not.
+fn finish(mut path: Toolpath, facets: &[Triangle], ax: &Axis, p: &RotaryFlowParams<'_>, cut: &ShapedCutter) -> Result<Toolpath, GenError> {
     with_seat(facets, ax, p, cut, None, |seat| seat.clear_rapids(&path.moves))?;
     path.moves = super::rotary_flow_letters::walk_letters(KIND, path.moves)?;
     path.notes.push(cut_note(cut));

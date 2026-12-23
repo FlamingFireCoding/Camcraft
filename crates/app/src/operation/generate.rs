@@ -3056,12 +3056,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             }
             // #7409: the stock to leave plans a grown ball (0: the kind as it was).
             let mut path = if let Some(cut) = shaped.as_ref() {
-                let o = (cut, super::tool_law::flow_options(&params)?);
-                match stepdown {
-                    // #8246: the ball's levels, each seated and held over its floor.
-                    Some(step) => crate::multiaxis::rotary_flow_shaped_ladder(&chains, &material.facets, stock_facets.as_deref(), &ax, &fp, &axis, (&crate::multiaxis::Ladder { stepdown: *step, max_passes: *max_passes }, &planner.prior_cuts), o)?,
-                    None => crate::multiaxis::rotary_flow_shaped(&chains, &material.facets, &ax, &fp, &axis, o)?,
-                }
+                super::tool_law::flow_shaped((&chains, &material.facets, stock_facets.as_deref()), (&ax, &fp, &axis), (*stepdown, *max_passes, &planner.prior_cuts), (cut, &params))?
             } else { match stepdown {
                 // #7470: the radial stepdown cuts levels from the stock's skin
                 // down, skipping its air; unset is the kind as it was.

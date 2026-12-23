@@ -33,8 +33,10 @@ both.
      radius `f`, `n = ceil(pi sqrt(f / SAG))`, at least 64 sides, its
      corners at most `SAG` = 0.001 mm out). The floor cylinder lies wholly
      inside the prism, so the seat's proof that no move carries the cutter
-     deeper into that mesh than its proved depth (0.002 mm at most) is the
-     proof that the level never cuts under its floor by more than that:
+     deeper into that mesh than its proved depth (0.002 mm at most for the
+     cutter read a tenth of a micron narrower, the seat's graze, so about
+     0.0021 mm for the real one) is the proof that the level never cuts
+     under its floor by more than that:
      never as deep as the level after it, one stepdown lower. The ladder
      plans such a level on the station radials (pinned by #7380's
      `flat_stepdown.rs`), so it is seated under the radial;
@@ -45,6 +47,11 @@ both.
      then proved clear of the part for the real cutter
      (`Seat::clear_rapids`, the same proof `Seat::path` gives a rapid), and
      the letters are walked on the joined program (#8119's pole split).
+     The joins ride the hop cylinder, so they are clear by construction:
+     the proof of the joined rapids is defence in depth that no public
+     fixture can make fire. It is pinned through the ladder's own `finish`
+     step (`a_join_rapid_through_the_part_is_refused_by_name`), with a
+     rapid whose ends are clear and whose middle crosses the part.
    A floor that cannot be laid (not a positive radius, an empty span, or
    past about 6.8 m, where the prism would need more than 8192 sides) is
    refused by name.
@@ -56,8 +63,14 @@ both.
    spiral style or a stepdown**: a stock to leave, "Do not touch" items, a
    pass lead, a lead or lag angle, a lateral shift (`refuse`, now also run
    by the ladder entry). The app's refusal of the spiral styles on a
-   limited C travel is unchanged. The one-level entry still refuses a
-   stepdown, reworded: the app sends a stepdown to the ladder entry.
+   limited C travel is unchanged. The app sends a stepdown to the ladder
+   entry, so what reaches the one-level entry is Max passes with no
+   stepdown; it is refused in those words ("Max passes caps a stepdown's
+   levels, and no stepdown is set - set a stepdown, or clear Max
+   passes"), not as a setting "not proved". The app's own check refuses
+   that pair first when the operation is applied or opened; the kernel's
+   words are the backstop. "Do not touch" stays refused by the kernel,
+   but the app never passes it to Rotary Flow (#8119, unchanged here).
 
 5. **The post stays held.** The rest the flat or bull-nose cutter leaves is
    still not measured: every program carries #8119's "cannot be posted"
