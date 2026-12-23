@@ -90,29 +90,50 @@ fn a_picked_boss_takes_an_undersize_wall_and_keeps_its_floor() {
     assert!((lo - 5.0).abs() < EPS, "the boss is cut down to its floor at Z 5, not below ({lo})");
 }
 
+/// [`bossed_base`] with the base's top at `base` (a step that ends just
+/// above the 2.5 mm level at Z 5 when `base` is 5.02).
+fn stepped_base(base: f64) -> Vec<Triangle> {
+    let (o, b) = (rect(-30.0, -30.0, 30.0, 30.0), rect(-10.0, -10.0, 10.0, 10.0));
+    let mut f = Vec::new();
+    walls(&o, 0.0, base, true, &mut f);
+    cap(&o, None, 0.0, false, &mut f);
+    cap(&o, Some(&b), base, true, &mut f);
+    walls(&b, base, 10.0, true, &mut f);
+    cap(&b, None, 10.0, true, &mut f);
+    f
+}
+
 #[test]
 fn a_whole_model_contour_takes_an_undersize_wall_at_the_levels_of_zero() {
+    // The base's top on a level, and 0.02 mm over it: the slices read the
+    // floor at 0, so the step above the level is in that level's outline.
+    for base in [5.0, 5.02] {
+        whole_model_at_the_levels_of_zero(base);
+    }
+}
+
+fn whole_model_at_the_levels_of_zero(base_top: f64) {
     let mut at = Vec::new();
     for leave in [0.0, UNDER] {
-        let (world, mut h) = world_with(bossed_base());
+        let (world, mut h) = world_with(stepped_base(base_top));
         let (t, w) = cut(&world, &mut h, SrcRef::Entity("part".into()), leave).expect("the whole model generates");
-        assert_eq!(gouges(&w), 0, "leave {leave}: {w:?}");
+        assert_eq!(gouges(&w), 0, "base {base_top} leave {leave}: {w:?}");
         // Each feed rides the boss's wall or the base's, from outside.
         let (boss, base) = (rect(-10.0, -10.0, 10.0, 10.0), rect(-30.0, -30.0, 30.0, 30.0));
         let feeds: Vec<_> = t.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.to.z < 10.0 - EPS).collect();
         for (tag, wall) in [("boss", &boss), ("base", &base)] {
-            assert!(feeds.iter().any(|m| (to_wall(wall, m.to.x, m.to.y).0 - (R + leave)).abs() < EPS), "leave {leave}: the {tag} wall is cut");
+            assert!(feeds.iter().any(|m| (to_wall(wall, m.to.x, m.to.y).0 - (R + leave)).abs() < EPS), "base {base_top} leave {leave}: the {tag} wall is cut");
         }
         for m in &feeds {
             let ride = |wall: &[P2]| {
                 let (d, inside) = to_wall(wall, m.to.x, m.to.y);
                 !inside && (d - (R + leave)).abs() < EPS
             };
-            assert!(ride(&boss) || ride(&base), "leave {leave}: a feed off both walls: {m:?}");
+            assert!(ride(&boss) || ride(&base), "base {base_top} leave {leave}: a feed off both walls: {m:?}");
         }
         at.push(levels(&t));
     }
-    assert_eq!(at[0], at[1], "the undersize wall moves no level");
+    assert_eq!(at[0], at[1], "base {base_top}: the undersize wall moves no level");
 }
 
 /// A move of `t` moved `dx` along X and `dz` along Z.
@@ -157,4 +178,21 @@ fn verify_takes_the_undersize_wall_but_not_a_cut_past_it_or_into_the_floor() {
     // 0.04 mm into it: the wall's allowance buys no depth at the tip.
     assert_eq!(judge(&shifted(&pass, 0.0, 5.0 - 6.0)), 0, "on the floor at Z 5 is clean");
     assert!(judge(&shifted(&pass, 0.0, 5.0 - 6.0 - 0.04)) > 0, "a dive into the floor is a gouge");
+}
+
+#[test]
+fn a_whole_model_blind_bore_keeps_its_floor_under_an_undersize_wall() {
+    // The bore's floor 0.02 mm over the level at Z 5: read at 0, the floor
+    // closes the bore at that level, as at 0 mm.
+    let mut at = Vec::new();
+    for leave in [0.0, UNDER] {
+        let (world, mut h) = world_with(bored_plate(5.02));
+        let (t, w) = cut(&world, &mut h, SrcRef::Entity("part".into()), leave).expect("the whole model generates");
+        assert_eq!(gouges(&w), 0, "leave {leave}: {w:?}");
+        let bore: Vec<_> = t.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.to.x.hypot(m.to.y) < 10.0).collect();
+        let lo = bore.iter().map(|m| m.to.z).fold(f64::INFINITY, f64::min);
+        assert!(lo >= 5.02 - EPS, "leave {leave}: the bore is never cut below its floor ({lo})");
+        at.push((levels(&t), bore.len()));
+    }
+    assert_eq!(at[0], at[1], "the undersize wall moves no level and no bore pass");
 }
