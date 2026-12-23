@@ -277,9 +277,8 @@ fn a_boring_bar_bores_the_way_its_orientation_leads() {
     assert!(e.contains("away from the chuck") && e.contains("is orientation 3"), "{e}");
 }
 
-/// A part with a flange as wide as the Ø44 bar: the bar stands no wider than the part, so the
-/// rapids' radius is the part's (the outer rung's reach), inside the bar. The bar is cut to end at the
-/// part's own end (Z 0), so no ride leaves its cut at feed (#229).
+/// A part with a flange as wide as the Ø44 bar: the rapids' radius is the part's (the outer rung's
+/// reach), inside the bar.
 const FLANGE: [(f64, f64); 6] = [(0.0, -40.0), (22.0, -40.0), (22.0, -20.0), (15.0, -20.0), (15.0, 0.0), (0.0, 0.0)];
 
 /// Profile Rough over the neck (Z -10 .. 0), from the opening rapid at Z 25.
@@ -293,15 +292,28 @@ fn neck_rough(start: Option<(f64, f64)>, exit: Option<(f64, f64)>) -> OpParams {
     params
 }
 
-/// [`lathe_world`] on `meridian`, the bar ending at Z 0, posted by Fanuc Lathe.
-fn flush_world(meridian: &[(f64, f64)]) -> (World, History) {
+/// [`lathe_world`] on `meridian`, the bar ending at Z `top`, posted by Fanuc Lathe.
+fn bar_to(meridian: &[(f64, f64)], top: f64) -> (World, History) {
     let (world, mut history) = lathe_world(TN, meridian);
     let at = Location { pos: Point3::new(0.0, 0.0, -42.0), ..Location::default() };
-    let cmd = SetStock::new(&world, camcraft_app::stock::StockShape::Cylinder { diameter: 44.0, height: 42.0 }, at);
+    let cmd = SetStock::new(&world, camcraft_app::stock::StockShape::Cylinder { diameter: 44.0, height: 42.0 + top }, at);
     history.execute(&world, cmd.expect("bar stock"));
     let post = camcraft_app::commands::SelectPost::new(&world, camcraft_app::schema::PostRef::Named("Fanuc Lathe".into()));
     history.execute(&world, post.expect("lathe post"));
     (world, history)
+}
+
+/// One Profile Finish ride from Z -40 up to `top`.
+fn finish(top: f64, picks: camcraft_app::path_picks::PathPicks) -> OpParams {
+    OpParams::ProfileFinish {
+        tolerance: 0.05,
+        clearance_z: Height::fixed(25.0),
+        top_z: Height::fixed(top),
+        bottom_z: Height::fixed(-40.0),
+        feed: 200.0,
+        plunge_feed: 80.0,
+        picks,
+    }
 }
 
 /// The cached warnings of `op` made with `params`, and the post's verdict.
@@ -324,7 +336,7 @@ fn the_first_approach_through_a_bar_the_parts_size_is_refused_both_ways() {
     // post refuses (the old walk; main's verdict). Toward the chuck the program stops that rapid in front of the bar, and the rapid law
     // judges the other way's approach in its place, so the default insert refuses in the same words.
     for q in [None, Some(1)] {
-        let (world, mut history) = flush_world(&FLANGE);
+        let (world, mut history) = bar_to(&FLANGE, 0.0);
         if let Some(q) = q {
             set_orientation(&world, &mut history, TN, q);
         }
@@ -337,10 +349,9 @@ fn the_first_approach_through_a_bar_the_parts_size_is_refused_both_ways() {
 
 #[test]
 fn a_start_pick_replaces_the_first_approach_both_ways() {
-    // #8351: a start pick in air in front of the bar (Z 5, r 30) replaces the opening rapid down the
-    // rapids' radius on both ways (#3331), so neither way names a rapid in stock.
+    // #8351: a start pick in air (Z 5, r 30) replaces the opening rapid on both ways (#3331).
     for q in [None, Some(1)] {
-        let (world, mut history) = flush_world(&FLANGE);
+        let (world, mut history) = bar_to(&FLANGE, 0.0);
         if let Some(q) = q {
             set_orientation(&world, &mut history, TN, q);
         }
@@ -357,21 +368,33 @@ fn an_exit_pick_replaces_the_exit_over_the_raw_bar_both_ways() {
     // the bar (#3331), so no rapid is in stock. Toward the chuck the law that judges that lost exit skips
     // the last rung when an exit pick is set, and the verdict is the same.
     for q in [None, Some(1)] {
-        let (world, mut history) = flush_world(&PART);
+        let (world, mut history) = bar_to(&PART, 0.0);
         if let Some(q) = q {
             set_orientation(&world, &mut history, TN, q);
         }
-        let finish = OpParams::ProfileFinish {
-            tolerance: 0.05,
-            clearance_z: Height::fixed(25.0),
-            top_z: Height::fixed(0.0),
-            bottom_z: Height::fixed(-40.0),
-            feed: 200.0,
-            plunge_feed: 80.0,
-            picks: camcraft_app::path_picks::PathPicks { exit: vec![PathPick { xy: Point2::new(30.0, 0.0), z: Some(10.0) }], ..Default::default() },
-        };
-        let (warns, _) = verdict(&world, &mut history, "F1", finish);
+        let exit = PathPick { xy: Point2::new(30.0, 0.0), z: Some(10.0) };
+        let picks = camcraft_app::path_picks::PathPicks { exit: vec![exit], ..Default::default() };
+        let (warns, _) = verdict(&world, &mut history, "F1", finish(0.0, picks));
         let named = warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. }));
         assert!(!named, "orientation {q:?}: {warns:?}");
+    }
+}
+
+#[test]
+fn the_exit_where_the_part_runs_past_the_bar_end_is_refused_both_ways() {
+    // #8351: one Profile Finish ride over the Ø40 body (Z -40 .. -20) in a raw bar that ends at Z -20,
+    // where the part's neck runs on. Away from the chuck the ride leaves at Z -20 by a radial rapid out
+    // through the uncut skin of the bar's end (r 21.6 .. 22): a rapid in stock. Toward the chuck the ride
+    // leads in there at feed, and the rapid law judges the exit without that lead's cut, as main does.
+    for q in [None, Some(1)] {
+        let (world, mut history) = bar_to(&PART, -20.0);
+        if let Some(q) = q {
+            set_orientation(&world, &mut history, TN, q);
+        }
+        let (warns, posted) = verdict(&world, &mut history, "F1", finish(-20.0, Default::default()));
+        let named = warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. }));
+        assert!(named, "orientation {q:?}: {warns:?}");
+        let e = posted.expect_err("a rapid through the bar's end posted");
+        assert!(e.contains("post blocked") && e.contains("F1: rapid move"), "orientation {q:?}: {e}");
     }
 }
