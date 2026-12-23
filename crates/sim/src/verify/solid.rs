@@ -126,8 +126,8 @@ pub fn solid_hits_relieved(
     judged(path, facets, cutter, law, Exemptions { reliefs, ..Exemptions::none() })
 }
 
-/// [`solid_hits_relieved`] with the edge's tip held to `tip` (#8172, at most `allow`): an
-/// undersize wall's [`SolidLaw::allow`] grants its depth radially only, never into a floor.
+/// [`solid_hits_relieved`] at an undersize wall (#8172): `tip` the plain tolerance, at most
+/// `allow`; the edge is capped at the wall's distance ([`super::undersize_edge`]), never a floor.
 pub fn solid_hits_undersize(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw, reliefs: &[CornerReliefZone], tip: f64) -> Vec<Warning> {
     judged(path, facets, cutter, law, Exemptions { reliefs, tip: Some(tip), ..Exemptions::none() })
 }
@@ -191,7 +191,7 @@ struct Exemptions<'a> {
     /// The edge's penetration budget on a [`envelope_rapid_hits`] rapid
     /// out of a cut: the finish tolerance (0 for none).
     edge_out_of_cut: f64,
-    tip: Option<f64>, // #8172: the edge's tip allowance, apart from the radial one
+    tip: Option<f64>, // #8172: the plain tolerance under an undersize allow
 }
 
 impl<'a> Exemptions<'a> {
@@ -221,7 +221,6 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
     }
     let atoms = cutter.atoms();
     let allow = if law.allow.is_finite() { law.allow.max(0.0) } else { 0.0 };
-    let tip_allow = ex.tip.filter(|t| t.is_finite()).map_or(allow, |t| t.clamp(0.0, allow));
     let Some(mut index) = SolidIndex::build(facets) else {
         return unjudged(first_rapid.or(first_cut), EnvelopeUnjudgedWhy::ScanRefused);
     };
@@ -235,6 +234,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
     // part, said as such (ShankHit on the part), and said once.
     let fl = cutter.flute_len;
     let (edge, body): (Vec<_>, Vec<_>) = atoms.iter().copied().partition(|a| a.z0 < fl);
+    let (edge, edge_law) = super::undersize_edge::edge_law(edge, cutter.radius, ex.tip, allow); // #8172
     // The pose along each move by the modal rule (M13.7, mid-move):
     // a move whose pose CHANGES is also judged at the poses between
     // its ends, interval by interval; every other move pays nothing.
@@ -269,7 +269,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
         {
             engagement(&mut index, &Frame::new(m.from, axis), &edge, allow, ex.edge_out_of_cut)
         } else {
-            (tip_allow, allow)
+            edge_law
         };
         let grow_mid = if m.arc.is_some() { ARC_SAG } else { 0.0 };
         let mut hits = |set: &[Atom], (tip, allow): (f64, f64), cut_opening: bool| {
@@ -321,7 +321,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
             if hits(&body, (allow, allow), false) || hits(&edge, edge_allow, false) {
                 out.push(Warning::RapidInPart { at: i });
             }
-        } else if !stack_only && hits(&edge, (tip_allow, allow), m.arc.is_some()) {
+        } else if !stack_only && hits(&edge, edge_law, m.arc.is_some()) {
             out.push(Warning::Gouge { at: i });
         } else if hits(&body, (allow, allow), false) {
             out.push(Warning::ShankHit { at: i, part: true, point: None, short_mm: 0.0 });

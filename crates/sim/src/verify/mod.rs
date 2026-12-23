@@ -293,6 +293,7 @@ mod section;
 mod solid;
 mod solid_index;
 mod stack_span;
+mod undersize_edge;
 mod stock_top;
 mod plunge_stock_top;
 mod stock_top_shell;

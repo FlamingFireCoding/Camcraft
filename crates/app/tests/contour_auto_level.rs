@@ -22,6 +22,8 @@ mod chamfer;
 // #8172: an undersize wall on a model source; the floor stays at 0.
 #[path = "contour_auto_level/wall_stock.rs"]
 mod wall_stock;
+#[path = "contour_auto_level/wall_stock_deep.rs"]
+mod wall_stock_deep;
 
 use common::solid_part::{P2, cap, circle, plate, plate_cell, rect, walls};
 use flecs_ecs::prelude::World;

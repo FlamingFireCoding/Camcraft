@@ -138,6 +138,9 @@ pub(super) fn plan_ring_band(
         Some((_, _, false)) => check_band_unread(&band.plan, &flat, &lad, p.bottom_z)?,
         None => {}
     }
+    if let Some((f, bodies, true)) = part {
+        lead_notes.extend(super::contour_undersize_reach::reach_note(region, p, (f, bodies), &lad)); // #8172
+    }
     if lad.zs.is_empty() {
         // Every ring stands in the part at its first level: nothing is
         // legal to cut, and an empty path would read as a clean one.
