@@ -142,7 +142,7 @@ fn judged(world: &World, op_name: &str, op: &Operation, path: &Toolpath, turns: 
         job.stock_facets.as_deref(),
         &cutter,
         (tolerance, job.material.excess),
-        (job.rotary_axis.as_ref(), turns),
+        (job.rotary_axis.0.as_ref(), turns),
     );
     Ok(warns)
 }

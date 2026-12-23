@@ -221,6 +221,8 @@ mod tool_library_frame;
 mod tool_library_rename;
 // #4506: Duplicate guards the holder, body and stack drafts.
 mod tool_library_drafts_4506;
+// #8275: the footer Apply writes every draft; leaving asks first.
+mod tool_library_unapplied_8275;
 // #3894: the 3D and side preview of the tool library window's editor.
 mod tool_library_preview;
 // #3895: the holder, gauge length and stick-out in the tool library window.
@@ -350,6 +352,7 @@ mod setup_rotary_pivot_shots;
 mod setup_trunnion; // #3592: the trunnion-mount rows of a setup's Machine page.
 // #6762 part 2: Rotary Guided's Lead in / Lead out tab - arm, apply, undo.
 mod rotary_guided_lead_page;
+mod rotary_flow_lead_page; // #6762 part 1b: Rotary Flow's Lead in / Lead out tab.
 // #1494: the setup eye (display only).
 mod setup_eye;
 // #155: Pause / Home entries in the operation list.
@@ -436,6 +439,8 @@ mod first_ctrl_click;
 mod setups_declutter;
 // #870: the WCS page's footer and its origin in words.
 mod wcs_footer;
+// #8276: the Stock page's footer and draft reset on close.
+mod stock_footer;
 // #1206: each setup's own Machine and Post pages pick its own mount.
 mod setup_mount_pages;
 // #1515: a pick on one setup never re-mounts another.
@@ -1079,24 +1084,9 @@ fn status_bar_offers_regenerate_all_when_something_is_stale() {
     );
 }
 
-/// The Contour pane's "Stock to leave" DragValue (on the Passes tab, which
-/// the caller opens). The field-label row pins it - robust to whatever
-/// other numbers the tab grows: the number is the DragValue that
-/// sits directly below its `field()` label (tree nodes are submission order
-/// and the page flows top-down; the role query is DragValues only - the
-/// painted strips carry no a11y marks).
-fn stock_to_leave_rect(h: &Harness<'static, ShellUi>) -> egui::Rect {
-    let lab = h.get_by_label("Stock to leave").rect();
-    h.get_all_by_role(egui::accesskit::Role::SpinButton)
-        .map(|n| n.rect())
-        .filter(|r| (r.center().y - lab.center().y).abs() < 12.0)
-        .min_by(|a, b| a.top().total_cmp(&b.top()))
-        .expect("the Stock to leave field draws its DragValue on its label's row")
-}
-
-fn stock_to_leave_center(h: &Harness<'static, ShellUi>) -> egui::Pos2 {
-    stock_to_leave_rect(h).center()
-}
+// The Stock to leave field finders live in their own file (the 400-line law).
+mod stock_to_leave_find;
+use stock_to_leave_find::{stock_to_leave_center, stock_to_leave_rect};
 
 /// DragValue parity (divergence D5's proof, M-c): the drag path and the
 /// typed path commit the SAME staged field the imgui InputDouble did.
