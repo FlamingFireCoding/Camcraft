@@ -292,7 +292,7 @@ fn profile_rough_and_finish_post_to_the_lathe_golden() {
     common::write_golden("nc/fanuc-lathe/profile_rough_finish.nc", &text);
 }
 
-#[path = "lathe_post_ways.rs"]
+#[path = "lathe_post/ways.rs"]
 mod ways; // #8351: the same verdicts with an insert that cuts away from the chuck
 
 #[test]
