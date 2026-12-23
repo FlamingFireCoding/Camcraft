@@ -166,11 +166,9 @@ fn clear_radius(path: &camcraft_app::cl::Toolpath) -> f64 {
     path.moves.iter().filter(|m| m.kind == MoveKind::Rapid).fold(0.0f64, |acc, m| acc.max(rho(m.to)))
 }
 
-/// (leads, stations-only-fall, min/max ride radius) read through the
-/// world - the rides' signature with the default insert, which cuts
-/// toward the chuck (#8351): a lead is a FEED that starts in free air
-/// in front of the part's free end at `top`; the exit is a feed out to
-/// the rapids radius; everything else must LOSE station.
+/// (leads, stations-only-fall, min/max ride radius): the default insert cuts toward the chuck (#8351) - a
+/// lead is a FEED from free air in front of the free end at `top`, the exit a feed out to the rapids
+/// radius; everything else must LOSE station.
 fn ride_signature(path: &camcraft_app::cl::Toolpath, top: f64) -> (usize, bool, f64, f64) {
     use camcraft_app::cl::MoveKind;
     let rho = |q: Point3| (q.x * q.x + q.y * q.y).sqrt();
@@ -254,8 +252,7 @@ fn profile_rough_generates_on_a_cone_with_square_shoulders() {
 
 #[test]
 fn a_profile_finish_ride_generates_and_verifies_clean() {
-    // The neck window of the stage-A bar: one ride, top-down toward
-    // the chuck (#8351), and
+    // The neck window of the stage-A bar: one ride toward the chuck, and
     // the envelope verdict - the same judge facing stands before -
     // comes back Ok over the turned skin.
     let (world, mut history) = bar_world_with(bar_mesh());

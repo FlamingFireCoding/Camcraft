@@ -319,16 +319,10 @@ fn a_taper_rides_the_modeled_cone_and_a_square_bar_refuses() {
     // offset bottom-up, a nose off the skin at both ends. The same
     // numbers over a cylinder are a promise the model does not
     // keep, and that refusal reads by name too.
-    // On the Ø20 bar the ride of an insert that leads with +Z
-    // (orientation 1, away from the chuck - #8351) ends at r 8.8 on Z 40
-    // - its nose clears r <= 9.6 there, the bar stands to r 10 - and the
-    // radial retract out to r 10.85 drives through that ring: convicted
-    // by name.
+    // On the Ø20 bar the ride (orientation 1, away from the chuck: #8351) ends at r 8.8 on Z 40 - its
+    // nose clears r <= 9.6, the bar stands to r 10 - and the retract out to r 10.85 drives through that ring.
     let (world, mut history) = contour_world();
-    let tn = model::find_by_name(&world, "TN-1600-0R8").expect("the insert");
-    let mut q1 = model::tool_of(&world, &tn).expect("a tool");
-    q1.orientation = Some(1);
-    history.execute(&world, ChangeTool::new(&world, "TN-1600-0R8", q1).expect("orientation 1"));
+    crate::common::bore::set_orientation(&world, &mut history, "TN-1600-0R8", 1);
     create_on(&world, &mut history, "TP0", "TN-1600-0R8", "taper", tp_params(20.0, 16.0));
     let c = cache(&world, "TP0").expect("cached");
     let last = c.warnings.iter().find_map(|w| match w {
@@ -342,10 +336,7 @@ fn a_taper_rides_the_modeled_cone_and_a_square_bar_refuses() {
     let c = cache(&world, "TP1").expect("cached");
     assert_eq!(status(&world, "TP1"), OpStatus::Ok);
     assert!(c.warnings.is_empty(), "the cone ride reported: {:?}", c.warnings);
-    // The default insert rides top-down toward the chuck (#8351), then
-    // feeds out to the rapids radius.
-    let fs = feeds(&c.path);
-    let ride = &fs[..fs.len() - 1];
+    let ride = feeds(&c.path).split_last().map(|(_, r)| r.to_vec()).unwrap_or_default(); // then the feed out (#8351)
     assert!(ride[0].to.z > ride[ride.len() - 1].to.z, "the ride walks top-down");
     assert!((rho(ride[0].to) - (8.0 + NOSE)).abs() <= 2.0 * TOL + 1e-9, "start: {}", rho(ride[0].to));
     assert!((rho(ride[ride.len() - 1].to) - (10.0 + NOSE)).abs() <= 2.0 * TOL + 1e-9, "end: {}", rho(ride[ride.len() - 1].to));
