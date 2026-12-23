@@ -304,6 +304,17 @@ pub struct Wcs;
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WcsFlip(pub [bool; 3]);
 
+/// #8281: the stock box point a WCS origin was placed on - the stock
+/// entity and the low (0), centre (1) or high (2) index on each axis, as
+/// `model::anchor_point` reads them. Rides the `Wcs` entity beside its
+/// `Location`; `SetStock` moves an anchored origin to the same point of
+/// the new box. Absent is a fixed origin (typed, picked, every older file).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct WcsStockAnchor {
+    pub stock: String,
+    pub cell: [u8; 3],
+}
+
 /// A cutting tool definition, on the entity named by the catalog or the
 /// user. Tools never have facets; operations and the verifier read their
 /// numbers through `model::tool_of`.
@@ -1129,6 +1140,7 @@ pub fn register_schema(world: &World) {
     world.component::<Wcs>();
     world.component::<Sketch>();
     world.component::<WcsFlip>();
+    world.component::<WcsStockAnchor>();
     world.component::<ToolDef>();
     world.component::<ToolPickerRevisions>();
     world.component::<FirstTraverseCache>();

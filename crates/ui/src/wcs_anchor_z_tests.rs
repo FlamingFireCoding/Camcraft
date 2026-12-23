@@ -1,6 +1,7 @@
 //! #7665 pinning tests: a compass cell's placement follows a later change
 //! of the Z level (one undoable step), and an origin placed any other way
-//! stays put while the page says a cell click applies the level.
+//! stays put while the page says a cell click applies the level. #8281: a
+//! cell on the stock box also follows a later change of the stock.
 //! Provenance: our own tests over our own page logic; no vendor material.
 
 use camcraft_app::model;
@@ -98,4 +99,34 @@ fn another_source_or_no_origin_does_not_follow() {
     assert!(!follow_z(&mut st), "a different source is not the cell's");
     settle(&mut st);
     assert_eq!(origin(&st), mid);
+}
+
+/// #8281, the issue's steps in the window state: SW at Top on the stock
+/// box, then the Stock page grows the box about its centre. The origin
+/// goes to the new corner in the same undo step, and the status line says
+/// where it went from and to.
+#[test]
+fn a_cell_on_the_stock_box_follows_a_new_stock_in_one_undo_step() {
+    let mut st = with_stock();
+    st.wcs_ui.anchor_z = 2;
+    let corner = cell(&st, SW);
+    place_cell(&mut st, SW, corner);
+    settle(&mut st);
+    assert_eq!(origin(&st), corner);
+
+    st.pending.push_back(CommandKind::SetStock {
+        shape: camcraft_app::stock::StockShape::Box { dx: 120.0, dy: 30.0, dz: 50.0 },
+        pos: [0.0, 0.0, 0.0],
+        yaw_deg: 0.0,
+    });
+    settle(&mut st);
+    let grown = cell(&st, SW);
+    assert!(grown[0] < corner[0] && grown[2] > corner[2], "the box grew: {grown:?} {corner:?}");
+    assert_eq!(origin(&st), grown, "the origin is on the new SW top corner");
+    assert!(st.status.contains("G54 moved with the stock"), "{}", st.status);
+    assert_eq!(live_cell(&st), Some(SW), "the page's cell is still the origin's");
+
+    assert!(st.history.undo(&st.world), "one undo step");
+    st.sync_setup_ui();
+    assert_eq!(origin(&st), corner, "undo returns stock and origin");
 }

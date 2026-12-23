@@ -713,4 +713,8 @@ pub struct EntityDto {
     /// file. The post mirrors a flipped X or Y (#1649).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flip: Option<WcsFlipDto>,
+    /// #8281: a WCS row's stock anchor; present only on a WCS whose origin
+    /// was placed on a stock point. Absent is a fixed origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock_anchor: Option<super::WcsStockAnchorDto>,
 }

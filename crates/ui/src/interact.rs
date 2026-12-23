@@ -324,6 +324,10 @@ pub fn queue_feature_pick_as(state: &mut State, pick: GeoSel, append: bool, repl
 /// indices `[k % 3, 2 - k / 3]` in the box's lo/center/hi axes.
 const COMPASS: [&str; 9] = ["NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"];
 
+/// The name [`anchor_reference`] gives the stock box (#8281: a cell on it
+/// anchors the origin to the stock).
+pub(crate) const STOCK_BOX: &str = "stock box";
+
 /// Which box the anchor points live on, per the pane's explicit choice
 /// (feedback: "a dropdown under WCS that states if the origin is on stock
 /// or on model"), falling back honestly to the other when the chosen one
@@ -337,7 +341,7 @@ const COMPASS: [&str; 9] = ["NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"];
 /// setup's own (setup furniture, already placed in its frame).
 pub(crate) fn anchor_reference(state: &State) -> Option<(Aabb, &'static str)> {
     let active = camcraft_app::setup::active(&state.world);
-    let stock = || model::stock_world_aabb_for(&state.world, active.as_deref()).map(|b| (b, "stock box"));
+    let stock = || model::stock_world_aabb_for(&state.world, active.as_deref()).map(|b| (b, STOCK_BOX));
     let solid = || {
         // #1538: the parts only - a vise's corner is never G54's.
         camcraft_app::stock_fit::part_bounds(&state.world, active.as_deref()).map(|b| (b, "model bounds"))

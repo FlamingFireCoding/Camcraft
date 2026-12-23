@@ -73,6 +73,26 @@ impl State {
         }
     }
 
+    /// #8281: one `SetWcsOrigin` on a stock point that the origin keeps
+    /// following; an index above 2 or a setup without stock is refused.
+    pub(super) fn dispatch_set_wcs_stock_cell(&mut self, cell: [usize; 3], rpy_deg: [f64; 3]) {
+        let rot = match from_euler_degrees(rpy_deg) {
+            Ok(rot) => rot,
+            Err(err) => return self.refuse(ErrorScope::Setup, format!("WCS not set: {err}")),
+        };
+        let Some(cell) = camcraft_app::wcs_stock_anchor::cell(cell) else {
+            return self.refuse(ErrorScope::Setup, format!("WCS not set: {cell:?} is not a stock box point"));
+        };
+        match SetWcsOrigin::on_stock_point(&self.world, None, cell, rot) {
+            Ok(command) => {
+                self.history.execute(&self.world, command);
+                self.wcs_pick = None; // #701: a landed frame ends the role draft
+                self.wcs_placed_status();
+            }
+            Err(err) => self.refuse(ErrorScope::Setup, format!("WCS not set: {err}")),
+        }
+    }
+
     pub(super) fn dispatch_set_wcs_circle(&mut self, pick: &GeoSel, rpy_deg: [f64; 3]) {
         // #6884: the finite-angle law is the app's, not a copy kept here.
         let rot = match from_euler_degrees(rpy_deg) {

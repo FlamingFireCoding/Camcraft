@@ -28,7 +28,7 @@ pub(super) const TOOLS: &[Tool] = &[
     Tool { name: "activate_setup", description: "Make a declared setup the active one: where new operations, stock and WCS edits go.", schema: s_setup_name, run: activate_setup },
     Tool { name: "set_operation_setup", description: "Move an operation into another declared setup (setup null: the implicit first position). The stamp is kept, so the operation reads stale by the staleness law, or ok, incomplete, unsafe or needs_review once its path is current (the status words of get_job). One undo step. Refused by name: an unknown operation or setup, a move to where it already is.", schema: s_set_operation_setup, run: set_operation_setup },
     Tool { name: "delete_setup", description: "Delete a declared setup with its private stock and WCS; one undo restores them. Refused by name while an operation still machines in it (move or delete it first) or another setup is placed relative to it.", schema: s_setup_name, run: delete_setup },
-    Tool { name: "set_wcs", description: "Place the active setup's work coordinate system: an absolute origin, or a point of the stock's bounding box (min/center/max per axis) plus an optional offset. Rotation is a unit quaternion [x, y, z, w]; omitted keeps the current one.", schema: s_set_wcs, run: set_wcs },
+    Tool { name: "set_wcs", description: "Place the active setup's work coordinate system: an absolute origin, or a point of the stock's bounding box (min/center/max per axis) plus an optional offset. A stock point with no offset stays on that point when the stock changes (stock_anchor); an absolute origin or an offset point is fixed. Rotation is a unit quaternion [x, y, z, w]; omitted keeps the current one.", schema: s_set_wcs, run: set_wcs },
     Tool { name: "set_work_offset", description: "Set the work offset the post uses for a declared setup's WCS, or for the document when no setup is declared: index is 1-based (G54-G59 accepted as aliases of 1-6), bounded by the setup's or document's post - an offset it cannot express is refused by name. null clears it (offset 1). Returns index and the post's name for it (word is an alias of name). Moves no origin.", schema: s_work_offset, run: set_work_offset },
     Tool { name: "set_program", description: "State the document's program number (1 to 9999: the O-word O0001-O9999) and program comment (a header comment; the program name on the Heidenhain ISO and SINUMERIK posts, but not on Heidenhain Klartext, where BEGIN PGM and END PGM hold the number, or CAMCRAFT when no number is set). An omitted key keeps its value; null clears it (O0001 and the machine's name). One undo step.", schema: s_set_program, run: set_program },
     Tool { name: "set_raw_stock_only", description: "For a stock made from a model (set_stock from_model): say whether that source model is raw stock only - a casting or blank you cut into, not the finished part - so the post's gouge verdict does not judge it (on), or is judged like every model (off, the default). An operation that machines the model judges it again. With report_inherited_deficits also on, the post reports the stock's deficits that the program leaves at their incoming heights as a located note instead of gouges; it resets when the project is opened. One undo step.", schema: s_raw_stock_only, run: set_raw_stock_only },
@@ -146,6 +146,7 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
     let active = setup::active(w);
     let origin = opt_nums::<3>(a, "origin")?;
     let offset = opt_nums::<3>(a, "offset")?;
+    let mut anchor = None;
     let pos = match (origin, a.get("stock_point")) {
         (Some(o), None) => {
             if offset.is_some() {
@@ -161,6 +162,10 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
                 .ok_or("the active setup has no stock to measure from - set_stock first")?;
             let word = |k: &str| sp.get(k).and_then(Value::as_str);
             let d = offset.unwrap_or([0.0; 3]);
+            if d == [0.0; 3] {
+                // #8281: a bare stock point anchors the origin to the stock.
+                anchor = ["x", "y", "z"].map(|k| word(k).and_then(crate::wcs_stock_anchor::index_of_word)).into_iter().collect::<Option<Vec<u8>>>();
+            }
             Point3::new(
                 pick((b.min.x, b.max.x), word("x"), "x")? + d[0],
                 pick((b.min.y, b.max.y), word("y"), "y")? + d[1],
@@ -176,7 +181,11 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
         Some(q) => q,
         None => current.map_or(IDENTITY_Q, |l| l.rot),
     };
-    let cmd = SetWcsOrigin::new(w, Location { pos, rot }).map_err(cmd_err)?;
+    let cmd = match anchor.as_deref() {
+        Some(&[x, y, z]) => SetWcsOrigin::on_stock_point(w, active.as_deref(), [x, y, z], rot),
+        _ => SetWcsOrigin::new(w, Location { pos, rot }),
+    }
+    .map_err(cmd_err)?;
     env.history.execute(&env.world, cmd);
     let w = &env.world;
     let placed = setup::wcs_entity(w, active.as_deref()).and_then(|e| model::transform_of(w, &e)).unwrap_or_default();
@@ -186,6 +195,7 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
     out["index"] = json!(crate::setup_offsets::index(w, active.as_deref()));
     out["name"] = json!(setup::wcs_name(w, active.as_deref()));
     out["word"] = json!(setup::wcs_name(w, active.as_deref()));
+    out["stock_anchor"] = json!(crate::wcs_stock_anchor::of_setup(w, active.as_deref()).map(|a| a.cell));
     Ok(out)
 }
 

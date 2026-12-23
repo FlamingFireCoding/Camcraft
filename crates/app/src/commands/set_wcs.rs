@@ -14,7 +14,7 @@ use crate::commands::{Command, CommandError};
 use crate::geometry::{Point3, normalize_quat};
 use crate::model;
 use crate::posting::swing_pivot;
-use crate::schema::{Location, Wcs};
+use crate::schema::{Location, Wcs, WcsStockAnchor};
 
 pub struct SetWcsOrigin {
     /// The entity this command places - the active setup's WCS at
@@ -31,6 +31,10 @@ pub struct SetWcsOrigin {
     /// the pivot, so a moved origin restates it by the same delta and the
     /// physical pivot stays where the machine has it.
     pivots: Vec<KeptPivot>,
+    /// #8281: the stock point this placement is on (`None`: a fixed
+    /// origin), and the anchor the WCS held before, for undo.
+    anchor: Option<WcsStockAnchor>,
+    prev_anchor: Option<WcsStockAnchor>,
 }
 
 /// (setup, figure before, figure after) of one restated `wcs_from_pivot`.
@@ -65,7 +69,8 @@ impl SetWcsOrigin {
         let location = Self::normalized_pose(&label, location)?;
         let prev = Self::previous(world, &entity_name)?;
         let pivots = Self::kept_pivots(world, &entity_name, prev, location.pos)?;
-        Ok(Self { entity_name, location, prev, pivots })
+        let prev_anchor = Self::held_anchor(world, &entity_name);
+        Ok(Self { entity_name, location, prev, pivots, anchor: None, prev_anchor })
     }
 
     /// Place the NAMED setup's WCS at `location` as a move (#6883): the
@@ -93,7 +98,47 @@ impl SetWcsOrigin {
         let location = Location { pos, ..prev.flatten().unwrap_or_default() };
         let location = Self::normalized_pose(label, location)?;
         let pivots = Self::kept_pivots(world, entity_name, prev, location.pos)?;
-        Ok(Self { entity_name: entity_name.to_owned(), location, prev, pivots })
+        let prev_anchor = Self::held_anchor(world, entity_name);
+        Ok(Self { entity_name: entity_name.to_owned(), location, prev, pivots, anchor: None, prev_anchor })
+    }
+
+    /// #8281: place a setup's WCS (`None`: the active setup) on point
+    /// `cell` of its stock box with rotation `rot`, and remember the point,
+    /// so a later `SetStock` moves the origin with it. Refused by name when
+    /// the setup has no stock box.
+    pub fn on_stock_point(
+        world: &World,
+        setup: Option<&str>,
+        cell: [u8; 3],
+        rot: [f64; 4],
+    ) -> Result<Self, CommandError> {
+        let setup = setup.map(str::to_owned).or_else(|| crate::setup::active(world));
+        let stock = crate::setup::stock_entity_name(world, setup.as_deref());
+        let b = model::stock_world_aabb_named(world, &stock).ok_or_else(|| {
+            CommandError::Invalid("the setup has no stock to place the origin on - set the stock first".into())
+        })?;
+        let [x, y, z] = crate::wcs_stock_anchor::point(&b, cell);
+        let mut cmd = Self::for_setup(world, setup.as_deref(), Location { pos: Point3::new(x, y, z), rot })?;
+        cmd.anchor = Some(WcsStockAnchor { stock, cell });
+        Ok(cmd)
+    }
+
+    /// #8281: the same placement, but it keeps `anchor` on the WCS (the
+    /// origin follows its stock point to `location`).
+    pub(super) fn following(world: &World, entity_name: &str, anchor: WcsStockAnchor, pos: Point3) -> Result<Self, CommandError> {
+        let mut cmd = Self::for_planned_origin(world, entity_name, entity_name, pos)?;
+        cmd.anchor = Some(anchor);
+        Ok(cmd)
+    }
+
+    /// The point this command places the origin at.
+    #[must_use]
+    pub fn origin(&self) -> Point3 {
+        self.location.pos
+    }
+
+    fn held_anchor(world: &World, entity_name: &str) -> Option<WcsStockAnchor> {
+        model::find_by_name(world, entity_name).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e))
     }
 
     /// Restate the `wcs_from_pivot` of each setup placed by this WCS so
@@ -254,6 +299,7 @@ impl Command for SetWcsOrigin {
         let view = entity.entity_view(world);
         view.add(Wcs); // tags add, not set (zero-sized)
         view.set(self.location);
+        crate::wcs_stock_anchor::set(world, &entity, self.anchor.as_ref());
         for (setup, _, moved) in &self.pivots {
             write_pivot(world, setup, Some(*moved));
         }
@@ -266,6 +312,7 @@ impl Command for SetWcsOrigin {
         let Some(entity) = model::find_by_name(world, &self.entity_name) else {
             return; // already undone (idempotent undo path)
         };
+        crate::wcs_stock_anchor::set(world, &entity, self.prev_anchor.as_ref());
         match self.prev {
             Some(Some(location)) => {
                 entity.entity_view(world).set(location);

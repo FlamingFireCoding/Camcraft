@@ -40,11 +40,14 @@ pub(crate) fn place_cell(state: &mut State, k: usize, pos: [f64; 3]) {
     w.anchor_xy = k;
     [w.x, w.y, w.z] = pos;
     w.cell_place = Some(CellPlace { cell: k, source: w.anchor_source.min(1), setup: setup::active(&state.world), pos });
-    state.pending.push_back(CommandKind::SetWcs {
-        pos,
-        roll_deg: state.wcs_ui.roll_deg,
-        pitch_deg: state.wcs_ui.pitch_deg,
-        yaw_deg: state.wcs_ui.yaw_deg,
+    let (roll_deg, pitch_deg, yaw_deg) = (w.roll_deg, w.pitch_deg, w.yaw_deg);
+    // #8281: a cell on the stock box anchors the origin there, so a later
+    // stock change moves it with the box; on the model bounds it is fixed.
+    let on_stock = interact::anchor_reference(state).is_some_and(|(_, what)| what == interact::STOCK_BOX);
+    state.pending.push_back(if on_stock {
+        CommandKind::SetWcsStockCell { cell: [k % 3, 2 - (k / 3).min(2), state.wcs_ui.anchor_z.min(2)], roll_deg, pitch_deg, yaw_deg }
+    } else {
+        CommandKind::SetWcs { pos, roll_deg, pitch_deg, yaw_deg }
     });
 }
 
@@ -55,6 +58,12 @@ pub(crate) fn live_cell(state: &State) -> Option<usize> {
     let active = setup::active(&state.world);
     if rec.source != state.wcs_ui.anchor_source.min(1) || rec.setup != active {
         return None;
+    }
+    // #8281: a cell on the stock box is stored with the origin, which then
+    // follows the stock: the stored point, not the remembered one, says it.
+    if let Some(a) = camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref()) {
+        let k = usize::from(a.cell[0]) + 3 * (2 - usize::from(a.cell[1]).min(2));
+        return (rec.source == 0 && k == rec.cell).then_some(k);
     }
     let loc = setup::wcs_entity(&state.world, active.as_deref()).and_then(|e| model::transform_of(&state.world, &e))?;
     let at = [loc.pos.x, loc.pos.y, loc.pos.z];

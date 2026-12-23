@@ -219,6 +219,8 @@ pub mod setup_relative;
 pub mod setup_wcs_tilt;
 // #1720, #1649: a flipped WCS axis is stored; the post mirrors X/Y and refuses the rest.
 pub mod setup_wcs_flip;
+// #8281: a WCS origin on a stock point follows the stock.
+pub mod wcs_stock_anchor;
 pub mod setup_post_options;
 // #1031: a setup's workholding (chuck/collet) rpm limit.
 pub mod setup_workholding;

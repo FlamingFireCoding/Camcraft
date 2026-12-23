@@ -37,6 +37,9 @@ pub struct SetStock {
     /// #1094: any new stock - another shape, or the same model again -
     /// drops the raw-stock-only mark; only undo brings it back.
     marks: super::stock_source_only::MarkDrops,
+    /// #8281: each WCS anchored on a point of this stock goes to the same
+    /// point of the new box, in this one undo step.
+    follow: Vec<super::SetWcsOrigin>,
 }
 
 /// The stock's prior state, including its saved geometry revision.
@@ -53,6 +56,13 @@ struct Prev {
 }
 
 impl SetStock {
+    /// #8281: the WCS origins this stock change moves with it, as
+    /// (WCS entity, new origin).
+    #[must_use]
+    pub fn moved_origins(&self) -> Vec<(&str, crate::geometry::Point3)> {
+        self.follow.iter().map(|w| (w.entity_name(), w.origin())).collect()
+    }
+
     /// Validates against the world now. `location` places the stock; for
     /// `FromModel`, an identity `location` means "adopt the source's
     /// placement" so the copy sits exactly on the model it came from.
@@ -180,7 +190,9 @@ impl SetStock {
             }
             None => None,
         };
+        let follow = super::wcs_follow_stock::followers(world, &stock_name, model::placed_facets_aabb(&facets, location))?;
         Ok(SetStock {
+            follow,
             marks: super::stock_source_only::MarkDrops::of_stock(world, &stock_name),
             stock_name,
             shape,
@@ -214,9 +226,15 @@ impl Command for SetStock {
             .entity_view(world)
             .remove(world.component::<crate::schema::CopiedStock>());
         self.marks.write(world, true);
+        for wcs in &self.follow {
+            wcs.apply(world);
+        }
     }
 
     fn invert(&self, world: &World) {
+        for wcs in self.follow.iter().rev() {
+            wcs.invert(world);
+        }
         let Some(entity) = model::find_by_name(world, &self.stock_name) else {
             return; // already undone (idempotent undo path)
         };

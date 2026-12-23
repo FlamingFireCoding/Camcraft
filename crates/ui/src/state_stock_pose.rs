@@ -66,12 +66,35 @@ impl State {
         let location = Location { pos: Point3::new(pos[0], pos[1], pos[2]), rot };
         match SetStock::new(&self.world, shape, location) {
             Ok(command) => {
+                let moved = self.moved_origins_text(&command);
                 self.history.execute(&self.world, command);
                 self.doc_version += 1;
-                *self.status = String::from("stock set");
+                *self.status = format!("stock set{moved}");
             }
             Err(err) => self.refuse(ErrorScope::Setup, format!("stock not set: {err}")),
         }
+    }
+}
+
+impl State {
+    /// #8281: "; G54 moved with the stock from X.. to X.." for each origin
+    /// anchored on a stock point that `command` moves; empty when none.
+    fn moved_origins_text(&self, command: &SetStock) -> String {
+        let u = self.units();
+        let xyz = |p: Point3| {
+            let n = |v: f64| camcraft_app::units::len(v, u, 3);
+            format!("X{} Y{} Z{}", n(p.x), n(p.y), n(p.z))
+        };
+        command
+            .moved_origins()
+            .into_iter()
+            .map(|(name, to)| {
+                let was = camcraft_app::model::find_by_name(&self.world, name)
+                    .and_then(|e| camcraft_app::model::transform_of(&self.world, &e))
+                    .map_or_else(String::new, |l| format!(" from {}", xyz(l.pos)));
+                format!("; {} moved with the stock{was} to {}", name.trim_end_matches("/WCS"), xyz(to))
+            })
+            .collect()
     }
 }
 
