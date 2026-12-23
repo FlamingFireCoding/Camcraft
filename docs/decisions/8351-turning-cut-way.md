@@ -25,9 +25,15 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   move off the material (outward on an OD ride, toward the axis in a
   bore) leads with that Z side, and a lead the orientation cannot
   present is refused by name with the orientations that fit. A feed in
-  the air the rapids ride in (at or beyond their radius outside, on the
-  centred bar's route in a bore: the air feeds of start and exit picks)
-  is not read. Facing keeps its own contacts.
+  air is not read: outside, at or beyond the setup stock's swept radius
+  plus the nose radius (the rapids' radius where it is less, or where
+  the setup states no stock); in a bore, on the centred bar's route. So
+  the air feeds of start and exit picks above the bar post as on main.
+  Facing keeps its own contacts. Known holes of the lead check, none a
+  loss against main (which has no lead check): a feed that moves
+  outward is exempt as a lift-off, so a +Z cut up a cone that grows
+  toward the free end is not read; and a path with no rapid reads every
+  feed as air.
 - The generation stamp gets a byte only for a ride cut toward the chuck.
   Each ride stored before this change was cut away from the chuck, so a
   stored ride of a tool that leads with -Z (the defaults) reads stale
@@ -55,9 +61,18 @@ feeds toward the chuck; the orientation chart says which side leads.
 
 **Open.** A lead-in at the window's top where the part runs on past it,
 and a ride whose bar runs past the window's top on the old walk, still
-move radially through bar beside the nose (#229). An OD pick's air feed along Z inside the rapids radius is read by
-the lead check as a cut, so one toward the side the tool does not lead
-is refused at the post.
+move radially through bar beside the nose (#229).
+
+With the default insert and the default boring bar, some picks that main
+accepts are now refused by name when the operation is generated: an
+exit past the free end ("runs along the surface that the pass cut"), an
+exit in front of the face such as (Z 5, r 10) ("crosses the part or its
+stock to leave"), and the bore picks of the `final_picks` cases ("must
+align with the bore ride" / "outside the centred axial approach"). These
+are visible refusals, not losses. A stored project with such a pick on a
+default-insert ride reads stale (the stamp byte), and Generate all then
+fails on it by name; the user moves or clears the pick, or sets an
+orientation that cuts away from the chuck.
 
 **Cost to change.** The way is one enum (`turning::CutWay`) chosen in one
 function (`posting::nose::cut_way`); the lead check is one function

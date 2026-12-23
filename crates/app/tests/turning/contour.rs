@@ -319,18 +319,24 @@ fn a_taper_rides_the_modeled_cone_and_a_square_bar_refuses() {
     // offset bottom-up, a nose off the skin at both ends. The same
     // numbers over a cylinder are a promise the model does not
     // keep, and that refusal reads by name too.
-    // On the Ø20 bar the ride (orientation 1, away from the chuck: #8351) ends at r 8.8 on Z 40 - its
-    // nose clears r <= 9.6, the bar stands to r 10 - and the retract out to r 10.85 drives through that ring.
-    let (world, mut history) = contour_world();
-    crate::common::bore::set_orientation(&world, &mut history, "TN-1600-0R8", 1);
-    create_on(&world, &mut history, "TP0", "TN-1600-0R8", "taper", tp_params(20.0, 16.0));
-    let c = cache(&world, "TP0").expect("cached");
-    let last = c.warnings.iter().find_map(|w| match w {
-        camcraft_app::verify::Warning::RapidInStock { at } => Some(*at),
-        _ => None,
-    });
-    let m = last.and_then(|at| c.path.moves.get(at)).expect("the retract through the ring is named");
-    assert!(m.kind == camcraft_app::cl::MoveKind::Rapid && rho(m.from) < 9.0 && rho(m.to) > 10.0, "the radial retract: {m:?}");
+    // On the Ø20 bar the ride's end at Z 40 stands at r 8.8 - its nose clears r <= 9.6, the bar stands to
+    // r 10 - and the radial rapid there between r 8.8 and r 10.85 drives through that ring. #8351: both
+    // ways - the default insert (orientation 2) rapids in there, orientation 1 rapids out.
+    for q in [None, Some(1)] {
+        let (world, mut history) = contour_world();
+        if let Some(q) = q {
+            crate::common::bore::set_orientation(&world, &mut history, "TN-1600-0R8", q);
+        }
+        create_on(&world, &mut history, "TP0", "TN-1600-0R8", "taper", tp_params(20.0, 16.0));
+        let c = cache(&world, "TP0").expect("cached");
+        let last = c.warnings.iter().find_map(|w| match w {
+            camcraft_app::verify::Warning::RapidInStock { at } => Some(*at),
+            _ => None,
+        });
+        let m = last.and_then(|at| c.path.moves.get(at)).unwrap_or_else(|| panic!("orientation {q:?}: the rapid through the ring is named: {:?}", c.warnings));
+        let (lo, hi) = (rho(m.from).min(rho(m.to)), rho(m.from).max(rho(m.to)));
+        assert!(m.kind == camcraft_app::cl::MoveKind::Rapid && lo < 9.0 && hi > 10.0, "orientation {q:?}: the radial rapid: {m:?}");
+    }
     let (world, mut history) = taper_blank_world();
     create_on(&world, &mut history, "TP1", "TN-1600-0R8", "taper", tp_params(20.0, 16.0));
     let c = cache(&world, "TP1").expect("cached");

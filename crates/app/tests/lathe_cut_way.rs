@@ -16,10 +16,12 @@ use flecs_ecs::prelude::World;
 
 use camcraft_app::cl::{MoveKind, Toolpath};
 use camcraft_app::commands::{AddTool, ChangeTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SetStock};
+use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::machine::{Coolant, Machine};
 use camcraft_app::model;
 use camcraft_app::operation::{self, Height, OpParams, OpStatus, SrcRef};
+use camcraft_app::path_picks::PathPick;
 use camcraft_app::posting;
 use camcraft_app::schema::Location;
 use camcraft_app::tools::{catalog, Tool};
@@ -217,6 +219,38 @@ fn a_ride_toward_the_free_end_with_orientation_2_is_refused_by_name() {
     posting::nose::posted_path(&rough(), TN, &q2, &with(on, 1.0), [0.0; 3]).expect("a lift-off leads with no Z side");
     posting::nose::posted_path(&rough(), TN, &q2, &with(aloft, 0.0), [0.0; 3]).expect("an air feed leads with no Z side");
     posting::nose::posted_path(&rough(), TN, &q2, &with(on, 0.0), [0.0; 3]).expect_err("a cut along its radius toward +Z leads with +Z");
+    // With the Ø44 bar's radius stated, air starts at r 22 plus the nose (0.8): a +Z feed whose nose
+    // still reaches the bar leads with +Z, one wholly past it leads with no Z side.
+    let at = |r: f64| Point3::new(on.x * r / on.x.hypot(on.y), on.y * r / on.x.hypot(on.y), on.z);
+    let posted = |t: &Toolpath| posting::nose::posted_path_in(&rough(), TN, &q2, t, [0.0; 3], Some(22.0)).map(|_| ());
+    posted(&with(on, 0.0)).expect_err("a cut toward +Z with the stock stated");
+    posted(&with(at(22.5), 0.0)).expect_err("a +Z feed whose nose reaches the bar leads with +Z");
+    posted(&with(at(22.85), 0.0)).expect("a +Z feed past the bar by the nose is air");
+}
+
+#[test]
+fn an_exit_pick_above_the_bar_but_under_the_rapids_posts_both_ways() {
+    // #8351 pre-review SF1: the feed to an exit pick runs in air over the Ø44 bar (r 22) but under the
+    // rapids' radius. It leads with no Z side - the stock's radius plus the nose, not the rapids', says
+    // where the air starts - so it posts as on main: the default insert's exit at (Z 5, r 25) and
+    // orientation 1's at (Z -41, r 24).
+    for (q, (z, r)) in [(None, (5.0, 25.0)), (Some(1), (-41.0, 24.0))] {
+        let (world, mut history) = lathe_world(TN, &PART);
+        if let Some(q) = q {
+            set_orientation(&world, &mut history, TN, q);
+        }
+        let mut params = rough();
+        if let OpParams::ProfileRough { picks, .. } = &mut params {
+            picks.exit.push(PathPick { xy: Point2::new(r, 0.0), z: Some(z) });
+        }
+        create(&world, &mut history, "R1", TN, params);
+        let path = cached(&world, "R1");
+        let rapids = path.moves.iter().filter(|m| m.kind == MoveKind::Rapid).map(|m| m.to.x.hypot(m.to.y)).fold(0.0, f64::max);
+        assert!(rapids > r + 1.0, "orientation {q:?}: the probe stands under the rapids' radius {rapids:.3}");
+        let pick = path.moves.iter().rev().find(|m| m.kind == MoveKind::Feed).expect("a feed");
+        assert!((pick.to.z - z).abs() < EPS && (pick.to.x.hypot(pick.to.y) - r).abs() < EPS, "orientation {q:?}: the last feed ends at the pick: {pick:?}");
+        posting::stream_records(&world).unwrap_or_else(|e| panic!("orientation {q:?}: an exit pick in air is refused: {e}"));
+    }
 }
 
 #[test]
