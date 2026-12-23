@@ -4977,13 +4977,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 }),
             };
             super::turning_rapids::judge_axial_rapids(&params, &path, &meridian, &mut verify_prior, &mut warns);
-            // #8351: a ride toward the chuck answers for the exit rapid the
-            // other way makes at the window's top.
-            if tool.kind == crate::tools::ToolKind::Turning && crate::posting::nose::cut_way(&tool) == crate::turning::CutWay::TowardChuck {
-                // The bar as the kernel read it (#130, #229), for the exit it chose.
-                let (bar, _) = super::turning_stock::read(&params, &material.facets, stock_facets.as_deref());
-                super::turning_rapids::judge_lost_exits(&params, &path, &meridian, bar, &mut verify_prior, &mut warns);
-            }
+            // #8351: a ride toward the chuck answers for the rapids the other way makes.
+            super::turning_rapids::lost::judge(&params, &path, &meridian, &tool, &mut verify_prior, &mut warns);
             // #2878: a Fanuc-type G76 moves to each pass's depth at rapid
             // traverse, so record whether the start band stands in free air
             // (in front of the end face or in a relief groove wider than

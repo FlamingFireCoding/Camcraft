@@ -54,8 +54,19 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   last rung when an exit pick is set, because the pick replaces that
   exit on the old walk. A conviction is `RapidInStock` on the rapid that
   brings the nose to that rung, so the post refuses in the same words
-  as on main ("rapid move N travels through stock"). The program does
-  not change; only the verdict. Why: putting the old exit rapid back in
+  as on main ("rapid move N travels through stock"). The old walk's
+  first approach is lost the same way: it rapids from the opening point
+  down the rapids radius to the first rung's bottom before any cut,
+  which convicts it where that radius stands inside a bar no wider than
+  the part. The ride toward the chuck stops that rapid in front of the
+  bar, so the law judges that segment too, with none of the path's own
+  cuts, as move 0 (the old walk's number for it), unless a start pick
+  replaces it. The old walk's later approaches run along the rapids
+  radius over rungs already cut, and the real rapids back to the next
+  rung's entry retrace them. The program does not change; only the
+  verdict. This refuses some programs whose own moves are clear (the
+  ride toward the chuck never makes those rapids); that is main's
+  decision kept, not a new one. Why: putting the old exit rapid back in
   front of each rung convicts every roughing rung (the band below the
   previous rung is still uncut when the entry is judged), and leaving
   it out loses the #159 refusal for every default OD tool. This law

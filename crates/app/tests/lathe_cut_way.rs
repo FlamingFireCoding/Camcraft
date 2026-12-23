@@ -5,7 +5,10 @@
 //! feeds only away from the chuck; a path toward the free end posted
 //! with orientation 2 is refused by name. The same holds for Boring
 //! with orientations 3 and 4. An orientation edit that flips the way
-//! marks the ride stale; one that keeps it does not.
+//! marks the ride stale; one that keeps it does not. A ride toward the
+//! chuck is refused where the walk away from it rapids through stock at
+//! the exit or the first approach it no longer makes, and a pick that
+//! replaces that rapid lifts the refusal on both ways.
 //!
 //! Gate map (M4.4): covers app::posting (the nose module: cut_way,
 //! checked_lead), app::operation (generate, stamp_tool) and
@@ -272,4 +275,103 @@ fn a_boring_bar_bores_the_way_its_orientation_leads() {
     q3.orientation = Some(3);
     let e = posting::nose::posted_path(&boring(), BR, &q3, &away, [0.0; 3]).expect_err("a +Z bore with a -Z bar");
     assert!(e.contains("away from the chuck") && e.contains("is orientation 3"), "{e}");
+}
+
+/// A part with a flange as wide as the Ø44 bar: the bar stands no wider than the part, so the
+/// rapids' radius is the part's (the outer rung's reach), inside the bar. The bar is cut to end at the
+/// part's own end (Z 0), so no ride leaves its cut at feed (#229).
+const FLANGE: [(f64, f64); 6] = [(0.0, -40.0), (22.0, -40.0), (22.0, -20.0), (15.0, -20.0), (15.0, 0.0), (0.0, 0.0)];
+
+/// Profile Rough over the neck (Z -10 .. 0), from the opening rapid at Z 25.
+fn neck_rough(start: Option<(f64, f64)>, exit: Option<(f64, f64)>) -> OpParams {
+    let mut params = rough();
+    if let OpParams::ProfileRough { bottom_z, picks, .. } = &mut params {
+        *bottom_z = Height::fixed(-10.0);
+        picks.start.extend(start.map(|(z, r)| PathPick { xy: Point2::new(r, 0.0), z: Some(z) }));
+        picks.exit.extend(exit.map(|(z, r)| PathPick { xy: Point2::new(r, 0.0), z: Some(z) }));
+    }
+    params
+}
+
+/// [`lathe_world`] on `meridian`, the bar ending at Z 0, posted by Fanuc Lathe.
+fn flush_world(meridian: &[(f64, f64)]) -> (World, History) {
+    let (world, mut history) = lathe_world(TN, meridian);
+    let at = Location { pos: Point3::new(0.0, 0.0, -42.0), ..Location::default() };
+    let cmd = SetStock::new(&world, camcraft_app::stock::StockShape::Cylinder { diameter: 44.0, height: 42.0 }, at);
+    history.execute(&world, cmd.expect("bar stock"));
+    let post = camcraft_app::commands::SelectPost::new(&world, camcraft_app::schema::PostRef::Named("Fanuc Lathe".into()));
+    history.execute(&world, post.expect("lathe post"));
+    (world, history)
+}
+
+/// The cached warnings of `op` made with `params`, and the post's verdict.
+fn verdict(world: &World, history: &mut History, op: &str, params: OpParams) -> (Vec<camcraft_app::verify::Warning>, Result<(), String>) {
+    let cmd = CreateOperation::new(world, op, TN, SrcRef::Entity("part".into()), params).expect("create");
+    history.execute(world, cmd);
+    history.execute(world, GenerateOperation::new(world, op).expect("generate"));
+    let e = model::find_by_name(world, op).expect("op");
+    let warns = model::toolpath_of(world, &e).expect("cache").warnings.clone();
+    let out = std::env::temp_dir().join(format!("camcraft-8351-{op}-{}-{:?}.nc", std::process::id(), std::thread::current().id()));
+    let posted = posting::post_setup(world, &out).map(|_| ());
+    let _ = std::fs::remove_file(&out);
+    (warns, posted)
+}
+
+#[test]
+fn the_first_approach_through_a_bar_the_parts_size_is_refused_both_ways() {
+    // #8351: away from the chuck the opening rapid runs down the rapids' radius (r 21.6, inside the r 22
+    // bar) from Z 25 to the window's bottom at Z -10, through the raw bar: rapid move 0 in stock, and the
+    // post refuses (the old walk; main's verdict). Toward the chuck the program stops that rapid in front of the bar, and the rapid law
+    // judges the other way's approach in its place, so the default insert refuses in the same words.
+    for q in [None, Some(1)] {
+        let (world, mut history) = flush_world(&FLANGE);
+        if let Some(q) = q {
+            set_orientation(&world, &mut history, TN, q);
+        }
+        let (warns, posted) = verdict(&world, &mut history, "R1", neck_rough(None, None));
+        assert!(warns.contains(&camcraft_app::verify::Warning::RapidInStock { at: 0 }), "orientation {q:?}: {warns:?}");
+        let e = posted.expect_err("a rapid through the bar posted");
+        assert!(e.contains("post blocked") && e.contains("R1: rapid move 0"), "orientation {q:?}: {e}");
+    }
+}
+
+#[test]
+fn a_start_pick_replaces_the_first_approach_both_ways() {
+    // #8351: a start pick in air in front of the bar (Z 5, r 30) replaces the opening rapid down the
+    // rapids' radius on both ways (#3331), so neither way names a rapid in stock.
+    for q in [None, Some(1)] {
+        let (world, mut history) = flush_world(&FLANGE);
+        if let Some(q) = q {
+            set_orientation(&world, &mut history, TN, q);
+        }
+        let (warns, _) = verdict(&world, &mut history, "R1", neck_rough(Some((5.0, 30.0)), None));
+        let named = warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. }));
+        assert!(!named, "orientation {q:?}: {warns:?}");
+    }
+}
+
+#[test]
+fn an_exit_pick_replaces_the_exit_over_the_raw_bar_both_ways() {
+    // #8351: one Profile Finish ride over the issue's part in the raw bar, the bar ending at Z 0. Away
+    // from the chuck the feed to the exit pick (Z 10, r 30) replaces the radial rapid at Z 0 out through
+    // the bar (#3331), so no rapid is in stock. Toward the chuck the law that judges that lost exit skips
+    // the last rung when an exit pick is set, and the verdict is the same.
+    for q in [None, Some(1)] {
+        let (world, mut history) = flush_world(&PART);
+        if let Some(q) = q {
+            set_orientation(&world, &mut history, TN, q);
+        }
+        let finish = OpParams::ProfileFinish {
+            tolerance: 0.05,
+            clearance_z: Height::fixed(25.0),
+            top_z: Height::fixed(0.0),
+            bottom_z: Height::fixed(-40.0),
+            feed: 200.0,
+            plunge_feed: 80.0,
+            picks: camcraft_app::path_picks::PathPicks { exit: vec![PathPick { xy: Point2::new(30.0, 0.0), z: Some(10.0) }], ..Default::default() },
+        };
+        let (warns, _) = verdict(&world, &mut history, "F1", finish);
+        let named = warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. }));
+        assert!(!named, "orientation {q:?}: {warns:?}");
+    }
 }

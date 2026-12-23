@@ -140,111 +140,6 @@ pub(super) fn judge_axial_rapids(
     }
 }
 
-/// Law (d) on the exit a ride toward the chuck no longer makes (#8351).
-///
-/// A ride away from the chuck leaves each rung radially at the window's
-/// top. Where the bar does not run on past that top ([`Exit::Rapid`]),
-/// that move is a rapid, and the law above convicts it when uncut stock
-/// stands there: a finish posted ahead of its rough (#159), or a one-pass
-/// ride over a raw bar. A ride toward the chuck enters at the top instead,
-/// in front of the bar or by a radial lead at feed, and no move of it
-/// crosses that ring at rapid. This law judges the move that is NOT in the
-/// program: for each rung, the radial segment from the ride's top point
-/// out to the rapids radius at the same station, exactly where the other
-/// way's exit rapid stood. It is judged by [`enters`], against the stock
-/// less what this path cut up to the end of that rung (the state the
-/// other way judged its exit in: every rung before it, and this one's
-/// ride), and less the program ahead. The rung's own radial lead (a feed
-/// along that same segment, where the part runs on past the top) is left
-/// out of that kerf: the other way had no such feed. A front entry feed
-/// is kept: it runs in air in front of the bar's end. It counts only where
-/// the other way's exit was a rapid; and the last rung is skipped when an
-/// exit pick is set, since the pick replaces that exit. A conviction is a
-/// [`Warning::RapidInStock`] on the rapid that brings the nose to that rung,
-/// so the user reads the same refusal the other way gives. The program is
-/// not changed; only the verdict.
-pub(super) fn judge_lost_exits(
-    params: &OpParams,
-    path: &Toolpath,
-    cx: &Meridian,
-    stock_env: Option<crate::turning::StockEnv>,
-    prior: &mut PriorCell,
-    warns: &mut Vec<Warning>,
-) {
-    if !matches!(
-        params,
-        OpParams::ProfileRough { .. }
-            | OpParams::ProfileFinish { .. }
-            | OpParams::Chamfering { .. }
-            | OpParams::TaperTurning { .. }
-            | OpParams::MultiPassTurning { .. }
-    ) {
-        return;
-    }
-    let Ok(frame) = Frame::about(cx.part) else { return };
-    let sm = SignedMeridian::of(&frame, path);
-    let Some(part) = Revolved::of(cx.part, &frame) else { return };
-    let stock = match cx.stock {
-        Some(s) => match Revolved::of(s, &frame) {
-            Some(r) => Some(r),
-            None => return,
-        },
-        None => None,
-    };
-    // The rungs: each run of feeds between rapids.
-    let mut runs: Vec<(usize, usize)> = Vec::new();
-    let mut open: Option<usize> = None;
-    for (i, m) in path.moves.iter().enumerate() {
-        match (m.kind == MoveKind::Rapid, open) {
-            (false, None) => open = Some(i),
-            (true, Some(s)) => {
-                runs.push((s, i));
-                open = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(s) = open {
-        runs.push((s, path.moves.len()));
-    }
-    if params.path_picks().first(crate::path_picks::PickRole::Exit).is_some() {
-        runs.pop();
-    }
-    // Each rung's radial lead (a feed from the rapids radius straight down
-    // to its top) is not the other way's kerf: read it as a rapid.
-    let mut proof = path.clone();
-    for &(s, e) in &runs {
-        let m = path.moves[s];
-        let (a, b) = (sm.sr(m.from), sm.sr(m.to));
-        let rho_clear = sm.sr(path.moves[e - 1].to).1;
-        if (a.0 - b.0).abs() <= cx.z_tol && (a.1 - rho_clear).abs() <= cx.z_tol && (b.1 - a.1).abs() > cx.z_tol {
-            proof.moves[s].kind = MoveKind::Rapid;
-        }
-    }
-    let mut cap: Option<Option<f64>> = None;
-    for &(s, e) in &runs {
-        let top = sm.sr(path.moves[s].to);
-        let rho_clear = sm.sr(path.moves[e - 1].to).1;
-        if crate::turning::Exit::inside(stock_env, top.0) != crate::turning::Exit::Rapid || (rho_clear - top.1).abs() <= cx.z_tol {
-            continue;
-        }
-        let out = (top.0, rho_clear);
-        let hit = |cap: Option<f64>| enters(top, out, e, &proof, &sm, &part, stock.as_ref(), cap, cx, false);
-        if !hit(None) {
-            continue;
-        }
-        let cap = *cap.get_or_insert_with(|| faced_end(prior, &frame, &sm, cx));
-        if cap.is_some() && !hit(cap) {
-            continue;
-        }
-        let at = if s > 0 && path.moves[s - 1].kind == MoveKind::Rapid { s - 1 } else { s };
-        let w = Warning::RapidInStock { at };
-        if !warns.contains(&w) {
-            warns.push(w);
-        }
-    }
-}
-
 /// The frame read with a SIGNED radius: the facing passes cross the
 /// axis, and their sweep reaches the other side of it.
 pub(super) struct SignedMeridian {
@@ -520,6 +415,8 @@ pub(super) fn seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     (p.0 - a.0 - vx * t).hypot(p.1 - a.1 - vy * t)
 }
 
+#[path = "turning_rapids_lost.rs"]
+pub(super) mod lost;
 #[cfg(test)]
 #[path = "turning_rapids_tests.rs"]
 mod tests;
