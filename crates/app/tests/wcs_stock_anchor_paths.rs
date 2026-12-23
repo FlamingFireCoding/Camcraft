@@ -12,7 +12,8 @@
 //! app::commands::setup_align (AlignPartToSetup), app::commands::update_model
 //! (UpdateModel), app::commands::setup_delete (DeleteSetup),
 //! app::commands::delete_entity (DeleteEntity), app::commands::face_to_size
-//! (FaceToSize), app::project (stock_anchor).
+//! (FaceToSize), app::project (stock_anchor), app::mcp (the tools/call
+//! dispatch's origins_moved), app::wcs_origin_watch (OriginWatch).
 //! Lane shape (M4.4): all tests here run in seconds.
 
 use flecs_ecs::prelude::World;
@@ -204,7 +205,7 @@ fn face_to_size_with_a_new_stock_keeps_the_typed_program_z() {
     }));
     assert!(near(job_origin(&mut s, None), o0), "the origin stays: {:?} was {o0:?}", job_origin(&mut s, None));
     assert_eq!(out["origins_fixed"], json!(["G54"]), "the answer names the origin it fixed: {out}");
-    assert_eq!(out["origins_moved"], json!([]), "nothing carried: {out}");
+    assert!(out.get("origins_moved").is_none(), "nothing carried: {out}");
     let g = call(&mut s, "generate", json!({}));
     assert_eq!(g["generated"][0]["status"], json!("ok"), "{g}");
     let mut path = std::env::temp_dir();
@@ -240,7 +241,7 @@ fn the_answers_name_the_origins_they_carried() {
     assert!(!near(job_origin(&mut s, None), o1), "the XY-only box carried G54 (precondition)");
     assert_eq!((out["origins_moved"].clone(), out["origins_fixed"].clone()), (json!(["G54"]), json!([])), "{out}");
     let out = call(&mut s, "set_stock", json!({ "box": { "dx": 100.0, "dy": 60.0, "dz": 20.0 } }));
-    assert_eq!(out["origins_moved"], json!([]), "an unchanged box carries nothing: {out}");
+    assert!(out.get("origins_moved").is_none(), "an unchanged box carries nothing: {out}");
 }
 
 /// NIT (mutation O2): a stock change of one stock leaves an origin
@@ -276,4 +277,108 @@ fn a_file_anchor_index_above_two_is_refused() {
     row["stock_anchor"]["cell"] = json!([0, 3, 2]);
     let err = project::open(&new_world(), &serde_json::to_string(&doc).expect("json")).expect_err("corrupt");
     assert!(err.to_string().contains("index above 2"), "named: {err}");
+}
+
+/// R4 BLOCKER 1 (probe A6): the answers of undo and redo name the origin
+/// the step carried, as every tool's answer does (one key in the dispatch).
+#[test]
+fn undo_and_redo_answers_name_the_origins_they_carried() {
+    let mut s = server();
+    call(&mut s, "set_stock", json!({ "box": { "dx": 80.0, "dy": 60.0, "dz": 20.0 } }));
+    call(&mut s, "set_wcs", json!({ "stock_point": { "x": "min", "y": "min", "z": "max" } }));
+    let o0 = job_origin(&mut s, None);
+    let out = call(&mut s, "set_stock", json!({ "box": { "dx": 90.0, "dy": 70.0, "dz": 20.0 } }));
+    let o1 = job_origin(&mut s, None);
+    assert!(!near(o1, o0), "the stock carried G54 (precondition)");
+    assert_eq!(out["origins_moved"], json!(["G54"]), "{out}");
+    let u = call(&mut s, "undo", json!({}));
+    assert!(near(job_origin(&mut s, None), o0), "undo returns G54");
+    assert_eq!((u["undone"].clone(), u["origins_moved"].clone()), (json!(true), json!(["G54"])), "{u}");
+    let r = call(&mut s, "redo", json!({}));
+    assert!(near(job_origin(&mut s, None), o1), "redo carries G54 again");
+    assert_eq!((r["redone"].clone(), r["origins_moved"].clone()), (json!(true), json!(["G54"])), "{r}");
+    let u = call(&mut s, "add_tool", json!({ "catalog": "EM-1000-4FL" }));
+    assert!(u.get("origins_moved").is_none(), "a call that carried nothing has no key: {u}");
+}
+
+/// R4 BLOCKER 1: an agent's part turn (`turn_part`, which re-fits the
+/// setup's stock) names the origin anchored on it.
+#[test]
+fn an_agent_part_turn_names_the_origin_it_carried() {
+    let mut s = server();
+    let dir = temp_dir("turn");
+    let path = dir.join("block.stl");
+    write_box(&path, [60.0, 40.0, 30.0]);
+    call(&mut s, "import_model", json!({ "path": path.display().to_string(), "name": "Block" }));
+    call(&mut s, "add_setup", json!({}));
+    call(&mut s, "fit_stock", json!({}));
+    call(&mut s, "set_wcs", json!({ "stock_point": { "x": "min", "y": "min", "z": "max" } }));
+    let o0 = job_origin(&mut s, None);
+    let setup = call(&mut s, "get_job", json!({}))["setups"][0]["name"].as_str().expect("setup").to_owned();
+    let out = call(&mut s, "turn_part", json!({ "setup": setup, "deg": [0.0, 0.0, 90.0] }));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!near(job_origin(&mut s, None), o0), "the turn re-fit the stock and carried G54 (precondition)");
+    assert_eq!(out["origins_moved"], json!(["G54"]), "{out}");
+}
+
+/// R4 BLOCKER 1: an agent's `import_model` under a name already used
+/// updates the model; a from-model stock re-fits, and the answer names
+/// the origin anchored on it.
+#[test]
+fn an_agent_reimport_by_name_names_the_origin_it_carried() {
+    let mut s = server();
+    let dir = temp_dir("reimport");
+    let (first, second) = (dir.join("p1.stl"), dir.join("p2.stl"));
+    write_box(&first, [50.0, 30.0, 10.0]);
+    write_box(&second, [80.0, 30.0, 12.0]);
+    call(&mut s, "import_model", json!({ "path": first.display().to_string(), "name": "P" }));
+    call(&mut s, "set_stock", json!({ "from_model": "P" }));
+    call(&mut s, "set_wcs", json!({ "stock_point": { "x": "max", "y": "max", "z": "max" } }));
+    assert!(near(job_origin(&mut s, None), [50.0, 30.0, 10.0]), "{:?}", job_origin(&mut s, None));
+    let out = call(&mut s, "import_model", json!({ "path": second.display().to_string(), "name": "P" }));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(near(job_origin(&mut s, None), [80.0, 30.0, 12.0]), "on the new max corner: {:?}", job_origin(&mut s, None));
+    assert_eq!(out["origins_moved"], json!(["G54"]), "{out}");
+}
+
+/// An open that replaces the document names no origin of the old one,
+/// even when a G54 anchored on a stock of the same name sits elsewhere.
+#[test]
+fn opening_another_document_names_no_carried_origin() {
+    let dir = temp_dir("open");
+    let saved = dir.join("other.cc");
+    let mut s = server();
+    call(&mut s, "set_stock", json!({ "box": { "dx": 80.0, "dy": 60.0, "dz": 20.0 } }));
+    call(&mut s, "set_wcs", json!({ "stock_point": { "x": "min", "y": "min", "z": "max" } }));
+    call(&mut s, "save_project", json!({ "path": saved.display().to_string() }));
+    let mut s = server();
+    call(&mut s, "set_stock", json!({ "box": { "dx": 90.0, "dy": 70.0, "dz": 30.0 } }));
+    call(&mut s, "set_wcs", json!({ "stock_point": { "x": "min", "y": "min", "z": "max" } }));
+    let o0 = job_origin(&mut s, None);
+    let out = call(&mut s, "open_project", json!({ "path": saved.display().to_string() }));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!near(job_origin(&mut s, None), o0), "the opened G54 sits elsewhere (precondition)");
+    assert!(out.get("origins_moved").is_none(), "{out}");
+}
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!("camcraft-8281-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).expect("temp dir");
+    p
+}
+
+/// An ASCII STL of a box from the origin to `size`.
+fn write_box(path: &std::path::Path, size: [f64; 3]) {
+    let mesh = cube(Point3::ZERO, Point3::new(size[0], size[1], size[2]));
+    let mut text = String::from("solid part\n");
+    for t in mesh.facets.iter() {
+        text.push_str(" facet normal 0 0 0\n  outer loop\n");
+        for p in [t.a, t.b, t.c] {
+            text.push_str(&format!("   vertex {} {} {}\n", p.x, p.y, p.z));
+        }
+        text.push_str("  endloop\n endfacet\n");
+    }
+    text.push_str("endsolid part\n");
+    std::fs::write(path, text).expect("write stl");
 }

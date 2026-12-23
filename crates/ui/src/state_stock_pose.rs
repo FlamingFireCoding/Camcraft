@@ -81,8 +81,9 @@ impl State {
     /// X.. to X.." for each anchored origin the command since `watch`
     /// carried with a changed stock, and "; G57 stayed: moved off its
     /// point" for each such change left behind; the posted word names the
-    /// WCS. The drain calls this after every command and every landed
-    /// import, so no path moves an anchored origin without a word.
+    /// WCS. The drain calls this after each frame's batch of commands,
+    /// every landed import, every agent call and the AI chat's Undo Turn,
+    /// so no path moves an anchored origin without a word.
     pub(crate) fn tell_moved_origins(&mut self, watch: &OriginWatch) {
         let u = self.units();
         let xyz = |p: Point3| {
@@ -99,6 +100,14 @@ impl State {
         if !text.is_empty() {
             *self.status = format!("{}{text}", self.status);
         }
+    }
+
+    /// The AI chat's Undo Turn (it takes back the turn's history steps
+    /// directly, not through the queue), naming the origins it carried.
+    pub(crate) fn undo_ai_turn(&mut self, turn_id: u64) {
+        let watch = OriginWatch::take(&self.world);
+        self.ai_chat.undo_turn(turn_id, &self.world, &mut self.history, &mut self.doc_version, &mut self.status);
+        self.tell_moved_origins(&watch);
     }
 
     /// #8281: "; G54 kept where it is (program Z holds); click a cell to

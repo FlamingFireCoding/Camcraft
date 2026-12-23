@@ -38,8 +38,10 @@ pub struct OriginMove {
     pub cylinder_corner: bool,
 }
 
-/// The anchored origins before a command (see the module notes).
-pub struct OriginWatch(Vec<Seen>);
+/// The anchored origins before a command (see the module notes), and the
+/// document they were seen in: a call that replaced the document (an
+/// open, a new project) carried nothing.
+pub struct OriginWatch(Vec<Seen>, usize);
 
 impl OriginWatch {
     /// Each placed WCS anchored on a stock point, with its origin and its
@@ -58,6 +60,7 @@ impl OriginWatch {
                     Some(Seen { wcs, anchor, at, stock_box })
                 })
                 .collect(),
+            world_id(world),
         )
     }
 
@@ -102,11 +105,16 @@ impl OriginWatch {
     /// (seen, origin now, stock box now) of each origin whose stock box
     /// changed.
     fn changed<'a>(&'a self, world: &'a World) -> impl Iterator<Item = (&'a Seen, Option<Point3>, Option<Aabb>)> + 'a {
-        self.0.iter().filter_map(move |seen| {
+        let same_document = self.1 == world_id(world);
+        self.0.iter().filter(move |_| same_document).filter_map(move |seen| {
             let new = model::stock_world_aabb_named(world, &seen.anchor.stock);
             (!same_box(seen.stock_box, new)).then(|| (seen, origin(world, &seen.wcs), new))
         })
     }
+}
+
+fn world_id(world: &World) -> usize {
+    world.world_ptr() as usize
 }
 
 fn origin(world: &World, wcs: &str) -> Option<Point3> {

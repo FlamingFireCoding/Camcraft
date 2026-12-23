@@ -325,6 +325,10 @@ impl Server {
         // Backstop only: no tool path panics by law, but a bug in a
         // generator must still come back as a refusal, not kill the
         // session the agent is driving.
+        // #8281: every answer names the origins anchored on a stock point
+        // that its call carried (a stock change, a part move or alignment,
+        // a re-import, undo and redo alike); no key when none moved.
+        let watch = crate::wcs_origin_watch::OriginWatch::take(&self.env.world);
         let env = &mut self.env;
         let headless = self.headless;
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools::call(env, name, &args, headless)));
@@ -332,6 +336,13 @@ impl Server {
             Ok(r) => r,
             Err(_) => Err(format!("{name}: internal error - the tool stopped unexpectedly (a bug; please report it)")),
         };
+        let outcome = outcome.map(|mut value| {
+            let moved = watch.moved_words(&self.env.world);
+            if let (false, Some(out)) = (moved.is_empty(), value.as_object_mut()) {
+                out.insert("origins_moved".into(), json!(moved));
+            }
+            value
+        });
         Ok(match outcome {
             Ok(value) => tool_ok(value),
             Err(msg) => tool_err(&msg),

@@ -36,9 +36,8 @@ fn fit_stock(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
         (Some(other), None) => return Err(format!("\"shape\" must be \"box\" or \"cylinder\", not \"{other}\"")),
     };
     let (cmd, shape) = stock_fit::fit_command(&env.world, kind)?;
-    let watch = crate::wcs_origin_watch::OriginWatch::take(&env.world);
     env.history.execute(&env.world, cmd);
-    Ok(json!({ "stock": project::stock_to_json(&shape), "origins_moved": watch.moved_words(&env.world) }))
+    Ok(json!({ "stock": project::stock_to_json(&shape) }))
 }
 
 fn s_fit_stock() -> Value {

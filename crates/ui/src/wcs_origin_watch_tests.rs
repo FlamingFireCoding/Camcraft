@@ -2,7 +2,9 @@
 //! anchored origin a command carries with the stock, whatever path wrote
 //! the stock (Fit stock, an XY-only face to size, a part alignment, a part
 //! move of a cylinder stock, an undo). Each pin moves the origin and asks
-//! the status line for its posted word.
+//! the status line for its posted word. Round 4: the frame's batch (the
+//! Stock page's Fit is two queued commands) and an agent's calls through
+//! the window's MCP host are watched too.
 //! Provenance: our own tests over our own page logic; no vendor material.
 
 use camcraft_app::model;
@@ -143,4 +145,77 @@ fn a_worker_reimport_names_the_origin_it_carried() {
     assert!(st.status.starts_with("updated part"), "{}", st.status);
     assert!(near(origin(&st), [was[0] + 30.0, was[1], was[2]]), "{was:?} -> {:?}: {}", origin(&st), st.status);
     assert!(st.status.contains("G54 moved with the stock"), "{}", st.status);
+}
+
+const FROM_10: &str = "G54 moved with the stock from X-10.000 Y-10.000 Z38.000 to X-2.000 Y-2.000 Z32.000";
+
+/// R4 BLOCKER 2 (probe U1): the Stock page's Fit queues the drafted pose
+/// and then the fit in one frame. One watch over the frame's batch names
+/// G54 once, from where it stood before the click - also when the draft
+/// already equals the fit's box, so the fit itself changes nothing.
+#[test]
+fn a_fit_after_a_draft_names_the_origin_from_before_the_click() {
+    let fit = |draft: StockShape, place: [f64; 3]| {
+        let mut st = boxed();
+        st.pending.push_back(CommandKind::SetStock { shape: StockShape::Box { dx: 80.0, dy: 60.0, dz: 40.0 }, pos: [30.0, 20.0, -2.0], yaw_deg: 0.0 });
+        settle(&mut st);
+        assert!(near(origin(&st), [-10.0, -10.0, 38.0]), "{}", st.status);
+        st.pending.push_back(CommandKind::SetStockPose { shape: draft, pos: place, rot: camcraft_app::geometry::IDENTITY_Q });
+        st.pending.push_back(CommandKind::StockFit { margin: 2.0, shape: 0 });
+        settle(&mut st);
+        assert!(near(origin(&st), [-2.0, -2.0, 32.0]), "{:?}: {}", origin(&st), st.status);
+        assert!(st.status.starts_with("stock fitted"), "{}", st.status);
+        assert!(st.status.contains(FROM_10), "{}", st.status);
+        assert_eq!(st.status.matches("G54 moved").count(), 1, "named once: {}", st.status);
+    };
+    // The draft already equals the fit's box: the pose carries G54.
+    fit(StockShape::Box { dx: 64.0, dy: 44.0, dz: 34.0 }, [30.0, 20.0, -2.0]);
+    // The common case: the draft differs from both; "from" is still the
+    // point before the click, not the draft's corner.
+    fit(StockShape::Box { dx: 70.0, dy: 50.0, dz: 36.0 }, [30.0, 20.0, -2.0]);
+}
+
+fn agent(st: &mut State, tx: &std::sync::mpsc::Sender<camcraft_app::mcp::Request>, name: &str, args: serde_json::Value) -> serde_json::Value {
+    let line = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }).to_string();
+    let (req, rx) = camcraft_app::mcp::Request::pair(line);
+    tx.send(req).expect("inbox");
+    settle(st);
+    let v: serde_json::Value = serde_json::from_str(&rx.try_recv().expect("answered").expect("line")).expect("json");
+    assert_eq!(v["result"]["isError"], serde_json::json!(false), "{name}: {v}");
+    v["result"]["structuredContent"].clone()
+}
+
+/// R4 BLOCKER 1 (probe U5): an agent's set_stock through the window's
+/// live MCP host, then its undo: the status line and the answer name G54
+/// at each step.
+#[test]
+fn an_agent_stock_change_and_its_undo_name_the_origin() {
+    let mut st = boxed();
+    let (tx, inbox) = camcraft_app::mcp::Inbox::channel();
+    st.mcp = Some(inbox);
+    let out = agent(&mut st, &tx, "set_stock", serde_json::json!({ "box": { "dx": 80.0, "dy": 60.0, "dz": 40.0 }, "origin": [30.0, 20.0, -2.0] }));
+    assert!(near(origin(&st), [-10.0, -10.0, 38.0]), "{}", st.status);
+    assert_eq!(out["origins_moved"], serde_json::json!(["G54"]), "{out}");
+    assert!(st.status.starts_with("agent: set_stock; G54 moved with the stock from X-2.000 Y-2.000 Z32.000 to X-10.000"), "{}", st.status);
+    let out = agent(&mut st, &tx, "undo", serde_json::json!({}));
+    assert!(near(origin(&st), [-2.0, -2.0, 32.0]), "{}", st.status);
+    assert_eq!(out["origins_moved"], serde_json::json!(["G54"]), "{out}");
+    assert!(st.status.starts_with("agent: undo; ") && st.status.contains(FROM_10), "{}", st.status);
+}
+
+/// R4 BLOCKER 1 (probe U6): an agent's turn_part re-fits the setup's
+/// stock and carries G54 44 mm in X; the status line and the answer say so.
+#[test]
+fn an_agent_part_turn_names_the_origin_it_carried() {
+    let mut st = boxed();
+    st.history.execute(&st.world, camcraft_app::commands::CreateSetup::new(&st.world, None, None).expect("Setup1"));
+    let corner = camcraft_app::commands::SetWcsOrigin::on_stock_point(&st.world, Some("Setup1"), [0, 0, 2], camcraft_app::geometry::IDENTITY_Q);
+    st.history.execute(&st.world, corner.expect("corner"));
+    let (tx, inbox) = camcraft_app::mcp::Inbox::channel();
+    st.mcp = Some(inbox);
+    let was = origin(&st);
+    let out = agent(&mut st, &tx, "turn_part", serde_json::json!({ "setup": "Setup1", "deg": [0.0, 0.0, 90.0] }));
+    assert!(!near(origin(&st), was), "the turn carried G54 (precondition): {}", st.status);
+    assert_eq!(out["origins_moved"], serde_json::json!(["G54"]), "{out}");
+    assert!(st.status.starts_with("agent: turn_part; G54 moved with the stock"), "{}", st.status);
 }

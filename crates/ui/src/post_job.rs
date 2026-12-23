@@ -247,10 +247,16 @@ impl State {
     /// generation, import or other frame services.
     pub(crate) fn drain_window_commands(&mut self) {
         self.sync_planner_choice();
+        // #8281: one watch over the frame's batch, so a click that queues
+        // two commands (the Stock page's Fit: the drafted pose, then the
+        // fit) names each origin it carried, from where it stood before
+        // the click, after the last command's status.
+        let watch = camcraft_app::wcs_origin_watch::OriginWatch::take(&self.world);
         while let Some(action) = self.pending.pop_front() {
             let _span = crate::frame_cost::span("commands/run");
-            self.run(action);
+            self.run_action_with_model_groups(action);
         }
+        self.tell_moved_origins(&watch);
     }
 
     /// The non-interactive drain also lands completed posts. Interactive

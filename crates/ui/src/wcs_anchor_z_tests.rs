@@ -257,6 +257,9 @@ fn face_to_size_holding_the_origin_brackets_no_cell_and_says_so() {
     assert_eq!(crate::wcs_anchor_z::bracket_cell(&st), None, "no bracket: the origin is 1 mm under the new SW top");
     let held = "G54 kept where it is (program Z holds); click a cell to place it on the new stock";
     assert!(st.status.contains(held), "the status line names the held origin: {}", st.status);
+    // R4 NIT 2 (mutation X2): a held origin's anchor is gone, so it is
+    // not also reported as "stayed: moved off its point".
+    assert!(!st.status.contains("stayed"), "held, not stayed: {}", st.status);
 }
 
 /// NIT 3 (mutation X2): an edge-midpoint anchor (S top, cell [1, 0, 2])

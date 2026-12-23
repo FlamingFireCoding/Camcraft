@@ -220,10 +220,7 @@ impl State {
     pub(crate) fn run_action_with_model_groups(&mut self, action: CommandKind) {
         let before_entries = self.history.done_entry_ids();
         let before_doc = self.doc_version;
-        // #8281: every command names the anchored origins it moved.
-        let watch = camcraft_app::wcs_origin_watch::OriginWatch::take(&self.world);
         self.run_action(action);
-        self.tell_moved_origins(&watch);
         let history_changed = self.history.done_entry_ids() != before_entries;
         if self.history.in_group() && history_changed { self.history.cancel_group(); }
         if history_changed || self.doc_version != before_doc { self.reconcile_model_group_view(); }

@@ -10,8 +10,7 @@ same point of the new box, in the same undo step: `SetStock`, `MoveModel`
 (a stock that follows the part), `AlignPartToSetup` (a re-fitted stock)
 and `UpdateModel` (a re-import that rewrites a from-model stock). The
 status line names each origin a command carried: one before/after check
-in the drain (`wcs_origin_watch::OriginWatch`, around every queued
-command and every landed import) compares each anchored origin and its
+(`wcs_origin_watch::OriginWatch`) compares each anchored origin and its
 stock box, and appends "; G57 moved with the stock from X.. to X.." (the
 posted word, not the entity name) for an origin that moved with a
 changed stock, and "; G54 stayed: moved off its point" for one a stock
@@ -19,9 +18,21 @@ change left off its point. So Fit stock, Set stock, face to size, a part
 move, turn or alignment (`AlignModelToZPlane`, the setup alignment verbs,
 `SetSetupRelative`), a re-import, a linked-model reload, a repair, an
 undo or redo of any of them, and any later stock writer all say it the
-same way, with no per-command call to forget. The MCP answers of
-`set_stock`, `fit_stock`, `move_model` and `face_to_size` list the same
-origins in `origins_moved`. A
+same way, with no per-command call to forget. The check sits in four
+places, which together cover every path in the window that writes a
+stock or a part's placement:
+around each frame's batch of queued commands (so the Stock page's Fit,
+which queues the drafted pose and then the fit, is named once, from
+where the origin stood before the click), around each landed import
+(a re-import, a linked-model reload), around each agent call through
+the window's MCP host (the AI chat, an external MCP client,
+`camcraft-cli --ui`), and around the AI chat's Undo Turn. In the MCP
+server the check sits in the one `tools/call` dispatch, so every tool's
+answer, `undo` and `redo` included, lists the origins it carried in
+`origins_moved` (absent when none; an open of another document names
+none). The descriptions of `set_part_axes`, `lay_part_on_points` and
+`lay_part_on_face` say that an anchored WCS moves with the re-fitted
+stock. A
 typed, picked, circle-centre or offset origin, and a cell on the model
 bounds, has no anchor and stays where it is. A later placement that keeps
 the origin on its anchored point (the Origin page's turns, the angle
@@ -74,6 +85,14 @@ the program true without a new question for the user.
 - A status call in each command's handler (round 2). Fit stock and an
   XY-only face to size were missed that way and moved G54 with no word;
   one check in the drain covers every path, also ones added later.
+- A watch around each queued command (round 3). The Stock page's Fit
+  queues two commands in one frame, and the second one's status replaced
+  the first one's note, so a draft equal to the fit box moved G54 with no
+  word; one watch over the batch names the net move. Making Fit one
+  command was the other way; the batch watch is the smaller change and
+  covers any later two-command click too.
+- An `origins_moved` key added tool by tool (round 3). Ten tools and
+  undo/redo were missed; the key now comes from the dispatch.
 
 **Not covered here.** A model-bounds anchor (following a moved model) is
 not stored. A corner anchor on a cylinder goes to the corner of its

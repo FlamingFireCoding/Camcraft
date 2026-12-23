@@ -136,7 +136,6 @@ fn move_model(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
     let cmd = MoveModel::new(&env.world, name, Location { pos: point(pos), rot }).map_err(cmd_err)?;
     // `execute` takes the command, so read who rides along first.
     let followers: Vec<String> = cmd.following_stock().map(str::to_owned).collect();
-    let watch = crate::wcs_origin_watch::OriginWatch::take(&env.world);
     env.history.execute(&env.world, cmd);
     let stock: Vec<Value> = followers
         .iter()
@@ -149,7 +148,6 @@ fn move_model(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
     let mut out = loc_view(&pose_of(env, name));
     out["model"] = json!(name);
     out["stock"] = json!(stock);
-    out["origins_moved"] = json!(watch.moved_words(&env.world));
     Ok(out)
 }
 

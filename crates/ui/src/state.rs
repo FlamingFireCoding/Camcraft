@@ -1969,7 +1969,10 @@ impl State {
     }
 
     pub(crate) fn run(&mut self, action: CommandKind) {
+        // #8281: every command names the anchored origins it moved.
+        let watch = camcraft_app::wcs_origin_watch::OriginWatch::take(&self.world);
         self.run_action_with_model_groups(action);
+        self.tell_moved_origins(&watch);
     }
 
     fn run_action(&mut self, action: CommandKind) {
