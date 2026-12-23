@@ -14,7 +14,7 @@ pub fn generate(
     op: &Operation,
     op_name: &str,
 ) -> Result<(Toolpath, Vec<Warning>), GenError> {
-    let job = collect_job(world, op, op_name).inspect_err(|e| {
+    let job = collect_generating(world, op, op_name).inspect_err(|e| {
         tracing::warn!(op = op_name, kind = %op.params.kind(), "generation refused before it ran: {e}");
     })?;
     run_job(job)
@@ -27,6 +27,7 @@ mod flow_lead; // #6762 1b: the lead with a stepdown or a leave, refused
 use shank::shank_of;
 pub(super) mod v2;
 pub(super) mod shadow; // #8351: main's decision kept for a turned op
+pub use shadow::{collect_generating, kept_note, MAIN_KEPT};
 mod leave;
 pub(crate) use leave::stock_to_leave_of;
 pub use run_job::run_job;

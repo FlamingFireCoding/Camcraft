@@ -343,7 +343,7 @@ fn the_first_approach_through_a_bar_the_parts_size_is_refused_both_ways() {
         let (warns, posted) = verdict(&world, &mut history, "R1", neck_rough(None, None));
         assert!(warns.contains(&camcraft_app::verify::Warning::RapidInStock { at: 0 }), "orientation {q:?}: {warns:?}");
         let e = posted.expect_err("a rapid through the bar posted");
-        assert!(e.contains("post blocked") && e.contains("R1: rapid move 0"), "orientation {q:?}: {e}");
+        assert!(e.contains("post blocked") && e.contains(if q.is_some() { "R1: rapid move 0" } else { "R1: Main's verdict kept (#8351): rapid move 0 holds the post for the same ride walked away from the chuck (the way every ride cut before #8351), which is held: its opening rapid, move 0 (Z 25.000 r 21.600 -> Z -10.000 r 21.600, mm)" }), "orientation {q:?}: {e}");
     }
 }
 
@@ -395,6 +395,6 @@ fn the_exit_where_the_part_runs_past_the_bar_end_is_refused_both_ways() {
         let named = warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. }));
         assert!(named, "orientation {q:?}: {warns:?}");
         let e = posted.expect_err("a rapid through the bar's end posted");
-        assert!(e.contains("post blocked") && e.contains("F1: rapid move"), "orientation {q:?}: {e}");
+        assert!(e.contains("post blocked") && e.contains(if q.is_some() { "F1: rapid move" } else { "F1: Main's verdict kept (#8351): rapid move 0 holds" }) && (q.is_some() || e.contains("8 (Z -20.000 r 20.800 -> Z -20.000 r 23.800, mm)")), "orientation {q:?}: {e}");
     }
 }

@@ -230,12 +230,11 @@ pub(super) fn unreached(what: &str) -> GenError {
 /// the tilt refusals) refuses HERE, exactly as the old head refused;
 /// everything an arm used to refuse at lives on as a stored `Result`
 /// for `run_job` to take at that exact statement.
+/// No shadow (#8351): generation collects with `collect_generating`.
 pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJob, GenError> {
-    let mut job = collect_walk(world, op, op_name, None)?;
-    job.shadow = super::generate::shadow::of(world, op, op_name, &job);
-    Ok(job)
+    collect_walk(world, op, op_name, None)
 }
-/// [`collect_job`] with no shadow (#8351), walking a nose ride `walk`'s way.
+/// [`collect_job`], walking a nose ride `walk`'s way (#8351).
 pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: Option<super::generate::shadow::Walk>) -> Result<GenJob, GenError> {
     // Raw operations can reach generation without the Create/Edit doors:
     // refuse picked Chamfer combinations before a machining frame is built,

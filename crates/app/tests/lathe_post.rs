@@ -318,7 +318,7 @@ fn a_finish_posted_ahead_of_its_rough_is_convicted_by_name() {
     let _ = std::fs::remove_file(&out);
     match posting::post_setup(&world, &out) {
         Ok(_) => panic!("a finish ahead of its rough posted"),
-        Err(e) => assert!(e.contains("post blocked") && e.contains("P1: rapid move"), "refused, but not by the rapid law on P1: {e}"),
+        Err(e) => assert!(e.contains("post blocked") && e.contains("P1: Main's verdict kept (#8351): rapid move 1 holds") && e.contains("29 (Z 16.000 r 4.300 -> Z 16.000 r 6.850, mm)"), "refused, but not by main's rapid law on P1: {e}"),
     }
     assert!(!out.exists(), "a refused post writes nothing");
 }
