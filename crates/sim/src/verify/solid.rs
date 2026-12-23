@@ -126,6 +126,15 @@ pub fn solid_hits_relieved(
     judged(path, facets, cutter, law, Exemptions { reliefs, ..Exemptions::none() })
 }
 
+/// [`solid_hits_relieved`] with the edge's tip held to `tip` (#8172): an
+/// undersize wall's [`SolidLaw::allow`] grants its depth radially only,
+/// never into a floor. `tip` above `allow` grants no more than `allow`.
+pub fn solid_hits_undersize(
+    path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw, reliefs: &[CornerReliefZone], tip: f64,
+) -> Vec<Warning> {
+    judged(path, facets, cutter, law, Exemptions { reliefs, tip: Some(tip), ..Exemptions::none() })
+}
+
 /// The stack's half of the solid law, for a kind whose cutting edge
 /// answers to a law of its own (#1595's mark, which may lower the part
 /// under the edge): a cutting move whose shank or holder enters the
@@ -185,11 +194,13 @@ struct Exemptions<'a> {
     /// The edge's penetration budget on a [`envelope_rapid_hits`] rapid
     /// out of a cut: the finish tolerance (0 for none).
     edge_out_of_cut: f64,
+    /// The edge's tip allowance, apart from the radial one (#8172).
+    tip: Option<f64>,
 }
 
 impl<'a> Exemptions<'a> {
     fn none() -> Self {
-        Self { walls: &[], bores: &[], reliefs: &[], stack_only: false, rapids_only: false, edge_out_of_cut: 0.0 }
+        Self { walls: &[], bores: &[], reliefs: &[], stack_only: false, rapids_only: false, edge_out_of_cut: 0.0, tip: None }
     }
 }
 
@@ -214,6 +225,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
     }
     let atoms = cutter.atoms();
     let allow = if law.allow.is_finite() { law.allow.max(0.0) } else { 0.0 };
+    let tip_allow = ex.tip.filter(|t| t.is_finite()).map_or(allow, |t| t.clamp(0.0, allow));
     let Some(mut index) = SolidIndex::build(facets) else {
         return unjudged(first_rapid.or(first_cut), EnvelopeUnjudgedWhy::ScanRefused);
     };
@@ -261,7 +273,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
         {
             engagement(&mut index, &Frame::new(m.from, axis), &edge, allow, ex.edge_out_of_cut)
         } else {
-            (allow, allow)
+            (tip_allow, allow)
         };
         let grow_mid = if m.arc.is_some() { ARC_SAG } else { 0.0 };
         let mut hits = |set: &[Atom], (tip, allow): (f64, f64), cut_opening: bool| {
@@ -313,7 +325,7 @@ fn judged(path: &Toolpath, facets: &[Triangle], cutter: &Cutter, law: &SolidLaw,
             if hits(&body, (allow, allow), false) || hits(&edge, edge_allow, false) {
                 out.push(Warning::RapidInPart { at: i });
             }
-        } else if !stack_only && hits(&edge, (allow, allow), m.arc.is_some()) {
+        } else if !stack_only && hits(&edge, (tip_allow, allow), m.arc.is_some()) {
             out.push(Warning::Gouge { at: i });
         } else if hits(&body, (allow, allow), false) {
             out.push(Warning::ShankHit { at: i, part: true, point: None, short_mm: 0.0 });
