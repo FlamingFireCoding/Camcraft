@@ -15,18 +15,30 @@ piece as points. On the input of the issue (a 60 mm plate with a bowed wall
 of R40, an item on the bowed wall) each level posted 153 lines and no arc
 on main. With the fix each level posts 5 lines and 2 arcs.
 
-**Never nearer than main.** The gap is exact: the distance of each chord
-and of each arc to each edge of the keep-out's loops, with no sampling. An
-arc is kept only if its gap is at least the piece's least chord gap plus
-0.05 mm. Thus a kept arc is never the nearest place of the piece to the
-item, and the path keeps main's least clearance. The 0.05 mm covers the
-polygon error of the keep-out region against the item. The full-tool
+**Never nearer than main, item by item (#8738).** The gap is exact: the
+distance of each chord and of each arc to each edge of the keep-out, with no
+sampling. It is taken for each item's own keep-out: an arc is kept only if,
+for each item, its gap to that item's keep-out is at least the piece's least
+chord gap to that same keep-out plus 0.05 mm. Thus a kept arc is never the
+nearest place of the piece to any item, and the path keeps main's least
+clearance to each item, not only to all items together. The 0.05 mm covers
+the polygon error of the keep-out region against the item. The full-tool
 verification of the item (`finalize_avoid`) still runs on the whole path.
+The keep-out of each item is built for each ring and level (`item_keepouts`); with one
+item it is the keep-out itself.
 
 **Dropped.** Keep an arc where it is clear only: an arc bows to the air side
 of its chords, and beside an item it can come up to the tolerance nearer to
 the item than main's chords. Sample the arc for its gap: a sample can miss
-the nearest point.
+the nearest point. One floor for all items (the first head of #8738): an
+arc beside a second item was held to the least chord gap of the item that
+cuts the piece (about 0), so it came up to the tolerance nearer to the
+second item than main (0.0067 mm in the pre-review). One floor per loop of
+the keep-out: two items whose keep-outs merge into one loop share a floor
+again (our probe found such a case on a wavy wall, 0.0004 mm). One floor
+per edge: an item is the union of its edges, so an arc nearer to one edge
+than that edge's own least chord gap is still safe while another edge of
+the same item is nearer; that rule sent every arc of a cut ring to chords.
 
 **Saved projects.** A 2D Contour with a "Do not touch" item takes a scoped
 salt in its stamp (`stamp_8664.rs`, called in `stamp_salts.rs`). A path
@@ -36,4 +48,5 @@ touch the keep-out. Dropped: a new `GENERATOR_OUTPUT_VERSION`, because it
 makes each saved path of each operation Stale.
 
 **Cost to change later.** Low. The rule is in `contour_avoid_arcs.rs`, and
-only `safe_walk` calls it.
+only `safe_walk` calls it; the keep-out of each item rides `AvoidSink`
+from `contour_avoid_emit.rs`.

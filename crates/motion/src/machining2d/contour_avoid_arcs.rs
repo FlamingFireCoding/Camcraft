@@ -6,18 +6,25 @@
 //! already do, go back to their chords; every other arc stays.
 //!
 //! The nearness test is exact: the gap of a chord or an arc to each edge of
-//! the keep-out's loops, with no sampling. An arc is kept only where its gap
-//! is at least the piece's least chord gap plus [`GAP_MARGIN`], so the
-//! posted path never comes nearer to the item than main's all-chord walk.
+//! the keep-out's loops, with no sampling. It is taken item by item (#8738):
+//! an arc is kept only where its gap to each item's own keep-out is at
+//! least the piece's least chord gap to that same keep-out plus
+//! [`GAP_MARGIN`]. So an arc beside a second item is held to that item's
+//! own least chord gap, not to the item that cuts the piece (also where the
+//! two keep-outs merge into one loop), and the posted path never comes
+//! nearer to any item than main's all-chord walk.
 //! Provenance: clean-room segment and circular-arc distance geometry over
 //! `geo2d::Region`; no vendor material consulted.
 
 use std::f64::consts::TAU;
 
+use camcraft_sim::verify::AvoidSpec;
+
 use crate::geo2d::{Point2, Region};
 
 use super::arcs::{Seg, fit_arcs_sided};
 use super::contour_avoid_clip::segs_clear_of;
+use super::face::GenError;
 use super::ring::dist;
 
 /// The margin (mm) an arc's gap to the keep-out must keep above the
@@ -26,21 +33,50 @@ use super::ring::dist;
 /// the nearest chord of main's walk.
 const GAP_MARGIN: f64 = 0.05;
 
-/// The fitted walk of `poly` beside `ko` (#8664). Each chord that comes
-/// within the piece's least chord gap plus [`GAP_MARGIN`] and `tol` of `ko`
-/// stays a line; arcs are fitted again on each run of the other chords, and
-/// each arc that touches `ko`, or comes within that least gap plus
-/// [`GAP_MARGIN`] of it, goes back to its chords. `None` when a fitted walk
-/// does not follow the vertices of its run: the caller then posts chords.
+/// Each item's own keep-out at `z` (#8738): the parts of `ko`, the union
+/// of all, one per item. One item: `ko` itself.
+pub(super) fn item_keepouts(
+    avoid: &AvoidSpec,
+    z: f64,
+    pad: f64,
+    ko: &Region,
+) -> Result<Vec<Region>, GenError> {
+    if avoid.items.len() < 2 {
+        return Ok(vec![ko.clone()]);
+    }
+    let mut out = Vec::new();
+    for item in &avoid.items {
+        let one = AvoidSpec { items: vec![item.clone()], ..avoid.clone() };
+        let r = one.keepout_region(z, z, pad).map_err(GenError::Invalid)?;
+        if !r.is_empty() {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+/// The fitted walk of `poly` beside `ko` (#8664), whose parts per item are
+/// `items` (#8738). Each item has its own floor: the piece's least chord
+/// gap to that item's keep-out plus [`GAP_MARGIN`]. Each chord that comes
+/// within an item's floor and `tol` of that item's keep-out stays a line;
+/// arcs are fitted again on each run of the other chords, and each arc
+/// that touches `ko`, or comes within an item's floor of that item's
+/// keep-out, goes back to its chords. No `items`: `ko` is the one item.
+/// `None` when a fitted walk does not follow the vertices of its run: the
+/// caller then posts chords.
 pub(super) fn keep_clear_arcs(
     poly: &[Point2],
     ko: &Region,
+    items: &[Region],
     tol: f64,
     air_left: Option<bool>,
 ) -> Option<Vec<Seg>> {
-    let floor = chain_gap(poly, ko) + GAP_MARGIN;
+    let items = if items.is_empty() { std::slice::from_ref(ko) } else { items };
+    let floors: Vec<f64> = items.iter().map(|it| chain_gap(poly, it) + GAP_MARGIN).collect();
     let near = |k: usize| {
-        edges(ko).any(|(c, d)| seg_seg(poly[k], poly[k + 1], c, d) < floor + tol.max(0.0))
+        items.iter().zip(&floors).any(|(it, &f)| {
+            edges(it).any(|(c, d)| seg_seg(poly[k], poly[k + 1], c, d) < f + tol.max(0.0))
+        })
     };
     let mut out: Vec<Seg> = Vec::new();
     let mut k = 0usize;
@@ -55,7 +91,7 @@ pub(super) fn keep_clear_arcs(
             e += 1;
         }
         let run = &poly[k..=e];
-        for seg in keep_arcs(run, &fit_arcs_sided(run, tol, air_left), ko, floor)? {
+        for seg in keep_arcs(run, &fit_arcs_sided(run, tol, air_left), ko, items, &floors)? {
             match seg {
                 Seg::Line(qs) => push_line(&mut out, &qs),
                 arc => out.push(arc),
@@ -66,9 +102,16 @@ pub(super) fn keep_clear_arcs(
     Some(out)
 }
 
-/// `walk` of `poly` with each arc that touches `ko`, or comes within
-/// `floor` of it, replaced by its own chords.
-fn keep_arcs(poly: &[Point2], walk: &[Seg], ko: &Region, floor: f64) -> Option<Vec<Seg>> {
+/// `walk` of `poly` with each arc that touches `ko`, or comes within an
+/// item's floor (`floors`, one per keep-out in `items`) of that item's
+/// keep-out, replaced by its own chords.
+fn keep_arcs(
+    poly: &[Point2],
+    walk: &[Seg],
+    ko: &Region,
+    items: &[Region],
+    floors: &[f64],
+) -> Option<Vec<Seg>> {
     let mut out: Vec<Seg> = Vec::new();
     let mut i = 0usize;
     for seg in walk {
@@ -83,7 +126,10 @@ fn keep_arcs(poly: &[Point2], walk: &[Seg], ko: &Region, floor: f64) -> Option<V
                 let j = vertex_after(poly, i, *to)?;
                 let from = poly[i];
                 let keep = segs_clear_of(from, std::slice::from_ref(seg), ko)
-                    && arc_gap(from, *center, *ccw, *to, ko) >= floor;
+                    && items
+                        .iter()
+                        .zip(floors)
+                        .all(|(it, &f)| arc_gap(from, *center, *ccw, *to, it) >= f);
                 if keep {
                     out.push(seg.clone());
                 } else {

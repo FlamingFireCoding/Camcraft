@@ -247,18 +247,20 @@ pub(super) fn segs_clear_of(from: Point2, segs: &[Seg], ko: &Region) -> bool {
 }
 
 /// Fit arcs on `poly` and keep only those that stay outside `ko_cut`; each
-/// other arc becomes its chords (#8664: not the whole piece).
+/// other arc becomes its chords (#8664: not the whole piece). `ko_items`:
+/// the parts of `ko_cut` per item (#8738).
 pub(super) fn safe_walk(
     poly: &[Point2],
     p: &ContourParams,
     legal_cut: &Legal,
     ko_cut: &Region,
+    ko_items: &[Region],
 ) -> Vec<Seg> {
     let walk = fit_arcs_sided(poly, p.tolerance, legal_cut.air_left);
     if segs_clear_of(poly[0], &walk, ko_cut) {
         walk
     } else if poly.len() > 1 {
-        keep_clear_arcs(poly, ko_cut, p.tolerance, legal_cut.air_left).unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())])
+        keep_clear_arcs(poly, ko_cut, ko_items, p.tolerance, legal_cut.air_left).unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())])
     } else {
         Vec::new()
     }

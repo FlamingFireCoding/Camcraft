@@ -32,6 +32,8 @@ pub(super) struct AvoidSink {
     pub blocked_any: bool,
     /// Tool-center cuts already posted, with the Z they reached (#8397).
     pub opened: Opened,
+    /// Each item's own keep-out at the ring's Z (#8738).
+    pub ko_items: Vec<Region>,
 }
 
 impl Default for AvoidSink {
@@ -45,6 +47,7 @@ impl Default for AvoidSink {
             clipped_any: false,
             blocked_any: false,
             opened: Opened::default(),
+            ko_items: Vec::new(),
         }
     }
 }
@@ -150,7 +153,7 @@ pub(super) fn plan_window_avoid(
     if poly.len() < 2 {
         return None;
     }
-    let mut walk = safe_walk(&poly, p, legal_cut, ko_cut);
+    let mut walk = safe_walk(&poly, p, legal_cut, ko_cut, &sink.ko_items);
     if p.blend_turns {
         let (filleted, t) = fillet_corners(&walk, poly[0], p.tool_diameter * 0.5, p.tolerance, legal_cut);
         if segs_clear_of(poly[0], &filleted, ko_cut) {
@@ -215,7 +218,7 @@ pub(super) fn push_open_piece(
     };
 
     for sub in sub_pieces {
-        let mut walk = safe_walk(&sub, p, legal_cut, ko_cut);
+        let mut walk = safe_walk(&sub, p, legal_cut, ko_cut, &sink.ko_items);
         if p.blend_turns {
             let (filleted, t) = fillet_corners(&walk, sub[0], p.tool_diameter * 0.5, p.tolerance, legal_cut);
             if segs_clear_of(sub[0], &filleted, ko_cut) {

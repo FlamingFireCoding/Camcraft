@@ -78,6 +78,7 @@ pub(super) fn emit_band_avoid(
         }
 
         let ko_cut = avoid.keepout_region(z, z, pad).map_err(GenError::Invalid)?;
+        sink.ko_items = super::contour_avoid_arcs::item_keepouts(avoid, z, pad, &ko_cut)?;
         let rz = lad.ring(li);
         let rzi = rz.iter().position(|q| q.to_bits() == z.to_bits()).unwrap_or(0);
         let arc_top = wall_arc_top(p, rz, rzi, hop_z);
