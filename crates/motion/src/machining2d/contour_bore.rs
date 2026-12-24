@@ -409,8 +409,11 @@ pub(super) fn dist(a: Point2, b: Point2) -> f64 {
 /// no chord cut the core away it stands at the stock's top (`entry_top`,
 /// the carried stock's where one is stated). The traverse runs at that
 /// top plus the plunge height, never above the clearance plane, and never
-/// under the level link's plane `tz` (#8496's `hop`, the same formula). On
-/// the path's first engagement `tz` is the clearance plane, so it stands.
+/// under the level link's plane `tz`. This is #8496's `hop` except that a
+/// negative plunge height counts as zero here (`.max(0.0)`); #8496 adds it
+/// as it is. On the path's first engagement `tz` is the clearance plane,
+/// so it stands. A ring after another one at its level crosses at it too
+/// (`contour_step::engage_level`).
 pub(super) fn over_core(p: &super::ContourParams, tz: f64) -> f64 {
     tz.max((p.entry_top() + p.links.approach.plunge_height.max(0.0)).min(p.clearance_z))
 }

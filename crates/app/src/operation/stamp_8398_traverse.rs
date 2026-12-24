@@ -1,31 +1,48 @@
 //! The scoped salt of the #8398 follow-up (issue number provisional: the
 //! fix of a loss that #8425 brought, filed under #8398 until it has its
-//! own): where the zig-zag or the fed stand-in takes a lower level of the
-//! bore side's Ramp arm instead of the straight chord, no chord cut the
-//! core away first, so its traverse to the lead-in's start (and a tabbed
-//! level's after it) crosses over the stock's top plus the plunge height
-//! where the level link's plane stands under that
-//! (`contour_bore::over_core`). A cache made under #8425 can hold the
-//! rapid through the carried stock under `OpStatus::Ok`, so it reads Stale
-//! once.
+//! own): on the bore side, a traverse over the core that no chord cut
+//! away crosses over the stock's top plus the plunge height where the
+//! link's plane stands under that (`contour_bore::over_core`). A cache
+//! made before can hold the rapid through the carried stock under
+//! `OpStatus::Ok`, so it reads Stale once.
 //!
-//! Scope, read from the motion code: the rise runs only in the Ramp arm of
-//! `contour_bore::bore_entry` below the path's first engagement, and on a
-//! tabbed level only after that arm zig-zagged. That arm is the
-//! transition arm `Links::arm(entry)` on the bore side: the scope of
-//! `stamp_8398`, which this reads. Every other contour and every other
-//! kind keep their stamp.
+//! Scope, read from the motion code. The rise runs in three places, each
+//! only on the bore side (Inside, Auto, or a chain row set Inside):
+//! - the Ramp arm of `contour_bore::bore_entry` below the path's first
+//!   engagement, where its zig-zag or fed stand-in takes the level: the
+//!   transition arm `Links::arm(entry)` is Ramp (`stamp_8398`'s scope);
+//! - a ring after another one at its level (`contour_step::engage_level`,
+//!   `Step::traverse`): the pass link's plane is the hop plane, so the
+//!   pass link is not Clearance, and the ring is entered by an arm, so
+//!   the entry (first level) or the transition arm (below) is not Plunge;
+//! - a tabbed level after a zig-zag of the Ramp arm. That zig-zag ran
+//!   under one of the two classes above: a lower level takes the Ramp
+//!   transition arm, and on the first level a ring after another one
+//!   takes the Ramp entry under any transition (`contour_link::ring_entry`).
+//! Every other contour and every other kind keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #8267 / #8279 / #8398 pattern); no vendor material.
 
 use std::hash::Hasher;
 
-use super::OpParams;
+use super::{ChainSide, OpParams};
+use crate::links::Link;
+use crate::machining2d::Side;
+use crate::machining3d::Entry3D;
 
 /// Whether this op is a 2D Contour whose path the #8398 follow-up can
-/// change: [`super::stamp_8398::applies`].
+/// change: the bore side's Ramp transition arm ([`super::stamp_8398::applies`]),
+/// or a bore-side ring after another one entered by an arm across the hop
+/// plane (the pass link is not Clearance; the entry or the transition arm
+/// is not Plunge).
 pub(super) fn applies(params: &OpParams) -> bool {
-    super::stamp_8398::applies(params)
+    let OpParams::Contour { side, entry, links, chain_overrides, .. } = params else {
+        return false;
+    };
+    let bore = *side != Side::Outside || chain_overrides.iter().any(|o| o.side == Some(ChainSide::Inside));
+    let armed = *entry != Entry3D::Plunge || links.arm(*entry) != Entry3D::Plunge;
+    let ring_to_ring = links.pass != Link::Clearance && armed;
+    super::stamp_8398::applies(params) || bore && ring_to_ring
 }
 
 /// Write the salt into `h` where [`applies`] holds.
@@ -56,9 +73,7 @@ mod tests {
     use super::*;
     use crate::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
     use crate::geometry::{Point3, cube};
-    use crate::machining2d::Side;
-    use crate::machining3d::Entry3D;
-    use crate::operation::{ChainOverride, ChainSide, OpStatus, OpType, SrcRef, current_stamp, seed_params, status_of};
+    use crate::operation::{ChainOverride, OpStatus, OpType, SrcRef, current_stamp, seed_params, status_of};
     use crate::stock::StockShape;
     use crate::tools::catalog;
 
@@ -78,7 +93,13 @@ mod tests {
         (world, h)
     }
 
+    const PASSES: [Link; 3] = [Link::Retract, Link::Clearance, Link::KeepDown];
+
     fn contour(s: Side, e: Entry3D, transition: Option<Entry3D>, rows: Vec<ChainOverride>) -> OpParams {
+        contour_on(s, e, transition, Link::Clearance, rows)
+    }
+
+    fn contour_on(s: Side, e: Entry3D, transition: Option<Entry3D>, pass: Link, rows: Vec<ChainOverride>) -> OpParams {
         let mut p = seed_params(OpType::Contour.ordinal());
         let OpParams::Contour { side, entry, links, chain_overrides, .. } = &mut p else {
             unreachable!("the seed of a 2D Contour");
@@ -86,8 +107,18 @@ mod tests {
         *side = s;
         *entry = e;
         links.transition = transition;
+        links.pass = pass;
         *chain_overrides = rows;
         p
+    }
+
+    /// The three ways onto the bore side.
+    fn bores(e: Entry3D, t: Option<Entry3D>, pass: Link) -> [OpParams; 3] {
+        [
+            contour_on(Side::Inside, e, t, pass, Vec::new()),
+            contour_on(Side::Auto, e, t, pass, Vec::new()),
+            contour_on(Side::Outside, e, t, pass, vec![row(Some(ChainSide::Inside))]),
+        ]
     }
 
     fn row(side: Option<ChainSide>) -> ChainOverride {
@@ -112,46 +143,84 @@ mod tests {
         let mut n = 0;
         for e in ENTRIES {
             for t in TRANSITIONS.into_iter().filter(|&t| t.unwrap_or(e) == Entry3D::Ramp) {
-                for p in [
-                    contour(Side::Inside, e, t, Vec::new()),
-                    contour(Side::Auto, e, t, Vec::new()),
-                    contour(Side::Outside, e, t, vec![row(Some(ChainSide::Inside))]),
-                ] {
-                    assert!(applies(&p), "{e:?}/{t:?}: a bore-side Ramp transition is in scope");
-                    let (now, old) = stamps(&world, &p);
-                    assert_ne!(now, old, "{e:?}/{t:?}: a cache made before must read stale");
-                    n += 1;
+                for pass in PASSES {
+                    for p in bores(e, t, pass) {
+                        assert!(applies(&p), "{e:?}/{t:?}/{pass:?}: a bore-side Ramp transition is in scope");
+                        let (now, old) = stamps(&world, &p);
+                        assert_ne!(now, old, "{e:?}/{t:?}/{pass:?}: a cache made before must read stale");
+                        n += 1;
+                    }
                 }
             }
         }
-        assert_eq!(n, 3 * (4 + 1), "every Ramp class is read");
+        assert_eq!(n, 3 * 3 * (4 + 1), "every Ramp class is read");
+    }
+
+    /// A ring after another one crosses the core at the hop plane: every
+    /// arm that enters it (all but Plunge, on the first level the entry,
+    /// below it the transition) is in scope under a pass link that is not
+    /// Clearance. Among them, the Ramp entry under a Helix or Plunge
+    /// transition: its first-level zig-zag lifts the tabbed levels below.
+    #[test]
+    fn a_ring_after_another_reads_stale() {
+        let (world, _) = world();
+        let mut n = 0;
+        for e in ENTRIES {
+            for t in TRANSITIONS.into_iter().filter(|&t| e != Entry3D::Plunge || t.unwrap_or(e) != Entry3D::Plunge) {
+                for pass in [Link::Retract, Link::KeepDown] {
+                    for p in bores(e, t, pass) {
+                        assert!(applies(&p), "{e:?}/{t:?}/{pass:?}: a bore-side ring entered by an arm is in scope");
+                        let (now, old) = stamps(&world, &p);
+                        assert_ne!(now, old, "{e:?}/{t:?}/{pass:?}: a cache made before must read stale");
+                        n += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(n, 2 * 3 * (4 * 5 - 2), "every armed class is read");
+        for t in [Some(Entry3D::Helix), Some(Entry3D::Plunge)] {
+            assert!(applies(&contour_on(Side::Inside, Entry3D::Ramp, t, Link::Retract, Vec::new())), "{t:?}: the Ramp entry's first-level zig-zag");
+        }
     }
 
     #[test]
     fn a_contour_that_cannot_change_keeps_its_stamp() {
         let (world, _) = world();
+        let mut n = 0;
+        let mut keeps = |p: &OpParams, what: String| {
+            assert!(!applies(p), "{what}: out of scope");
+            let (now, old) = stamps(&world, p);
+            assert_eq!(now, old, "{what}: keeps its stamp");
+            n += 1;
+        };
         for e in ENTRIES {
+            // The bore side, no Ramp transition arm: under the Clearance
+            // pass link a ring after another one crosses at clearance.
             for t in TRANSITIONS.into_iter().filter(|&t| t.unwrap_or(e) != Entry3D::Ramp) {
-                for s in [Side::Inside, Side::Auto, Side::Outside] {
-                    let p = contour(s, e, t, vec![row(Some(ChainSide::Inside))]);
-                    assert!(!applies(&p), "{s:?}/{e:?}/{t:?}: no Ramp transition arm");
-                    let (now, old) = stamps(&world, &p);
-                    assert_eq!(now, old, "{s:?}/{e:?}/{t:?}: keeps its stamp");
+                for p in bores(e, t, Link::Clearance) {
+                    keeps(&p, format!("{e:?}/{t:?}/Clearance"));
                 }
             }
-            for t in TRANSITIONS.into_iter().filter(|&t| t.unwrap_or(e) == Entry3D::Ramp) {
-                let p = contour(Side::Outside, e, t, Vec::new());
-                assert!(!applies(&p), "{e:?}/{t:?}: an Outside Ramp never reaches the bore side");
-                let (now, old) = stamps(&world, &p);
-                assert_eq!(now, old, "{e:?}/{t:?}: an Outside Ramp keeps its stamp");
+            // The wall side never reaches the bore side.
+            for t in TRANSITIONS {
+                for pass in PASSES {
+                    keeps(&contour_on(Side::Outside, e, t, pass, Vec::new()), format!("Outside {e:?}/{t:?}/{pass:?}"));
+                }
+            }
+        }
+        // A Plunge entry under a Plunge transition arm: the pass link's own
+        // hop enters each ring, never an arm.
+        for t in [None, Some(Entry3D::Plunge)] {
+            for pass in PASSES {
+                for p in bores(Entry3D::Plunge, t, pass) {
+                    keeps(&p, format!("Plunge/{t:?}/{pass:?}"));
+                }
             }
         }
         for kind in [OpType::Pocket, OpType::Face] {
-            let p = seed_params(kind.ordinal());
-            assert!(!applies(&p), "{kind:?} is not a 2D Contour");
-            let (now, old) = stamps(&world, &p);
-            assert_eq!(now, old, "{kind:?} keeps its stamp");
+            keeps(&seed_params(kind.ordinal()), format!("{kind:?}"));
         }
+        assert_eq!(n, 3 * 4 * 4 - 3 + 4 * 5 * 3 + 2 * 3 * 3 + 2, "every class out of scope is read");
     }
 
     #[test]

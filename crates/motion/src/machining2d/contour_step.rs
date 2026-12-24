@@ -49,7 +49,8 @@ pub(super) struct Step {
     /// A ring after another one at the same level: the plane of the
     /// traverse (the pass link's). The tool stands at the end of the
     /// earlier ring, so it lifts there, crosses to the lead-in and starts
-    /// the descent from it.
+    /// the descent from it. On the bore side it crosses no lower than
+    /// `contour_bore::over_core` (#8398 follow-up).
     pub traverse: Option<f64>,
     /// #3678: the floor with no cut under the disc on a level below the
     /// ring's first (`contour_peck::uncut_floor`); the dive pecks where it
@@ -76,9 +77,12 @@ pub(super) struct Said {
     /// the graze refusal: a later tabbed level can still graze).
     helixed: bool,
     tabbed: bool,
-    /// #8398 follow-up: a lower level of the path zig-zagged (or took the
-    /// fed stand-in) under the plane `contour_bore::over_core` lifts it to,
-    /// so no chord cut the core away.
+    /// #8398 follow-up: a level of the path took the bore side's Ramp arm
+    /// by its zig-zag (or the fed stand-in) where `contour_bore::over_core`
+    /// stands over the level link's plane, so no chord cut the core away.
+    /// Set whether or not that level's own traverse had to rise (a ring
+    /// after another one already crossed over the core): a tabbed level
+    /// of the path below rises over the core before its dive.
     zigged: bool,
 }
 
@@ -119,7 +123,19 @@ pub(super) fn engage_level(
     }
     let (e2, z) = (s.e2, s.z);
     if s.traverse.is_some() && (cur.x != e2.x || cur.y != e2.y) {
-        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, tz), None);
+        // #8398 follow-up: on the bore side the rings cut only their
+        // bands, so the core between them (an island bore's floor, the
+        // part between two bores) stands at the stock's top on every
+        // level: no chord fed it away. Where the pass link's plane stands
+        // under that top plus the plunge height, rise over the tool's
+        // own cut, cross there and let the arm come down on the lead-in's
+        // start (`contour_bore::over_core`). The wall side keeps its plane.
+        let at = b.at();
+        let plane = if s.inside { over_core(p, tz) } else { tz };
+        if plane > at.z {
+            b.push(MoveKind::Rapid, Point3::new(at.x, at.y, plane), None);
+        }
+        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, plane.max(at.z)), None);
     }
     if s.inside && s.tabbed {
         // M8.2 C: the arm stands down where a tab is material. dive_room

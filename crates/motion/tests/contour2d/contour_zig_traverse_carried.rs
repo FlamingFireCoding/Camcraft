@@ -355,3 +355,260 @@ fn no_rise_where_the_chord_stands() {
 }
 
 
+
+/// A square bore of half side `h` with a round island of radius `r` at
+/// `(cx, cy)` (the probe's `island1`: 72 points, clockwise).
+fn island(h: f64, r: f64, cx: f64, cy: f64) -> Region {
+    let outer = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(x, y)| Point2::new(x, y)).to_vec();
+    let hole = (0..72)
+        .rev()
+        .map(|k| {
+            let t = f64::from(k) / 72.0 * std::f64::consts::TAU;
+            Point2::new(cx + r * t.cos(), cy + r * t.sin())
+        })
+        .collect();
+    Region::new(vec![Loop::new(outer).expect("outer"), Loop::new(hole).expect("island")]).expect("region")
+}
+
+/// The deepest stock each move meets (rapids) or engages (feeds), by index.
+fn per_move(tp: &Toolpath, r: f64, half: f64, top: f64) -> Vec<f64> {
+    let mut g = Grid::new(-half, half, top);
+    tp.moves
+        .iter()
+        .map(|m| {
+            let is_rapid = m.kind == MoveKind::Rapid;
+            let mut deep = 0.0_f64;
+            for (a, b) in m.segments3(0.01) {
+                let steps = ((b.x - a.x).hypot(b.y - a.y) / PITCH).ceil().max(1.0) as usize;
+                for s in 0..=steps {
+                    let t = s as f64 / steps as f64;
+                    let c = Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+                    deep = deep.max(g.meet(c, a.z + (b.z - a.z) * t, r, !is_rapid));
+                }
+            }
+            deep
+        })
+        .collect()
+}
+
+/// The horizontal rapids under clearance that end over `to` (within
+/// 1 um): `(index, Z)` of each, after the first cut.
+fn traverses_to(tp: &Toolpath, to: Point2, clearance: f64) -> Vec<(usize, f64)> {
+    let cut = tp.moves.iter().position(|m| m.kind != MoveKind::Rapid).unwrap_or(tp.moves.len());
+    tp.moves
+        .iter()
+        .enumerate()
+        .skip(cut)
+        .filter(|(_, m)| {
+            m.kind == MoveKind::Rapid
+                && (m.to.z - m.from.z).abs() < 1e-9
+                && m.to.z < clearance - 1e-9
+                && (m.to.x - to.x).hypot(m.to.y - to.y) < 1e-3
+                && (m.from.x - to.x).hypot(m.from.y - to.y) > 1e-3
+        })
+        .map(|(i, m)| (i, m.to.z))
+        .collect()
+}
+
+/// The probe's focused case 2102: an island bore, D3, Ramp entry, Ramp
+/// transition at 8 deg, a Clearance level link and a Retract pass link
+/// 7.54 mm under the carried top. Each level cuts the outer ring, then
+/// the island's: the zig-zag (not a chord) takes the levels, so the core
+/// between the rings stands at the carried top, and the ring-to-ring
+/// traverse crossed it at the retract plane, 7.54 mm deep.
+fn ring_to_ring_case(plunge_height: f64, retract: f64) -> (ContourParams, Region) {
+    let c = Case {
+        tool: 3.0,
+        top: 10.233658985223265,
+        step: 1.6817901884123372,
+        depth: 10.233658985223265 - 7.31146611467251,
+        material: 18.229713319636794,
+        retract,
+        clearance: 25.87205900017871,
+        entry: Entry3D::Ramp,
+        ramp_angle: 8.0,
+        ramp_max_len: 0.0,
+        plunge_height,
+        overlap: 0.0,
+        lead: Lead::None,
+        tabs: false,
+        stock_to_leave: 0.0,
+        helix_radius: 2.466873670339488,
+        pass: Link::Retract,
+    };
+    let mut p = c.params();
+    p.links.level = Link::Clearance;
+    p.climb = false;
+    (p, island(20.940790812883648, 6.36690140446492, 0.6995531625773035, -0.7598630933486139))
+}
+
+/// The island ring's lead-in start in [`ring_to_ring_case`].
+const ISLAND_START: (f64, f64) = (0.634, -8.625);
+
+fn island_traverses(tp: &Toolpath, clearance: f64) -> Vec<(usize, f64)> {
+    let near = |m: &camcraft_motion::cl::Move| (m.to.x - ISLAND_START.0).hypot(m.to.y - ISLAND_START.1) < 5e-3;
+    let at = tp.moves.iter().find(|m| m.kind == MoveKind::Rapid && near(m)).map(|m| Point2::new(m.to.x, m.to.y)).expect("a rapid to the island's lead-in");
+    traverses_to(tp, at, clearance)
+}
+
+#[test]
+fn a_ring_after_another_crosses_over_the_carried_core() {
+    let (p, region) = ring_to_ring_case(0.5, 10.69295115577115);
+    let tp = contour(&region, &p).expect("the contour posts");
+    let material = p.links.approach.material_top.expect("carried");
+    let deep = per_move(&tp, p.tool_diameter / 2.0, 35.0, material);
+    let crossings = island_traverses(&tp, p.clearance_z);
+    assert!(crossings.len() >= 2, "each level crosses to the island ring: {crossings:?}");
+    for &(i, z) in &crossings {
+        // The plane is the carried top plus the plunge height, exactly
+        // (under clearance here): not the bare top, not the retract plane.
+        assert!((z - (material + 0.5)).abs() < 1e-9, "move {i} crosses at Z {z:.4}, not the carried top plus the plunge height");
+        assert!(deep[i] <= RAPID_SLACK, "move {i} meets {:.3} mm of carried stock", deep[i]);
+    }
+    let (i, worst) = deep.iter().enumerate().filter(|(i, _)| tp.moves[*i].kind == MoveKind::Rapid).fold((0, 0.0_f64), |a, (i, &d)| if d > a.1 { (i, d) } else { a });
+    assert!(worst <= RAPID_SLACK, "a rapid meets {worst:.3} mm of carried stock at move {i}: {:?}", tp.moves[i]);
+}
+
+/// The same island bore with a plunge height that puts the crossing over
+/// clearance: it crosses at the clearance plane, never above it.
+#[test]
+fn a_ring_after_another_crosses_no_higher_than_clearance() {
+    let (p, region) = ring_to_ring_case(10.0, 10.69295115577115);
+    let tp = contour(&region, &p).expect("the contour posts");
+    let material = p.links.approach.material_top.expect("carried");
+    assert!(material + 10.0 > p.clearance_z, "the case's top plus the plunge height stands over clearance");
+    let at = tp.moves.iter().find(|m| m.kind == MoveKind::Rapid && (m.to.x - ISLAND_START.0).hypot(m.to.y - ISLAND_START.1) < 5e-3).expect("a rapid to the island's lead-in");
+    let crossings: Vec<_> = tp.moves.iter().filter(|m| m.kind == MoveKind::Rapid && (m.to.x - at.to.x).hypot(m.to.y - at.to.y) < 1e-3 && (m.from.x - at.to.x).hypot(m.from.y - at.to.y) > 1e-3).collect();
+    assert!(crossings.len() >= 2, "each level crosses to the island ring");
+    for m in crossings {
+        assert!((m.from.z - p.clearance_z).abs() < 1e-9 && (m.to.z - p.clearance_z).abs() < 1e-9, "crosses at clearance, not {:?}", m);
+    }
+}
+
+/// The same island bore with its retract plane 0.1 mm under the carried
+/// top: the crossing plane (the top plus 0.5 mm) stands only 0.6 mm over
+/// it, and the traverse still rises there.
+#[test]
+fn a_ring_after_another_rises_even_just_under_the_plane() {
+    let (p, region) = ring_to_ring_case(0.5, 18.129713319636794);
+    let tp = contour(&region, &p).expect("the contour posts");
+    let material = p.links.approach.material_top.expect("carried");
+    let deep = per_move(&tp, p.tool_diameter / 2.0, 35.0, material);
+    let crossings = island_traverses(&tp, p.clearance_z);
+    assert!(!crossings.is_empty(), "the levels cross to the island ring");
+    for (i, z) in crossings {
+        assert!((z - (material + 0.5)).abs() < 1e-9, "move {i} crosses at Z {z:.4}");
+        assert!(deep[i] <= RAPID_SLACK, "move {i} meets {:.3} mm of carried stock", deep[i]);
+    }
+}
+
+/// The probe's case 5164: an island bore, D3, Ramp entry under a Helix
+/// transition, 3 tabs, Retract links 4.59 mm under the carried top. The
+/// first level enters the island ring by the Ramp entry (a ring after
+/// another one takes the entry), and its zig-zag leaves the core
+/// standing; the tabbed levels below dive at the island's lead-in. Both
+/// traverses cross over the core (the parent crossed it at the retract
+/// plane, 4.59 mm deep). The level link's traverse from the island ring
+/// to the outer ring's helix still runs at the retract plane: as in the
+/// parent, a follow-up.
+#[test]
+fn a_ramp_entry_under_a_helix_transition_crosses_over_the_carried_core() {
+    let c = Case {
+        tool: 3.0,
+        top: 9.560706255178724,
+        step: 3.9369402338769057,
+        depth: 9.560706255178724 + 3.2182236982497656,
+        material: 14.732535170495868,
+        retract: 10.138118697188654,
+        clearance: 24.41167890916025,
+        entry: Entry3D::Ramp,
+        ramp_angle: 30.0,
+        ramp_max_len: 0.0,
+        plunge_height: 1.0,
+        overlap: 0.0,
+        lead: Lead::Linear { length: 2.398267219553124 },
+        tabs: true,
+        stock_to_leave: 1.0,
+        helix_radius: 1.9546720118492646,
+        pass: Link::Retract,
+    };
+    let mut p = c.params();
+    p.links.transition = Some(Entry3D::Helix);
+    p.links.approach.ramp_to_depth = true;
+    p.climb = false;
+    p.tab_count = 3;
+    p.tab_width = 5.06824070840033;
+    p.tab_height = 1.056687515836809;
+    let region = island(18.992826593816318, 5.200718277805352, -0.49059884369830353, -1.8383239598684264);
+    let tp = contour(&region, &p).expect("the contour posts");
+    let deep = per_move(&tp, c.tool / 2.0, 35.0, c.material);
+    let mut seen = 0;
+    for to in [Point2::new(-2.998, -9.503), Point2::new(-0.935, -16.493)] {
+        let snap = tp.moves.iter().find(|m| (m.to.x - to.x).hypot(m.to.y - to.y) < 5e-3).map(|m| Point2::new(m.to.x, m.to.y)).expect("the island's lead-in or tabbed dive");
+        for (i, z) in traverses_to(&tp, snap, c.clearance) {
+            assert!((z - (c.material + 1.0)).abs() < 1e-9, "move {i} crosses at Z {z:.4}, not over the core");
+            assert!(deep[i] <= RAPID_SLACK, "move {i} meets {:.3} mm of carried stock", deep[i]);
+            seen += 1;
+        }
+    }
+    assert!(seen >= 3, "the first level's ring-to-ring traverse and the tabbed levels' are read ({seen})");
+}
+
+/// The lifted zig-zag's slot ([`the_lifted_zig_zag_traverses_over_the_carried_core`])
+/// at a plunge height `ph` and a retract plane `retract`: every rapid's
+/// depth into the carried stock, and the Z of each traverse that ends on
+/// the lead-in's start of a lower level.
+fn lifted_slot(ph: f64, retract: f64) -> (Vec<(usize, f64)>, f64, usize, f64) {
+    let c = Case {
+        tool: 8.0,
+        top: 15.431968187008525,
+        step: 3.033415236614232,
+        depth: 12.455542906890441,
+        material: 22.11605856427569,
+        retract,
+        clearance: 27.460274853749482,
+        entry: Entry3D::Ramp,
+        ramp_angle: 45.0,
+        ramp_max_len: 0.0,
+        plunge_height: ph,
+        overlap: 3.0,
+        lead: Lead::Perpendicular { length: 2.68766667568668 },
+        tabs: false,
+        stock_to_leave: 0.0,
+        helix_radius: 0.9715707285781029,
+        pass: Link::Retract,
+    };
+    let p = c.params();
+    let tp = contour(&slot(8.206277993057833, 9.221530946088599), &p).expect("the contour posts");
+    assert!(!tp.notes.iter().any(|n| n.contains("fed straight down to the level above")), "no stand-in: {:?}", tp.notes);
+    // The lead-in's start: where the first descent comes down.
+    let first = tp.moves.iter().find(|m| m.kind != MoveKind::Rapid).expect("a cut");
+    let start = Point2::new(first.from.x, first.from.y);
+    let (_, rapid, at) = read(&tp, c.tool / 2.0, 35.0, c.material);
+    (traverses_to(&tp, start, c.clearance), rapid, at, c.material)
+}
+
+/// The lifted zig-zag crosses at the carried top plus the plunge height,
+/// exactly: not at the bare top (which a rapid only grazes).
+#[test]
+fn the_lifted_zig_zag_crosses_at_the_top_plus_the_plunge_height() {
+    let (crossings, rapid, at, material) = lifted_slot(3.0, 16.395771302897447);
+    assert!(!crossings.is_empty(), "lower levels cross to the lead-in");
+    for (i, z) in crossings {
+        assert!((z - (material + 3.0)).abs() < 1e-9, "move {i} crosses at Z {z:.4}, not the carried top plus the plunge height");
+    }
+    assert!(rapid <= RAPID_SLACK, "a rapid meets {rapid:.3} mm at move {at}");
+}
+
+/// The same slot with the retract plane 0.3 mm under the carried top and
+/// a 0.5 mm plunge height: the crossing plane stands only 0.8 mm over the
+/// retract plane, and the zig-zag still rises to it.
+#[test]
+fn the_lifted_zig_zag_rises_even_just_under_the_plane() {
+    let (crossings, rapid, at, material) = lifted_slot(0.5, 22.11605856427569 - 0.3);
+    assert!(!crossings.is_empty(), "lower levels cross to the lead-in");
+    for (i, z) in crossings {
+        assert!((z - (material + 0.5)).abs() < 1e-9, "move {i} crosses at Z {z:.4}");
+    }
+    assert!(rapid <= RAPID_SLACK, "a rapid meets {rapid:.3} mm at move {at}");
+}
