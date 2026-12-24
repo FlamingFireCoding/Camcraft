@@ -211,9 +211,10 @@ mod tests {
 
     #[test]
     fn a_graze_of_two_microns_is_no_cut_and_more_is_refused() {
-        // The tool reaches x 5.7 under B's top; GRAZE (0.002 mm) is no cut.
+        // The tool reaches x 5.7 under B's top; GRAZE (0.002 mm) is no cut,
+        // and a cut of 0.003 mm is refused.
         let pass = || vec![feed((2.7, -20.0, 3.0), (2.7, 20.0, 3.0))];
-        for (bx, cut) in [(5.699, false), (5.695, true), (5.685, true), (5.6, true)] {
+        for (bx, cut) in [(5.699, false), (5.697, true), (5.695, true), (5.685, true), (5.6, true)] {
             assert_eq!(judge_b(bx, pass()).is_err(), cut, "B at x {bx}");
         }
     }
