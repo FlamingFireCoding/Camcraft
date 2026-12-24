@@ -24,7 +24,6 @@ use crate::geo2d::{Point2, Region};
 
 use super::arcs::{Seg, fit_arcs_sided};
 use super::contour_avoid_clip::segs_clear_of;
-use super::face::GenError;
 use super::ring::dist;
 
 /// The margin (mm) an arc's gap to the keep-out must keep above the
@@ -33,26 +32,50 @@ use super::ring::dist;
 /// the nearest chord of main's walk.
 const GAP_MARGIN: f64 = 0.05;
 
-/// Each item's own keep-out at `z` (#8738): the parts of `ko`, the union
-/// of all, one per item. One item: `ko` itself.
-pub(super) fn item_keepouts(
-    avoid: &AvoidSpec,
-    z: f64,
-    pad: f64,
-    ko: &Region,
-) -> Result<Vec<Region>, GenError> {
-    if avoid.items.len() < 2 {
-        return Ok(vec![ko.clone()]);
-    }
-    let mut out = Vec::new();
-    for item in &avoid.items {
-        let one = AvoidSpec { items: vec![item.clone()], ..avoid.clone() };
-        let r = one.keepout_region(z, z, pad).map_err(GenError::Invalid)?;
-        if !r.is_empty() {
-            out.push(r);
+/// Each item's own keep-out at one Z (#8738), the parts of the union `ko`
+/// one per item. Built only when a piece of a ring at that Z needs them
+/// (its fitted walk touches `ko`), then kept for the other pieces and
+/// rings at that Z; a ring at another Z drops them. The `AvoidSink` that
+/// holds it lives for one job, with one `AvoidSpec`.
+#[derive(Default)]
+pub(super) struct ItemKeepouts {
+    /// The Z (bits) and pad of the rings now cut.
+    at: Option<(u64, u64)>,
+    /// The parts at `at`, once built; `Err` when one failed to build.
+    built: Option<Result<Vec<Region>, ()>>,
+}
+
+impl ItemKeepouts {
+    /// The rings now cut are at `z`, with the keep-out pad `pad`.
+    pub(super) fn at(&mut self, z: f64, pad: f64) {
+        let key = Some((z.to_bits(), pad.to_bits()));
+        if self.at != key {
+            self.at = key;
+            self.built = None;
         }
     }
-    Ok(out)
+
+    /// The parts of `ko` per item at the Z of [`Self::at`]. Empty with one
+    /// item: `ko` is that item. `None` when one fails to build: the caller
+    /// then posts chords, as main does.
+    pub(super) fn get(&mut self, avoid: &AvoidSpec) -> Option<&[Region]> {
+        let (z, pad) = self.at.map(|(z, pad)| (f64::from_bits(z), f64::from_bits(pad)))?;
+        let built = self.built.get_or_insert_with(|| {
+            if avoid.items.len() < 2 {
+                return Ok(Vec::new());
+            }
+            let mut out = Vec::new();
+            for item in &avoid.items {
+                let one = AvoidSpec { items: vec![item.clone()], cutter: avoid.cutter.clone(), clearance: avoid.clearance };
+                let r = one.keepout_region(z, z, pad).map_err(|_| ())?;
+                if !r.is_empty() {
+                    out.push(r);
+                }
+            }
+            Ok(out)
+        });
+        built.as_deref().ok()
+    }
 }
 
 /// The fitted walk of `poly` beside `ko` (#8664), whose parts per item are

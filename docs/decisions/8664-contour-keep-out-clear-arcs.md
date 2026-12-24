@@ -24,8 +24,18 @@ nearest place of the piece to any item, and the path keeps main's least
 clearance to each item, not only to all items together. The 0.05 mm covers
 the polygon error of the keep-out region against the item. The full-tool
 verification of the item (`finalize_avoid`) still runs on the whole path.
-The keep-out of each item is built for each ring and level (`item_keepouts`); with one
-item it is the keep-out itself.
+The keep-out of each item (`ItemKeepouts`) is built only when the fitted
+walk of a piece touches the keep-out, once per Z, and kept for the other
+pieces and rings at that Z; with one item it is the keep-out itself.
+
+**Cost.** Built on every ring and level, the keep-outs per item cost 16 to
+26 % more time with 8 to 32 items (release, Outside ring R40 at 256
+facets, stepdown 1, 11 levels, one cylinder item cutting the ring: 24
+items × 400 facets took 104.4 s against 84.0 s on main). Built only when
+needed, the same inputs take main's time again (83.9 s; 8 × 64 facets
+4.11 s against 4.80 s; 32 × 16 facets 3.60 s against 4.21 s), with the
+same path to the byte. A job where a piece on each level needs them still
+builds each item's keep-out once per Z.
 
 **Dropped.** Keep an arc where it is clear only: an arc bows to the air side
 of its chords, and beside an item it can come up to the tolerance nearer to
@@ -48,5 +58,5 @@ touch the keep-out. Dropped: a new `GENERATOR_OUTPUT_VERSION`, because it
 makes each saved path of each operation Stale.
 
 **Cost to change later.** Low. The rule is in `contour_avoid_arcs.rs`, and
-only `safe_walk` calls it; the keep-out of each item rides `AvoidSink`
-from `contour_avoid_emit.rs`.
+only `safe_walk` calls it; the keep-outs per item ride `AvoidSink`
+(`ItemKeepouts`), and `contour_avoid_emit.rs` only names the Z.

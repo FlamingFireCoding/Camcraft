@@ -78,7 +78,7 @@ pub(super) fn emit_band_avoid(
         }
 
         let ko_cut = avoid.keepout_region(z, z, pad).map_err(GenError::Invalid)?;
-        sink.ko_items = super::contour_avoid_arcs::item_keepouts(avoid, z, pad, &ko_cut)?;
+        sink.ko_items.at(z, pad);
         let rz = lad.ring(li);
         let rzi = rz.iter().position(|q| q.to_bits() == z.to_bits()).unwrap_or(0);
         let arc_top = wall_arc_top(p, rz, rzi, hop_z);
@@ -123,7 +123,7 @@ pub(super) fn emit_band_avoid(
                 for piece in pieces {
                     push_open_piece(
                         b, &piece, z, hop_z, inside, tabbed, rzi == 0, p, band, &legal_cut, &legal_entry,
-                        &ko_cut, &ko_entry, &center_avoid, &cert_avoid, &m, &mut prior_at_z.1, &mut dives, &mut last_leads, sink,
+                        &ko_cut, &ko_entry, &center_avoid, &cert_avoid, &m, &mut prior_at_z.1, &mut dives, &mut last_leads, avoid, sink,
                     )?;
                 }
                 continue;
@@ -147,7 +147,7 @@ pub(super) fn emit_band_avoid(
                     unclipped_last[li] = false;
                     push_open_piece(
                         b, &seated, z, hop_z, inside, tabbed, rzi == 0, p, band, &legal_cut, &legal_entry,
-                        &ko_cut, &ko_entry, &center_avoid, &cert_avoid, &m, &mut prior_at_z.1, &mut dives, &mut last_leads, sink,
+                        &ko_cut, &ko_entry, &center_avoid, &cert_avoid, &m, &mut prior_at_z.1, &mut dives, &mut last_leads, avoid, sink,
                     )?;
                     continue;
                 }
@@ -177,7 +177,7 @@ pub(super) fn emit_band_avoid(
         unclipped_last[li] = !tabbed;
 
         for (k, &ke) in keeps.iter().enumerate() {
-            let Some(mut window) = plan_window_avoid(&ring, ke, p, &legal_cut, &legal_entry, &ko_cut, &ko_entry, &prior_at_z.1, sink) else {
+            let Some(mut window) = plan_window_avoid(&ring, ke, p, &legal_cut, &legal_entry, &ko_cut, &ko_entry, &prior_at_z.1, avoid, sink) else {
                 unclipped_last[li] = false;
                 continue;
             };
@@ -226,7 +226,7 @@ pub(super) fn emit_band_avoid(
                 unclipped_last[li] = false;
                 push_open_piece(
                     b, &poly, z, hop_z, inside, tabbed, rzi == 0, p, band, &legal_cut, &legal_entry,
-                    &ko_cut, &ko_entry, &center_avoid, &cert_avoid, &m, &mut prior_at_z.1, &mut dives, &mut last_leads, sink,
+                    &ko_cut, &ko_entry, &center_avoid, &cert_avoid, &m, &mut prior_at_z.1, &mut dives, &mut last_leads, avoid, sink,
                 )?;
                 continue;
             }

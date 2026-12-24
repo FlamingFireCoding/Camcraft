@@ -9,6 +9,7 @@ use crate::links::{Link, LinkTally};
 
 use super::arcs::{Seg, push_segs};
 use super::contour::{ContourParams, PreparedBand};
+use super::contour_avoid_arcs::ItemKeepouts;
 use super::contour_avoid_clip::{Clip, clip_polyline, safe_walk, segs_clear_of, segs_cross_prior};
 use super::contour_avoid_stock::{Opened, stock_planes};
 use super::contour_entry::{Engage, crosses, flatten, say, seam_leads};
@@ -32,8 +33,8 @@ pub(super) struct AvoidSink {
     pub blocked_any: bool,
     /// Tool-center cuts already posted, with the Z they reached (#8397).
     pub opened: Opened,
-    /// Each item's own keep-out at the ring's Z (#8738).
-    pub ko_items: Vec<Region>,
+    /// Each item's own keep-out at the ring's Z, built when needed (#8738).
+    pub ko_items: ItemKeepouts,
 }
 
 impl Default for AvoidSink {
@@ -47,7 +48,7 @@ impl Default for AvoidSink {
             clipped_any: false,
             blocked_any: false,
             opened: Opened::default(),
-            ko_items: Vec::new(),
+            ko_items: ItemKeepouts::default(),
         }
     }
 }
@@ -147,13 +148,14 @@ pub(super) fn plan_window_avoid(
     ko_cut: &Region,
     ko_entry: &Region,
     prior_z: &[Vec<Point2>],
+    avoid: &AvoidSpec,
     sink: &mut AvoidSink,
 ) -> Option<Window> {
     let poly = ring.arc_between(ke.0, ke.1);
     if poly.len() < 2 {
         return None;
     }
-    let mut walk = safe_walk(&poly, p, legal_cut, ko_cut, &sink.ko_items);
+    let mut walk = safe_walk(&poly, p, legal_cut, ko_cut, (avoid, &mut sink.ko_items));
     if p.blend_turns {
         let (filleted, t) = fillet_corners(&walk, poly[0], p.tool_diameter * 0.5, p.tolerance, legal_cut);
         if segs_clear_of(poly[0], &filleted, ko_cut) {
@@ -199,6 +201,7 @@ pub(super) fn push_open_piece(
     prior_z: &mut Vec<Vec<Point2>>,
     dives: &mut (f64, Vec<Vec<Point2>>),
     last_leads: &mut Vec<Vec<Point2>>,
+    avoid: &AvoidSpec,
     sink: &mut AvoidSink,
 ) -> Result<(), GenError> {
     let sub_pieces = if ko_entry.contains(piece[0]) || ko_entry.contains(piece[piece.len() - 1]) {
@@ -218,7 +221,7 @@ pub(super) fn push_open_piece(
     };
 
     for sub in sub_pieces {
-        let mut walk = safe_walk(&sub, p, legal_cut, ko_cut, &sink.ko_items);
+        let mut walk = safe_walk(&sub, p, legal_cut, ko_cut, (avoid, &mut sink.ko_items));
         if p.blend_turns {
             let (filleted, t) = fillet_corners(&walk, sub[0], p.tool_diameter * 0.5, p.tolerance, legal_cut);
             if segs_clear_of(sub[0], &filleted, ko_cut) {
