@@ -46,10 +46,16 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   When main's run refuses at generation, the op is refused with main's
   own words. When main's run holds the post and the head's does not,
   the head is held too: `RapidInStock` on the head's rapid nearest
-  main's convicted move, so the post refuses in main's words ("rapid
-  move N travels through stock"); any other held kind of main's is a
-  generation refusal that quotes it. The posted path never changes; only
-  the verdict. This refuses some programs whose own moves are clear,
+  main's convicted move (a rapid both paths share keeps main's index; a
+  tie goes to the shorter rapid, so each convicted rapid is named), and
+  a path note that the post quotes in place of "rapid move N travels
+  through stock": "Main's verdict kept (#8351): rapid move N holds the
+  post for the same ride walked away from the chuck ..., which is held:
+  its exit rapid, move 26 (Z 0.000 r 16.228 -> Z 0.000 r 20.952, mm)
+  travels through stock ...". The head's move N is often in air, so the
+  old line named a clear move as one in stock (pre-review r4 SF1, 104 of
+  522 held ops). Any other held kind of main's is a generation refusal
+  that quotes it. The posted path never changes; only the verdict. This refuses some programs whose own moves are clear,
   for example a finish over a raw bar whose exit pick main's pick law
   refuses, or a chamfer after a Multi-Pass whose walk toward the chuck
   turned down an overhang that main's walk leaves standing. That is
@@ -65,8 +71,21 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   roughing rung is then convicted (the band below the previous rung is
   still uncut when that entry is judged).
   Cost: a second generation for each such op, and one kernel walk for
-  each ride toward the chuck ahead of it. A ride ahead whose walk cannot
-  be collected again (a stale op) is read as the head cut it.
+  each ride toward the chuck ahead of it: about 2x the generation time
+  of a default-insert turned op (pre-review r4: a 240 mm job, 505 s on
+  main, 1025 s here). The shadow is built only when an op is generated
+  (`collect_generating`); the post-time readers of `collect_job` (kept
+  parts, finish scope, pocket fit) no longer build it. That saves only
+  collection, not generation: the same job timed side by side before and
+  after it took 1047 s and 1039 s (Profile Rough 184 s and 183 s,
+  Multi-Pass 836 s and 829 s). Main's run is not
+  skipped when the head is held by its own law: main's generation
+  refusal then replaces the held post (probe seed 7000502: the head
+  holds by its envelope law, main refuses the start pick), and skipping
+  it would change that verdict. Running main's job on a second thread
+  beside the head's would halve the wait; not done here.
+  A ride ahead whose walk cannot be collected again (a stale op) is read
+  as the head cut it.
 - The generation stamp gets a byte only for a ride cut toward the chuck.
   Each ride stored before this change was cut away from the chuck, so a
   stored ride of a tool that leads with -Z (the defaults) reads stale
