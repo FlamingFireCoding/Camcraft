@@ -4,6 +4,8 @@
 
 **Why.** A new version can hold the shape turned. Copy 1 follows the new shape and the direction of the copies stays. On `main` this posted with no note: the version turned by 180 put the hole that was at X-20 at X20, and the program drilled X-20 and X100. A turn of the part in the setup or a move of the model asked (#8431); a new version asked only in a folder that had been turned before.
 
+**Other new meshes hold too, on purpose.** Every `UpdateModel` with a changed facet set asks for a folder whose member cuts the part: a repair (`RepairModel`), thread callouts (they replace the modeled threads), and a re-import at another chord (it changes the curved-face facets and the facet count in the signature). No turn is possible there, so the extra review click is a conservative hold, not a bug. Identical meshes (exact, reordered or float-noisy) do not hold.
+
 **A turn cannot be read from a new mesh.** A new mesh has no pose: a turned plate and a new plate with other holes look alike to the program. So each new shape asks, also one that only moved or that only gained a hole. The same shape again asks nothing.
 
 **No salt.** No generator output changes. The change writes the folder state and the review note only; each toolpath and each program after the review is the same as on `main` (probe of the PR: 40 cases, head and main byte-identical after the review).

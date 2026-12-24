@@ -67,3 +67,29 @@ fn a_new_version_that_moves_no_member_asks_nothing() {
     update(&world, &mut h, "other", turned(90.0));
     assert!(notes(&world, "Cut").is_empty(), "no member cuts the other model");
 }
+
+/// A member that cuts a `FromModel` stock copy of the part: the copy is
+/// searched with the part, so a version turned by 180 holds the folder.
+#[test]
+fn a_new_version_holds_a_folder_whose_member_cuts_a_stock_copy() {
+    use camcraft_app::commands::{CreatePatternFolder, SetStock};
+    use camcraft_app::schema::PatternOrder;
+    use camcraft_app::stock::StockShape;
+    let (p, tool) = params(OpType::Drill);
+    let (world, mut h) = document(Case::Baked, tool);
+    let from_model = StockShape::FromModel { source: "part".into() };
+    h.execute(&world, SetStock::new(&world, from_model, Default::default()).expect("stock copy of the part"));
+    detected(&world, &mut h, "Cut", tool, &SrcRef::Stock, p).expect("holes of the stock copy");
+    let entity = model::find_by_name(&world, "Cut").expect("op");
+    let mut op = model::operation_of(&world, &entity).expect("params");
+    let OpParams::Drill { holes, .. } = &mut op.params else { panic!("expected Drill") };
+    holes.retain(|q| q.xy.x < 0.0);
+    assert_eq!(holes.len(), 1, "the hole at X-20");
+    h.execute(&world, EditOperationParams::new(&world, "Cut", op.params).expect("one hole"));
+    let kind = super::turn_pattern::row([1.0, 0.0, 0.0], 2);
+    let folder = CreatePatternFolder::new(&world, &kind, PatternOrder::ByTool, &["Cut".into()]).expect("folder");
+    h.execute(&world, folder);
+    assert!(notes(&world, "Cut").is_empty(), "no note before the new version");
+    update(&world, &mut h, "part", turned(180.0));
+    assert_held(&world, &mut h, "a stock copy turned by 180");
+}
