@@ -230,7 +230,7 @@ fn the_second_level_ramps_along_the_cut_path_not_across_the_core() {
     assert!(read > 0, "no descent to the second level was read");
 }
 
-fn seg_dist(a: Point2, b: Point2, q: Point2) -> f64 {
+pub(super) fn seg_dist(a: Point2, b: Point2, q: Point2) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let l2 = dx * dx + dy * dy;
     let t = if l2 > 0.0 { (((q.x - a.x) * dx + (q.y - a.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };

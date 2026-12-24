@@ -7,16 +7,19 @@
 //! (round 3's SF2). Read on the height grid of `contour_transition_core`.
 //! Round 4: carried stock over clearance keeps main's chord (B5), and the
 //! traverse never drops under the level link's plane (SF5).
+//! Round 5: the B5 guard's boundary (carried top at clearance, and under
+//! it by less than the plunge height) keeps the #8469 rule (SF6).
 //! Provenance: the #8496 review's probe cases (2794, 100, 8407, seed 7771
-//! case 3843); no vendor material consulted.
+//! case 3843, seed 5151 case 1562); no vendor material consulted.
 
-use camcraft_motion::cl::{MoveKind, Toolpath};
+use camcraft_motion::cl::{Move, MoveKind, Toolpath};
 use camcraft_motion::entry::Entry3D;
 use camcraft_motion::geo2d::{Loop, Point2, Region};
+use camcraft_motion::geometry::Point3;
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{ContourParams, Lead, Side, contour};
 
-use super::contour_transition_core::{grid_read, grid_read_in, params, poly, rapid_depths};
+use super::contour_transition_core::{grid_read, grid_read_in, params, poly, rapid_depths, seg_dist};
 
 /// The carried top of [`island`] (plunge height 0: the rise's plane).
 const MT: f64 = 12.269;
@@ -180,5 +183,56 @@ fn the_zig_zags_traverse_never_drops_under_the_level_links_plane() {
         assert!(tp.moves.iter().any(|m| (m.to.z - p.bottom_z).abs() < 1e-6), "{entry:?}: the path never reaches the bottom level");
         let low = tp.moves.iter().filter(|m| m.kind == MoveKind::Rapid && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-6).map(|m| m.to.z.min(m.from.z)).fold(f64::INFINITY, f64::min);
         assert!(low >= p.retract_z - 1e-6, "{entry:?}: a lateral rapid runs at {low:.3}, under the retract plane {}", p.retract_z);
+    }
+}
+
+/// The worst distance (mm) of any descending feed below `p`'s first level
+/// from that level's feeds: 0 where every lower level descends on the
+/// path the first level cut, the stepdown's core away on a chord across it.
+fn descent_off_path(name: &str, tp: &Toolpath, p: &ContourParams) -> f64 {
+    let flat = |m: &&Move| m.kind == MoveKind::Feed && (m.from.z - m.to.z).abs() < 1e-9 && m.to.z < p.top_z - 1e-6;
+    let first = tp.moves.iter().filter(flat).map(|m| m.to.z).fold(f64::NEG_INFINITY, f64::max);
+    let cut: Vec<(Point2, Point2)> =
+        tp.moves.iter().filter(flat).filter(|m| (m.to.z - first).abs() < 1e-6).flat_map(|m| m.segments3(0.01)).map(|(a, b)| (Point2::new(a.x, a.y), Point2::new(b.x, b.y))).collect();
+    let off = |q: Point2| cut.iter().map(|&(a, b)| seg_dist(a, b, q)).fold(f64::INFINITY, f64::min);
+    let lower: Vec<_> = tp.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.to.z < m.from.z - 1e-9 && m.to.z < first - 1e-6).collect();
+    assert!(!lower.is_empty(), "{name}: no descent under the first level {first:.3} was read");
+    let at = |a: Point3, b: Point3, t: f64| Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    lower.iter().flat_map(|m| m.segments3(0.01)).flat_map(|(a, b)| (0..=4).map(move |k| at(a, b, f64::from(k) / 4.0))).map(off).fold(0.0, f64::max)
+}
+
+#[test]
+fn carried_stock_at_or_under_clearance_keeps_the_8469_rule() {
+    // #8496 review round 5 (SF6): the B5 guard (`entry_top() <=
+    // clearance_z`, `on_path_only` and `on_path`) falls back to main's
+    // chord only over clearance. At clearance exactly (a `<` there) and
+    // under it by less than the plunge height (a guard that adds the
+    // plunge height) each lower level still descends on the cut path. The
+    // review's seed 5151 case 1562: a rotated rectangle, D6, Plunge entry,
+    // Ramp transition at 60 degrees, Retract, Arc lead, carried top 2.95 mm
+    // under clearance, plunge height 5 (main's chord: a 10.67 mm feed).
+    let rect = poly(&[(-21.072861, 11.221444), (-0.375030, -31.378481), (31.429994, -15.925519), (10.732162, 26.674406)]);
+    let mut c1562 = params(Entry3D::Plunge, 60.0, 2.0, Link::Retract);
+    (c1562.top_z, c1562.bottom_z, c1562.stepdown, c1562.climb) = (-3.635829, -17.746574, 2.383781, false);
+    (c1562.retract_z, c1562.clearance_z, c1562.lead, c1562.helix_radius) = (2.016651, 5.246123, Lead::Arc { radius: 2.856395 }, 5.905708);
+    (c1562.links.approach.material_top, c1562.links.approach.plunge_height) = (Some(2.291277), 5.0);
+    let mut at = c1562.clone();
+    at.links.approach.material_top = Some(at.clearance_z);
+    let mut issue = params(Entry3D::Helix, 15.0, 2.0, Link::Clearance);
+    (issue.links.approach.material_top, issue.links.approach.plunge_height) = (Some(issue.clearance_z), 2.0);
+    let square = poly(&[(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)]);
+    let rows = [("the issue's square, top at clearance", &square, issue), ("case 1562, top at clearance", &rect, at), ("case 1562", &rect, c1562)];
+    for (name, region, p) in rows {
+        let top = p.links.approach.material_top.expect("carried");
+        assert!(top <= p.clearance_z && top + p.links.approach.plunge_height > p.clearance_z, "{name}: not on the guard's boundary");
+        let mut stated = p.clone();
+        stated.links.approach.stock_top = Some(top);
+        for (mode, p) in [("material top", p), ("stock top stated", stated)] {
+            let tp = contour(region, &p).unwrap_or_else(|e| panic!("{name}, {mode}: {e}"));
+            assert!(tp.moves.iter().any(|m| (m.to.z - p.bottom_z).abs() < 1e-6), "{name}, {mode}: the path never reaches the bottom level");
+            let off = descent_off_path(name, &tp, &p);
+            assert!(off <= 0.02, "{name}, {mode}: a lower level descends {off:.3} mm off the cut path (main's chord)");
+            assert!(tp.moves.iter().all(|m| m.to.z <= p.clearance_z + 1e-9), "{name}, {mode}: a move rises over clearance");
+        }
     }
 }
