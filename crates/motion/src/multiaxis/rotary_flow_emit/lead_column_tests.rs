@@ -22,7 +22,7 @@ use super::super::super::tilt::AxisControl;
 use super::super::Emitter;
 use super::{LeadPlan, LeadRead, Rise};
 
-pub(super) fn ball(d: f64, flute_len: f64) -> Tool {
+fn ball(d: f64, flute_len: f64) -> Tool {
     Tool {
         kind: ToolKind::BallNose,
         diameter: d,
@@ -124,7 +124,7 @@ fn plan_out(tool: &Tool, pass: &[Point3], (radius, hop, rise): (f64, f64, f64), 
 /// A short tool: a 2 mm ball on a 2 mm flute, a 1 mm shank and a 1 mm
 /// holder, all of the ball's radius, 3 mm over the ball centre. Its
 /// column runs on at that radius up to the link cylinder (`run_on`).
-fn stub() -> Tool {
+pub(super) fn stub() -> Tool {
     let mut t = ball(2.0, 2.0);
     (t.shank_len, t.holder_d, t.holder_len) = (1.0, 2.0, 1.0);
     t

@@ -17,11 +17,14 @@
 //!   keep-out does. Without it the same lead is written.
 //! - The lead-out's rise and move back across (round 2's SF1): a plate
 //!   over the middle of the move back is refused the same two ways.
-//! - The tool column of the move across (round 2's SF2): from the
+//! - The tool column under the move across (round 2's SF2): from the
 //!   program's opening the tool moves across the clearance cylinder, over
 //!   the hop. A plate under that move, off its side, stands outside the
-//!   ball and outside the column of every other step, but inside the
-//!   flute the column reads over the move across.
+//!   ball but inside the flute: the column refuses the lead. The column
+//!   of the lead itself runs on up to the cylinder the tool came down
+//!   from, so it covers the same sheet as the move across; a read that
+//!   left the move across out of the column (the pre-review's M9) would
+//!   refuse this lead all the same, and no part can tell the two apart.
 
 use crate::geometry::{Point3, Triangle};
 use crate::multiaxis::RotaryLead;
@@ -34,7 +37,7 @@ use super::super::super::rotary_keepout::Keepout;
 use super::super::super::rotary_lead::Body;
 use super::super::super::tilt::AxisControl;
 use super::super::Emitter;
-use super::column_tests::ball;
+use super::column_tests::stub;
 use super::{LeadPlan, LeadRead, Rise};
 
 const HOP: f64 = 14.0;
@@ -181,13 +184,14 @@ const CLEAR: f64 = 24.0;
 const LONG: RotaryLead = RotaryLead::TangentLine { length: 6.0 };
 
 /// The program's opening lead-in onto the ring from the clearance,
-/// read against `model` with the column of a 2 mm ball on a long flute.
+/// read against `model` with the column of the short 2 mm ball tool
+/// (`column_tests::stub`).
 fn open_in(model: &[Triangle]) -> Result<LeadPlan, String> {
     let ax = axis();
     let b = basis(&ax).map_err(|e| e.to_string())?;
     let c = AxisControl::default();
     let bx = boxes(model);
-    let read = LeadRead { lead: LONG, hop: HOP, model: (model, &bx), tol: 0.01, column: Some(Body::of(&ball(2.0 * R, 30.0))), reach: None };
+    let read = LeadRead { lead: LONG, hop: HOP, model: (model, &bx), tol: 0.01, column: Some(Body::of(&stub())), reach: None };
     let mut e = Emitter::new(&ax, &b, &c, R, CLEAR, 500.0, 200.0);
     let pass = ring();
     e.aim(&pass).map_err(|e| e.to_string())?;
@@ -195,16 +199,17 @@ fn open_in(model: &[Triangle]) -> Result<LeadPlan, String> {
 }
 
 #[test]
-fn the_tool_column_reads_the_move_across() {
+fn a_plate_under_the_move_across_off_its_side_is_read_by_the_tool_column() {
     let free = open_in(&[]).expect("the lead stands with no part");
     assert!(free.across.iter().all(|q| (rho(*q) - CLEAR).abs() < 0.02), "the move across rides the clearance: {:?}", free.across);
-    // 0.85 mm under the middle of the move across and 0.85 mm off its
-    // side: 1.13 mm from the ball centre, in the flute's 1 mm radius.
-    let mid = free.across[free.across.len() / 2];
+    // 0.85 mm under the move across, three quarters along it, and 0.85
+    // mm off its side: 1.13 mm from the ball centre, in the flute's 1 mm
+    // radius.
+    let mid = free.across[free.across.len() * 3 / 4];
     let under = (CLEAR - 0.85) / rho(mid);
     let model = plate(Point3::new(mid.x + 0.85, mid.y * under, mid.z * under));
-    let why = open_in(&model).err().expect("the tool column reads the move across");
-    assert!(!why.contains("would gouge"), "the ball clears the plate; the column does not: {why}");
+    let why = open_in(&model).err().expect("the tool column reads the plate");
+    assert!(why.contains("a face overhangs the lead") && !why.contains("would gouge"), "the ball clears the plate; the column does not: {why}");
 }
 
 /// Round 2's blocker, read over each move: a pass whose first chord
