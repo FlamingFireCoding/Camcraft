@@ -71,7 +71,7 @@ fn engagement(tp: &Toolpath, tool_r: f64) -> Vec<f64> {
 
 /// [`engagement`] over stock standing at `top`, and the deepest any rapid
 /// reaches into the stock left standing when it runs.
-fn grid_read(tp: &Toolpath, tool_r: f64, top: f64) -> (Vec<f64>, f64) {
+pub(super) fn grid_read(tp: &Toolpath, tool_r: f64, top: f64) -> (Vec<f64>, f64) {
     let mut g = Grid::new(-25.0, 25.0, top);
     let mut rapid = 0.0_f64;
     let deep = tp
@@ -100,7 +100,7 @@ fn grid_read(tp: &Toolpath, tool_r: f64, top: f64) -> (Vec<f64>, f64) {
     (deep, rapid)
 }
 
-fn poly(pts: &[(f64, f64)]) -> Region {
+pub(super) fn poly(pts: &[(f64, f64)]) -> Region {
     let l = Loop::new(pts.iter().map(|&(x, y)| Point2::new(x, y)).collect()).expect("loop");
     Region::new(vec![l]).expect("region")
 }
@@ -118,7 +118,7 @@ fn ell() -> Region {
 /// The issue's input: D6, Inside, climb, Top Z 36.5, Bottom Z 24,
 /// stepdown 4, Perpendicular lead 3 mm, overlap 2 mm, plunge height 0,
 /// the entry `entry` and a Ramp transition at `angle` degrees.
-fn params(entry: Entry3D, angle: f64, overlap: f64, level: Link) -> ContourParams {
+pub(super) fn params(entry: Entry3D, angle: f64, overlap: f64, level: Link) -> ContourParams {
     let mut links = Links { level, transition: Some(Entry3D::Ramp), ramp_angle: angle, ..Links::PLANAR };
     links.approach.center_cutting = true;
     links.approach.overlap = overlap;

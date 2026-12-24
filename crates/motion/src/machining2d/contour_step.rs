@@ -134,6 +134,19 @@ pub(super) fn engage_level(
             );
             said.tabbed = true;
         }
+        // #8496: under the #8469 rule no level above cut a chord across
+        // the core, so carried stock can stand over the retract plane
+        // between the leg and the lead-in: rise at the leg to the bore
+        // arm's traverse plane (`hop` in `bore_entry`) and cross there.
+        // `stamp_8469`'s scope; a first engagement stands at clearance,
+        // over that plane, and a ring's first level is never tabbed.
+        let a = &p.links.approach;
+        let on_path = p.entry != Entry3D::Ramp && p.links.transition == Some(Entry3D::Ramp) && !a.ramp_zigs();
+        let cur = b.at();
+        let hop = (p.entry_top() + a.plunge_height).min(p.clearance_z);
+        if on_path && hop > cur.z && (cur.x != e2.x || cur.y != e2.y) {
+            b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
+        }
         let cur = b.at();
         b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, cur.z), None);
         graze(b, eng, e2, s.lead_top, s.arm, s.uncut);
