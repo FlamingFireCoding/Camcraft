@@ -75,6 +75,7 @@ fn world_on(mount: impl FnOnce(&World) -> LoadMachine) -> World {
         lag_deg: 0.0,
         max_tilt_deg: 60.0,
         stated_axis: Some([1.0, 0.0, 0.0]),
+        pass_lead: Default::default(),
         picks: Default::default(),
     };
     h.execute(&world, CreateOperation::new(&world, "RC", "BN-0600", SrcRef::Entity("bar".into()), params).expect("create"));
