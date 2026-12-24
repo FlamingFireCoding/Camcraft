@@ -110,7 +110,7 @@ pub(super) fn undersize_pick(
     if !part_solid || stock_to_leave >= 0.0 {
         return Ok(());
     }
-    machining2d::undersize_wall_isolation(path, &picks.rings, &picks.runs, &[facets, others[0], others[1]], stock_to_leave)?;
+    machining2d::undersize_wall_isolation(path, &picks.rings, &picks.runs, &[facets, others[0], others[1]], bodies, stock_to_leave)?;
     machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, facets, bodies, radius, stock_to_leave)?;
     for other in others {
         machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, other, &[], radius, stock_to_leave)?;

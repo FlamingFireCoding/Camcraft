@@ -55,10 +55,22 @@
      facet of the part or of a kept or neighbour part (item 4) that
      reaches above the lowest point of the path stands within
      `2u + 0.02` mm of a picked wall, unless it is that wall's own (within
-     0.01 mm of it, of the part itself, and one wall facet to facet; a
-     kept or neighbour part's wall, or a second body's or face's wall
-     flush with the pick - such as a body under the picked one with the
-     same outline - is another wall and refuses); and no two separate picks stand within `2u + 0.03`
+     0.01 mm of it, of the part itself, and one wall of one body, facet to
+     facet along a shared edge longer than 1 um - a shared point is not
+     contact; a kept or neighbour part's wall, or a second body's or
+     face's wall flush with the pick - such as a body under the picked one
+     with the same outline, touching it or not - is another wall and
+     refuses, and the refusal names that body's wall). The body is the
+     part's solid as the slicers read it (the STEP reader's solids); a
+     part read as one soup of facets has no known bodies, so there a
+     facet that stands on another across a seam (one wholly above it, one
+     wholly below, as two bodies stacked flush meet, with caps between or
+     none) is another wall too; a wall face's own diagonal is not such a
+     seam. A pick also may not face itself across less than `2u + 0.03`
+     mm of its own material - a fin, a neck or a sharp tip of the picked
+     wall, which the undersize on both sides would thin through or remove:
+     it refuses naming "the picked wall's own far side" (a slot picked from
+     inside faces itself across air and is cut). And no two separate picks stand within `2u + 0.03`
      mm of each other. Flat facets (floors and tops) are the floor law's
      (item 2), not walls. The one exception is the upright wall that meets
      the end of a picked open run at a square or blunter outside corner:

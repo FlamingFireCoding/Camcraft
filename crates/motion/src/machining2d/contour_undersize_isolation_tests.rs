@@ -3,6 +3,11 @@
 use super::*;
 use crate::cl::{Move, MoveKind};
 
+/// The law on a soup part (no solids known).
+fn undersize_wall_isolation(path: &Toolpath, rings: &[Vec<Point2>], runs: &[Vec<Point2>], solids: &[&[Triangle]], leave: f64) -> Result<(), GenError> {
+    super::undersize_wall_isolation(path, rings, runs, solids, &[], leave)
+}
+
 /// The upright walls of the closed outline `pts` from `z0` to `z1`, faced
 /// out of the material (`hole`: the material is outside the outline).
 fn walls(pts: &[(f64, f64)], z0: f64, z1: f64, hole: bool, f: &mut Vec<Triangle>) {
@@ -295,9 +300,23 @@ fn a_flush_wall_of_another_body_or_part_under_the_pick_is_not_the_picks_own() {
     let (top, under) = (bands(&[(5.0, 10.0)]), bands(&[(0.0, 5.0)]));
     not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&top, &under], -0.3), "B kept");
     not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&top, NONE, &under], -0.3), "B neighbour");
-    // B below the path is not read; one wall in stacked pieces that touch
-    // is one wall, the pick's own.
+    // B below the path is not read.
     assert!(undersize_wall_isolation(&at(5.5), std::slice::from_ref(&a), &[], &[&two], -0.3).is_ok());
-    assert!(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&bands(&[(5.0, 10.0), (0.0, 5.0)])], -0.3).is_ok());
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&bands(&[(5.0, 10.0), (0.0, 5.0)])], -0.3).is_ok());
+    // #8172 round 9: B touching A (Z 0 to 5 under Z 5 to 10) is another
+    // body too: in a soup (no solids known), as a second solid, and on the
+    // ring or the edge.
+    let touching = bands(&[(5.0, 10.0), (0.0, 5.0)]);
+    let n = touching.len() / 2;
+    for (bodies, tag) in [(vec![], "soup"), (vec![0..n, n..2 * n], "two solids")] {
+        let r = super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&touching], &bodies, -0.3);
+        not_picked(r, &format!("ring, B touching, {tag}"));
+        let r = super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&touching], &bodies, -0.3);
+        not_picked(r, &format!("edge, B touching, {tag}"));
+    }
+    // One solid's wall in stacked pieces is one wall, the pick's own.
+    let mut one = touching.clone();
+    walls(&rect(100.0, 100.0, 110.0, 110.0), 0.0, 10.0, false, &mut one);
+    let bodies = [0..2 * n, 2 * n..one.len()];
+    assert!(super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&one], &bodies, -0.3).is_ok());
+    assert!(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&one], &bodies, -0.3).is_ok());
 }

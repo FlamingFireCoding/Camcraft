@@ -5,8 +5,10 @@
 //! this law makes sure that skin holds no other wall. Every wall facet of
 //! the part (and of each kept or neighbour part) that comes within
 //! `2u + SKIN_SLACK + KEEP` of a picked wall, above the lowest point the
-//! tool goes, must be that wall's own (within `SKIN_SLACK` of it), or the
-//! operation is refused by name. Then any point the undersize removes (at
+//! tool goes, must be that wall's own (within `SKIN_SLACK` of it, one wall
+//! of one body joined along its edges), or the operation is refused by
+//! name; nor may the pick face itself across that much of its own material
+//! (a fin, neck or tip). Then any point the undersize removes (at
 //! most `u + SKIN_SLACK` from the pick) is at least `u + KEEP` from every
 //! other wall: no other wall loses material, and none is thinned through.
 //! Two separate picks are other walls to each other. The one exception is
@@ -200,13 +202,22 @@ fn refused(leave: f64, d: f64, near: P, z: f64, (what, keep): (&str, f64)) -> Ge
     )
 }
 
-/// The picked `rings` and `runs` on the part (`solids[0]`) and its kept and
-/// neighbour parts (the rest) at the negative stock `leave`: refused by
-/// name when any wall that is not the pick's own, above the lowest point
-/// of `path`, stands within `2u + SKIN_SLACK + KEEP` of a picked wall, or
-/// two picked walls stand within that plus `SKIN_SLACK` of each other.
+/// The picked `rings` and `runs` on the part (`solids[0]`, its solids
+/// `bodies` as the slicers read them) and its kept and neighbour parts (the
+/// rest) at the negative stock `leave`: refused by name when any wall that
+/// is not the pick's own, above the lowest point of `path`, stands within
+/// `2u + SKIN_SLACK + KEEP` of a picked wall, two picked walls stand within
+/// that plus `SKIN_SLACK` of each other, or a picked wall faces itself
+/// across that much of its own material (a fin, neck or tip of the pick).
 /// `Ok` at 0 or more without a read.
-pub fn undersize_wall_isolation(path: &Toolpath, rings: &[Vec<Point2>], runs: &[Vec<Point2>], solids: &[&[Triangle]], leave: f64) -> Result<(), GenError> {
+pub fn undersize_wall_isolation(
+    path: &Toolpath,
+    rings: &[Vec<Point2>],
+    runs: &[Vec<Point2>],
+    solids: &[&[Triangle]],
+    bodies: &[std::ops::Range<usize>],
+    leave: f64,
+) -> Result<(), GenError> {
     if leave.is_nan() || leave >= 0.0 {
         return Ok(());
     }
@@ -238,16 +249,23 @@ pub fn undersize_wall_isolation(path: &Toolpath, rings: &[Vec<Point2>], runs: &[
     }
     // The corner walls are the part's own (`solids[0]`), never another's.
     let part = solids.first().copied().unwrap_or(&[]);
-    let corner: Vec<Vec<bool>> = walls.iter().map(|w| corner_walls(w, part, zmin)).collect();
-    // The pick's own wall is the part's, one wall: never a kept or
-    // neighbour part's, nor a second body's or face's flush with it.
+    let body = body_of(bodies, part.len());
+    let corner: Vec<Vec<bool>> = walls.iter().map(|w| corner_walls(w, part, &body, zmin)).collect();
+    // The pick's own wall is the part's, one wall of one body: never a kept
+    // or neighbour part's, nor a second body's or face's flush with it.
+    let near_of = |w: &Wall, p: [P; 3]| p.iter().copied().min_by(|a, b| w.dist(*a).total_cmp(&w.dist(*b))).unwrap_or(p[0]);
     let mut mine = Vec::with_capacity(walls.len());
     for w in &walls {
-        mine.push(own_walls(w, part, zmin).map_err(|k| {
+        let m = own_walls(w, part, &body, zmin).map_err(|k| {
             let (p, _, z0, _) = flat(&part[k]);
-            let near = p.iter().copied().min_by(|a, b| w.dist(*a).total_cmp(&w.dist(*b))).unwrap_or(p[0]);
-            refused(leave, w.dist_tri(p), near, z0.max(zmin), ("a wall that was not picked (flush with it, of another body or face)", SKIN_SLACK + KEEP))
-        })?);
+            refused(leave, w.dist_tri(p), near_of(w, p), z0.max(zmin), ("a wall that was not picked (flush with it, of another body or face)", SKIN_SLACK + KEEP))
+        })?;
+        // Nor may the pick face itself across its own material that near.
+        if let Some((k, d)) = faces_itself(part, &m, zmin, reach + SKIN_SLACK) {
+            let (p, _, z0, _) = flat(&part[k]);
+            return Err(refused(leave, d, near_of(w, p), z0.max(zmin), ("the picked wall's own far side (a fin, neck or tip of the pick)", 2.0 * SKIN_SLACK + KEEP)));
+        }
+        mine.push(m);
     }
     for (k, f) in solids.iter().enumerate().flat_map(|(i, s)| s.iter().enumerate().map(move |(k, f)| ((i == 0).then_some(k), f))) {
         let (p, nrm, z0, hi) = flat(f);
@@ -273,8 +291,12 @@ pub fn undersize_wall_isolation(path: &Toolpath, rings: &[Vec<Point2>], runs: &[
 
 #[path = "contour_undersize_isolation_walls.rs"]
 mod own_wall;
-use own_wall::{corner_walls, own_walls};
+use own_wall::{body_of, corner_walls, faces_itself, own_walls};
 
 #[cfg(test)]
 #[path = "contour_undersize_isolation_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "contour_undersize_isolation_body_tests.rs"]
+mod body_tests;
