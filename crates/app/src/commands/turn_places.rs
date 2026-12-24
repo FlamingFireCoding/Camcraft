@@ -17,7 +17,7 @@ mod holes;
 pub use holes::{CHECK, REPICK};
 mod pattern;
 pub use pattern::{DIRECTION, review_notes};
-pub(crate) use pattern::{Folders, checked, cutting as cut_folders, folders as turned_folders, reviewed, waits, write as write_folders};
+pub(crate) use pattern::{Folders, checked, each as each_folder, folders as turned_folders, reviewed, waits, write as write_folders};
 pub(crate) use holes::{Review, check_loaded, follows, generation_refusal, held};
 #[cfg(test)]
 mod frame_table_tests;

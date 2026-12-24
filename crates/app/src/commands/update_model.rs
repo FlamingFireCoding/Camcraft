@@ -144,7 +144,7 @@ impl UpdateModel {
         // Each copy gets its own snapshot (#7475): two setups can hold
         // copies of two different models that had this same name.
         let copies = stock_copies(world, name);
-        let folders = folders::asked(world, name, &entity, &copies, &mesh);
+        let folders = folders::asked(world, &entity, &copies, &mesh);
         Ok(UpdateModel {
             name: name.to_string(),
             mesh,

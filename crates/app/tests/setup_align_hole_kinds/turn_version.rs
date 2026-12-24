@@ -52,10 +52,11 @@ fn the_note_of_a_new_version_stays_in_the_file() {
     assert!(notes(&again, "Cut").is_empty(), "the file keeps the review");
 }
 
-/// The same shape again, a folder with one copy, and a part that no member
-/// cuts ask nothing.
+/// The same shape again, a folder with one copy, and a new version of a
+/// fixture ask nothing, as after a turn.
 #[test]
 fn a_new_version_that_moves_no_member_asks_nothing() {
+    use camcraft_app::commands::TagFixture;
     let (world, mut h, _) = patterned(2);
     update(&world, &mut h, "part", target());
     assert!(notes(&world, "Cut").is_empty(), "the same shape");
@@ -63,15 +64,51 @@ fn a_new_version_that_moves_no_member_asks_nothing() {
     update(&world, &mut h, "part", turned(90.0));
     assert!(notes(&world, "Cut").is_empty(), "one copy is the member itself");
     let (world, mut h, _) = patterned(2);
-    h.execute(&world, ImportModel::from_mesh("other", Mesh::from_facets(target())));
-    update(&world, &mut h, "other", turned(90.0));
-    assert!(notes(&world, "Cut").is_empty(), "no member cuts the other model");
+    h.execute(&world, ImportModel::from_mesh("vise", Mesh::from_facets(target())));
+    h.execute(&world, TagFixture::new(&world, "vise", None).expect("a fixture"));
+    update(&world, &mut h, "vise", turned(90.0));
+    assert!(notes(&world, "Cut").is_empty(), "a fixture is not a part");
 }
 
-/// A member that cuts a `FromModel` stock copy of the part: the copy is
-/// searched with the part, so a version turned by 180 holds the folder.
+/// A new shape of a part asks for each folder, as a turn of a part does: the
+/// folder can hold no member of that part now and get one later.
 #[test]
-fn a_new_version_holds_a_folder_whose_member_cuts_a_stock_copy() {
+fn a_folder_with_a_member_of_another_part_remembers_the_new_version() {
+    use super::turn_pattern::regroup;
+    let (world, mut h, folder) = patterned(2);
+    h.execute(&world, ImportModel::from_mesh("other", Mesh::from_facets(moved(target(), Point3::new(200.0, 0.0, 0.0), [0.0, 0.0, 0.0, 1.0]))));
+    let (p, tool) = params(OpType::Drill);
+    detected(&world, &mut h, "Other", tool, &SrcRef::Entity("other".into()), p).expect("holes of the other part");
+    regroup(&world, &mut h, &folder, &["Other"]);
+    update(&world, &mut h, "part", turned(180.0));
+    assert_eq!(notes(&world, "Other"), [DIRECTION], "a new version of a part asks for each folder: once too many here");
+    regroup(&world, &mut h, &folder, &["Other", "Cut"]);
+    for op in ["Cut", "Other"] {
+        assert_eq!(notes(&world, op), [DIRECTION], "{op}: the new version asks for each member");
+    }
+}
+
+/// A copy of the operation from before the new version goes into the folder.
+#[test]
+fn an_operation_that_is_pasted_into_the_folder_after_the_new_version_is_held() {
+    use super::turn_pattern::regroup;
+    use camcraft_app::commands::PasteOperation;
+    use camcraft_app::commands::turn_places::Places;
+    let (world, mut h, folder) = patterned(2);
+    let mut op = model::operation_of(&world, &model::find_by_name(&world, "Cut").unwrap()).unwrap();
+    let places = Places::copy(&world, &op);
+    update(&world, &mut h, "part", turned(180.0));
+    let mut carried = Vec::new();
+    places.place(&world, "Pasted", &mut op, &mut carried).expect("the places of the copy");
+    h.execute(&world, PasteOperation::new(&world, "Pasted", op, carried).expect("paste"));
+    assert!(notes(&world, "Pasted").is_empty(), "not in the folder yet");
+    regroup(&world, &mut h, &folder, &["Pasted"]);
+    assert_eq!(notes(&world, "Pasted"), [DIRECTION]);
+}
+
+/// A Drill on the hole at X-20 of a `FromModel` stock copy of the part, in a
+/// row X x2 folder.
+fn patterned_stock() -> (World, History) {
     use camcraft_app::commands::{CreatePatternFolder, SetStock};
     use camcraft_app::schema::PatternOrder;
     use camcraft_app::stock::StockShape;
@@ -90,6 +127,42 @@ fn a_new_version_holds_a_folder_whose_member_cuts_a_stock_copy() {
     let folder = CreatePatternFolder::new(&world, &kind, PatternOrder::ByTool, &["Cut".into()]).expect("folder");
     h.execute(&world, folder);
     assert!(notes(&world, "Cut").is_empty(), "no note before the new version");
+    (world, h)
+}
+
+/// A member that cuts a `FromModel` stock copy of the part: a version turned
+/// by 180 holds the folder, and the same shape again asks nothing.
+#[test]
+fn a_new_version_holds_a_folder_whose_member_cuts_a_stock_copy() {
+    let (world, mut h) = patterned_stock();
+    update(&world, &mut h, "part", target());
+    assert!(notes(&world, "Cut").is_empty(), "the same shape in the model and in the copy");
     update(&world, &mut h, "part", turned(180.0));
     assert_held(&world, &mut h, "a stock copy turned by 180");
+}
+
+/// The pre-check of #8754: the stock copy holds the old plate, and the model
+/// of that name is already the turned plate (#7475: a delete and a new import
+/// between them). The new version is the model again, but the copy turns.
+#[test]
+fn a_stock_copy_with_another_shape_than_its_model_asks() {
+    use camcraft_app::commands::DeleteEntity;
+    let (world, mut h) = patterned_stock();
+    h.execute(&world, DeleteEntity::new(&world, "part").expect("delete the part"));
+    h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(turned(180.0))));
+    assert!(notes(&world, "Cut").is_empty(), "the copy has not changed yet");
+    update(&world, &mut h, "part", turned(180.0));
+    assert_held(&world, &mut h, "the copy changes from the old plate to the turned one");
+}
+
+/// The pre-check of #8754: the folder remembers the new version, whatever its
+/// members are, so a member that was out of it then is held when it is back.
+#[test]
+fn a_member_that_was_out_of_the_folder_during_the_new_version_is_held_when_it_is_back() {
+    use super::turn_pattern::regroup;
+    let (world, mut h, folder) = patterned(2);
+    regroup(&world, &mut h, &folder, &[]);
+    update(&world, &mut h, "part", turned(180.0));
+    regroup(&world, &mut h, &folder, &["Cut"]);
+    assert_held(&world, &mut h, "back in the folder after the new version");
 }
