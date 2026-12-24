@@ -85,6 +85,8 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
 /// tangent line, and the half circle (stored `tangential`, #6762), kept
 /// so that a saved job keeps its program.
 const LEAD_KINDS: [&str; 4] = ["None", "Tangent arc", "Tangent line", "Half circle"];
+/// The shape drop-down's width: the compact width would cut "Tangent".
+const LEAD_W: f32 = 132.0;
 
 /// The pass lead (#6762 part 2; Rotary Flow's too, part 1b; the shapes
 /// of #8079): the "Lead in/out" shape, then its Radius or Length row.
@@ -98,7 +100,8 @@ pub(super) fn pass_lead_editor(ui: &mut Ui, u: Unit, lead: &mut RotaryLead) {
         RotaryLead::Tangential { .. } => 3,
     };
     let before = idx;
-    prop_row(ui, "Lead in/out", |ui| combo(ui, "rotary_pass_lead_shape", &mut idx, &LEAD_KINDS));
+    // Wide enough to show "Tangent arc" and "Tangent line" whole.
+    super::layout::prop_row_wide(ui, "Lead in/out", LEAD_W, |ui| super::layout::kit_dropdown(ui, "rotary_pass_lead_shape", &mut idx, &LEAD_KINDS, LEAD_W));
     if idx != before {
         let size = lead.size().unwrap_or(LEAD_SEED);
         *lead = match idx {
