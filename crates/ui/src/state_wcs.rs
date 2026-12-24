@@ -3,7 +3,8 @@
 //! `SetWcsOrigin`; `CommandKind::SetWcsCircle` (#739, the "Circle centre"
 //! anchor) as one `SetWcsAtCircleCentre` on a picked circular edge. A
 //! refusal names itself on the status line and lands nothing.
-//! `CommandKind::SetWcsFlip` (#1720) lands one `SetWcsFlip`.
+//! `CommandKind::SetWcsFlip` (#1720) lands one `SetWcsFlip`;
+//! `CommandKind::PlaceSetupOrigin` (#771) one `SetWcsOrigin::moved_for_setup`.
 //! Provenance: our own routing over our own commands; no vendor material.
 
 use camcraft_app::commands::{SetWcsAtCircleCentre, SetWcsFlip, SetWcsOrigin, from_euler_degrees};
@@ -90,6 +91,22 @@ impl State {
                 self.wcs_placed_status();
             }
             Err(err) => self.refuse(ErrorScope::Setup, format!("WCS not set: {err}")),
+        }
+    }
+
+    /// #771 / #8281: the Setups page's origin placement (a picked vertex or
+    /// a box point) as one `SetWcsOrigin::moved_for_setup`; a stock box
+    /// point stores its anchor there.
+    pub(super) fn dispatch_place_setup_origin(&mut self, setup: &str, at: &camcraft_app::commands::OriginAt) {
+        match SetWcsOrigin::moved_for_setup(&self.world, setup, at) {
+            Ok(command) => {
+                let p = command.location().pos;
+                let label = camcraft_app::setup::wcs_label(&self.world, Some(setup));
+                self.history.execute(&self.world, command);
+                self.doc_version += 1;
+                *self.status = format!("{setup} {label} origin placed: {:.3} {:.3} {:.3} (rotation kept)", p.x, p.y, p.z);
+            }
+            Err(err) => self.refuse(ErrorScope::Setup, format!("origin not placed: {err}")),
         }
     }
 

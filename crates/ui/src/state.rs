@@ -21,7 +21,7 @@ use camcraft_app::commands::{
     ClearToolpath, DeleteEntity, DeleteFixture, DeleteOperation, DeleteSetup, DeleteTool,
     EditOperationLinks, EditOperationParams, History,
     MoveModel, PasteOperation, MarkOperationReviewed, RenameOperation, ReorderOperation, RepairModel,
-    SetFixtureFixed, SetOperationSetup, SetToolNumber, SetUnits, SetWcsOrigin,
+    SetFixtureFixed, SetOperationSetup, SetToolNumber, SetUnits,
     SetWorkMaterial, TagFixture, UntagFixture, from_euler_degrees, theme_of,
 };
 use camcraft_app::cut_recipe::CutRecipe;
@@ -2562,25 +2562,7 @@ impl State {
                     }
                 }
             }
-            CommandKind::PlaceSetupOrigin { setup, at } => {
-                match SetWcsOrigin::moved_for_setup(&self.world, &setup, &at) {
-                    Ok(command) => {
-                        let location = command.location();
-                        let label = camcraft_app::setup::wcs_label(&self.world, Some(&setup));
-                        self.history.execute(&self.world, command);
-                        self.doc_version += 1;
-                        *self.status = format!(
-                            "{setup} {label} origin placed: {:.3} {:.3} {:.3} (rotation kept)",
-                            location.pos.x,
-                            location.pos.y,
-                            location.pos.z
-                        );
-                    }
-                    Err(err) => {
-                        self.refuse(ErrorScope::Setup, format!("origin not placed: {err}"));
-                    }
-                }
-            }
+            CommandKind::PlaceSetupOrigin { setup, at } => self.dispatch_place_setup_origin(&setup, &at),
             CommandKind::SetOperationSetup { name, setup } => {
                 match SetOperationSetup::new(&self.world, &name, setup.as_deref()) {
                     Ok(command) => {
