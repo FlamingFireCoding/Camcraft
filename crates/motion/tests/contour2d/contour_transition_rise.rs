@@ -5,8 +5,10 @@
 //! Here: an island pocket's ring-to-ring traverse (round 3's B4), and rises
 //! of under 1 mm, where the retract plane stands just under that plane
 //! (round 3's SF2). Read on the height grid of `contour_transition_core`.
-//! Provenance: the #8496 review's probe cases (2794, 100, 8407); no
-//! vendor material consulted.
+//! Round 4: carried stock over clearance keeps main's chord (B5), and the
+//! traverse never drops under the level link's plane (SF5).
+//! Provenance: the #8496 review's probe cases (2794, 100, 8407, seed 7771
+//! case 3843); no vendor material consulted.
 
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::entry::Entry3D;
@@ -14,7 +16,7 @@ use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{ContourParams, Lead, Side, contour};
 
-use super::contour_transition_core::{grid_read, grid_read_in, params, poly};
+use super::contour_transition_core::{grid_read, grid_read_in, params, poly, rapid_depths};
 
 /// The carried top of [`island`] (plunge height 0: the rise's plane).
 const MT: f64 = 12.269;
@@ -79,7 +81,8 @@ fn the_ring_to_ring_rise_stays_inside_the_8469_rule() {
     // main's crossing at the pass link's plane; none traverses at the
     // carried top. Where that top stands under the pass link's plane (no
     // carried stock here) the crossing stays at the plane: the rise only
-    // lifts the tool.
+    // lifts the tool. Carried stock over clearance (round 4's B5) keeps
+    // main's chord, so it keeps main's crossing too.
     let (region, base) = island();
     let mut ramp = base.clone();
     ramp.entry = Entry3D::Ramp;
@@ -89,9 +92,12 @@ fn the_ring_to_ring_rise_stays_inside_the_8469_rule() {
     zig.links.approach.ramp_angle = 3.0;
     let mut wall = base.clone();
     wall.side = Side::Outside;
+    let mut over = base.clone();
+    over.links.approach.material_top = Some(base.clearance_z + 1.0);
     let mut under = base;
     under.links.approach.material_top = None;
-    for (name, p) in [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig), ("Outside", wall), ("top under the plane", under)] {
+    let rows = [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig), ("Outside", wall), ("stock over clearance", over), ("top under the plane", under)];
+    for (name, p) in rows {
         let tp = contour(&region, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         let top = p.links.approach.material_top.unwrap_or(p.top_z);
         assert_eq!(traverses_at(&tp, top), 0, "{name}: a traverse crosses at the #8496 plane {top}");
@@ -130,5 +136,49 @@ fn a_rise_of_under_a_millimetre_is_still_taken() {
         assert!((0.2..=0.9).contains(&margin), "{name}: the retract plane stands {margin:.3} mm under the rise's plane");
         let rapid = rapid_into_stock(name, &region, &p, half);
         assert!(rapid <= 0.02, "{name}: a rapid reaches {rapid:.3} mm into the carried stock");
+    }
+}
+
+#[test]
+fn carried_stock_over_clearance_keeps_mains_rapid_count() {
+    // #8496 review round 4 (B5), seed 7771 case 3843: a rotated rectangle,
+    // D8, Plunge entry, Ramp transition at 10 degrees, Retract, carried top
+    // 27.736 over a clearance plane at 26.918. No rise capped at clearance
+    // clears that stock, so every lower level's crossing ran 0.818 mm into
+    // it (11 rapids), where main's lower-level chords cut the corridor and
+    // only the first approach (1 rapid) meets it. That case keeps main's
+    // chord. With the stock top stated too, as the application does.
+    let region = poly(&[(23.621364, 22.74761), (-19.420892, 26.42445), (-23.621364, -22.74761), (19.420892, -26.42445)]);
+    let mut p = params(Entry3D::Plunge, 10.0, 1.0, Link::Retract);
+    (p.tool_diameter, p.stock_to_leave, p.top_z, p.bottom_z, p.stepdown) = (8.0, 0.2, 22.348916, 7.661493, 1.391596);
+    (p.retract_z, p.clearance_z, p.lead, p.helix_radius) = (22.971883, 26.917972, Lead::Tangential { radius: 1.971187 }, 3.462921);
+    let mt = 27.735738;
+    p.links.approach.material_top = Some(mt);
+    let mut stated = p.clone();
+    stated.links.approach.stock_top = Some(mt);
+    for (name, p) in [("material top", p), ("stock top stated", stated)] {
+        let tp = contour(&region, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(tp.moves.iter().any(|m| (m.to.z - p.bottom_z).abs() < 1e-6), "{name}: the path never reaches the bottom level");
+        let deep: Vec<f64> = rapid_depths(&tp, 4.0, mt, 40.0).into_iter().filter(|&d| d > 0.05).collect();
+        assert!(deep.len() <= 1, "{name}: {} rapids reach into the carried stock (main: 1): {deep:.3?}", deep.len());
+        assert!(tp.moves.iter().all(|m| m.to.z <= p.clearance_z + 1e-9), "{name}: a move rises over clearance");
+    }
+}
+
+#[test]
+fn the_zig_zags_traverse_never_drops_under_the_level_links_plane() {
+    // #8496 review round 4 (SF5): the bore arm's traverse plane is the
+    // level link's plane or the carried top plus the plunge height,
+    // whichever is higher. Carried stock under the retract plane must not
+    // pull the traverse down under it (clamps stand under that plane).
+    // Untabbed square pocket, Retract, carried top 2 mm under retract.
+    let s = 20.0;
+    for entry in [Entry3D::Helix, Entry3D::Plunge] {
+        let mut p = params(entry, 15.0, 2.0, Link::Retract);
+        p.links.approach.material_top = Some(p.retract_z - 2.0);
+        let tp = contour(&poly(&[(-s, -s), (s, -s), (s, s), (-s, s)]), &p).unwrap_or_else(|e| panic!("{entry:?}: {e}"));
+        assert!(tp.moves.iter().any(|m| (m.to.z - p.bottom_z).abs() < 1e-6), "{entry:?}: the path never reaches the bottom level");
+        let low = tp.moves.iter().filter(|m| m.kind == MoveKind::Rapid && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-6).map(|m| m.to.z.min(m.from.z)).fold(f64::INFINITY, f64::min);
+        assert!(low >= p.retract_z - 1e-6, "{entry:?}: a lateral rapid runs at {low:.3}, under the retract plane {}", p.retract_z);
     }
 }

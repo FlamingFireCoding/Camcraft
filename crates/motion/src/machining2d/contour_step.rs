@@ -121,8 +121,10 @@ pub(super) fn engage_level(
     // rises at the tool first to the bore arm's traverse plane (`hop` in
     // `bore_entry`): the carried top plus the plunge height, capped at
     // clearance. The rise only lifts the tool, so it needs no level test.
+    // Carried stock over clearance is out (`on_path_only`'s fallback to
+    // main's chord, #8496 review B5): no rise capped there clears it.
     let a = &p.links.approach;
-    let on_path = s.inside && p.entry != Entry3D::Ramp && p.links.transition == Some(Entry3D::Ramp) && !a.ramp_zigs();
+    let on_path = s.inside && p.entry != Entry3D::Ramp && p.links.transition == Some(Entry3D::Ramp) && !a.ramp_zigs() && p.entry_top() <= p.clearance_z;
     let over = (p.entry_top() + a.plunge_height).min(p.clearance_z);
     let crosses = |b: &PathBuilder| {
         let at = b.at();

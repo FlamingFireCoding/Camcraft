@@ -77,10 +77,21 @@ pub(super) fn grid_read(tp: &Toolpath, tool_r: f64, top: f64) -> (Vec<f64>, f64)
 
 /// [`grid_read`] on a grid over `[-half, half]^2`.
 pub(super) fn grid_read_in(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> (Vec<f64>, f64) {
+    let read = read_moves(tp, tool_r, top, half);
+    let rapid = read.iter().filter(|r| !r.0).map(|r| r.1).fold(0.0_f64, f64::max);
+    (read.into_iter().map(|(cut, d)| if cut { d } else { 0.0 }).collect(), rapid)
+}
+
+/// The depth of every rapid of `tp` into the stock (over `[-half,
+/// half]^2` at `top`), in move order.
+pub(super) fn rapid_depths(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> Vec<f64> {
+    read_moves(tp, tool_r, top, half).into_iter().filter(|r| !r.0).map(|r| r.1).collect()
+}
+
+/// Each move's (is a cut, deepest reading) on the height grid.
+fn read_moves(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> Vec<(bool, f64)> {
     let mut g = Grid::new(-half, half, top);
-    let mut rapid = 0.0_f64;
-    let deep = tp
-        .moves
+    tp.moves
         .iter()
         .map(|m| {
             let cut = m.kind != MoveKind::Rapid;
@@ -91,18 +102,12 @@ pub(super) fn grid_read_in(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> (
                 for s in 0..=steps {
                     let t = s as f64 / steps as f64;
                     let c = Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-                    let d = g.meet(c, a.z + (b.z - a.z) * t, tool_r, cut);
-                    if cut {
-                        worst = worst.max(d);
-                    } else {
-                        rapid = rapid.max(d);
-                    }
+                    worst = worst.max(g.meet(c, a.z + (b.z - a.z) * t, tool_r, cut));
                 }
             }
-            worst
+            (cut, worst)
         })
-        .collect();
-    (deep, rapid)
+        .collect()
 }
 
 pub(super) fn poly(pts: &[(f64, f64)]) -> Region {

@@ -23,7 +23,11 @@ level (an island pocket's outer ring, then its island ring), which runs
 at the pass link's plane before any arm: in the same case it rises at the
 tool to that plane first, where main's lower-level chord had cut the
 corridor. Each of these rises only lifts the tool, under the salt's own
-predicate. The scoped stamp salt
+predicate. Where the carried stock's top stands over the clearance plane,
+none of this applies and the level keeps main's straight chord (#8496
+review round 4, B5): no rise, capped at clearance, can clear that stock,
+and main's chord cut the corridor that every lower level then crosses.
+The scoped stamp salt
 `stamp_8469` makes caches of the affected Contours read Stale once. Its
 bore side is the side Inside or Auto, or a sketch chain row set to Inside
 on an op of any side.
@@ -64,8 +68,16 @@ more, no later level relies on a lane that an earlier chord cut.
   rapids into carried stock (up to 4 per program, up to 3.16 mm) where
   main's chord had cut the corridor. With its rise, 0 of 20,000 cases
   have any rapid into stock that main does not have.
+- Keeping the zig-zag where the carried stock stands over clearance. Every
+  rise there is capped at clearance, so each lower level's crossing ran
+  through the stock that main's chord had cut away: one rapid into stock
+  per level where main has one in all (seed 7771 case 3843: 11 against 1,
+  each 0.818 mm). Rising over clearance would break the clearance plane's
+  contract. That input is already a misconfiguration ("Clearance in
+  stock", `RapidInStock`), so the case falls back to main's decision.
 
-**Cost to change later.** One condition in `bore_entry` (`on_path_only`),
+**Cost to change later.** One condition in `bore_entry` (`on_path_only`,
+which also reads the carried top against clearance),
 its traverse plane (`hop`), the rise to the same plane in
 `contour_step::engage_level` (the ring-to-ring crossing and the tabbed
 level) and the salt. A future stock model that knows what each level opened
