@@ -7,7 +7,7 @@ use crate::commands::{AddTool, CreateOperation, GenerateOperation, History, Impo
 use crate::geometry::{Point3, cube};
 use crate::links::Links;
 use crate::machining2d::Lead;
-use crate::operation::{Height, HeightReference, OpStatus, OpType, SrcRef, current_stamp, seed_params, status_of};
+use crate::operation::{ChainOverride, Height, HeightReference, OpStatus, OpType, SrcRef, current_stamp, seed_params, status_of};
 use crate::stock::StockShape;
 use crate::tools::catalog;
 
@@ -98,6 +98,41 @@ fn only_inside_ramp_transitions_of_another_entry_move_their_stamp() {
     for kind in [OpType::Pocket, OpType::Face] {
         let p = seed_params(kind.ordinal());
         assert_eq!(stamp(&p, true), stamp(&p, false), "{kind:?} keeps its stamp");
+    }
+}
+
+#[test]
+fn an_outside_op_with_an_inside_chain_row_moves_its_stamp() {
+    // #8496 review: a closed sketch chain set to Inside goes through the
+    // bore side on an op whose side is Outside (`contour_sketch_pick`,
+    // `contour_parts`), so its path moves too. An Outside row, or a row
+    // that keeps the op's side, does not make the op apply.
+    let (world, _) = world();
+    let part = SrcRef::Entity("part".into());
+    let stamp = |p: &OpParams, before: bool| {
+        SKIP_RAMP_TRANSITION_SALT.with(|c| c.set(before));
+        let s = current_stamp(&world, TOOL, &part, p, "C", None).expect("digest");
+        SKIP_RAMP_TRANSITION_SALT.with(|c| c.set(false));
+        s
+    };
+    let with_row = |entry: Entry3D, row: Option<ChainSide>| {
+        let mut p = contour(entry, Some(Entry3D::Ramp), Side::Outside);
+        if let OpParams::Contour { chain_overrides, .. } = &mut p {
+            let chain = crate::geometry::sketch_chains::ChainId(7);
+            *chain_overrides = vec![ChainOverride { entity: "plate".into(), chain, side: row, reverse: false }];
+        }
+        p
+    };
+    let p = with_row(Entry3D::Helix, Some(ChainSide::Inside));
+    assert!(applies(&p), "an Inside chain row on an Outside op applies");
+    assert_ne!(stamp(&p, true), stamp(&p, false), "an Inside chain row must read stale");
+    for (why, p) in [
+        ("an Outside chain row", with_row(Entry3D::Helix, Some(ChainSide::Outside))),
+        ("a row with no side", with_row(Entry3D::Helix, None)),
+        ("an Inside row under a Ramp entry", with_row(Entry3D::Ramp, Some(ChainSide::Inside))),
+    ] {
+        assert!(!applies(&p), "{why} does not apply");
+        assert_eq!(stamp(&p, true), stamp(&p, false), "{why} keeps its stamp");
     }
 }
 

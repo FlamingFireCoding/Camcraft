@@ -116,3 +116,40 @@ fn boundary_containment_reads_each_closed_chains_own_side() {
         );
     }
 }
+
+#[test]
+fn an_inside_chain_row_on_an_outside_op_never_ramps_across_the_plate() {
+    // #8469 / #8496 review: the plate's outer chain set to Inside on an op
+    // whose side is Outside goes through the bore side. With a Helix entry
+    // and a Ramp transition, main's lower levels fed one straight ramp
+    // 116 mm across the uncut plate; they now zig-zag on the cut path.
+    let (_dir, world, mut history) = sheet_world("chain_inside_ramp_transition");
+    let ids = plate_ids(&world);
+    let picks = vec![GeoSel { entity: "plate".into(), feature: FeatureSel::SketchChain(ids.outer) }];
+    let mut params = stock_contour_params();
+    if let OpParams::Contour { side, entry, links, lead, bottom_z, chain_overrides, .. } = &mut params {
+        *side = Side::Outside;
+        *entry = camcraft_app::machining3d::Entry3D::Helix;
+        *lead = Lead::Perpendicular { length: 3.0 };
+        *bottom_z = Height::of(HeightReference::TopOfStock, -8.0);
+        links.transition = Some(camcraft_app::machining3d::Entry3D::Ramp);
+        links.ramp_angle = 15.0;
+        links.approach.ramp_angle = 0.0;
+        links.approach.overlap = 2.0;
+        *chain_overrides = vec![ChainOverride { entity: "plate".into(), chain: ids.outer, side: Some(ChainSide::Inside), reverse: false }];
+    }
+    run(&world, &mut history, CreateOperation::new(&world, "Cut", TOOL, SrcRef::Selection(picks), params), "create");
+    run(&world, &mut history, GenerateOperation::new(&world, "Cut"), "gen");
+    let op_e = model::find_by_name(&world, "Cut").expect("op");
+    assert_eq!(operation::status_of(&world, &op_e), OpStatus::Ok);
+    let cache = model::toolpath_of(&world, &op_e).expect("cache");
+    let longest = cache
+        .path
+        .moves
+        .iter()
+        .filter(|m| m.kind == MoveKind::Feed && m.to.z < m.from.z - 1e-9 && m.arc.is_none())
+        .map(|m| (m.to.x - m.from.x).hypot(m.to.y - m.from.y))
+        .fold(0.0_f64, f64::max);
+    assert!(cache.path.moves.iter().any(|m| m.to.z < -5.9), "the path must reach the lower levels");
+    assert!(longest < 10.0, "a descending straight feed runs {longest:.2} mm across the plate");
+}

@@ -30,9 +30,9 @@ struct Grid {
 }
 
 impl Grid {
-    fn new(lo: f64, hi: f64) -> Self {
+    fn new(lo: f64, hi: f64, top: f64) -> Self {
         let n = ((hi - lo) / PITCH).ceil() as usize + 1;
-        Self { lo, n, h: vec![TOP; n * n] }
+        Self { lo, n, h: vec![top; n * n] }
     }
 
     fn disc(&self, c: Point2, r: f64) -> Vec<usize> {
@@ -66,8 +66,16 @@ impl Grid {
 /// The axial engagement of each move (0 for a rapid, which the grid
 /// reads but never lowers), in move order.
 fn engagement(tp: &Toolpath, tool_r: f64) -> Vec<f64> {
-    let mut g = Grid::new(-25.0, 25.0);
-    tp.moves
+    grid_read(tp, tool_r, TOP).0
+}
+
+/// [`engagement`] over stock standing at `top`, and the deepest any rapid
+/// reaches into the stock left standing when it runs.
+fn grid_read(tp: &Toolpath, tool_r: f64, top: f64) -> (Vec<f64>, f64) {
+    let mut g = Grid::new(-25.0, 25.0, top);
+    let mut rapid = 0.0_f64;
+    let deep = tp
+        .moves
         .iter()
         .map(|m| {
             let cut = m.kind != MoveKind::Rapid;
@@ -81,12 +89,15 @@ fn engagement(tp: &Toolpath, tool_r: f64) -> Vec<f64> {
                     let d = g.meet(c, a.z + (b.z - a.z) * t, tool_r, cut);
                     if cut {
                         worst = worst.max(d);
+                    } else {
+                        rapid = rapid.max(d);
                     }
                 }
             }
             worst
         })
-        .collect()
+        .collect();
+    (deep, rapid)
 }
 
 fn poly(pts: &[(f64, f64)]) -> Region {
@@ -225,4 +236,100 @@ fn a_shallow_ramp_angle_and_no_overlap_stay_one_stepdown_deep() {
         check(&format!("{entry:?}, 3 deg"), &square(), &params(entry, 3.0, 2.0, Link::Clearance));
         check(&format!("{entry:?}, no overlap"), &square(), &params(entry, 15.0, 0.0, Link::Clearance));
     }
+}
+
+/// The longest straight descending feed into `z` from at least 1 mm over
+/// it (XY length).
+fn chord_into(tp: &Toolpath, z: f64) -> f64 {
+    tp.moves
+        .iter()
+        .filter(|m| m.kind == MoveKind::Feed && m.arc.is_none() && (m.to.z - z).abs() < 1e-6 && m.from.z > z + 1.0)
+        .map(|m| (m.to.x - m.from.x).hypot(m.to.y - m.from.y))
+        .fold(0.0_f64, f64::max)
+}
+
+#[test]
+fn a_ramp_entry_keeps_its_straight_chord_on_a_lower_level() {
+    // The rule is scoped to an entry of another arm: a Ramp entry's lower
+    // levels keep the straight chord (that case is #8398's) and its stamp.
+    let tp = contour(&square(), &params(Entry3D::Ramp, 15.0, 2.0, Link::Clearance)).expect("Ramp entry path");
+    let run = chord_into(&tp, SECOND);
+    assert!(run > 10.0, "a Ramp entry's second level must keep its straight chord, longest {run:.2} mm");
+    // The same input with a Helix entry no longer takes it.
+    let tp = contour(&square(), &params(Entry3D::Helix, 15.0, 2.0, Link::Clearance)).expect("Helix entry path");
+    let run = chord_into(&tp, SECOND);
+    assert!(run < 10.0, "a Helix entry's second level takes no straight chord, longest {run:.2} mm");
+}
+
+/// A Retract level link under carried stock that stands over the retract
+/// plane (the #8496 review's probe class): `entry`, a Ramp transition at
+/// 25 degrees, on `region`.
+fn carried(entry: Entry3D, tool: f64, top: (f64, f64, f64), bottom: f64, step: f64, lead: Lead) -> ContourParams {
+    let (top_z, material, retract) = top;
+    let mut p = params(entry, 25.0, 0.0, Link::Retract);
+    p.links.approach.material_top = Some(material);
+    (p.tool_diameter, p.top_z, p.retract_z, p.clearance_z, p.bottom_z, p.stepdown, p.lead) = (tool, top_z, retract, material + 10.0, bottom, step, lead);
+    p
+}
+
+fn stadium(h: f64, w: f64) -> Region {
+    let mut v = Vec::new();
+    for (cx, a0) in [(h, -std::f64::consts::FRAC_PI_2), (-h, std::f64::consts::FRAC_PI_2)] {
+        for i in 0..=16 {
+            let a = a0 + std::f64::consts::PI * f64::from(i) / 16.0;
+            v.push((cx + w * a.cos(), w * a.sin()));
+        }
+    }
+    poly(&v)
+}
+
+#[test]
+fn the_zig_zags_traverse_never_rapids_into_carried_stock_over_the_retract_plane() {
+    // #8496 review (B2): carried stock stands over the retract plane and
+    // the levels above cut only their path, so the core stands at the
+    // carried top. The zig-zag's traverse from the level above's end to
+    // the lead-in's start crossed it at the retract plane (2.1 mm into the
+    // slot's, 3.8 mm into the square's); main's short rapid stayed clear.
+    let mut slot = carried(Entry3D::Helix, 4.0, (26.6, 31.87, 29.75), 16.43, 2.01, Lead::Tangential { radius: 1.3 });
+    slot.links.pass = Link::Clearance;
+    slot.links.approach.plunge_height = 2.0;
+    slot.links.approach.overlap = 2.0;
+    slot.helix_radius = 0.893;
+    slot.tab_count = 1;
+    slot.tab_width = 4.0;
+    slot.tab_height = 1.0;
+    let mut square = carried(Entry3D::Plunge, 4.0, (36.3, 42.42, 38.65), 24.46, 3.42, Lead::Arc { radius: 3.57 });
+    square.climb = false;
+    square.stock_to_leave = 0.2;
+    square.links.approach.ramp_to_depth = true;
+    square.links.approach.overlap = 3.0;
+    let half = 8.693;
+    let cases = [("slot, Helix", stadium(13.742, 5.665), slot), ("square, Plunge", poly(&[(-half, -half), (half, -half), (half, half), (-half, half)]), square)];
+    for (name, region, p) in cases {
+        let tp = contour(&region, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let top = p.links.approach.material_top.expect("carried");
+        let (_, rapid) = grid_read(&tp, p.tool_diameter / 2.0, top);
+        assert!(rapid <= 0.02, "{name}: a rapid reaches {rapid:.3} mm into the carried stock");
+        let low = tp.moves.iter().map(|m| m.to.z).fold(f64::INFINITY, f64::min);
+        assert!(low < p.top_z - 2.0 * p.stepdown, "{name}: the path never reaches a lower level");
+    }
+}
+
+#[test]
+fn a_later_rings_first_level_keeps_its_straight_chord() {
+    // A ring after another one at the first level (`prev_z` at clearance)
+    // meets its stock at the top: its Ramp chord is one stepdown, as on
+    // main, so the #8469 rule leaves it. Here the island's ring.
+    let island = Region::new(vec![
+        Loop::new([(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)].iter().map(|&(x, y)| Point2::new(x, y)).collect()).expect("outer"),
+        Loop::new([(-6.0, -6.0), (-6.0, 6.0), (6.0, 6.0), (6.0, -6.0)].iter().map(|&(x, y)| Point2::new(x, y)).collect()).expect("island"),
+    ])
+    .expect("region");
+    let mut p = params(Entry3D::Helix, 25.0, 3.0, Link::KeepDown);
+    p.lead = Lead::None;
+    p.tool_diameter = 3.0;
+    p.links.approach.plunge_height = 0.5;
+    let tp = contour(&island, &p).expect("island path");
+    let run = chord_into(&tp, TOP - STEP);
+    assert!(run > 5.0, "the island ring's first level must keep its straight chord, longest {run:.2} mm");
 }
