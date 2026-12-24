@@ -55,11 +55,19 @@
      facet of the part or of a kept or neighbour part (item 4) that
      reaches above the lowest point of the path stands within
      `2u + 0.02` mm of a picked wall, unless it is that wall's own (within
-     0.01 mm of it); and no two separate picks stand within `2u + 0.03`
+     0.01 mm of it, of the part itself, and one wall facet to facet; a
+     kept or neighbour part's wall, or a second body's or face's wall
+     flush with the pick - such as a body under the picked one with the
+     same outline - is another wall and refuses); and no two separate picks stand within `2u + 0.03`
      mm of each other. Flat facets (floors and tops) are the floor law's
      (item 2), not walls. The one exception is the upright wall that meets
      the end of a picked open run at a square or blunter outside corner:
      the undersize trims its end, which the cut of the run itself needs.
+     That wall is the part's own: the facet at the corner, and each facet
+     on its line, faced its way, that it reaches facet to facet (each
+     within 1 um of the last in the wall's plane). A kept or neighbour
+     part's wall at the corner, or a wall on the same line across a gap,
+     is another wall and refuses (the pre-check's cases A to D).
      A refusal names "a wall that was not picked" or "another picked
      wall", the point, and the deepest stock that would pass.
    - **Reach** (`machining2d::undersize_pick_refusal`): the whole path -
@@ -73,7 +81,10 @@
      distance, never an area: every point of that material must stand at
      least `r - 0.002` mm from the tool's axis (the 0.002 mm graze),
      measured exactly from each edge of the material to each segment of
-     the path. The disc sweep only gathers the candidates: it is swept
+     the path. An arc is read as chords that stand up to their sagitta
+     inside the true arc (0.002 mm, or a capped arc's widest chord), so
+     its chords are read that much wider: the 0.002 mm holds on the true
+     arc too. The disc sweep only gathers the candidates: it is swept
      wider than `r - 0.002` by its own flattening (5 um) and the 1 um
      lattice, so it holds every point the test must read. (Round 6 judged
      the cut by its area, at most 1e-4 mm^2 at a height; the tip of a

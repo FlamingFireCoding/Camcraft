@@ -11,7 +11,10 @@
 //! other wall: no other wall loses material, and none is thinned through.
 //! Two separate picks are other walls to each other. The one exception is
 //! the wall that meets the end of a picked open run at a square or blunter
-//! outside corner: the undersize trims that wall's end, as it must.
+//! outside corner: the undersize trims that wall's end, as it must. That
+//! wall is the part's own, reached facet to facet from the corner; a kept
+//! or neighbour part's wall, or one on the same line across a gap, is
+//! another wall.
 //!
 //! Provenance: our own distance law on the part's facets and the picked
 //! outline (2D point/segment distances); no vendor source.
@@ -31,6 +34,9 @@ const KEEP: f64 = super::UNDERSIZE_GOUGE_TOL;
 const FLAT: f64 = 0.999;
 /// A facet this upright is a wall for the corner rule.
 const PLUMB: f64 = 1e-3;
+/// Two facets of a corner wall this near in the wall's plane touch: the 1
+/// um lattice.
+const CONTACT: f64 = 0.001;
 /// An outside corner at a run's end at least this square (cos of the
 /// angle between the run, walked back, and the corner wall) is trimmed.
 const SQUARE: f64 = 0.01;
@@ -106,14 +112,7 @@ impl Wall {
     /// Distance from the projected facet `t` (a triangle, maybe flat to a
     /// segment) to this wall.
     fn dist_tri(&self, t: [P; 3]) -> f64 {
-        let area = cross(sub(t[1], t[0]), sub(t[2], t[0]));
-        let inside = |p: P| {
-            area.abs() > 1e-12 && {
-                let s = [cross(sub(t[1], t[0]), sub(p, t[0])), cross(sub(t[2], t[1]), sub(p, t[1])), cross(sub(t[0], t[2]), sub(p, t[2]))];
-                s.iter().all(|v| v * area >= 0.0)
-            }
-        };
-        if self.pts.first().copied().is_some_and(inside) {
+        if self.pts.first().is_some_and(|&q| inside(&t, q)) {
             return 0.0;
         }
         let mut best = f64::INFINITY;
@@ -172,48 +171,13 @@ fn flat(t: &Triangle) -> ([P; 3], Point3, f64, f64) {
     (p, t.normal(), t.a.z.min(t.b.z).min(t.c.z), t.a.z.max(t.b.z).max(t.c.z))
 }
 
-/// The walls that meet a run's end at a square or blunter outside corner:
-/// (end, outward run tangent, corner wall direction).
-fn corners(w: &Wall, solids: &[&[Triangle]], zmin: f64) -> Vec<(P, P, P)> {
-    let n = w.pts.len();
-    if w.closed || n < 2 {
-        return Vec::new();
+/// Is `p` inside the triangle `t` (on its edge included)?
+fn inside(t: &[P; 3], p: P) -> bool {
+    let area = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    area.abs() > 1e-12 && {
+        let s = [cross(sub(t[1], t[0]), sub(p, t[0])), cross(sub(t[2], t[1]), sub(p, t[1])), cross(sub(t[0], t[2]), sub(p, t[2]))];
+        s.iter().all(|v| v * area >= 0.0)
     }
-    let unit = |v: P| {
-        let l = v.0.hypot(v.1);
-        (l > 1e-12).then(|| (v.0 / l, v.1 / l))
-    };
-    let mut out = Vec::new();
-    for (e, prev) in [(w.pts[n - 1], w.pts[n - 2]), (w.pts[0], w.pts[1])] {
-        let Some(t) = unit(sub(e, prev)) else { continue };
-        for f in solids.iter().flat_map(|s| s.iter()) {
-            let (p, nrm, _, hi) = flat(f);
-            if hi <= zmin + 1e-6 || nrm.z.abs() > PLUMB || !p.iter().any(|&q| same(q, e)) {
-                continue;
-            }
-            let far = p.iter().copied().max_by(|a, b| (a.0 - e.0).hypot(a.1 - e.1).total_cmp(&(b.0 - e.0).hypot(b.1 - e.1)));
-            let Some(dir) = far.and_then(|q| unit(sub(q, e))) else { continue };
-            let Some(out_n) = unit((nrm.x, nrm.y)) else { continue };
-            if dot(out_n, t) > SQUARE && dot((-t.0, -t.1), dir) <= SQUARE {
-                out.push((e, t, dir));
-            }
-        }
-    }
-    out
-}
-
-/// Is the projected upright facet `p` (normal `nrm`) on one of `corners`'
-/// walls, the same way out?
-fn on_corner(p: &[P; 3], nrm: Point3, corners: &[(P, P, P)]) -> bool {
-    nrm.z.abs() <= PLUMB
-        && corners.iter().any(|&(e, t, dir)| {
-            dot((nrm.x, nrm.y), t) > 0.0
-                && p.iter().all(|&q| {
-                    let s = dot(sub(q, e), dir);
-                    let perp = if s <= 0.0 { (q.0 - e.0).hypot(q.1 - e.1) } else { cross(dir, sub(q, e)).abs() };
-                    perp <= SKIN_SLACK
-                })
-        })
 }
 
 fn own(w: &Wall, p: &[P; 3]) -> bool {
@@ -223,11 +187,12 @@ fn own(w: &Wall, p: &[P; 3]) -> bool {
 
 fn refused(leave: f64, d: f64, near: P, z: f64, (what, keep): (&str, f64)) -> GenError {
     let most = ((d - keep) / 2.0).max(0.0);
+    let or = if most > 0.0 { format!(" (or no deeper than -{most:.3})") } else { String::new() };
     GenError::invalid_at(
         format!(
             "undersize wall: at stock_to_leave {leave} mm {what} stands {d:.3} mm from the picked wall near ({:.3}, {:.3}) - an \
              undersize cuts only material whose nearest wall is the picked wall, so every other wall must stand at least twice \
-             the undersize plus {keep} mm off it; set stock_to_leave to 0 or more (or no deeper than -{most:.3}), or pick \
+             the undersize plus {keep} mm off it; set stock_to_leave to 0 or more{or}, or pick \
              each wall on its own",
             near.0, near.1
         ),
@@ -271,20 +236,32 @@ pub fn undersize_wall_isolation(path: &Toolpath, rings: &[Vec<Point2>], runs: &[
             }
         }
     }
-    let corners: Vec<Vec<(P, P, P)>> = walls.iter().map(|w| corners(w, solids, zmin)).collect();
-    for f in solids.iter().flat_map(|s| s.iter()) {
+    // The corner walls are the part's own (`solids[0]`), never another's.
+    let part = solids.first().copied().unwrap_or(&[]);
+    let corner: Vec<Vec<bool>> = walls.iter().map(|w| corner_walls(w, part, zmin)).collect();
+    // The pick's own wall is the part's, one wall: never a kept or
+    // neighbour part's, nor a second body's or face's flush with it.
+    let mut mine = Vec::with_capacity(walls.len());
+    for w in &walls {
+        mine.push(own_walls(w, part, zmin).map_err(|k| {
+            let (p, _, z0, _) = flat(&part[k]);
+            let near = p.iter().copied().min_by(|a, b| w.dist(*a).total_cmp(&w.dist(*b))).unwrap_or(p[0]);
+            refused(leave, w.dist_tri(p), near, z0.max(zmin), ("a wall that was not picked (flush with it, of another body or face)", SKIN_SLACK + KEEP))
+        })?);
+    }
+    for (k, f) in solids.iter().enumerate().flat_map(|(i, s)| s.iter().enumerate().map(move |(k, f)| ((i == 0).then_some(k), f))) {
         let (p, nrm, z0, hi) = flat(f);
         if hi <= zmin + 1e-6 || nrm.z.abs() >= FLAT || (nrm.x == 0.0 && nrm.y == 0.0 && nrm.z == 0.0) {
             continue; // below the tool, a floor or top, or no facet at all
         }
         let lo = (p[0].0.min(p[1].0).min(p[2].0), p[0].1.min(p[1].1).min(p[2].1));
         let hi2 = (p[0].0.max(p[1].0).max(p[2].0), p[0].1.max(p[1].1).max(p[2].1));
-        for (w, c) in walls.iter().zip(&corners) {
+        for ((w, c), m) in walls.iter().zip(&corner).zip(&mine) {
             if !w.near_box(lo, hi2, reach) {
                 continue;
             }
             let d = w.dist_tri(p);
-            if d >= reach || own(w, &p) || on_corner(&p, nrm, c) {
+            if d >= reach || k.is_some_and(|k| m[k] || c[k]) {
                 continue;
             }
             let near = p.iter().copied().min_by(|a, b| w.dist(*a).total_cmp(&w.dist(*b))).unwrap_or(p[0]);
@@ -293,6 +270,10 @@ pub fn undersize_wall_isolation(path: &Toolpath, rings: &[Vec<Point2>], runs: &[
     }
     Ok(())
 }
+
+#[path = "contour_undersize_isolation_walls.rs"]
+mod own_wall;
+use own_wall::{corner_walls, own_walls};
 
 #[cfg(test)]
 #[path = "contour_undersize_isolation_tests.rs"]

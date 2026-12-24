@@ -36,7 +36,7 @@ const SKIN_SLACK: f64 = 0.01;
 /// point within `r - GRAZE` of the axis. Its own edge decides nothing:
 /// each candidate point is measured to the axis exactly.
 const SWEEP_PAD: f64 = ARC_TOL + 0.001;
-/// Chord sagitta for arcs, mm.
+/// Chord sagitta for arcs, mm (an arc's pieces are read [`sagitta`] wider).
 const CHORD: f64 = 0.002;
 /// A sloped move is read in pieces no taller than this, each at its own
 /// lowest height.
@@ -163,6 +163,26 @@ pub fn undersize_whole_refusal(path: &Toolpath, facets: &[Triangle], r: f64, lea
 }
 
 type Refuse = fn(f64, f64, f64, Point2) -> GenError;
+/// Pieces of travel by their column's starting height and their sagitta.
+type Travel = (f64, f64, Vec<Vec<Point2>>);
+
+/// How far the move `m` may stand off its `pieces` (`segments3(CHORD)`): 0 on a line; `CHORD` on
+/// an arc below the chord cap; on a capped arc its widest chord's sagitta (XY), or at most
+/// `tan(pi / (2 cap)) / 2` of a chord (each spans under `2 pi / cap`, any plane). A vertical arc
+/// is Z-monotone (the builder's door), so no chord's arc dips below its ends.
+fn sagitta(m: &crate::cl::Move, pieces: &[(Point3, Point3)]) -> f64 {
+    let (Some(arc), cap) = (m.arc, crate::cl::MAX_ARC_CHORDS) else { return 0.0 };
+    if pieces.len() < cap {
+        return CHORD;
+    }
+    let (o, k) = (arc.center, (std::f64::consts::PI / (2.0 * cap as f64)).tan() / 2.0);
+    let d = |x: f64, y: f64| (x - o.x).hypot(y - o.y);
+    let one = |&(a, b): &(Point3, Point3)| match arc.plane.is_xy() {
+        true => d(a.x, a.y).max(d(b.x, b.y)) - d((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
+        false => (b.x - a.x).hypot(b.y - a.y).hypot(b.z - a.z) * k,
+    };
+    pieces.iter().map(one).fold(CHORD, f64::max)
+}
 
 fn beyond(
     path: &Toolpath,
@@ -188,13 +208,14 @@ fn beyond(
     picked.extend(runs.iter().cloned());
     let skin = skin(&picked, -leave)?;
     let top = facets.iter().flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(f64::NEG_INFINITY, f64::max);
-    // Every piece of travel by the height its column starts at.
-    let mut at: BTreeMap<u64, (f64, Vec<Vec<Point2>>)> = BTreeMap::new();
+    let mut at: BTreeMap<(u64, u64), Travel> = BTreeMap::new();
     for m in &path.moves {
         if !(m.from.is_finite() && m.to.is_finite()) {
             continue; // the NonFinite law owns it
         }
-        for (a, b) in m.segments3(CHORD) {
+        let pieces = m.segments3(CHORD);
+        let sag = sagitta(m, &pieces);
+        for (a, b) in pieces {
             if a.z.min(b.z) >= top {
                 continue; // over the part: no material above it
             }
@@ -206,23 +227,27 @@ fn beyond(
                 let p = |f: f64| Point3::new(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
                 let (p, q) = (p(s), p(t));
                 let z = p.z.min(q.z);
-                at.entry(z.to_bits()).or_insert_with(|| (z, Vec::new())).1.push(vec![Point2::new(p.x, p.y), Point2::new(q.x, q.y)]);
+                at.entry((z.to_bits(), sag.to_bits())).or_insert_with(|| (z, sag, Vec::new())).2.push(vec![Point2::new(p.x, p.y), Point2::new(q.x, q.y)]);
             }
         }
     }
-    for (z, travel) in at.values() {
+    for (z, sag, travel) in at.values() {
         let material = material_overhead_of(facets, bodies, *z).map_err(from_slice)?;
         if material.is_empty() {
             continue;
         }
-        let tool = Region::sweep(travel, r - GRAZE + SWEEP_PAD)?;
+        let tool = Region::sweep(travel, r - GRAZE + sag + SWEEP_PAD)?;
         let cut = tool.intersect(&material)?.difference(&skin)?;
-        if let Some(at) = entered(&cut, travel, r - GRAZE) {
+        if let Some(at) = entered(&cut, travel, r - GRAZE + sag) {
             return Err(refused(leave, r, *z, at));
         }
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "contour_undersize_reach_arc_tests.rs"]
+mod arc_tests;
 
 #[cfg(test)]
 mod tests {

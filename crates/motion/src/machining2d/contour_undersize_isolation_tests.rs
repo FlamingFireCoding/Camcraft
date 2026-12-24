@@ -173,6 +173,71 @@ fn a_facet_on_the_corner_ray_that_faces_back_at_the_run_is_not_the_corner() {
     assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&out], -0.3).is_ok());
 }
 
+/// Stretches `(east, west)` of the line y `y`, faced +y, Z 0 to 10.
+fn north(y: f64, spans: &[(f64, f64)], f: &mut Vec<Triangle>) {
+    for &(e, w) in spans {
+        let (p, q, r, s) = (Point3::new(e, y, 0.0), Point3::new(w, y, 0.0), Point3::new(w, y, 10.0), Point3::new(e, y, 10.0));
+        f.push(Triangle::new(p, q, r));
+        f.push(Triangle::new(p, r, s));
+    }
+}
+
+/// A's east wall (x 0, y -20 to 20, faced +x), Z 0 to 10, and `spans` of
+/// the line y 20 faced +y; the east run picked, at -0.3.
+fn east_run(spans: &[(f64, f64)], others: &[&[Triangle]]) -> Result<(), GenError> {
+    let mut part = Vec::new();
+    let (p, q, r, s) = (Point3::new(0.0, -20.0, 0.0), Point3::new(0.0, 20.0, 0.0), Point3::new(0.0, 20.0, 10.0), Point3::new(0.0, -20.0, 10.0));
+    part.push(Triangle::new(p, q, r));
+    part.push(Triangle::new(p, r, s));
+    north(20.0, spans, &mut part);
+    let mut solids: Vec<&[Triangle]> = vec![&part];
+    solids.extend_from_slice(others);
+    let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
+    undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &solids, -0.3)
+}
+
+const NONE: &[Triangle] = &[];
+
+fn not_picked(r: Result<(), GenError>, tag: &str) {
+    let e = r.expect_err(tag);
+    assert!(e.to_string().contains("a wall that was not picked"), "{tag}: {e}");
+}
+
+#[test]
+fn the_corner_wall_is_the_parts_own_wall_reached_facet_to_facet_from_the_corner() {
+    // #8172 pre-check case B: a 0.05 mm stub at the run's north corner,
+    // then a gap, then a wall on the same ray faced the same way: across
+    // the gap it is another wall, 0.15 mm off the run's end.
+    not_picked(east_run(&[(0.0, -0.05), (-0.15, -5.0)], &[]), "gap 0.1");
+    not_picked(east_run(&[(0.0, -0.05), (-0.055, -5.0)], &[]), "gap 0.005");
+    not_picked(east_run(&[(-0.15, -5.0)], &[]), "no corner facet at all");
+    // The same wall in touching pieces (and a gap of float noise) is one
+    // wall, the corner's own: the run trims it.
+    assert!(east_run(&[(0.0, -0.05), (-0.05, -0.15), (-0.15, -5.0)], &[]).is_ok());
+    assert!(east_run(&[(0.0, -0.05), (-0.0505, -5.0)], &[]).is_ok());
+    assert!(east_run(&[(0.0, -5.0)], &[]).is_ok());
+}
+
+#[test]
+fn a_kept_or_neighbour_part_is_never_the_corner_wall() {
+    // #8172 pre-check cases C and D: another model's wall at the run's
+    // corner (y 20.005 from x 0.005 east), or on the corner's ray across a
+    // gap (x -0.15 west), faced +y: the corner exemption is the part's own.
+    for (tag, spans, y) in [("C at the corner", [(5.0, 0.005)], 20.005), ("D on the ray", [(-0.15, -5.0)], 20.0)] {
+        let mut b = Vec::new();
+        north(y, &spans, &mut b);
+        not_picked(east_run(&[(0.0, -20.0)], &[&b[..]]), tag);
+        not_picked(east_run(&[(0.0, -20.0)], &[NONE, &b[..]]), tag);
+    }
+    // Case A: a separate model B x [0.005, 0.3], y [-10, 20.005] that the
+    // pass at x 2.7 consumes, inside the picked wall's skin (where Reach
+    // does not read it): Isolation names it as a kept or a neighbour part.
+    let mut b = Vec::new();
+    walls(&rect(0.005, -10.0, 0.3, 20.005), 0.0, 10.0, false, &mut b);
+    not_picked(east_run(&[(0.0, -20.0)], &[&b[..]]), "A kept");
+    not_picked(east_run(&[(0.0, -20.0)], &[NONE, &b[..]]), "A neighbour");
+}
+
 #[test]
 fn a_sloped_facet_beside_the_pick_is_a_wall_and_a_flat_one_is_not() {
     let a = ring(&rect(-20.0, -20.0, 0.0, 20.0));
@@ -204,4 +269,35 @@ fn nothing_is_read_at_zero_or_more() {
     for leave in [0.0, 0.3, f64::NAN] {
         assert!(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&holed(0.01)], leave).is_ok());
     }
+}
+
+/// A's outline walls x [-20, 0], y [-20, 20] in the given Z bands.
+fn bands(zs: &[(f64, f64)]) -> Vec<Triangle> {
+    let mut f = Vec::new();
+    for &(z0, z1) in zs {
+        walls(&rect(-20.0, -20.0, 0.0, 20.0), z0, z1, false, &mut f);
+    }
+    f
+}
+
+#[test]
+fn a_flush_wall_of_another_body_or_part_under_the_pick_is_not_the_picks_own() {
+    // #8172 pre-read finding 1: B, a second body of the same model with
+    // A's outline, Z 0 to 5 under A (Z 6 to 10). Its walls lie on the pick
+    // in plan, so they read as the pick's own, and the undersize cuts B's
+    // unpicked wall by the full undersize: another wall, refused by name.
+    let a = ring(&rect(-20.0, -20.0, 0.0, 20.0));
+    let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
+    let two = bands(&[(6.0, 10.0), (0.0, 5.0)]);
+    not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&two], -0.3), "ring, B a body");
+    not_picked(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&two], -0.05), "edge, B a body");
+    // Finding 2: B a kept or neighbour part (A Z 5 to 10).
+    let (top, under) = (bands(&[(5.0, 10.0)]), bands(&[(0.0, 5.0)]));
+    not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&top, &under], -0.3), "B kept");
+    not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&top, NONE, &under], -0.3), "B neighbour");
+    // B below the path is not read; one wall in stacked pieces that touch
+    // is one wall, the pick's own.
+    assert!(undersize_wall_isolation(&at(5.5), std::slice::from_ref(&a), &[], &[&two], -0.3).is_ok());
+    assert!(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&bands(&[(5.0, 10.0), (0.0, 5.0)])], -0.3).is_ok());
+    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&bands(&[(5.0, 10.0), (0.0, 5.0)])], -0.3).is_ok());
 }
