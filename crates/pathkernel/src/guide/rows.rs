@@ -1,7 +1,9 @@
 //! The row guide (#4176, K2): parallel rows at the choice's angle, spaced
 //! evenly at the stepover or less across the cutter-centre area and
 //! clipped to it, for Face and Zigzag; with the area's boundary as a
-//! closing ring when the choice asks for one.
+//! closing ring when the choice asks for one. An area one step wide or
+//! less gets one row in its middle where the ring cuts its walls or it has
+//! no width (#8781, `docs/decisions/8781-rows-one-row.md`).
 //! Provenance: direction-parallel (zigzag) area clearing as in Held, "On
 //! the Computational Geometry of Pocket Machining" (1991); the clip of a
 //! line by a polygon from the published computer-graphics literature
@@ -16,7 +18,7 @@ use super::rings::length;
 use super::{Family, GuideChoice, GuidePlanner, GuideSet, RowsChoice};
 use crate::region::{KernelRegion, PlanarRegion};
 use crate::verdict::{Note, Refusal, Stage, Verdict};
-use crate::Point2;
+use crate::{Point2, Region};
 
 /// Refusal reason: the row planner was given another guide choice.
 pub const NOT_ROWS: &str = "the row planner plans only a rows choice";
@@ -68,31 +70,68 @@ fn plan(p: &PlanarRegion, c: &RowsChoice, tol: f64) -> Result<Verdict<GuideSet>,
     // keep-out grown by the tool radius is then removed again (#4554): the
     // growth must not take a row end nearer to a fixture than the radius.
     let clip = grown_center(p, 0.25 * tol)?;
-    let mut raws = Vec::new();
-    let mut crumbs = 0usize;
     let count = gaps as u32;
-    for i in 0..=count {
-        let v = if i == count { vmax } else { vmin + f64::from(i) * span / gaps };
-        let at = |t: f64| Point2::new(mid.x + v * n.0 + t * u.0, mid.y + v * n.1 + t * u.1);
-        for piece in geo(clip.clip_polyline(&[at(-half), at(half)], true))? {
-            if length(&piece) < tol {
-                crumbs += 1;
-            } else {
-                raws.push(Raw { pts: piece, closed: false, k: i });
-            }
-        }
+    let at: Vec<f64> = (0..=count).map(|i| if i == count { vmax } else { vmin + f64::from(i) * span / gaps }).collect();
+    let lay = Lay { clip: &clip, mid, u, n, half, tol };
+    let (mut raws, mut crumbs) = lay.rows(&at)?;
+    let ring: Vec<Raw> = if c.closing_ring() { center.loops().iter().map(|l| Raw { pts: l.points().to_vec(), closed: true, k: 0 }).collect() } else { Vec::new() };
+    let mut one = None;
+    // One row (#8781): an area one step wide or less is one band, and a row
+    // in its middle takes the band at a load of at most the step. Its two
+    // walls are then cut by the closing ring (each point of the area is at
+    // most half the step, so at most the tool radius, from the ring), or
+    // they are the same line (an area of no width, within the tolerance).
+    // Without a ring a middle row would leave half the band at each wall
+    // uncut, so the two rows stay. The guard below reads the coverage.
+    if gaps <= 1.0 && (c.closing_ring() || span <= tol) {
+        (raws, crumbs) = lay.rows(&[0.5 * (vmin + vmax)])?;
+        one = Some(span);
     }
     let mut marks = Vec::new();
-    if c.closing_ring() {
-        for l in center.loops() {
-            marks.push((raws.len(), Mark::whole(0, MarkKind::Closing)));
-            raws.push(Raw { pts: l.points().to_vec(), closed: true, k: 0 });
-        }
+    for r in ring {
+        marks.push((raws.len(), Mark::whole(0, MarkKind::Closing)));
+        raws.push(r);
     }
     let (curves, marks, mut notes) = finish(&raws, marks, |r| if r.closed { Family::Ring } else { Family::Row })?;
     if crumbs > 0 {
         let text = format!("{crumbs} row piece(s) shorter than the tolerance touch the area at one point and are not rows");
         notes.push(Note::new(Stage::Guide, text)?);
     }
+    if let Some(w) = one {
+        notes.push(Note::new(Stage::Guide, format!("the area is {w:.4} mm across, one step or less: one row in its middle covers it"))?);
+    }
     judge(p, GuideSet::with_marks(curves, marks)?, notes, Ask::Clear, tol + ARC_SAG)
+}
+
+/// The frame of the rows: the clip area, the middle of the area, the row
+/// direction `u` and its normal `n`, the half length of a line, the
+/// tolerance.
+#[derive(Clone, Copy)]
+struct Lay<'a> {
+    clip: &'a Region,
+    mid: Point2,
+    u: (f64, f64),
+    n: (f64, f64),
+    half: f64,
+    tol: f64,
+}
+
+impl Lay<'_> {
+    /// The row pieces of the lines at the offsets `at` along the normal,
+    /// row `i` on `at[i]`, and the count of pieces below the tolerance.
+    fn rows(&self, at: &[f64]) -> Result<(Vec<Raw>, usize), Refusal> {
+        let (Self { mid, u, n, half, .. }, mut raws, mut crumbs) = (*self, Vec::new(), 0usize);
+        for (i, &v) in at.iter().enumerate() {
+            let pt = |t: f64| Point2::new(mid.x + v * n.0 + t * u.0, mid.y + v * n.1 + t * u.1);
+            let k = u32::try_from(i).map_err(|_| Refusal::new(Stage::Guide, TOO_MANY_ROWS))?;
+            for piece in geo(self.clip.clip_polyline(&[pt(-half), pt(half)], true))? {
+                if length(&piece) < self.tol {
+                    crumbs += 1;
+                } else {
+                    raws.push(Raw { pts: piece, closed: false, k });
+                }
+            }
+        }
+        Ok((raws, crumbs))
+    }
 }
