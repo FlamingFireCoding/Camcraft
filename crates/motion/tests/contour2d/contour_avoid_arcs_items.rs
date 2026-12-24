@@ -15,13 +15,17 @@
 //!   conventional, 2 tabs, blend R3. Main posts 734 moves, no arc; B is
 //!   1.199999884 mm on main, and was 1.193278 mm with one floor.
 //!
+//! A second pin holds the per-Z rebuild of each item's keep-out: an item
+//! whose top is under the first level has no keep-out there, so a keep-out
+//! per item kept from the first level leaves it with no floor below.
+//!
 //! Gate map (#8738): covers camcraft_motion::machining2d (contour_avoid_arcs,
 //! contour_avoid_clip, contour_avoid_piece, contour_avoid_emit).
 //! Provenance: the input of the #8738 pre-review and our own probe; no vendor material.
 
 use std::f64::consts::TAU;
 
-use camcraft_motion::cl::{ArcPlane, Toolpath};
+use camcraft_motion::cl::{ArcPlane, Move, Toolpath};
 use camcraft_motion::entry::Entry3D;
 use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::geometry::{Point3, Triangle};
@@ -63,9 +67,10 @@ fn quad(q: Quad) -> Vec<Point2> {
     pts
 }
 
-fn prism(q: &[Point2]) -> Vec<Triangle> {
+/// The prism over the quad `q` from Z -5 to `top`.
+fn prism(q: &[Point2], top: f64) -> Vec<Triangle> {
     let b = |k: usize| Point3::new(q[k % 4].x, q[k % 4].y, -5.0);
-    let t = |k: usize| Point3::new(q[k % 4].x, q[k % 4].y, 20.0);
+    let t = |k: usize| Point3::new(q[k % 4].x, q[k % 4].y, top);
     let mut v = vec![
         Triangle::new(b(0), b(2), b(1)),
         Triangle::new(b(0), b(3), b(2)),
@@ -145,9 +150,14 @@ fn arc_gap(from: Point2, to: Point2, c: Point2, ccw: bool, q: &[Point2]) -> f64 
 /// The least clearance of the tool to the item `q` over the whole path
 /// (each move whose tip is at or under the item's top, Z 20).
 fn clearance(t: &Toolpath, q: &[Point2]) -> f64 {
+    clearance_of(t, q, |m| m.from.z.min(m.to.z) <= 20.0)
+}
+
+/// The least clearance of the tool to the item `q` over the moves `keep` picks.
+fn clearance_of(t: &Toolpath, q: &[Point2], keep: impl Fn(&&Move) -> bool) -> f64 {
     t.moves
         .iter()
-        .filter(|m| m.from.z.min(m.to.z) <= 20.0)
+        .filter(keep)
         .map(|m| {
             let (a, b) = (Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y));
             match &m.arc {
@@ -205,7 +215,7 @@ fn an_arc_beside_a_second_item_comes_no_nearer_to_it_than_main() {
         let avoid = AvoidSpec {
             items: [("A", &a), ("B", &b)]
                 .into_iter()
-                .map(|(label, q)| AvoidItem { label: label.into(), tris: prism(q), edges: vec![] })
+                .map(|(label, q)| AvoidItem { label: label.into(), tris: prism(q, 20.0), edges: vec![] })
                 .collect(),
             cutter: Cutter::flat(&ToolGeom {
                 radius: R,
@@ -224,5 +234,83 @@ fn an_arc_beside_a_second_item_comes_no_nearer_to_it_than_main() {
         assert!(arcs > 0, "{name}: the ring away from both items stays arcs ({arcs} arcs)");
         assert!(ca >= main.0 - 1e-6, "{name}: item A {ca}, main {}", main.0);
         assert!(cb >= main.1 - 1e-6, "{name}: item B {cb}, main {}", main.1);
+    }
+}
+
+/// The corners of a rounded square of half side `h` and corner radius `r`
+/// (each corner `n` facets), counter-clockwise.
+fn rounded(h: f64, r: f64, n: usize) -> Vec<Point2> {
+    let mut pts = Vec::new();
+    for (cx, cy, a0) in [(h - r, h - r, 0.0), (r - h, h - r, 90.0), (r - h, r - h, 180.0), (h - r, r - h, 270.0)] {
+        for k in 0..=n {
+            let a = (a0 + 90.0 * k as f64 / n as f64).to_radians();
+            pts.push(Point2::new(cx + r * a.cos(), cy + r * a.sin()));
+        }
+    }
+    pts
+}
+
+/// #8738 T1 of the round 2 pre-review: an item whose top is under the
+/// first level. Input: an 80 mm plate (corner R8) with a hole R16 at 120
+/// facets, Inside, 6 mm flat, clearance 1, tolerance 0.01, conventional,
+/// 2 tabs, blend R3, Top 10, Bottom 0, stepdown 4 (levels Z6, Z2, Z0).
+/// Item A (Z -5..20) cuts the ring round the hole on every level. Item B
+/// (Z -5..4) sits in the web with its face 1.03 mm (clearance 1 + 0.03)
+/// clear of the tool on one flat facet of the ring, so main's chords keep
+/// exactly 1.03 mm from it on Z2 and Z0, and at Z6 B has no keep-out.
+/// Each item's keep-out must be built again on Z2 and Z0: with the ones
+/// of Z6 (only A) kept below, the arcs beside B have no floor of B and
+/// bow 0.0046 mm nearer to it than main (1.025384 mm). Corners: the
+/// pre-review's probe input `hole v0 Inside pos6 partial z4`, at full
+/// precision.
+#[test]
+fn an_item_under_the_first_level_keeps_its_own_floor_below_it() {
+    const A: Quad = [
+        (-28.032514597865926, 7.854723419231056),
+        (-29.125927750818803, 1.955193973847327),
+        (-21.259888490307166, 0.49730976991016096),
+        (-20.16647533735429, 6.39683921529389),
+    ];
+    const B: Quad = [
+        (25.517578281228506, 9.274387072313733),
+        (22.93451170037874, 14.6898987784129),
+        (19.324170562979294, 12.967854391179724),
+        (21.90723714382906, 7.552342685080557),
+    ];
+    let mut hole: Vec<Point2> = (0..120)
+        .map(|k| TAU * k as f64 / 120.0)
+        .map(|a| Point2::new(16.0 * a.cos(), 16.0 * a.sin()))
+        .collect();
+    hole.reverse();
+    let part = Region::new(vec![Loop::new(rounded(40.0, 8.0, 10)).expect("plate"), Loop::new(hole).expect("hole")])
+        .expect("part");
+    let (a, b) = (quad(A), quad(B));
+    let avoid = AvoidSpec {
+        items: vec![
+            AvoidItem { label: "A".into(), tris: prism(&a, 20.0), edges: vec![] },
+            AvoidItem { label: "B".into(), tris: prism(&b, 4.0), edges: vec![] },
+        ],
+        cutter: Cutter::flat(&ToolGeom {
+            radius: R,
+            nose_radius: 0.0,
+            flute_len: 15.0,
+            shank_radius: R,
+            shank_len: 30.0,
+            holder_radius: 14.0,
+            holder_len: 20.0,
+        }),
+        clearance: 1.0,
+    };
+    let p = ContourParams { side: Side::Inside, ..params(false, 2, true) };
+    let t = contour_avoid(&part, &p, &avoid).expect("the input generates");
+    let arcs = t.moves.iter().filter(|m| m.arc.is_some()).count();
+    assert!(arcs > 0, "the ring away from both items stays arcs ({arcs} arcs)");
+    let ca = clearance(&t, &a);
+    assert!(ca >= 1.0, "item A {ca}, under the clearance 1");
+    for z in [2.0, 0.0] {
+        let flat = |m: &&Move| (m.from.z - z).abs() < 1e-9 && (m.to.z - z).abs() < 1e-9;
+        assert!(t.moves.iter().any(|m| flat(&m)), "Z{z}: the path cuts this level");
+        let cb = clearance_of(&t, &b, flat);
+        assert!(cb >= 1.03 - 1e-6, "Z{z}: item B {cb}, main's chords keep 1.03");
     }
 }
