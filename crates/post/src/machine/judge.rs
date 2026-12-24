@@ -163,7 +163,7 @@ pub(super) fn pose_problems(
 /// direction along X (within the post's own 0.998 of its length squared,
 /// `tormach.cps` `aRotary`). A second rotary of any kind, or an unstated
 /// direction, keeps the letter law: capability is stated, never assumed.
-fn only_x_rotary(machine: &Machine) -> Option<&AxisLimits> {
+pub(super) fn only_x_rotary(machine: &Machine) -> Option<&AxisLimits> {
     let mut rotaries = machine.axes.iter().filter(|a| a.rotary);
     let ax = rotaries.next()?;
     if rotaries.next().is_some() {

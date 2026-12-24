@@ -152,6 +152,40 @@ $ echo $?
 0
 ```
 
+## Export a sim job
+
+A sim job is what a simulation needs for one setup: the part, the stock, the
+workholding, the tools and the planned toolpath of each operation. It is a
+`camcraft.sim-bundle.v1` directory.
+
+```text
+camcraft-cli sim-job <job.cc> [--setup <name>] -o <directory>
+```
+
+`--setup` names the setup, and is needed when the project has more than one.
+The directory must be new or empty. The toolpaths must be generated and
+current: `sim-job` does not generate. Exit: 0 written, 1 refused, 2 usage.
+
+| File | Content |
+|---|---|
+| `setup.json` | the manifest, the work offset origin and, for a box or cylinder, the analytic stock |
+| `tools.json` | the tools of the operations: cutter, shank and holder |
+| `part.stl` | the part, turned as the setup holds it |
+| `stock.stl` | the stock, when it is not an axis-square box or an upright cylinder |
+| `workholding/NN.stl` | the fixtures of the setup and the machine table |
+| `plan/NN.cl` | the cutter-centre path of each operation, in program order |
+
+All lengths are millimeters in the setup frame, the Z heights of the plan
+included. A program coordinate is a setup coordinate minus the origin of the
+work offset.
+
+`sim-job` writes nothing and names the reason when the job cannot state the
+truth: a stale or missing toolpath, no stock or part, stock left by an
+earlier setup, a tool other than an end, ball or bull mill, a lathe, sheet,
+wire, tilted or rotary operation, a posted pattern, or a rotated or flipped
+work offset. A job states geometry and paths. It is no proof that the program
+is free of collisions.
+
 ## Run a script
 
 `script` runs a JavaScript job (a `.js` or `.camscript` file) through the
@@ -188,7 +222,8 @@ mode `"add"`, `"update"` or `"replace"`, optional `holders`, optional
 `format` (`"auto"`, `"camtools"`, `"pathpilot"` or `"hurco"`), and
 optional `units` (`"mm"` or `"inch"`). `exportTools` also takes optional
 `format` and `units` (or detects PathPilot `.csv` and Hurco `.TCM` from
-the path extension).
+the path extension). Its result has `warnings`: each tool that a Hurco
+`.TCM` file leaves the gauge length out for.
 Read [Tools and tool libraries](@/guide/set-up/tools.md) before replacing a
 library. That page explains the supported formats, tool numbers and
 import refusals. Export a copy before a replacement when you need to
@@ -317,7 +352,10 @@ to its diameter in mm, with optional words: `ball`, `probe`, `flute=<length>`,
 `T1=6,T2=10:ball,T3=8:flute=20:holder=40x50:shank=8x30,T4=6:probe`. The
 spindle check fails each feed, arc or cycle move that cuts stock while the
 spindle is stopped (no `M3` or `M4` since the start, an `M5` or a tool
-change); `probe` marks a touch probe, which removes no stock, and exempts
+change); with `--dialect haas`, a `G84` tapping cycle with a speed over
+zero starts the spindle itself, so its moves turn the spindle, and the
+spindle is stopped again after the cycle (a `G84` with no `S` word or `S0`,
+and a `G74`, still count as cuts with the spindle stopped); `probe` marks a touch probe, which removes no stock, and exempts
 that tool. A move with the spindle stopped that runs within about two stock
 cells of material without a cut that the stock grid can show is named as not
 judged. `--wcs G54=x,y,z`

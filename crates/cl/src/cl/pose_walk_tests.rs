@@ -72,6 +72,7 @@ fn a_return_to_upright_prefers_the_in_stroke_branch() {
     let travel = RotaryTravel {
         a: Some((-120.0, 120.0)),
         b: Some((-120.0, 120.0)),
+        lone_x: false,
     };
     let t = path(vec![
         rapid([0.0, 0.0, 50.0], [0.0, 0.0, 20.0], Some([0.0, 0.0, 1.0])),
@@ -124,6 +125,7 @@ fn a_branch_out_of_stroke_is_refused_when_no_branch_fits() {
     let travel = RotaryTravel {
         a: Some((-90.0, 90.0)),
         b: Some((-90.0, 90.0)),
+        lone_x: false,
     };
     // canonical (0, 180): the branches read (0, +-180) and (180, 0) -
     // B 180 and A 180 are each outside -90..90: no candidate fits.
@@ -144,6 +146,7 @@ fn an_in_stroke_branch_outranks_a_nearer_out_of_stroke_one() {
     let travel = RotaryTravel {
         a: Some((-90.0, 90.0)),
         b: Some((-180.0, 180.0)),
+        lone_x: false,
     };
     let held = nearest_letters_in_travel(canonical(80.0, 170.0), Some([0.0; 3]), &travel);
     assert!(close(held, [80.0, 170.0, 0.0]), "{held:?}");
@@ -235,6 +238,7 @@ fn the_first_stated_lean_keeps_canonical_even_out_of_stroke() {
     let travel = RotaryTravel {
         a: Some((-90.0, 90.0)),
         b: Some((-90.0, 90.0)),
+        lone_x: false,
     };
     let t = path(vec![feed(
         [0.0, 0.0, 0.0],
@@ -303,4 +307,26 @@ fn the_upright_is_vertical_and_the_walk_stands_still_on_nowhere() {
     let steps = letters(&t.moves, &RotaryTravel::unstated());
     assert_eq!(steps[0].to, [0.0; 3], "nowhere: the walk holds home");
     assert!(!steps[0].commanded);
+}
+
+/// A machine whose only rotary turns about X judges the `(180 - A, B +
+/// 180)` family by its tool angle, as its check does: held at A-176.897
+/// B180 (tool angle -3.103), the pose canonical A1.034 B0 resolves to
+/// A-181.034 B180 (tool angle 1.034, inside A -180..180), a 4.1 deg turn
+/// about X. Read as a letter, A-181.034 lies out of stroke, and the walk
+/// took A178.966 B180: a 356 deg letter swing through A0 B180, the tool
+/// end over end in every law's lerp (the Rotary Guided grbl pin's false
+/// "rapid travels through stock", #8076 on main).
+#[test]
+fn a_lone_x_rotary_judges_the_b180_family_by_its_tool_angle() {
+    let held = [-176.8965517241379, 180.0, 0.0];
+    let canonical = [1.034482758620664, 0.0, 0.0];
+    let lone = RotaryTravel { a: Some((-180.0, 180.0)), b: None, lone_x: true };
+    let q = nearest_letters_in_travel(canonical, Some(held), &lone);
+    assert!((q[0] + 181.034482758620664).abs() < 1e-9 && (q[1] - 180.0).abs() < 1e-9, "{q:?}");
+    let letters_read = nearest_letters_in_travel(canonical, Some(held), &RotaryTravel { lone_x: false, ..lone });
+    assert!((letters_read[0] - 178.96551724137933).abs() < 1e-9, "{letters_read:?}");
+    // The B 0 family keeps its letter read: A181 is no word A -180..180 holds.
+    let wrap = nearest_letters_in_travel([-179.0, 0.0, 0.0], Some([179.0, 0.0, 0.0]), &lone);
+    assert!((wrap[0] + 179.0).abs() < 1e-9 && wrap[1].abs() < 1e-9, "{wrap:?}");
 }

@@ -148,7 +148,7 @@
             entry_z: 0.0,
             peck: 0.0,
             dwell: 1.0,
-            first_move: 0,
+            first_move: 0, deep: None,
         });
         let sc = script([("D1", &t)], &tr);
         assert!((sc.segs[1].dwell - 1.0).abs() < 1e-12);
@@ -294,6 +294,7 @@
             crate::cl::RotaryTravel {
                 a: Some((-90.0, 90.0)),
                 b: Some((-120.0, 30.0)),
+                lone_x: false,
             },
             "the array travel reads; the rotary's own word wins, the machine's flips B"
         );
@@ -305,5 +306,5 @@
             "signConvention": "TableRh"
         });
         let tr = Traverse::from_machine(&m);
-        assert_eq!(tr.rotary_travel, crate::cl::RotaryTravel { a: Some((-60.0, 45.0)), b: None });
+        assert_eq!(tr.rotary_travel, crate::cl::RotaryTravel { a: Some((-60.0, 45.0)), b: None, lone_x: false });
     }

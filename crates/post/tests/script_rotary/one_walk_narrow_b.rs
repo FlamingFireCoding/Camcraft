@@ -26,6 +26,7 @@ fn the_check_judges_the_walks_branch_on_a_narrow_b_stroke() {
     let travel = RotaryTravel {
         a: Some((-180.0, 180.0)),
         b: Some((-120.0, 120.0)),
+        lone_x: false,
     };
     let t = Toolpath::new(vec![
         feed([0.0, 0.0, 20.0], [0.0, 0.0, 22.0], Some(axis(80.0, -10.0))),

@@ -23,7 +23,7 @@ impl State {
         if self.browser_build {
             let name = format!("tools.{EXTENSION}");
             let offered = tool_table::export_for_path(&self.world, Path::new(&name), Some(ToolTableFormat::CamTools), None)
-                .and_then(|(_, text)| crate::browser_files::offer(&name, text.as_bytes(), "application/json"));
+                .and_then(|out| crate::browser_files::offer(&name, out.text.as_bytes(), "application/json"));
             match offered {
                 Ok(()) => *self.status = format!("tool library saved as {name} (downloaded)"),
                 Err(err) => self.refuse(ErrorScope::Tool, format!("tool library not exported: {err}")),
@@ -70,15 +70,23 @@ impl State {
     pub(crate) fn export_tool_library_to(&mut self, path: &Path) {
         // The same app function as `cam.exportTools` and MCP (#6890).
         let written = tool_table::export_for_path(&self.world, path, None, None)
-            .and_then(|(_, text)| std::fs::write(path, text).map_err(|e| e.to_string()));
+            .and_then(|out| {
+                let limit = camcraft_app::data_dir::MAX_LIBRARY_BYTES;
+                camcraft_app::data_dir::check_written_size(path, out.text.len(), limit)
+                    .and_then(|()| std::fs::write(path, &out.text))
+                    .map(|()| out.warnings)
+                    .map_err(|e| e.to_string())
+            });
         match written {
-            Ok(()) => *self.status = format!("tool library written to {}", path.display()),
+            // #8035: the file is written; each warning names a tool it states less of.
+            Ok(warnings) if warnings.is_empty() => *self.status = format!("tool library written to {}", path.display()),
+            Ok(warnings) => *self.status = format!("tool library written to {} - {}", path.display(), capped(&warnings)),
             Err(err) => self.refuse(ErrorScope::Tool, format!("tool library not exported: {err}")),
         }
     }
 
     pub(crate) fn import_tool_library_from(&mut self, path: &Path) {
-        let planned = std::fs::read_to_string(path)
+        let planned = camcraft_app::data_dir::read_bounded_text(path, camcraft_app::data_dir::MAX_LIBRARY_BYTES)
             .map_err(|e| e.to_string())
             .and_then(|text| tool_table::parse_import_for(&self.world, &text, path, None, None))
             .and_then(|(_, lib)| {
@@ -102,4 +110,15 @@ impl State {
             Err(err) => self.refuse(ErrorScope::Tool, format!("tool library not imported: {err}")),
         }
     }
+}
+
+/// #8035: at most [`SHOWN`] warnings on the one status line, then how
+/// many more; MCP and scripts return the whole list.
+fn capped(warnings: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let mut line = warnings.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("; ");
+    if warnings.len() > SHOWN {
+        line.push_str(&format!("; and {} more", warnings.len() - SHOWN));
+    }
+    line
 }

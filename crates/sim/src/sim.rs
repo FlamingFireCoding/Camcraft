@@ -189,6 +189,19 @@ impl Traverse {
                 _ => {}
             }
         }
+        // #5013: a machine whose only rotary turns about X is judged by
+        // its tool angle (`cl::RotaryTravel::lone_x`), as the check
+        // reads it (`post::machine::judge`'s `only_x_rotary`): one rotary
+        // entry whose stated direction lies along X.
+        let rotaries = m.pointer("/kinematics/static/rotaries").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        t.rotary_travel.lone_x = match rotaries {
+            [r] => r.get("direction").and_then(Value::as_array).is_some_and(|d| {
+                let v: Vec<f64> = d.iter().filter_map(Value::as_f64).collect();
+                let n2: f64 = v.iter().map(|x| x * x).sum();
+                v.len() == 3 && n2 > 0.0 && v[0] * v[0] >= 0.998 * n2
+            }),
+            _ => false,
+        };
         // #4500: the tilt chain the SAME entries state - an A-about-X
         // and a B-about-Y pair, with the parent and turns-part words
         // the mirror carries. The replay turns the joints its solve

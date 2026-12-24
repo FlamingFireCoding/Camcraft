@@ -62,37 +62,9 @@ pub fn axis_to_angles(axis: [f64; 3]) -> [f64; 3] {
     [a, b, 0.0]
 }
 
-/// The stated stroke of the machine's rotary letters (degrees), in the
-/// program letters' own sense: `None` where the machine file states no
-/// stroke for that letter. A stroke of `Some((lo, hi))` is the stroke
-/// the travel check judges, turned back into program letters (a post
-/// whose machine reads its words sign-flipped hands the flipped band
-/// in). The walk prefers a branch that fits every stated stroke; a
-/// pose with no branch inside keeps its nearest branch and is refused
-/// by name by the travel check (#5013).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RotaryTravel {
-    pub a: Option<(f64, f64)>,
-    pub b: Option<(f64, f64)>,
-}
-
-impl RotaryTravel {
-    /// No stroke stated for any letter: the walk resolves on letter
-    /// travel alone, exactly as before the travel law existed.
-    #[must_use]
-    pub fn unstated() -> Self {
-        Self::default()
-    }
-
-    /// Whether the letters `q` fit every stated stroke. Unstated is
-    /// unbounded; the slack is the check's own 1e-9 so the walk and
-    /// the check never disagree about a boundary word.
-    #[must_use]
-    fn in_stroke(&self, q: [f64; 3]) -> bool {
-        let fits = |s: Option<(f64, f64)>, v: f64| s.is_none_or(|(lo, hi)| v >= lo - 1e-9 && v <= hi + 1e-9);
-        fits(self.a, q[0]) && fits(self.b, q[1])
-    }
-}
+#[path = "pose_travel.rs"]
+mod travel;
+pub use travel::RotaryTravel;
 
 /// The branch of `canonical` nearest the letters `held`, letter by
 /// letter. `axis_to_angles` folds one axis onto two C=0 pairs, `(A, B)`

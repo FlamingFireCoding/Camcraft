@@ -137,6 +137,7 @@ fn the_one_walk_posts_the_same_letters() {
     let travel = RotaryTravel {
         a: Some((-170.0, 170.0)),
         b: Some((-180.0, 180.0)),
+        lone_x: false,
     };
     let (op1, op2) = program();
     let want = [
@@ -197,6 +198,7 @@ fn a_lean_that_fits_only_canonical_commands_canonical() {
     let travel = RotaryTravel {
         a: Some((-90.0, 90.0)),
         b: Some((-180.0, 180.0)),
+        lone_x: false,
     };
     let t = Toolpath::new(vec![
         rapid([0.0, 0.0, 50.0], [0.0, 0.0, 20.0], Some([0.0, 0.0, 1.0])),
@@ -230,6 +232,7 @@ fn a_lean_no_branch_fits_is_refused_by_name() {
     let travel = RotaryTravel {
         a: Some((-90.0, 90.0)),
         b: Some((-90.0, 90.0)),
+        lone_x: false,
     };
     let t = Toolpath::new(vec![feed(
         [0.0, 0.0, 20.0],

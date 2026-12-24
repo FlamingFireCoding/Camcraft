@@ -99,6 +99,7 @@ fn travel() -> RotaryTravel {
     RotaryTravel {
         a: Some((-170.0, 170.0)),
         b: Some((-180.0, 180.0)),
+        lone_x: false,
     }
 }
 
@@ -253,7 +254,7 @@ fn the_steel_laws_sweep_the_walks_own_branch() {
         rapid([0.0, 0.0, 50.0], [0.0, 0.0, 20.0], Some(up)),
         feed([0.0, 0.0, 20.0], [10.0, 0.0, 20.0], Some(axis(80.0, 170.0))),
     ]);
-    let travel = RotaryTravel { a: Some((-90.0, 90.0)), b: Some((-180.0, 180.0)) };
+    let travel = RotaryTravel { a: Some((-90.0, 90.0)), b: Some((-180.0, 180.0)), lone_x: false };
     // The laws' pose reads are the pose walk's own pairs.
     let mp = super::mesh_steel::move_poses(&t, travel);
     let mp_bare = super::mesh_steel::move_poses(&t, RotaryTravel::unstated());
@@ -283,10 +284,13 @@ fn the_steel_laws_sweep_the_walks_own_branch() {
         "the in-stroke swing sweeps the box: {:?}",
         v[1]
     );
+    // The stroke-less walk's own swing ([100, -10]) misses the box, but
+    // the posed sweep also walks the #8085 law's canonical letters of
+    // the same two poses ([0, 0] to [80, 170], the in-stroke swing
+    // here): the walk may add a case to that law, never remove one
+    // (docs/decisions/5013-sim-branch-continuity.md, the #8085 merge).
+    // So the bare sweep convicts too; the strokes' threading into the
+    // walk stays pinned on the mesh law's pairs above.
     let bare = super::posed_steel::sweep(&t, &tool, &holder, &box_on_the_x_swing, None, 0.01, false, None, RotaryTravel::unstated());
-    assert!(
-        matches!(bare[1], super::posed_steel::Verdict::Clear),
-        "the nearer branch's swing does not: {:?}",
-        bare[1]
-    );
+    assert_eq!(bare[1], v[1], "the #8085 law's canonical swing is swept beside the walk's");
 }

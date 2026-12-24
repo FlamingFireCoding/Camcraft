@@ -133,6 +133,33 @@ pub(super) fn sweep(
     frame: Option<&RotaryAxis>,
     travel: crate::cl::RotaryTravel,
 ) -> Vec<Verdict> {
+    sweep_on(path, tool, holder, fixtures, spindle, chord_tol, rapids, frame, travel, false)
+}
+
+/// [`sweep`]; `a_turn_short` ([`super::Workholding::a_turn_short`]) lets
+/// a move that [`a_rotary_turns`] cross the B seam the short way.
+///
+/// Each posed move walks the one walk's letters (#5013) AND, where they
+/// differ, the letters main's #8085 law walks for the same two poses:
+/// the canonical pair, or [`midpose::short_letters`] only when
+/// `a_turn_short` and [`a_rotary_turns`] hold. A machine whose post
+/// re-solves the joints from the pose (`Chain::solve` on an A-outer
+/// pair: the pole seam posts a full A turn) does not turn the walk's
+/// letters, so the walk alone may only ADD a case to the #8085 law,
+/// never remove one (docs/decisions/5013-sim-branch-continuity.md).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sweep_on(
+    path: &Toolpath,
+    tool: &ToolGeom,
+    holder: &HolderStack,
+    fixtures: &[FixtureBox],
+    spindle: Option<(f64, f64)>,
+    chord_tol: f64,
+    rapids: bool,
+    frame: Option<&RotaryAxis>,
+    travel: crate::cl::RotaryTravel,
+    a_turn_short: bool,
+) -> Vec<Verdict> {
     let mut out = vec![Verdict::NotPosed; path.moves.len()];
     if fixtures.is_empty() {
         return out;
@@ -165,6 +192,10 @@ pub(super) fn sweep(
     // pose - no approach turn is invented for it.
     let steps = crate::cl::pose_walk(&path.moves, &travel);
     let mut prev: Option<[f64; 3]> = None;
+    // The #8085 law's held axis: the modal pose as main reads it (the
+    // first move starts on its own axis; no axis is upright).
+    let axis_upright = |a: Option<[f64; 3]>| a.is_none_or(|a| is_upright(&a));
+    let mut held_axis: Option<[f64; 3]> = path.moves.first().and_then(|m| m.axis);
     for (i, m) in path.moves.iter().enumerate() {
         // A stated axis that is no direction keeps the old fail-closed
         // reading - NaN letters, no band; the corrupt pose is the
@@ -176,10 +207,21 @@ pub(super) fn sweep(
         if to_pose.iter().all(|x| x.is_finite()) {
             prev = Some(to_pose);
         }
-        if (m.kind == MoveKind::Rapid) != rapids || (upright(from_pose) && upright(to_pose)) {
+        let (from_axis, to_axis) = (held_axis, m.axis.or(held_axis));
+        held_axis = to_axis;
+        let walk_still = upright(from_pose) && upright(to_pose);
+        let law_still = axis_upright(from_axis) && axis_upright(to_axis);
+        if (m.kind == MoveKind::Rapid) != rapids || (walk_still && law_still) {
             continue;
         }
         let (a, b) = (from_pose, to_pose);
+        // The #8085 law's letters for the same move (main's reading).
+        let (ax_a, ax_b) = (from_axis.unwrap_or([0.0, 0.0, 1.0]), to_axis.unwrap_or([0.0, 0.0, 1.0]));
+        let law = if a_turn_short && frame.is_some_and(|ax| a_rotary_turns(ax, ax_a, ax_b)) {
+            midpose::short_letters(ax_a, ax_b)
+        } else {
+            (crate::cl::axis_to_angles(ax_a), crate::cl::axis_to_angles(ax_b))
+        };
         let hit = |part: FixturePart| Verdict::Hit(if rapids { FixturePart::Rapid } else { part });
         // A move that is nowhere has no intervals: it fails closed on
         // the first band, as the NaN capsule did (no band: no steel).
@@ -192,7 +234,15 @@ pub(super) fn sweep(
         // straight move, which keeps its reading).
         let bulge = if m.arc.is_some() { Bulge::of(m, m.segments3(tol).len()).deviation() } else { 0.0 };
         let mut struck = Verdict::Clear;
-        'walk: for iv in midpose::intervals(m, a, b, reach, tol) {
+        // The #8085 law's letters first, so its verdict (a hit, or an
+        // unjudged frame) stands exactly as main reads it; then the
+        // walk's letters when they turn a different way, which can only
+        // add a hit (equal letters walk the same intervals: swept once).
+        let mut ivs = if law_still { Vec::new() } else { midpose::intervals(m, law.0, law.1, reach, tol) };
+        if !walk_still && (law_still || law != (a, b)) {
+            ivs.extend(midpose::intervals(m, a, b, reach, tol));
+        }
+        'walk: for iv in ivs {
             let travel = dist(iv.pm, iv.p0).max(dist(iv.pm, iv.p1)) + bulge;
             // The machine frame: the turn standing `am` upright, and
             // the most the rotary turns off it within the interval -
@@ -330,6 +380,14 @@ pub(super) fn upright_turn(ax: &RotaryAxis, a: [f64; 3]) -> Option<f64> {
     let z = [0.0, 0.0, 1.0];
     let t = dot3(d, cross3(a, z)).atan2(dot3(a, z));
     t.is_finite().then_some(t)
+}
+
+/// #8085: is this move's turn one that a rotary along X (or -X) makes -
+/// both poses in its plane, so the rotary alone stands each upright?
+/// Only such a move may walk the [`midpose::short_letters`] (and only
+/// on a machine that posts the turn the short way, [`sweep_on`]).
+pub(super) fn a_rotary_turns(ax: &RotaryAxis, a: [f64; 3], b: [f64; 3]) -> bool {
+    unit3(ax.dir).is_some_and(|d| d[0].abs() >= 1.0 - PLANE_TOL) && upright_turn(ax, a).is_some() && upright_turn(ax, b).is_some()
 }
 
 /// `t` folded into (-pi, pi].

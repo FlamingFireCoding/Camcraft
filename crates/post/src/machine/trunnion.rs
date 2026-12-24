@@ -282,7 +282,9 @@ impl Machine {
     /// them (#5013): the letters' own bands. A `TableRh` axis reads
     /// its words sign-flipped (`judge`'s travel check), so its band
     /// flips with them; an unstated stroke stays unstated - the walk
-    /// then resolves on letter travel alone.
+    /// then resolves on letter travel alone. A machine whose only
+    /// rotary turns about X is judged by its tool angle (`lone_x`, the
+    /// check's own `judge::only_x_rotary` read).
     #[must_use]
     pub fn rotary_travel(&self) -> crate::cl::RotaryTravel {
         let of = |letter: char| -> Option<(f64, f64)> {
@@ -290,7 +292,7 @@ impl Machine {
             let (lo, hi) = ax.travel?;
             Some(if self.effective_sign_convention(Some(ax)) == RotarySignConvention::TableRh { (-hi, -lo) } else { (lo, hi) })
         };
-        crate::cl::RotaryTravel { a: of('A'), b: of('B') }
+        crate::cl::RotaryTravel { a: of('A'), b: of('B'), lone_x: super::judge::only_x_rotary(self).is_some() }
     }
 
     /// Sanity checks for trunnion fields (used by `Machine::is_sane`).

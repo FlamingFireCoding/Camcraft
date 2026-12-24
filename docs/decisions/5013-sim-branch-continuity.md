@@ -477,3 +477,68 @@ only; no verdict law reads connector segs.
 
 **Cost to change later.** Low: `ConnectorPose`'s two arrival fields and
 the call in `script_capped`.
+
+## Merge with main's #8085 short-way gate and #8076 Grbl A (2026-12-24)
+
+**Chosen: the fixture sweep walks both letter sets.** Main's #8085
+(`posed_steel::sweep_on`, `Workholding::a_turn_short`) walks a posed move
+on the canonical letters, or on `midpose::short_letters` only when the
+mounted machine posts a turn about X the short way. This branch walks the
+one walk's letters. The merged `sweep_on` walks the #8085 law's letters
+first (so main's verdict, a hit or an unjudged frame, stands exactly), then
+the walk's letters where they differ. The walk can add a hit to the #8085
+law; it cannot remove one. `midpose::intervals_short_way` is gone:
+`sweep_on` calls `midpose::intervals` on `short_letters`.
+
+**Why.** Removing the gate (the walk as the only letters source) was
+proposed on the parked merge. The posted program does not always turn the
+walk's letters. On an `AOuter` A/B pair, `Chain::solve` re-solves the joints
+from the pose, and the pole seam posts a full A turn (the #8085 round-3
+finding B1). The walk's short way would read that move clear where main
+refuses it. So the condition of the dispatcher's decision of 2026-12-23
+(point 3) applies: the long-way swing stays swept and the refusal of #8085
+stays. Both #8085 pins pass unchanged:
+`a_b_seam_under_a_turning_a_does_not_swing_the_stack_into_the_table` and
+`a_b_seam_without_an_a_rotary_keeps_the_long_way_and_is_struck` (sim), and
+`the_post_gate_walks_the_seam_by_the_mounted_machine` (app).
+
+One expectation of this branch changes:
+`one_walk_tests::the_steel_laws_sweep_the_walks_own_branch`. Its bare
+(stroke-less) sweep read `Clear` and now reads the same hit as the in-stroke
+sweep: the #8085 law sweeps the canonical swing [0, 0] -> [80, 170] beside
+the walk. The strokes' threading into the walk stays pinned there on the
+mesh law's pairs (`mesh_steel::move_poses`).
+
+**Chosen: a lone X rotary judges the B 180 family by its tool angle.**
+Main's new pin
+`rotary_guided::grbl::a_generated_guided_operation_on_straight_edges_turns_a_between_its_cuts_only`
+(a plain bar on `grbl-4axis.mch`, A -180..180) was red on the merged tree:
+"rapid move 214 travels through stock". The parked notes guessed the #8085
+clash; keeping the gate did not change it. The cause is the walk: held at
+A-176.897 B180, the pose canonical A1.034 B0 has the near branch
+A-181.034 B180. Read as a letter, that A is out of the A stroke, so the
+walk took A178.966 B180: a 356 deg letter swing through A0 B180, the tool
+end over end in the rotary law's lerp. The machine turns 4.1 deg: its check
+(`judge::x_rotary_problem`) and the posts that drive it (`rotary_a`'s
+`toolAngle`, `tormach.cps`) read the tool angle about X, which is 1.034.
+`RotaryTravel` gets `lone_x` (set by `Machine::rotary_travel` from the
+check's own `judge::only_x_rotary`, and by `Traverse::from_machine` from the
+mirror's one rotary along X). On such a machine a `(180 - A, B + 180)`
+branch fits the A stroke when its tool angle does. The `(A, B)` family keeps
+its letter read, so an A wrap past the stroke still turns back or is refused
+(`turn_backs`). Pin: `pose_walk_tests::a_lone_x_rotary_judges_the_b180_family_by_its_tool_angle`.
+`RotaryTravel` moves to `cl/pose_travel.rs` (the 400-line law).
+
+**Dropped.** Removing `sweep_on` and the #8085 gate (above). Reading every
+stroke as unstated on a lone X machine: the `(A, B)` family's A letter is
+the word a Fanuc-family post writes, so its stroke must stay.
+
+**Also on this merge.** Main's six test `AvoidSpec` literals and two
+`path_hits` callers gain the travel field; main's `chain_steel` calls the
+fixture laws with an unstated stroke (one machine-frame move, no branch in
+play). `crates/sim/src/stock_sim/carry_tilt_index_tests.rs` carries the
+test fix of open PR #8486 verbatim (main's lib tests did not compile at
+`4750cdd5b5`; the same change merges clean).
+
+**Cost to change later.** Low: the two letter sets are one extra
+`intervals` call in `sweep_on`; `lone_x` is one branch in `in_stroke`.
