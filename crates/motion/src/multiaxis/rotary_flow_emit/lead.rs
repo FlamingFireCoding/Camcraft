@@ -227,7 +227,10 @@ impl Emitter<'_> {
     /// the pass ([`floor`], round 2's blocker).
     fn within(&self, l: LeadRead<'_>, join: Point3, pts: &[Point3], path: &[Point3]) -> Result<(), String> {
         if let Some(reach) = l.reach {
-            reach.holds(l.lead, pts.iter().map(|&q| cyl_of(self.ax, self.basis, q).0))?;
+            // Past a free end, as far as the half circle that fits at the
+            // join reaches (the user's ruling on #8652).
+            let free = cyl_of(self.ax, self.basis, join).2.map_or(0.0, |rho| 0.5 * (l.hop - rho));
+            reach.holds(l.lead, free, pts.iter().map(|&q| cyl_of(self.ax, self.basis, q).0))?;
         }
         let low = path.windows(2).map(|w| self.off_axis(w[0], w[1]));
         floor(l.lead, self.off_axis(join, join), low)

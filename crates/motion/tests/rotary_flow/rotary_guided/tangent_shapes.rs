@@ -2,18 +2,20 @@
 //! mm ball's centres ride R 12 over a radius-10 bar, the hop at R 16 or
 //! R 22).
 //!
-//! - No point of either shape stands past the part's axial ends: the
-//!   passes run end to end, so a lead at a model end, a stated window's
-//!   end or a held end (the stock going on past it, toward the chuck) is
-//!   not written, and the note names the pass, the end and the reach.
+//! - Past a free end (the model's end, no stock stated past it) a lead
+//!   is written, reaching past the end as far as the half circle that
+//!   fits at its join already does, half the room up to the hop (the
+//!   user's ruling on #8652). Past a stated window's end or a held end
+//!   (the stock going on past it, toward the chuck) no point of either
+//!   shape stands: that lead is not written, and the note names the
+//!   pass, the end and the reach.
 //! - No lead into or out of an air gap is written: the pass starts and
 //!   ends on the gap's rounded edge, where its tangent points in toward
 //!   the axis, and a lead along it would run into stock that may stand in
 //!   the gap and that no proof reads (round 2's blocker). The note names
 //!   the pass and the depth.
-//! - So on these parts Rotary Guided writes no tangent arc or line: each
-//!   pass keeps its plunge and lift, as with the lead off. The shapes
-//!   themselves (the arc's quarter circle, the line's one move, the move
+//! - So inside the part Rotary Guided writes no tangent arc or line at
+//!   an air gap; at a free end of a bar it does. The shapes themselves (the arc's quarter circle, the line's one move, the move
 //!   across and the plunge down the join's radial) are pinned on Rotary
 //!   Flow, through the same emitter (`tangent_shapes.rs`), and at the
 //!   emitter (`rotary_flow_emit::lead`).
@@ -69,17 +71,19 @@ fn centres(path: &Toolpath) -> Vec<Point3> {
 }
 
 /// Round 2's blocker: the parted bar cut from one solid R 11.5 bar (the
-/// stock stands in the gap), a 4 mm ball. A 6 mm tangent line into the
+/// stock stands in the gap, and is held 1 mm past both ends so that no
+/// lead is written at an end either), a 4 mm ball. A 6 mm tangent line into the
 /// gap would plunge to R 7.031 and feed through the solid bar, 4.3 mm
 /// below the pass start and 3.39 mm deeper than main's deepest half
 /// circle there; a 3 mm tangent arc would dip to R 10.421. No tangent
 /// arc or line into or out of the gap is written, with or without the
-/// stock: each pass keeps its plunge and lift, the note names the pass
-/// and the depth, and no centre stands nearer the axis than the lead-off
-/// program's.
+/// stock: with the stock each pass keeps its plunge and lift; without it
+/// only the leads past the bar's free ends are written. The note names
+/// the pass and the depth, and no centre stands nearer the axis than the
+/// lead-off program's.
 #[test]
 fn a_tangent_arc_or_line_into_the_gap_of_a_solid_bar_is_not_written_and_says_how_deep_it_would_dive() {
-    let solid = body(|_, _| 11.5, 0.0, 40.0, 1, 64);
+    let solid = body(|_, _| 11.5, -1.0, 41.0, 1, 64);
     let least = |p: &Toolpath| centres(p).iter().map(|c| c.x.hypot(c.y)).fold(f64::INFINITY, f64::min);
     let line = |l| RotaryLead::TangentLine { length: l };
     let arc = |r| RotaryLead::TangentArc { radius: r };
@@ -87,10 +91,16 @@ fn a_tangent_arc_or_line_into_the_gap_of_a_solid_bar_is_not_written_and_says_how
         let off = guided_with(&gapped(), (RotaryLead::None, links, 16.0), (0.0, 40.0), Some(&solid)).unwrap();
         for (lead, stock) in [(line(6.0), Some(&solid[..])), (line(2.5), None), (line(0.3), Some(&solid[..])), (arc(3.0), Some(&solid[..])), (arc(1.5), None)] {
             let on = guided_with(&gapped(), (lead, links, 16.0), (0.0, 40.0), stock).unwrap();
-            let bare = guided_with(&gapped(), (RotaryLead::None, links, 16.0), (0.0, 40.0), stock).unwrap();
-            assert_eq!(on.moves, bare.moves, "{links:?} {lead:?}: no lead is written");
-            assert!(says(&on, "0 lead-ins and 0 lead-outs written"), "{links:?} {lead:?}: {:?}", on.notes);
             assert!(least(&on) >= least(&off) - 1e-9, "{links:?} {lead:?}: a centre dives under the lead-off program's");
+            assert!(says(&on, "lead dives to R"), "{links:?} {lead:?}: {:?}", on.notes);
+            let inside = |p: &Toolpath| centres(p).into_iter().filter(|c| c.z > 1e-6 && c.z < 40.0 - 1e-6).count();
+            let bare = guided_with(&gapped(), (RotaryLead::None, links, 16.0), (0.0, 40.0), stock).unwrap();
+            if stock.is_some() {
+                assert_eq!(on.moves, bare.moves, "{links:?} {lead:?}: no lead is written");
+                assert!(says(&on, "0 lead-ins and 0 lead-outs written"), "{links:?} {lead:?}: {:?}", on.notes);
+            } else {
+                assert_eq!(inside(&on), inside(&bare), "{links:?} {lead:?}: no lead is written at the gap");
+            }
         }
         for (lead, deep) in [(line(6.0), "the 6.000 mm tangent line lead dives to R 7.031 mm"), (arc(3.0), "the 3.000 mm tangent arc lead dives to R 10.4")] {
             let on = guided_with(&gapped(), (lead, links, 16.0), (0.0, 40.0), Some(&solid)).unwrap();
@@ -135,16 +145,32 @@ fn a_tangent_line_past_a_held_end_is_not_written_and_says_why() {
     }
 }
 
-/// A free end and a stated window's end bound the leads the same way.
+/// The user's ruling on #8652: past a free end a tangent lead is
+/// written, as the half circle's is. On the bar (the passes ride R 12,
+/// the hop at R 22) the half circle that fits reaches 4.995 mm past the end,
+/// so a 1.5 mm arc or line is written past both free ends, every centre
+/// within that, and the program passes the swept-ball pin.
+/// A 6 mm line would reach farther and is not written; a stated window's
+/// end still bounds every lead.
 #[test]
-fn a_tangent_arc_or_line_past_a_free_end_or_the_window_end_is_not_written() {
-    for (lead, shape) in [(RotaryLead::TangentArc { radius: 1.5 }, "tangent arc"), (RotaryLead::TangentLine { length: 1.5 }, "tangent line")] {
-        let on = guided(&cylinder(), lead, RotaryGuidedLinks::OneWay, 22.0).unwrap();
-        let want = format!("pass 1 keeps its plunge - the {shape} lead-in is not written: the 1.500 mm {shape} lead reaches axial station -1.500 mm, 1.500 mm past the model's end at 0.000 mm");
-        assert!(says(&on, &want), "{shape}: {:?}", on.notes);
-        let win = guided_with(&cylinder(), (lead, RotaryGuidedLinks::OneWay, 22.0), (2.0, 38.0), None).unwrap();
-        assert!(says(&win, "past the stated axial window's end at 2.000 mm"), "{shape}: {:?}", win.notes);
-        assert!(says(&win, "0 lead-ins and 0 lead-outs written"), "{shape}: {:?}", win.notes);
+fn past_a_free_end_a_tangent_arc_or_line_is_written_as_far_as_the_half_circle_reaches() {
+    let past = |p: &Toolpath| centres(p).iter().map(|q| (-q.z).max(q.z - 40.0)).fold(f64::NEG_INFINITY, f64::max);
+    for links in [RotaryGuidedLinks::OneWay, RotaryGuidedLinks::BothWays] {
+        let off = guided(&cylinder(), RotaryLead::None, links, 22.0).unwrap();
+        assert!(past(&off) <= 1e-9, "{links:?}: the lead-off program stays within the ends");
+        for (lead, shape) in [(RotaryLead::TangentArc { radius: 1.5 }, "tangent arc"), (RotaryLead::TangentLine { length: 1.5 }, "tangent line")] {
+            let on = guided(&cylinder(), lead, links, 22.0).unwrap();
+            assert_ne!(on.moves, off.moves, "{links:?} {shape}: the leads are written");
+            assert!(!says(&on, "0 lead-ins and 0 lead-outs written") && !says(&on, "past the model's"), "{links:?} {shape}: {:?}", on.notes);
+            let reach = past(&on);
+            assert!(reach > 1.0 && reach <= 5.0 + 1e-6, "{links:?} {shape}: a lead reaches {reach} mm past a free end");
+            let win = guided_with(&cylinder(), (lead, links, 22.0), (2.0, 38.0), None).unwrap();
+            assert!(says(&win, "past the stated axial window's end at 2.000 mm"), "{links:?} {shape}: {:?}", win.notes);
+            assert!(says(&win, "0 lead-ins and 0 lead-outs written"), "{links:?} {shape}: {:?}", win.notes);
+        }
+        let long = guided(&cylinder(), RotaryLead::TangentLine { length: 6.0 }, links, 22.0).unwrap();
+        let want = "pass 1 keeps its plunge - the tangent line lead-in is not written: the 6.000 mm tangent line lead reaches axial station -6.000 mm, 6.000 mm past the model's free end at 0.000 mm - a lead reaches past a free end no farther than the half circle at its join, 4.995 mm";
+        assert!(says(&long, want), "{links:?}: {:?}", long.notes);
     }
 }
 

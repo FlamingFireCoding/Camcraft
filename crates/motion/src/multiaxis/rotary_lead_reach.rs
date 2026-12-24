@@ -10,6 +10,13 @@
 //! unproven. A lead that would is not written; the pass keeps its plunge
 //! or its lift and the note names the pass, the end and the reach.
 //!
+//! One end is let further (the user's ruling on #8652): at a FREE end of
+//! Rotary Guided - the model's own end, no stock stated past it, so not
+//! the chuck's side - a lead may reach past the end as far as the half
+//! circle that fits at its join already does, half the room between the
+//! join and the hop. A window's end and a held end stay strict, and
+//! Rotary Flow states no free end (`Reach::model`).
+//!
 //! The half circle is not read here: its program is the one it posted
 //! before #8079, bounded by the hop fit to about half the hop over the
 //! pass, and it stays bit for bit as it was.
@@ -47,6 +54,9 @@ pub(in crate::multiaxis) enum End {
     Held,
     /// The end of the stated axial window, inside the model.
     Window,
+    /// Rotary Guided's model end with no stock stated past it: a lead
+    /// may reach past it as far as the half circle at its join does.
+    Free,
 }
 
 impl End {
@@ -55,6 +65,7 @@ impl End {
             End::Model => "the model's end",
             End::Held => "the model's end, where the stock is held past it",
             End::Window => "the stated axial window's end",
+            End::Free => "the model's free end",
         }
     }
 }
@@ -82,7 +93,7 @@ impl Reach {
             } else if past {
                 End::Held
             } else {
-                End::Model
+                End::Free
             }
         };
         let (s_lo, s_hi) = stock.unwrap_or((model.0, model.1));
@@ -90,27 +101,33 @@ impl Reach {
     }
 
     /// Every station `vs` of a tangent arc or tangent line lead within
-    /// the span, or the reason (the farthest point past an end) it is
-    /// not. The half circle and no lead pass unread.
-    pub(in crate::multiaxis) fn holds(&self, lead: RotaryLead, vs: impl IntoIterator<Item = f64>) -> Result<(), String> {
+    /// the span - past a free end, within `free` mm of it - or the reason
+    /// (the point farthest past what is let) it is not. The half circle
+    /// and no lead pass unread.
+    pub(in crate::multiaxis) fn holds(&self, lead: RotaryLead, free: f64, vs: impl IntoIterator<Item = f64>) -> Result<(), String> {
         if !matches!(lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
             return Ok(());
         }
+        let let_past = |end: End| if end == End::Free { free.max(0.0) } else { 0.0 };
         let (mut worst, mut at) = (EPS, None);
         for v in vs {
             if v.is_nan() {
                 return Err(format!("the {} lead does not read an axial station", lead.name()));
             }
             for (past, end) in [(self.lo.0 - v, self.lo), (v - self.hi.0, self.hi)] {
-                if past > worst {
-                    (worst, at) = (past, Some((v, end)));
+                if past - let_past(end.1) > worst {
+                    (worst, at) = (past - let_past(end.1), Some((v, past, end)));
                 }
             }
         }
-        let Some((v, (e, what))) = at else { return Ok(()) };
+        let Some((v, past, (e, what))) = at else { return Ok(()) };
+        let law = if what == End::Free {
+            format!("a lead reaches past a free end no farther than the half circle at its join, {:.3} mm", let_past(what))
+        } else {
+            "a lead stays within the part's axial ends".to_string()
+        };
         Err(format!(
-            "the {:.3} mm {} lead reaches axial station {v:.3} mm, {worst:.3} mm past {} at {e:.3} mm - \
-             a lead stays within the part's axial ends",
+            "the {:.3} mm {} lead reaches axial station {v:.3} mm, {past:.3} mm past {} at {e:.3} mm - {law}",
             lead.size().unwrap_or(0.0),
             lead.name(),
             what.words()

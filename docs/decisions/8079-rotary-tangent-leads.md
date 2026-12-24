@@ -44,11 +44,23 @@
   axis through a held bar). Such a lead is not written: the pass keeps
   its plunge or lift, and the note names the pass, the end (the model's
   end, a held end where the stated stock goes on past it, or the window's
-  end) and the reach (`rotary_lead_reach.rs`). Rotary Guided's passes run
-  end to end, so a tangent arc or line is written there only where a pass
-  starts or ends inside the part (where an air gap splits the passes, for
-  one); at the part's ends each pass keeps its plunge and lift and
-  the note says so. On Rotary Flow a ring pass turns about the axis at
+  end) and the reach (`rotary_lead_reach.rs`). **The user's ruling on
+  #8652 (2026-12-24): on Rotary Guided tangent leads extend past the
+  part's free ends, the way the half circle already reaches past a free
+  end; they stay out of the chuck and fixture side.** So a free end - the
+  model's own end with no stock stated past it - lets a lead reach past
+  it as far as the half circle that fits at its join does: half the room
+  between the join and the hop (`0.5 * (hop - R_join)`; 4.995 mm for the 4 mm
+  ball on the R 10 bar under a R 22 hop). A held end (the stated stock
+  goes on past it, toward the chuck) and a stated window's end stay
+  strict. The floor, the swept-ball proof, the tool column, the keep-out
+  and the hop fit read the lead past the end as everywhere else. Chosen
+  over an unbounded reach because past a free end nothing is modelled
+  either, and the half circle's reach is the one main already writes
+  there; chosen over the strict end because the user ruled it. A model
+  with no stock stated cannot tell its chuck end from its free end: that
+  end is read as free, as main's half circle reads it; stating the stock
+  (or a window) keeps it strict. On Rotary Flow a ring pass turns about the axis at
   one station, so its leads cannot reach an end; a helical pass (a
   groove) also runs along the axis, so its leads at the first and last
   turns can, and they are bounded the same way (a 1 mm tangent arc off
@@ -78,8 +90,8 @@
   floor that reads the lead's points only (the shifted line above).
   Consequence: on Rotary Guided no tangent lead is written at an air gap
   (the pass meets the gap on its rounded edge); one is written where a
-  pass starts or ends on a level face inside the part, as where the guide
-  starts inside it.
+  pass starts or ends on a level face, as at a bar's free end (the ruling
+  above).
 - **Proof.** Every new shape runs through the same reads as the half
   circle, and the axial reach above: the hop-cylinder fit, the swept-ball proof
   (`rotary_lead::prove`, the `rotary_flow_guard::prove_path` law), the
