@@ -80,6 +80,12 @@ fn every_convicted_rapid_is_named_when_one_lies_on_another_s_line() {
     held_as_main(OpType::ProfileFinish, &mut head, &mut warns, &main, vec![Warning::RapidInStock { at: 0 }, Warning::RapidInStock { at: 2 }]).expect("held");
     assert_eq!(warns, vec![Warning::RapidInStock { at: 0 }, Warning::RapidInStock { at: 2 }]);
     assert!(kept_note(&head, 0).is_some_and(|n| n.contains("opening rapid, move 0")) && kept_note(&head, 2).is_some_and(|n| n.contains("exit rapid, move 2")), "{:?}", head.notes);
+    // A rapid the path makes twice (moves 2 and 4, the same line): each convicted one keeps its own index.
+    let mut twice = on_line();
+    twice.extend([mv(MoveKind::Feed, p(20.0, 10.85), p(40.0, 10.85)), mv(MoveKind::Rapid, p(40.0, 10.85), p(20.0, 10.85))]);
+    let (main2, mut head2, mut warns2) = (path(twice.clone()), path(twice), Vec::new());
+    held_as_main(OpType::ProfileFinish, &mut head2, &mut warns2, &main2, vec![Warning::RapidInStock { at: 2 }, Warning::RapidInStock { at: 4 }]).expect("held");
+    assert_eq!(warns2, vec![Warning::RapidInStock { at: 2 }, Warning::RapidInStock { at: 4 }]);
     // Shifted by one move, the two rapids tie at distance 0 for main's move 2: the shorter one stands.
     let mut moves = vec![mv(MoveKind::Feed, p(60.0, 10.85), p(48.0, 10.85))];
     moves.extend(on_line());
