@@ -29,8 +29,10 @@ the window's MCP host (the AI chat, an external MCP client,
 `camcraft-cli --ui`), and around the AI chat's Undo Turn. Because the
 status line is written over at the next click or agent call, the window
 also keeps the last move as its own toast with the from and to, which
-stays until it is closed (or a later move replaces it, or the document
-is switched). For every caller of an MCP tool (the MCP server, the
+stays until it is closed or a later move replaces it. Each document
+(tab) keeps its own notice and shows it again when switched back to; the
+serial a closed notice is remembered by is unique across the app, so one
+tab's close never hides another tab's notice. For every caller of an MCP tool (the MCP server, the
 window's live bridge and a script's `cam.call`) the check sits in the one
 tool dispatch (`mcp::tools::call`), so every tool's answer, `undo` and
 `redo` included, lists the origins it carried in `origins_moved` (absent
@@ -111,6 +113,10 @@ the program true without a new question for the user.
 - The note on the status line alone (round 4). An agent's next call
   (even a read) writes the status over within a frame; the origin toast
   keeps the words until the person closes it.
+- A notice serial counted per document (round 5). The toast keeps a
+  closed notice's serial under one id for the app, so a new document's
+  first move (serial 1 again) stayed hidden after another document's
+  first notice was closed; the serial is now unique across the app.
 
 **Not covered here.** A model-bounds anchor (following a moved model) is
 not stored. A corner anchor on a cylinder goes to the corner of its

@@ -340,3 +340,33 @@ fn the_origin_notice_stays_until_it_is_closed() {
     h.run_steps(2);
     assert!(shows(&h, told), "the same move told again shows again");
 }
+
+/// #8281 r6 (the pre-review's U14): the toast remembers a closed notice by
+/// its serial, under one id for the whole app, and each document (tab)
+/// has its own notice. Another document's first move (a fresh notice,
+/// told once) still shows after the first document's notice was closed,
+/// and switching back to the first does not show its closed notice again.
+#[test]
+fn a_closed_notice_does_not_hide_another_documents_notice() {
+    let mut h = shell_harness();
+    h.run();
+    let a = "G54 moved with the stock from X0.000 Y0.000 Z0.000 to X1.000 Y0.000 Z0.000";
+    h.state_mut().state.origin_notice.tell(&[a.to_owned()]);
+    h.run_steps(2);
+    assert!(shows(&h, a), "the first document's notice shows");
+    let (_, spot) = solidcraft_ui_registry::handles(ORIGIN_CLOSE).into_iter().next().expect("the notice's close");
+    let close = h.query_all_by_role(egui::accesskit::Role::Button).find(|n| n.rect().contains(spot)).expect("the close button");
+    close.click();
+    h.run_steps(2);
+    assert!(!shows(&h, a), "its close ends it");
+    // Another document's own notice (File > New installs a fresh State).
+    let b = "G55 moved with the stock from X5.000 Y0.000 Z0.000 to X9.000 Y0.000 Z0.000";
+    let first = std::mem::take(&mut h.state_mut().state.origin_notice);
+    h.state_mut().state.origin_notice.tell(&[b.to_owned()]);
+    h.run_steps(2);
+    assert!(shows(&h, b), "another document's first move shows after the first document's close");
+    // Back on the first document: its notice stays closed.
+    h.state_mut().state.origin_notice = first;
+    h.run_steps(2);
+    assert!(!shows(&h, a) && !shows(&h, b), "the closed notice stays closed on its own tab");
+}

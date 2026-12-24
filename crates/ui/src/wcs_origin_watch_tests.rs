@@ -5,7 +5,8 @@
 //! the status line for its posted word. Round 4: the frame's batch (the
 //! Stock page's Fit is two queued commands) and an agent's calls through
 //! the window's MCP host are watched too. Round 5: the origin notice keeps
-//! the words after the next agent call writes the status over.
+//! the words after the next agent call writes the status over. Round 6:
+//! a command that carries two origins names both in the notice.
 //! Provenance: our own tests over our own page logic; no vendor material.
 
 use camcraft_app::model;
@@ -241,4 +242,29 @@ fn the_next_agent_call_keeps_the_origin_notice() {
     agent(&mut st, &tx, "undo", serde_json::json!({}));
     assert_eq!(st.origin_notice.text(), FROM_10, "the undo's move replaces it");
     assert_ne!(st.origin_notice.serial(), serial, "a new tell shows again after a close");
+}
+
+/// R6 NIT (the pre-review's U4): one part move carries two origins (two
+/// setups, each with its own stock made from the part and its own G54 on
+/// a corner of it); the status and the notice name both, from and to,
+/// joined by "; ".
+#[test]
+fn a_move_that_carries_two_origins_names_both_in_the_notice() {
+    let mut st = State::new();
+    let block = camcraft_app::geometry::cube(camcraft_app::geometry::Point3::ZERO, camcraft_app::geometry::Point3::new(50.0, 30.0, 10.0));
+    st.history.execute(&st.world, camcraft_app::commands::ImportModel::from_mesh("Block", block));
+    let (tx, inbox) = camcraft_app::mcp::Inbox::channel();
+    st.mcp = Some(inbox);
+    for (setup, point) in [("A", "min"), ("B", "max")] {
+        agent(&mut st, &tx, "add_setup", serde_json::json!({ "name": setup }));
+        agent(&mut st, &tx, "set_stock", serde_json::json!({ "from_model": "Block" }));
+        let placed = agent(&mut st, &tx, "set_wcs", serde_json::json!({ "stock_point": { "x": point, "y": point, "z": "max" } }));
+        assert!(placed.get("stock_anchor").is_some(), "{setup} anchored: {placed}");
+    }
+    st.pending.push_back(CommandKind::MoveModel { name: "Block".into(), pos: [10.0, 0.0, 0.0], roll_deg: 0.0, pitch_deg: 0.0, yaw_deg: 0.0 });
+    settle(&mut st);
+    let a = "G54 moved with the stock from X0.000 Y0.000 Z10.000 to X10.000 Y0.000 Z10.000";
+    let b = "G54 moved with the stock from X50.000 Y30.000 Z10.000 to X60.000 Y30.000 Z10.000";
+    assert_eq!(st.origin_notice.text(), format!("{b}; {a}"), "both origins, B's first (by entity name)");
+    assert!(st.status.ends_with(&format!("; {b}; {a}")), "{}", st.status);
 }

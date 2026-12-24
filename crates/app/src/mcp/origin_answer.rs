@@ -29,3 +29,7 @@ pub(super) fn watched(env: &mut Env, call: impl FnOnce(&mut Env) -> Result<Value
         Err(e) => Err(format!("{e} ({} moved with the stock)", moved.join(", "))),
     }
 }
+
+#[cfg(test)]
+#[path = "origin_answer_tests.rs"]
+mod tests;
