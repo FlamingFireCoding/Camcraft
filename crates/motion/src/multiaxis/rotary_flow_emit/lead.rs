@@ -13,7 +13,7 @@
 //! moves back across on it. So every point of a lead stands at or under
 //! the cylinder the tool came down from, as the index's own moves do
 //! (`across`). No point of these shapes may stand past the part's axial
-//! ends, and no point of a tangent line nearer the axis than its join
+//! ends, and no move of them nearer the axis than the join
 //! (`rotary_lead::reach`). The half circle's moves are the ones it
 //! posted before.
 //!
@@ -96,7 +96,8 @@ impl Emitter<'_> {
         let next = self.cut_pose(c1, c1 - c0).map_err(|e| e.to_string())?;
         // #8079: across the plunge's cylinder, over the lead's start.
         let across = self.across_to(l.lead, c0, top, pts.first().copied(), cyl)?;
-        self.within(l, c0, across.iter().chain(&pts))?;
+        let path: Vec<Point3> = across.iter().chain(&pts).copied().collect();
+        self.within(l, c0, &path, &path)?;
         let mut chain = Vec::with_capacity(pts.len() + across.len() + 3);
         chain.push((top, air));
         // #7342: leaning, the tool turns at `top`, in the air (`lead`).
@@ -158,7 +159,8 @@ impl Emitter<'_> {
             // short of `top`.
             pts.extend(self.across_to(l.lead, last, top, pts.last().copied(), c)?.into_iter().rev());
         }
-        self.within(l, last, &pts)?;
+        let path: Vec<Point3> = std::iter::once(last).chain(pts.iter().copied()).collect();
+        self.within(l, last, &pts, &path)?;
         let mut chain = Vec::with_capacity(pts.len() + 2);
         chain.push((last, pose));
         chain.extend(pts.iter().map(|&q| (q, pose)));
@@ -219,21 +221,30 @@ impl Emitter<'_> {
         (lo <= hi).then_some((lo, hi))
     }
 
-    /// #8079: every point of a tangent arc or line lead within the
-    /// stated axial span, and no point of a tangent line nearer the axis
-    /// than its `join` with the pass ([`floor`], round 2's blocker).
-    fn within<'p>(&self, l: LeadRead<'_>, join: Point3, pts: impl IntoIterator<Item = &'p Point3> + Clone) -> Result<(), String> {
+    /// #8079: every point `pts` of a tangent arc or line lead within the
+    /// stated axial span, and no move of its `path` (its moves in order,
+    /// from the join on a lead-out) nearer the axis than its `join` with
+    /// the pass ([`floor`], round 2's blocker).
+    fn within(&self, l: LeadRead<'_>, join: Point3, pts: &[Point3], path: &[Point3]) -> Result<(), String> {
         if let Some(reach) = l.reach {
-            reach.holds(l.lead, pts.clone().into_iter().map(|&q| cyl_of(self.ax, self.basis, q).0))?;
+            reach.holds(l.lead, pts.iter().map(|&q| cyl_of(self.ax, self.basis, q).0))?;
         }
-        floor(l.lead, self.off_axis(join), pts.into_iter().map(|&q| self.off_axis(q)))
+        let low = path.windows(2).map(|w| self.off_axis(w[0], w[1]));
+        floor(l.lead, self.off_axis(join, join), low)
     }
 
-    /// The distance of the ball centre `q` from the axis line.
-    fn off_axis(&self, q: Point3) -> f64 {
-        let w = q - self.ax.origin;
-        let w = w - scale(self.ax.dir, w.dot(self.ax.dir));
-        w.dot(w).sqrt()
+    /// The least distance from the axis line of the straight move `a`
+    /// to `b` of the ball centre.
+    fn off_axis(&self, a: Point3, b: Point3) -> f64 {
+        let flat = |q: Point3| {
+            let w = q - self.ax.origin;
+            w - scale(self.ax.dir, w.dot(self.ax.dir))
+        };
+        let (p, d) = (flat(a), flat(b) - flat(a));
+        let dd = d.dot(d);
+        let t = if dd > 1e-24 { (-p.dot(d) / dd).clamp(0.0, 1.0) } else { 0.0 };
+        let q = add(p, scale(d, t));
+        q.dot(q).sqrt()
     }
 
     /// #8079: the point of the `cyl` cylinder over a tangent arc or

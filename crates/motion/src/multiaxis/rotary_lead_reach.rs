@@ -18,13 +18,13 @@
 //! where a pass starts or ends on the rounded edge of an air gap, its
 //! tangent points in toward the axis, and a tangent line run along it
 //! goes as deep as its length allows, into stock that may stand in the
-//! gap and that no proof reads. So no ball centre of a tangent line may
-//! stand nearer the axis than its join's ball centre ([`floor`]). Along
-//! a ring, a groove or a bar's face the tangent is level and a line
-//! stands at `hypot(R, s) >= R`, so the floor never fires there. The
-//! tangent arc is not read by it: its circle is the half circle's own
-//! circle (the same centre, `r` off the join), so it goes no deeper than
-//! the half circle of its radius that main writes there.
+//! gap and that no proof reads; a tangent arc there dips by up to its
+//! radius. So no move of a tangent arc or line may come nearer the axis
+//! than its join with the pass ([`floor`]), read over each move, not only
+//! at its ends: a straight move between two points that stand over the
+//! join can still pass under it. Along a ring, a groove or a bar's face
+//! the tangent is level and every move of either shape stands at or over
+//! the join, so the floor never fires there.
 //!
 //! Provenance: our own code (#8079); no vendor material consulted.
 
@@ -118,12 +118,12 @@ impl Reach {
     }
 }
 
-/// #8079 (round 2's blocker): every ball centre of a tangent line lead,
-/// at its distance `rs` from the axis, stands at or over its join's
-/// distance `join`; or the reason (the deepest point) it does not. The
-/// tangent arc, the half circle and no lead pass unread.
+/// #8079 (round 2's blocker): every move of a tangent arc or line lead,
+/// at its least distance `rs` from the axis, stands at or over its join's
+/// distance `join`; or the reason (the deepest move) it does not. The
+/// half circle and no lead pass unread.
 pub(in crate::multiaxis) fn floor(lead: RotaryLead, join: f64, rs: impl IntoIterator<Item = f64>) -> Result<(), String> {
-    if !matches!(lead, RotaryLead::TangentLine { .. }) {
+    if !matches!(lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
         return Ok(());
     }
     let mut low = join;
@@ -138,7 +138,7 @@ pub(in crate::multiaxis) fn floor(lead: RotaryLead, join: f64, rs: impl IntoIter
     }
     Err(format!(
         "the {:.3} mm {} lead dives to R {low:.3} mm, {:.3} mm nearer the axis than its join with the pass at R {join:.3} mm - \
-         a tangent line stays at or over its join's radius, as stock no proof reads may stand under it",
+         a lead stays at or over its join's radius, as stock no proof reads may stand under it",
         lead.size().unwrap_or(0.0),
         lead.name(),
         join - low

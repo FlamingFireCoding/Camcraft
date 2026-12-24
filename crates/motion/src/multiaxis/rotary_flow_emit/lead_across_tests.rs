@@ -206,3 +206,23 @@ fn the_tool_column_reads_the_move_across() {
     let why = open_in(&model).err().expect("the tool column reads the move across");
     assert!(!why.contains("would gouge"), "the ball clears the plate; the column does not: {why}");
 }
+
+/// Round 2's blocker, read over each move: a pass whose first chord
+/// climbs off R 9 at 0.1 rad. The 3 mm line back along it starts at R
+/// 9.198, over the join, but passes R 8.955 on its way in, under it. The
+/// floor reads the move's nearest point, so the lead is not written.
+#[test]
+fn a_tangent_line_whose_ends_stand_over_the_join_but_whose_middle_dips_under_it_is_refused() {
+    let ax = axis();
+    let b = basis(&ax).unwrap();
+    let c = AxisControl::default();
+    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None };
+    let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0);
+    let t = Point3::new(0.0, 0.1_f64.sin(), 0.1_f64.cos());
+    let pass: Vec<Point3> = (0..3).map(|k| Point3::new(0.0, 9.0 + 0.5 * f64::from(k) * t.y, 0.5 * f64::from(k) * t.z)).collect();
+    e.aim(&pass).unwrap();
+    let why = e.plan_in(read, &pass, HOP).err().expect("the line dips under its join");
+    assert!(why.contains("the 3.000 mm tangent line lead dives to R 8.955 mm") && why.contains("at R 9.000 mm"), "{why}");
+    let start = Point3::new(0.0, 9.0 - 3.0 * t.y, -3.0 * t.z);
+    assert!(rho(start) > 9.19, "the line's start stands over the join: R {}", rho(start));
+}
