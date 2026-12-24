@@ -1,0 +1,53 @@
+## #8782 - Path kernel: an entry goes down in rapid to a feed height only where the caller proved the column free
+
+**What was decided.** The converter from a kernel plan to a toolpath
+(`camcraft_motion::kernel_emit`, one shared stage) takes an optional proof
+of the columns under the entries, `FreeColumns`, through a new entry point
+`emit_levels_proved`. `emit_levels` and `emit_plan` are unchanged and pass
+no proof.
+
+- The proof is a function `floor_at(xy) -> Option<f64>` and a gap. The
+  floor is the lowest setup Z that the tool tip may reach on the straight
+  way down over `xy` with no part of the tool assembly (cutter, shank,
+  holder) touching the stock that is left after the earlier operations, a
+  jaw or a clamp. `None` means "not proved".
+- With the proof, an entry goes from the clearance height straight down in
+  rapid over its first point, to `floor + gap`, but never under that first
+  point (the approach of the entry, which the entry stage keeps at or above
+  the stock top). The rest of the way is fed, as before.
+- Without the proof, with `None`, with a floor that is not a finite number,
+  or when `floor + gap` is not under the clearance height, the descent is
+  fed from the clearance height as before. A gap that is not a positive
+  finite number is refused by name (`BAD_FEED_GAP`).
+- The move rule of the module doc changes in one place: a rapid along the
+  tool axis may go down only in the descent of an entry, to that height.
+
+**Why.** The issue asks for a rapid to a feed height only where the way down
+is proved free of stock, jaws and clamps; the converter itself knows none
+of these. The caller (a recipe) is the one that holds the stock model, the
+rest stock and the fixtures, so the proof comes from the caller, and the
+converter only applies it and keeps every rule it had. Without a proof the
+output is byte for byte the output of `main`, so no operation's output
+moves in this PR (no app output change, no stamp salt).
+
+**Considered and dropped.**
+- The stock top plus a fixed offset, as the old planner does
+  (`Approach::plunge_height`, 2 mm): it checks no rest stock, no higher side
+  of the stock and no jaw, which the issue's "Done means" names. Dropped.
+- Building the proof inside the converter from the stock and the fixtures:
+  the converter would need the stock model, the rest grid and the fixture
+  boxes, a new dependency of a shared stage on the simulator. Dropped; the
+  recipes that have them pass the floor.
+- A rapid under the entry's first point (down to the floor plus the gap
+  when that is under the approach): the approach is the proved air of the
+  entry stage, and the moves under it belong to the entry. Dropped.
+
+**Not done here (follow-ups).** No recipe passes a proof yet, so no
+operation gets faster with this PR alone. V2 Pocket and V2 Adaptive can
+pass a floor built from the simulated rest stock and the fixture boxes
+(`finishing3d::StockCeiling::cylinder_at` and `fixture::cylinder_hits_box`
+read the same things) in their own recipe PRs.
+
+**Cost to change later.** Small: one optional argument of the converter.
+A recipe that passes a wrong floor would make a rapid end in material, so
+each recipe PR that passes one needs its own law test against its stock.

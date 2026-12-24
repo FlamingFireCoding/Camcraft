@@ -8,7 +8,12 @@
 //! The move rules (the safety floor of this code: it writes the moves that
 //! are posted):
 //! - A lateral rapid only at or above the clearance height. A rapid along
-//!   the tool axis goes only up (the retract of a lift or an exit).
+//!   the tool axis goes only up (the retract of a lift or an exit), except
+//!   the descent of an entry to its feed height: straight down over the
+//!   entry's first point, to the gap above the floor of the column that the
+//!   caller proved free of stock, jaws and clamps ([`FreeColumns`], #8782),
+//!   never under that first point. Without the proof the descent is fed
+//!   from the clearance height.
 //! - Below the stock top only the moves of a step that the plan proved: a
 //!   cut, a stay-down link, the descent and lead of an entry, the lead-out
 //!   of an exit. Each step must start where the tool stands.
@@ -36,6 +41,9 @@ mod arcs;
 mod entry_arcs;
 #[cfg(test)]
 mod entry_tests;
+mod feed_height;
+#[cfg(test)]
+mod feed_height_tests;
 #[cfg(test)]
 mod finish_tests;
 mod pen;
@@ -48,6 +56,7 @@ use crate::cl::Toolpath;
 use camcraft_pathkernel::WorkPlane;
 use camcraft_pathkernel::plan::{Plan, Step};
 
+pub use feed_height::{BAD_FEED_GAP, FreeColumns};
 use pen::Pen;
 
 /// Refusal reason: heights that are not finite, or a clearance under the stock top.
@@ -241,7 +250,18 @@ pub fn emit_plan(plan: &Plan, plane: WorkPlane, h: EmitHeights, f: EmitFeeds) ->
 /// move from one level to the next is the exit of the one and the entry of
 /// the next, through the clearance height.
 pub fn emit_levels(levels: &[LevelPlan<'_>], h: EmitHeights, f: EmitFeeds) -> Result<Emitted, EmitRefusal> {
-    let mut pen = Pen::new(h, f);
+    emit(levels, h, f, None)
+}
+
+/// [`emit_levels`] with the caller's proof of the entry columns (#8782):
+/// each entry goes down in rapid to the feed height where its column is
+/// proved free, and feeds the rest of the way as without the proof.
+pub fn emit_levels_proved(levels: &[LevelPlan<'_>], h: EmitHeights, f: EmitFeeds, columns: &FreeColumns<'_>) -> Result<Emitted, EmitRefusal> {
+    emit(levels, h, f, Some(columns))
+}
+
+fn emit(levels: &[LevelPlan<'_>], h: EmitHeights, f: EmitFeeds, columns: Option<&FreeColumns<'_>>) -> Result<Emitted, EmitRefusal> {
+    let mut pen = Pen::new(h, f, columns);
     for (li, level) in levels.iter().enumerate() {
         pen.set_plane(level.plane).map_err(|e| e.at(li, None))?;
         for (si, step) in level.plan.steps().iter().enumerate() {

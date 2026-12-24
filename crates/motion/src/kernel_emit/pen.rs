@@ -8,6 +8,7 @@ mod finish_lap;
 
 use super::arcs::arc_runs;
 use super::entry_arcs::{self, ArcSpec};
+use super::feed_height::FreeColumns;
 use super::{
     APPROACH_IN_MATERIAL, AXIS_NOT_NORMAL, CUT_DROPPED, ENDS_DOWN, ENTRY_NOT_CLEAR, EXIT_UNDER_CLEARANCE, EmitFeeds, EmitHeights,
     EmitRefusal, Emitted, NOT_FINITE, NOT_SETUP_XY, STEP_NOT_DOWN, STEP_OFF_TOOL,
@@ -87,9 +88,11 @@ impl Frame {
     }
 }
 
-pub(super) struct Pen {
+pub(super) struct Pen<'a> {
     h: EmitHeights,
     f: EmitFeeds,
+    /// The caller's proof of the entry columns (#8782); none: feed down.
+    columns: Option<&'a FreeColumns<'a>>,
     frame: Option<Frame>,
     b: Option<PathBuilder>,
     state: State,
@@ -101,9 +104,9 @@ fn near3(a: Point3, b: Point3) -> bool {
     (a.x - b.x).abs() <= EMIT_TOL && (a.y - b.y).abs() <= EMIT_TOL && (a.z - b.z).abs() <= EMIT_TOL
 }
 
-impl Pen {
-    pub(super) fn new(h: EmitHeights, f: EmitFeeds) -> Self {
-        Self { h, f, frame: None, b: None, state: State::Clear, tally: LinkTally::default(), out: Emitted::default() }
+impl<'a> Pen<'a> {
+    pub(super) fn new(h: EmitHeights, f: EmitFeeds, columns: Option<&'a FreeColumns<'a>>) -> Self {
+        Self { h, f, columns, frame: None, b: None, state: State::Clear, tally: LinkTally::default(), out: Emitted::default() }
     }
 
     pub(super) fn set_plane(&mut self, plane: WorkPlane) -> Result<(), EmitRefusal> {
@@ -204,9 +207,10 @@ impl Pen {
         Ok(())
     }
 
-    /// An entry: a rapid at the clearance height over the first point, the
-    /// move down to it, the approach (at or above the stock top), then the
-    /// exact arcs of the entry when it has them (#7438), else the proved
+    /// An entry: a rapid at the clearance height over the first point, a
+    /// rapid down to the feed height where the caller proved the column
+    /// free (#8782, [`FreeColumns`]), the move down to it, the approach (at
+    /// or above the stock top), then the exact arcs of the entry when it has them (#7438), else the proved
     /// descent (at the ramp feed for a helix or a ramp, else at the plunge
     /// feed) and the lead at the cut feed.
     pub(super) fn entry(&mut self, e: &Entry) -> Result<(), EmitRefusal> {
@@ -224,7 +228,11 @@ impl Pen {
         };
         let clear = self.h.clearance_z();
         let at_z = self.at().map_or(clear, |a| a.z).max(clear);
-        self.builder(first).push(MoveKind::Rapid, Point3::new(first.x, first.y, at_z), None);
+        let over = Point3::new(first.x, first.y, at_z);
+        self.builder(first).push(MoveKind::Rapid, over, None);
+        if let Some(z) = self.columns.and_then(|c| c.rapid_stop(over, first)) {
+            self.builder(first).push(MoveKind::Rapid, Point3::new(first.x, first.y, z), None);
+        }
         for p in &approach {
             self.air_move(*p);
         }
