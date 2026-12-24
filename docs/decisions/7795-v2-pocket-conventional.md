@@ -29,13 +29,25 @@
   scoped salt `stamp_7795` (inside the same V2 branch of `stamp_full`)
   marks the same pockets: a path made before this change reads Stale once.
   Under the old planner no stamp changes.
-- **Test setups.** Four setups roughed with the old planner beside a V2
+- **Ends a workaround of #7793.** `7793-v2-pocket-stock.md` (lines 61-67)
+  named conventional milling as a way to keep a v1 roughing current under
+  V2 when V2 refuses its outline only (islands, sharp corners; the stamp
+  reads the settings, not the outline). A conventional pocket now passes
+  `pocket_v2_settings`, so that roughing reads Stale under V2 as a climb one
+  does, and V2 refuses its outline by name. The way out is now `DEBUGGING V2
+  PATHS` off, or Pass start Outside, which V2 refuses by name (#7794). That
+  record is not edited here: a decision file is edited by its own PR.
+- **Test setups.** Five setups roughed with the old planner beside a V2
   Contour, and they kept that path current by conventional milling, which
-  V2 refused (`planner_compare`, `planner_compare::outside`,
-  `mcp_planner`, `v2_mark`; and the pin
-  `a_v1_roughing_that_v2_refuses_stays_current_under_v2`). They now set
-  `pass_start` to Inside, which V2 still refuses by name (#7794). The
-  record of `7793-v2-pocket-stock.md` named conventional milling for this.
+  V2 refused: `planner_compare`, `planner_compare::outside`, `mcp_planner`,
+  `v2_mark` and the pin `a_v1_roughing_that_v2_refuses_stays_current_under_v2`
+  (`planner_compare_pocket_stamp`). They now set `pass_start` to Outside,
+  which V2 refuses by name (#7794) for a lasting reason (a full-width slot
+  at the wall); Inside might be planned by #7794. The stock pin
+  `planner_compare_pocket_stock::a_v2_roughing_with_stock_to_leave_carries_the_v2_contour_of_its_wall`
+  is the sixth change: it resets `pass_start` to Auto, so that V2 plans its
+  roughing. The record of `7793-v2-pocket-stock.md` named conventional
+  milling for this.
 
 **Why.** The issue's "Done means": V2 plans the option, and a comparison
 law reads no gouge and no uncut stock. Rest machining and corner relief are

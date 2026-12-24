@@ -140,3 +140,59 @@ fn conventional_milling_is_a_setting_that_v2_plans() {
     let rows = PocketParams { strategy: PocketStrategy::Zigzag, ..params(false, 0.0) };
     assert!(!pocket_v2_settings(&rows, &CornerRelief::default()), "the rows stay refused");
 }
+
+/// #7795: each ring that the adapter cuts is the cut that the recipe read
+/// (`plan.cuts`, the ring closed by its first point), without that closing
+/// point and from any start of the same ring: the adapter adds no point and
+/// drops none. A closed cut that kept its repeated point would put one
+/// point in the ring twice.
+#[test]
+fn the_adapter_cuts_each_ring_as_the_recipe_read_it() {
+    use camcraft_pathkernel::plan::Step;
+    for climb in [true, false] {
+        let p = params(climb, 0.0);
+        let pts = (0..128).map(|i| f64::from(i) * std::f64::consts::TAU / 128.0).map(|a| Point2::new(WALL * a.cos(), WALL * a.sin())).collect();
+        let walls = Region::new(vec![Ring::new(pts).expect("loop")]).expect("region");
+        let kind = kind_of(&p, &walls).expect("kind");
+        let r = p.tool_diameter * 0.5;
+        let selection = selection_of_area(&walls).expect("selection");
+        let tool = ToolShape::disc(r, 0.0, false, p.top_z - p.bottom_z + r).expect("tool");
+        let bounds = Bounds::new(None, Region::empty(), p.top_z, p.bottom_z).expect("bounds");
+        let material = MaterialChoice::new(p.links.ramp_angle, Some(p.helix_radius)).expect("material");
+        let choice = EntryChoice::new(EntryKind::Helix, 0.0, vec![]).expect("choice").with_material(material);
+        let lead = LeadIn::new(LeadKind::Arc, r, std::f64::consts::FRAC_PI_2).expect("lead");
+        let z = -2.0;
+        let heights = Heights::new(p.top_z - z, HELIX_AIR.min(p.clearance_z - p.top_z), p.clearance_z - z).expect("heights");
+        let recipe = PocketRecipe {
+            engine: PlannerEngine::New,
+            kind,
+            selection: &selection,
+            bounds: &bounds,
+            plane: WorkPlane::setup_xy(z).expect("plane"),
+            tool,
+            leave: V2_FINISH_ALLOWANCE,
+            step: p.tiling_step(),
+            start: 0.0,
+            tol: PLAN_TOLERANCE,
+            entry: &choice,
+            entry_stage: EntryStage::new(heights, ArcChoice::new(r, 90.0).expect("arc"), FIT_TOL).expect("entry stage"),
+            stock: &Solid,
+            leads: SpiralLeads { lead_in: lead, out_radius: r, lift: 0.0, overlap: 0.0 },
+            link: LinkPolicy::StayWhereProved,
+            direction: if climb { Direction::Climb } else { Direction::Conventional },
+        };
+        let plan = done(pocket_recipe(&recipe).expect("recipe")).expect("done").0;
+        let clearing = region(&selection, MaterialSide::Inside, &bounds, recipe.plane, tool, V2_FINISH_ALLOWANCE).expect("clearing");
+        let made = steps(&plan, &clearing, heights, &choice, tool).expect("steps");
+        // The flat circle of the helix comes first; the rings follow in order.
+        let rings: Vec<Vec<Point2>> = made.steps().iter().filter_map(|s| if let Step::Cut(c) = s { Some(c.curve().pts().iter().map(|q| q.at()).collect()) } else { None }).skip(1).collect();
+        assert!(!plan.cuts.is_empty() && rings.len() == plan.cuts.len(), "one ring for each cut: {} {}", rings.len(), plan.cuts.len());
+        for (k, (ring, cut)) in rings.iter().zip(&plan.cuts).enumerate() {
+            let open = &cut[..cut.len() - 1];
+            assert_eq!(ring.len(), open.len(), "ring {k} (climb {climb}) has the points of its cut, no more");
+            let same = |a: &Point2, b: &Point2| (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9;
+            let from = open.iter().position(|q| same(q, &ring[0])).expect("the ring starts on a point of its cut");
+            assert!(ring.iter().enumerate().all(|(i, q)| same(q, &open[(from + i) % open.len()])), "ring {k} (climb {climb}) is its cut, in order");
+        }
+    }
+}

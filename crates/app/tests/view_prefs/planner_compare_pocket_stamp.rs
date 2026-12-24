@@ -31,7 +31,7 @@ fn a_v1_roughing_that_v2_refuses_stays_current_under_v2() {
     assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
     let (world, mut h) = job(0.0, TOP, |p| {
         if let OpParams::Pocket { pass_start, .. } = p {
-            *pass_start = PassStart::Inside;
+            *pass_start = PassStart::Outside;
         }
     });
     v1(&world, &mut h);

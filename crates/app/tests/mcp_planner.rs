@@ -86,7 +86,7 @@ fn project_file(tag: &str) -> PathBuf {
         (*clearance_z, *top_z, *bottom_z) = (Height::fixed(20.0), Height::fixed(8.0), Height::fixed(FLOOR));
         *retract_z = Some(Height::fixed(10.0));
         (*stepdown, *stock_to_leave, *stepover) = (5.0, 0.2, 2.0);
-        *pass_start = PassStart::Inside; // pass start Inside, which V2 refuses (#7794): its v1 path stays current beside a V2 Contour
+        *pass_start = PassStart::Outside; // pass start Outside, which V2 refuses (#7794): its v1 path stays current beside a V2 Contour
     }
     h.execute(&world, CreateOperation::new(&world, "Rough", TOOL, src.clone(), p).expect("rough"));
     h.execute(&world, GenerateOperation::new(&world, "Rough").expect("generate the roughing"));

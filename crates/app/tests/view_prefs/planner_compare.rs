@@ -185,8 +185,8 @@ fn pocket_job(rough: Option<&str>, block: Mesh) -> (World, History) {
         if let OpParams::Pocket { clearance_z, retract_z, top_z, bottom_z, stepdown, stock_to_leave, stepover, pass_start, .. } = &mut p {
             (*clearance_z, *top_z, *bottom_z) = (Height::fixed(20.0), Height::fixed(8.0), Height::fixed(FLOOR));
             *retract_z = Some(Height::fixed(10.0));
-            // A set pass start: V2 refuses it (#7794), so its v1 path stays current beside a V2 Contour.
-            (*stepdown, *stock_to_leave, *stepover, *pass_start) = (5.0, 0.2, 2.0, PassStart::Inside);
+            // A set pass start (Outside): V2 refuses it (#7794), so its v1 path stays current beside a V2 Contour.
+            (*stepdown, *stock_to_leave, *stepover, *pass_start) = (5.0, 0.2, 2.0, PassStart::Outside);
         }
         h.execute(&world, CreateOperation::new(&world, "Op0", rough, src.clone(), p).expect("rough"));
         h.execute(&world, GenerateOperation::new(&world, "Op0").expect("generate the roughing"));
