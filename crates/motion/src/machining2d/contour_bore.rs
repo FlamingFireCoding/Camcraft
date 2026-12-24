@@ -27,7 +27,7 @@ use super::descent::{Lvl, dive_link, feed_down, substituted_dive};
 use super::descent_dive::dive_point;
 use super::descent_pass_room::{along_pass, links_to};
 use super::slots::chord_clears;
-use super::start_plane::{lifted_from, lifted_or_fed, lifted_ramp_top};
+use super::start_plane::{lifted_from, lifted_or_fed, lifted_or_fed_over, lifted_ramp_top};
 
 /// One bore-side descent's level facts.
 pub(super) struct BoreStep {
@@ -60,6 +60,7 @@ pub(super) fn bore_entry(
     lead: &[Seg],
     walk: &[Seg],
     arc_opened: &mut Option<OpenedArc>,
+    zigged: &mut bool,
 ) -> Option<Point2> {
     let Engage { p, center, cert, plan, m, .. } = *eng;
     let a = &p.links.approach;
@@ -190,6 +191,13 @@ pub(super) fn bore_entry(
                 let col = (!(s.first || prev_z >= p.clearance_z)).then(|| ChordColumn::new(b.moves(), &path, st, e2, prev_z, p.entry_top()));
                 chord_within_step(st, e2, zf, z, mat_top - z, p.tool_diameter, |q| col.as_ref().map_or(mat_top, |c| c.top(q)))
             };
+            // #8398 follow-up: where the zig-zag or the fed stand-in takes a
+            // lower level instead of the chord, no chord cut the core away
+            // first, and it stands at the stock's top. A traverse plane
+            // under that top plus the plunge height rises over the tool,
+            // crosses there and comes down on the lead-in's start
+            // (`over_core`).
+            let hop = over_core(p, tz);
             let go = |b: &mut PathBuilder, leg: Point2, zf: f64| {
                 if within_angle(st, e2, zf - z, angle) && thin(b, zf) {
                     let cz = b.at().z;
@@ -198,13 +206,31 @@ pub(super) fn bore_entry(
                     }
                     b.push(MoveKind::Rapid, Point3::new(st.x, st.y, zf), None);
                     b.push(MoveKind::Feed, Point3::new(e2.x, e2.y, z), Some(fd));
-                    Some((st, None))
+                    Some((st, (None, false)))
                 } else {
-                    zig_segs_onto(b, e2, lead, walk, leg, tz, zf, z, angle, a.ramp_max_len, p.tolerance, fd).then_some((e2, None))
+                    let cur = b.at();
+                    let ok = if hop > cur.z && (leg.x != e2.x || leg.y != e2.y) {
+                        let mut t = b.clone();
+                        t.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
+                        let ok = zig_segs_onto(&mut t, e2, lead, walk, leg, hop, zf, z, angle, a.ramp_max_len, p.tolerance, fd);
+                        if ok {
+                            *b = t;
+                        }
+                        ok
+                    } else {
+                        zig_segs_onto(b, e2, lead, walk, leg, tz, zf, z, angle, a.ramp_max_len, p.tolerance, fd)
+                    };
+                    ok.then_some((e2, (None, true)))
                 }
             };
-            match lifted(b, ramp_zf, &go) {
-                Some(link) => link,
+            let fit = if lower { lifted_or_fed_over(b, leg, tz, hop, from, ramp_zf, prev_z, pf, go) } else { go(b, leg, ramp_zf).map(|(_, r)| r) };
+            match fit {
+                Some((link, zig)) => {
+                    // A tabbed level below dives at its lead-in's start
+                    // over the same core (`contour_step::engage_level`).
+                    *zigged |= zig && hop > tz;
+                    link
+                }
                 None => sub(b, "the lead-in and ring are too short to ramp at the angle"),
             }
         }
@@ -376,6 +402,17 @@ pub(super) const ON_PATH: f64 = 1e-4;
 
 pub(super) fn dist(a: Point2, b: Point2) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
+}
+
+/// The plane a lower level's traverse to its lead-in crosses the bore's
+/// core at (#8398 follow-up): the bore side cuts only its ring, so where
+/// no chord cut the core away it stands at the stock's top (`entry_top`,
+/// the carried stock's where one is stated). The traverse runs at that
+/// top plus the plunge height, never above the clearance plane, and never
+/// under the level link's plane `tz` (#8496's `hop`, the same formula). On
+/// the path's first engagement `tz` is the clearance plane, so it stands.
+pub(super) fn over_core(p: &super::ContourParams, tz: f64) -> f64 {
+    tz.max((p.entry_top() + p.links.approach.plunge_height.max(0.0)).min(p.clearance_z))
 }
 
 /// The level ramp's angle (degrees): the links' own where it is a real

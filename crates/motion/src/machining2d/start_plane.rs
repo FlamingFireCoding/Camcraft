@@ -43,10 +43,26 @@ pub(super) fn crosses_prior(t: &PathBuilder, n0: usize, prior: &PathBuilder) -> 
 /// `from`, then the plunge feed down to `prev_z` (the floor above). Never
 /// a rapid under `from`.
 pub(super) fn feed_to_floor(b: &mut PathBuilder, at: Point2, tz: f64, from: f64, prev_z: f64, feed: f64) {
+    feed_to_floor_over(b, at, tz, tz, from, prev_z, feed);
+}
+
+/// [`feed_to_floor`] whose traverse to `at` runs at `over` where that
+/// stands above `tz` (#8398 follow-up: the bore side's uncut core stands
+/// over the level link's plane): straight up over the tool first, across,
+/// then down. At `over` no higher than `tz` it is [`feed_to_floor`].
+fn feed_to_floor_over(b: &mut PathBuilder, at: Point2, tz: f64, over: f64, from: f64, prev_z: f64, feed: f64) {
     b.note_once(LIFTED_CROSS_NOTE);
     let cur = b.at();
     if cur.x != at.x || cur.y != at.y {
-        b.push(MoveKind::Rapid, Point3::new(at.x, at.y, tz), None);
+        let plane = if over > tz {
+            if over > cur.z {
+                b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, over), None);
+            }
+            over
+        } else {
+            tz
+        };
+        b.push(MoveKind::Rapid, Point3::new(at.x, at.y, plane), None);
     }
     b.push(MoveKind::Rapid, Point3::new(at.x, at.y, from), None);
     b.push(MoveKind::Plunge, Point3::new(at.x, at.y, prev_z), Some(feed));
@@ -100,6 +116,23 @@ pub(super) fn lifted_or_fed<T>(
     feed: f64,
     go: impl Fn(&mut PathBuilder, Point2, f64) -> Option<(Point2, T)>,
 ) -> Option<T> {
+    lifted_or_fed_over(b, leg, tz, tz, from, zf, prev_z, feed, go)
+}
+
+/// [`lifted_or_fed`] whose stand-in traverses at `over` where that stands
+/// above `tz` ([`feed_to_floor_over`]); the lifted arm is `go`'s own.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn lifted_or_fed_over<T>(
+    b: &mut PathBuilder,
+    leg: Point2,
+    tz: f64,
+    over: f64,
+    from: f64,
+    zf: f64,
+    prev_z: f64,
+    feed: f64,
+    go: impl Fn(&mut PathBuilder, Point2, f64) -> Option<(Point2, T)>,
+) -> Option<T> {
     if zf <= prev_z {
         return go(b, leg, zf).map(|(_, r)| r);
     }
@@ -113,7 +146,7 @@ pub(super) fn lifted_or_fed<T>(
     let mut floor = b.clone();
     if let Some((at, _)) = go(&mut floor, leg, prev_z).filter(|_| !crosses_prior(&floor, n0, b)) {
         let mut fed = b.clone();
-        feed_to_floor(&mut fed, at, tz, from, prev_z, feed);
+        feed_to_floor_over(&mut fed, at, tz, over, from, prev_z, feed);
         if let Some((_, r)) = go(&mut fed, at, prev_z).filter(|_| !rapids_under(&fed, n0, from)) {
             *b = fed;
             return Some(r);

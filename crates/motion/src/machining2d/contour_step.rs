@@ -18,7 +18,7 @@ use crate::links::Link;
 use super::arcs::Seg;
 use crate::approach::CENTER_CUT_REFUSAL;
 
-use super::contour_bore::{BoreStep, bore_entry};
+use super::contour_bore::{BoreStep, bore_entry, over_core};
 use super::contour_entry::{Engage, OpenedArc};
 use super::contour_params::Lead;
 use super::contour_peck;
@@ -76,6 +76,10 @@ pub(super) struct Said {
     /// the graze refusal: a later tabbed level can still graze).
     helixed: bool,
     tabbed: bool,
+    /// #8398 follow-up: a lower level of the path zig-zagged (or took the
+    /// fed stand-in) under the plane `contour_bore::over_core` lifts it to,
+    /// so no chord cut the core away.
+    zigged: bool,
 }
 
 /// The arm's name in a note.
@@ -135,7 +139,16 @@ pub(super) fn engage_level(
             said.tabbed = true;
         }
         let cur = b.at();
-        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, cur.z), None);
+        // #8398 follow-up: after a zig-zag above, the core between the
+        // tool and the lead-in's start still stands at the stock's top.
+        let hop = if said.zigged { over_core(p, tz) } else { tz };
+        let plane = if hop > cur.z && (cur.x != e2.x || cur.y != e2.y) {
+            b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
+            hop
+        } else {
+            cur.z
+        };
+        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, plane), None);
         graze(b, eng, e2, s.lead_top, s.arm, s.uncut);
         None
     } else if s.inside {
@@ -146,7 +159,7 @@ pub(super) fn engage_level(
         // rides along; the first entry keeps the entry's own law.
         let pitch = if s.first { 0.0 } else { p.links.helix_pitch };
         let bs = BoreStep { arm: s.arm, pitch, e2, z, prev_z: s.prev_z, tz, first: s.first, opened: s.opened, rzi: s.rzi };
-        bore_entry(b, eng, &bs, lead, walk, arc_opened)
+        bore_entry(b, eng, &bs, lead, walk, arc_opened, &mut said.zigged)
     } else {
         // The wall side (explicit Outside, and every direct Auto): the
         // grown region holds the part's own interior, so a dive_room or a

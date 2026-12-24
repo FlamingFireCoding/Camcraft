@@ -104,6 +104,7 @@ mod stamp_deburr;
 mod stamp_tool;
 mod stamp_deburr_holder; mod stamp_8267;
 mod stamp_8398; // #8398: the bore side's straight Ramp chord meets at most one step of stock
+mod stamp_8398_traverse; // #8398 follow-up: the zig-zag's traverse over the bore's uncut core
 pub use stamp::*;
 mod stamp_stock; mod stamp_8208;
 pub use stamp_stock::reads_setup_stock;
