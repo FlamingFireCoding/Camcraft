@@ -767,10 +767,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                             "the Boundary settings shape an area, and these picks are open runs the cutter rides - reset them, or pick closed rings".into(),
                         ));
                     }
-                    // The Limit seam lives in contour_limit: the area law,
-                    // then the trim. A ring the boundary crosses comes
-                    // back as an open run for the run pass below.
-                    let super::contour_limit::SelectionCut { region, runs, note: limit_note } =
+                    // The Limit seam lives in contour_limit: the area law, then
+                    // the trim; `picked` keeps the raw picks (#8172). A ring the
+                    // boundary crosses comes back as an open run for the run pass.
+                    let super::contour_limit::SelectionCut { region, runs, note: limit_note, picked } =
                         super::contour_limit::selection(loops, runs, &mut area, cp.side == Side::Inside)?;
                     let avoid_active = avoid_spec.as_ref().filter(|s| !s.is_empty());
                     let is_blocked = |err: &GenError| {
@@ -970,7 +970,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     if cp.links.approach.stock_top != raw || cp.links.approach.material_top.is_some() {
                         lk = cp.links;
                     }
-                    tabs_cut = cut_tabs; super::contour_sketch_open::undersize_pick(part_solid, &region, &runs, &path, (&m_gen.facets[..], &m_gen.bodies[..]), d * 0.5, *stock_to_leave)?; // #8172
+                    tabs_cut = cut_tabs; super::contour_sketch_open::undersize_pick(part_solid, &picked, &path, (&m_gen.facets[..], &m_gen.bodies[..]), [&keep_parts[..], &neighbour_parts[..]], d * 0.5, *stock_to_leave)?; // #8172
                     path.notes.extend(limit_note);
                     (region, path)
                 }

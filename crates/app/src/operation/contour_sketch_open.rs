@@ -74,25 +74,44 @@ pub(super) fn file_backstop(no_sketch: bool, side: Side, src: &SrcRef, (open, st
     Ok(())
 }
 
-/// #8172: the generated `path` of picked rings and runs of a part solid at
-/// a negative stock to leave cuts the picked wall only
-/// ([`machining2d::undersize_pick_refusal`]); anything else it would reach
-/// is refused by name. Not read off a part, or at 0 or more.
-#[allow(clippy::too_many_arguments)]
+/// #8172: the picked rings and runs of a selection as picked, kept BEFORE
+/// the area law and the Limit (`contour_limit::selection`). The undersize
+/// skin is theirs alone: a ring the Boundary adds (an Include of the
+/// silhouette or of another face, a positive offset) is not picked, and
+/// the undersize must not cut it.
+pub(super) struct UndersizePicks {
+    rings: Vec<Vec<Point2>>,
+    runs: Vec<Vec<Point2>>,
+}
+
+impl UndersizePicks {
+    pub(super) fn new(loops: &[crate::geo2d::Loop], runs: &[Vec<Point2>]) -> Self {
+        Self { rings: loops.iter().map(|l| l.points().to_vec()).collect(), runs: runs.to_vec() }
+    }
+}
+
+/// #8172: the generated `path` of the `picks` of a part solid at a
+/// negative stock to leave cuts the picked wall only
+/// ([`machining2d::undersize_pick_refusal`]); anything else it would reach,
+/// on the part or on a kept or neighbour part (`others`, judged at 0), is
+/// refused by name. Not read off a part, or at 0 or more.
 pub(super) fn undersize_pick(
     part_solid: bool,
-    region: &crate::geo2d::Region,
-    runs: &[Vec<Point2>],
+    picks: &UndersizePicks,
     path: &Toolpath,
     (facets, bodies): (&[crate::geometry::Triangle], &[std::ops::Range<usize>]),
+    others: [&[crate::geometry::Triangle]; 2],
     radius: f64,
     stock_to_leave: f64,
 ) -> Result<(), GenError> {
     if !part_solid || stock_to_leave >= 0.0 {
         return Ok(());
     }
-    let rings: Vec<Vec<Point2>> = region.loops().iter().map(|l| l.points().to_vec()).collect();
-    machining2d::undersize_pick_refusal(path, &rings, runs, facets, bodies, radius, stock_to_leave)
+    machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, facets, bodies, radius, stock_to_leave)?;
+    for other in others {
+        machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, other, &[], radius, stock_to_leave)?;
+    }
+    Ok(())
 }
 
 /// Loaded sided rows must resolve even when the source is an ordinary solid.

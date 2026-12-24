@@ -46,23 +46,28 @@
    the tool's reach, unseen. Main refused every negative stock on a model
    source, so here the tool keeps its full radius off all part material
    but the picked wall's skin (the material within the undersize, plus
-   0.01 mm of flattening slack, of the picked rings and runs), or the
-   operation is refused by name ("undersize wall: ... beyond the picked
-   wall"):
+   0.01 mm of flattening slack, of the picked rings and runs as picked:
+   read before the Boundary area law and the Limit), or the operation is
+   refused by name ("undersize wall: ... beyond the picked wall"):
    - at Generate, the whole path of a picked source on a part - rings,
      runs, leads, links, ramps and every finish band - holds the tool's
      column (radius r from the tip up) clear of the part's overhead
-     section beyond that skin at every height it goes
+     section beyond that skin at every height it goes, and clear of every
+     kept or neighbour part in the setup (item 4)
      (`machining2d::undersize_pick_refusal`, called from
      `contour_sketch_open::undersize_pick`), whether or not the same pick
      at 0 mm has any rings;
    - an open edge's ride proves the same at each of its levels
      (`contour_undersize_reach::open_run_beyond_pick`).
    A deeper ring than at 0 that cuts nothing but the picked wall (the
-   undersize opens room the pick lacks at 0) is cut. The whole-model source
-   is not affected: every wall of its section is the source's. That holds
-   under a Boundary area too: the area confines where the tool goes, and a
-   wall it leaves out is still the source's own (a Limit on a whole-model
+   undersize opens room the pick lacks at 0) is cut. On a picked source
+   the Boundary area can add rings the tool rides (an Include of the
+   part's silhouette or of another face, even a face of a neighbour part,
+   a positive offset): they are not picked, so their walls get no skin,
+   and an undersize that would cut them is refused by the same name. The whole-model source is not
+   affected: every wall of its section is the source's. That holds under
+   a Boundary area too: the area confines where the tool goes, and a wall
+   it leaves out is still the source's own (a Limit on a whole-model
    Contour stays refused by name). An open Boundary is item 9.
 6. A negative stock that leaves the wall within the tolerance of the tool
    axis - the larger of the operation's tolerance and the 0.01 mm gouge
@@ -84,12 +89,13 @@
 9. A Contour that rides an open Boundary over a part keeps main's refusal
    of a negative stock, by name ("is not cut along an open Boundary over a
    part"), at the command door (an edit of the parameters or the Boundary,
-   a retype, a paste, a new source) and at Generate
+   a paste, a new source by edit, links or geometry) and at Generate
    (`contour_sketch_open::open_undersize_refusal`, `file_backstop`). Its
    ride, the extension and the ends read no picked wall, so item 5's skin
    has nothing to hold: an undersize along A's rim would cut B on the same
    line, unpicked and unseen by the gouge check. To cut that edge
-   undersize, pick it as the selection (item 5) instead.
+   undersize, pick it as the selection (item 5) instead. A retype cannot
+   make one: it carries no `stock_to_leave` into the new Contour.
 
 **Why**
 
@@ -125,6 +131,11 @@ keeps a reported undersize from hiding a real floor gouge.
   chain as the run: it would hold the ride itself, but the extension and
   the lead past the chain's end name no wall at all. Keeping main's
   refusal there loses nothing against main.
+- Keep main's refusal for a negative stock on a picked source whose
+  Boundary adds to the pick (an Include, a positive offset): the skin
+  read off the raw picks (item 5) refuses each such operation that would
+  cut an added wall, by name at Generate, and keeps the ones that cut
+  only the picked wall.
 - Refuse a negative value with a finish sequence on a model source: its
   bands stand at `leave + allowance` and the floor is read at the clamped
   operation value, the same law.

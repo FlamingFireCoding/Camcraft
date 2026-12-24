@@ -28,6 +28,8 @@ mod wall_stock_deep;
 mod wall_stock_pick;
 #[path = "contour_auto_level/wall_stock_open.rs"]
 mod wall_stock_open;
+#[path = "contour_auto_level/wall_stock_include.rs"]
+mod wall_stock_include;
 
 use common::solid_part::{P2, cap, circle, plate, plate_cell, rect, walls};
 use flecs_ecs::prelude::World;

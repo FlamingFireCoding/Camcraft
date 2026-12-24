@@ -59,10 +59,12 @@ pub(super) struct SelectionCut {
     pub(super) region: Region,
     pub(super) runs: Vec<Vec<Point2>>,
     pub(super) note: Option<String>,
+    /// #8172: the rings and runs as picked, before the area law and the trim.
+    pub(super) picked: super::contour_sketch_open::UndersizePicks,
 }
 
 /// The selection arm's Limit seam. The area law runs on the closed rings
-/// first. Then the Limit trims them.
+/// first. Then the Limit trims them. The picks themselves are kept apart.
 pub(super) fn selection(
     loops: Vec<Loop>,
     runs: Vec<Vec<Point2>>,
@@ -70,6 +72,7 @@ pub(super) fn selection(
     inside: bool,
 ) -> Result<SelectionCut, GenError> {
     let mut limit = None;
+    let picked = super::contour_sketch_open::UndersizePicks::new(&loops, &runs);
     let region = if loops.is_empty() {
         Region::empty()
     } else {
@@ -81,7 +84,7 @@ pub(super) fn selection(
         super::area::apply_area_controls(Region::new(loops)?, ctx.as_ref())?
     };
     let confined = confine(region, runs, limit.as_ref())?;
-    Ok(SelectionCut { region: confined.rings, runs: confined.runs, note: confined.note })
+    Ok(SelectionCut { region: confined.rings, runs: confined.runs, note: confined.note, picked })
 }
 
 #[cfg(test)]
