@@ -155,3 +155,88 @@ fn an_inside_chain_row_on_an_outside_op_never_ramps_across_the_plate() {
     assert!(hi - lo > 17.9, "the path must reach the bottom level, {lo:.3} under clearance {hi:.3}");
     assert!(longest < 10.0, "a descending straight feed runs {longest:.2} mm across the plate");
 }
+
+/// The plate's outer chain set to Inside under a block whose top is the
+/// sum `1.1 + 19.05` (20.150000000000002) and a typed clearance of 20.15:
+/// the longest descending straight feed under the first level, how far
+/// such a feed strays off the first level's cut path in XY, and the post's
+/// verdict (`Err`: held).
+fn rounded_top_row(entry: camcraft_app::machining3d::Entry3D) -> (f64, f64, Result<(), String>) {
+    let (_dir, world, mut history) = sheet_world("chain_inside_rounded_top");
+    let block = StockShape::Box { dx: 300.0, dy: 240.0, dz: 19.05 };
+    let at = Location { pos: camcraft_app::geometry::Point3::new(0.0, 0.0, 1.1), ..Location::default() };
+    run(&world, &mut history, SetStock::new(&world, block, at), "block stock");
+    let ids = plate_ids(&world);
+    let picks = vec![GeoSel { entity: "plate".into(), feature: FeatureSel::SketchChain(ids.outer) }];
+    let mut params = stock_contour_params();
+    if let OpParams::Contour { side, entry: e, links, lead, clearance_z, retract_z, top_z, bottom_z, stepdown, .. } = &mut params {
+        *side = Side::Inside;
+        *e = entry;
+        *lead = Lead::Perpendicular { length: 3.0 };
+        *clearance_z = Height::of(HeightReference::Fixed, 20.15);
+        *retract_z = Height::of(HeightReference::Fixed, 20.15);
+        *top_z = Height::of(HeightReference::Fixed, 18.0);
+        *bottom_z = Height::of(HeightReference::Fixed, 10.0);
+        *stepdown = 2.0;
+        links.transition = Some(camcraft_app::machining3d::Entry3D::Ramp);
+        links.ramp_angle = 15.0;
+        links.approach.ramp_angle = 0.0;
+        links.approach.overlap = 2.0;
+        links.approach.plunge_height = 0.0;
+    }
+    run(&world, &mut history, CreateOperation::new(&world, "Cut", TOOL, SrcRef::Selection(picks), params), "create");
+    run(&world, &mut history, GenerateOperation::new(&world, "Cut"), "gen");
+    let op_e = model::find_by_name(&world, "Cut").expect("op");
+    let cache = model::toolpath_of(&world, &op_e).expect("cache");
+    let (lo, hi) = cache.path.moves.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| (lo.min(m.to.z), hi.max(m.to.z)));
+    assert!(lo < 10.0 + 1e-6, "{entry:?}: the path must reach the bottom level 10, lowest {lo:.3}");
+    assert!(hi < 20.15 + 1e-6, "{entry:?}: a move rises to {hi:.6}, over clearance 20.15");
+    let moves = &cache.path.moves;
+    // The first level's cut path in XY: every feed at or over Z 16.
+    let first: Vec<_> = moves.iter().filter(|m| m.kind == MoveKind::Feed && m.from.z.min(m.to.z) > 16.0 - 1e-6).collect();
+    let off = |x: f64, y: f64| {
+        first.iter().map(|m| seg_dist_xy((x, y), (m.from.x, m.from.y), (m.to.x, m.to.y))).fold(f64::INFINITY, f64::min)
+    };
+    let (mut longest, mut worst) = (0.0_f64, 0.0_f64);
+    for m in moves.iter().filter(|m| m.kind == MoveKind::Feed && m.arc.is_none() && m.to.z < m.from.z - 1e-9 && m.from.z < 16.0 + 1e-6) {
+        let len = (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
+        longest = longest.max(len);
+        let n = (len / 0.5).ceil().max(1.0) as usize;
+        for k in 0..=n {
+            let t = k as f64 / n as f64;
+            worst = worst.max(off(m.from.x + t * (m.to.x - m.from.x), m.from.y + t * (m.to.y - m.from.y)));
+        }
+    }
+    (longest, worst, posting::post_setup_unwritten(&world).map(|_| ()).map_err(|e| e.to_string()))
+}
+
+#[test]
+fn a_stock_top_over_clearance_by_rounding_never_ramps_across_the_plate() {
+    // #8496 review round 6 (mkinney's bold row): the B5 guard compared the
+    // carried top with clearance exactly, while the first-traverse law
+    // reads a start within 1e-6 of the top as at it. A top of
+    // 20.150000000000002 under a clearance of 20.15 took main's chord: a
+    // 116 mm straight feed down across the plate, Z 12 to 10, and the post
+    // went out with no warning (Helix). Now every lower level stays on the
+    // cut path, so a post that goes out is clean of that feed. (The
+    // crossings at clearance are then held by the lateral-rapid law, which
+    // compares exactly: 4 x "travels through stock" for Helix and Plunge.)
+    use camcraft_app::machining3d::Entry3D;
+    for entry in [Entry3D::Ramp, Entry3D::Helix, Entry3D::Plunge] {
+        let (longest, off, post) = rounded_top_row(entry);
+        assert!(off < 0.02, "{entry:?}: a lower level feeds down {off:.3} mm off the cut path, across the plate (post: {post:?})");
+        // A Ramp entry is out of #8469's scope: its lower levels keep the
+        // chord its own first-level ramp cut (on the path, checked above).
+        if entry != Entry3D::Ramp {
+            assert!(longest < 10.0, "{entry:?}: a lower level feeds {longest:.2} mm straight down across the plate (post: {post:?})");
+        }
+    }
+}
+
+/// The XY distance from `p` to the segment `a`-`b`.
+fn seg_dist_xy(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+}

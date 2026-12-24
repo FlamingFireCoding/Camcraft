@@ -7,7 +7,7 @@ use crate::machine::AxisLimits;
 use crate::verify::{self, Warning};
 
 use super::kinds::Section;
-use super::material::Z_TOL;
+use camcraft_motion::approach::FIRST_TRAVERSE_Z_TOL as Z_TOL;
 use super::OpParams;
 
 /// What the first traverse must ride over: the start stock's top in the

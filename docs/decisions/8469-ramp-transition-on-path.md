@@ -27,6 +27,12 @@ predicate. Where the carried stock's top stands over the clearance plane,
 none of this applies and the level keeps main's straight chord (#8496
 review round 4, B5): no rise, capped at clearance, can clear that stock,
 and main's chord cut the corridor that every lower level then crosses.
+"Over" reads the first-traverse law's tolerance
+(`approach::FIRST_TRAVERSE_Z_TOL`, 1e-6 mm; #8496 review round 6): a top
+over clearance by a rounding difference (a block top of
+`1.1 + 19.05 = 20.150000000000002` under a typed 20.15) is at clearance
+there, so it keeps the rule here too, and the post is never released by
+the one law while the other takes main's chord.
 The scoped stamp salt
 `stamp_8469` makes caches of the affected Contours read Stale once. Its
 bore side is the side Inside or Auto, or a sketch chain row set to Inside

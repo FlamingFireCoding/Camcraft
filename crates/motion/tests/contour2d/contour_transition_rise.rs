@@ -9,6 +9,8 @@
 //! traverse never drops under the level link's plane (SF5).
 //! Round 5: the B5 guard's boundary (carried top at clearance, and under
 //! it by less than the plunge height) keeps the #8469 rule (SF6).
+//! Round 6: over clearance by no more than the first-traverse law's
+//! tolerance is at clearance (B6); 2e-6 over keeps main's crossing.
 //! Provenance: the #8496 review's probe cases (2794, 100, 8407, seed 7771
 //! case 3843, seed 5151 case 1562); no vendor material consulted.
 
@@ -18,6 +20,7 @@ use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::geometry::Point3;
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{ContourParams, Lead, Side, contour};
+use camcraft_motion::approach::FIRST_TRAVERSE_Z_TOL;
 
 use super::contour_transition_core::{grid_read, grid_read_in, params, poly, rapid_depths, seg_dist};
 
@@ -85,7 +88,8 @@ fn the_ring_to_ring_rise_stays_inside_the_8469_rule() {
     // carried top. Where that top stands under the pass link's plane (no
     // carried stock here) the crossing stays at the plane: the rise only
     // lifts the tool. Carried stock over clearance (round 4's B5) keeps
-    // main's chord, so it keeps main's crossing too.
+    // main's chord, so it keeps main's crossing too, and so does a top
+    // 2e-6 over it: past the first-traverse law's tolerance (round 6).
     let (region, base) = island();
     let mut ramp = base.clone();
     ramp.entry = Entry3D::Ramp;
@@ -97,9 +101,11 @@ fn the_ring_to_ring_rise_stays_inside_the_8469_rule() {
     wall.side = Side::Outside;
     let mut over = base.clone();
     over.links.approach.material_top = Some(base.clearance_z + 1.0);
+    let mut hair = base.clone();
+    hair.links.approach.material_top = Some(base.clearance_z + 2e-6);
     let mut under = base;
     under.links.approach.material_top = None;
-    let rows = [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig), ("Outside", wall), ("stock over clearance", over), ("top under the plane", under)];
+    let rows = [("Ramp entry", ramp), ("Helix transition", helix), ("zig-zag entry ramp", zig), ("Outside", wall), ("stock over clearance", over), ("stock 2e-6 over clearance", hair), ("top under the plane", under)];
     for (name, p) in rows {
         let tp = contour(&region, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         let top = p.links.approach.material_top.unwrap_or(p.top_z);
@@ -221,10 +227,25 @@ fn carried_stock_at_or_under_clearance_keeps_the_8469_rule() {
     let mut issue = params(Entry3D::Helix, 15.0, 2.0, Link::Clearance);
     (issue.links.approach.material_top, issue.links.approach.plunge_height) = (Some(issue.clearance_z), 2.0);
     let square = poly(&[(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)]);
-    let rows = [("the issue's square, top at clearance", &square, issue), ("case 1562, top at clearance", &rect, at), ("case 1562", &rect, c1562)];
+    // Round 6 (B6): over clearance by a rounding difference, or by the
+    // first-traverse law's tolerance exactly, is at clearance (that law
+    // reads it so). 2e-6 over is over it: `the_ring_to_ring_rise_stays_
+    // inside_the_8469_rule` pins that it keeps main's crossing.
+    let over = |d: f64| {
+        let mut q = issue.clone();
+        q.links.approach.material_top = Some(q.clearance_z + d);
+        q
+    };
+    let rows = [
+        ("the issue's square, top at clearance", &square, issue.clone()),
+        ("case 1562, top at clearance", &rect, at),
+        ("case 1562", &rect, c1562),
+        ("the issue's square, top 1e-9 over clearance", &square, over(1e-9)),
+        ("the issue's square, top the tolerance over clearance", &square, over(FIRST_TRAVERSE_Z_TOL)),
+    ];
     for (name, region, p) in rows {
         let top = p.links.approach.material_top.expect("carried");
-        assert!(top <= p.clearance_z && top + p.links.approach.plunge_height > p.clearance_z, "{name}: not on the guard's boundary");
+        assert!(top <= p.clearance_z + FIRST_TRAVERSE_Z_TOL && top + p.links.approach.plunge_height > p.clearance_z, "{name}: not on the guard's boundary");
         let mut stated = p.clone();
         stated.links.approach.stock_top = Some(top);
         for (mode, p) in [("material top", p), ("stock top stated", stated)] {

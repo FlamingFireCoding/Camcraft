@@ -298,6 +298,13 @@ pub const DEFAULT_AXIS_TOL: f64 = 1.0;
 /// feeds only that last stretch, never tens of millimetres of air.
 pub const DEFAULT_PLUNGE_HEIGHT: f64 = 2.0;
 
+/// The height tolerance the application passes to the first-traverse
+/// laws (`verify::first_traverse_low`'s `z_tol`): a start under a top by
+/// no more than this is at the top. A generator that asks whether the
+/// carried stock stands over its clearance plane reads the same tolerance
+/// (#8496), so the two never disagree on a rounding difference.
+pub const FIRST_TRAVERSE_Z_TOL: f64 = 1e-6;
+
 /// The default approach distance (#3745, the maintainer: "starting outside
 /// the stock boundary with a given value"): 2 mm of clear air between the
 /// tool's edge and the stock boundary, the same clearance as

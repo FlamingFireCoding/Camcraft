@@ -26,7 +26,7 @@ use crate::verify::{self, PosedTurn, Warning};
 
 use super::OpParams;
 use super::kinds::Section;
-use super::material::Z_TOL;
+use camcraft_motion::approach::FIRST_TRAVERSE_Z_TOL as Z_TOL;
 
 /// What the posed law reads: the pose set, the work's points (world),
 /// the setup's steel and its names (`fixture::named_boxes_for`), the

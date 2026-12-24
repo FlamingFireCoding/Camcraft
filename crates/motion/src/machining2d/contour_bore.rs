@@ -190,7 +190,7 @@ pub(super) fn bore_entry(
             // stock at the top, one stepdown over the chord, and keeps it.
             // Carried stock over clearance keeps main's chord: no rise can
             // clear it, and that chord cut the corridor every level crosses.
-            let on_path_only = p.entry != Entry3D::Ramp && prev_z < p.clearance_z && p.entry_top() <= p.clearance_z;
+            let on_path_only = p.entry != Entry3D::Ramp && prev_z < p.clearance_z && p.carried_at_or_under_clearance();
             let hop = if on_path_only { tz.max((p.entry_top() + a.plunge_height).min(p.clearance_z)) } else { tz };
             let go = |b: &mut PathBuilder, leg: Point2, zf: f64| {
                 if !on_path_only && within_angle(st, e2, zf - z, angle) {

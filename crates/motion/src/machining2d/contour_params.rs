@@ -305,6 +305,14 @@ impl ContourParams {
         self.links.approach.entry_top(self.top_z)
     }
 
+    /// #8496 review round 6: the carried top stands at or under the
+    /// clearance plane, within the first-traverse law's tolerance
+    /// (`approach::FIRST_TRAVERSE_Z_TOL`). A top over clearance by a
+    /// rounding difference is at clearance there, so it is here too.
+    pub(super) fn carried_at_or_under_clearance(&self) -> bool {
+        self.entry_top() <= self.clearance_z + crate::approach::FIRST_TRAVERSE_Z_TOL
+    }
+
     /// True if the tool disc centred at `xy` overlaps known stock, or if
     /// no stock footprint was provided ("unseen stock is solid").
     pub(super) fn over_stock(&self, xy: crate::geo2d::Point2) -> bool {

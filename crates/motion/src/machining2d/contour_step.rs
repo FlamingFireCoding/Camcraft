@@ -124,7 +124,7 @@ pub(super) fn engage_level(
     // Carried stock over clearance is out (`on_path_only`'s fallback to
     // main's chord, #8496 review B5): no rise capped there clears it.
     let a = &p.links.approach;
-    let on_path = s.inside && p.entry != Entry3D::Ramp && p.links.transition == Some(Entry3D::Ramp) && !a.ramp_zigs() && p.entry_top() <= p.clearance_z;
+    let on_path = s.inside && p.entry != Entry3D::Ramp && p.links.transition == Some(Entry3D::Ramp) && !a.ramp_zigs() && p.carried_at_or_under_clearance();
     let over = (p.entry_top() + a.plunge_height).min(p.clearance_z);
     let crosses = |b: &PathBuilder| {
         let at = b.at();

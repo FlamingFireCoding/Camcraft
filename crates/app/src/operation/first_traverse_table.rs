@@ -5,7 +5,7 @@ use crate::fixture::FixtureBox;
 use crate::geometry::Point3;
 use crate::machine::AxisLimits;
 
-use super::material::Z_TOL;
+use camcraft_motion::approach::FIRST_TRAVERSE_Z_TOL as Z_TOL;
 use crate::verify;
 
 /// Leads the note of a 3+2 plane whose first traverse the machine table
