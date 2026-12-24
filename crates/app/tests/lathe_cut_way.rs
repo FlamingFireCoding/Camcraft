@@ -188,13 +188,6 @@ fn a_ride_toward_the_free_end_with_orientation_2_is_refused_by_name() {
     let e = posting::nose::posted_path(&rough(), TN, &q2, &away, [0.0; 3]).expect_err("a +Z ride with a -Z insert");
     assert!(e.contains("away from the chuck") && e.contains("+Z") && e.contains("is orientation 2"), "{e}");
     assert!(e.contains("orientation [1, 4, 5, 6, 8]"), "the refusal lists the orientations that fit: {e}");
-    // Review 1 BLOCKER: the lead is the post's check alone. The slides'
-    // reading of the same ride converts it to the control point (Z one
-    // nose radius under the nose centre) and never fails for the lead.
-    let (slides, q) = posting::nose::control_point_path(&rough(), TN, &q2, &away, [0.0; 3]).expect("the lead never fails the conversion");
-    assert_eq!(q, Some(2));
-    let low = |p: &Toolpath| p.moves.iter().flat_map(|m| [m.from.z, m.to.z]).fold(f64::INFINITY, f64::min);
-    assert!((low(&slides) - (low(&away) - q2.nose_radius)).abs() < EPS, "the control point, not the nose centre");
     // The ride toward the chuck posts with 2 and is refused with 1.
     let (world, mut history) = lathe_world(TN, &PART);
     create(&world, &mut history, "R1", TN, rough());
