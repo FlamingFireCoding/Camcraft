@@ -41,7 +41,7 @@ fn toward_chuck(params: &OpParams, tool: &crate::tools::Tool) -> bool {
 
 /// Leads the path note of a `RapidInStock` that holds the post for main's
 /// walk (`held_as_main`); the post names main's rapid by it.
-pub const MAIN_KEPT: &str = "Main's verdict kept (#8351):";
+pub const MAIN_KEPT: &str = "Held for safety:";
 
 /// [`super::collect_job`] for a generation: with the shadow of a turned
 /// op. Only generation runs it; post-time readers never use it.
@@ -171,9 +171,10 @@ fn kept_text(near: usize, main: &Toolpath, ats: &[usize]) -> String {
     let named: Vec<String> = ats.iter().map(|a| one(*a)).collect();
     let verb = if named.len() == 1 { "travels" } else { "travel" };
     format!(
-        "{MAIN_KEPT} rapid move {near} holds the post for the same ride walked away from the chuck (the way every \
-         ride cut before #8351), which is held: its {} {verb} through stock. Move {near} is this path's rapid \
-         nearest it; this path's own rapid law convicts none of its rapids",
+        "{MAIN_KEPT} rapid move {near} holds the post, because the same ride cut away from the chuck rapids \
+         through stock: its {} {verb} through stock. Move {near} is this path's rapid nearest it; none of this \
+         path's own rapids is in stock. Set a start or exit pick in air, or clear that stock with an earlier \
+         operation",
         named.join(" and ")
     )
 }

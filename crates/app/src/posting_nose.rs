@@ -248,6 +248,37 @@ pub fn posted_path_in<'a>(
     origin: [f64; 3],
     stock_r: Option<f64>,
 ) -> Result<(Cow<'a, Toolpath>, Option<u8>), String> {
+    converted(params, tool_name, tool, path, origin, Some(stock_r))
+}
+
+/// The path the slides are driven along: [`posted_path_in`]'s
+/// conversion to the control point with no lead check (#8351 review).
+/// The stroke check judges this, so the way a ride leads (whose air
+/// reading needs the setup's stock) can never turn the posted point
+/// back into the nose centre. It refuses only where the post refuses
+/// the same op whatever its stock: an orientation that cannot present
+/// the cut, a blade with no corner, a nose with no radius.
+pub fn control_point_path<'a>(
+    params: &OpParams,
+    tool_name: &str,
+    tool: &Tool,
+    path: &'a Toolpath,
+    origin: [f64; 3],
+) -> Result<(Cow<'a, Toolpath>, Option<u8>), String> {
+    converted(params, tool_name, tool, path, origin, None)
+}
+
+/// The one conversion behind [`posted_path_in`] and
+/// [`control_point_path`]; `lead` is the setup's swept stock radius for
+/// the lead check, or None to skip that check.
+fn converted<'a>(
+    params: &OpParams,
+    tool_name: &str,
+    tool: &Tool,
+    path: &'a Toolpath,
+    origin: [f64; 3],
+    lead: Option<Option<f64>>,
+) -> Result<(Cow<'a, Toolpath>, Option<u8>), String> {
     if let Some((q, dz)) = checked_blade_corner(params, tool_name, tool)? {
         let posted = crate::post::nose_tip::control_point_path(path, (0.0, dz), origin)
             .map_err(|e| format!("the touched-off corner for orientation {q}: {e}"))?;
@@ -260,7 +291,9 @@ pub fn posted_path_in<'a>(
     if !r.is_finite() || r < 0.0 {
         return Err(format!("tool '{tool_name}' has no usable nose radius"));
     }
-    checked_lead(params, tool_name, q, path, origin, stock_r.filter(|s| s.is_finite()).map(|s| s + r))?;
+    if let Some(stock_r) = lead {
+        checked_lead(params, tool_name, q, path, origin, stock_r.filter(|s| s.is_finite()).map(|s| s + r))?;
+    }
     let (ox, oz) = orientation::tip_offset(q).unwrap_or((0.0, 0.0));
     let posted = crate::post::nose_tip::control_point_path(path, (r * ox, r * oz), origin)
         .map_err(|e| format!("the control point for orientation {q}: {e}"))?;

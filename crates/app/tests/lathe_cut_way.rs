@@ -188,6 +188,13 @@ fn a_ride_toward_the_free_end_with_orientation_2_is_refused_by_name() {
     let e = posting::nose::posted_path(&rough(), TN, &q2, &away, [0.0; 3]).expect_err("a +Z ride with a -Z insert");
     assert!(e.contains("away from the chuck") && e.contains("+Z") && e.contains("is orientation 2"), "{e}");
     assert!(e.contains("orientation [1, 4, 5, 6, 8]"), "the refusal lists the orientations that fit: {e}");
+    // Review 1 BLOCKER: the lead is the post's check alone. The slides'
+    // reading of the same ride converts it to the control point (Z one
+    // nose radius under the nose centre) and never fails for the lead.
+    let (slides, q) = posting::nose::control_point_path(&rough(), TN, &q2, &away, [0.0; 3]).expect("the lead never fails the conversion");
+    assert_eq!(q, Some(2));
+    let low = |p: &Toolpath| p.moves.iter().flat_map(|m| [m.from.z, m.to.z]).fold(f64::INFINITY, f64::min);
+    assert!((low(&slides) - (low(&away) - q2.nose_radius)).abs() < EPS, "the control point, not the nose centre");
     // The ride toward the chuck posts with 2 and is refused with 1.
     let (world, mut history) = lathe_world(TN, &PART);
     create(&world, &mut history, "R1", TN, rough());
@@ -343,7 +350,7 @@ fn the_first_approach_through_a_bar_the_parts_size_is_refused_both_ways() {
         let (warns, posted) = verdict(&world, &mut history, "R1", neck_rough(None, None));
         assert!(warns.contains(&camcraft_app::verify::Warning::RapidInStock { at: 0 }), "orientation {q:?}: {warns:?}");
         let e = posted.expect_err("a rapid through the bar posted");
-        assert!(e.contains("post blocked") && e.contains(if q.is_some() { "R1: rapid move 0" } else { "R1: Main's verdict kept (#8351): rapid move 0 holds the post for the same ride walked away from the chuck (the way every ride cut before #8351), which is held: its opening rapid, move 0 (Z 25.000 r 21.600 -> Z -10.000 r 21.600, mm)" }), "orientation {q:?}: {e}");
+        assert!(e.contains("post blocked") && e.contains(if q.is_some() { "R1: rapid move 0" } else { "R1: Held for safety: rapid move 0 holds the post, because the same ride cut away from the chuck rapids through stock: its opening rapid, move 0 (Z 25.000 r 21.600 -> Z -10.000 r 21.600, mm) travels through stock. Move 0 is this path's rapid nearest it; none of this path's own rapids is in stock. Set a start or exit pick in air, or clear that stock with an earlier operation" }), "orientation {q:?}: {e}");
     }
 }
 
@@ -395,6 +402,6 @@ fn the_exit_where_the_part_runs_past_the_bar_end_is_refused_both_ways() {
         let named = warns.iter().any(|w| matches!(w, camcraft_app::verify::Warning::RapidInStock { .. }));
         assert!(named, "orientation {q:?}: {warns:?}");
         let e = posted.expect_err("a rapid through the bar's end posted");
-        assert!(e.contains("post blocked") && e.contains(if q.is_some() { "F1: rapid move" } else { "F1: Main's verdict kept (#8351): rapid move 0 holds" }) && (q.is_some() || e.contains("8 (Z -20.000 r 20.800 -> Z -20.000 r 23.800, mm)")), "orientation {q:?}: {e}");
+        assert!(e.contains("post blocked") && e.contains(if q.is_some() { "F1: rapid move" } else { "F1: Held for safety: rapid move 0 holds" }) && (q.is_some() || e.contains("8 (Z -20.000 r 20.800 -> Z -20.000 r 23.800, mm)")), "orientation {q:?}: {e}");
     }
 }

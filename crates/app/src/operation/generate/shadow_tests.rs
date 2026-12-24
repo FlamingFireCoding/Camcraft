@@ -46,7 +46,7 @@ fn main_s_rapid_in_stock_lands_on_the_head_s_rapid_that_retraces_it() {
     // The note says whose verdict it is and names main's own rapid, not the head's clear move as one in stock.
     let note = kept_note(&head, 1).expect("main's rapid named");
     assert_eq!(head.notes, vec![note.to_owned()]);
-    for text in [MAIN_KEPT, "rapid move 1 holds the post for the same ride walked away from the chuck", "exit rapid, move 2 (Z 40.000 r 8.800 -> Z 40.000 r 10.850, mm) travels through stock", "own rapid law convicts none"] {
+    for text in [MAIN_KEPT, "Held for safety: rapid move 1 holds the post, because the same ride cut away from the chuck rapids through stock", "exit rapid, move 2 (Z 40.000 r 8.800 -> Z 40.000 r 10.850, mm) travels through stock", "none of this path's own rapids is in stock", "Set a start or exit pick in air, or clear that stock with an earlier operation"] {
         assert!(note.contains(text), "{text}: {note}");
     }
     assert!(kept_note(&head, 3).is_none() && kept_note(&head, 0).is_none());

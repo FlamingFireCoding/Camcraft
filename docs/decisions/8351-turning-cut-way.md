@@ -34,6 +34,16 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   outward is exempt as a lift-off, so a +Z cut up a cone that grows
   toward the free end is not read; and a path with no rapid reads every
   feed as air.
+- The lead check is the post's alone. The slide stroke check
+  (`machine/lathe_stroke.rs`) reads the control point through
+  `posting::nose::control_point_path`, the post's conversion with no
+  lead check, so the way a ride leads never decides where it is judged.
+  Before this (review 1 BLOCKER) the stroke check ran the lead check
+  with no stock radius, refused an exit pick between the bar and the
+  rapids that the post accepts, and fell back to the nose centre: on
+  the built-in Lathe with its Z floor at -40.4, the issue's rough with
+  an exit pick at (Z 5, r 25) posted Z-40.8. It is now refused by name
+  for the stroke (`lathe_stroke.rs` pins the pair).
 - Main's refusal stands for every turned op whose program differs from
   main's (`operation/generate/shadow.rs`). An op differs when its own
   ride cuts toward the chuck, or when a ride ahead of it does (its
@@ -49,10 +59,12 @@ insert (2) and the default boring bar (3) now cut toward the chuck.
   main's convicted move (a rapid both paths share keeps main's index; a
   tie goes to the shorter rapid, so each convicted rapid is named), and
   a path note that the post quotes in place of "rapid move N travels
-  through stock": "Main's verdict kept (#8351): rapid move N holds the
-  post for the same ride walked away from the chuck ..., which is held:
+  through stock": "Held for safety: rapid move N holds the post,
+  because the same ride cut away from the chuck rapids through stock:
   its exit rapid, move 26 (Z 0.000 r 16.228 -> Z 0.000 r 20.952, mm)
-  travels through stock ...". The head's move N is often in air, so the
+  travels through stock ... Set a start or exit pick in air, or clear
+  that stock with an earlier operation" (machinist words with the
+  remedy; no branch or issue number). The head's move N is often in air, so the
   old line named a clear move as one in stock (pre-review r4 SF1, 104 of
   522 held ops). Any other held kind of main's is a generation refusal
   that quotes it. The posted path never changes; only the verdict. This refuses some programs whose own moves are clear,

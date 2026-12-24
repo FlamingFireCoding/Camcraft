@@ -305,7 +305,7 @@ fn a_kept_rapid_names_main_s_rapid_not_the_head_s_clear_one() {
     let finish = OpParams::ProfileFinish { tolerance: 0.1, clearance_z: h(3.703), top_z: h(0.0), bottom_z: h(-45.464), feed: 200.0, plunge_feed: 60.0, picks: PathPicks::default() };
     assert_eq!(generate_by(&world, &mut h_, "OP0", "TB", finish), Ok(vec![Warning::RapidInStock { at: 1 }]));
     let e = post_refuses_rapid_of(&world, "OP0");
-    for text in ["OP0: Main's verdict kept (#8351): rapid move 1 holds the post", "exit rapid, move 26 (Z 0.000 r 16.228 -> Z 0.000 r 20.952, mm) travels through stock"] {
+    for text in ["OP0: Held for safety: rapid move 1 holds the post", "exit rapid, move 26 (Z 0.000 r 16.228 -> Z 0.000 r 20.952, mm) travels through stock"] {
         assert!(e.contains(text), "{text}: {e}");
     }
     assert!(!e.contains("OP0: rapid move 1 travels through stock"), "{e}");
@@ -339,7 +339,7 @@ fn a_finish_cut_away_from_the_chuck_behind_a_multi_pass_toward_it_keeps_main_s_c
     let warns = generate_by(&world, &mut h_, "OP2", "TB", finish(0.1, 11.835, -11.599)).expect("OP2 generates");
     assert_eq!(warns, vec![Warning::RapidInStock { at: 0 }, Warning::RapidInStock { at: 18 }]);
     let e = post_refuses_rapid_of(&world, "OP2");
-    assert!(e.contains("OP2: Main's verdict kept (#8351): rapid move 0 holds") && e.contains("OP2: Main's verdict kept (#8351): rapid move 18 holds"), "{e}");
+    assert!(e.contains("OP2: Held for safety: rapid move 0 holds") && e.contains("OP2: Held for safety: rapid move 18 holds"), "{e}");
 }
 
 #[test]
