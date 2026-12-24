@@ -18,7 +18,8 @@ use crate::links::Link;
 use super::arcs::Seg;
 use crate::approach::CENTER_CUT_REFUSAL;
 
-use super::contour_bore::{BoreStep, bore_entry, over_core};
+use super::contour_bore::{BoreStep, bore_entry};
+use super::contour_bore_over::over_core;
 use super::contour_entry::{Engage, OpenedArc};
 use super::contour_params::Lead;
 use super::contour_peck;
@@ -50,7 +51,7 @@ pub(super) struct Step {
     /// traverse (the pass link's). The tool stands at the end of the
     /// earlier ring, so it lifts there, crosses to the lead-in and starts
     /// the descent from it. On the bore side it crosses no lower than
-    /// `contour_bore::over_core` (#8647).
+    /// `contour_bore_over::over_core` (#8647).
     pub traverse: Option<f64>,
     /// #3678: the floor with no cut under the disc on a level below the
     /// ring's first (`contour_peck::uncut_floor`); the dive pecks where it
@@ -78,7 +79,7 @@ pub(super) struct Said {
     helixed: bool,
     tabbed: bool,
     /// #8647: a level of the path took the bore side's Ramp arm
-    /// by its zig-zag (or the fed stand-in) where `contour_bore::over_core`
+    /// by its zig-zag (or the fed stand-in) where `contour_bore_over::over_core`
     /// stands over the level link's plane, so no chord cut the core away.
     /// Set whether or not that level's own traverse had to rise (a ring
     /// after another one already crossed over the core): a tabbed level
@@ -129,7 +130,7 @@ pub(super) fn engage_level(
         // it away. Where the pass link's plane stands
         // under that top plus the plunge height, rise over the tool's
         // own cut, cross there and let the arm come down on the lead-in's
-        // start (`contour_bore::over_core`). The wall side keeps its plane.
+        // start (`contour_bore_over::over_core`). The wall side keeps its plane.
         let at = b.at();
         let plane = if s.inside { over_core(p, tz) } else { tz };
         if plane > at.z {

@@ -21,6 +21,8 @@ mod contour_inside_ramp;
 mod contour_later_entry;
 mod contour_ramp_uncut;
 mod contour_zig_traverse_carried;
+mod contour_zig_traverse_lifted;
+mod contour_zig_traverse_rings;
 mod contour_outside_floor;
 mod contour_start;
 mod contour_start_comp;

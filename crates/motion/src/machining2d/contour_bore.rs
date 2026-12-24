@@ -20,8 +20,9 @@ use crate::links::helix_turns;
 
 use super::arc_cross::seg_crosses_prior;
 use super::arcs::{ARC_FIT_TOL, Seg};
-use super::contour_bore_chord::{ChordColumn, chord_within_step};
-use super::contour_entry::{Engage, OpenedArc, bore_arc_entry, flatten, seg_dist};
+use super::contour_bore_chord::{ChordColumn, chord_within_step, column_top};
+use super::contour_bore_over::{over_core, zig_over_core};
+use super::contour_entry::{Engage, OpenedArc, bore_arc_entry, flatten};
 use super::contour_wall_ramp::zig_segs_onto;
 use super::contour_pass_floor::opened_dive;
 use super::descent::{Lvl, dive_link, feed_down};
@@ -213,19 +214,7 @@ pub(super) fn bore_entry(
                     b.push(MoveKind::Feed, Point3::new(e2.x, e2.y, z), Some(fd));
                     Some((st, (None, false)))
                 } else {
-                    let cur = b.at();
-                    let ok = if hop > cur.z && (leg.x != e2.x || leg.y != e2.y) {
-                        let mut t = b.clone();
-                        t.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
-                        let ok = zig_segs_onto(&mut t, e2, lead, walk, leg, hop, zf, z, angle, a.ramp_max_len, p.tolerance, fd);
-                        if ok {
-                            *b = t;
-                        }
-                        ok
-                    } else {
-                        zig_segs_onto(b, e2, lead, walk, leg, tz, zf, z, angle, a.ramp_max_len, p.tolerance, fd)
-                    };
-                    ok.then_some((e2, (None, true)))
+                    zig_over_core(b, hop, e2, lead, walk, leg, tz, zf, z, angle, a.ramp_max_len, p.tolerance, fd).then_some((e2, (None, true)))
                 }
             };
             let fit = if lower { lifted_or_fed_over(b, leg, tz, hop, from, ramp_zf, prev_z, pf, go) } else { go(b, leg, ramp_zf).map(|(_, r)| r) };
@@ -385,43 +374,8 @@ fn earlier_orbits(prior: &[Move], r: f64) -> Vec<(Point2, Point2)> {
     out
 }
 
-/// The material's top over an axial dive at `d` on a later level
-/// (#2301). The bore side cuts only its ring and never the core inside
-/// it, so the plane above `prev_z` is the top only where the column at
-/// `d` was opened: `d` on the level's path (the lead-in and the ring,
-/// cut on every level above), or an earlier plunge at `d` down to the
-/// plane above. Elsewhere the dive's footprint meets the core, which
-/// stands at the top of the material `top` (carried stock included).
-pub(super) fn column_top(done: &[Move], path: &[Point2], d: Point2, prev_z: f64, top: f64) -> f64 {
-    let on_path = (path.len() == 1 && dist(path[0], d) <= ON_PATH)
-        || path.windows(2).any(|w| seg_dist(w[0], w[1], d) <= ON_PATH);
-    let dived = done.iter().any(|mv| {
-        mv.kind == MoveKind::Plunge && mv.to.x == d.x && mv.to.y == d.y && mv.to.z <= prev_z + 1e-9
-    });
-    if on_path || dived { prev_z } else { top.max(prev_z) }
-}
-
-/// How far off the path a dive still counts as on it (mm): a sliver
-/// this thin is far under verify's footprint tolerance.
-pub(super) const ON_PATH: f64 = 1e-4;
-
 pub(super) fn dist(a: Point2, b: Point2) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
-}
-
-/// The plane a lower level's traverse to its lead-in crosses the bore's
-/// core at (#8647): the bore side cuts only its ring, so where no chord
-/// cut the core away it stands at the stock's top (`entry_top`, the
-/// carried stock's where one is stated). The traverse runs at that
-/// top plus the plunge height, never above the clearance plane, and never
-/// under the level link's plane `tz`. This is #8496's `hop`:
-/// `Approach::validate` refuses a negative plunge height, so the
-/// `.max(0.0)` changes nothing on a valid input and only guards a caller
-/// that skips that check. On the path's first engagement `tz` is the
-/// clearance plane, so it stands. A ring after another one at its level
-/// crosses at it too (`contour_step::engage_level`).
-pub(super) fn over_core(p: &super::ContourParams, tz: f64) -> f64 {
-    tz.max((p.entry_top() + p.links.approach.plunge_height.max(0.0)).min(p.clearance_z))
 }
 
 /// The level ramp's angle (degrees): the links' own where it is a real

@@ -1,6 +1,6 @@
 //! #8398: the stock law of the bore side's straight ramp chord. A lower
 //! level's column is open only along the path that the levels above cut
-//! (`contour_bore::column_top`); off it, the core of the pocket stands at
+//! (`column_top`); off it, the core of the pocket stands at
 //! the top of the cut. A straight ramp stands only where it meets at most
 //! the level's own step of stock at each point.
 //! Provenance: our own law (the axial engagement of a flat end mill is the
@@ -9,8 +9,28 @@
 use crate::cl::{Move, MoveKind};
 use crate::geo2d::Point2;
 
-use super::contour_bore::{ON_PATH, column_top, dist};
+use super::contour_bore::dist;
 use super::contour_entry::seg_dist;
+
+/// The material's top over an axial dive at `d` on a later level
+/// (#2301). The bore side cuts only its ring and never the core inside
+/// it, so the plane above `prev_z` is the top only where the column at
+/// `d` was opened: `d` on the level's path (the lead-in and the ring,
+/// cut on every level above), or an earlier plunge at `d` down to the
+/// plane above. Elsewhere the dive's footprint meets the core, which
+/// stands at the top of the material `top` (carried stock included).
+pub(super) fn column_top(done: &[Move], path: &[Point2], d: Point2, prev_z: f64, top: f64) -> f64 {
+    let on_path = (path.len() == 1 && dist(path[0], d) <= ON_PATH)
+        || path.windows(2).any(|w| seg_dist(w[0], w[1], d) <= ON_PATH);
+    let dived = done.iter().any(|mv| {
+        mv.kind == MoveKind::Plunge && mv.to.x == d.x && mv.to.y == d.y && mv.to.z <= prev_z + 1e-9
+    });
+    if on_path || dived { prev_z } else { top.max(prev_z) }
+}
+
+/// How far off the path a dive still counts as on it (mm): a sliver
+/// this thin is far under verify's footprint tolerance.
+pub(super) const ON_PATH: f64 = 1e-4;
 
 /// `column_top` at the reads of one chord `st -> e`: the same value at
 /// each read, at the cost of the path near the read only. The plunges and

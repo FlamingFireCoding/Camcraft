@@ -1,7 +1,7 @@
 //! The scoped salt of #8647 (a loss that #8425, the #8398 fix, brought):
 //! on the bore side, a traverse over the core that no chord cut away
 //! crosses over the stock's top plus the plunge height where the link's
-//! plane stands under that (`contour_bore::over_core`). A cache
+//! plane stands under that (`contour_bore_over::over_core`). A cache
 //! made before can hold the rapid through the carried stock under
 //! `OpStatus::Ok`, so it reads Stale once.
 //!

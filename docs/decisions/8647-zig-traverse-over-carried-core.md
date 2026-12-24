@@ -5,7 +5,7 @@ This fixes a loss that the #8398 fix (#8425) brought to `main`.
 **What was decided.** On the bore side the rings cut only their bands. Where
 no chord fed across the core, the core still stands at the stock's top
 (`entry_top`, the carried stock's where one is stated). A traverse across it
-now crosses at one plane, `contour_bore::over_core`: the stock's top plus the
+now crosses at one plane, `contour_bore_over::over_core`: the stock's top plus the
 plunge height, never above the clearance plane and never under the link's
 plane `tz`. This is the same plane as #8496's `hop`: `Approach::validate`
 refuses a negative plunge height, so the `.max(0.0)` in `over_core` changes
@@ -95,6 +95,13 @@ below rise. Both salts sit on their own lines in `stamp.rs` and `stamp_modules.r
 
 **Cost to change later.** The plane is one function (`over_core`), read in
 four places. A wider rule is a change to that function plus a new salt.
+
+**400-line split.** `over_core` and the zig-zag's rise (`zig_over_core`)
+sit in their own module, `contour_bore_over.rs`, and `column_top` moved
+to `contour_bore_chord.rs` (the column law it serves), so that
+`contour_bore.rs` stays under 400 lines. The pins are split over
+`contour_zig_traverse_carried.rs`, `_lifted.rs` and `_rings.rs`. Both
+are pure moves: the output is byte-identical to the head before them.
 
 **Not changed (follow-ups, the same in the parent).**
 - A level link's traverse from one ring's end to another ring's arm.
