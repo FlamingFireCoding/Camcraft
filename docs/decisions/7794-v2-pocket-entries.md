@@ -51,6 +51,7 @@ finish lap, turning-point blends) are left for later parts.
 - `machining2d::pocket_v2::entry_settings::tests::a_pre_drilled_entry_and_each_other_approach_setting_are_refused_by_name`
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_plans_the_inside_start_side_as_auto_and_refuses_outside_by_name`
 - `machining2d::pocket_v2::entry_settings::tests::a_steep_pitch_is_capped_at_the_old_planners_whole_turn`
+- `machining2d::pocket_v2::entry_settings::tests::the_fitted_pitch_gives_the_kernel_whole_turns_from_the_top_plus_the_air`
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_helix_descends_by_the_pitch_of_the_old_planner`
   (both capped at whole turns; V2 never steeper than the old planner, never over the clearance plane)
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_enters_by_the_entry_order_or_refuses_by_name`
@@ -59,7 +60,14 @@ finish lap, turning-point blends) are left for later parts.
 planned as Inside; Inside let through for 2D Adaptive; the pre-drilled
 refusal removed; every approach setting cleared (not only the two helix
 settings); the transition pitch ignored; the transition pitch read with
-no transition; the pitch read as an angle without the helix radius.
+no transition; the pitch read as an angle without the helix radius; the
+transition pitch on the first level too; the helix 1% steeper; the pitch
+winning over the angle; the angle refused again; a transition pitch of 0
+read as 0 (the ramp law) or as the entry's pitch; the pitch asked sent
+uncapped to the kernel; the fit without the old planner's cap; the cap
+without the fit; `FIT` at 0; the old planner's first drop from the top
+without the plunge height; the V2 drop without the air; the first level
+capped as a later one; whole turns rounded down.
 
 **The cap of a steep pitch (#8786 pre-review).** The kernel makes whole
 half-turns of the asked pitch from the level up to the top plus the air,

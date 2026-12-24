@@ -179,3 +179,33 @@ fn a_pre_drilled_entry_and_each_other_approach_setting_are_refused_by_name() {
     assert!(e.contains(APPROACH_SETTINGS), "{e}");
     assert!(pocket_v2_settings(&params(Links { approach: crate::approach::Approach { helix_pitch: 0.6, ..base.approach }, ..base }), &CornerRelief::default()));
 }
+
+/// The kernel makes whole half-turns of the fitted pitch, rounded up from
+/// the drop: over a grid of radii, levels and pitches each helix comes out
+/// at exactly the whole turns of the fit, so it starts at the top plus the
+/// air and not half a turn over it (`FIT`).
+#[test]
+fn the_fitted_pitch_gives_the_kernel_whole_turns_from_the_top_plus_the_air() {
+    use camcraft_pathkernel::entry::ExactHelix;
+    let mut over = Vec::new();
+    for r in [0.3, 0.45, 0.9, 1.35, 1.5, 2.25, 2.7, 4.5] {
+        for (top, air, stepdown) in [(0.0, 0.5, 2.0), (8.0, 0.5, 2.5), (0.0, 0.5, 1.0), (0.0, 0.5, 3.0), (12.7, 0.3, 0.7), (0.0, 0.1, 1.3)] {
+            for pitch in [0.05, 0.1, 0.3, 0.6, 0.7, 1.0, 1.1, 2.0, 2.5, 3.0, 5.0, 7.0, 20.0, 500.0] {
+                let mut prev = None;
+                for k in 1..=8 {
+                    let z = top - stepdown * f64::from(k);
+                    let mut p = params(Links { approach: crate::approach::Approach { helix_pitch: pitch, ..Links::PLANAR.approach }, ..Links::PLANAR });
+                    (p.top_z, p.bottom_z, p.clearance_z, p.helix_radius) = (top, top - 8.0 * stepdown, top + 10.0, r);
+                    let angle = super::helix_angle(&p, prev, z, air);
+                    let start = (top - z) + air;
+                    let h = ExactHelix::new(camcraft_pathkernel::Point2::new(0.0, 0.0), r, angle, 0.0, start, 0.0, true).expect("helix");
+                    if h.start_depth() > start + 1e-9 {
+                        over.push((r, top, stepdown, pitch, k, h.start_depth() - start));
+                    }
+                    prev = Some(z);
+                }
+            }
+        }
+    }
+    assert!(over.is_empty(), "{} helices start over the top plus the air: {:?}", over.len(), &over[..over.len().min(6)]);
+}
