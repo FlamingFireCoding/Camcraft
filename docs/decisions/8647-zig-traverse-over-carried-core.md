@@ -62,6 +62,13 @@ are worse than the parent are identical on `main`. They come from #8409
 (the tabbed levels' dropped lead-in and lead-out) and are left to their
 own issue.
 
+A second independent pre-review counted every rapid on 7 probe sets
+(88,000 cases) against `main` 794570ccbb and 4a572670ed: 0 worse, 0
+deeper feeds, 0 flips, 0 changes outside the salt. Its two surviving
+mutations (a 0.5 mm margin on the tabbed rise; `=` for `|=` on
+`Said::zigged`) are now each killed by a pin. Its focused and own probe
+sets (26,000 cases) read 0 worse against `main` f454f176f8 as well.
+
 **Staleness.** `stamp_8647` salts every program the rise can
 reach: the bore side's Ramp transition arm (`stamp_8398`'s scope), or a
 bore-side ring entered by an arm across the hop plane (the pass link is not
@@ -82,6 +89,9 @@ below rise. Both salts sit on their own lines in `stamp.rs` and `stamp_modules.r
   case 5164). The salt was widened instead.
 - A rise before the whole arm, and a rise on every tabbed bore level. Both
   would lift the levels whose chord fed the core away.
+- A margin on the rise (rise only where the plane stands some distance
+  over the tool). Carried stock 0.49 mm over the retract plane still
+  meets the tool; each rise has a pin just under its plane.
 
 **Cost to change later.** The plane is one function (`over_core`), read in
 four places. A wider rule is a change to that function plus a new salt.
