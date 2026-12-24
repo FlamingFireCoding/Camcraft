@@ -1,8 +1,7 @@
-//! The scoped salt of the #8398 follow-up (issue number provisional: the
-//! fix of a loss that #8425 brought, filed under #8398 until it has its
-//! own): on the bore side, a traverse over the core that no chord cut
-//! away crosses over the stock's top plus the plunge height where the
-//! link's plane stands under that (`contour_bore::over_core`). A cache
+//! The scoped salt of #8647 (a loss that #8425, the #8398 fix, brought):
+//! on the bore side, a traverse over the core that no chord cut away
+//! crosses over the stock's top plus the plunge height where the link's
+//! plane stands under that (`contour_bore::over_core`). A cache
 //! made before can hold the rapid through the carried stock under
 //! `OpStatus::Ok`, so it reads Stale once.
 //!
@@ -31,8 +30,8 @@ use crate::links::Link;
 use crate::machining2d::Side;
 use crate::machining3d::Entry3D;
 
-/// Whether this op is a 2D Contour whose path the #8398 follow-up can
-/// change: the bore side's Ramp transition arm ([`super::stamp_8398::applies`]),
+/// Whether this op is a 2D Contour whose path #8647 can change: the bore
+/// side's Ramp transition arm ([`super::stamp_8398::applies`]),
 /// or a bore-side ring after another one entered by an arm across the hop
 /// plane (the pass link is not Clearance; the entry or the transition arm
 /// is not Plunge).
@@ -49,7 +48,7 @@ pub(super) fn applies(params: &OpParams) -> bool {
 /// Write the salt into `h` where [`applies`] holds.
 pub(in crate::operation) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if applies(params) && !skip_salt() {
-        h.write(b"contour-bore-zig-traverse-over-core-8398b");
+        h.write(b"contour-bore-zig-traverse-over-core-8647");
     }
 }
 
@@ -242,7 +241,7 @@ mod tests {
         SKIP_ZIG_TRAVERSE_SALT.with(|c| c.set(false));
         assert_ne!(current, old, "the salt must change the Contour stamp");
 
-        let path = std::env::temp_dir().join(format!("camcraft-8398b-pre-salt-{}.camproj", std::process::id()));
+        let path = std::env::temp_dir().join(format!("camcraft-8647-pre-salt-{}.camproj", std::process::id()));
         let _ = std::fs::remove_file(&path);
         crate::project::save(&world, &path).expect("save");
         let text = std::fs::read_to_string(&path).expect("read saved project");
@@ -268,12 +267,12 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/operation");
         let stamp = std::fs::read_to_string(dir.join("stamp.rs")).expect("stamp.rs");
         assert!(
-            stamp.lines().any(|l| l.trim_start().starts_with("super::stamp_8398_traverse::write(params, &mut h);") && l.matches("::write(").count() == 1),
+            stamp.lines().any(|l| l.trim_start().starts_with("super::stamp_8647::write(params, &mut h);") && l.matches("::write(").count() == 1),
             "stamp_full calls the salt on its own line"
         );
         let module = std::fs::read_to_string(dir.join("stamp_modules.rs")).expect("stamp_modules.rs");
         assert!(
-            module.lines().any(|l| l.trim_start() == "pub(super) mod stamp_8398_traverse;"),
+            module.lines().any(|l| l.trim_start() == "pub(super) mod stamp_8647;"),
             "its own mod line in stamp_modules.rs"
         );
     }

@@ -196,9 +196,9 @@ pub(super) fn bore_entry(
                 let col = (!(s.first || prev_z >= p.clearance_z)).then(|| ChordColumn::new(b.moves(), &path, st, e2, prev_z, p.entry_top()));
                 chord_within_step(st, e2, zf, z, mat_top - z, p.tool_diameter, |q| col.as_ref().map_or(mat_top, |c| c.top(q)))
             };
-            // #8398 follow-up: where the zig-zag or the fed stand-in takes a
-            // lower level instead of the chord, no chord cut the core away
-            // first, and it stands at the stock's top. A traverse plane
+            // #8647: where the zig-zag or the fed stand-in takes a lower
+            // level instead of the chord, no chord cut the core away first,
+            // and it stands at the stock's top. A traverse plane
             // under that top plus the plunge height rises over the tool,
             // crosses there and comes down on the lead-in's start
             // (`over_core`).
@@ -410,15 +410,16 @@ pub(super) fn dist(a: Point2, b: Point2) -> f64 {
 }
 
 /// The plane a lower level's traverse to its lead-in crosses the bore's
-/// core at (#8398 follow-up): the bore side cuts only its ring, so where
-/// no chord cut the core away it stands at the stock's top (`entry_top`,
-/// the carried stock's where one is stated). The traverse runs at that
+/// core at (#8647): the bore side cuts only its ring, so where no chord
+/// cut the core away it stands at the stock's top (`entry_top`, the
+/// carried stock's where one is stated). The traverse runs at that
 /// top plus the plunge height, never above the clearance plane, and never
-/// under the level link's plane `tz`. This is #8496's `hop` except that a
-/// negative plunge height counts as zero here (`.max(0.0)`); #8496 adds it
-/// as it is. On the path's first engagement `tz` is the clearance plane,
-/// so it stands. A ring after another one at its level crosses at it too
-/// (`contour_step::engage_level`).
+/// under the level link's plane `tz`. This is #8496's `hop`:
+/// `Approach::validate` refuses a negative plunge height, so the
+/// `.max(0.0)` changes nothing on a valid input and only guards a caller
+/// that skips that check. On the path's first engagement `tz` is the
+/// clearance plane, so it stands. A ring after another one at its level
+/// crosses at it too (`contour_step::engage_level`).
 pub(super) fn over_core(p: &super::ContourParams, tz: f64) -> f64 {
     tz.max((p.entry_top() + p.links.approach.plunge_height.max(0.0)).min(p.clearance_z))
 }

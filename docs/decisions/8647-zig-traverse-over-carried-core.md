@@ -1,14 +1,15 @@
-## #8398 follow-up - 2D Contour, Inside: the traverse over the carried core
+## #8647 - 2D Contour, Inside: the traverse over the carried core
 
-Issue number provisional: this fixes a loss that the #8398 fix (#8425)
-brought to `main`. It is filed under #8398 until it has an issue of its own.
+This fixes a loss that the #8398 fix (#8425) brought to `main`.
 
 **What was decided.** On the bore side the rings cut only their bands. Where
 no chord fed across the core, the core still stands at the stock's top
 (`entry_top`, the carried stock's where one is stated). A traverse across it
 now crosses at one plane, `contour_bore::over_core`: the stock's top plus the
-plunge height (a negative plunge height counts as zero), never above the
-clearance plane and never under the link's plane `tz`. The tool goes
+plunge height, never above the clearance plane and never under the link's
+plane `tz`. This is the same plane as #8496's `hop`: `Approach::validate`
+refuses a negative plunge height, so the `.max(0.0)` in `over_core` changes
+nothing on a valid input. The tool goes
 straight up over itself first, crosses, and the arm comes down on the
 lead-in's start. The rise runs in four places:
 
@@ -23,7 +24,10 @@ lead-in's start. The rise runs in four places:
    (`Said::zigged`). The flag is set where the zig-zag ran with
    `over_core` over `tz`, also where that level's own traverse did not
    have to rise because a ring-to-ring traverse had already crossed over
-   the core.
+   the core. It is sticky: a later arm that does not rise (its chord
+   stands, or its link's plane already stands over the core) leaves it
+   set. The tabbed rise has no margin: it rises however little the plane
+   stands over the tool.
 
 The chord, the first engagement (it comes down from clearance) and the
 other arms' own traverses keep their plane.
@@ -58,7 +62,7 @@ are worse than the parent are identical on `main`. They come from #8409
 (the tabbed levels' dropped lead-in and lead-out) and are left to their
 own issue.
 
-**Staleness.** `stamp_8398_traverse` salts every program the rise can
+**Staleness.** `stamp_8647` salts every program the rise can
 reach: the bore side's Ramp transition arm (`stamp_8398`'s scope), or a
 bore-side ring entered by an arm across the hop plane (the pass link is not
 Clearance, and the entry or the transition arm is not Plunge). The second

@@ -47,9 +47,9 @@ pub(super) fn feed_to_floor(b: &mut PathBuilder, at: Point2, tz: f64, from: f64,
 }
 
 /// [`feed_to_floor`] whose traverse to `at` runs at `over` where that
-/// stands above `tz` (#8398 follow-up: the bore side's uncut core stands
-/// over the level link's plane): straight up over the tool first, across,
-/// then down. At `over` no higher than `tz` it is [`feed_to_floor`].
+/// stands above `tz` (#8647: the bore side's uncut core stands over the
+/// level link's plane): straight up over the tool first, across, then
+/// down. At `over` no higher than `tz` it is [`feed_to_floor`].
 fn feed_to_floor_over(b: &mut PathBuilder, at: Point2, tz: f64, over: f64, from: f64, prev_z: f64, feed: f64) {
     b.note_once(LIFTED_CROSS_NOTE);
     let cur = b.at();

@@ -1,4 +1,4 @@
-//! #8398 follow-up pins (the loss #8425 brought): on the bore side, where
+//! #8647 pins (the loss #8425 brought): on the bore side, where
 //! the zig-zag or the fed stand-in takes a lower level instead of the
 //! straight chord, no chord cuts the core away, so it stands at the
 //! carried stock's top. No rapid may cross it under that top: not the
@@ -664,4 +664,115 @@ fn the_chord_keeps_its_traverse_on_an_island_bore() {
     let deep = per_move(&tp, c.tool / 2.0, 30.0, c.material);
     let bad = tp.moves.iter().zip(&deep).filter(|(m, d)| m.kind == MoveKind::Rapid && **d > RAPID_SLACK).count();
     assert!(bad <= 1, "{bad} rapids meet the carried stock (the chord's crossing is the one known)");
+}
+
+/// The probe's focused case 597: an island bore, D2, Ramp entry, Ramp
+/// transition at 60 deg, 3 tabs, no plunge height, Retract links 0.494 mm
+/// under the carried top. The levels above zig-zag, so the core still
+/// stands at the carried top when the tabbed level comes. Its traverse to
+/// the dive at the lead-in's start rises over the core by less than
+/// 0.5 mm, and still rises: no margin lets a shallow rise go.
+/// The other three rapids at the retract plane go to the named
+/// substituted dives (the blocked chord's floor dive, the dive into uncut
+/// stock on the last link). They are the same on `main`: a follow-up.
+#[test]
+fn a_tabbed_level_rises_even_just_under_the_plane() {
+    let c = Case {
+        tool: 2.0,
+        top: 15.519994251756781,
+        step: 3.3197767227943977,
+        depth: 15.519994251756781 - 6.740162427673404,
+        material: 17.5227996057391,
+        retract: 17.028948975795146,
+        clearance: 25.423230659167622,
+        entry: Entry3D::Ramp,
+        ramp_angle: 60.0,
+        ramp_max_len: 0.0,
+        plunge_height: 0.0,
+        overlap: 0.5,
+        lead: Lead::Linear { length: 2.899150438316819 },
+        tabs: true,
+        stock_to_leave: 0.0,
+        helix_radius: 1.5811617524890766,
+        pass: Link::Retract,
+    };
+    let mut p = c.params();
+    p.tab_count = 3;
+    p.tab_width = 5.027216452894439;
+    p.tab_height = 0.48259777679327864;
+    let region = island(15.94698826021642, 4.434842768878502, -0.3429057620806186, 1.1639096622027116);
+    let tp = contour(&region, &p).expect("the contour posts");
+    let tabbed = "entry: no arm stands where a tab is material";
+    assert!(tp.notes.iter().any(|n| n.starts_with(tabbed)), "the case has tabbed levels: {:?}", tp.notes);
+    assert!(c.material - c.retract < 0.5, "the retract plane stands less than 0.5 mm under the carried top");
+    let deep = per_move(&tp, c.tool / 2.0, 30.0, c.material);
+    // The tabbed level's dive at the island ring's lead-in.
+    let to = Point2::new(-14.947, -1.430);
+    let snap = tp.moves.iter().find(|m| (m.to.x - to.x).hypot(m.to.y - to.y) < 5e-3).map(|m| Point2::new(m.to.x, m.to.y)).expect("the tabbed level's dive");
+    let crossings = traverses_to(&tp, snap, c.clearance);
+    assert!(!crossings.is_empty(), "the tabbed level crosses to its dive");
+    for (i, z) in crossings {
+        assert!((z - c.material).abs() < 1e-9, "move {i} crosses at Z {z:.4}, not over the core at {:.4}", c.material);
+        assert!(deep[i] <= RAPID_SLACK, "move {i} meets {:.3} mm of carried stock", deep[i]);
+    }
+}
+
+/// A square bore of half side `h` with a square island at `(-h/2, 0)` and
+/// a round one at `(h/2, 0)`, each of half size `r` (the probe's
+/// `island2`: the islands clockwise, the round one of 72 points).
+fn islands(h: f64, r: f64) -> Region {
+    let outer = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(x, y)| Point2::new(x, y)).to_vec();
+    let off = h * 0.5;
+    let sq = [(-off - r, -r), (-off + r, -r), (-off + r, r), (-off - r, r)].map(|(x, y)| Point2::new(x, y)).into_iter().rev().collect();
+    let round = (0..72)
+        .rev()
+        .map(|k| {
+            let t = f64::from(k) / 72.0 * std::f64::consts::TAU;
+            Point2::new(off + r * t.cos(), r * t.sin())
+        })
+        .collect();
+    Region::new(vec![Loop::new(outer).expect("outer"), Loop::new(sq).expect("square island"), Loop::new(round).expect("round island")]).expect("region")
+}
+
+/// The probe's islands case 1555: two islands, D3, Ramp entry ramped to
+/// depth, no transition, 4 tabs, Retract level link and Clearance pass
+/// link, the carried top 7.43 mm over the retract plane. On the second
+/// level the outer ring zig-zags over the core from the retract plane
+/// (the flag is set). The two island rings after it come down from the
+/// clearance plane, which stands over the core: their arms do not rise.
+/// The tabbed levels come last, and their traverse still rises over the
+/// core. A later arm that does not rise must not clear what an earlier
+/// level set (`Said::zigged` is sticky).
+#[test]
+fn a_tabbed_level_remembers_a_zig_zag_two_levels_up() {
+    let c = Case {
+        tool: 3.0,
+        top: 19.72010792458498,
+        step: 3.310203995290337,
+        depth: 19.72010792458498 - 14.508953356945899,
+        material: 28.128075612284903,
+        retract: 20.697201122521804,
+        clearance: 33.69668890426353,
+        entry: Entry3D::Ramp,
+        ramp_angle: 1.0,
+        ramp_max_len: 0.0,
+        plunge_height: 0.0,
+        overlap: 0.0,
+        lead: Lead::None,
+        tabs: true,
+        stock_to_leave: 0.0,
+        helix_radius: 1.6010312868229144,
+        pass: Link::Clearance,
+    };
+    let mut p = c.params();
+    p.links.transition = None;
+    p.links.approach.ramp_to_depth = true;
+    p.tab_count = 4;
+    p.tab_width = 4.563162272962364;
+    p.tab_height = 1.7273100066713223;
+    let tp = contour(&islands(15.248728551456352, 2.4613724370343752), &p).expect("the contour posts");
+    let tabbed = "entry: no arm stands where a tab is material";
+    assert!(tp.notes.iter().any(|n| n.starts_with(tabbed)), "the case has tabbed levels: {:?}", tp.notes);
+    let (_, rapid, at) = read(&tp, c.tool / 2.0, 30.0, c.material);
+    assert!(rapid <= RAPID_SLACK, "a rapid meets {rapid:.3} mm of carried stock at move {at}: {:?}", tp.moves.get(at));
 }

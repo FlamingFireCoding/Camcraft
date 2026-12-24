@@ -50,7 +50,7 @@ pub(super) struct Step {
     /// traverse (the pass link's). The tool stands at the end of the
     /// earlier ring, so it lifts there, crosses to the lead-in and starts
     /// the descent from it. On the bore side it crosses no lower than
-    /// `contour_bore::over_core` (#8398 follow-up).
+    /// `contour_bore::over_core` (#8647).
     pub traverse: Option<f64>,
     /// #3678: the floor with no cut under the disc on a level below the
     /// ring's first (`contour_peck::uncut_floor`); the dive pecks where it
@@ -77,7 +77,7 @@ pub(super) struct Said {
     /// the graze refusal: a later tabbed level can still graze).
     helixed: bool,
     tabbed: bool,
-    /// #8398 follow-up: a level of the path took the bore side's Ramp arm
+    /// #8647: a level of the path took the bore side's Ramp arm
     /// by its zig-zag (or the fed stand-in) where `contour_bore::over_core`
     /// stands over the level link's plane, so no chord cut the core away.
     /// Set whether or not that level's own traverse had to rise (a ring
@@ -123,10 +123,10 @@ pub(super) fn engage_level(
     }
     let (e2, z) = (s.e2, s.z);
     if s.traverse.is_some() && (cur.x != e2.x || cur.y != e2.y) {
-        // #8398 follow-up: on the bore side the rings cut only their
-        // bands, so the core between them (an island bore's floor, the
-        // part between two bores) stands at the stock's top on every
-        // level: no chord fed it away. Where the pass link's plane stands
+        // #8647: on the bore side the rings cut only their bands, so the
+        // core between them (an island bore's floor, the part between two
+        // bores) stands at the stock's top on every level: no chord fed
+        // it away. Where the pass link's plane stands
         // under that top plus the plunge height, rise over the tool's
         // own cut, cross there and let the arm come down on the lead-in's
         // start (`contour_bore::over_core`). The wall side keeps its plane.
@@ -155,8 +155,8 @@ pub(super) fn engage_level(
             said.tabbed = true;
         }
         let cur = b.at();
-        // #8398 follow-up: after a zig-zag above, the core between the
-        // tool and the lead-in's start still stands at the stock's top.
+        // #8647: after a zig-zag above, the core between the tool and the
+        // lead-in's start still stands at the stock's top.
         let hop = if said.zigged { over_core(p, tz) } else { tz };
         let plane = if hop > cur.z && (cur.x != e2.x || cur.y != e2.y) {
             b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
