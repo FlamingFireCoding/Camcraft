@@ -19,7 +19,7 @@ pub(super) fn validate_kind(dto: &EntityDto, kind: EntityKind) -> Result<Option<
     super::program_entry_dto::validate(dto, kind)?; // #155
     super::pattern_dto::validate(dto, kind)?; // #3012
     super::model_group_dto::validate(dto, kind)?; // #4596
-    super::sketch_dto::validate(dto, kind)?; // #1862
+    super::sketch_dto::validate(dto, kind).and_then(|()| super::thread_callouts_dto::validate(dto))?; // #1862, #6374
     super::wcs_stock_anchor_dto::validate(dto, kind)?; // #1720 flip, #8281 stock anchor: WCS rows only
     // #1054: a recorded STEP facet budget rides a model row only, inside
     // the bounds an import would accept.

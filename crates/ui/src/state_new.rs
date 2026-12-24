@@ -108,6 +108,7 @@ impl State {
             post_refusal: None,
             origin_notice: crate::origin_notice::OriginNotice::default(),
             program_sim: None,
+            play_elsewhere: false,
             field_view: None,
             field_play: None,
             layer_play: crate::play_layer::LayerPlayback::default(),
