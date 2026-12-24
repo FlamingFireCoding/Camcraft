@@ -1,17 +1,23 @@
-//! The scoped salt of #8650: the link from a 3D Pocket level's dive to its
-//! pass start is proved against the arcs the level's rings are walked on,
-//! not only against their points. Where the arc bows over the link, the
-//! dive takes another spot along the pass or dives again at the pass
-//! start. A cache made before can hold the link that crosses the ring at
-//! one depth, so it reads Stale once.
+//! The scoped salt of #8650: the link from a 3D ladder level's dive to
+//! its pass start, and a face mill's feed in from the open side, are
+//! proved against the arcs the level's passes are walked on, not only
+//! against their points. Where the arc bows over the link, the dive takes
+//! another spot along the pass or dives again at the pass start. A cache
+//! made before can hold the link that crosses the ring at one depth, so
+//! it reads Stale once.
 //!
 //! Scope, read from the motion code: a level carries arcs on a ring level
 //! of the plain ladder (`ladder.rs`: `ring_arcs` for Offset rings or
-//! Waterline, as the op states it; the 3D ladder never resolves Auto) and
-//! on an Adaptive level (the HSM plan's proved arcs). They are read only
-//! off the offset shell (`arc_link::planned_arcs` reads no arc where the
-//! shell's field stands). A Zigzag or Auto 3D Pocket, a shell 3D Pocket
-//! and every other kind cannot change and keep their stamp.
+//! Waterline, as the op states it, and only with no rotary seam; the 3D
+//! ladder never resolves Auto) and on an Adaptive level (the HSM plan's
+//! proved arcs, with or without a seam). They are read only off the
+//! offset shell (`arc_link::planned_arcs` reads no arc where the shell's
+//! field stands). The ladder has three callers, the same three as
+//! `waterline_reach`: the 3D Pocket, the Multi-Axis Rough (`rough.rs`,
+//! the plain ladder) and the Rotary Offset (`rotary_offset.rs`, the
+//! ladder with a seam, so Adaptive only). A Zigzag or Auto op, a shell 3D
+//! Pocket, an Offset rings or Waterline Rotary Offset, and every other
+//! kind cannot change and keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #8398 pattern); no vendor material.
 
@@ -20,12 +26,16 @@ use std::hash::Hasher;
 use super::OpParams;
 use crate::machining2d::PocketStrategy;
 
-/// Whether this op is a 3D Pocket whose path #8650 can change.
+/// Whether this op runs a 3D ladder level whose path #8650 can change.
 pub(super) fn applies(params: &OpParams) -> bool {
-    let OpParams::Pocket3D { strategy, shell, .. } = params else {
-        return false;
-    };
-    !*shell && matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline | PocketStrategy::Adaptive)
+    use PocketStrategy::{Adaptive, OffsetRings, Waterline};
+    match params {
+        OpParams::Pocket3D { strategy, shell, .. } => !*shell && matches!(strategy, OffsetRings | Waterline | Adaptive),
+        OpParams::MultiAxisRough { strategy, .. } => matches!(strategy, OffsetRings | Waterline | Adaptive),
+        // The seam skips `ring_arcs`: only the HSM plan carries arcs.
+        OpParams::RotaryOffset { strategy, .. } => *strategy == Adaptive,
+        _ => false,
+    }
 }
 
 /// Write the #8650 salt into `h` where [`applies`] holds.
@@ -84,6 +94,16 @@ mod tests {
         p
     }
 
+    /// A Multi-Axis Rough or a Rotary Offset under strategy `s`.
+    fn ladder_kind(kind: OpType, s: PocketStrategy) -> OpParams {
+        let mut p = seed_params(kind.ordinal());
+        let (OpParams::MultiAxisRough { strategy, .. } | OpParams::RotaryOffset { strategy, .. }) = &mut p else {
+            unreachable!("the seed of a ladder kind");
+        };
+        *strategy = s;
+        p
+    }
+
     /// The digest of `p` now, and as a cache made before #8650 holds it.
     fn stamps(world: &flecs_ecs::prelude::World, p: &OpParams) -> (u64, u64) {
         let part = SrcRef::Entity("part".into());
@@ -97,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_arc_walking_3d_pocket_off_the_shell_takes_the_8650_salt() {
+    fn only_an_arc_walking_3d_ladder_off_the_shell_takes_the_8650_salt() {
         let (world, _) = world();
         for s in ALL {
             for on_shell in [false, true] {
@@ -106,6 +126,15 @@ mod tests {
                 assert_eq!(applies(&p), rings && !on_shell, "{s:?}, shell {on_shell}");
                 let (now, old) = stamps(&world, &p);
                 assert_eq!(now != old, rings && !on_shell, "{s:?}, shell {on_shell}: the stamp moves only in scope");
+            }
+        }
+        for s in ALL {
+            let arcs = matches!(s, PocketStrategy::OffsetRings | PocketStrategy::Waterline | PocketStrategy::Adaptive);
+            for (kind, scoped) in [(OpType::MultiAxisRough, arcs), (OpType::RotaryOffset, s == PocketStrategy::Adaptive)] {
+                let p = ladder_kind(kind, s);
+                assert_eq!(applies(&p), scoped, "{kind:?} {s:?}");
+                let (now, old) = stamps(&world, &p);
+                assert_eq!(now != old, scoped, "{kind:?} {s:?}: the stamp moves only in scope");
             }
         }
         for kind in [OpType::Pocket, OpType::Contour, OpType::Face] {

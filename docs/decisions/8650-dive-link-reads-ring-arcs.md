@@ -12,11 +12,28 @@ against those arcs too, not only against the points
   land on the next spot along the pass that is clear.
 - `dive_link`, shared by every entry arm, treats a link that crosses an
   arc as not proved and takes its named second dive at the pass start.
+- `reentry::open_side`, where a tool that is not centre-cutting restarts
+  a pass from the end of an earlier cut, keeps no end whose feed in
+  crosses one of the level's arcs. It read the later passes as chords
+  only (the arcs computed once per call).
 
 The question is the generators' crossing law for moves not yet posted
-(`seg_crosses_prior`) at the level's plane. A scoped salt (`stamp_8650`)
-makes a cache of an Offset rings, Waterline or Adaptive 3D Pocket off the
-shell read Stale once. Auto is left out: the 3D ladder walks it as Zigzag.
+(`seg_crosses_prior`) at the level's plane. The ladder has three callers,
+and a scoped salt (`stamp_8650`) makes a cache of each one that can carry
+arcs read Stale once:
+- a 3D Pocket off the shell under Offset rings, Waterline or Adaptive;
+- a Multi-Axis Rough under Offset rings, Waterline or Adaptive (the plain
+  ladder, `multiaxis/rough.rs`);
+- a Rotary Offset under Adaptive. Its ladder runs with the wrap's seam,
+  which skips the ring arcs, so only the HSM plan's arcs are read.
+Auto is left out: the 3D ladder walks it as Zigzag.
+
+The cube pins in `rest_cube_plunge.rs` prove the fix of the report's
+case, which `along_pass` alone fixes. The `dive_link` half is held by its
+unit tests (`arc_link_tests.rs`). A cube pin for it alone was dropped: in
+272 ring rest cases on the report's cube (three roughs, two rest tools,
+four rest stepdowns, three entries), the arc check of `dive_link` never
+decided alone.
 
 **Why.** On a 30 mm cube with a step, after a 12.7 mm offset-rings rough,
 the 6.35 mm offset-rings rest op with a plunge entry (stepdown 1) dived at
@@ -47,5 +64,5 @@ holds that the probe still reads, the same on `main`, are ramps of a rest
 leg against ramps of its coarse leg (#7122). The verifier still holds the
 post where one of them crosses.
 
-**Cost to change later.** Low: one module, one filter in `along_pass`
-and one salt.
+**Cost to change later.** Low: one module, one filter in `along_pass`,
+one check in `open_side` and one salt.
