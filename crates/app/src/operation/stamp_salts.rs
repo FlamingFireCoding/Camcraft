@@ -48,6 +48,7 @@ pub(super) fn write(op: &Operation, salt_5678: bool, salt_5998: bool, salt_8063:
     if matches!(op.params, OpParams::Contour { .. }) && !a.do_not_touch.is_empty() && !skip_8499() {
         h.write(b"camcraft-contour-open-do-not-touch-stepdown-8499");
     }
+    super::super::stamp_8664::write(op, h); // #8664: beside an item, the clear arcs of a contour piece stay arcs
 }
 
 #[cfg(test)]

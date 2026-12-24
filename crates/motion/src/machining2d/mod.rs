@@ -57,6 +57,7 @@ mod trochoid_reach;
 mod trochoid_slot;
 mod contour;
 mod contour_avoid;
+mod contour_avoid_arcs;
 mod contour_avoid_clip;
 mod contour_avoid_emit;
 mod contour_avoid_open;

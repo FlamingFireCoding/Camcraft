@@ -9,6 +9,7 @@ use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::{Point2, Region};
 
 use super::arcs::{Seg, fit_arcs_sided};
+use super::contour_avoid_arcs::keep_clear_arcs;
 use super::contour_entry::flatten;
 use super::face::GenError;
 use super::fillet::Legal;
@@ -245,7 +246,8 @@ pub(super) fn segs_clear_of(from: Point2, segs: &[Seg], ko: &Region) -> bool {
     true
 }
 
-/// Fit arcs on `poly` and keep only those that stay outside `ko_cut` (else linear).
+/// Fit arcs on `poly` and keep only those that stay outside `ko_cut`; each
+/// other arc becomes its chords (#8664: not the whole piece).
 pub(super) fn safe_walk(
     poly: &[Point2],
     p: &ContourParams,
@@ -256,7 +258,7 @@ pub(super) fn safe_walk(
     if segs_clear_of(poly[0], &walk, ko_cut) {
         walk
     } else if poly.len() > 1 {
-        vec![Seg::Line(poly[1..].to_vec())]
+        keep_clear_arcs(poly, ko_cut, p.tolerance, legal_cut.air_left).unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())])
     } else {
         Vec::new()
     }
