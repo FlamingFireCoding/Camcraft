@@ -612,3 +612,56 @@ fn the_lifted_zig_zag_rises_even_just_under_the_plane() {
     }
     assert!(rapid <= RAPID_SLACK, "a rapid meets {rapid:.3} mm at move {at}");
 }
+
+/// The probe's focused case 2600: an island bore, D2, Helix entry, Ramp
+/// transition at 60 deg, the retract plane 1.96 mm under the carried top.
+/// Its lower levels keep the straight chord, and the chord's own traverse
+/// to its start stays at the plane the tool stands at. A rise there would come down
+/// over the chord's start, where the core still stands, and meet more
+/// stock than the crossing does (1.96 mm, as in the parent: a follow-up).
+#[test]
+fn the_chord_keeps_its_traverse_on_an_island_bore() {
+    let c = Case {
+        tool: 2.0,
+        top: 24.83369828595958,
+        step: 2.5910585155805257,
+        depth: 24.83369828595958 - 16.380461012289167,
+        material: 27.206499464961723,
+        retract: 25.24720186755024,
+        clearance: 34.41724295164276,
+        entry: Entry3D::Helix,
+        ramp_angle: 60.0,
+        ramp_max_len: 4.292735769416009,
+        plunge_height: 1.0,
+        overlap: 0.5,
+        lead: Lead::Perpendicular { length: 5.540820892461766 },
+        tabs: false,
+        stock_to_leave: 0.0,
+        helix_radius: 2.2165491427994564,
+        pass: Link::Retract,
+    };
+    let p = c.params();
+    let tp = contour(&island(13.189507073504902, 3.88413896854345, -0.3340805457991687, 0.6698973548083504), &p).expect("the contour posts");
+    let chords = tp
+        .moves
+        .windows(2)
+        .skip(2)
+        .filter(|w| {
+            w[0].kind == MoveKind::Rapid
+                && w[1].kind == MoveKind::Feed
+                && w[1].arc.is_none()
+                && w[1].from.z > w[1].to.z + 0.05
+                && (w[1].to.x - w[1].from.x).hypot(w[1].to.y - w[1].from.y) > 1.0
+        })
+        .count();
+    assert!(chords >= 1, "a lower level keeps its straight chord");
+    // Every traverse is level or straight up and down: the chord's start is
+    // reached at the plane the tool stands at, never by a climb across.
+    for (i, m) in tp.moves.iter().enumerate().filter(|(_, m)| m.kind == MoveKind::Rapid) {
+        let across = (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-9;
+        assert!(!across || (m.to.z - m.from.z).abs() < 1e-9, "move {i} climbs across: {m:?}");
+    }
+    let deep = per_move(&tp, c.tool / 2.0, 30.0, c.material);
+    let bad = tp.moves.iter().zip(&deep).filter(|(m, d)| m.kind == MoveKind::Rapid && **d > RAPID_SLACK).count();
+    assert!(bad <= 1, "{bad} rapids meet the carried stock (the chord's crossing is the one known)");
+}
