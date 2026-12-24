@@ -99,6 +99,37 @@ pub fn undersize_pick_refusal(
     r: f64,
     leave: f64,
 ) -> Result<(), GenError> {
+    beyond(path, (rings, runs), (facets, bodies), r, leave, refused)
+}
+
+/// #8172: a whole-model `path` at the negative stock `leave` holds its
+/// tool (radius `r`) clear of the kept or neighbour part `facets` at every
+/// height it goes: every wall of the source is its own, none of theirs.
+pub fn undersize_whole_refusal(path: &Toolpath, facets: &[Triangle], r: f64, leave: f64) -> Result<(), GenError> {
+    beyond(path, (&[], &[]), (facets, &[]), r, leave, |leave, r, z, cut, near| {
+        let at = cut.loops().iter().max_by(|a, b| a.area().total_cmp(&b.area())).and_then(|l| l.points().first().copied());
+        let Point2 { x, y } = at.unwrap_or(near);
+        GenError::invalid_at(
+            format!(
+                "undersize wall: at stock_to_leave {leave} mm the whole-model contour would cut another part at Z {z:.3} near \
+                 ({x:.3}, {y:.3}) - an undersize cuts the source's own walls only, and the tool must stay its radius {r} mm off \
+                 every kept or neighbour part; set stock_to_leave to 0 or more, or keep the other part out of the Boundary"
+            ),
+            Point3::new(x, y, z),
+        )
+    })
+}
+
+type Refuse = fn(f64, f64, f64, &Region, Point2) -> GenError;
+
+fn beyond(
+    path: &Toolpath,
+    (rings, runs): (&[Vec<Point2>], &[Vec<Point2>]),
+    (facets, bodies): (&[Triangle], &[Range<usize>]),
+    r: f64,
+    leave: f64,
+    refused: Refuse,
+) -> Result<(), GenError> {
     if leave.is_nan() || leave >= 0.0 || facets.is_empty() || r <= GRAZE {
         return Ok(());
     }

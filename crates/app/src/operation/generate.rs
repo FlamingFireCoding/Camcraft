@@ -970,7 +970,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     if cp.links.approach.stock_top != raw || cp.links.approach.material_top.is_some() {
                         lk = cp.links;
                     }
-                    tabs_cut = cut_tabs; super::contour_sketch_open::undersize_pick(part_solid, &picked, &path, (&m_gen.facets[..], &m_gen.bodies[..]), [&keep_parts[..], &neighbour_parts[..]], d * 0.5, *stock_to_leave)?; // #8172
+                    tabs_cut = cut_tabs;
+                    let (solid, others) = ((&m_gen.facets[..], &m_gen.bodies[..]), [&keep_parts[..], &neighbour_parts[..]]);
+                    super::contour_sketch_open::undersize_pick(part_solid, &picked, &path, solid, others, d * 0.5, *stock_to_leave)?; // #8172
                     path.notes.extend(limit_note);
                     (region, path)
                 }
@@ -1049,6 +1051,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     }
                     ls.exit_note(&mut path, cp.links.approach.material_top, &mut verify_prior);
                     tabs_cut = super::tab_stock::cuts_tabs(&path, &cp);
+                    let others = [&keep_parts[..], &neighbour_parts[..]];
+                    super::contour_sketch_open::undersize_whole(part_solid, &path, others, d * 0.5, *stock_to_leave)?; // #8172
                     (region, path)
                 }
             } };

@@ -91,10 +91,13 @@ impl UndersizePicks {
 }
 
 /// #8172: the generated `path` of the `picks` of a part solid at a
-/// negative stock to leave cuts the picked wall only
-/// ([`machining2d::undersize_pick_refusal`]); anything else it would reach,
-/// on the part or on a kept or neighbour part (`others`, judged at 0), is
-/// refused by name. Not read off a part, or at 0 or more.
+/// negative stock to leave removes only material whose nearest wall is the
+/// picked wall: no other wall, of the part or of a kept or neighbour part
+/// (`others`), and no other pick stands within twice the undersize of a
+/// picked wall ([`machining2d::undersize_wall_isolation`]), and the tool
+/// reaches nothing beyond the picked wall's skin
+/// ([`machining2d::undersize_pick_refusal`]). Else refused by name. Not
+/// read off a part, or at 0 or more.
 pub(super) fn undersize_pick(
     part_solid: bool,
     picks: &UndersizePicks,
@@ -107,9 +110,24 @@ pub(super) fn undersize_pick(
     if !part_solid || stock_to_leave >= 0.0 {
         return Ok(());
     }
+    machining2d::undersize_wall_isolation(path, &picks.rings, &picks.runs, &[facets, others[0], others[1]], stock_to_leave)?;
     machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, facets, bodies, radius, stock_to_leave)?;
     for other in others {
         machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, other, &[], radius, stock_to_leave)?;
+    }
+    Ok(())
+}
+
+/// #8172: a whole-model Contour of a part solid at a negative stock keeps
+/// its tool its full radius off every kept or neighbour part (`others`),
+/// at every height its path goes - a Boundary that includes another
+/// model's face would otherwise ride that model undersize. Refused by name.
+pub(super) fn undersize_whole(part_solid: bool, path: &Toolpath, others: [&[crate::geometry::Triangle]; 2], radius: f64, stock_to_leave: f64) -> Result<(), GenError> {
+    if !part_solid || stock_to_leave >= 0.0 {
+        return Ok(());
+    }
+    for other in others {
+        machining2d::undersize_whole_refusal(path, other, radius, stock_to_leave)?;
     }
     Ok(())
 }
