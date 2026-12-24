@@ -13,7 +13,8 @@
 //! moves back across on it. So every point of a lead stands at or under
 //! the cylinder the tool came down from, as the index's own moves do
 //! (`across`). No point of these shapes may stand past the part's axial
-//! ends (`rotary_lead::reach`). The half circle's moves are the ones it
+//! ends, and no point of a tangent line nearer the axis than its join
+//! (`rotary_lead::reach`). The half circle's moves are the ones it
 //! posted before.
 //!
 //! Provenance: our own code (#6762); the lead law is `rotary_lead`'s.
@@ -25,7 +26,7 @@ use crate::machining2d::{ARC_FIT_TOL, GenError};
 use super::super::retip::tip_of;
 use super::super::rotary_flow_frame::{cyl_of, station, tool_axis, turn_radius};
 use super::super::rotary_flow_unwrap::TAU;
-use super::super::rotary_lead::reach::Reach;
+use super::super::rotary_lead::reach::{Reach, floor};
 use super::super::rotary_lead::shape::points;
 use super::super::rotary_lead::{Body, RotaryLead, add, fits, prove, scale};
 use super::{Emitter, INDEX_CHORDS, PI};
@@ -95,7 +96,7 @@ impl Emitter<'_> {
         let next = self.cut_pose(c1, c1 - c0).map_err(|e| e.to_string())?;
         // #8079: across the plunge's cylinder, over the lead's start.
         let across = self.across_to(l.lead, c0, top, pts.first().copied(), cyl)?;
-        self.within(l, across.iter().chain(&pts))?;
+        self.within(l, c0, across.iter().chain(&pts))?;
         let mut chain = Vec::with_capacity(pts.len() + across.len() + 3);
         chain.push((top, air));
         // #7342: leaning, the tool turns at `top`, in the air (`lead`).
@@ -157,7 +158,7 @@ impl Emitter<'_> {
             // short of `top`.
             pts.extend(self.across_to(l.lead, last, top, pts.last().copied(), c)?.into_iter().rev());
         }
-        self.within(l, &pts)?;
+        self.within(l, last, &pts)?;
         let mut chain = Vec::with_capacity(pts.len() + 2);
         chain.push((last, pose));
         chain.extend(pts.iter().map(|&q| (q, pose)));
@@ -219,10 +220,20 @@ impl Emitter<'_> {
     }
 
     /// #8079: every point of a tangent arc or line lead within the
-    /// stated axial span.
-    fn within<'p>(&self, l: LeadRead<'_>, pts: impl IntoIterator<Item = &'p Point3>) -> Result<(), String> {
-        let Some(reach) = l.reach else { return Ok(()) };
-        reach.holds(l.lead, pts.into_iter().map(|&q| cyl_of(self.ax, self.basis, q).0))
+    /// stated axial span, and no point of a tangent line nearer the axis
+    /// than its `join` with the pass ([`floor`], round 2's blocker).
+    fn within<'p>(&self, l: LeadRead<'_>, join: Point3, pts: impl IntoIterator<Item = &'p Point3> + Clone) -> Result<(), String> {
+        if let Some(reach) = l.reach {
+            reach.holds(l.lead, pts.clone().into_iter().map(|&q| cyl_of(self.ax, self.basis, q).0))?;
+        }
+        floor(l.lead, self.off_axis(join), pts.into_iter().map(|&q| self.off_axis(q)))
+    }
+
+    /// The distance of the ball centre `q` from the axis line.
+    fn off_axis(&self, q: Point3) -> f64 {
+        let w = q - self.ax.origin;
+        let w = w - scale(self.ax.dir, w.dot(self.ax.dir));
+        w.dot(w).sqrt()
     }
 
     /// #8079: the point of the `cyl` cylinder over a tangent arc or

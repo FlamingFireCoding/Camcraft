@@ -1,6 +1,6 @@
 //! #8079: the axial reach of a tangent arc or tangent line lead.
 
-use super::{End, Reach};
+use super::{End, Reach, floor};
 use crate::multiaxis::RotaryLead;
 
 const LINE: RotaryLead = RotaryLead::TangentLine { length: 60.0 };
@@ -37,4 +37,23 @@ fn the_half_circle_and_no_lead_are_not_read() {
     assert!(reach.holds(RotaryLead::Tangential { radius: 2.0 }, [-5.0]).is_ok());
     assert!(reach.holds(RotaryLead::None, [-5.0]).is_ok());
     assert!(reach.holds(LINE, [f64::NAN]).is_err(), "a station that does not read is refused");
+}
+
+/// Round 2's blocker: a tangent line that dives toward the axis past its
+/// join is refused by name; a level line, the arc and the half circle are
+/// not read.
+#[test]
+fn a_tangent_line_nearer_the_axis_than_its_join_is_refused_naming_the_depth() {
+    let line = RotaryLead::TangentLine { length: 6.0 };
+    let e = floor(line, 11.326, [16.0, 7.031, 11.326]).unwrap_err();
+    for want in ["the 6.000 mm tangent line lead dives to R 7.031 mm, 4.295 mm nearer the axis than its join with the pass at R 11.326 mm", "stays at or over its join's radius"] {
+        assert!(e.contains(want), "{want:?} not in {e}");
+    }
+    // A level line along a cylinder stands at hypot(R, s) >= R.
+    assert!(floor(line, 12.0, [12.0_f64.hypot(6.0), 16.0, 12.0]).is_ok());
+    assert!(floor(line, 12.0, [12.0 - 1e-9]).is_ok(), "within the float allowance");
+    assert!(floor(line, 12.0, [f64::NAN]).is_err(), "a radius that does not read is refused");
+    for lead in [RotaryLead::TangentArc { radius: 3.0 }, RotaryLead::Tangential { radius: 3.0 }, RotaryLead::None] {
+        assert!(floor(lead, 11.326, [8.0]).is_ok(), "{lead:?} is not read by the floor");
+    }
 }

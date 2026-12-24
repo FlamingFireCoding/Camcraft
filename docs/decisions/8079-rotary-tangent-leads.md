@@ -48,9 +48,32 @@
   end to end, so a tangent arc or line is written there only where a pass
   starts or ends inside the part (where an air gap splits the passes, for
   one); at the part's ends each pass keeps its plunge and lift and
-  the note says so. Rotary Flow's passes that turn about the axis are not
-  bounded by it. The half circle is not read by this law: its reach is
-  bounded by the hop fit, and its program stays main's, bit for bit.
+  the note says so. On Rotary Flow a ring pass turns about the axis at
+  one station, so its leads cannot reach an end; a helical pass (a
+  groove) also runs along the axis, so its leads at the first and last
+  turns can, and they are bounded the same way (a 1 mm tangent arc off
+  the groove's pass 1 is refused, 0.164 mm past the model's end). The
+  half circle is not read by this law: its reach is bounded by the hop
+  fit, and its program stays main's, bit for bit.
+- **No tangent line dives under its join** (the round 2 pre-review's
+  blocker). Inside the part, a pass that starts or ends on the rounded
+  edge of an air gap has a tangent that points in toward the axis, and a
+  line along it goes as deep as its length allows: on a parted bar cut
+  from one solid R 11.5 bar, a 6 mm line fed 6.47 mm into the stock, 3.39
+  mm deeper than main's deepest half circle there. Stock in a gap is not
+  in the model, so no proof reads it. So no ball centre of a tangent line
+  may stand nearer the axis than its join's ball centre (past the float
+  allowance); such a lead is not written, the pass keeps its plunge or
+  lift, and the note names the pass and the depth
+  (`rotary_lead_reach::floor`). A line along a ring, a groove or a bar's
+  face is level (`hypot(R, s) >= R`), so the floor never fires there.
+  The tangent arc is not read by it: its circle is the half circle's own
+  (the same centre, `r` off the join), so it goes no deeper than the half
+  circle of its radius that main writes at the same join (3.08 mm in the
+  gap above for both at 3 mm). Rejected: the floor on every shape. It
+  would refuse every arc into a gap where main's half circle writes the
+  same circle, for no depth gained. Consequence: on these parts Rotary
+  Guided writes tangent arcs at an air gap, and no tangent line.
 - **Proof.** Every new shape runs through the same reads as the half
   circle, and the axial reach above: the hop-cylinder fit, the swept-ball proof
   (`rotary_lead::prove`, the `rotary_flow_guard::prove_path` law), the

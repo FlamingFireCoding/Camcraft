@@ -15,6 +15,13 @@
 //!   start - only the move across comes within a ball of it. As part,
 //!   the swept-ball proof refuses the lead; as a "Do not touch" item, the
 //!   keep-out does. Without it the same lead is written.
+//! - The lead-out's rise and move back across (round 2's SF1): a plate
+//!   over the middle of the move back is refused the same two ways.
+//! - The tool column of the move across (round 2's SF2): from the
+//!   program's opening the tool moves across the clearance cylinder, over
+//!   the hop. A plate under that move, off its side, stands outside the
+//!   ball and outside the column of every other step, but inside the
+//!   flute the column reads over the move across.
 
 use crate::geometry::{Point3, Triangle};
 use crate::multiaxis::RotaryLead;
@@ -24,8 +31,10 @@ use crate::verify::{AvoidItem, AvoidSpec, Cutter};
 use super::super::super::axis::Axis;
 use super::super::super::rotary_flow_unwrap::basis;
 use super::super::super::rotary_keepout::Keepout;
+use super::super::super::rotary_lead::Body;
 use super::super::super::tilt::AxisControl;
 use super::super::Emitter;
+use super::column_tests::ball;
 use super::{LeadPlan, LeadRead, Rise};
 
 const HOP: f64 = 14.0;
@@ -127,4 +136,73 @@ fn a_do_not_touch_item_only_the_move_across_would_touch_keeps_the_plunge() {
     let keep = Keepout::of(&spec, R, &|t| t.to_vec()).expect("an item is protected");
     let why = plan_in(&[], Some(&keep)).err().expect("the keep-out reads the move across");
     assert!(why.contains("'Do not touch'"), "{why}");
+}
+
+/// The lead-out off the ring onto the hop, read against `model` (the
+/// swept ball only) and the keep-out `keep`.
+fn plan_out(model: &[Triangle], keep: Option<&Keepout>) -> Result<LeadPlan, String> {
+    let ax = axis();
+    let b = basis(&ax).map_err(|e| e.to_string())?;
+    let c = AxisControl::default();
+    let bx = boxes(model);
+    let read = LeadRead { lead: LINE, hop: HOP, model: (model, &bx), tol: 0.01, column: None, reach: None };
+    let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0).named("Rotary Guided").keeping(keep);
+    let pass = ring();
+    let end = pass[pass.len() - 1];
+    e.held = Some([0.0, end.y / 9.0, end.z / 9.0]);
+    e.plan_out(read, pass[pass.len() - 2], end, Rise::Hop(HOP))
+}
+
+/// The plate over the middle of the lead-out's move back across, 0.5 mm
+/// outside the hop.
+fn over_the_move_back() -> Vec<Triangle> {
+    let plan = plan_out(&[], None).expect("the lead-out stands with no part");
+    let back: Vec<Point3> = plan.pts.iter().copied().filter(|q| rho(*q) > HOP - 0.02).collect();
+    assert!(back.len() > 2, "the move back is chorded on the cylinder: {:?}", plan.pts);
+    let mid = back[back.len() / 2];
+    plate(Point3::new(mid.x, mid.y * (HOP + 0.5) / rho(mid), mid.z * (HOP + 0.5) / rho(mid)))
+}
+
+#[test]
+fn a_part_or_a_do_not_touch_item_only_the_lead_out_s_move_back_would_touch_keeps_the_lift() {
+    let model = over_the_move_back();
+    let why = plan_out(&model, None).err().expect("the swept-ball proof reads the move back across");
+    assert!(why.contains("would gouge"), "{why}");
+    let g = ToolGeom { radius: R, nose_radius: R, flute_len: 0.001, shank_radius: R, shank_len: 0.0, holder_radius: R, holder_len: 0.0 };
+    let spec = AvoidSpec { items: vec![AvoidItem { label: "plate".into(), tris: model, edges: Vec::new() }], cutter: Cutter::flat(&g), clearance: 0.05 };
+    let keep = Keepout::of(&spec, R, &|t| t.to_vec()).expect("an item is protected");
+    let why = plan_out(&[], Some(&keep)).err().expect("the keep-out reads the move back across");
+    assert!(why.contains("'Do not touch'"), "{why}");
+}
+
+/// The clearance cylinder of the program's opening, over the hop.
+const CLEAR: f64 = 24.0;
+/// A 6 mm line: its move across the clearance spans about 14 degrees.
+const LONG: RotaryLead = RotaryLead::TangentLine { length: 6.0 };
+
+/// The program's opening lead-in onto the ring from the clearance,
+/// read against `model` with the column of a 2 mm ball on a long flute.
+fn open_in(model: &[Triangle]) -> Result<LeadPlan, String> {
+    let ax = axis();
+    let b = basis(&ax).map_err(|e| e.to_string())?;
+    let c = AxisControl::default();
+    let bx = boxes(model);
+    let read = LeadRead { lead: LONG, hop: HOP, model: (model, &bx), tol: 0.01, column: Some(Body::of(&ball(2.0 * R, 30.0))), reach: None };
+    let mut e = Emitter::new(&ax, &b, &c, R, CLEAR, 500.0, 200.0);
+    let pass = ring();
+    e.aim(&pass).map_err(|e| e.to_string())?;
+    e.plan_in(read, &pass, CLEAR)
+}
+
+#[test]
+fn the_tool_column_reads_the_move_across() {
+    let free = open_in(&[]).expect("the lead stands with no part");
+    assert!(free.across.iter().all(|q| (rho(*q) - CLEAR).abs() < 0.02), "the move across rides the clearance: {:?}", free.across);
+    // 0.85 mm under the middle of the move across and 0.85 mm off its
+    // side: 1.13 mm from the ball centre, in the flute's 1 mm radius.
+    let mid = free.across[free.across.len() / 2];
+    let under = (CLEAR - 0.85) / rho(mid);
+    let model = plate(Point3::new(mid.x + 0.85, mid.y * under, mid.z * under));
+    let why = open_in(&model).err().expect("the tool column reads the move across");
+    assert!(!why.contains("would gouge"), "the ball clears the plate; the column does not: {why}");
 }

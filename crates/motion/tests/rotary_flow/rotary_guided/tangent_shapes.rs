@@ -6,16 +6,21 @@
 //!   passes run end to end, so a lead at a model end, a stated window's
 //!   end or a held end (the stock going on past it, toward the chuck) is
 //!   not written, and the note names the pass, the end and the reach.
-//! - Where an air gap splits the bar, the leads into and out of the gap
-//!   are written. Tangent arc: the first move starts `r` off the pass and
-//!   `r` back along it and runs in toward the pass; the arc turns 90
-//!   degrees and meets the pass along it, and the tool comes down onto
-//!   the arc's start along the join's radial. Tangent line: ONE straight
-//!   move along the pass tangent onto the pass start.
+//! - Where an air gap splits the bar, the tangent arcs into and out of
+//!   the gap are written: the first move starts `r` off the pass and `r`
+//!   back along it and runs in toward the pass; the arc turns 90 degrees
+//!   and meets the pass along it, and the tool comes down onto the arc's
+//!   start along the join's radial. The arc rides the half circle's own
+//!   circle, so it goes no deeper into the gap than main's half circle.
+//! - A tangent line into or out of the gap is not written: the pass
+//!   starts and ends on the gap's rounded edge, where its tangent points
+//!   in toward the axis, and a line along it would run deep into stock
+//!   that may stand in the gap and that no proof reads (round 2's
+//!   blocker). The note names the pass and the depth.
 //!
 //! Every program passes the station and swept-ball pins (the exact
-//! segment-to-triangle oracle). A lead that does not fit under the hop,
-//! or that would run into the bar across the gap, is not written either.
+//! segment-to-triangle oracle). A lead that does not fit under the hop
+//! is not written either.
 //!
 //! Gate map: covers camcraft_motion::multiaxis (rotary_guided,
 //! rotary_lead, rotary_lead_shape, rotary_lead_reach, rotary_lead_drive,
@@ -129,19 +134,35 @@ fn the_tangent_arc_lead_in_starts_r_off_and_r_back_moves_in_and_turns_90_degrees
     }
 }
 
+/// Round 2's blocker: the parted bar cut from one solid R 11.5 bar (the
+/// stock stands in the gap), a 4 mm ball. A 6 mm tangent line into the
+/// gap would plunge to R 7.031 and feed through the solid bar, 4.3 mm
+/// below the pass start and 3.39 mm deeper than main's deepest half
+/// circle there. No tangent line into or out of the gap is written, with
+/// or without the stock: each pass keeps its plunge and lift, the note
+/// names the pass and the depth, and no centre stands nearer the axis
+/// than the lead-off program's. The tangent arc of 3 mm is still written
+/// into the gap, no deeper than main's 3 mm half circle (R 10.421).
 #[test]
-fn the_tangent_line_lead_in_is_one_straight_move_along_the_pass_tangent() {
-    let l = 2.5;
-    let off = guided(&gapped(), RotaryLead::None, RotaryGuidedLinks::OneWay, 16.0).unwrap();
-    let on = guided(&gapped(), RotaryLead::TangentLine { length: l }, RotaryGuidedLinks::OneWay, 16.0).unwrap();
-    let c = centres(&on);
-    let written: Vec<_> = lead_ins(&on, &off).into_iter().filter_map(|(i, p)| p.map(|p| (i, p))).collect();
-    assert!(written.len() >= 10, "{:?}", on.notes);
-    for (i, p) in written {
-        assert_eq!(i, p + 1, "move {p}: the lead-in is one move from the plunge's end onto the pass");
-        let t = unit(c[i], c[i + 1]);
-        assert!(dist(c[p], axpy(c[i], -l, t)) < 1e-6, "move {p}: the line starts l back along the tangent");
-        assert!(unit(c[p], c[i]).dot(t) > 1.0 - 1e-9, "move {p}: one straight line along the tangent");
+fn a_tangent_line_into_the_gap_of_a_solid_bar_is_not_written_and_says_how_deep_it_would_dive() {
+    let solid = body(|_, _| 11.5, 0.0, 40.0, 1, 64);
+    let least = |p: &Toolpath| centres(p).iter().map(|c| c.x.hypot(c.y)).fold(f64::INFINITY, f64::min);
+    for links in [RotaryGuidedLinks::OneWay, RotaryGuidedLinks::BothWays] {
+        let off = guided_with(&gapped(), (RotaryLead::None, links, 16.0), (0.0, 40.0), Some(&solid)).unwrap();
+        for (l, stock) in [(6.0, Some(&solid[..])), (2.5, None), (0.3, Some(&solid[..]))] {
+            let on = guided_with(&gapped(), (RotaryLead::TangentLine { length: l }, links, 16.0), (0.0, 40.0), stock).unwrap();
+            let bare = guided_with(&gapped(), (RotaryLead::None, links, 16.0), (0.0, 40.0), stock).unwrap();
+            assert_eq!(on.moves, bare.moves, "{links:?} {l}: no tangent line is written");
+            assert!(says(&on, "0 lead-ins and 0 lead-outs written"), "{links:?} {l}: {:?}", on.notes);
+            assert!(least(&on) >= least(&off) - 1e-9, "{links:?} {l}: a centre dives under the lead-off program's");
+        }
+        let on = guided_with(&gapped(), (RotaryLead::TangentLine { length: 6.0 }, links, 16.0), (0.0, 40.0), Some(&solid)).unwrap();
+        let want = "keeps its plunge - the tangent line lead-in is not written: the 6.000 mm tangent line lead dives to R 7.031 mm";
+        assert!(on.notes.iter().any(|n| n.contains(want) && n.contains("nearer the axis than its join with the pass at R 11.326 mm")), "{links:?}: {:?}", on.notes);
+        assert!(says(&on, "keeps its lift - the tangent line lead-out is not written: the 6.000 mm tangent line lead dives to R"), "{links:?}: {:?}", on.notes);
+        let arc = guided_with(&gapped(), (RotaryLead::TangentArc { radius: 3.0 }, links, 16.0), (0.0, 40.0), Some(&solid)).unwrap();
+        assert!(says(&arc, "26 lead-ins and 26 lead-outs written"), "{links:?}: the arc is still written: {:?}", arc.notes);
+        assert!((least(&arc) - 10.421).abs() < 1e-3, "{links:?}: the 3 mm arc reaches R {}, as main's 3 mm half circle", least(&arc));
     }
 }
 
@@ -189,14 +210,6 @@ fn a_tangent_arc_or_line_past_a_free_end_or_the_window_end_is_not_written() {
         assert!(says(&win, "past the stated axial window's end at 2.000 mm"), "{shape}: {:?}", win.notes);
         assert!(says(&win, "0 lead-ins and 0 lead-outs written"), "{shape}: {:?}", win.notes);
     }
-}
-
-/// A 9 mm line into the far side of the gap would run back into the
-/// near bar: the swept-ball proof refuses it by name.
-#[test]
-fn a_tangent_line_that_would_run_into_the_bar_across_the_gap_keeps_the_plunge() {
-    let on = guided(&gapped(), RotaryLead::TangentLine { length: 9.0 }, RotaryGuidedLinks::OneWay, 16.0).unwrap();
-    assert!(on.notes.iter().any(|n| n.contains("keeps its plunge - the tangent line lead-in is not written") && n.contains("gouge")), "{:?}", on.notes);
 }
 
 #[test]

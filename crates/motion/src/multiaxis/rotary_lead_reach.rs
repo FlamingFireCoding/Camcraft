@@ -14,6 +14,18 @@
 //! before #8079, bounded by the hop fit to about half the hop over the
 //! pass, and it stays bit for bit as it was.
 //!
+//! The same holds inside the part, below the pass (round 2's blocker):
+//! where a pass starts or ends on the rounded edge of an air gap, its
+//! tangent points in toward the axis, and a tangent line run along it
+//! goes as deep as its length allows, into stock that may stand in the
+//! gap and that no proof reads. So no ball centre of a tangent line may
+//! stand nearer the axis than its join's ball centre ([`floor`]). Along
+//! a ring, a groove or a bar's face the tangent is level and a line
+//! stands at `hypot(R, s) >= R`, so the floor never fires there. The
+//! tangent arc is not read by it: its circle is the half circle's own
+//! circle (the same centre, `r` off the join), so it goes no deeper than
+//! the half circle of its radius that main writes there.
+//!
 //! Provenance: our own code (#8079); no vendor material consulted.
 
 use super::RotaryLead;
@@ -104,4 +116,31 @@ impl Reach {
             what.words()
         ))
     }
+}
+
+/// #8079 (round 2's blocker): every ball centre of a tangent line lead,
+/// at its distance `rs` from the axis, stands at or over its join's
+/// distance `join`; or the reason (the deepest point) it does not. The
+/// tangent arc, the half circle and no lead pass unread.
+pub(in crate::multiaxis) fn floor(lead: RotaryLead, join: f64, rs: impl IntoIterator<Item = f64>) -> Result<(), String> {
+    if !matches!(lead, RotaryLead::TangentLine { .. }) {
+        return Ok(());
+    }
+    let mut low = join;
+    for r in rs {
+        if r.is_nan() || join.is_nan() {
+            return Err(format!("the {} lead does not read a radius", lead.name()));
+        }
+        low = low.min(r);
+    }
+    if join - low <= EPS {
+        return Ok(());
+    }
+    Err(format!(
+        "the {:.3} mm {} lead dives to R {low:.3} mm, {:.3} mm nearer the axis than its join with the pass at R {join:.3} mm - \
+         a tangent line stays at or over its join's radius, as stock no proof reads may stand under it",
+        lead.size().unwrap_or(0.0),
+        lead.name(),
+        join - low
+    ))
 }

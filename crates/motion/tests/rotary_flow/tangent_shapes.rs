@@ -214,3 +214,27 @@ fn a_tangent_arc_or_line_that_would_gouge_keeps_the_plunge_and_names_the_pass() 
         assert!(!clear.notes.iter().any(|n| n.contains("pass 1 of band 1 keeps its plunge")), "{shape}: {:?}", clear.notes);
     }
 }
+
+/// Rotary Flow's axial reach (round 2's SF3): on the helical groove a
+/// pass turns about the axis AND runs along it, so a lead at the groove's
+/// first and last turns can reach past the model's ends. A 1 mm tangent
+/// arc lead-out off pass 1 would stand 0.164 mm short of station 0: it
+/// is not written, the pass keeps its lift, and no centre of the program
+/// stands past either end of the model.
+#[test]
+fn a_tangent_arc_past_the_groove_s_end_keeps_the_lift_and_names_the_model_s_end() {
+    let (facets, chains) = (groove(N_CIRC, TURNS, 0.0), root_pair(N_CIRC, TURNS, 0.0));
+    let tool = ball(2.0);
+    let mut q = params(&tool, Some(0.9));
+    q.pass_lead = RotaryLead::TangentArc { radius: 1.0 };
+    let on = rotary_flow(&chains, &facets, &stated_axis(), &q, &AxisControl::default()).unwrap();
+    no_gouge(&on, &facets, BALL_R);
+    no_swept_gouge(&on, &facets, BALL_R);
+    let want = "pass 1 of band 1 keeps its lift - the tangent arc lead-out is not written: the 1.000 mm tangent arc lead reaches axial station -0.164 mm, 0.164 mm past the model's end at 0.000 mm";
+    assert!(on.notes.iter().any(|n| n.contains(want)), "{:?}", on.notes);
+    let (lo, hi) = facets.iter().flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
+    let past = centres(&on).iter().map(|c| (lo - c.z).max(c.z - hi)).fold(f64::NEG_INFINITY, f64::max);
+    assert!(past <= 1e-9, "a centre stands {past} mm past an end of the model");
+    // The leads away from the ends are written.
+    assert!(on.notes.iter().any(|n| n.contains("tangent arc leads of 1.000 mm radius") && !n.contains("- 0 lead-ins")), "{:?}", on.notes);
+}

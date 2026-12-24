@@ -22,7 +22,7 @@ use super::super::super::tilt::AxisControl;
 use super::super::Emitter;
 use super::{LeadPlan, LeadRead, Rise};
 
-fn ball(d: f64, flute_len: f64) -> Tool {
+pub(super) fn ball(d: f64, flute_len: f64) -> Tool {
     Tool {
         kind: ToolKind::BallNose,
         diameter: d,
