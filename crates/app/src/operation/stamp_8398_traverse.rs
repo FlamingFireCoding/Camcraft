@@ -19,6 +19,7 @@
 //!   under one of the two classes above: a lower level takes the Ramp
 //!   transition arm, and on the first level a ring after another one
 //!   takes the Ramp entry under any transition (`contour_link::ring_entry`).
+//!
 //! Every other contour and every other kind keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #8267 / #8279 / #8398 pattern); no vendor material.
