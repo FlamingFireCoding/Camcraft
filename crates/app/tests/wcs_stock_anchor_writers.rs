@@ -206,6 +206,22 @@ fn a_datum_copy_anchors_on_the_copied_stock_through_undo_and_redo() {
     assert!(near(wcs_at(&world, Some("A")), a_before), "A stays: {:?}", wcs_at(&world, Some("A")));
 }
 
+/// BLOCKER 2: an anchored source origin that something moved off its
+/// point (the anchor is still on the WCS) is copied as a fixed point, so a
+/// later change of the copy's stock never moves it.
+#[test]
+fn a_datum_copy_of_an_origin_off_its_point_stays_fixed() {
+    let (world, mut h) = probe_world();
+    h.execute(&world, SetWcsOrigin::on_stock_point(&world, Some("A"), [0, 0, 2], IDENTITY_Q).expect("corner"));
+    let e = setup::wcs_entity(&world, Some("A")).expect("A's WCS");
+    model::set_transform(&world, &e, at(3.0, 4.0, 5.0));
+    assert!(wcs_stock_anchor::of_setup(&world, Some("A")).is_some(), "precondition: A still holds the anchor");
+    h.execute(&world, CreateSetup::new(&world, Some("B"), Some("A")).expect("copy"));
+    assert!(wcs_stock_anchor::of_setup(&world, Some("B")).is_none(), "the copy is fixed");
+    h.execute(&world, SetStock::new(&world, boxed(120.0, 64.0, 50.0), at(30.0, 30.0, -2.0)).expect("grow B"));
+    assert!(near(wcs_at(&world, Some("B")), [3.0, 4.0, 5.0]), "B stays: {:?}", wcs_at(&world, Some("B")));
+}
+
 /// BLOCKER 2: a source origin with no anchor is copied as a fixed point.
 #[test]
 fn a_datum_copy_of_a_fixed_origin_stays_fixed() {
