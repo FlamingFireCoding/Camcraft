@@ -14,7 +14,7 @@ use crate::multiaxis::RotaryLead;
 /// level's own floor, and a lead whose pose turns can bring the posted
 /// tool nearer than the grown column holds. Off, or neither set, passes.
 pub(super) fn refuse(lead: RotaryLead, s: f64, stepped: bool) -> Result<(), GenError> {
-    if lead.radius().is_none() {
+    if lead.size().is_none() {
         return Ok(());
     }
     if stepped {

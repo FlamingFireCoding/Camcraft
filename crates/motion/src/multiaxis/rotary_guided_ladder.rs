@@ -133,7 +133,7 @@ fn refuse_own(p: &RotaryGuidedParams<'_>) -> Result<(), GenError> {
         "a stepdown enters each span with a plunge along the radius into the stock the level above \
          left, which needs a centre-cutting ball - this ball is not centre cutting; use a \
          centre-cutting ball"
-    } else if p.pass_lead.radius().is_some() {
+    } else if p.pass_lead.size().is_some() {
         // #7471 with #6762: a lead is proved against the part (and its
         // keep-out), never against the stock the levels above left. Its
         // arc runs up to its radius past the span start: past the part's

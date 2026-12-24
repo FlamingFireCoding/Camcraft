@@ -43,7 +43,7 @@ impl<'m> Leads<'m> {
         tol: f64,
         kind: &'static str,
     ) -> Self {
-        let read = lead.radius().map(|radius| LeadRead { radius, hop, model, tol, column: None });
+        let read = lead.size().map(|_| LeadRead { lead, hop, model, tol, column: None });
         Leads { read, kind, band: None, pass: 0, tail: None, written: (0, 0), notes: Vec::new() }
     }
 
@@ -169,8 +169,9 @@ impl<'m> Leads<'m> {
 
     fn refused(&mut self, pass: usize, end: &str, keeps: &str, why: &str) {
         let name = self.name(pass);
+        let shape = self.read.map_or("tangential", |r| r.lead.name());
         self.notes.push(format!(
-            "{}: {name} keeps its {keeps} - the tangential lead-{end} is not written: {why}",
+            "{}: {name} keeps its {keeps} - the {shape} lead-{end} is not written: {why}",
             self.kind
         ));
     }
@@ -180,9 +181,14 @@ impl<'m> Leads<'m> {
     pub(super) fn notes(self) -> Vec<String> {
         let mut notes = self.notes;
         if let Some(read) = self.read {
+            let size = read.lead.size().unwrap_or(0.0);
+            let (shape, unit) = match read.lead {
+                RotaryLead::TangentLine { .. } => ("tangent line", "length"),
+                lead => (lead.name(), "radius"),
+            };
             notes.push(format!(
-                "{}: tangential leads of {:.3} mm radius - {} lead-ins and {} lead-outs written",
-                self.kind, read.radius, self.written.0, self.written.1
+                "{}: {shape} leads of {size:.3} mm {unit} - {} lead-ins and {} lead-outs written",
+                self.kind, self.written.0, self.written.1
             ));
         }
         notes
