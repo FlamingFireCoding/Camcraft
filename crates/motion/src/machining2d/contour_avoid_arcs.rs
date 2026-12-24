@@ -66,7 +66,7 @@ impl ItemKeepouts {
             }
             let mut out = Vec::new();
             for item in &avoid.items {
-                let one = AvoidSpec { items: vec![item.clone()], cutter: avoid.cutter.clone(), clearance: avoid.clearance };
+                let one = AvoidSpec { items: vec![item.clone()], cutter: avoid.cutter, clearance: avoid.clearance };
                 let r = one.keepout_region(z, z, pad).map_err(|_| ())?;
                 if !r.is_empty() {
                     out.push(r);
