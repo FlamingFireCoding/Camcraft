@@ -78,6 +78,8 @@ mod f0_wcs_stock_anchor;
 mod f0_wcs_stock_anchor_paths;
 #[path = "../wcs_stock_anchor_script.rs"]
 mod f0_wcs_stock_anchor_script;
+#[path = "../wcs_stock_anchor_writers.rs"]
+mod f0_wcs_stock_anchor_writers;
 #[path = "../wcs_tilt.rs"]
 mod f0_wcs_tilt;
 #[path = "../wcs_view_pose.rs"]

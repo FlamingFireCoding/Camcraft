@@ -2563,23 +2563,19 @@ impl State {
                 }
             }
             CommandKind::PlaceSetupOrigin { setup, at } => {
-                match camcraft_app::commands::place_setup_origin(&self.world, &setup, &at) {
-                    Ok(location) => match SetWcsOrigin::moved_for_setup(&self.world, &setup, location) {
-                        Ok(command) => {
-                            let label = camcraft_app::setup::wcs_label(&self.world, Some(&setup));
-                            self.history.execute(&self.world, command);
-                            self.doc_version += 1;
-                            *self.status = format!(
-                                "{setup} {label} origin placed: {:.3} {:.3} {:.3} (rotation kept)",
-                                location.pos.x,
-                                location.pos.y,
-                                location.pos.z
-                            );
-                        }
-                        Err(err) => {
-                            self.refuse(ErrorScope::Setup, format!("origin not placed: {err}"));
-                        }
-                    },
+                match SetWcsOrigin::moved_for_setup(&self.world, &setup, &at) {
+                    Ok(command) => {
+                        let location = command.location();
+                        let label = camcraft_app::setup::wcs_label(&self.world, Some(&setup));
+                        self.history.execute(&self.world, command);
+                        self.doc_version += 1;
+                        *self.status = format!(
+                            "{setup} {label} origin placed: {:.3} {:.3} {:.3} (rotation kept)",
+                            location.pos.x,
+                            location.pos.y,
+                            location.pos.z
+                        );
+                    }
                     Err(err) => {
                         self.refuse(ErrorScope::Setup, format!("origin not placed: {err}"));
                     }

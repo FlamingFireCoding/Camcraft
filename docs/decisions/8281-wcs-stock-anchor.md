@@ -2,8 +2,11 @@
 
 **What was decided.** The issue's first proposal. A WCS origin placed on
 one of the 27 points of the stock box (an Origin page cell while the page
-anchors on the stock box, or MCP `set_wcs` with a `stock_point` and no
-offset) stores that point with the WCS: `schema::WcsStockAnchor` (the
+anchors on the stock box, MCP `set_wcs` with a `stock_point` and no
+offset, the Setups page's "From stock box" and MCP `place_setup_origin`
+with `source: "stock_box"` (corner: low on each axis; centre: the middle),
+and the sheet job's zero (its corner word and Z zero name one of the 27
+points)) stores that point with the WCS: `schema::WcsStockAnchor` (the
 stock entity and the min/centre/max index on X, Y and Z). Each command
 that writes a stock box moves each origin anchored on that stock to the
 same point of the new box, in the same undo step: `SetStock`, `MoveModel`
@@ -50,7 +53,13 @@ typed, picked, circle-centre or offset origin, and a cell on the model
 bounds, has no anchor and stays where it is. A later placement that keeps
 the origin on its anchored point (the Origin page's turns, the angle
 fields' Apply, MCP `set_wcs` with that corner as `origin`) keeps the
-anchor; any other placement ends it. The undo of a setup delete or a WCS
+anchor; any other placement ends it. An origin already on the stock
+corner or centre with no anchor (typed there) still takes "From stock
+box", which stores the anchor; the same placement again is refused as
+"already holds that origin". A setup copied with `datum_from` keeps the
+anchor on its own copied stock (`<name>/Stock`), so the copy follows its
+stock and the source follows its own; a fixed source origin is copied
+fixed. The undo of a setup delete or a WCS
 delete brings the anchor back with the origin. The Origin page brackets
 a compass cell only while the origin is on it (the live cell: for a stock cell the stored
 anchor with the origin on its point, for a model-bounds cell the #7665
@@ -117,6 +126,13 @@ the program true without a new question for the user.
   closed notice's serial under one id for the app, so a new document's
   first move (serial 1 again) stayed hidden after another document's
   first notice was closed; the serial is now unique across the app.
+
+- Checking only the writers of a stock (round 7). The Setups page's
+  "From stock box", MCP `place_setup_origin` from the stock box, a
+  `datum_from` copy and the sheet job put an origin on a stock point with
+  no anchor, so it stayed behind with no word. Every writer of an origin
+  was checked the same way; each that puts or copies an origin on a stock
+  point stores the anchor.
 
 **Not covered here.** A model-bounds anchor (following a moved model) is
 not stored. A corner anchor on a cylinder goes to the corner of its

@@ -73,16 +73,39 @@ impl SetWcsOrigin {
         Ok(Self { entity_name, location, prev, pivots, anchor, prev_anchor })
     }
 
-    /// Place the NAMED setup's WCS at `location` as a move (#6883): the
-    /// origin it already holds is refused by name, so a placement that
-    /// changes nothing never lands as an undo step. Each front end that
-    /// places a setup origin (`place_setup_origin`) builds this one.
-    pub fn moved_for_setup(world: &World, setup: &str, location: Location) -> Result<Self, CommandError> {
+    /// Place the NAMED setup's WCS from `at` as a move (#6883): the
+    /// placement that changes nothing is refused by name, so it never
+    /// lands as an undo step. Each front end that places a setup origin
+    /// (the Setups page, MCP `place_setup_origin`) builds this one.
+    /// #8281: a stock box point stores its anchor (corner: cell 0,0,0;
+    /// centre: 1,1,1), so the origin follows a later stock change; an
+    /// origin already on that point but with no anchor still gets one.
+    pub fn moved_for_setup(world: &World, setup: &str, at: &OriginAt) -> Result<Self, CommandError> {
+        let location = place_setup_origin(world, setup, at)?;
         let held = crate::setup::wcs_entity(world, Some(setup)).and_then(|e| model::transform_of(world, &e));
-        if held == Some(location) {
+        let mut cmd = Self::for_setup(world, Some(setup), location)?;
+        if let OriginAt::StockBox(point) = at {
+            let stock = crate::setup::stock_entity_name(world, Some(setup));
+            cmd.anchor = Some(WcsStockAnchor { stock, cell: point.cell() });
+        }
+        if held == Some(location) && cmd.anchor == cmd.prev_anchor {
             return Err(CommandError::Needs(format!("setup '{setup}' already holds that origin")));
         }
-        Self::for_setup(world, Some(setup), location)
+        Ok(cmd)
+    }
+
+    /// The placement this command writes.
+    #[must_use]
+    pub fn location(&self) -> Location {
+        self.location
+    }
+
+    /// #8281: keep `anchor` with this placement - the caller placed the
+    /// origin on that point of the stock as it will stand (the sheet job
+    /// places its stock and its zero in one step).
+    pub(super) fn anchored(mut self, anchor: WcsStockAnchor) -> Self {
+        self.anchor = Some(anchor);
+        self
     }
 
     /// Prepare a translation of a WCS named by the setup being created.
@@ -236,6 +259,15 @@ pub enum BoxPoint {
 }
 
 impl BoxPoint {
+    /// #8281: the stock box cell of this point (`wcs_stock_anchor`).
+    #[must_use]
+    pub fn cell(self) -> [u8; 3] {
+        match self {
+            BoxPoint::Corner => [0, 0, 0],
+            BoxPoint::Centre => [1, 1, 1],
+        }
+    }
+
     /// The short label the UI shows.
     #[must_use]
     pub fn label(self) -> &'static str {

@@ -268,3 +268,30 @@ fn a_move_that_carries_two_origins_names_both_in_the_notice() {
     assert_eq!(st.origin_notice.text(), format!("{b}; {a}"), "both origins, B's first (by entity name)");
     assert!(st.status.ends_with(&format!("; {b}; {a}")), "{}", st.status);
 }
+
+/// Round 7 BLOCKER 1: the Setups page's "From stock box" (the corner and
+/// the centre, `CommandKind::PlaceSetupOrigin`) stores the anchor, so the
+/// next stock change carries G54 to the same point of the new box and the
+/// status names it.
+#[test]
+fn the_setups_page_from_stock_box_anchors_the_origin() {
+    use camcraft_app::commands::{BoxPoint, OriginAt};
+    for (point, before, after) in [
+        (BoxPoint::Corner, [-2.0, -2.0, -2.0], [-30.0, -2.0, -2.0]),
+        (BoxPoint::Centre, [30.0, 30.0, 15.0], [30.0, 30.0, 23.0]),
+    ] {
+        let mut st = State::new();
+        st.pending.push_back(CommandKind::SetStock { shape: StockShape::Box { dx: 64.0, dy: 64.0, dz: 34.0 }, pos: [30.0, 30.0, -2.0], yaw_deg: 0.0 });
+        st.pending.push_back(CommandKind::CreateSetup { name: Some("A".into()), datum_from: None });
+        settle(&mut st);
+        st.pending.push_back(CommandKind::PlaceSetupOrigin { setup: "A".into(), at: OriginAt::StockBox(point) });
+        settle(&mut st);
+        assert!(near(origin(&st), before), "{point:?}: {:?}: {}", origin(&st), st.status);
+        let anchor = camcraft_app::wcs_stock_anchor::of_setup(&st.world, Some("A")).expect("the page stores the anchor");
+        assert_eq!(anchor.cell, point.cell(), "{point:?}");
+        st.pending.push_back(CommandKind::SetStock { shape: StockShape::Box { dx: 120.0, dy: 64.0, dz: 50.0 }, pos: [30.0, 30.0, -2.0], yaw_deg: 0.0 });
+        settle(&mut st);
+        assert!(near(origin(&st), after), "{point:?}: the origin follows: {:?}: {}", origin(&st), st.status);
+        assert!(st.status.contains("G54 moved with the stock"), "{point:?}: {}", st.status);
+    }
+}

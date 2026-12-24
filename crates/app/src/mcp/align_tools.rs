@@ -38,7 +38,7 @@ pub(super) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "place_setup_origin",
-        description: "Place a named setup's WCS origin (default active setup) from source model_box, stock_box or vertex. Boxes take point corner (default) or centre; vertex takes one list_features pick. Keeps the WCS rotation and uses the GUI's undoable command. Refuses missing geometry, invalid picks and unchanged origins by name; one undo step.",
+        description: "Place a named setup's WCS origin (default active setup) from source model_box, stock_box or vertex. Boxes take point corner (default) or centre; vertex takes one list_features pick. Keeps the WCS rotation and uses the GUI's undoable command. A stock_box point stays on that point when the stock changes (stock_anchor; origins_moved names it). Refuses missing geometry, invalid picks and unchanged origins by name; one undo step.",
         schema: s_place_setup_origin,
         run: place_setup_origin,
     },
@@ -126,8 +126,8 @@ fn place_setup_origin(env: &mut Env, a: &Map<String, Value>) -> Result<Value, St
         }
         other => return Err(format!("\"source\" must be model_box, stock_box or vertex, got \"{other}\"")),
     };
-    let location = crate::commands::place_setup_origin(env.session.world(), &setup, &at).map_err(cmd_err)?;
-    let cmd = SetWcsOrigin::moved_for_setup(env.session.world(), &setup, location).map_err(cmd_err)?;
+    let cmd = SetWcsOrigin::moved_for_setup(env.session.world(), &setup, &at).map_err(cmd_err)?;
+    let location = cmd.location();
     env.session.execute(cmd);
     let mut out = loc_view(&location);
     out["setup"] = json!(setup);
