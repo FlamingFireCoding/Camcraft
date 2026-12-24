@@ -150,6 +150,8 @@ fn an_inside_chain_row_on_an_outside_op_never_ramps_across_the_plate() {
         .filter(|m| m.kind == MoveKind::Feed && m.to.z < m.from.z - 1e-9 && m.arc.is_none())
         .map(|m| (m.to.x - m.from.x).hypot(m.to.y - m.from.y))
         .fold(0.0_f64, f64::max);
-    assert!(cache.path.moves.iter().any(|m| m.to.z < -5.9), "the path must reach the lower levels");
+    // Clearance is 10 over the stock top, the bottom 8 under it.
+    let (lo, hi) = cache.path.moves.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| (lo.min(m.to.z), hi.max(m.to.z)));
+    assert!(hi - lo > 17.9, "the path must reach the bottom level, {lo:.3} under clearance {hi:.3}");
     assert!(longest < 10.0, "a descending straight feed runs {longest:.2} mm across the plate");
 }
