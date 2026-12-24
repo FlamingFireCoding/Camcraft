@@ -39,36 +39,68 @@
    The shank and holder keep the plain grant, as before.
 4. Kept and neighbour parts in the same setup keep #7434 item 5: they are
    judged at 0 or more.
-5. On picked rings, faces or edges, the undersize cuts the picked wall
-   only. The depth ladder reads one wall clearance, `r + leave`, for every
-   wall the tool meets, and the gouge laws grant the undersize to every
-   wall, so alone they would let it cut another wall of the part within
-   the tool's reach, unseen. Main refused every negative stock on a model
-   source, so here the tool keeps its full radius off all part material
-   but the picked wall's skin (the material within the undersize, plus
-   0.01 mm of flattening slack, of the picked rings and runs as picked:
-   read before the Boundary area law and the Limit), or the operation is
-   refused by name ("undersize wall: ... beyond the picked wall"):
-   - at Generate, the whole path of a picked source on a part - rings,
-     runs, leads, links, ramps and every finish band - holds the tool's
-     column (radius r from the tip up) clear of the part's overhead
-     section beyond that skin at every height it goes, and clear of every
-     kept or neighbour part in the setup (item 4)
-     (`machining2d::undersize_pick_refusal`, called from
-     `contour_sketch_open::undersize_pick`), whether or not the same pick
-     at 0 mm has any rings;
-   - an open edge's ride proves the same at each of its levels
+5. On picked rings, faces or edges, an undersize removes only material
+   whose nearest wall is the picked wall itself; every other wall, picked
+   or not, keeps all of its material. The depth ladder reads one wall
+   clearance, `r + leave`, for every wall the tool meets, and the gouge
+   laws grant the undersize to every wall, so alone they would let it cut
+   any other wall within the tool's reach, unseen. Main refused every
+   negative stock on a model source, so the rule is built to be safe by
+   construction, with a refusal by name ("undersize wall: ...") wherever
+   it cannot be proved. With `u` the undersize, and the picks read as
+   picked (before the Boundary area law and the Limit; runs that meet end
+   to end are one wall), two laws hold at Generate
+   (`contour_sketch_open::undersize_pick`):
+   - **Isolation** (`machining2d::undersize_wall_isolation`): no wall
+     facet of the part or of a kept or neighbour part (item 4) that
+     reaches above the lowest point of the path stands within
+     `2u + 0.02` mm of a picked wall, unless it is that wall's own (within
+     0.01 mm of it); and no two separate picks stand within `2u + 0.03`
+     mm of each other. Flat facets (floors and tops) are the floor law's
+     (item 2), not walls. The one exception is the upright wall that meets
+     the end of a picked open run at a square or blunter outside corner:
+     the undersize trims its end, which the cut of the run itself needs.
+     A refusal names "a wall that was not picked" or "another picked
+     wall", the point, and the deepest stock that would pass.
+   - **Reach** (`machining2d::undersize_pick_refusal`): the whole path -
+     rings, runs, leads, links, ramps, rapids, tabs and every finish band -
+     holds the tool's column (radius r from the tip up) clear of all part
+     material, and of every kept or neighbour part, beyond the picked
+     wall's skin (the material within `u` + 0.01 mm of the picks) at every
+     height it goes ("... beyond the picked wall"); an open edge's ride
+     proves the same at each of its levels
      (`contour_undersize_reach::open_run_beyond_pick`).
-   A deeper ring than at 0 that cuts nothing but the picked wall (the
-   undersize opens room the pick lacks at 0) is cut. On a picked source
-   the Boundary area can add rings the tool rides (an Include of the
-   part's silhouette or of another face, even a face of a neighbour part,
-   a positive offset): they are not picked, so their walls get no skin,
-   and an undersize that would cut them is refused by the same name. The whole-model source is not
-   affected: every wall of its section is the source's. That holds under
-   a Boundary area too: the area confines where the tool goes, and a wall
-   it leaves out is still the source's own (a Limit on a whole-model
-   Contour stays refused by name). An open Boundary is item 9.
+   Together: a point the tool removes is within `u + 0.01` of a pick
+   (Reach), and every wall that is not that pick's own stands at least
+   `2u + 0.02` from the pick (Isolation), so the point is at least
+   `u + 0.01` - the gouge tolerance beyond the undersize - from every
+   other wall. No other wall loses material, none is thinned through, and
+   the proof does not depend on what the feature behind the wall is (a
+   hole, slot, pocket, boss, ledge, another model or a ring a Boundary
+   adds). A deeper ring than at 0 that cuts nothing but the picked wall
+   (the undersize opens room the pick lacks at 0) is cut.
+   The scope is deliberately conservative: the PR's goal is a correct
+   undersize on the plain pick (a face, ring or edge whose wall stands
+   clear of every other wall), not every pick. These now refuse by name
+   where the PR used to plan them: a wall, of any kind and picked or not,
+   within `2u + 0.02` mm of the pick above the path's floor (the thin wall
+   to a hole, slot or pocket; a face whose hole ring stands that near its
+   outer ring; a boss, ledge or neighbour part that near); a fillet,
+   chamfer, draft or other sloped facet beside the picked wall; an acute
+   (under 90 degrees) or inside corner at the end of a picked open run,
+   and a run that ends part way along a straight wall. Each refuses with
+   the stock that would pass, and each was refused on main.
+   The whole-model source keeps every wall of its section as the
+   source's: two of its own walls closer than `2u` lose the material
+   between them, the undersize asked of both, as a drawn ring does on
+   main. It does not own another model: at a negative stock its whole
+   path holds the tool its full radius off every kept or neighbour part
+   (`machining2d::undersize_whole_refusal`, called from
+   `contour_sketch_open::undersize_whole`), so a Boundary that includes
+   another model's face is refused by name ("... would cut another
+   part"), as is a neighbour within the tool's reach (both only flagged
+   by the gouge check before). A Limit on a whole-model Contour stays
+   refused by name. An open Boundary is item 9.
 6. A negative stock that leaves the wall within the tolerance of the tool
    axis - the larger of the operation's tolerance and the 0.01 mm gouge
    tolerance (`machining2d::UNDERSIZE_GOUGE_TOL`, the app's `GOUGE_TOL`) -
@@ -136,6 +168,17 @@ keeps a reported undersize from hiding a real floor gouge.
   read off the raw picks (item 5) refuses each such operation that would
   cut an added wall, by name at Generate, and keeps the ones that cut
   only the picked wall.
+- Clip the picked wall's skin against a band of every other wall, or
+  refuse only where the tool path itself reaches into such a band: each
+  round of review found one more way (an added ring, a thin wall to a
+  hole) for the skin to hold another wall. The isolation law of item 5
+  reads the walls themselves once, independent of the path, so the
+  proof is one inequality; it refuses some picks the clipped skin would
+  have cut (a wall within `2u + 0.02` that the tool never reaches at
+  that height), and that is accepted.
+- Read the sections level by level for the walls near the pick: the
+  overhead section at a low level hides a blind feature above it. The
+  facets hold every wall at every height.
 - Refuse a negative value with a finish sequence on a model source: its
   bands stand at `leave + allowance` and the floor is read at the clamped
   operation value, the same law.
