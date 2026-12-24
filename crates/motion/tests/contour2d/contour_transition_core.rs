@@ -72,7 +72,12 @@ fn engagement(tp: &Toolpath, tool_r: f64) -> Vec<f64> {
 /// [`engagement`] over stock standing at `top`, and the deepest any rapid
 /// reaches into the stock left standing when it runs.
 pub(super) fn grid_read(tp: &Toolpath, tool_r: f64, top: f64) -> (Vec<f64>, f64) {
-    let mut g = Grid::new(-25.0, 25.0, top);
+    grid_read_in(tp, tool_r, top, 25.0)
+}
+
+/// [`grid_read`] on a grid over `[-half, half]^2`.
+pub(super) fn grid_read_in(tp: &Toolpath, tool_r: f64, top: f64, half: f64) -> (Vec<f64>, f64) {
+    let mut g = Grid::new(-half, half, top);
     let mut rapid = 0.0_f64;
     let deep = tp
         .moves

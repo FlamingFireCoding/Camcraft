@@ -18,7 +18,12 @@ The fed stand-in's traverse takes the same plane, and so does a tabbed
 lower level of the same case (`contour_step::engage_level`), which takes
 no arm: it rises at the leg to that plane before it crosses to the
 lead-in, where main's level above had fed its straight chord along the
-same line. The scoped stamp salt
+same line. So does the crossing from one ring to the next at the same
+level (an island pocket's outer ring, then its island ring), which runs
+at the pass link's plane before any arm: in the same case it rises at the
+tool to that plane first, where main's lower-level chord had cut the
+corridor. Each of these rises only lifts the tool, under the salt's own
+predicate. The scoped stamp salt
 `stamp_8469` makes caches of the affected Contours read Stale once. Its
 bore side is the side Inside or Auto, or a sketch chain row set to Inside
 on an op of any side.
@@ -54,9 +59,15 @@ more, no later level relies on a lane that an earlier chord cut.
   that rapid 2 to 4 mm into stock in 4 of 12,000 cases where main's short
   rapid stayed clear. The same held for a tabbed lower level's crossing
   (3 of 10,000 cases, 2.0 to 4.5 mm), until it took that plane too.
+  Counting every rapid, not only each program's deepest, found the
+  ring-to-ring crossing of island pockets too: 6 of 20,000 cases added
+  rapids into carried stock (up to 4 per program, up to 3.16 mm) where
+  main's chord had cut the corridor. With its rise, 0 of 20,000 cases
+  have any rapid into stock that main does not have.
 
 **Cost to change later.** One condition in `bore_entry` (`on_path_only`),
-its traverse plane (`hop`), the tabbed level's rise to the same plane
-and the salt. A future stock model that knows what each level opened
+its traverse plane (`hop`), the rise to the same plane in
+`contour_step::engage_level` (the ring-to-ring crossing and the tabbed
+level) and the salt. A future stock model that knows what each level opened
 could allow a straight chord over opened stock again; that would change
 paths once more and needs its own salt.

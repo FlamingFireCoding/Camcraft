@@ -36,6 +36,7 @@ mod contour_tab_pick_lead;
 mod contour_tab_ride;
 mod contour_tabs;
 mod contour_transition_core;
+mod contour_transition_rise;
 mod contour_transition_tabbed;
 mod contour_unreadable_section;
 mod contour_whole;

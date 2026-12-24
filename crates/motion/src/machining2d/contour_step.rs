@@ -114,8 +114,35 @@ pub(super) fn engage_level(
         b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, tz), None);
     }
     let (e2, z) = (s.e2, s.z);
-    if s.traverse.is_some() && (cur.x != e2.x || cur.y != e2.y) {
-        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, tz), None);
+    // #8496: under the #8469 rule (`stamp_8469`'s scope: the bore side, an
+    // entry other than Ramp, a straight Ramp transition) no level above
+    // cut a chord across the core, so carried stock can stand over the
+    // link's plane between the tool and the lead-in. A crossing there
+    // rises at the tool first to the bore arm's traverse plane (`hop` in
+    // `bore_entry`): the carried top plus the plunge height, capped at
+    // clearance. The rise only lifts the tool, so it needs no level test.
+    let a = &p.links.approach;
+    let on_path = s.inside && p.entry != Entry3D::Ramp && p.links.transition == Some(Entry3D::Ramp) && !a.ramp_zigs();
+    let over = (p.entry_top() + a.plunge_height).min(p.clearance_z);
+    let crosses = |b: &PathBuilder| {
+        let at = b.at();
+        at.x != e2.x || at.y != e2.y
+    };
+    let rise = |b: &mut PathBuilder| {
+        let at = b.at();
+        let up = on_path && over > at.z && crosses(b);
+        if up {
+            b.push(MoveKind::Rapid, Point3::new(at.x, at.y, over), None);
+        }
+        up
+    };
+    // #8496 review (B4): a ring after another one at the same level (an
+    // island's) traverses at the pass link's plane, where main's lower-
+    // level chord used to cut the corridor. It is never the first
+    // engagement, so the tool stands at that plane here.
+    if s.traverse.is_some() && crosses(b) {
+        let plane = if rise(b) { over } else { tz };
+        b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, plane), None);
     }
     if s.inside && s.tabbed {
         // M8.2 C: the arm stands down where a tab is material. dive_room
@@ -134,19 +161,9 @@ pub(super) fn engage_level(
             );
             said.tabbed = true;
         }
-        // #8496: under the #8469 rule no level above cut a chord across
-        // the core, so carried stock can stand over the retract plane
-        // between the leg and the lead-in: rise at the leg to the bore
-        // arm's traverse plane (`hop` in `bore_entry`) and cross there.
-        // `stamp_8469`'s scope; a first engagement stands at clearance,
-        // over that plane, and a ring's first level is never tabbed.
-        let a = &p.links.approach;
-        let on_path = p.entry != Entry3D::Ramp && p.links.transition == Some(Entry3D::Ramp) && !a.ramp_zigs();
-        let cur = b.at();
-        let hop = (p.entry_top() + a.plunge_height).min(p.clearance_z);
-        if on_path && hop > cur.z && (cur.x != e2.x || cur.y != e2.y) {
-            b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
-        }
+        // #8496: a tabbed level takes no arm and crosses from the leg to
+        // its lead-in at the tool's height: rise first, as above.
+        rise(b);
         let cur = b.at();
         b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, cur.z), None);
         graze(b, eng, e2, s.lead_top, s.arm, s.uncut);
