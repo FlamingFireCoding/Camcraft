@@ -39,15 +39,37 @@ pub(super) fn whole_source_refusal(world: &World, src: &SrcRef, params: &OpParam
     Some(INSIDE_ON_WHOLE.into())
 }
 
+/// #8172: a negative wall stock on a Contour that rides an open Boundary
+/// over a part. The ride, its extension and its ends read no picked wall,
+/// so the undersize would cut whatever part wall lies along them; main's
+/// refusal stands there, by name, at the door and at Generate.
+pub(super) const NEGATIVE_OPEN_ON_PART: &str = "a negative stock_to_leave (an undersize wall) is not cut along an open \
+    Boundary over a part - the ride, its extension and its ends would cut part walls that were not picked; set \
+    stock_to_leave to 0 or more, or remove the open Boundary and pick the edge as the selection";
+
+/// [`NEGATIVE_OPEN_ON_PART`] at the door: a Contour at a negative stock
+/// with an open Boundary, on a source that reads a part (not the stock
+/// outline, not drawn chains).
+pub(super) fn open_undersize_refusal(world: &World, src: &SrcRef, params: &OpParams, area: &super::AreaControls) -> Option<String> {
+    let OpParams::Contour { stock_to_leave, .. } = params else { return None };
+    (*stock_to_leave < 0.0 && area.open.is_some() && !matches!(src, SrcRef::Stock)
+        && crate::sketch_model::source_profiles(world, src).is_empty())
+    .then(|| NEGATIVE_OPEN_ON_PART.into())
+}
+
 const INSIDE_ON_WHOLE: &str = "Side 'Inside' needs picked rings: this source machines the whole model section, whose \
     hole walls are already cut from inside - switch Side to Auto, or pick the wall's edges";
 
-/// Generation's backstop for a committed file that carries what the
-/// commands refuse at creation: Inside on a whole-model source (the
-/// mirror-gouge law must never reach a path).
-pub(super) fn file_backstop(no_sketch: bool, side: Side, src: &SrcRef) -> Result<(), GenError> {
+/// Generation's backstops for a committed file that carries what the
+/// commands refuse: Inside on a whole-model source (the mirror-gouge law
+/// must never reach a path), and #8172's negative wall stock on an open
+/// Boundary (`open`) over a part solid.
+pub(super) fn file_backstop(no_sketch: bool, side: Side, src: &SrcRef, (open, stock_to_leave, part_solid): (bool, f64, bool)) -> Result<(), GenError> {
     if no_sketch && side == Side::Inside && !matches!(src, SrcRef::Selection(_)) {
         return Err(GenError::Invalid(INSIDE_ON_WHOLE.into()));
+    }
+    if open && stock_to_leave < 0.0 && part_solid {
+        return Err(GenError::Invalid(NEGATIVE_OPEN_ON_PART.into()));
     }
     Ok(())
 }

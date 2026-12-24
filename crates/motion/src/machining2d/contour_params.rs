@@ -54,7 +54,7 @@ pub fn wall_stock_refusal(stock_to_leave: f64, tool_radius: f64, tolerance: f64)
             "stock_to_leave {stock_to_leave} mm leaves the wall within the tolerance {tol} mm of the tool axis \
              (tool radius {tool_radius} mm; the larger of the operation's tolerance {tolerance} mm and the \
              {UNDERSIZE_GOUGE_TOL} mm gouge tolerance) - the gouge check cannot see a dive there; an undersize \
-             wall needs a value above -{:.4} mm",
+             wall needs a value above -{} mm",
             tool_radius - tol
         )
     })

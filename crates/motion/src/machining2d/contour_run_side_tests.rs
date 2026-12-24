@@ -285,8 +285,9 @@ fn two_blocks(g: f64) -> impl Fn(f64) -> Result<Option<Region>, GenError> {
 fn an_undersize_open_run_never_cuts_a_wall_that_was_not_picked() {
     let run = [Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
     // Ø6: at -0.3 the tool reaches x 5.7. B at 5.5 is cut by 0.2 mm and
-    // refused by name; B at 5.7 (touched) and at 6.5 is not cut.
-    for (g, leave, refused) in [(5.5, -0.3, true), (5.8, -0.1, true), (5.9, -0.05, true), (5.5, -0.5, false), (5.7, -0.3, false), (6.5, -0.3, false)] {
+    // refused by name; B at 5.7 (touched) and at 6.5 is not cut. A cut of
+    // 0.005 or 0.015 mm is past the 0.002 mm graze and refused too.
+    for (g, leave, refused) in [(5.5, -0.3, true), (5.8, -0.1, true), (5.9, -0.05, true), (5.5, -0.5, false), (5.7, -0.3, false), (6.5, -0.3, false), (5.695, -0.3, true), (5.685, -0.3, true), (5.699, -0.3, false)] {
         let mut p = params();
         (p.tool_diameter, p.stock_to_leave) = (6.0, leave);
         match open_run_ride(&run, &p, &two_blocks(g)) {
@@ -313,5 +314,19 @@ fn an_undersize_within_the_tolerance_of_the_radius_is_refused() {
             Err(e) => assert!(refused && e.to_string().contains("of the tool axis"), "d {d} tol {tol} leave {leave}: {e}"),
             Ok(()) => assert!(!refused, "d {d} tol {tol} leave {leave}: taken"),
         }
+    }
+}
+
+#[test]
+fn the_named_bound_of_an_undersize_is_one_the_door_takes() {
+    // #8172: the refusal names the bound unrounded, so a value just above
+    // it is taken - never one the door still refuses (a bound rounded to 4
+    // places, -2.98667 for 0.0133333 on r 3, once read "above -2.9867").
+    for (r, tol) in [(3.0_f64, 0.00333_f64), (3.0, 0.0133333), (3.0, 0.0123456), (5.0, 0.01), (3.0, 0.05), (0.5, 0.0177777)] {
+        use crate::machining2d::wall_stock_refusal;
+        let why = wall_stock_refusal(-(r - tol.max(0.01) * 0.5), r, tol).expect("refused within the tolerance");
+        let bound: f64 = why.rsplit("above -").next().and_then(|t| t.split(' ').next()).and_then(|v| v.parse().ok()).expect("a bound");
+        let above = -bound + 1e-9;
+        assert!(wall_stock_refusal(above, r, tol).is_none(), "r {r} tol {tol}: {above} is above the named bound, yet refused: {why}");
     }
 }

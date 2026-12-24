@@ -65,6 +65,12 @@ pub(crate) fn side_sane(world: &World, params: &OpParams, src: &SrcRef) -> Optio
     super::contour_sketch_open::side_refusal(world, src, params)
 }
 
+/// #8172: a negative wall stock on a Contour over a part that rides an
+/// open Boundary, refused by name (`contour_sketch_open`).
+pub(crate) fn open_undersize_sane(world: &World, params: &OpParams, src: &SrcRef, area: &super::AreaControls) -> Option<String> {
+    super::contour_sketch_open::open_undersize_refusal(world, src, params, area)
+}
+
 /// The side [`Side::Auto`] resolves to for this operation's contour,
 /// asked of the very walk generation runs ([`selection_geometry_impl`]) -
 /// the same law [`machining2d::PocketStrategy::resolve`] is for the

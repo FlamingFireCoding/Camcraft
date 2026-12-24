@@ -133,7 +133,8 @@ impl SetOperationGeometry {
         if !explicit_rows { crate::operation::reconcile_chain_rows(world, &src, &mut params); }
         let side_issue = if explicit_rows {
             crate::operation::side_pick_sane(world, &params, &src)
-        } else { crate::operation::side_sane(world, &params, &src) };
+        } else { crate::operation::side_sane(world, &params, &src) }
+        .or_else(|| crate::operation::open_undersize_sane(world, &params, &src, &prev.area));
         if let Some(why) = side_issue {
             return Err(CommandError::Invalid(why));
         }

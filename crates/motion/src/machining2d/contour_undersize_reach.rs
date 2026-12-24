@@ -44,7 +44,10 @@ fn skin(paths: &[Vec<Point2>], under: f64) -> Result<Region, GenError> {
 }
 
 fn refused(leave: f64, r: f64, z: f64, cut: &Region, near: Point2) -> GenError {
-    let (x, y) = cut.bounds().map_or((near.x, near.y), |(lo, hi)| ((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5));
+    // A corner of the largest piece cut: a point of the cut itself, never
+    // the middle of a box around two separate cuts.
+    let at = cut.loops().iter().max_by(|a, b| a.area().total_cmp(&b.area())).and_then(|l| l.points().first().copied());
+    let Point2 { x, y } = at.unwrap_or(near);
     GenError::invalid_at(
         format!(
             "undersize wall: at stock_to_leave {leave} mm the tool would cut the part beyond the picked wall at Z {z:.3} \
@@ -165,9 +168,14 @@ mod tests {
     /// A x [-20, 0] to Z 10 (picked: its top outline) and B x [5.5, 25.5]
     /// to Z 6; a Ø6 tool at -0.3 rides x 2.7 and reaches 5.7.
     fn judge(moves: Vec<Move>) -> Result<(), GenError> {
+        judge_b(5.5, moves)
+    }
+
+    /// [`judge`] with B's west wall at `bx`.
+    fn judge_b(bx: f64, moves: Vec<Move>) -> Result<(), GenError> {
         let mut f = Vec::new();
         block([-20.0, -20.0, 0.0], [0.0, 20.0, 10.0], &mut f);
-        block([5.5, -20.0, 0.0], [25.5, 20.0, 6.0], &mut f);
+        block([bx, -20.0, 0.0], [bx + 20.0, 20.0, 6.0], &mut f);
         let a = vec![Point2::new(-20.0, -20.0), Point2::new(0.0, -20.0), Point2::new(0.0, 20.0), Point2::new(-20.0, 20.0)];
         let path = Toolpath { moves, ..Toolpath::default() };
         undersize_pick_refusal(&path, &[a], &[], &f, &[], 3.0, -0.3)
@@ -191,10 +199,34 @@ mod tests {
         // A plunge beside B, and the same over it.
         assert!(judge(vec![feed((2.7, 0.0, 9.0), (2.7, 0.0, 4.0))]).is_err());
         assert!(judge(vec![feed((2.7, 0.0, 9.0), (2.7, 0.0, 6.5))]).is_ok());
+        // A rapid is read as a feed is: low beside B, it cuts B.
+        let rapid = Move::new(MoveKind::Rapid, Point3::new(2.7, -20.0, 3.0), Point3::new(2.7, 20.0, 3.0), None);
+        assert!(judge(vec![rapid]).is_err(), "a low rapid beside B cuts B");
         // Nothing is read at 0 or more.
         let mut f = Vec::new();
         block([-20.0, -20.0, 0.0], [0.0, 20.0, 10.0], &mut f);
         let path = Toolpath { moves: vec![feed((0.5, -20.0, 3.0), (0.5, 20.0, 3.0))], ..Toolpath::default() };
         assert!(undersize_pick_refusal(&path, &[], &[], &f, &[], 3.0, 0.0).is_ok());
+    }
+
+    #[test]
+    fn a_graze_of_two_microns_is_no_cut_and_more_is_refused() {
+        // The tool reaches x 5.7 under B's top; GRAZE (0.002 mm) is no cut.
+        let pass = || vec![feed((2.7, -20.0, 3.0), (2.7, 20.0, 3.0))];
+        for (bx, cut) in [(5.699, false), (5.695, true), (5.685, true), (5.6, true)] {
+            assert_eq!(judge_b(bx, pass()).is_err(), cut, "B at x {bx}");
+        }
+    }
+
+    #[test]
+    fn the_refusal_names_a_point_of_the_cut() {
+        // Two separate cuts of B, at y -15 and y 15: the box around both
+        // centres on y 0, where nothing is cut.
+        let e = judge(vec![feed((2.7, -16.0, 3.0), (2.7, -14.0, 3.0)), feed((2.7, 14.0, 3.0), (2.7, 16.0, 3.0))]).expect_err("B is cut");
+        let at = e.to_string();
+        let near = at.split("near (").nth(1).and_then(|t| t.split(')').next()).expect("a point");
+        let xy: Vec<f64> = near.split(", ").map(|v| v.parse().expect("a number")).collect();
+        assert!((5.5..=5.7 + 1e-3).contains(&xy[0]), "{at}");
+        assert!(xy[1].abs() >= 14.0 - 3.0 && xy[1].abs() <= 16.0 + 3.0, "{at}");
     }
 }

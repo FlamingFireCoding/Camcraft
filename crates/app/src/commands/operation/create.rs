@@ -298,7 +298,7 @@ impl PasteOperation {
         heights_gate(world, context, &operation.src, &operation.params)?;
         // #2774: a rotary height read as a radius must clear the bar.
         rotary_radial_gate(world, context, &operation.src, &operation.params)?;
-        if let Some(msg) = crate::operation::side_sane(world, &operation.params, &operation.src) {
+        if let Some(msg) = crate::operation::side_sane(world, &operation.params, &operation.src).or_else(|| crate::operation::open_undersize_sane(world, &operation.params, &operation.src, &operation.area)) {
             return Err(CommandError::Invalid(msg));
         }
         family_gate(world, context, &operation.params)?;

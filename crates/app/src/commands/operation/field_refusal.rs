@@ -111,3 +111,9 @@ pub(super) fn wall_stock_gate(world: &World, params: &OpParams, tool: &str) -> R
     };
     crate::machining2d::wall_stock_refusal(*stock_to_leave, def.diameter * 0.5, *tolerance).map_or(Ok(()), |why| Err(CommandError::Invalid(why)))
 }
+
+/// #8172: a negative wall stock on a Contour over a part that rides an
+/// open Boundary, refused by name (`operation::open_undersize_sane`).
+pub(super) fn open_undersize_gate(world: &World, params: &OpParams, src: &crate::operation::SrcRef, area: &crate::operation::AreaControls) -> Result<(), CommandError> {
+    crate::operation::open_undersize_sane(world, params, src, area).map_or(Ok(()), |why| Err(CommandError::Invalid(why)))
+}

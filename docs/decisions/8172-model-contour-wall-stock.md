@@ -5,7 +5,8 @@
 1. A 2D Contour on a model source (the whole model, a picked face, picked
    rings or picked open edges) accepts a negative `stock_to_leave`, as a
    drawn chain and the stock outline do since #7434. The by-name refusal
-   of #7434 item 3 (at the command door and again at Generate) is removed.
+   of #7434 item 3 (at the command door and again at Generate) is removed,
+   except along an open Boundary (item 9).
    Minus the tool radius or less stays refused by name
    (`machining2d::wall_stock_refusal`), and so does a value that leaves the
    wall within the tolerance of the tool axis (item 6).
@@ -59,7 +60,10 @@
      (`contour_undersize_reach::open_run_beyond_pick`).
    A deeper ring than at 0 that cuts nothing but the picked wall (the
    undersize opens room the pick lacks at 0) is cut. The whole-model source
-   is not affected: every wall of its section is the source's.
+   is not affected: every wall of its section is the source's. That holds
+   under a Boundary area too: the area confines where the tool goes, and a
+   wall it leaves out is still the source's own (a Limit on a whole-model
+   Contour stays refused by name). An open Boundary is item 9.
 6. A negative stock that leaves the wall within the tolerance of the tool
    axis - the larger of the operation's tolerance and the 0.01 mm gouge
    tolerance (`machining2d::UNDERSIZE_GOUGE_TOL`, the app's `GOUGE_TOL`) -
@@ -75,7 +79,17 @@
    change (the capped edge convicts a floor dive that main let pass), and
    so can its status (a value within the tolerance of the radius is now
    refused). At a stock of 0 or more no law reads anything new, so those
-   stamps do not move.
+   stamps do not move. Item 9 adds no salt: it reads only a negative
+   stock, already in scope, and main refused the same operation.
+9. A Contour that rides an open Boundary over a part keeps main's refusal
+   of a negative stock, by name ("is not cut along an open Boundary over a
+   part"), at the command door (an edit of the parameters or the Boundary,
+   a retype, a paste, a new source) and at Generate
+   (`contour_sketch_open::open_undersize_refusal`, `file_backstop`). Its
+   ride, the extension and the ends read no picked wall, so item 5's skin
+   has nothing to hold: an undersize along A's rim would cut B on the same
+   line, unpicked and unseen by the gouge check. To cut that edge
+   undersize, pick it as the selection (item 5) instead.
 
 **Why**
 
@@ -107,6 +121,10 @@ keeps a reported undersize from hiding a real floor gouge.
 - Keep the solid law's isotropic grant and add a floor check of its own:
   the capped edge at the plain tolerance is that check, in the one sweep
   `hits_lo` already makes (its tip allowance of #4855).
+- Read an open Boundary's ride with item 5's skin, the picked boundary
+  chain as the run: it would hold the ride itself, but the extension and
+  the lead past the chain's end name no wall at all. Keeping main's
+  refusal there loses nothing against main.
 - Refuse a negative value with a finish sequence on a model source: its
   bands stand at `leave + allowance` and the floor is read at the clamped
   operation value, the same law.

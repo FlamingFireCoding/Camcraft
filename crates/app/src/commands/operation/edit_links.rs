@@ -76,7 +76,9 @@ impl EditOperationLinks {
             // Retargeting onto a whole-model source under Inside would
             // arm the mirror law; refused here, and backstopped at
             // generate for commands that arrive via file load.
-            if let Some(msg) = crate::operation::side_sane(world, &next.params, &src) {
+            if let Some(msg) = crate::operation::side_sane(world, &next.params, &src)
+                .or_else(|| crate::operation::open_undersize_sane(world, &next.params, &src, &next.area))
+            {
                 return Err(CommandError::Invalid(msg));
             }
             // From: Selection heights re-resolve against the NEW source
