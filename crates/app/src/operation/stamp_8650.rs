@@ -5,13 +5,13 @@
 //! start. A cache made before can hold the link that crosses the ring at
 //! one depth, so it reads Stale once.
 //!
-//! Scope, read from the motion code: the arcs are fitted only on a ring
-//! level of the plain ladder (`ladder.rs`: no HSM plan, so not Adaptive;
-//! Offset rings or Waterline, which Auto can resolve to) and they are
-//! walked only off the offset shell (`arc_link::planned_arcs` reads no
-//! arc where the shell's field stands). A Zigzag or Adaptive 3D Pocket,
-//! a shell 3D Pocket and every other kind cannot change and keep their
-//! stamp.
+//! Scope, read from the motion code: a level carries arcs on a ring level
+//! of the plain ladder (`ladder.rs`: `ring_arcs` for Offset rings or
+//! Waterline, as the op states it; the 3D ladder never resolves Auto) and
+//! on an Adaptive level (the HSM plan's proved arcs). They are read only
+//! off the offset shell (`arc_link::planned_arcs` reads no arc where the
+//! shell's field stands). A Zigzag or Auto 3D Pocket, a shell 3D Pocket
+//! and every other kind cannot change and keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #8398 pattern); no vendor material.
 
@@ -25,7 +25,7 @@ pub(super) fn applies(params: &OpParams) -> bool {
     let OpParams::Pocket3D { strategy, shell, .. } = params else {
         return false;
     };
-    !*shell && matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline | PocketStrategy::Auto)
+    !*shell && matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline | PocketStrategy::Adaptive)
 }
 
 /// Write the #8650 salt into `h` where [`applies`] holds.
@@ -97,12 +97,12 @@ mod tests {
     }
 
     #[test]
-    fn only_a_ring_3d_pocket_off_the_shell_takes_the_8650_salt() {
+    fn only_an_arc_walking_3d_pocket_off_the_shell_takes_the_8650_salt() {
         let (world, _) = world();
         for s in ALL {
             for on_shell in [false, true] {
                 let p = pocket(s, on_shell);
-                let rings = matches!(s, PocketStrategy::OffsetRings | PocketStrategy::Waterline | PocketStrategy::Auto);
+                let rings = matches!(s, PocketStrategy::OffsetRings | PocketStrategy::Waterline | PocketStrategy::Adaptive);
                 assert_eq!(applies(&p), rings && !on_shell, "{s:?}, shell {on_shell}");
                 let (now, old) = stamps(&world, &p);
                 assert_eq!(now != old, rings && !on_shell, "{s:?}, shell {on_shell}: the stamp moves only in scope");

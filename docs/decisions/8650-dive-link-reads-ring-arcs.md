@@ -1,10 +1,11 @@
 ## #8650 - A 3D Pocket level's dive link reads the arcs its rings are walked on
 
-**Decided.** On a ring level of the 3D ladder (Offset rings or Waterline,
-no HSM plan, off the offset shell) the passes are walked on arcs fitted
-within `ARC_FIT_TOL` of their planned points. The link from a dive to the
-pass start is now proved against those arcs too, not only against the
-points (`machining3d/arc_link.rs`):
+**Decided.** On a level of the 3D ladder off the offset shell, the passes
+can be walked on arcs: on a ring level (Offset rings or Waterline) arcs
+fitted within `ARC_FIT_TOL` of the planned points, on an Adaptive level
+the HSM plan's arcs. The link from a dive to the pass start is now proved
+against those arcs too, not only against the points
+(`machining3d/arc_link.rs`):
 
 - `along_pass` keeps no dive spot whose link back to the pass start
   crosses one of the level's arcs, so the plain plunge and the helix
@@ -14,7 +15,8 @@ points (`machining3d/arc_link.rs`):
 
 The question is the generators' crossing law for moves not yet posted
 (`seg_crosses_prior`) at the level's plane. A scoped salt (`stamp_8650`)
-makes a cache of a ring 3D Pocket off the shell read Stale once.
+makes a cache of an Offset rings, Waterline or Adaptive 3D Pocket off the
+shell read Stale once. Auto is left out: the 3D ladder walks it as Zigzag.
 
 **Why.** On a 30 mm cube with a step, after a 12.7 mm offset-rings rough,
 the 6.35 mm offset-rings rest op with a plunge entry (stepdown 1) dived at
