@@ -203,14 +203,11 @@ pub(super) fn bore_entry(
                     zig_segs_onto(b, e2, lead, walk, leg, hop, zf, z, angle, a.ramp_max_len, p.tolerance, fd).then_some((e2, None))
                 }
             };
-            let ramp = |b: &mut PathBuilder| if lower { lifted_or_fed(b, leg, hop, from, ramp_zf, prev_z, pf, &go) } else { go(b, leg, ramp_zf).map(|(_, r)| r) };
+            let ramp = |b: &mut PathBuilder| if lower { lifted_or_fed(b, leg, hop, from, ramp_zf, prev_z, pf, go) } else { go(b, leg, ramp_zf).map(|(_, r)| r) };
             let fit = if on_path_only && hop > b.at().z && (leg.x != e2.x || leg.y != e2.y) {
                 let mut t = b.clone();
                 t.push(MoveKind::Rapid, Point3::new(leg.x, leg.y, hop), None);
-                ramp(&mut t).map(|link| {
-                    *b = t;
-                    link
-                })
+                ramp(&mut t).inspect(|_| *b = t)
             } else {
                 ramp(b)
             };
