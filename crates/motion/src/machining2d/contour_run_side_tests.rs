@@ -304,6 +304,29 @@ fn an_undersize_open_run_never_cuts_a_wall_that_was_not_picked() {
 }
 
 #[test]
+fn an_undersize_open_run_never_cuts_the_tip_of_a_sharp_wall_that_was_not_picked() {
+    // #8172 round 7: a wedge of the part beside the run, its apex `d` inside
+    // the tool's reach (x 5.7 at -0.3, Ø6). The tip entered has almost no
+    // area (20 degrees at 0.02 mm: 7e-5 mm^2; 4 degrees at 0.05: 9e-5), so
+    // a law by area let both ride; the depth law refuses every tip entered
+    // past the 0.002 mm graze, and takes one that stays inside it.
+    let run = [Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
+    for (full, d, refused) in [(20.0_f64, 0.02, true), (4.0, 0.05, true), (20.0, 0.012, true), (4.0, 0.005, true), (90.0, 0.012, true), (20.0, 0.001, false), (4.0, 0.0, false)] {
+        let (xa, w) = (5.7 - d, 10.0 * (full * 0.5).to_radians().tan());
+        let tip = move |_z: f64| {
+            let wedge = Loop::new(vec![Point2::new(xa, 0.0), Point2::new(xa + 10.0, -w), Point2::new(xa + 10.0, w)]).expect("wedge");
+            Ok(Some(Region::new(vec![rect(-20.0, -20.0, 0.0, 20.0), wedge])?))
+        };
+        let mut p = params();
+        (p.tool_diameter, p.stock_to_leave) = (6.0, -0.3);
+        match open_run_ride(&run, &p, &tip) {
+            Err(e) => assert!(refused && e.to_string().contains("beyond the picked wall"), "{full} deg d {d}: {e}"),
+            Ok(_) => assert!(!refused, "{full} deg d {d}: the tip is entered, yet the run rides"),
+        }
+    }
+}
+
+#[test]
 fn an_undersize_within_the_tolerance_of_the_radius_is_refused() {
     // #8172: the gouge check has no radius left there; the larger of the
     // operation's tolerance and 0.01 mm bounds it.

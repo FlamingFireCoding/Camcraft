@@ -69,16 +69,29 @@
      wall's skin (the material within `u` + 0.01 mm of the picks) at every
      height it goes ("... beyond the picked wall"); an open edge's ride
      proves the same at each of its levels
-     (`contour_undersize_reach::open_run_beyond_pick`).
-   Together: a point the tool removes is within `u + 0.01` of a pick
-   (Reach), and every wall that is not that pick's own stands at least
-   `2u + 0.02` from the pick (Isolation), so the point is at least
-   `u + 0.01` - the gouge tolerance beyond the undersize - from every
-   other wall. No other wall loses material, none is thinned through, and
-   the proof does not depend on what the feature behind the wall is (a
-   hole, slot, pocket, boss, ledge, another model or a ring a Boundary
-   adds). A deeper ring than at 0 that cuts nothing but the picked wall
-   (the undersize opens room the pick lacks at 0) is cut.
+     (`contour_undersize_reach::open_run_beyond_pick`). "Clear" is a
+     distance, never an area: every point of that material must stand at
+     least `r - 0.002` mm from the tool's axis (the 0.002 mm graze),
+     measured exactly from each edge of the material to each segment of
+     the path. The disc sweep only gathers the candidates: it is swept
+     wider than `r - 0.002` by its own flattening (5 um) and the 1 um
+     lattice, so it holds every point the test must read. (Round 6 judged
+     the cut by its area, at most 1e-4 mm^2 at a height; the tip of a
+     sharp wall entered 0.012 to 0.055 mm deep has less, and posted.)
+   Together: a point the tool removes is within `u + 0.01` of a pick, or
+   stands within the graze of the tool's edge (at most 0.003 mm deep: the
+   0.002 mm graze plus the 1 um lattice the sections are read on), which
+   is under the 0.01 mm gouge tolerance (Reach). Every wall that is not
+   that pick's own stands at least `2u + 0.02` from the pick (Isolation).
+   So a removed point within `u + 0.01` of a pick is at least `u + 0.01`
+   - the gouge tolerance beyond the undersize - from every other wall,
+   and a grazed point next to the skin (within `u + 0.013` of the pick)
+   at least `u + 0.007`. No other wall is entered deeper than the 0.003
+   mm graze, none is thinned through, and the proof does not depend on
+   what the feature behind the wall is (a hole, slot, pocket, boss,
+   ledge, a sharp rib or wedge, another model or a ring a Boundary adds).
+   A deeper ring than at 0 that cuts nothing but the picked wall (the
+   undersize opens room the pick lacks at 0) is cut.
    The scope is deliberately conservative: the PR's goal is a correct
    undersize on the plain pick (a face, ring or edge whose wall stands
    clear of every other wall), not every pick. These now refuse by name
@@ -176,6 +189,12 @@ keeps a reported undersize from hiding a real floor gouge.
   proof is one inequality; it refuses some picks the clipped skin would
   have cut (a wall within `2u + 0.02` that the tool never reaches at
   that height), and that is accepted.
+- Judge the Reach law's cut by its area (round 6, at most 1e-4 mm^2 a
+  height) or by an erosion of about 1 um: a tip entered `e` deep at a
+  half angle `a` has an area of `e^2 tan a` and survives an erosion `t`
+  only past `e = t (1 + sin a) / sin a`, so a 4 degree wedge entered 0.025 mm
+  passes both. The distance of each material edge to the path is exact
+  at every angle.
 - Read the sections level by level for the walls near the pick: the
   overhead section at a low level hides a blind feature above it. The
   facets hold every wall at every height.

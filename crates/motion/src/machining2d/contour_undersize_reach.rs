@@ -17,20 +17,25 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::cl::Toolpath;
-use crate::geo2d::{Point2, Region};
+use crate::geo2d::{ARC_TOL, Point2, Region, segment_gap};
 use crate::geometry::slice::{SliceError, material_overhead_of};
 use crate::geometry::{Point3, Triangle};
 
 use super::face::GenError;
 
-/// How far the cutter may graze a wall that is not picked: a reach within
-/// this of the tool radius is no cut (float and chord noise).
+/// How far the cutter may graze a wall that is not picked: material that
+/// stands within this of the tool radius from the axis is no cut (float
+/// noise). The test is a distance, never an area: the tip of a sharp
+/// wall entered deep has almost no area (#8172 round 7).
 const GRAZE: f64 = 0.002;
 /// The picked wall's skin beyond the undersize: polygon flattening of the
 /// rings and of the disc sweeps.
 const SKIN_SLACK: f64 = 0.01;
-/// A cut smaller than this (mm^2) is flattening noise.
-const CUT_AREA: f64 = 1e-4;
+/// The disc sweep is a polygon inscribed in the true one (sagitta at most
+/// `ARC_TOL`) on a 1 um lattice: swept this much wider, it holds every
+/// point within `r - GRAZE` of the axis. Its own edge decides nothing:
+/// each candidate point is measured to the axis exactly.
+const SWEEP_PAD: f64 = ARC_TOL + 0.001;
 /// Chord sagitta for arcs, mm.
 const CHORD: f64 = 0.002;
 /// A sloped move is read in pieces no taller than this, each at its own
@@ -43,11 +48,10 @@ fn skin(paths: &[Vec<Point2>], under: f64) -> Result<Region, GenError> {
     Ok(Region::sweep(paths, under + SKIN_SLACK)?)
 }
 
-fn refused(leave: f64, r: f64, z: f64, cut: &Region, near: Point2) -> GenError {
-    // A corner of the largest piece cut: a point of the cut itself, never
-    // the middle of a box around two separate cuts.
-    let at = cut.loops().iter().max_by(|a, b| a.area().total_cmp(&b.area())).and_then(|l| l.points().first().copied());
-    let Point2 { x, y } = at.unwrap_or(near);
+fn refused(leave: f64, r: f64, z: f64, at: Point2) -> GenError {
+    // A corner of the cut the tool enters: a point of the cut itself,
+    // never the middle of a box around two separate cuts.
+    let Point2 { x, y } = at;
     GenError::invalid_at(
         format!(
             "undersize wall: at stock_to_leave {leave} mm the tool would cut the part beyond the picked wall at Z {z:.3} \
@@ -66,14 +70,54 @@ pub(super) fn open_run_beyond_pick(run: &[Point2], ride: &[Point2], r: f64, leav
         return Ok(());
     }
     let skin = skin(&[run.to_vec()], -leave)?;
-    let tool = Region::sweep(&[ride.to_vec()], r - GRAZE)?;
+    let travel = [ride.to_vec()];
+    let tool = Region::sweep(&travel, r - GRAZE + SWEEP_PAD)?;
     for (z, region) in levels {
         let cut = tool.intersect(region)?.difference(&skin)?;
-        if cut.area() > CUT_AREA {
-            return Err(refused(leave, r, *z, &cut, ride[0]));
+        if let Some(at) = entered(&cut, &travel, r - GRAZE) {
+            return Err(refused(leave, r, *z, at));
         }
     }
     Ok(())
+}
+
+/// A point of `cut` (material beyond the skin) that stands nearer than
+/// `reach` to the axis walking `travel`, if any: the least distance of
+/// each cut edge to each travel segment, exact (zero where they cross,
+/// or where the axis stands inside the cut). `None` when every cut point
+/// is at least `reach` off the axis - the tool does not enter it.
+fn entered(cut: &Region, travel: &[Vec<Point2>], reach: f64) -> Option<Point2> {
+    let segs = |path: &Vec<Point2>| -> Vec<(Point2, Point2)> {
+        match path.len() {
+            0 => Vec::new(),
+            1 => vec![(path[0], path[0])],
+            _ => path.windows(2).map(|w| (w[0], w[1])).collect(),
+        }
+    };
+    for l in cut.loops() {
+        let p = l.points();
+        let Some(&first) = p.first() else { continue };
+        let (mut lo, mut hi) = (first, first);
+        for q in p {
+            (lo.x, lo.y, hi.x, hi.y) = (lo.x.min(q.x), lo.y.min(q.y), hi.x.max(q.x), hi.y.max(q.y));
+        }
+        for (a, b) in travel.iter().flat_map(segs) {
+            if a.x.max(b.x) < lo.x - reach || a.x.min(b.x) > hi.x + reach || a.y.max(b.y) < lo.y - reach || a.y.min(b.y) > hi.y + reach {
+                continue;
+            }
+            if cut.contains(a) {
+                return Some(a);
+            }
+            for i in 0..p.len() {
+                let (c, d) = (p[i], p[(i + 1) % p.len()]);
+                if segment_gap(a, b, c, d) < reach {
+                    let near = |q: Point2| crate::geo2d::point_segment_distance(q, a, b);
+                    return Some(if near(c) <= near(d) { c } else { d });
+                }
+            }
+        }
+    }
+    None
 }
 
 fn from_slice(e: SliceError) -> GenError {
@@ -106,9 +150,7 @@ pub fn undersize_pick_refusal(
 /// tool (radius `r`) clear of the kept or neighbour part `facets` at every
 /// height it goes: every wall of the source is its own, none of theirs.
 pub fn undersize_whole_refusal(path: &Toolpath, facets: &[Triangle], r: f64, leave: f64) -> Result<(), GenError> {
-    beyond(path, (&[], &[]), (facets, &[]), r, leave, |leave, r, z, cut, near| {
-        let at = cut.loops().iter().max_by(|a, b| a.area().total_cmp(&b.area())).and_then(|l| l.points().first().copied());
-        let Point2 { x, y } = at.unwrap_or(near);
+    beyond(path, (&[], &[]), (facets, &[]), r, leave, |leave, r, z, Point2 { x, y }| {
         GenError::invalid_at(
             format!(
                 "undersize wall: at stock_to_leave {leave} mm the whole-model contour would cut another part at Z {z:.3} near \
@@ -120,7 +162,7 @@ pub fn undersize_whole_refusal(path: &Toolpath, facets: &[Triangle], r: f64, lea
     })
 }
 
-type Refuse = fn(f64, f64, f64, &Region, Point2) -> GenError;
+type Refuse = fn(f64, f64, f64, Point2) -> GenError;
 
 fn beyond(
     path: &Toolpath,
@@ -173,10 +215,10 @@ fn beyond(
         if material.is_empty() {
             continue;
         }
-        let tool = Region::sweep(travel, r - GRAZE)?;
+        let tool = Region::sweep(travel, r - GRAZE + SWEEP_PAD)?;
         let cut = tool.intersect(&material)?.difference(&skin)?;
-        if cut.area() > CUT_AREA {
-            return Err(refused(leave, r, *z, &cut, travel[0][0]));
+        if let Some(at) = entered(&cut, travel, r - GRAZE) {
+            return Err(refused(leave, r, *z, at));
         }
     }
     Ok(())
@@ -247,6 +289,40 @@ mod tests {
         let pass = || vec![feed((2.7, -20.0, 3.0), (2.7, 20.0, 3.0))];
         for (bx, cut) in [(5.699, false), (5.697, true), (5.695, true), (5.685, true), (5.6, true)] {
             assert_eq!(judge_b(bx, pass()).is_err(), cut, "B at x {bx}");
+        }
+    }
+
+    /// A x [-20, 0] to Z 10 (picked) and a wedge prism of the same part to
+    /// Z 8, its apex at x `5.7 - d` pointing at A, full angle `full` deg.
+    fn judge_wedge(full: f64, d: f64) -> Result<(), GenError> {
+        let mut f = Vec::new();
+        block([-20.0, -20.0, 0.0], [0.0, 20.0, 10.0], &mut f);
+        let (xa, w) = (5.7 - d, 10.0 * (full * 0.5).to_radians().tan());
+        let v = [(xa, 0.0), (xa + 10.0, -w), (xa + 10.0, w)];
+        let p = |i: usize, z: f64| Point3::new(v[i].0, v[i].1, z);
+        for i in 0..3 {
+            let j = (i + 1) % 3;
+            f.push(Triangle::new(p(i, 0.0), p(j, 0.0), p(j, 8.0)));
+            f.push(Triangle::new(p(i, 0.0), p(j, 8.0), p(i, 8.0)));
+        }
+        f.push(Triangle::new(p(0, 8.0), p(1, 8.0), p(2, 8.0)));
+        f.push(Triangle::new(p(0, 0.0), p(2, 0.0), p(1, 0.0)));
+        let a = vec![Point2::new(-20.0, -20.0), Point2::new(0.0, -20.0), Point2::new(0.0, 20.0), Point2::new(-20.0, 20.0)];
+        let path = Toolpath { moves: vec![feed((2.7, -20.0, 3.0), (2.7, 20.0, 3.0))], ..Toolpath::default() };
+        undersize_pick_refusal(&path, &[a], &[], &f, &[], 3.0, -0.3)
+    }
+
+    #[test]
+    fn the_tip_of_a_sharp_wall_entered_past_the_graze_is_refused() {
+        // #8172 round 7 (the review's wedge rows): the tip entered `d` deep
+        // has almost no area (20 deg at 0.02 mm: 7e-5 mm^2, 4 deg at 0.05:
+        // 9e-5), so a law by area posted it; the law reads the depth.
+        for (full, d, refused) in [(20.0, 0.02, true), (4.0, 0.05, true), (20.0, 0.012, true), (4.0, 0.003, true), (90.0, 0.012, true), (20.0, 0.001, false), (4.0, 0.0, false)] {
+            let r = judge_wedge(full, d);
+            assert_eq!(r.is_err(), refused, "{full} deg d {d}: {r:?}");
+            if let Err(e) = r {
+                assert!(e.to_string().contains("beyond the picked wall at Z 3.000"), "{e}");
+            }
         }
     }
 

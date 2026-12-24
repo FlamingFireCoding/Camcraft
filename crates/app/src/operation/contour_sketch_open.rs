@@ -334,3 +334,38 @@ pub(super) fn preview(world: &World, op: &Operation) -> Result<Vec<Vec<Point2>>,
     plan.items.iter().filter(|item| !item.closed)
         .map(|item| ride(item, &walls.all, distance, *stock_to_leave, false, check_nominal).map(|(run, _)| run)).collect()
 }
+
+#[cfg(test)]
+mod undersize_whole_tests {
+    use super::*;
+    use crate::cl::{Move, MoveKind};
+    use crate::geometry::{Point3, Triangle};
+
+    /// An axis-aligned box, its faces turned out.
+    fn block(lo: [f64; 3], hi: [f64; 3]) -> Vec<Triangle> {
+        let p = |i: usize| Point3::new([lo[0], hi[0]][i & 1], [lo[1], hi[1]][(i >> 1) & 1], [lo[2], hi[2]][(i >> 2) & 1]);
+        let mut f = Vec::new();
+        for q in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+            f.push(Triangle::new(p(q[0]), p(q[1]), p(q[2])));
+            f.push(Triangle::new(p(q[0]), p(q[2]), p(q[3])));
+        }
+        f
+    }
+
+    #[test]
+    fn a_kept_part_within_reach_of_a_whole_model_undersize_is_refused_as_a_neighbour_is() {
+        // #8172: a pass at x 2.7 (Ø6 at -0.3 beside the source's wall at
+        // x 0) reaches x 5.7; B from x 5.5 to Z 6 is cut 0.2 mm at Z 3.
+        // Kept parts and neighbour parts are both read.
+        let b = block([5.5, -20.0, 0.0], [25.5, 20.0, 6.0]);
+        let m = Move::new(MoveKind::Feed, Point3::new(2.7, -20.0, 3.0), Point3::new(2.7, 20.0, 3.0), Some(500.0));
+        let path = Toolpath { moves: vec![m], ..Toolpath::default() };
+        let none: &[Triangle] = &[];
+        for (tag, others) in [("kept", [&b[..], none]), ("neighbour", [none, &b[..]])] {
+            let e = undersize_whole(true, &path, others, 3.0, -0.3).expect_err(tag);
+            assert!(e.to_string().contains("would cut another part"), "{tag}: {e}");
+            assert!(undersize_whole(true, &path, others, 3.0, 0.0).is_ok(), "{tag}: nothing is read at 0");
+        }
+        assert!(undersize_whole(true, &path, [none, none], 3.0, -0.3).is_ok());
+    }
+}

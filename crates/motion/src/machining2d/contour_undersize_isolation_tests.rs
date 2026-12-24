@@ -56,6 +56,8 @@ fn a_wall_within_twice_the_undersize_of_the_pick_is_refused_by_name() {
         (0.1, -0.3, true),
         (0.02, -0.05, true),
         (0.6, -0.3, true),   // 2u + 0.02 = 0.62
+        (0.619, -0.3, true), // KEEP pinned on both sides of the bound
+        (0.621, -0.3, false),
         (0.63, -0.3, false),
         (0.11, -0.05, true), // 0.12
         (0.13, -0.05, false),
@@ -89,7 +91,8 @@ fn a_wall_below_the_lowest_point_of_the_path_is_not_read() {
 #[test]
 fn two_picked_walls_closer_than_twice_the_undersize_are_refused() {
     let outer = ring(&rect(-20.0, -20.0, 0.0, 20.0));
-    for (t, refused) in [(0.25, true), (0.62, true), (0.64, false)] {
+    // 2u + 0.03 = 0.63, pinned on both sides of the bound.
+    for (t, refused) in [(0.25, true), (0.62, true), (0.629, true), (0.631, false), (0.64, false)] {
         let hole = rect(-t - 2.0, -5.0, -t, 5.0);
         let r = undersize_wall_isolation(&at(0.0), &[outer.clone(), ring(&hole)], &[], &[&holed(t)], -0.3);
         assert_eq!(r.is_err(), refused, "t {t}: {r:?}");
@@ -144,6 +147,30 @@ fn an_open_run_trims_the_wall_at_a_square_outside_corner_only() {
     // The same straight wall going on past the run's end: refused.
     let half = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 0.0)];
     assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&half), &[&part], -0.3).is_err());
+}
+
+#[test]
+fn a_facet_on_the_corner_ray_that_faces_back_at_the_run_is_not_the_corner() {
+    // A's square outside corner at the east run's north end exempts the
+    // corner wall (y 20, faced +y, away from the run). A facet on the same
+    // ray 0.005 mm off it, faced -y (back toward the run), stands 0.3 mm
+    // from the run's end: another wall, refused by name.
+    let mut part = Vec::new();
+    walls(&rect(-20.0, -20.0, 0.0, 20.0), 0.0, 10.0, false, &mut part);
+    let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
+    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&part], -0.3).is_ok());
+    let (p, q, r, s) = (Point3::new(-0.3, 20.005, 0.0), Point3::new(-5.0, 20.005, 0.0), Point3::new(-5.0, 20.005, 10.0), Point3::new(-0.3, 20.005, 10.0));
+    let mut back = part.clone();
+    back.push(Triangle::new(p, r, q));
+    back.push(Triangle::new(p, s, r));
+    assert!(back[back.len() - 1].normal().y < -0.99, "{:?}", back[back.len() - 1].normal());
+    let e = undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&back], -0.3).expect_err("faces back at the run");
+    assert!(e.to_string().contains("a wall that was not picked"), "{e}");
+    // The same facet faced +y, the corner wall's way out, is the corner's.
+    let mut out = part;
+    out.push(Triangle::new(p, q, r));
+    out.push(Triangle::new(p, r, s));
+    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&out], -0.3).is_ok());
 }
 
 #[test]
