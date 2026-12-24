@@ -327,6 +327,41 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_entered_at_any_bearing_of_the_disc_is_refused() {
+        // A plunge at the origin to Z 3 beside a wall of B whose face
+        // stands 2.996 mm off the axis (entered 0.004 mm by Ø6), turned
+        // through one chord of the flattened disc in steps: the disc
+        // polygon lies up to 5 um inside the circle, so the law must read
+        // each candidate's true distance, never the polygon's edge. A face
+        // 2.999 mm off (inside the graze) is no cut at any bearing.
+        let plunge = || vec![feed((0.0, 0.0, 9.0), (0.0, 0.0, 3.0))];
+        for k in 0..28 {
+            let phi = f64::from(k) * 0.25_f64.to_radians();
+            for (gap, cut) in [(2.996, true), (2.999, false)] {
+                let (c, s) = (phi.cos(), phi.sin());
+                let at = |x: f64, y: f64, z: f64| Point3::new(c * x - s * y, s * x + c * y, z);
+                let mut f = Vec::new();
+                let mut b = Vec::new();
+                block([gap, -10.0, 0.0], [gap + 10.0, 10.0, 6.0], &mut b);
+                for t in b {
+                    f.push(Triangle::new(at(t.a.x, t.a.y, t.a.z), at(t.b.x, t.b.y, t.b.z), at(t.c.x, t.c.y, t.c.z)));
+                }
+                let path = Toolpath { moves: plunge(), ..Toolpath::default() };
+                let r = undersize_pick_refusal(&path, &[], &[], &f, &[], 3.0, -0.3);
+                assert_eq!(r.is_err(), cut, "bearing {:.2} deg, face {gap}: {r:?}", phi.to_degrees());
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_inside_the_material_is_refused() {
+        // The tool's whole disc inside B: no edge of the cut is within the
+        // radius, yet every point of it is cut.
+        let e = judge(vec![feed((15.0, -5.0, 3.0), (15.0, 5.0, 3.0))]).expect_err("inside B");
+        assert!(e.to_string().contains("beyond the picked wall at Z 3.000"), "{e}");
+    }
+
+    #[test]
     fn the_refusal_names_a_point_of_the_cut() {
         // Two separate cuts of B, at y -15 and y 15: the box around both
         // centres on y 0, where nothing is cut.
