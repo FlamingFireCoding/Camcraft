@@ -8,6 +8,7 @@
 //! interpolation) per public G-code manuals and machining handbooks; the
 //! legality laws are M8.1's superset law and the shell's tip law. Ours.
 
+use super::arc_link;
 use super::descent::{Ask, from};
 use super::level_ctx::{LevelCtx, bore_meets_lifted_leg};
 
@@ -25,13 +26,15 @@ pub(super) fn wall_margin(lvl: &LevelCtx) -> f64 {
 /// Points along the first pass past its start (and a wall margin to
 /// either side), every half millimetre up to four tool diameters, that
 /// link back to the start at depth (inside the center, crossing no
-/// planned pass) - where an entry lands when the start sits on the wall
-/// (M11.3: one entry per level, no second dive).
+/// planned pass, as points or as the arcs they are walked on, #8650) -
+/// where an entry lands when the start sits on the wall (M11.3: one
+/// entry per level, no second dive).
 pub(super) fn along_pass(lvl: &LevelCtx, a: &Ask) -> Vec<Point2> {
     const STEP: f64 = 0.5;
     let reach = (lvl.p.tool_diameter * 4.0).max(4.0);
     let off = wall_margin(lvl) * 1.5;
     let e = a.entry;
+    let arcs = arc_link::planned_arcs(lvl);
     let mut out = Vec::new();
     let mut run = 0.0;
     let mut prev = e;
@@ -48,7 +51,7 @@ pub(super) fn along_pass(lvl: &LevelCtx, a: &Ask) -> Vec<Point2> {
             let (px, py) = (prev.x + (q.x - prev.x) * f, prev.y + (q.y - prev.y) * f);
             for (dx, dy) in [(0.0, 0.0), (nx, ny), (-nx, -ny)] {
                 let c = Point2::new(lattice(px + dx), lattice(py + dy));
-                if chord_clears(lvl.cen, c, e) && !chord_hits_plan(c, e, lvl.passes) {
+                if chord_clears(lvl.cen, c, e) && !chord_hits_plan(c, e, lvl.passes) && !arc_link::crosses_arcs(lvl, &arcs, c, e) {
                     out.push(c);
                 }
             }

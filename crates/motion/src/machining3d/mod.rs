@@ -100,6 +100,7 @@
 //! every earlier Adaptive 3-D rough posted, byte for byte.
 
 
+mod arc_link;
 mod descent;
 mod descent_place;
 mod descent_retry;

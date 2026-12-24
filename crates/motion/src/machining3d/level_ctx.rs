@@ -10,10 +10,9 @@ use super::params::Pocket3DParams;
 use super::shell::Field;
 
 use crate::cl::{MoveKind, PathBuilder, lattice};
-use crate::entry::chord_hits_plan;
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
-use crate::machining2d::{Seg, chord_clears, push_segs};
+use crate::machining2d::{Seg, push_segs};
 use crate::plunge_law;
 use crate::stock_sim::Columns;
 
@@ -202,35 +201,9 @@ fn cut(b: &mut PathBuilder, lvl: &LevelCtx, q: Point2, zq: f64, split: bool) {
     lvl.settle.set(if rest > 1e-6 { rest } else { 0.0 });
 }
 
-/// The link from a dive that just finished at `d` up on plane `z` to
-/// the pass start `e`: feed it when the chord is proven (inside this
-/// level's center, crossing none of the level's planned paths and none
-/// of its feeds at this depth so far), fly it over - hop, traverse,
-/// dive - when it is not. Shared by every entry
-/// arm so the law reads once (the 3-D seat of the proof; the 2-D
-/// ladder runs the same law in `machining2d::levels`).
-pub(super) fn dive_link(b: &mut PathBuilder, lvl: &LevelCtx, d: Point2, e: Point2) {
-    // A restart's link can cross a join this level already fed; a shell
-    // leg hops each crossing chord itself (`feed_leg`).
-    let fed = lvl.field.is_none() && crate::machining2d::seg_crosses_prior(d, e, lvl.z, lvl.z, b.moves());
-    if chord_clears(lvl.cen, d, e) && !chord_hits_plan(d, e, lvl.passes) && !fed {
-        feed_leg(b, lvl, e, 0.0);
-    } else {
-        // M11.3: the second dive is named, never silent.
-        b.note(format!(
-            "entry: a second dive at the pass start ({:.3}, {:.3}) - the link from the entry at ({:.3}, {:.3}) is not proved clear at depth",
-            e.x, e.y, d.x, d.y
-        ));
-        b.push(MoveKind::Rapid, Point3::new(d.x, d.y, lvl.hop_z), None);
-        b.push(MoveKind::Rapid, Point3::new(e.x, e.y, lvl.hop_z), None);
-        plunge_from_top(b, lvl, e, lvl.p.plunge_feed);
-        // The second dive bores full width again: the engagement
-        // limit's stretch, while still owed, starts over from it.
-        if lvl.settle.get() > 0.0 {
-            lvl.settle.set(lvl.p.tool_diameter);
-        }
-    }
-}
+// #8650: the dive link moved to `arc_link`, where it also reads the
+// level's fitted arcs.
+pub(super) use super::arc_link::dive_link;
 
 /// The axial feed onto `xy`'s tip (M11.3): a rapid first to the plunge
 /// height over the top of the material (the carried stock's top where it
