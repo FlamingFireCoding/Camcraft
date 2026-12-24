@@ -106,8 +106,7 @@ pub struct UpdateModel {
     follow: super::update_model_follow::Follow,
     /// #6374: the modeled threads of each mesh, traded with the facets (`with_threads`).
     threads: crate::modeled_threads::Swap,
-    /// #8281: the origins anchored on a rewritten copy, moved with it.
-    wcs: super::wcs_follow_stock::WcsFollow,
+    wcs: super::wcs_follow_stock::WcsFollow, // #8281: origins anchored on a rewritten copy, moved with it
 }
 
 impl UpdateModel {
@@ -160,9 +159,8 @@ impl UpdateModel {
         // Each copy gets its own snapshot (#7475): two setups can hold
         // copies of two different models that had this same name.
         let copies = stock_copies(world, name);
-        let wcs = super::wcs_follow_stock::WcsFollow::of_copies(world, &copies, &mesh.facets)?;
         Ok(UpdateModel {
-            wcs,
+            wcs: super::wcs_follow_stock::WcsFollow::of_copies(world, &copies, &mesh.facets)?,
             name: name.to_string(),
             mesh,
             prev_facets: model::facets_of(world, &entity),
