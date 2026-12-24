@@ -324,6 +324,23 @@ fn an_undersize_open_run_never_cuts_the_tip_of_a_sharp_wall_that_was_not_picked(
             Ok(_) => assert!(!refused, "{full} deg d {d}: the tip is entered, yet the run rides"),
         }
     }
+    // The 20 degree tip entered 0.02 mm stands at the lowest level only (Z 0;
+    // the first level is Z 5): every level is read.
+    let low = |z: f64| {
+        let w = 10.0 * 10f64.to_radians().tan();
+        let wedge = Loop::new(vec![Point2::new(5.68, 0.0), Point2::new(15.68, -w), Point2::new(15.68, w)]).expect("wedge");
+        let mut loops = vec![rect(-20.0, -20.0, 0.0, 20.0)];
+        if z < 2.5 {
+            loops.push(wedge);
+        }
+        Ok(Some(Region::new(loops)?))
+    };
+    let mut p = params();
+    (p.tool_diameter, p.stock_to_leave) = (6.0, -0.3);
+    match open_run_ride(&run, &p, &low) {
+        Err(e) => assert!(e.to_string().contains("beyond the picked wall"), "{e}"),
+        Ok(_) => panic!("the low tip is entered, yet the run rides"),
+    }
 }
 
 #[test]
