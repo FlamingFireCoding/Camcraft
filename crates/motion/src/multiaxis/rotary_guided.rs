@@ -56,6 +56,7 @@ use super::rotary_guided_fold::fold_note;
 use super::rotary_guided_link::{Linked, Loop, RotaryGuidedLinks, link_passes};
 use super::rotary_guided_stop::stop_notes;
 use super::rotary_guided_twist::{KIND, Twist, lead_words, read_guide};
+use super::rotary_lead::reach::Reach;
 use super::rotary_ladder::{Air, AirSpec};
 use super::tilt::AxisControl;
 
@@ -311,6 +312,7 @@ pub(super) fn planned(
         climb: p.climb,
         hop,
         lead: (p.pass_lead, super::rotary_lead::Body::of(p.tool).leaving(leave)),
+        reach: Some(Reach::stated((m_lo, m_hi), (lo, hi), p.stock.and_then(|s| span(ax, s)))), // #8079
         tol,
         band: &band,
         keep,

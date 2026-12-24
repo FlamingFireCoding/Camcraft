@@ -18,6 +18,7 @@ use crate::geometry::{Point3, Triangle};
 use crate::machining2d::GenError;
 
 use super::rotary_flow_emit::{Emitter, LeadRead, Rise};
+use super::rotary_lead::reach::Reach;
 use super::rotary_lead::{Body, RotaryLead};
 
 /// One program's lead state: the read every lead plans against, the
@@ -43,7 +44,7 @@ impl<'m> Leads<'m> {
         tol: f64,
         kind: &'static str,
     ) -> Self {
-        let read = lead.size().map(|_| LeadRead { lead, hop, model, tol, column: None });
+        let read = lead.size().map(|_| LeadRead { lead, hop, model, tol, column: None, reach: None });
         Leads { read, kind, band: None, pass: 0, tail: None, written: (0, 0), notes: Vec::new() }
     }
 
@@ -60,6 +61,26 @@ impl<'m> Leads<'m> {
             read.column = Some(body);
         }
         self
+    }
+
+    /// The same driver, its tangent arc or line leads held within the
+    /// stated axial span `reach` (Rotary Guided: the window and the held
+    /// ends, #8079). Unstated, the span is the model's own.
+    pub(super) fn within(mut self, reach: Option<Reach>) -> Self {
+        if let Some(read) = self.read.as_mut() {
+            read.reach = reach;
+        }
+        self
+    }
+
+    /// The read a lead plans against: a tangent arc or line's reach is
+    /// the model's own span until a kind states one (#8079).
+    fn bound(&mut self, emit: &Emitter<'_>) -> Option<LeadRead<'m>> {
+        let read = self.read.as_mut()?;
+        if read.reach.is_none() && matches!(read.lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
+            read.reach = emit.span_of(read.model.0).map(Reach::model);
+        }
+        Some(*read)
     }
 
     /// Pass `k` (1-based) of the family is cut next: the notes name its
@@ -80,7 +101,7 @@ impl<'m> Leads<'m> {
     pub(super) fn open(&mut self, emit: &mut Emitter<'_>, centres: &[Point3]) -> Result<(), GenError> {
         let first = first_of(centres, self.kind)?;
         emit.aim(centres)?; // #7342: the plunge arrives under the first cut pose
-        let Some(read) = self.read else {
+        let Some(read) = self.bound(emit) else {
             return emit.open(first);
         };
         match emit.plan_in(read, centres, emit.clearance()) {
@@ -101,7 +122,7 @@ impl<'m> Leads<'m> {
     pub(super) fn link(&mut self, emit: &mut Emitter<'_>, last: Point3, centres: &[Point3], cyl: f64) -> Result<(), GenError> {
         let first = first_of(centres, self.kind)?;
         emit.aim(centres)?; // #7342: the plunge arrives under the first cut pose
-        let Some(read) = self.read else {
+        let Some(read) = self.bound(emit) else {
             return emit.link(last, first, cyl);
         };
         match emit.plan_in(read, centres, cyl) {
@@ -130,7 +151,7 @@ impl<'m> Leads<'m> {
     }
 
     fn leave(&mut self, emit: &mut Emitter<'_>, rise: Rise) -> Result<(), GenError> {
-        let (Some(read), Some((prev, last))) = (self.read, self.tail) else {
+        let (Some(read), Some((prev, last))) = (self.bound(emit), self.tail) else {
             return Ok(());
         };
         match emit.plan_out(read, prev, last, rise) {

@@ -17,17 +17,42 @@
   on past it.
 - **Where the plunge stands.** The half circle starts straight over the
   pass start, so its plunge is the radial plunge. The new shapes do not,
-  so the tool first moves across at the plunge cylinder (a rapid, like the
-  index's own moves on that cylinder) to stand over the lead's start, and
-  comes down along the join's radial. A lead-out that ends off the pass
-  end first rises along the join's radial to the retract cylinder, and the
-  retract then moves across to its usual point. Rejected: a slanted plunge
-  from over the pass start to the lead start (it is not what a machinist
-  means, and on a long line it runs a feed diagonally down near the part);
-  landing the index over the lead start (it turns the rotary to that
-  station, and the lead must hold the join's pose).
+  so the tool first moves across ON the plunge cylinder (rapids chorded as
+  the index chords that cylinder, under the join's pose) to the point of
+  that cylinder that stands over the lead's start along the join's radial,
+  and comes down along that radial. A lead-out that ends off the pass end
+  rises along the join's radial onto the retract's cylinder and moves back
+  across on it (feeds), and the retract's own move ends over the pass end.
+  So every point of a lead, the air points included, stands at or under
+  the cylinder the tool came down from: the hop for a link (issue rule 2),
+  the clearance for the program's opening, where main's own opening
+  stands. On an axial pass the move across is one move along the axis;
+  on a pass that turns about the axis it follows the cylinder.
+  Rejected: a slanted plunge from over the pass start to the lead start
+  (it is not what a machinist means, and on a long line it runs a feed
+  diagonally down near the part); landing the index over the lead start
+  (it turns the rotary to that station, and the lead must hold the join's
+  pose); one straight move across from over the join (the pre-review
+  found its far end 3.19 mm over the hop for a 10 mm line on a ring:
+  `hypot(hop, length)`).
+- **Axial reach.** No point of a tangent arc or tangent line - its
+  moves, its plunge and rise, its moves across - may stand past the
+  part's axial ends: the model's own ends, clipped by a stated axial
+  window. Past an end there is nothing the proofs read: the stock held
+  past it and the chuck are not in the model, and a line has no other
+  bound along the pass (a 60 mm line on Rotary Guided fed 60 mm along the
+  axis through a held bar). Such a lead is not written: the pass keeps
+  its plunge or lift, and the note names the pass, the end (the model's
+  end, a held end where the stated stock goes on past it, or the window's
+  end) and the reach (`rotary_lead_reach.rs`). Rotary Guided's passes run
+  end to end, so a tangent arc or line is written there only where a pass
+  starts or ends inside the part (where an air gap splits the passes, for
+  one); at the part's ends each pass keeps its plunge and lift and
+  the note says so. Rotary Flow's passes that turn about the axis are not
+  bounded by it. The half circle is not read by this law: its reach is
+  bounded by the hop fit, and its program stays main's, bit for bit.
 - **Proof.** Every new shape runs through the same reads as the half
-  circle: the hop-cylinder fit, the swept-ball proof
+  circle, and the axial reach above: the hop-cylinder fit, the swept-ball proof
   (`rotary_lead::prove`, the `rotary_flow_guard::prove_path` law), the
   tool column (`Body::read`), and the "Do not touch" keep-out. The move
   across and the rise are in the proven chain and the keep-out list. A
@@ -62,7 +87,8 @@ rotary lead plane, from general machining practice.
 - The 2D Contour lead labels (Linear -> Tangent line, Arc -> Tangent arc,
   Tangential -> Half circle, issue rule 6) are left for a separate change:
   they touch a different page, its tests and evidence, and this PR is
-  already wide (motion, app, project file, UI). Follow-up, not filed.
+  already wide (motion, app, project file, UI). A follow-up; whether to
+  file it is the user's call, so it is not filed from this PR.
 - Rotary Parallel, Rotary Contour and Rotary Offset get the new shapes with
   #7479.
 

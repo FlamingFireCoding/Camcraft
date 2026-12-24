@@ -1,0 +1,107 @@
+//! How far along the axis a tangent arc or tangent line lead may reach
+//! (#8079, the pre-review's blocker): no point of the lead - its moves,
+//! its plunge and rise, and its moves across in the air - stands past
+//! the part's axial ends. Those ends are the model's own ends, clipped
+//! by a stated axial window; at a model end the stated stock goes on
+//! past (a held end), the note says so.
+//!
+//! Past an end there is nothing the proofs read: the stock held past it
+//! and the chuck are not in the model, so a lead that ran there would be
+//! unproven. A lead that would is not written; the pass keeps its plunge
+//! or its lift and the note names the pass, the end and the reach.
+//!
+//! The half circle is not read here: its program is the one it posted
+//! before #8079, bounded by the hop fit to about half the hop over the
+//! pass, and it stays bit for bit as it was.
+//!
+//! Provenance: our own code (#8079); no vendor material consulted.
+
+use super::RotaryLead;
+
+#[cfg(test)]
+#[path = "rotary_lead_reach_tests.rs"]
+mod tests;
+
+/// The float allowance of the reach, mm: a lead point on the end plane
+/// stands at the end.
+const EPS: f64 = 1e-6;
+
+/// What stands at one axial end of the cut, for the note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::multiaxis) enum End {
+    /// The model's own end, no stock stated past it.
+    Model,
+    /// The model's end, the stated stock going on past it.
+    Held,
+    /// The end of the stated axial window, inside the model.
+    Window,
+}
+
+impl End {
+    fn words(self) -> &'static str {
+        match self {
+            End::Model => "the model's end",
+            End::Held => "the model's end, where the stock is held past it",
+            End::Window => "the stated axial window's end",
+        }
+    }
+}
+
+/// The axial span a lead stays within: stations `lo` to `hi`, mm along
+/// the axis, as `cyl_of` reads them, and what stands at each end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::multiaxis) struct Reach {
+    pub lo: (f64, End),
+    pub hi: (f64, End),
+}
+
+impl Reach {
+    /// The model's own span, no window or stock stated (Rotary Flow).
+    pub(in crate::multiaxis) fn model((lo, hi): (f64, f64)) -> Reach {
+        Reach { lo: (lo, End::Model), hi: (hi, End::Model) }
+    }
+
+    /// The cut's span `cut` (the model's span `model` clipped by the
+    /// stated window), and the stated stock's span, if any.
+    pub(in crate::multiaxis) fn stated(model: (f64, f64), cut: (f64, f64), stock: Option<(f64, f64)>) -> Reach {
+        let end = |at: f64, m: f64, past: bool| {
+            if at != m {
+                End::Window
+            } else if past {
+                End::Held
+            } else {
+                End::Model
+            }
+        };
+        let (s_lo, s_hi) = stock.unwrap_or((model.0, model.1));
+        Reach { lo: (cut.0, end(cut.0, model.0, s_lo < model.0 - EPS)), hi: (cut.1, end(cut.1, model.1, s_hi > model.1 + EPS)) }
+    }
+
+    /// Every station `vs` of a tangent arc or tangent line lead within
+    /// the span, or the reason (the farthest point past an end) it is
+    /// not. The half circle and no lead pass unread.
+    pub(in crate::multiaxis) fn holds(&self, lead: RotaryLead, vs: impl IntoIterator<Item = f64>) -> Result<(), String> {
+        if !matches!(lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
+            return Ok(());
+        }
+        let (mut worst, mut at) = (EPS, None);
+        for v in vs {
+            if v.is_nan() {
+                return Err(format!("the {} lead does not read an axial station", lead.name()));
+            }
+            for (past, end) in [(self.lo.0 - v, self.lo), (v - self.hi.0, self.hi)] {
+                if past > worst {
+                    (worst, at) = (past, Some((v, end)));
+                }
+            }
+        }
+        let Some((v, (e, what))) = at else { return Ok(()) };
+        Err(format!(
+            "the {:.3} mm {} lead reaches axial station {v:.3} mm, {worst:.3} mm past {} at {e:.3} mm - \
+             a lead stays within the part's axial ends",
+            lead.size().unwrap_or(0.0),
+            lead.name(),
+            what.words()
+        ))
+    }
+}

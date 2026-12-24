@@ -2,8 +2,8 @@
 //! The arc's lead-in starts `r` off the pass and `r` back along it,
 //! moving in toward the pass, and meets the join moving along it; the
 //! lead-out mirrors it. The line is one straight move along the tangent.
-//! The plunge over a lead's start stands square across from the plain
-//! plunge's top, so the tool comes down along the join's radial.
+//! Where the plunge over a lead's start stands is the emitter's
+//! (`rotary_flow_emit/lead_across_tests.rs`).
 
 use super::*;
 
@@ -87,18 +87,6 @@ fn the_half_circle_is_the_shape_it_was() {
     let new = points(RotaryLead::Tangential { radius: 2.0 }, join, p3(0.0, 0.7, 0.0), [1.0, 0.0, 0.0], 0.01, true).unwrap();
     assert_eq!(old, new);
     assert!(points(RotaryLead::None, join, p3(0.0, 1.0, 0.0), [1.0, 0.0, 0.0], 0.01, true).is_err());
-}
-
-#[test]
-fn the_plunge_stands_over_the_lead_start_along_the_join_radial() {
-    let (join, top) = (p3(9.0, 0.0, 2.0), p3(16.0, 0.0, 2.0));
-    let start = p3(11.0, -2.0, 2.0);
-    let q = over(ARC, join, top, start).unwrap();
-    assert!(dist(q, p3(16.0, -2.0, 2.0)) < 1e-12, "{q:?}");
-    let d = dir(q, start);
-    assert!(d.dot(p3(-1.0, 0.0, 0.0)) > 1.0 - 1e-12, "the plunge runs along the join's radial: {d:?}");
-    assert_eq!(over(RotaryLead::Tangential { radius: 2.0 }, join, top, start), None, "the half circle keeps its plunge");
-    assert_eq!(over(ARC, join, top, p3(12.0, 0.0, 2.0)), None, "nothing to move across");
 }
 
 #[test]

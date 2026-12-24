@@ -138,10 +138,14 @@ fn refuse_own(p: &RotaryGuidedParams<'_>) -> Result<(), GenError> {
         // keep-out), never against the stock the levels above left. Its
         // arc runs up to its radius past the span start: past the part's
         // end that is stock no level has cut, deeper than one stepdown.
-        "a stepdown proves each level against the stock the levels above left only along the \
-         plunge's radial - a tangential lead's arc runs past the span start into stock no level \
-         has cut (beyond the part's end), and it is read against the part only; turn the \
-         tangential lead off"
+        // #8079: the words name the shape (the half circle's, as before).
+        let (n, path) = (p.pass_lead.name(), if matches!(p.pass_lead, super::rotary_lead::RotaryLead::TangentLine { .. }) { "line" } else { "arc" });
+        return Err(GenError::Invalid(format!(
+            "{KIND}: a stepdown proves each level against the stock the levels above left only along \
+             the plunge's radial - a {n} lead's {path} runs past the span start into stock no level \
+             has cut (beyond the part's end), and it is read against the part only; turn the {n} \
+             lead off, or leave the stepdown empty"
+        )));
     } else {
         return Ok(());
     };

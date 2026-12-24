@@ -13,10 +13,9 @@
 //!   lead-in runs from `l` back along the tangent onto the join, the
 //!   lead-out from the join to `l` on past it.
 //!
-//! Neither shape starts over the join, as the half circle's top does, so
-//! [`over`] stands the plunge (and the rise) on the lead's own end: the
-//! point on the plunge cylinder's level over the join, moved across by
-//! the lead's offset along the pass, square to the radial. The tool then
+//! Neither shape starts over the join, as the half circle's top does:
+//! the emitter (`rotary_flow_emit::lead`) moves the tool across on the
+//! plunge cylinder to stand over the lead's own end, and the tool then
 //! plunges and rises along the join's radial, as the plain plunge does.
 //!
 //! Provenance: the linear (tangent line) and quarter-arc (tangent arc)
@@ -27,7 +26,7 @@
 
 use crate::geometry::Point3;
 
-use super::{RotaryLead, add, half_circle, scale, unit, MAX_CHORDS};
+use super::{MAX_CHORDS, RotaryLead, add, half_circle, scale, unit};
 
 #[cfg(test)]
 #[path = "rotary_lead_shape_tests.rs"]
@@ -113,21 +112,4 @@ fn line(join: Point3, t: Point3, length: f64, into: bool) -> Result<Vec<Point3>,
     } else {
         finite(vec![add(join, scale(t, length))])
     }
-}
-
-/// Where the plunge onto (or the rise off) the lead's far end `end`
-/// stands, for a lead that does not start over the `join`: `top`, the
-/// point the plain plunge starts from over the join, moved across by
-/// the part of `end - join` square to the join's radial `top - join`.
-/// The move `over -> end` then runs along that radial. `None` for the
-/// half circle (its top stands over the join, its program unchanged)
-/// and where the offset is too small to post.
-pub(in crate::multiaxis) fn over(lead: RotaryLead, join: Point3, top: Point3, end: Point3) -> Option<Point3> {
-    if matches!(lead, RotaryLead::None | RotaryLead::Tangential { .. }) {
-        return None;
-    }
-    let n = unit(top - join)?;
-    let d = end - join;
-    let across = d - scale(n, d.dot(n));
-    (across.dot(across).sqrt() > 1e-9).then(|| add(top, across)).filter(|q| q.is_finite())
 }

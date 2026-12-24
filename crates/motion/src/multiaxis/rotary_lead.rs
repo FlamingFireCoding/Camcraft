@@ -50,10 +50,12 @@ use super::rotary_flow_unwrap::Basis;
 #[path = "rotary_lead_tests.rs"]
 mod tests;
 
-// #8079: the tangent arc and the tangent line, and where each lead's
-// plunge and rise stand.
+// #8079: the tangent arc and the tangent line.
 #[path = "rotary_lead_shape.rs"]
 pub(super) mod shape;
+// #8079: no point of a tangent arc or line stands past the part's ends.
+#[path = "rotary_lead_reach.rs"]
+pub(super) mod reach;
 
 /// The chord cap of one lead half circle.
 const MAX_CHORDS: usize = 512;
