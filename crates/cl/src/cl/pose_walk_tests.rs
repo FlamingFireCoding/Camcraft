@@ -319,13 +319,13 @@ fn the_upright_is_vertical_and_the_walk_stands_still_on_nowhere() {
 /// "rapid travels through stock", #8076 on main).
 #[test]
 fn a_lone_x_rotary_judges_the_b180_family_by_its_tool_angle() {
-    let held = [-176.8965517241379, 180.0, 0.0];
-    let canonical = [1.034482758620664, 0.0, 0.0];
+    let held = [-176.896_551_724_137_9, 180.0, 0.0];
+    let canonical = [1.034_482_758_620_7, 0.0, 0.0];
     let lone = RotaryTravel { a: Some((-180.0, 180.0)), b: None, lone_x: true };
     let q = nearest_letters_in_travel(canonical, Some(held), &lone);
-    assert!((q[0] + 181.034482758620664).abs() < 1e-9 && (q[1] - 180.0).abs() < 1e-9, "{q:?}");
+    assert!((q[0] + 180.0 + canonical[0]).abs() < 1e-9 && (q[1] - 180.0).abs() < 1e-9, "{q:?}");
     let letters_read = nearest_letters_in_travel(canonical, Some(held), &RotaryTravel { lone_x: false, ..lone });
-    assert!((letters_read[0] - 178.96551724137933).abs() < 1e-9, "{letters_read:?}");
+    assert!((letters_read[0] - (180.0 - canonical[0])).abs() < 1e-9, "{letters_read:?}");
     // The B 0 family keeps its letter read: A181 is no word A -180..180 holds.
     let wrap = nearest_letters_in_travel([-179.0, 0.0, 0.0], Some([179.0, 0.0, 0.0]), &lone);
     assert!((wrap[0] + 179.0).abs() < 1e-9 && wrap[1].abs() < 1e-9, "{wrap:?}");
