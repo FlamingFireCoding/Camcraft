@@ -97,6 +97,13 @@ fn two_picked_walls_closer_than_twice_the_undersize_are_refused() {
             assert!(e.to_string().contains("another picked wall"), "{e}");
         }
     }
+    // Two rings side by side, 0.25 mm apart: named as picks too.
+    let (east, west) = (rect(0.25, -20.0, 20.25, 20.0), rect(-20.0, -20.0, 0.0, 20.0));
+    let (mut both, mut b) = (Vec::new(), Vec::new());
+    walls(&west, 0.0, 10.0, false, &mut both);
+    walls(&east, 0.0, 10.0, false, &mut b);
+    let r = undersize_wall_isolation(&at(0.0), &[ring(&west), ring(&east)], &[], &[&both, &b], -0.3);
+    assert!(r.as_ref().is_err_and(|e| e.to_string().contains("another picked wall")), "{r:?}");
 }
 
 #[test]
@@ -125,6 +132,11 @@ fn an_open_run_trims_the_wall_at_a_square_outside_corner_only() {
     let mut wedge = Vec::new();
     walls(&[(0.0, -20.0), (0.0, 20.0), (-20.0, 0.0)], 0.0, 10.0, false, &mut wedge);
     assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&wedge], -0.3).is_err());
+    // An 80 degree corner at one end (the other square): refused - only
+    // a square or blunter corner is the run's own trim.
+    let mut acute = Vec::new();
+    walls(&[(-20.0, -20.0), (0.0, -20.0), (0.0, 20.0), (-19.696, 16.527)], 0.0, 10.0, false, &mut acute);
+    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&acute], -0.3).is_err());
     // An inside corner at the run's end (the material goes on past it): refused.
     let mut ell = Vec::new();
     walls(&[(-20.0, -20.0), (0.0, -20.0), (0.0, 20.0), (20.0, 20.0), (20.0, 40.0), (-20.0, 40.0)], 0.0, 10.0, false, &mut ell);

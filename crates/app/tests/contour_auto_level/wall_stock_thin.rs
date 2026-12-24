@@ -201,3 +201,28 @@ fn a_whole_model_undersize_whose_boundary_includes_another_model_is_refused_by_n
         }
     }
 }
+
+#[test]
+fn an_undersize_near_another_models_wall_inside_the_part_is_refused_by_name() {
+    // B, a model of its own, overlaps A: its east wall stands 0.4 mm behind
+    // A's picked east wall. The tool never touches B, but at -0.3 the
+    // material it removes lies nearer B's wall than the pick
+    // (0.4 < 2 x 0.3 + 0.02); at -0.15 it does not.
+    let mut a = Vec::new();
+    plate(&rect(-20.0, -20.0, 0.0, 20.0), None, 0.0, 10.0, &mut a);
+    let mut b = Vec::new();
+    plate(&rect(-2.4, -5.0, -0.4, 5.0), None, 0.0, 10.0, &mut b);
+    for leave in [-0.3, -0.15] {
+        let (world, mut h) = world_of(a.clone(), "BB-1000-R1");
+        h.execute(&world, ImportModel::from_mesh("other", Mesh::from_facets(b.clone())));
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 120.0, dy: 80.0, dz: 12.0 }, Default::default()).expect("stock"));
+        h.execute(&world, CreateOperation::new(&world, "C", "BB-1000-R1", SrcRef::Selection(rim(&world)), leave_at(leave)).expect("the door takes it"));
+        let made = GenerateOperation::new(&world, "C").map_err(|e| e.to_string());
+        if leave < -0.2 {
+            let e = made.err().expect("refused at -0.3");
+            assert!(e.contains("undersize wall") && e.contains("a wall that was not picked"), "{e}");
+        } else {
+            assert!(made.is_ok(), "-0.15 is clear of B: {:?}", made.err());
+        }
+    }
+}
