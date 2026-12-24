@@ -46,7 +46,7 @@ pub(super) fn applies(params: &OpParams) -> bool {
 }
 
 /// Write the salt into `h` where [`applies`] holds.
-pub(super) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
+pub(in crate::operation) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if applies(params) && !skip_salt() {
         h.write(b"contour-bore-zig-traverse-over-core-8398b");
     }
@@ -270,7 +270,10 @@ mod tests {
             stamp.lines().any(|l| l.trim_start().starts_with("super::stamp_8398_traverse::write(params, &mut h);") && l.matches("::write(").count() == 1),
             "stamp_full calls the salt on its own line"
         );
-        let module = std::fs::read_to_string(dir.join("mod.rs")).expect("mod.rs");
-        assert!(module.lines().any(|l| l.trim_start().starts_with("mod stamp_8398_traverse;") && l.matches("mod ").count() == 1), "its own mod line");
+        let module = std::fs::read_to_string(dir.join("stamp_modules.rs")).expect("stamp_modules.rs");
+        assert!(
+            module.lines().any(|l| l.trim_start() == "pub(super) mod stamp_8398_traverse;"),
+            "its own mod line in stamp_modules.rs"
+        );
     }
 }

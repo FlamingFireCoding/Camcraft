@@ -64,7 +64,7 @@ bore-side ring entered by an arm across the hop plane (the pass link is not
 Clearance, and the entry or the transition arm is not Plunge). The second
 class holds the Ramp entry under a Helix or Plunge transition. Its
 first-level ring-to-ring zig-zag sets `Said::zigged`, so the tabbed levels
-below rise. Both salts sit on their own lines in `stamp.rs` and `mod.rs`.
+below rise. Both salts sit on their own lines in `stamp.rs` and `stamp_modules.rs`.
 
 **Dropped.**
 - A rise only where `tz` stands under the stock's top, without the plunge

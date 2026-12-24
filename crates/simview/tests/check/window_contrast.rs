@@ -20,13 +20,13 @@ fn luminance(c: Color32) -> f64 {
     0.2126 * linear(c.r()) + 0.7152 * linear(c.g()) + 0.0722 * linear(c.b())
 }
 
-fn ratio(a: Color32, b: Color32) -> f64 {
+pub fn ratio(a: Color32, b: Color32) -> f64 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// `top` (premultiplied, as `Color32` is) over the opaque `under`.
-fn over(top: Color32, under: Color32) -> Color32 {
+pub fn over(top: Color32, under: Color32) -> Color32 {
     let rest = 1.0 - f32::from(top.a()) / 255.0;
     let mix = |t: u8, u: u8| (f32::from(t) + f32::from(u) * rest).round() as u8;
     Color32::from_rgb(mix(top.r(), under.r()), mix(top.g(), under.g()), mix(top.b(), under.b()))
@@ -123,6 +123,15 @@ fn each_text_of_the_window_reads_in_both_themes() {
         all.extend(texts(theme, checked(unjudged), Some(0)));
         all.extend(texts(theme, checked(passed), None));
         all.extend(texts(theme, Job::spawn(|| Err("part.nc: no such file".to_owned())), None));
+        // The 3D pane: a playback, a finding with no played move, a refusal.
+        let played = |name, extra| {
+            let model = super::playback::loaded(name, extra);
+            Job::spawn(move || Ok(model))
+        };
+        all.extend(texts(theme, played("ink-play.nc", "G0 Z10.\nG0 X350.\n"), Some(0)));
+        all.extend(texts(theme, played("ink-refused.nc", "G55\nG0 X0. Y0. Z10.\n"), None));
+        let thin = super::window_playback::thick("ink-thin.nc", 0.5);
+        all.extend(texts(theme, Job::spawn(move || Ok(thin)), None));
         for want in [
             "result: FAILED",
             "result: NOT JUDGED",
@@ -134,6 +143,12 @@ fn each_text_of_the_window_reads_in_both_themes() {
             "PASS  post",
             "NOT JUDGED  machine limits",
             "FAIL  stock",
+            "Step forward",
+            "not machine time",
+            "Material only",
+            "thinner than a cell",
+            "the playhead did not move",
+            "No 3D playback of this program",
         ] {
             assert!(all.iter().any(|p| p.text.contains(want)), "{theme:?}: {want:?} is not painted");
         }
