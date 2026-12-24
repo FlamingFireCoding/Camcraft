@@ -78,6 +78,11 @@ fn assert_pitches(path: &Toolpath, want: [f64; 2]) {
     }
 }
 
+/// Each level's helix descends by the pitch that the old planner reads
+/// there, capped as it caps it (whole turns over its drop of the level),
+/// then fitted in whole turns to the V2 drop from the top plus the air.
+/// Here the old planner drops 4 mm at the first level (from the plunge
+/// height 2 over the top) and 2 mm at the second; V2 drops 2.5 and 4.5 mm.
 #[test]
 fn each_helix_descends_by_the_pitch_that_the_old_planner_reads() {
     let of_angle = |deg: f64| std::f64::consts::TAU * HELIX_R * deg.to_radians().tan();
@@ -85,17 +90,80 @@ fn each_helix_descends_by_the_pitch_that_the_old_planner_reads() {
     // No pitch: the V2 law, the ramp angle of the links.
     let plain = plan(base).expect("plans");
     assert_pitches(&plain, [of_angle(base.ramp_angle); 2]);
-    // The entry's pitch, and the entry's angle, at each level.
+    // The entry's pitch 0.6: the old planner 4/7 and 2/4, V2 2.5/5 and 4.5/9.
     let pitched = Links { approach: crate::approach::Approach { helix_pitch: 0.6, ..base.approach }, ..base };
-    assert_pitches(&plan(pitched).expect("plans"), [0.6, 0.6]);
-    let angled = Links { approach: crate::approach::Approach { helix_angle: 4.0, helix_pitch: 0.6, ..base.approach }, ..base };
-    assert_pitches(&plan(angled).expect("plans"), [of_angle(4.0); 2]);
-    // A Helix transition: the level after the first by its own pitch.
+    assert_pitches(&plan(pitched).expect("plans"), [0.5, 0.5]);
+    // The angle wins over the pitch: 5 degrees is 0.8246 a turn; the old
+    // planner 4/5 and 2/3, V2 2.5/4 and 4.5/7.
+    let angled = Links { approach: crate::approach::Approach { helix_angle: 5.0, helix_pitch: 0.6, ..base.approach }, ..base };
+    assert_pitches(&plan(angled).expect("plans"), [0.625, 4.5 / 7.0]);
+    // A Helix transition: the level after the first by its own pitch 0.8
+    // (the old planner 2/3, V2 4.5/7).
     let transition = Links { transition: Some(Entry3D::Helix), helix_pitch: 0.8, ..pitched };
-    assert_pitches(&plan(transition).expect("plans"), [0.6, 0.8]);
+    assert_pitches(&plan(transition).expect("plans"), [0.5, 4.5 / 7.0]);
+    // A Helix transition of pitch 0: the old planner's own law, 2 r = 3 a
+    // turn, not the entry's pitch (the old planner 2/1, V2 4.5/3).
+    let own_law = Links { transition: Some(Entry3D::Helix), helix_pitch: 0.0, ..pitched };
+    assert_pitches(&plan(own_law).expect("plans"), [0.5, 1.5]);
+    // With no pitch anywhere a Helix transition keeps the V2 law.
+    let bare = Links { transition: Some(Entry3D::Helix), ..base };
+    assert_pitches(&plan(bare).expect("plans"), [of_angle(base.ramp_angle); 2]);
     // With no transition the old planner does not read the transition's
     // pitch: nor does V2.
     assert_eq!(plan(Links { helix_pitch: 0.8, ..base }).expect("plans"), plain);
+}
+
+/// The helix of each descending run of arcs: (its start Z, its end Z, its
+/// turns).
+fn helices(path: &Toolpath) -> Vec<(f64, f64, f64)> {
+    let (mut out, mut run): (Vec<(f64, f64, f64)>, Option<(f64, f64, f64)>) = (Vec::new(), None);
+    for m in &path.moves {
+        if m.arc.is_some() && m.from.z > m.to.z + 1e-9 {
+            let (top, _, turns) = run.unwrap_or((m.from.z, 0.0, 0.0));
+            run = Some((top, m.to.z, turns + sweep(m) / std::f64::consts::TAU));
+        } else if let Some(h) = run.take() {
+            out.push(h);
+        }
+    }
+    out.extend(run);
+    out
+}
+
+/// A steep pitch or angle is capped as the old planner caps it: each V2
+/// helix takes at least one whole turn, starts at the top plus the air and
+/// never over the clearance plane, and is never steeper than the old
+/// planner's helix of the same level. Before, 89 degrees started the helix
+/// 255 mm over the clearance plane and cut the level in 0.005 of a turn.
+#[test]
+fn a_steep_pitch_is_capped_at_the_old_planners_whole_turn() {
+    let base = Links::PLANAR;
+    let a = |helix_pitch: f64, helix_angle: f64| crate::approach::Approach { helix_pitch, helix_angle, ..base.approach };
+    let cases = [
+        ("angle 89", Links { approach: a(0.0, 89.0), ..base }),
+        ("angle 45", Links { approach: a(0.0, 45.0), ..base }),
+        ("pitch 500", Links { approach: a(500.0, 0.0), ..base }),
+        ("pitch 20", Links { approach: a(20.0, 0.0), ..base }),
+        ("pitch 3", Links { approach: a(3.0, 0.0), ..base }),
+        ("transition 50", Links { approach: a(2.0, 0.0), transition: Some(Entry3D::Helix), helix_pitch: 50.0, ..base }),
+    ];
+    let pts = (0..128).map(|i| f64::from(i) * std::f64::consts::TAU / 128.0).map(|t| Point2::new(15.0 * t.cos(), 15.0 * t.sin())).collect();
+    let walls = Region::new(vec![Ring::new(pts).expect("loop")]).expect("region");
+    for (what, links) in cases {
+        let p = params(links);
+        let new = pocket_v2(&p, &walls, &CornerRelief::default()).expect(what);
+        let old = crate::machining2d::pocket(&walls, &p).expect(what);
+        let top = new.moves.iter().map(|m| m.from.z.max(m.to.z)).fold(f64::MIN, f64::max);
+        assert!(top <= p.clearance_z + 1e-9, "{what}: a move at Z{top}, over the clearance plane Z{}", p.clearance_z);
+        let (got, was) = (helices(&new), pitches(&old));
+        assert_eq!(got.len(), 2, "{what}: one helix for each level: {got:?}");
+        assert_eq!(was.len(), 2, "{what}: the old planner, one helix for each level: {was:?}");
+        for ((from, to, turns), v1) in got.iter().zip(&was) {
+            assert!((from - (p.top_z + 0.5)).abs() < 1e-9, "{what}: the helix starts at Z{from}, not the top plus the air");
+            assert!(*turns >= 1.0 - 1e-9, "{what}: {turns} turns, under one whole turn");
+            let pitch = (from - to) / turns;
+            assert!(pitch <= v1 * (1.0 + 1e-9), "{what}: {pitch} a turn, steeper than the old planner's {v1}: {got:?}");
+        }
+    }
 }
 
 #[test]

@@ -215,15 +215,16 @@ pub fn pocket_v2(p: &PocketParams, walls: &Region, corner_relief: &CornerRelief)
     let selection = geometry(selection_of_area(walls))?;
     let tool = geometry(ToolShape::disc(r, 0.0, false, p.top_z - p.bottom_z + r))?;
     let bounds = geometry(Bounds::new(None, Region::empty(), p.top_z, p.bottom_z))?;
-    // #7794: the helix of each level descends at the angle of its pitch.
-    let entry = |first: bool| Ok::<_, GenError>(geometry(EntryChoice::new(EntryKind::Helix, 0.0, vec![]))?.with_material(geometry(MaterialChoice::new(entry_settings::helix_angle(p, first), Some(p.helix_radius)))?));
+    // #7794: the helix of each level descends at the angle of its pitch, capped as the old planner caps it.
+    let entry = |prev: Option<f64>, z: f64, air: f64| Ok::<_, GenError>(geometry(EntryChoice::new(EntryKind::Helix, 0.0, vec![]))?.with_material(geometry(MaterialChoice::new(entry_settings::helix_angle(p, prev, z, air), Some(p.helix_radius)))?));
     let lead = geometry(LeadIn::new(LeadKind::Arc, r, std::f64::consts::FRAC_PI_2))?;
     let air = HELIX_AIR.min(p.clearance_z - p.top_z);
     let mut levels: Vec<(Plan, WorkPlane)> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
-    for (k, z) in cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)?.into_iter().enumerate() {
+    let ladder = cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)?;
+    for (k, &z) in ladder.iter().enumerate() {
         crate::cancel::check_inner()?;
-        let (heights, choice) = (geometry(Heights::new(p.top_z - z, air, p.clearance_z - z))?, entry(k == 0)?);
+        let (heights, choice) = (geometry(Heights::new(p.top_z - z, air, p.clearance_z - z))?, entry(k.checked_sub(1).and_then(|j| ladder.get(j).copied()), z, air)?);
         let plane = geometry(WorkPlane::setup_xy(z))?;
         let recipe = PocketRecipe {
             engine: PlannerEngine::New,

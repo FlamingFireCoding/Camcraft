@@ -9,8 +9,8 @@ finish lap, turning-point blends) are left for later parts.
 
 | Option | V2 | Proof or reason |
 |---|---|---|
-| Helix pitch of the entry (`approach.helix_pitch`, `approach.helix_angle`) | planned | The helix of each level descends at the angle of that pitch: atan(pitch / (2 pi r)) at the helix radius r, which the kernel never makes smaller. The angle wins over the pitch, as in `Approach::entry_pitch`. A pitch of 0 keeps the V2 law (the ramp angle of the links). |
-| Helix pitch of the level transition (`links.helix_pitch`) | planned | Read as the old planner reads it (`descent::plan_arm`): only for a level after the first, and only with a Helix level transition. With no transition the old planner does not read it, and V2 does not either (the path is the same as with 0). |
+| Helix pitch of the entry (`approach.helix_pitch`, `approach.helix_angle`) | planned, capped as the old planner caps it | The pitch asked is read as in `Approach::entry_pitch` (the angle wins over the pitch, at the helix radius r). It is capped as the old planner caps it (`links::helix_turns`, `links.rs:300`): the old planner's drop of the level in whole turns of at most that pitch, so at least one whole turn. That cap is then fitted in whole turns to the V2 drop of the level (each V2 helix starts at the top plus the air, #7786), and the helix descends at atan(fitted / (2 pi r)). So the helix starts exactly at the top plus the air, never over the clearance plane, and is never steeper than the old planner's helix of the level nor than the pitch asked. A pitch of 0 keeps the V2 law (the ramp angle of the links). |
+| Helix pitch of the level transition (`links.helix_pitch`) | planned, capped as above | Read as the old planner reads it (`descent::plan_arm`, `descent.rs:252`): only for a level after the first, and only with a Helix level transition. A transition pitch of 0 there is the old planner's own law, one turn for each 2 r of drop (`helix_turns`), not the entry's pitch; when the entry has no pitch either, V2 keeps its ramp-angle law, the path that V2 planned before #7794 (so no V2 path that was planned before changes). With no transition the old planner does not read it, and V2 does not either (the path is the same as with 0). |
 | Pass start Auto, Inside | planned, one path | The rings of the pocket recipe grow from the helix opening out to the wall. With no island (V2 refuses each, #7791) that is the order of Inside: the core first, then out. Auto already planned that order. |
 | Pass start Outside | refused: "does not plan the pass start side Outside" | Its first ring runs at the wall. In a closed pocket of solid stock that ring cuts a slot of the full tool width, over the load limit that the rings are read against. No V2 stage proves that slot. |
 | Pre-drilled entry (`approach.predrilled`) | refused by name: "does not plan a pre-drilled entry yet" | First in the #3750 entry order. The pocket recipe accepts only a helix centred on its seed (`recipe_pocket::chain::centred`, `RECIPE_ENTRY_OFF_SEED`): a hole entry needs that recipe stage to change. Before, it was refused with the other approach settings; now by its own name. |
@@ -31,7 +31,8 @@ finish lap, turning-point blends) are left for later parts.
   along a pass.
 - Pin 3 (the #3750 entry order): the helix of the user enters each level;
   a pre-drilled entry, a plunge, a ramp and an arc are refused by name;
-  nothing plunges into solid stock.
+  nothing plunges into solid stock: each helix takes at least one whole
+  turn of its drop, however steep the pitch asked.
 
 **Dropped.**
 - Outside as the reversed ring order from the helix opening: the outer
@@ -49,8 +50,9 @@ finish lap, turning-point blends) are left for later parts.
 - `machining2d::pocket_v2::entry_settings::tests::each_helix_descends_by_the_pitch_that_the_old_planner_reads`
 - `machining2d::pocket_v2::entry_settings::tests::a_pre_drilled_entry_and_each_other_approach_setting_are_refused_by_name`
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_plans_the_inside_start_side_as_auto_and_refuses_outside_by_name`
+- `machining2d::pocket_v2::entry_settings::tests::a_steep_pitch_is_capped_at_the_old_planners_whole_turn`
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_helix_descends_by_the_pitch_of_the_old_planner`
-  (V2 by the asked pitch; the old planner by it, rounded to whole turns)
+  (both capped at whole turns; V2 never steeper than the old planner, never over the clearance plane)
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_enters_by_the_entry_order_or_refuses_by_name`
 
 **Mutations.** Each one turned a law red and was reverted: Outside
@@ -59,10 +61,33 @@ refusal removed; every approach setting cleared (not only the two helix
 settings); the transition pitch ignored; the transition pitch read with
 no transition; the pitch read as an angle without the helix radius.
 
-**The old planner's helix.** It rounds each helix up to whole turns, so its
-pitch is the asked pitch or a little less (0.5625 mm for 0.6 mm over a drop
-of 4.5 mm). V2 descends by the asked pitch exactly, with a last part turn.
-Neither is steeper than the pitch asked.
+**The cap of a steep pitch (#8786 pre-review).** The kernel makes whole
+half-turns of the asked pitch from the level up to the top plus the air,
+with no upper bound: before the cap, an angle of 89 degrees (540 mm a turn
+at r 1.5) started the helix 255 mm over the clearance plane and cut a
+2.5 mm level in 0.005 of a turn, in effect a plunge into solid. The old
+planner caps the same setting at one whole turn for its drop of the level.
+V2 now takes the old planner's cap and fits it to its own drop:
+
+    cap    = d1 / max(1, ceil(d1 / pitch))   d1: the old planner's drop
+    fitted = d2 / max(1, ceil(d2 / cap))     d2: (top - level) + air
+
+d1 runs from the plunge height over the top at the first level
+(`descent::descent_from`), and from the level above at each later one.
+fitted is raised by 1e-12 of itself, so that the kernel's half-turns,
+rounded up, come out at exactly 2 ceil(d2 / cap) and not one more. Each
+V2 helix is then a whole number of turns from the top plus the air, at
+most the old planner's pitch of the level. On the round pocket of the app
+pin (old planner 4.5 and 2.5 mm, V2 3 and 5.5 mm), 0.6 mm a turn gives the
+old planner 0.5625 and 0.5, V2 0.5 and 0.5; 89 degrees gives the old
+planner 4.5 and 2.5, V2 3 and 1.833. A refusal by name of a steep pitch was
+dropped: the cap plans what the old planner plans, never steeper.
+
+**Air time of a fine pitch.** Each V2 level's helix descends from the top
+plus the air through each level already cleared (#7786), at the fitted
+pitch: a fine pitch adds plunge-feed time in air (0.5 degrees at r 0.9:
+91.5 turns at the second level against the old planner's 82). It follows
+the #7786 design, and is left as it is.
 
 **Cost to change later.** Low: one module (`pocket_v2_entry.rs`), one
 function of the app adapter (`pass_start_refusal`).

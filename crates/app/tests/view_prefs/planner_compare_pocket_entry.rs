@@ -82,41 +82,64 @@ fn v2_pocket_plans_the_inside_start_side_as_auto_and_refuses_outside_by_name() {
 }
 
 /// The helix pitch: V2 descends each level's helix by the pitch that the old
-/// planner reads there - the entry's pitch or angle, and after the first
-/// level of a Helix transition the transition's pitch; the old planner
-/// descends by the same pitch, rounded to whole turns (never steeper); each
-/// V2 path neither gouges nor leaves stock.
+/// planner reads there - the entry's pitch or angle; after the first level
+/// of a Helix transition the transition's pitch, or with 0 the old
+/// planner's own law (2 r a turn) - capped as the old planner caps it, in
+/// whole turns over its drop of the level, then fitted in whole turns to the
+/// V2 drop from the top plus the air. So each V2 helix takes at least one
+/// whole turn, never starts over the clearance plane, and is never steeper
+/// than the old planner's helix of the level; each V2 path neither gouges nor
+/// leaves stock. Here the old planner drops 4.5 mm at the first level (from
+/// the plunge height 2 over the top) and 2.5 mm at the second; V2 drops 3
+/// and 5.5 mm. A steep angle of 89 degrees or a pitch of 500 started the
+/// helix 255 mm over the clearance plane before.
 #[test]
 fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
     assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
-    let of_angle = |deg: f64| std::f64::consts::TAU * 1.5 * deg.to_radians().tan();
-    let cases: [(Edit, [f64; 2]); 3] = [
-        (|p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 0.6 }, [0.6, 0.6]),
-        (|p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_angle = 4.0 }, [of_angle(4.0); 2]),
+    let cases: [(&str, Edit, [f64; 2]); 6] = [
+        // 0.6: the old planner 4.5/8 and 2.5/5, V2 3/6 and 5.5/11.
+        ("pitch 0.6", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 0.6 }, [0.5, 0.5]),
+        // 4 degrees, 0.6591 a turn: the old planner 4.5/7 and 2.5/4, V2 3/5 and 5.5/9.
+        ("angle 4", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_angle = 4.0 }, [0.6, 5.5 / 9.0]),
+        // Transition 0.8: the old planner 2.5/4 at the second level, V2 5.5/9.
         (
+            "transition 0.8",
             |p| {
                 if let OpParams::Pocket { links, .. } = p {
                     (links.approach.helix_pitch, links.transition, links.helix_pitch) = (0.6, Some(Entry3D::Helix), 0.8);
                 }
             },
-            [0.6, 0.8],
+            [0.5, 5.5 / 9.0],
         ),
+        // Transition 0: 2 r = 3 a turn at the second level, not the entry's
+        // 0.6: the old planner 2.5/1, V2 5.5/3.
+        (
+            "transition 0",
+            |p| {
+                if let OpParams::Pocket { links, .. } = p {
+                    (links.approach.helix_pitch, links.transition, links.helix_pitch) = (0.6, Some(Entry3D::Helix), 0.0);
+                }
+            },
+            [0.5, 5.5 / 3.0],
+        ),
+        // 89 degrees, 540 a turn: one whole turn of each drop, the old
+        // planner 4.5/1 and 2.5/1, V2 3/1 and 5.5/3.
+        ("angle 89", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_angle = 89.0 }, [3.0, 5.5 / 3.0]),
+        ("pitch 500", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 500.0 }, [3.0, 5.5 / 3.0]),
     ];
-    for (edit, want) in cases {
+    for (what, edit, want) in cases {
         let (world, mut h) = job(0.0, TOP, edit);
-        let path = v2(&world, &mut h).expect("v2 plans the pitch");
+        let path = v2(&world, &mut h).expect(what);
         check_cut(&path, &[5.5, FLOOR]);
-        assert!(planned(&world), "the stamp waits for the V2 path");
+        assert!(planned(&world), "{what}: the stamp waits for the V2 path");
+        let high = path.moves.iter().map(|m| m.from.z.max(m.to.z)).fold(f64::MIN, f64::max);
+        assert!(high <= 20.0 + 1e-9, "{what}: a move at Z{high}, over the clearance plane Z20");
         let (new, was) = (pitches(&path), pitches(&old(&world)));
-        assert_eq!(new.len(), 2, "one helix for each level: {new:?}");
-        for (g, w) in new.iter().zip(want) {
-            assert!((g - w).abs() < 1e-4, "v2 pitch {g}, want {w}: {new:?}");
-        }
-        // The old planner rounds each helix up to whole turns: its pitch is
-        // the pitch asked or a little less (0.5625 for 0.6 over 4.5 mm).
-        assert_eq!(was.len(), 2, "the old planner: one helix for each level: {was:?}");
-        for (g, w) in was.iter().zip(want) {
-            assert!(*g <= w + 1e-6 && *g > 0.85 * w, "the old planner's pitch {g}, asked {w}: {was:?}");
+        assert_eq!(new.len(), 2, "{what}: one helix for each level: {new:?}");
+        assert_eq!(was.len(), 2, "{what}: the old planner, one helix for each level: {was:?}");
+        for ((g, w), v1) in new.iter().zip(want).zip(&was) {
+            assert!((g - w).abs() < 1e-4, "{what}: v2 pitch {g}, want {w}: {new:?}");
+            assert!(*g <= v1 * (1.0 + 1e-9), "{what}: v2 pitch {g}, steeper than the old planner's {v1}: {was:?}");
         }
     }
 }
