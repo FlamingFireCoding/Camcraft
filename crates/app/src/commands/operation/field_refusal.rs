@@ -117,3 +117,17 @@ pub(super) fn wall_stock_gate(world: &World, params: &OpParams, tool: &str) -> R
 pub(super) fn open_undersize_gate(world: &World, params: &OpParams, src: &crate::operation::SrcRef, area: &crate::operation::AreaControls) -> Result<(), CommandError> {
     crate::operation::open_undersize_sane(world, params, src, area).map_or(Ok(()), |why| Err(CommandError::Invalid(why)))
 }
+
+/// #7642's source switch: the new source is valid for the parameters, its
+/// heights resolve, and #8172's open-Boundary undersize stays refused.
+pub(super) fn source_switch_gate(
+    world: &World,
+    setup: Option<&str>,
+    src: &crate::operation::SrcRef,
+    params: &OpParams,
+    area: &crate::operation::AreaControls,
+) -> Result<(), CommandError> {
+    super::gates::valid_src(world, setup, src, params)?;
+    super::gates::heights_gate(world, setup, src, params)?;
+    open_undersize_gate(world, params, src, area)
+}

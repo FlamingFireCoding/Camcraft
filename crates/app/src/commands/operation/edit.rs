@@ -39,8 +39,7 @@ impl EditOperationParams {
     ) -> Result<Self, CommandError> {
         let mut cmd = Self::new(world, name, params)?;
         let setup = cmd.next.setup.as_deref();
-        super::gates::valid_src(world, setup, &src, &cmd.next.params)?;
-        heights_gate(world, setup, &src, &cmd.next.params)?; super::field_refusal::open_undersize_gate(world, &cmd.next.params, &src, &cmd.next.area)?; // #8172
+        super::field_refusal::source_switch_gate(world, setup, &src, &cmd.next.params, &cmd.next.area)?;
         cmd.next.src = src;
         Ok(cmd)
     }
@@ -223,7 +222,8 @@ impl EditOperationParams {
         // #532 / #2011: an edited wire cut still agrees with its wire tool
         // and states a condition with spark gap < wire radius.
         wire_gate(world, prev.setup.as_deref(), &prev.tool, &params)?;
-        let area = area.unwrap_or_else(|| prev.area.clone()); super::field_refusal::open_undersize_gate(world, &params, &prev.src, &area)?; // #8172
+        let area = area.unwrap_or_else(|| prev.area.clone());
+        super::field_refusal::open_undersize_gate(world, &params, &prev.src, &area)?;
         if !area.do_not_touch.is_default() {
             super::do_not_touch::validate_do_not_touch(
                 world,
@@ -378,7 +378,7 @@ impl ChangeOperationKind {
         } else {
             operation::AreaControls::default()
         };
-        super::spindle_gate::kept_override_gate(world, &prev, &params)?; super::field_refusal::open_undersize_gate(world, &params, &prev.src, &area)?; // #8172
+        super::spindle_gate::kept_override_gate(world, &prev, &params)?;
         let next = Operation { params, stamp: None, area, ..prev.clone() };
         Ok(ChangeOperationKind { name: name.to_string(), prev, next })
     }

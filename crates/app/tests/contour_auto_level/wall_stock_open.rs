@@ -7,15 +7,17 @@
 //! at 0 the same rides generate as before.
 //!
 //! Gate map (#8172): covers camcraft_app::operation (contour_sketch_open,
-//! selection, generate) and camcraft_app::commands (edit).
+//! selection, generate) and camcraft_app::commands (edit, create,
+//! edit_links, geometry, field_refusal).
 //!
 //! Provenance: our own two-block fixture (a reviewer's probe rows); a
 //! negative wall allowance of published CAM practice. No vendor material
 //! consulted.
 
-use camcraft_app::commands::EditOperationParams;
+use camcraft_app::commands::{EditOperationLinks, EditOperationParams, PasteOperation, SetOperationGeometry, SetStock};
 use camcraft_app::operation::{AreaControls, ChainSide, OpenBoundary};
 use camcraft_app::schema::Operation;
+use camcraft_app::stock::StockShape;
 
 use super::wall_stock_deep::world_of;
 use super::*;
@@ -98,6 +100,45 @@ fn an_undersize_along_an_open_boundary_over_a_part_is_refused_at_the_door() {
                 assert!(format!("{e:?}").contains(WHY), "{tag}: {e:?}");
             }
         }
+    }
+}
+
+/// An operation "C" past the door: made at 0, then carrying `params` and
+/// `area` as a committed file would.
+fn carried(world: &World, h: &mut History, src: SrcRef, params: OpParams, area: AreaControls) -> Operation {
+    h.execute(world, CreateOperation::new(world, "C", TOOL, src, ride(0.0)).expect("create at 0"));
+    let e = model::find_by_name(world, "C").expect("C");
+    let mut o = model::operation_of(world, &e).expect("an operation");
+    (o.params, o.area) = (params, area);
+    o
+}
+
+#[test]
+fn an_undersize_along_an_open_boundary_is_refused_at_every_door() {
+    // A paste, a source switch from the stock (where a negative stock is
+    // cut) onto the part, a links retarget and a geometry repick: each
+    // carries the undersize onto an open Boundary over the part, and each
+    // is refused by the same name.
+    for leave in [-0.05, -0.3] {
+        let (world, mut h) = world_of(blocks(2.0), TOOL);
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 80.0, dy: 80.0, dz: 12.0 }, Default::default()).expect("stock"));
+        let face = || SrcRef::Selection(top_face(&world, 10.0));
+        let o = carried(&world, &mut h, face(), ride(leave), north_rim(&world, 3.0));
+        let e = PasteOperation::new(&world, "P", o, Vec::new()).err().unwrap_or_else(|| panic!("{leave}: the paste is taken"));
+        assert!(format!("{e:?}").contains(WHY), "paste {leave}: {e:?}");
+        let (world, mut h) = world_of(blocks(2.0), TOOL);
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 80.0, dy: 80.0, dz: 12.0 }, Default::default()).expect("stock"));
+        let face = || SrcRef::Selection(top_face(&world, 10.0));
+        h.execute(&world, CreateOperation::new(&world, "C", TOOL, SrcRef::Stock, ride(leave)).expect("the stock takes it"));
+        h.execute(&world, EditOperationParams::with_area(&world, "C", ride(leave), north_rim(&world, 3.0)).expect("on the stock"));
+        let e = EditOperationParams::with_source(&world, "C", ride(leave), face()).err().unwrap_or_else(|| panic!("{leave}: the source switch is taken"));
+        assert!(format!("{e:?}").contains(WHY), "with_source {leave}: {e:?}");
+        for src in [SrcRef::Entity("part".into()), face()] {
+            let e = EditOperationLinks::new(&world, "C", None, Some(src.clone())).err().unwrap_or_else(|| panic!("{leave}: links to {src:?} taken"));
+            assert!(format!("{e:?}").contains(WHY), "links {leave} {src:?}: {e:?}");
+        }
+        let e = SetOperationGeometry::new(&world, "C", top_face(&world, 10.0)).err().unwrap_or_else(|| panic!("{leave}: the geometry is taken"));
+        assert!(format!("{e:?}").contains(WHY), "geometry {leave}: {e:?}");
     }
 }
 
