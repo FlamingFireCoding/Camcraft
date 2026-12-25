@@ -7,6 +7,7 @@
 
 use super::hsm::LevelPlan;
 use super::params::Pocket3DParams;
+use super::ring_arc_hold::hold_in_area;
 
 use crate::cl::{MoveKind, PathBuilder};
 use crate::entry::chord_hits_plan;
@@ -131,18 +132,24 @@ pub(super) fn ring_level(
 /// Offset rings and Waterline fit at [`ARC_FIT_TOL`], then the crossing
 /// law). A ring on the edge of the cutter-centre area fits on the area's
 /// side only (`fit_arcs_sided`, #1579), so no arc cuts past a point the
-/// plan proved. The crossing law reads the level as it is posted at `z`:
+/// plan proved, and an arc that bows out of the area past the radial
+/// `leave` stays chords (#8881, [`hold_in_area`]). The crossing law reads
+/// the level as it is posted at `z`:
 /// each pass entered from `hop_z` at its start, or fed in from its lead
 /// in the air where it has one (`lead`). With the proof's note, when an
 /// arc stayed chords.
 pub(super) fn ring_arcs(
     center: &Region,
+    leave: f64,
     passes: &[Vec<Point2>],
     (z, hop_z, feed): (f64, f64, f64),
     lead: impl Fn(&[Point2]) -> Option<Point2>,
 ) -> (Vec<Vec<Seg>>, Option<String>) {
     let mut proof = ProofTally::default();
-    let runs: Vec<Vec<Seg>> = passes.iter().map(|w| fit_arcs_sided(w, ARC_FIT_TOL, area_left(center, w))).collect();
+    let runs: Vec<Vec<Seg>> = passes
+        .iter()
+        .map(|w| hold_in_area(center, leave, w, fit_arcs_sided(w, ARC_FIT_TOL, area_left(center, w))))
+        .collect();
     proof.arcs += runs.iter().flatten().filter(|s| matches!(s, Seg::Arc { .. })).count();
     let start = passes.first().and_then(|w| w.first()).map_or(Point3::new(0.0, 0.0, hop_z), |e| Point3::new(e.x, e.y, hop_z));
     let (_, runs) = crossing_free(start, passes, runs, &mut proof, |bb, runs| {

@@ -1,0 +1,22 @@
+## #8881 - A 3D Pocket ring arc stays in the cutter-centre area, or its run stays lines
+
+**Decided:** After the ring levels of the 3-D rough (Offset rings, Waterline) fit their arcs, each arc is traced against the level's cutter-centre area, the area the plan proved (`machining3d::ring_arc_hold`). An arc whose trace stands more than 0.001 mm (`ARC_AREA_SLACK`) plus the radial stock to leave outside that area is posted as the lines of its own vertex run. The fit itself does not change; every other arc stays.
+
+- The cause on the issue's boss: the fit (`fit_arcs_sided`) bounds each chord's bow at the fit tolerance, 0.01 mm, which is the verifier's whole gouge allowance. Where the ring runs along a corner of the area seen from outside it, the arc bows out of the area toward the part. On the boss that bow was 0.009 mm; the offset's round join chords already stand up to 0.005 mm inside the true offset, so the cut reached 0.0136 mm past the finish surface and `verify` held moves 95 and 111 (Waterline at stepover 1.2: moves 72 and 87).
+- The trace is read at a sagitta of 0.01 um between samples. Only the area's edges near the arc are read, and an arc that meets none of them is inside.
+- A positive leave is room the arc may spend: a fitted arc stands at most about 0.015 mm off its chords, so a rough with a leave of 0.02 mm or more posts the same program as before. A negative leave counts 0.
+
+**Why:** The arc must not cut past a point the plan proved by more than the plan's own rounding. The two-sided vertex share (#689) and the side law (#1579) bound the arc at its vertices only; between them nothing held the bow toward the part under the allowance.
+
+**Probe (head against a release build of main 7c5e11364426, 384 jobs):** 8 shapes (the issue's oval boss, a 32-sided frustum, a 64-sided cylinder, a square boss, an 8-sided oval, a 16-sided dome, a round pocket and a 16-sided oval pocket), 4 tools (flat 2, 3.175 and 6 mm, bull-nose 6 mm r1), Offset rings and Waterline, leave 0, 0.01 and 0.3, stepdown 0.7 and 1.5. 229 identical; 101 post with fewer arcs (all at leave 0, 3 at leave 0.01), with the same deepest feed and no finding; 6 that main held with "cuts past the finish surface" now post clean; 48 refused by name on both (a Waterline stepover over the reach of the bull-nose). No new refusal, no deeper feed. Every job at leave 0.3 is identical.
+
+**Considered and dropped:**
+
+- A tighter fit tolerance for all ring arcs: it would drop arcs where no bow leaves the area, and still not bound the bow against the area's own rounding.
+- A tighter slack of half the allowance (0.005 mm, the #689 share): with the round join chords (0.005 mm) the cut could still reach the whole allowance, and a coarse mesh tightens the verifier's allowance further.
+- Reading only the bow toward the model: the area's edge is also the region's rim, which `verify` holds to the same allowance; the lines are the points the plan proved on both.
+- A change to `verify`: the verifier was right.
+
+**Stamp:** A saved 3D Pocket, Rotary Offset or Multi-Axis Rough with Offset rings or Waterline and a radial leave under 0.02 mm reads Stale one time (`stamp_8881`). A program whose arcs all stayed reads Stale too, because the parameters do not show the bow. Each other operation keeps its stamp.
+
+**Cost to change later:** One module, one call in `ring_arcs` and one scoped salt. No stored field, no project format and no parameter changes.

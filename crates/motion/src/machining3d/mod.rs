@@ -112,6 +112,7 @@ mod feed;
 mod floor_levels;
 mod hsm;
 mod level_side;
+mod ring_arc_hold;
 mod ladder;
 mod level_ctx;
 mod level_columns;
