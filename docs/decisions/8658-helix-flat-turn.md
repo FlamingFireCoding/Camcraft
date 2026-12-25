@@ -9,6 +9,22 @@ landing (its link to the lead-in, its leads and ring) follows as it was.
 The builder's `splice_after` puts the two arcs there. The level after the
 pass then reads an orbit that is open down to its plane.
 
+**Kept as main where it would cross (#8807).** Two flat feeds at one Z are
+a pair law (a) can read as crossing; the sloped helix of main only grazed
+the plane, so it made no such pair. Where a flat feed at the turn's Z runs
+through the orbit's circle (the pass's own link to its lead-in, or a lead
+or ring that a level before cut at that plane), the turn would add a
+crossing pair, and `Warning::Crossing` holds the post. `flat_turn` thus
+checks the turn by `crossed_pairs` and does not post it there: that pass
+keeps main's helix, and the next level cuts what main cuts. On 76,050
+probe paths (169 box places; helix radius 1, 3, 6, 10 and 14 mm; leads
+Linear 3, Arc 2 and None; level links Clearance, Retract and Keep down;
+five box tops; both helix senses) the head has no crossing pair main
+lacks. Of the 573 paths that cut more than 4.05 mm on main, 270 now cut
+one stepdown and 303 keep main's depth. The check reads the moves posted
+so far; a later pass steps below the planes before it, and the probe found
+none that comes back to the turn's Z.
+
 **Why.** A helix lands on its plane with no flat turn. The floor under its
 orbit thus slopes up toward the plane above it: half a turn from the
 landing point it is half the helix's drop higher. A normal lower level flies
@@ -19,7 +35,10 @@ of the pass first, and the helix starts there with a flatter turn. It then
 cut 4.80 mm with a 4 mm stepdown at plunge height 1 (5.71 mm at plunge
 height 3). On a flat floor the same flatter helix cuts one stepdown.
 
-**Dropped.** The same pitch for the stand-in's helix (the drop of the lifted
+**Dropped.** A flat turn that leaves the orbit where its link to the
+lead-in heads out of the circle (the link-only crossings, under half of
+them): it posts a new link the "Do not touch" room checks never read. The
+same pitch for the stand-in's helix (the drop of the lifted
 helix from the plane of the pass): a helix cannot close on its start in less
 than one turn, and `contour_bore.rs` is at the 400-line limit. A flat turn
 in the stand-in of `start_plane`: that code is shared by every arm and
@@ -45,5 +64,6 @@ once. Each other operation keeps its stamp.
 **Cost to change later.** Low. The flat turn is `flat_turn` in
 `contour_avoid_start.rs`, and only `step_down` calls it.
 `PathBuilder::splice_after` (`crates/cl/src/cl/path_splice.rs`) refuses
-where a cycle or a compensated span reads a later move, or where the
-last cycle spans move `i` itself.
+where a cycle or a compensated span reads a later move, where the
+last cycle spans move `i` itself, or where `more` pushes a cycle or a
+compensated span.

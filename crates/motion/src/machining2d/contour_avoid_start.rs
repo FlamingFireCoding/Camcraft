@@ -273,11 +273,28 @@ fn flat_turn(b: &mut PathBuilder, n0: usize, z: f64, notes: &mut Vec<String>) {
         return;
     };
     let far = Point2::new(lattice(2.0 * arc.center.x - d.x), lattice(2.0 * arc.center.y - d.y));
-    let went = b.splice_after(k, |b| {
+    let mut trial = b.clone();
+    let went = trial.splice_after(k, |b| {
         b.push_arc(MoveKind::Feed, Point3::new(far.x, far.y, z), feed, arc.center, arc.ccw);
         b.push_arc(MoveKind::Feed, Point3::new(d.x, d.y, z), feed, arc.center, arc.ccw);
     });
     if !went {
         say(notes, format!("entry: the flat turn of the helix onto Z {z:.3} at ({:.3}, {:.3}) could not go in where the helix lands - that level's floor under the orbit may slope", d.x, d.y));
+    } else if !crosses(trial.moves(), k + 1) {
+        *b = trial;
     }
+}
+
+/// #8807: whether the flat turn at moves `t` and `t + 1` crosses another
+/// feed by law (a). Two flat feeds at one Z can cross where the sloped
+/// helix of main only grazed the plane: a link, a lead or a ring of this
+/// pass or of a level before at `z` through the orbit's circle. Such a
+/// turn is not posted, so the pass keeps main's helix and the path holds
+/// no crossing main does not. Only the moves posted so far are read: a
+/// later pass steps below the planes before it, and the probe of #8807
+/// found none that comes back to `z`.
+fn crosses(moves: &[Move], t: usize) -> bool {
+    let path = crate::cl::Toolpath::new(moves.to_vec());
+    let ours = |i: usize| i == t || i == t + 1;
+    crate::verify::crossed_pairs(&path, super::arcs::ARC_FIT_TOL).iter().any(|&[i, j]| ours(i) || ours(j))
 }

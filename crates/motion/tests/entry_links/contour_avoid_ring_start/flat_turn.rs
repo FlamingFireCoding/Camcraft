@@ -9,7 +9,9 @@ use camcraft_motion::entry::Entry3D;
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{Lead, contour_avoid};
 
-use super::{R, STEP, assert_safe, item, params, places, square};
+use camcraft_motion::verify::verify_crossed_pairs;
+
+use super::{R, STEP, assert_safe, fault, item, params, places, square};
 
 /// The flat turns of a path: each the index of its first arc. A flat turn
 /// is two flat XY feed arcs at one Z about one centre that close on the
@@ -102,4 +104,62 @@ fn the_flat_turn_runs_in_the_sense_of_its_helix() {
         }
         assert!(seen > 0, "cw {helix_cw}: some place has a flat turn");
     }
+}
+
+/// #8807: a flat turn would make a crossing pair by law (a) where a flat
+/// feed at its Z runs through the orbit's circle (the pass's own link to
+/// its lead-in, or a lead or ring of a level before at that plane); the
+/// sloped helix of main only grazed that plane. Such a pass keeps main's
+/// helix: the path holds no pair that the same path without its flat
+/// turns lacks, over radii 1 to 14 mm, three leads and three level links
+/// at places where a turn once crossed.
+#[test]
+fn a_flat_turn_makes_no_crossing_pair() {
+    let leads = [Lead::Linear { length: 3.0 }, Lead::Arc { radius: 2.0 }, Lead::None];
+    let mut seen = 0;
+    for radius in [1.0, 3.0, 6.0, 10.0, 14.0] {
+        for lead in leads {
+            for level in [Link::Clearance, Link::Retract, Link::KeepDown] {
+                let mut p = params(Entry3D::Helix, lead, level);
+                p.helix_radius = radius;
+                for (x, y) in [(-8.0, -13.0), (-8.0, -10.0), (-5.0, -7.0), (-2.0, -7.0), (1.0, -10.0), (4.0, -13.0), (4.0, 5.0), (7.0, 2.0)] {
+                    let t = contour_avoid(&square(20.0), &p, &item(x, y, -5.0)).expect("a path at each place");
+                    let turns = flat_turns(&t);
+                    let mut bare = t.clone();
+                    for &i in turns.iter().rev() {
+                        bare.moves.drain(i..i + 2);
+                    }
+                    let shift = |k: usize| k - 2 * turns.iter().filter(|&&i| i < k).count();
+                    let ours = |k: usize| turns.iter().any(|&i| k == i || k == i + 1);
+                    let pairs = verify_crossed_pairs(&t, 0.01);
+                    let what = format!("radius {radius}, {lead:?}, {level:?}, box at ({x}, {y})");
+                    assert!(!pairs.iter().any(|&[a, b]| ours(a) || ours(b)), "{what}: a flat turn crosses a feed: {pairs:?}");
+                    let pairs: Vec<[usize; 2]> = pairs.iter().map(|&[a, b]| [shift(a), shift(b)]).collect();
+                    assert_eq!(pairs, verify_crossed_pairs(&bare, 0.01), "{what}: the pairs are those of the path without its turns");
+                    seen += turns.len();
+                }
+            }
+        }
+    }
+    assert!(seen > 0, "some pass has its flat turn");
+}
+
+/// The box at each place, radius 10 mm: one stepdown, but at the places
+/// where the extra pass's link to its lead-in runs through the orbit's
+/// circle at its plane. There the pass keeps main's helix with no flat
+/// turn (#8807), so the next level cuts what main cuts.
+#[test]
+fn the_box_at_each_place_cuts_one_stepdown_or_keeps_mains_helix() {
+    let mut p = params(Entry3D::Helix, Lead::Linear { length: 3.0 }, Link::Clearance);
+    p.helix_radius = 10.0;
+    let kept = [(1.0, -13.0), (4.0, -13.0), (4.0, -10.0), (4.0, 5.0), (7.0, -13.0), (7.0, -10.0), (7.0, -7.0), (7.0, 2.0)];
+    let mut over = Vec::new();
+    for (x, y) in places() {
+        let t = contour_avoid(&square(20.0), &p, &item(x, y, -5.0)).expect("a path at each place");
+        if fault(&t, STEP).is_some() {
+            assert!(flat_turns(&t).is_empty(), "({x}, {y}): over a stepdown with a flat turn");
+            over.push((x, y));
+        }
+    }
+    assert_eq!(over, kept, "the places that keep main's helix");
 }

@@ -21,8 +21,10 @@ impl PathBuilder {
     /// last one up to the end of the chain: so a cycle at or before `i`
     /// that is the last one would take the new moves in, and is refused
     /// too. Returns whether the moves went in. `more` posts moves only:
-    /// a refusal rolls back any cycle, compensated span or note it
-    /// pushed, so nothing outlives the refused moves.
+    /// a cycle or a compensated span it pushes refuses the splice, even
+    /// where its moves close, and a refusal rolls back any cycle,
+    /// compensated span or note it pushed, so nothing outlives the
+    /// refused moves.
     pub fn splice_after(&mut self, i: usize, more: impl FnOnce(&mut PathBuilder)) -> bool {
         let Some(at_i) = self.moves.get(i) else {
             return false;
@@ -39,7 +41,10 @@ impl PathBuilder {
         self.at = from;
         self.at_pose = pose;
         more(self);
-        if self.at != from || self.at_pose != pose {
+        // A cycle or a compensated span `more` pushed would read indices
+        // the kept tail shifts, or span that tail: refused as a whole.
+        let indexed = self.cycles.len() != kept.0 || self.comps.len() != kept.1;
+        if indexed || self.at != from || self.at_pose != pose {
             self.moves.truncate(i + 1);
         }
         let spliced = self.moves.len() > i + 1;
@@ -136,6 +141,19 @@ mod tests {
         assert_eq!(b.moves(), &before[..]);
         assert!(b.notes.is_empty() && b.cycles.is_empty(), "a refusal rolls back what `more` pushed");
         assert_eq!((b.at(), b.axis), (Point3::new(5.0, 0.0, 0.0), None));
+    }
+
+    #[test]
+    fn a_cycle_pushed_by_closing_moves_refuses_the_splice() {
+        let mut b = chain();
+        let before = b.moves().to_vec();
+        let went = b.splice_after(0, |b| {
+            turn(b);
+            b.push_cycle(Cycle { kind: CycleKind::Drill, xy: Point2::new(1.0, 0.0), r_z: 2.0, bottom_z: 0.0, entry_z: 0.0, peck: 0.0, dwell: 0.0, first_move: 1, deep: None });
+        });
+        assert!(!went, "the turn closes, but the cycle would span the kept tail");
+        assert_eq!(b.moves(), &before[..]);
+        assert!(b.cycles.is_empty(), "the cycle is rolled back with the moves");
     }
 
     #[test]
