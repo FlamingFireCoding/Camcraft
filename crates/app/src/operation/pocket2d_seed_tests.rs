@@ -42,6 +42,7 @@ fn the_seeded_pocket2d_stepover_is_never_refused_for_any_accepted_catalog_tool()
         let s = stepover_of(&p);
         assert!(check(&tool, &p).is_ok(), "{name}: seeded {s} mm is refused: {:?}", check(&tool, &p));
         assert!(s > 0.0 && s <= tool.diameter + 1e-9, "{name}: seeded {s} mm outside (0, {}]", tool.diameter);
+        assert!((s * 1e3 - (s * 1e3).round()).abs() < 1e-6, "{name}: {s} mm is not a whole micrometre");
         assert!(s <= 3.0, "{name}: the seed never widens past the 3.0 mm start, got {s}");
     }
     assert!(seen > 10, "the catalog holds the tools the kind takes ({seen})");
@@ -72,11 +73,14 @@ fn a_tool_that_takes_the_start_keeps_3_mm() {
 /// the seed still ends accepted (the issue's "a point for the fix").
 #[test]
 fn a_clamp_never_lands_in_a_tier_that_refuses_it() {
-    for flat_shave in [0.0, 0.2, 0.5, 1.0, 1.9, 2.4, 2.9] {
+    for flat_shave in [0.0, 0.2, 0.5, 0.7371, 1.0, 1.9, 2.4, 2.9] {
         let mut tool = tool_named("BB-0600-R1");
         tool.corner_r = flat_shave;
         let p = seeded(&tool);
         assert!(check(&tool, &p).is_ok(), "corner radius {flat_shave}: {:?}", check(&tool, &p));
+        // A clamped value is a whole micrometre, as the refusal text words its limit.
+        let s = stepover_of(&p);
+        assert!((s * 1e3 - (s * 1e3).round()).abs() < 1e-6, "corner radius {flat_shave}: {s} mm");
     }
 }
 
