@@ -16,6 +16,12 @@
 //! verified clean before keeps each of its arcs - also the wall ring of a
 //! round pocket, which always bows past its mesh's chords.
 //!
+//! A verdict needs the tool. The 3D Pocket lays its judged tip and flute
+//! over the parameters; Multi-Axis Rough and Rotary Offset run the same
+//! ladder with no tool stated, and their own verdict is the swept ball's.
+//! Read as a square end, a ball's arcs were convicted of cuts it never
+//! makes, so with no tool stated no arc is read and none is held.
+//!
 //! Provenance: our own verifier (`camcraft_sim::verify`) and the distance
 //! of a segment to a circle (elementary plane geometry); no vendor
 //! material consulted.
@@ -35,13 +41,11 @@ use crate::machining2d::{ARC_FIT_TOL, Seg};
 /// leave of this much holds the bow by itself.
 const REACH: f64 = 2.0 * ARC_FIT_TOL;
 
-/// A flute with no stated end, in mm: longer than any part is deep.
-const LONG_FLUTE: f64 = 1e3;
-
 /// What the verifier reads a level's arcs against.
 pub(super) struct Finish<'a> {
     facets: &'a [Triangle],
     footprint: &'a Region,
+    /// Its flute is infinite where the caller states no tool.
     tool: ToolGeom,
     corner: f64,
     leave: f64,
@@ -54,7 +58,7 @@ impl<'a> Finish<'a> {
         let tool = ToolGeom {
             radius: r,
             nose_radius: 0.0,
-            flute_len: p.links.approach.tool_flute.min(LONG_FLUTE),
+            flute_len: p.links.approach.tool_flute,
             shank_radius: r,
             shank_len: 0.0,
             holder_radius: r,
@@ -67,7 +71,7 @@ impl<'a> Finish<'a> {
     /// every arc the verifier convicts put back as the lines of its own
     /// vertices, each counted in `held`.
     pub(super) fn hold(&self, center: &Region, passes: &[Vec<Point2>], mut runs: Vec<Vec<Seg>>, z: f64, held: &mut usize) -> Vec<Vec<Seg>> {
-        if self.leave >= REACH {
+        if self.leave >= REACH || !self.tool.flute_len.is_finite() {
             return runs;
         }
         let bad = self.convicted(center, passes, &runs, z);

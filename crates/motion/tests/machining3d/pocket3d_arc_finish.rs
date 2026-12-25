@@ -53,6 +53,7 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
 fn params(strategy: PocketStrategy, stepover: f64, leave: f64) -> Pocket3DParams {
     let mut links = Links::ROUGH3D;
     links.approach.stock_top = Some(2.0);
+    links.approach.tool_flute = 12.0; // the app states the judged tool
     Pocket3DParams {
         pass_start: Default::default(),
         links,

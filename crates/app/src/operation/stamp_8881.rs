@@ -1,9 +1,11 @@
-//! The scoped salt of #8881: a ring level of the 3-D rough (Offset rings or
+//! The scoped salt of #8881: a ring level of the 3D Pocket (Offset rings or
 //! Waterline) posts as lines an arc that the verifier convicts as cut past
 //! the finish surface. A fitted arc stands at most about 0.015 mm off its
 //! chords (the fit's vertex share and chord bow), so only a leave under
 //! [`LEAVE_REACH`] can move a path. A cache made before with such a leave
 //! reads Stale once; every other strategy, leave and kind keeps its stamp.
+//! Rotary Offset and Multi-Axis Rough share the ladder, but state no tool
+//! to it, so it holds none of their arcs.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #8136
 //! pattern); no vendor material.
 
@@ -19,10 +21,7 @@ const LEAVE_REACH: f64 = 0.02;
 /// Whether an older build could post a ring arc that this one posts as
 /// lines.
 pub(super) fn applies(params: &OpParams) -> bool {
-    let (OpParams::Pocket3D { strategy, stock_to_leave, .. }
-    | OpParams::RotaryOffset { strategy, stock_to_leave, .. }
-    | OpParams::MultiAxisRough { strategy, stock_to_leave, .. }) = params
-    else {
+    let OpParams::Pocket3D { strategy, stock_to_leave, .. } = params else {
         return false;
     };
     matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline) && (stock_to_leave.is_nan() || *stock_to_leave < LEAVE_REACH)
@@ -59,16 +58,18 @@ mod tests {
             h.finish()
         };
         let empty = std::hash::DefaultHasher::new().finish();
-        for kind in [OpType::Pocket3D, OpType::RotaryOffset, OpType::MultiAxisRough] {
-            for how in [PocketStrategy::OffsetRings, PocketStrategy::Waterline] {
-                for leave in [0.0, 0.01, -0.1] {
-                    assert_ne!(digest(&rough(kind, how, leave)), empty, "{kind:?} {how:?} leave {leave}: an old arc reads stale");
-                }
-                assert_eq!(digest(&rough(kind, how, 0.3)), empty, "{kind:?} {how:?}: a leave of 0.3 keeps its arcs");
+        let kind = OpType::Pocket3D;
+        for how in [PocketStrategy::OffsetRings, PocketStrategy::Waterline] {
+            for leave in [0.0, 0.01, -0.1] {
+                assert_ne!(digest(&rough(kind, how, leave)), empty, "{how:?} leave {leave}: an old arc reads stale");
             }
-            for how in [PocketStrategy::Adaptive, PocketStrategy::Zigzag, PocketStrategy::Auto] {
-                assert_eq!(digest(&rough(kind, how, 0.0)), empty, "{kind:?} {how:?} fits no ring arcs");
+            assert_eq!(digest(&rough(kind, how, 0.3)), empty, "{how:?}: a leave of 0.3 keeps its arcs");
+            for posed in [OpType::RotaryOffset, OpType::MultiAxisRough] {
+                assert_eq!(digest(&rough(posed, how, 0.0)), empty, "{posed:?} {how:?}: no arc of its is held");
             }
+        }
+        for how in [PocketStrategy::Adaptive, PocketStrategy::Zigzag, PocketStrategy::Auto] {
+            assert_eq!(digest(&rough(kind, how, 0.0)), empty, "{how:?} fits no ring arcs");
         }
         assert_eq!(digest(&seed_params(OpType::Pocket.ordinal())), empty, "another kind keeps its stamp");
     }

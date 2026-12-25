@@ -48,12 +48,12 @@ fn area(leave: f64) -> Region {
 }
 
 /// An arc along the post's south side that bows toward it: held exactly
-/// where the verifier's 0.01 mm is passed, whichever way it runs, and a
-/// leave is room it may spend.
+/// where the verifier's 0.01 mm is passed, whichever way it runs. A leave
+/// is room it may spend, and a negative one widens the allowance.
 #[test]
 fn an_arc_is_held_only_where_it_cuts_past_the_allowance() {
     let (part, foot) = (post(), footprint());
-    for (leave, sag, kept) in [(0.0, 0.004, true), (0.0, 0.009, true), (0.0, 0.0125, false), (0.005, 0.0125, true), (0.005, 0.0175, false)] {
+    for (leave, sag, kept) in [(0.0, 0.004, true), (0.0, 0.009, true), (0.0, 0.0125, false), (0.005, 0.0125, true), (0.005, 0.0175, false), (-0.1, 0.004, true), (-0.1, 0.0125, false)] {
         for (ccw, xs) in [(false, [4.5, 5.0, 5.5]), (true, [5.5, 5.0, 4.5])] {
             let (pass, c) = bow(xs, 4.0 - R - leave, sag);
             let run = vec![Seg::Arc { center: c, ccw, to: pass[2] }];
@@ -155,6 +155,20 @@ fn an_unjudged_level_holds_its_arcs() {
     let mut held = 0;
     finish(&open, &foot, 0.0, 0.0).hold(&area(0.0), &[pass], vec![run], 2.0, &mut held);
     assert_eq!(held, 1);
+}
+
+/// A caller that states no tool (Multi-Axis Rough, Rotary Offset) gets no
+/// verdict: the arc a square end would be convicted of stays.
+#[test]
+fn no_arc_is_held_for_a_tool_that_is_not_stated() {
+    let (part, foot) = (post(), footprint());
+    let (pass, c) = bow([4.5, 5.0, 5.5], 3.0, 0.0125);
+    let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
+    let mut f = finish(&part, &foot, 0.0, 0.0);
+    f.tool.flute_len = crate::approach::Approach::DEFAULT.tool_flute;
+    let mut held = 0;
+    assert_eq!(f.hold(&area(0.0), &[pass], vec![run.clone()], 2.0, &mut held), vec![run]);
+    assert_eq!(held, 0);
 }
 
 /// The arcs that are read: within the reach of an edge of the area, on
