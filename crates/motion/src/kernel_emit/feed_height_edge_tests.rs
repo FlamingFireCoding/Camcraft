@@ -228,7 +228,7 @@ fn over_a_proved_column_the_approach_under_the_feed_height_is_fed() {
     assert!(low >= 28.0 - 1e-9, "no rapid down over the high column ends under the feed height: Z {low}");
 }
 
-/// Pin (#8823 second pre-read SF2): a proved floor above the height the
+/// Pin (#8823 second pre-read SF2): a floor above the height the
 /// tool comes in at says that the column is blocked at the clearance
 /// height; the entry is refused by name, not written as a lateral rapid
 /// that touches. A floor exactly at that height is taken.

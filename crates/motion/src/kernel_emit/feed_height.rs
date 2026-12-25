@@ -13,9 +13,10 @@ use crate::geometry::Point3;
 pub const BAD_FEED_GAP: &str = "the feed height needs a positive finite gap above the proved floor of the column";
 /// Refusal reason: a cutter radius that is not a positive finite number.
 pub const BAD_FOOTPRINT: &str = "the feed height needs the positive finite cutter radius that the floor of the column is read over";
-/// Refusal reason: a proved floor above the height the tool comes in at.
+/// Refusal reason: a part read under an entry's column above the height the
+/// tool comes in at, whether the other parts are read or not.
 pub const COLUMN_BLOCKED: &str =
-    "the proved floor of an entry's column is above the height the tool comes in at: the column is blocked, and the rapid over it would touch";
+    "a part read under an entry's column stands above the height the tool comes in at: the column is blocked, and the rapid over it would touch";
 
 /// What the caller read over one column, for each part of the tool: the
 /// lowest setup Z that the tool TIP may reach on the straight way down with
@@ -83,7 +84,9 @@ impl ColumnFloors {
 /// One part above the height the tool comes in at (the clearance height, or
 /// the exit height of the level before when that is higher), `+inf`
 /// included, says that the column is blocked, also when another part is not
-/// proved: that part can only make the floor higher. The entry is refused by
+/// proved: that part can only make the floor higher. "Above" is by more than
+/// `EMIT_TOL`, for the rounding of a floor that the caller lowered by a
+/// height above the tip; a floor inside that margin gives no rapid down. The entry is refused by
 /// name ([`COLUMN_BLOCKED`]). Else, when any part is not proved, or no part
 /// has anything under it (`-inf`: an empty reading is also what a reader
 /// gives outside its model), the column is not proved, and the entry gets
@@ -124,10 +127,11 @@ impl<'a> FreeColumns<'a> {
     /// Proved: `Some(stop)`, where `stop` is where the rapid down ends
     /// (`gap` above the floor, never under `first` nor under `top`), or
     /// `None` when that is not under `at`; the rest is fed. A read part
-    /// above `at`, `+inf` included, is refused by name first.
+    /// above `at` by more than `EMIT_TOL`, `+inf` included, is refused by
+    /// name first.
     pub(super) fn column(&self, at: Point3, first: Point3, top: f64) -> Result<Option<Option<f64>>, EmitRefusal> {
         let floors = (self.floor_at)(Point2::new(first.x, first.y), self.radius);
-        if floors.highest_read() > at.z {
+        if floors.highest_read() > at.z + EMIT_TOL {
             return Err(EmitRefusal::new(COLUMN_BLOCKED));
         }
         let Some(floor) = floors.floor().filter(|f| *f > f64::NEG_INFINITY) else {

@@ -92,3 +92,52 @@ fn an_empty_column_is_fed_and_a_far_floor_gives_the_rapid() {
     assert_eq!(d.len(), 1);
     assert!((d[0].to.z - 6.5).abs() < 1e-9, "down to the first point, not Z {}", d[0].to.z);
 }
+
+/// The moves with the floors `p` at the clearance height `clear`, and the
+/// moves without the proof.
+fn at_clear(clear: f64, gap: f64, p: [Option<f64>; 4]) -> (Result<Vec<Move>, &'static str>, Vec<Move>) {
+    let (plan, level) = plan(25.0, clear);
+    let lv = [LevelPlan { plan: &plan, plane: WorkPlane::setup_xy(level).unwrap() }];
+    let (h, f) = (EmitHeights::new(clear, 6.0).unwrap(), EmitFeeds::new(1000.0, 300.0, 500.0).unwrap());
+    let read = move |_: crate::geo2d::Point2, _: f64| floors(p);
+    let got = emit_levels_proved(&lv, h, f, &FreeColumns::new(&read, 4.0, gap).unwrap());
+    (got.map(|e| e.path.moves).map_err(|e| e.reason()), emit_levels(&lv, h, f).unwrap().path.moves)
+}
+
+/// Pin (#8823 fifth pre-read, point 1): an obstacle lowered by its height
+/// above the tip to exactly the clearance height is free, also when the
+/// subtraction rounds up (32.2 - 7.2 is 25 + 3.6e-15): the moves are those
+/// without the proof, never a refusal, with the other parts read or not.
+#[test]
+fn a_floor_rounded_up_from_the_clearance_height_is_not_blocked() {
+    let rows: [(f64, f64, f64); 2] = [(32.2, 7.2, 25.0), (10.3, 0.1, 10.2)];
+    assert!(rows.iter().all(|(obstacle, stick, clear)| obstacle - stick > *clear), "both rows of the pre-read round up");
+    let mut up = 0;
+    let grid = [250_u32, 102].into_iter().flat_map(|c| (1..400_u32).map(move |s| (f64::from(c) / 10.0, f64::from(c + s) / 10.0, f64::from(s) / 10.0)));
+    for (clear, obstacle, stick) in grid {
+        let z = obstacle - stick;
+        up += i32::from(z > clear);
+        for rest in [Some(0.0), None] {
+            let (got, before) = at_clear(clear, GAP, with(3, Some(z), rest));
+            assert_eq!(got, Ok(before), "{obstacle} - {stick} at the clearance {clear}, the others {rest:?}");
+        }
+    }
+    assert!(up > 100, "the grid holds rows that round up: {up}");
+}
+
+/// Pin: the margin of the blocked check is `EMIT_TOL`, and a floor inside it
+/// gives no rapid down, however small the gap is.
+#[test]
+fn a_floor_inside_the_margin_gives_no_rapid_down() {
+    for i in 0..4 {
+        for gap in [5e-324, 1e-9, GAP, 100.0] {
+            for over in [0.0, 1e-9, 0.9e-5] {
+                let (got, before) = at_clear(CLEAR, gap, with(i, Some(CLEAR + over), Some(0.0)));
+                assert_eq!(got, Ok(before), "part {i}, {over} over the clearance height, gap {gap}");
+            }
+            for over in [1.1e-5, 1e-3] {
+                assert_eq!(at_clear(CLEAR, gap, with(i, Some(CLEAR + over), Some(0.0))).0, Err(COLUMN_BLOCKED), "part {i}, {over} over");
+            }
+        }
+    }
+}

@@ -45,13 +45,18 @@ no proof.
   approach is never a rapid, even above the clearance height, so no rapid
   down ends under `floor + gap`. The lateral rapid at the height the tool
   comes in at is `main`'s; it can pass inside the gap, never under the
-  floor.
+  floor by more than `EMIT_TOL`.
 - A part above the height the tool comes in at, `+inf` included, says that
   the column is blocked there: the lateral rapid over it would already
   touch. The entry is refused by name (`COLUMN_BLOCKED`) rather than
   written. This is asked first, of the parts that are read: an unread part
   can only make the true floor higher, never lower, so one read part above
-  the tool is enough, whatever the unread parts are. A clamp at Z 30 at
+  the tool is enough, whatever the unread parts are. "Above" is by more
+  than `EMIT_TOL` (1e-5 mm): a caller lowers the obstacle of the shank and
+  the holder by their height above the tip, and 32.2 - 7.2 is 25 + 3.6e-15,
+  which an exact comparison refuses at clearance 25. A floor inside the
+  margin gives no rapid down, since `floor + gap` is over the tool; the
+  lateral rapid is then at most 1e-5 mm under it. A clamp at Z 30 at
   clearance 25 is refused also when the holder is not read.
 - Without the proof, with a part that is not proved, or with nothing under
   any part (`-inf`), the descent is the one of `main`: fed from the height the tool
