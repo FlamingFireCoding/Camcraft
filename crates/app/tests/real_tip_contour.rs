@@ -362,9 +362,8 @@ fn the_same_contour_pushed_into_the_floor_still_convicts() {
     }
 
     // (2) The app never lets the op itself get there, which is why (1)
-    // drives the path by hand. #8172: a negative stock to leave on a part
-    // that carries no face record cuts nothing beyond the picked facets -
-    // the boss's other wall facets refuse it by name.
+    // drives the path by hand. #8172: on a part with no face record an
+    // undersize owns only the picked facets; the boss's others refuse it.
     let (world, mut h) = world_with(BULL);
     h.execute(&world, CreateOperation::new(&world, "C1", BULL, boss_top(&world), contour_op(-0.5)).expect("create"));
     let err = GenerateOperation::new(&world, "C1").err().map(|e| format!("{e:?}")).unwrap_or_default();
