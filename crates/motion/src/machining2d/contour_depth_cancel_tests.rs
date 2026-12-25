@@ -16,7 +16,7 @@ use super::{Ladder, ladder, ladder_picked};
 use crate::cancel::{Scope, inner_points_reached, points_reached};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Point3, Triangle};
-use crate::machining2d::{GenError, Side, contour_on_part, contour_whole_bodies};
+use crate::machining2d::{GenError, Side, contour_on_part, contour_on_picked, contour_whole_bodies};
 
 /// Block `[0,40]^2 x [0,10]` with a blind pocket `[10,30]^2` down to Z 4.
 /// The pocket walls are cut into `bands` strips: `bands + 1` vertex heights
@@ -149,13 +149,19 @@ fn cancel_during<T>(window: (f64, f64), f: impl FnOnce() -> T) -> (T, bool) {
 #[test]
 fn a_cancel_inside_the_ladder_ends_the_public_contour_as_cancelled() {
     let facets = pocket_block(BANDS);
-    let pts = vec![Point2::new(10.0, 10.0), Point2::new(30.0, 10.0), Point2::new(30.0, 30.0), Point2::new(10.0, 30.0)];
-    let pocket = Region::new(vec![Loop::new(pts).expect("loop")]).expect("region");
-    let p = params(Side::Inside, 10.0, 2.0);
-    // No caller may turn the ladder's cancel into a uniform ladder or a refusal.
-    let on_part = || contour_on_part(&pocket, &facets, &p).map(|_| ());
-    let whole = || contour_whole_bodies(&pocket, &facets, &[], &p).map(|_| ());
-    for (name, run) in [("on_part", &on_part as &dyn Fn() -> Result<(), GenError>), ("whole", &whole)] {
+    let square = |a: f64, b: f64| {
+        let pts = vec![Point2::new(a, a), Point2::new(b, a), Point2::new(b, b), Point2::new(a, b)];
+        Region::new(vec![Loop::new(pts).expect("loop")]).expect("region")
+    };
+    let (pocket, outline) = (square(10.0, 30.0), square(0.0, 40.0));
+    let (inside, outside) = (params(Side::Inside, 10.0, 2.0), params(Side::Outside, 10.0, 2.0));
+    // No caller may turn the ladder's cancel into a uniform ladder or a refusal. An Inside
+    // whole-model contour is the region one, so the whole-model ladder runs Outside.
+    let on_part = || contour_on_part(&pocket, &facets, &inside).map(|_| ());
+    let picked = || contour_on_picked(&pocket, &facets, &[], &inside).map(|_| ());
+    let whole = || contour_whole_bodies(&outline, &facets, &[], &outside).map(|_| ());
+    let runs: [(&str, &dyn Fn() -> Result<(), GenError>); 3] = [("on_part", &on_part), ("picked", &picked), ("whole", &whole)];
+    for (name, run) in runs {
         assert_eq!(run(), Ok(()), "{name}: the fixture contours without a cancel");
         CANCEL_SET_AT.with(|c| c.set(None));
         let (got, fired) = cancel_during((3.0, 6.99), run);
