@@ -7,7 +7,6 @@ use camcraft_sim::cl::Move;
 use camcraft_sim::geometry::{Point3, Triangle};
 use camcraft_sim::play::PlayInputs;
 
-use crate::check::frames::unturned;
 use crate::play_seed::PlaySeed;
 
 mod camera;
@@ -132,11 +131,11 @@ fn bounds(facets: &[Triangle]) -> (Point3, Point3) {
 impl Playback {
     #[must_use]
     pub fn new(seed: PlaySeed) -> Self {
-        let PlaySeed { mut inputs, lines, index_a, machine } = seed;
+        let PlaySeed { mut inputs, lines, index_a, words, machine } = seed;
         let moves: Vec<(Move, f64, bool)> =
-            inputs.ops.iter().flat_map(|op| op.moves.iter().map(|mv| (unturned(mv), op.radius, op.ball))).collect();
+            inputs.ops.iter().flat_map(|op| op.moves.iter().map(|_| (op.radius, op.ball))).zip(words).map(|((r, ball), mv)| (mv, r, ball)).collect();
         let turns: Vec<Turn> = inputs.ops.iter().flat_map(|op| op.moves.iter().map(Turn::of)).collect();
-        let transport = Transport::new(moves.iter().map(|(mv, ..)| length(mv)).collect());
+        let transport = Transport::new(inputs.ops.iter().flat_map(|op| op.moves.iter().map(length)).collect());
         let (lo, hi) = bounds(&inputs.stock_facets);
         let (x, y, z) = (hi.x - lo.x, hi.y - lo.y, hi.z - lo.z);
         let face = (x * y).max(x * z).max(y * z);
