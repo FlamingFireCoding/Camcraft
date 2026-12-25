@@ -1,0 +1,79 @@
+<?xml version="1.0"?>
+<!-- Generic 3-axis vertical machining centre (clean-room model).
+
+     Provenance: original geometry authored from scratch for CamCraft in a
+     parametric CAD model (generic-vmc.sc in this folder). No vendor mesh,
+     vendor model file, or trade dress was read, copied, adapted or
+     paraphrased; only public conventions were used: the RS-274 / ISO 841
+     axis-lettering and axis-direction convention, and the moving-table
+     architecture common to vertical machining centres. Every dimension is
+     the author's own choice.
+
+     Frames: the bed link frame is the machine world origin; the modeled
+     pose is X0 Y0 Z0 (machine zero). Lengths are metres (URDF law); the
+     STL meshes are millimetres, hence scale 0.001. No link or joint has
+     an origin tag, so each mesh sits in world coordinates at machine
+     zero.
+
+     Axis sense: joint values are machine coordinates. A positive X or Y
+     value moves the WORK side with the tool, so the prismatic axes point
+     against the table motion (a positive joint value slides the table
+     toward -X, the saddle toward -Y). Z0 is the top of travel
+     (safe_retract 0.0); the head descends for negative Z.
+
+     The X and Y slides are modeled mid-stroke at machine zero (the
+     program band is -L..L each way). The Z slide is at the top of its
+     stroke at machine zero: a setup whose work origin sits below machine
+     Z0 states the distance as the joint entry's "zero" in the .mch. -->
+<robot name="generic_vmc">
+  <link name="bed">
+    <collision>
+      <geometry><mesh filename="base.stl" scale="0.001 0.001 0.001"/></geometry>
+    </collision>
+    <collision>
+      <geometry><mesh filename="column.stl" scale="0.001 0.001 0.001"/></geometry>
+    </collision>
+  </link>
+  <link name="saddle">
+    <collision>
+      <geometry><mesh filename="saddle.stl" scale="0.001 0.001 0.001"/></geometry>
+    </collision>
+  </link>
+  <link name="table">
+    <collision>
+      <geometry><mesh filename="table.stl" scale="0.001 0.001 0.001"/></geometry>
+    </collision>
+  </link>
+  <link name="head">
+    <collision>
+      <geometry><mesh filename="head.stl" scale="0.001 0.001 0.001"/></geometry>
+    </collision>
+  </link>
+  <link name="spindle">
+    <collision>
+      <geometry><mesh filename="spindle.stl" scale="0.001 0.001 0.001"/></geometry>
+    </collision>
+  </link>
+  <joint name="y_saddle" type="prismatic">
+    <parent link="bed"/>
+    <child link="saddle"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.508" upper="0.508" effort="1" velocity="1"/>
+  </joint>
+  <joint name="x_table" type="prismatic">
+    <parent link="saddle"/>
+    <child link="table"/>
+    <axis xyz="-1 0 0"/>
+    <limit lower="-1.27" upper="1.27" effort="1" velocity="1"/>
+  </joint>
+  <joint name="z_head" type="prismatic">
+    <parent link="bed"/>
+    <child link="head"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.635" upper="0" effort="1" velocity="1"/>
+  </joint>
+  <joint name="spindle_mount" type="fixed">
+    <parent link="head"/>
+    <child link="spindle"/>
+  </joint>
+</robot>

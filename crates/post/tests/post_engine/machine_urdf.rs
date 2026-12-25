@@ -67,9 +67,12 @@ fn a_file_without_urdf_reads_as_before() {
 }
 
 #[test]
-fn no_shipped_machine_file_states_urdf() {
+fn the_only_shipped_urdf_file_is_the_generic_vmc() {
+    // #9069: `generic-vmc.mch` is the first shipped file that states the
+    // `urdf` block (#3638); each other shipped file still states none.
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/machines");
     let mut read = 0;
+    let mut stating = 0;
     for entry in std::fs::read_dir(dir).expect("assets/machines") {
         let path = entry.expect("dir entry").path();
         if path.extension().and_then(|e| e.to_str()) != Some("mch") {
@@ -77,9 +80,21 @@ fn no_shipped_machine_file_states_urdf() {
         }
         let text = std::fs::read_to_string(&path).expect("machine text");
         let t = parse_mch_tree(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert_eq!(t.urdf, None, "{}", path.display());
+        if t.urdf.is_some() {
+            assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("generic-vmc.mch"), "{}: a second shipped URDF file is not pinned here", path.display());
+            let s = t.urdf.as_ref().expect("urdf");
+            assert_eq!(s.file, "generic-vmc/generic-vmc.urdf");
+            assert_eq!(
+                s.joints.iter().map(|j| (j.axis.as_str(), j.joint.as_str())).collect::<Vec<_>>(),
+                vec![("X", "x_table"), ("Y", "y_saddle"), ("Z", "z_head")],
+                "the driven axes and their joints"
+            );
+            assert_eq!((s.tool_link.as_deref(), s.table_link.as_deref()), (Some("spindle"), Some("table")));
+            stating += 1;
+        }
         read += 1;
     }
+    assert_eq!(stating, 1, "exactly generic-vmc.mch states urdf");
     assert!(read >= 40, "only {read} machine files found");
 }
 
