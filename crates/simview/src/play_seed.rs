@@ -16,17 +16,17 @@
 //! `camcraft_sim::play` seed types; the box facets are the outward
 //! quad split of our own app's `accessory::mesh::cuboid`.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use camcraft_sim::geometry::{Point3, Triangle};
 use camcraft_sim::play::{PlayInputs, PlayOpPlan};
 use camcraft_sim::stock_sim::auto_cell;
 
-use crate::check::args::Args;
+use crate::check::args::{Args, ToolSpec};
 use crate::check::frames::{shift, shifted, span};
 use crate::check::{read_inputs, Inputs};
-use crate::playback::Rig;
+use crate::playback::{Band, Rig};
 
 /// A program ready to play: the inputs of `FieldPlay::from_seed` and the
 /// NC line of each move it plays.
@@ -38,6 +38,9 @@ pub struct PlaySeed {
     pub lines: Vec<usize>,
     /// The whole length of the tool of each played move, mm, where it is stated (#9060).
     pub lengths: Vec<Option<f64>>,
+    /// The shank and the holder of the tool of each played move (#9061); none where the
+    /// whole length is not stated.
+    pub bands: Vec<Arc<[Band]>>,
     /// The machine to pose at the playhead, or why there is none.
     pub machine: Result<Rig, String>,
 }
@@ -81,6 +84,17 @@ fn cuboid(lo: Point3, hi: Point3) -> Vec<Triangle> {
         .collect()
 }
 
+/// The shank and the holder of `tool` over its tip, from the flute up.
+fn stack(tool: &ToolSpec) -> Vec<Band> {
+    let (Some(mut from), Some(holder)) = (tool.flute, tool.holder) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (diameter, length) in tool.shank.into_iter().chain([holder]) {
+        out.push(Band { radius: 0.5 * diameter, from, to: from + length });
+        from += length;
+    }
+    out
+}
+
 /// The play seed of the program of `a`.
 ///
 /// # Errors
@@ -103,7 +117,7 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         ));
     }
     let base = program.sections.first().map(|s| (s.offset, s.origin));
-    let (mut ops, mut lines, mut lengths) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut ops, mut lines, mut lengths, mut bands) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for s in &program.sections {
         let Some((first, last)) = span(&s.lines, &s.skip) else { continue };
         if let Some(index) = s.index_a {
@@ -134,6 +148,8 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         });
         lines.extend_from_slice(&s.lines);
         lengths.extend(s.moves.iter().map(|_| s.length));
+        let stack: Arc<[Band]> = stack(tool).into();
+        bands.extend(s.moves.iter().map(|_| Arc::clone(&stack)));
     }
     if ops.is_empty() {
         return Err(format!("{name}: the program has no move to play"));
@@ -151,5 +167,5 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         clock: monotonic,
     };
     let machine = Rig::new(machine.as_ref(), program.sections.first().and_then(|s| s.origin));
-    Ok(PlaySeed { inputs, lines, lengths, machine })
+    Ok(PlaySeed { inputs, lines, lengths, bands, machine })
 }

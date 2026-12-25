@@ -159,18 +159,12 @@ and pinhole projection) over the sim crate's playback and preview.
   that `check` judges. A model with no such body is named, not drawn.
   Dropped: the machine frame as it is (the table then moves under a stock
   that does not, and the spindle does not come to the tool).
-- **Edges, not a picture.** The bodies are drawn as their feature edges
-  (an edge of one face, or between two faces at an angle; not the diagonal
-  of a flat quad) over the picture, from the picture's own eye, as the
-  tool is. They are drawn over the stock and do not hide each other. No
-  new dependency, no GPU path, and the ray march does not change. The
-  spindle side and the work side have two colours that mean neither good
-  nor bad. The room of the largest tool is not steel and is not drawn. A
-  line that passes behind the eye is cut in front of it, not dropped. The
-  machine is posed once for each place of the playhead; a frame that only
-  turns the eye poses nothing.
-- **A cap.** At most 20 000 edges; a larger model is named, not drawn, so
-  that a frame costs a bounded time.
+- **Solid faces (#9061).** The bodies are drawn as solid faces in the
+  picture of the stock, and the stock shows through them. This replaces the
+  edges of the first version. The reasons and the cap on the faces are in
+  `9061-solid-machine.md`. The room of the largest tool is not steel and is
+  not drawn. The machine is posed once for each place of the playhead; a
+  frame that only turns the eye poses nothing.
 - **Not a check.** The pane says that the `machine model` check judges the
   machine, not the picture. A body that meets the table in the picture is
   not a finding; the check's finding is.

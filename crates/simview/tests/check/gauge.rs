@@ -16,7 +16,7 @@ use camcraft_sim::geometry::Point3;
 use camcraft_simview::check::args::{parse, Parsed, ToolSpec};
 use camcraft_simview::check::{gauge, program as nc};
 use camcraft_simview::play_seed::seed;
-use camcraft_simview::playback::Playback;
+use camcraft_simview::playback::{Playback, Side};
 
 use super::urdf_mill::Mill;
 use super::{at, check, program, text, tmp, tree_mch, STOCK};
@@ -158,9 +158,15 @@ fn the_picture_has_the_nose_one_length_over_the_tip() {
     let p = playback("gauge-picture.nc", "T1=10:flute=20:holder=40x50:center-cut");
     let tool = p.tool_at(3, 0.5).expect("a tool");
     assert_eq!(tool.nose(), Some(Point3::new(tool.tip.x, tool.tip.y, tool.tip.z + 70.0)));
-    let edges = p.machine_at(3, 0.5).expect("poses");
-    let low = edges.iter().filter(|e| e.head).flat_map(|e| [e.from.z, e.to.z]).fold(f64::INFINITY, f64::min);
+    let faces = p.machine_at(3, 0.5).expect("poses");
+    let zs = |side: Side| faces.iter().filter(move |f| f.side == side).flat_map(|f| f.corners).map(|p| p.z);
+    let low = zs(Side::Head).fold(f64::INFINITY, f64::min);
     assert!((low - (tool.tip.z + 70.0)).abs() < 1e-9, "the lowest of the spindle side is at {low}");
+    // #9061: the holder fills the room from the end of the flute to the nose.
+    let (from, to) = (zs(Side::Tool).fold(f64::INFINITY, f64::min), zs(Side::Tool).fold(f64::NEG_INFINITY, f64::max));
+    assert!((from - (tool.tip.z + 20.0)).abs() < 1e-9 && (to - (tool.tip.z + 70.0)).abs() < 1e-9, "the holder is at {from}..{to}");
+    let wide = faces.iter().filter(|f| f.side == Side::Tool).flat_map(|f| f.corners).map(|p| (p.x - tool.tip.x).hypot(p.y - tool.tip.y)).fold(0.0, f64::max);
+    assert!((wide - 20.0).abs() < 1e-9, "a holder of 40 mm: {wide}");
     // With no length the stock and the tool play on, and the machine says why.
     let p = playback("gauge-picture-none.nc", "T1=10");
     assert!(p.machine().is_ok() && p.tool_at(3, 0.5).is_some_and(|t| t.nose().is_none()));

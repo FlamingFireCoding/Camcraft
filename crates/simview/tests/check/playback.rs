@@ -329,7 +329,7 @@ fn the_camera_projects_and_fits_the_whole_stock() {
 fn picture(engine: &mut Engine, at: usize, camera: Camera) -> Picture {
     let end = Instant::now() + Duration::from_secs(120);
     loop {
-        engine.drive(at, 0.0, camera, 160, 120).expect("the playback runs");
+        engine.drive(at, 0.0, camera, (160, 120), |_, _| None).expect("the playback runs");
         if let Some(p) = engine.picture().filter(|p| p.at == at && !engine.busy()) {
             return p.clone();
         }
@@ -368,13 +368,13 @@ fn the_banded_picture_is_the_picture_of_one_march() {
     play.seek(5).expect("cuts");
     let view = std::sync::Arc::new(play.view());
     let whole = view.stock.preview(None, &camera.preview().expect("a camera"), 160, 121, view.tol).expect("marched");
-    let banded = trace(&Shot { stock: view.clone(), camera, w: 160, h: 121, at: 5, frac: 0.0 }).expect("traced");
+    let banded = trace(&Shot { stock: view.clone(), camera, w: 160, h: 121, at: 5, frac: 0.0, machine: None }).expect("traced");
     let differ = whole.depth.iter().zip(&banded.shade).filter(|(d, s)| d.is_finite() != (**s > 0)).count();
     assert!(differ <= 4, "{differ}");
     let light = |i: usize| 1 + (whole.shade[i].clamp(0.0, 1.0) * 254.0) as i32;
     let off = (0..banded.shade.len()).filter(|&i| banded.shade[i] > 0 && (light(i) - i32::from(banded.shade[i])).abs() > 2).count();
     assert!(off <= 20, "{off}");
-    let none = trace(&Shot { stock: view, camera, w: 0, h: 121, at: 5, frac: 0.0 });
+    let none = trace(&Shot { stock: view, camera, w: 0, h: 121, at: 5, frac: 0.0, machine: None });
     assert_eq!(none, Err("the picture has no pixel".to_owned()));
 }
 
