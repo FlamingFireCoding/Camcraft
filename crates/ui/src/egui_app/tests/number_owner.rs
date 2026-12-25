@@ -192,24 +192,47 @@ fn a_number_typed_in_the_blank_tab_never_lands_in_the_document_that_opens() {
     });
 }
 
-/// Two tabs with the Stock page open: the same page of two documents.
+/// Two tabs that both have the same machine open, or the same page: the
+/// number that is typed in the first one is said there, not put in the second.
 #[test]
 fn a_number_typed_in_one_tab_never_lands_in_the_other_tab() {
-    let mut h = shell(ShellUi::seeded());
-    let one = h.state().state.document_id();
-    crate::actions::new_document(&mut h.state_mut().state);
-    target(&mut h, UiTarget::Stock);
-    let two = h.state().state.document_id();
-    crate::actions::activate_document(&mut h.state_mut().state, one);
-    target(&mut h, UiTarget::Stock);
-    let key = |h: &H| h.state().state.document_key();
-    let first = key(&h);
-    crate::actions::activate_document(&mut h.state_mut().state, two);
-    h.run_steps(2);
-    assert_ne!(first, key(&h), "two tabs are two documents");
-    crate::actions::activate_document(&mut h.state_mut().state, one);
-    h.run_steps(2);
-    assert_eq!(first, key(&h), "and a tab stays itself");
+    type Open = fn(&mut H);
+    let stock: Open = |h| target(h, UiTarget::Stock);
+    let editor: Open = |h| {
+        let first = camcraft_app::machine::library::builtins().into_iter().next().unwrap_or_else(|| panic!("a shipped machine")).name;
+        command(h, CommandKind::LoadBuiltinMachine(first));
+        open_machine(h, "a.mch");
+    };
+    for (open, window, label) in [(stock, false, "Depth"), (stock, false, "Length (X)"), (editor, true, "Axis Z travel max")] {
+        let mut h = setups();
+        open(&mut h);
+        let one = h.state().state.document_id();
+        let pose = model::find_by_name(&h.state().state.world, "Stock").and_then(|e| model::stock_def_of(&h.state().state.world, &e));
+        crate::actions::new_document(&mut h.state_mut().state);
+        h.run_steps(2);
+        command(&mut h, CommandKind::CreateSetup { name: None, datum_from: None });
+        if let Some(shape) = pose {
+            command(&mut h, CommandKind::SetStock { shape, pos: [0.0; 3], yaw_deg: 0.0 });
+        }
+        open(&mut h);
+        let two = h.state().state.document_id();
+        assert_ne!(one, two, "a tab of its own");
+        crate::actions::activate_document(&mut h.state_mut().state, one);
+        h.run_steps(4);
+        let owner = h.state().state.machine_editor.as_ref().map_or_else(|| "Stock".to_owned(), |m| format!("Machine: {}", m.machine.model));
+        TAB.set(Some(two));
+        never_lands(&mut h, label, window, &owner, "the other tab", |h| {
+            let to = TAB.get().unwrap_or_else(|| panic!("the other tab"));
+            crate::actions::activate_document(&mut h.state_mut().state, to);
+            h.run_steps(4);
+            assert_eq!(h.state().state.document_id(), to);
+        });
+    }
+}
+
+thread_local! {
+    /// The tab that the next way goes to: a way is a plain function.
+    static TAB: std::cell::Cell<Option<crate::state::DocumentId>> = const { std::cell::Cell::new(None) };
 }
 
 /// Setup1 with two equal vises, the place form of the first open.
