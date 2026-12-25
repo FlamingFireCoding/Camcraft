@@ -24,9 +24,15 @@ sectioned there", which is what folding the cancel into the existing
 **Pins.** `contour_depth_cancel_tests.rs`: the floor search reaches more
 cancel points than it has floor candidates (a blind pocket with 120 wall
 bands); the level walk reaches one per level; a set flag returns
-`GenError::Cancelled` from `ladder` and from `ladder_picked`; a clear flag
-gives the same levels and the same notes as a run without a scope. All three
-are red on main.
+`GenError::Cancelled` from `ladder` and from `ladder_picked` at the first
+cancel point; a clear flag gives the same levels and the same notes as a run
+without a scope; and a cancel that lands during the plane read of the first
+floor candidate ends the search at the check in front of the next one, as
+`GenError::Cancelled` with no "cannot be sectioned" note. That last pin uses
+a test-only hook in `contour_depth_planes.rs` (`CANCEL_ON_READ`, beside the
+existing `SHADOW_FAULT`), which sets the thread's real cancel flag during a
+fresh plane read in a Z range. The first three pins are red on main by their
+assertions.
 
 **What was considered and dropped.**
 

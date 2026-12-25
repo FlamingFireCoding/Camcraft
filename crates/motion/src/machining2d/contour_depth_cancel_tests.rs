@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use super::planes::CANCEL_ON_READ;
 use super::{Ladder, ladder, ladder_picked};
 use crate::cancel::{Scope, inner_points_reached};
 use crate::geo2d::Point2;
@@ -105,6 +106,29 @@ fn a_set_flag_cancels_the_ladder_and_a_clear_flag_changes_nothing() {
         }
         let _set = Scope::install(Arc::new(AtomicBool::new(true)));
         let mut notes = Vec::new();
+        let n0 = inner_points_reached();
         assert_eq!(run(picked, &mut notes).map(|l| l.per_ring), Err(GenError::Cancelled), "picked {picked}: a set flag cancels");
+        assert_eq!(inner_points_reached().wrapping_sub(n0), 1, "picked {picked}: it stops at the first cancel point");
+    }
+}
+
+#[test]
+fn a_cancel_set_during_the_floor_search_stops_it_at_the_next_candidate() {
+    for picked in [false, true] {
+        let flag = Arc::new(AtomicBool::new(false));
+        let _scope = Scope::install(Arc::clone(&flag));
+        // Levels 9 and 7 and the stop at 2 read no plane in (3, 6.99); the first floor
+        // candidate (Z 6.95) does, and the user's cancel lands during that read.
+        CANCEL_ON_READ.with(|c| c.set(Some((3.0, 6.99))));
+        let mut notes = Vec::new();
+        let n0 = inner_points_reached();
+        let got = run(picked, &mut notes);
+        let reached = inner_points_reached().wrapping_sub(n0);
+        CANCEL_ON_READ.with(|c| c.set(None));
+        assert!(flag.load(std::sync::atomic::Ordering::Relaxed), "picked {picked}: the flag was set inside the search");
+        assert_eq!(got.map(|l| l.per_ring), Err(GenError::Cancelled), "picked {picked}: the search ends as a cancel");
+        assert!(notes.iter().all(|n| !n.contains("cannot be sectioned")), "picked {picked}: not an unread plane: {notes:?}");
+        // Three levels, the first candidate, then the check in front of the second one.
+        assert_eq!(reached, 5, "picked {picked}: it stops at the next candidate");
     }
 }
