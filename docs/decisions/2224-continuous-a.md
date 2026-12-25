@@ -65,6 +65,11 @@ point below.
 - **No guessed start.** A turn before the first move of X, Y or Z has no known
   tool position. It is named, and it cuts nothing. When the first move turns A
   also, only its end is judged, and `--start` cannot start it.
+- **It is slow on many turns.** One short move costs about 15 ms (a release
+  build, a bar of 80 x 20 x 20 mm, cells of 0.6 mm), so ten turns take about
+  one minute. Almost all of it is the cut of a tilted tool in the stock engine.
+  Dropped: coarser moves, which lean the tool more. A faster cut is work in
+  `crates/sim`.
 - **The picture** turns the part at each short move and keeps the tool on the
   line of the program. A turn with the tool still takes the time of its path on
   the part. The machine is not drawn while the part is turned (#2592).

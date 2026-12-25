@@ -150,13 +150,13 @@ fn a_turn_about_another_line_than_the_stocks_is_not_judged() {
 
 #[test]
 fn a_fixture_is_judged_on_the_moves_at_a0_of_a_program_that_turns() {
-    // The fixture stands at X20..30. Line 9 (A90) and line 8 are named; line 11 is at A0.
-    let body = "G0 X-20. Z-5. A90.\nG0 X25.\nG0 X-60. A0.\nG0 X25.\n";
-    let nc = bar(&format!("G0 Y40.\n{body}"));
+    // The fixture stands at X20..30. In the part frame line 10, at A90, goes through its place
+    // (Y40 Z-5); which fixtures turn is not known, so only line 13, at A0, is a finding.
+    let nc = bar("G0 X-60.\nG0 Y-5. Z-40. A90.\nG0 X25.\nG0 X-60.\nG0 Y40. Z-5. A0.\nG0 X25.\n");
     let (code, out) = run_with("fixture.nc", &nc, &["--continuous-a", "+X", "--start", "0,0,100", "--fixture", "20,35,-20,30,45,0"]);
     assert_eq!(code, Some(2), "{out}");
     let hits: Vec<&str> = out.lines().filter(|l| l.starts_with("FAIL") && l.contains("fixture")).collect();
-    assert!(!hits.is_empty() && hits.iter().all(|l| l.contains("line 12") || l.contains("line 13")), "{out}");
+    assert!(!hits.is_empty() && hits.iter().all(|l| l.contains("line 13") || l.contains("line 14")), "{out}");
 }
 
 #[test]
