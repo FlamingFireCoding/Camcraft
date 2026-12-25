@@ -141,6 +141,8 @@ pub struct GenJob {
     /// aware verify judges the 2D kinds against its solid only then -
     /// cutting into stock is the job, cutting into the part never is.
     pub(super) part_solid: bool,
+    /// #8172: what a negative-stock Contour's picks name of `material`'s facets.
+    pub(super) undersize_ident: crate::machining2d::PickIdentity,
     /// #1603: a whole-model pocket-family job read as "clear the stock
     /// around the part" (#12, `area::whole_model_pocket`). False with no
     /// stock set up, where the model stays the volume to remove.
@@ -587,6 +589,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
 
     let wcs_yaw = super::wcs_yaw::WcsYaw::from_world(world, setup, machine_kind, &op.params);
     let (keep_parts, keep_bodies) = super::keep_law::parts_in_stock(world, setup, &op.params, part_solid);
+    let undersize_ident = super::contour_sketch_open::pick_identity(world, &op.src, &op.params, material.facets.len());
     Ok(GenJob {
         op_name: op_name.to_owned(),
         params: super::exact_loop::fitted(world, op, super::waterjet_recipe::resolved(world, op, &tool, &hs)?),
@@ -638,6 +641,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         fixture_meshes,
         rotary_axis: (rotary_axis, crate::fixture::a_turn_short_of(world, setup)),
         part_solid,
+        undersize_ident,
         around_part,
         keep_parts,
         keep_bodies,

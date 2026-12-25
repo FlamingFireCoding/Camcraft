@@ -72,7 +72,7 @@ fn levels(t: &Toolpath) -> Vec<f64> {
 #[test]
 fn a_picked_blind_bore_takes_an_undersize_wall_and_keeps_its_floor() {
     let wall = circle((0.0, 0.0), 10.0, 32);
-    let (world, mut h) = world_with(bored_plate(4.0));
+    let (world, mut h) = super::wall_stock_deep::world_of(bored_plate(4.0), TOOL);
     let items = hole_rim(&world, 10.0);
     let (t, w) = cut(&world, &mut h, SrcRef::Selection(items), UNDER).expect("an undersize bore wall generates");
     assert_eq!(gouges(&w), 0, "the asked-for undersize is not a gouge: {w:?}");
@@ -82,7 +82,7 @@ fn a_picked_blind_bore_takes_an_undersize_wall_and_keeps_its_floor() {
 
 #[test]
 fn a_picked_boss_takes_an_undersize_wall_and_keeps_its_floor() {
-    let (world, mut h) = world_with(bossed_base());
+    let (world, mut h) = super::wall_stock_deep::world_of(bossed_base(), TOOL);
     let items = top_face(&world, 10.0);
     let (t, w) = cut(&world, &mut h, SrcRef::Selection(items), UNDER).expect("an undersize boss wall generates");
     assert_eq!(gouges(&w), 0, "{w:?}");

@@ -5,18 +5,21 @@
 //! this law makes sure that skin holds no other wall. Every wall facet of
 //! the part (and of each kept or neighbour part) that comes within
 //! `2u + SKIN_SLACK + KEEP` of a picked wall, above the lowest point the
-//! tool goes, must be that wall's own (within `SKIN_SLACK` of it, one wall
-//! of one body joined along its edges), or the operation is refused by
+//! tool goes, must be that wall's own, or the operation is refused by
 //! name; nor may the pick face itself across that much of its own material
 //! (a fin, neck or tip). Then any point the undersize removes (at
 //! most `u + SKIN_SLACK` from the pick) is at least `u + KEEP` from every
 //! other wall: no other wall loses material, and none is thinned through.
-//! Two separate picks are other walls to each other. The one exception is
-//! the wall that meets the end of a picked open run at a square or blunter
-//! outside corner: the undersize trims that wall's end, as it must. That
-//! wall is the part's own, reached facet to facet from the corner; a kept
-//! or neighbour part's wall, or one on the same line across a gap, is
-//! another wall.
+//!
+//! The pick's own wall is read by IDENTITY (`PickIdentity`), never guessed
+//! from the geometry: the facets the user picked, and those reached from
+//! them along shared edges within the same topological face of the same
+//! solid where the model carries a face record. On a soup, nothing beyond
+//! the picked facets is the pick's own. Two separate picks are other walls
+//! to each other. The one exception is the wall that meets the end of a
+//! picked open run at a square or blunter outside corner, of the pick's
+//! solid and joined to it along an edge: the undersize trims that wall's
+//! end, as it must.
 //!
 //! Provenance: our own distance law on the part's facets and the picked
 //! outline (2D point/segment distances); no vendor source.
@@ -202,8 +205,8 @@ fn refused(leave: f64, d: f64, near: P, z: f64, (what, keep): (&str, f64)) -> Ge
     )
 }
 
-/// The picked `rings` and `runs` on the part (`solids[0]`, its solids
-/// `bodies` as the slicers read them) and its kept and neighbour parts (the
+/// The picked `rings` and `runs` on the part (`solids[0]`, what its picks
+/// record of its facets `ident`) and its kept and neighbour parts (the
 /// rest) at the negative stock `leave`: refused by name when any wall that
 /// is not the pick's own, above the lowest point of `path`, stands within
 /// `2u + SKIN_SLACK + KEEP` of a picked wall, two picked walls stand within
@@ -215,7 +218,7 @@ pub fn undersize_wall_isolation(
     rings: &[Vec<Point2>],
     runs: &[Vec<Point2>],
     solids: &[&[Triangle]],
-    bodies: &[std::ops::Range<usize>],
+    ident: &PickIdentity,
     leave: f64,
 ) -> Result<(), GenError> {
     if leave.is_nan() || leave >= 0.0 {
@@ -247,24 +250,19 @@ pub fn undersize_wall_isolation(
             }
         }
     }
-    // The corner walls are the part's own (`solids[0]`), never another's.
+    // The pick's own wall and corner walls are the part's (`solids[0]`),
+    // never a kept or neighbour part's.
     let part = solids.first().copied().unwrap_or(&[]);
-    let body = body_of(bodies, part.len());
-    let corner: Vec<Vec<bool>> = walls.iter().map(|w| corner_walls(w, part, &body, zmin)).collect();
-    // The pick's own wall is the part's, one wall of one body: never a kept
-    // or neighbour part's, nor a second body's or face's flush with it.
     let near_of = |w: &Wall, p: [P; 3]| p.iter().copied().min_by(|a, b| w.dist(*a).total_cmp(&w.dist(*b))).unwrap_or(p[0]);
-    let mut mine = Vec::with_capacity(walls.len());
+    let (mut mine, mut corner) = (Vec::with_capacity(walls.len()), Vec::with_capacity(walls.len()));
     for w in &walls {
-        let m = own_walls(w, part, &body, zmin).map_err(|k| {
-            let (p, _, z0, _) = flat(&part[k]);
-            refused(leave, w.dist_tri(p), near_of(w, p), z0.max(zmin), ("a wall that was not picked (flush with it, of another body or face)", SKIN_SLACK + KEEP))
-        })?;
+        let m = own_walls(w, part, ident);
         // Nor may the pick face itself across its own material that near.
-        if let Some((k, d)) = faces_itself(part, &m, zmin, reach + SKIN_SLACK) {
+        if let Some((k, d)) = faces_itself(part, &m, zmin, reach + SKIN_SLACK, -leave) {
             let (p, _, z0, _) = flat(&part[k]);
             return Err(refused(leave, d, near_of(w, p), z0.max(zmin), ("the picked wall's own far side (a fin, neck or tip of the pick)", 2.0 * SKIN_SLACK + KEEP)));
         }
+        corner.push(corner_walls(w, part, ident, &m, zmin));
         mine.push(m);
     }
     for (k, f) in solids.iter().enumerate().flat_map(|(i, s)| s.iter().enumerate().map(move |(k, f)| ((i == 0).then_some(k), f))) {
@@ -282,21 +280,29 @@ pub fn undersize_wall_isolation(
             if d >= reach || k.is_some_and(|k| m[k] || c[k]) {
                 continue;
             }
-            let near = p.iter().copied().min_by(|a, b| w.dist(*a).total_cmp(&w.dist(*b))).unwrap_or(p[0]);
-            return Err(refused(leave, d, near, z0.max(zmin), ("a wall that was not picked", SKIN_SLACK + KEEP)));
+            let what = match k {
+                Some(k) if ident.face(k).is_none() => NO_RECORD,
+                _ => "a wall that was not picked",
+            };
+            return Err(refused(leave, d, near_of(w, p), z0.max(zmin), (what, SKIN_SLACK + KEEP)));
         }
     }
     Ok(())
 }
 
+/// The refusal's name for a part facet with no face record: on a soup only
+/// the picked facets themselves are the pick's own.
+const NO_RECORD: &str = "a wall that was not picked (the model carries no face record, so only the picked facets themselves are the pick's own)";
+
 #[path = "contour_undersize_isolation_walls.rs"]
 mod own_wall;
-use own_wall::{body_of, corner_walls, faces_itself, own_walls};
+pub use own_wall::PickIdentity;
+use own_wall::{corner_walls, faces_itself, own_walls};
 
 #[cfg(test)]
 #[path = "contour_undersize_isolation_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "contour_undersize_isolation_body_tests.rs"]
-mod body_tests;
+#[path = "contour_undersize_isolation_identity_tests.rs"]
+mod identity_tests;

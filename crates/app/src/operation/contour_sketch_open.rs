@@ -74,6 +74,11 @@ pub(super) fn file_backstop(no_sketch: bool, side: Side, src: &SrcRef, (open, st
     Ok(())
 }
 
+// #8172: what the picks record of the part's facets (the 400-line law).
+#[path = "undersize_identity.rs"]
+mod undersize_identity;
+pub(super) use undersize_identity::pick_identity;
+
 /// #8172: the picked rings and runs of a selection as picked, kept BEFORE
 /// the area law and the Limit (`contour_limit::selection`). The undersize
 /// skin is theirs alone: a ring the Boundary adds (an Include of the
@@ -92,17 +97,19 @@ impl UndersizePicks {
 
 /// #8172: the generated `path` of the `picks` of a part solid at a
 /// negative stock to leave removes only material whose nearest wall is the
-/// picked wall: no other wall, of the part or of a kept or neighbour part
-/// (`others`), and no other pick stands within twice the undersize of a
-/// picked wall ([`machining2d::undersize_wall_isolation`]), and the tool
-/// reaches nothing beyond the picked wall's skin
+/// picked wall: no wall the picks do not name (`ident`, by identity), of
+/// the part or of a kept or neighbour part (`others`), and no other pick
+/// stands within twice the undersize of a picked wall
+/// ([`machining2d::undersize_wall_isolation`]), and the tool reaches
+/// nothing beyond the picked wall's skin
 /// ([`machining2d::undersize_pick_refusal`]). Else refused by name. Not
-/// read off a part, or at 0 or more.
+/// read off a part, or at 0 or more. An identity laid over other facets
+/// than `facets` names nothing.
 pub(super) fn undersize_pick(
     part_solid: bool,
     picks: &UndersizePicks,
     path: &Toolpath,
-    (facets, bodies): (&[crate::geometry::Triangle], &[std::ops::Range<usize>]),
+    (facets, bodies, ident): (&[crate::geometry::Triangle], &[std::ops::Range<usize>], &machining2d::PickIdentity),
     others: [&[crate::geometry::Triangle]; 2],
     radius: f64,
     stock_to_leave: f64,
@@ -110,7 +117,9 @@ pub(super) fn undersize_pick(
     if !part_solid || stock_to_leave >= 0.0 {
         return Ok(());
     }
-    machining2d::undersize_wall_isolation(path, &picks.rings, &picks.runs, &[facets, others[0], others[1]], bodies, stock_to_leave)?;
+    let none = machining2d::PickIdentity::default();
+    let ident = if ident.picked.len() == facets.len() && ident.face.len() == facets.len() { ident } else { &none };
+    machining2d::undersize_wall_isolation(path, &picks.rings, &picks.runs, &[facets, others[0], others[1]], ident, stock_to_leave)?;
     machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, facets, bodies, radius, stock_to_leave)?;
     for other in others {
         machining2d::undersize_pick_refusal(path, &picks.rings, &picks.runs, other, &[], radius, stock_to_leave)?;

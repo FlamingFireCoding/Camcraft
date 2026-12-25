@@ -16,15 +16,39 @@
 use camcraft_app::cl::Move;
 use camcraft_app::geo2d::{Loop, Point2, Region};
 use camcraft_app::geometry::Point3;
+use camcraft_app::geometry::source_faces::{FaceName, SourceFaces};
 use camcraft_app::machining2d::ContourFinish;
 use camcraft_app::verify::{Cutter, Mode, VerifyContext, verify};
 
 use super::*;
 
+/// A face record over `facets`: the facets of each plane one face, as a
+/// single solid of plane faces lands from STEP or SolidCraft. The undersize
+/// reads the pick's own wall by face identity (#8172 round 10).
+pub(super) fn plane_faces(facets: &[Triangle]) -> std::sync::Arc<SourceFaces> {
+    let mut planes: Vec<[i64; 4]> = Vec::new();
+    let tri_face: Vec<u32> = facets
+        .iter()
+        .map(|t| {
+            let n = t.normal();
+            let key = [n.x, n.y, n.z, n.x * t.a.x + n.y * t.a.y + n.z * t.a.z].map(|v| (v * 1e6).round() as i64);
+            let i = planes.iter().position(|p| *p == key).unwrap_or_else(|| {
+                planes.push(key);
+                planes.len() - 1
+            });
+            u32::try_from(i).expect("face index")
+        })
+        .collect();
+    let names = (0..planes.len()).map(|i| FaceName { name: format!("F{i}"), verified: true, former: None }).collect();
+    std::sync::Arc::new(SourceFaces::from_tri_face(&tri_face, names).expect("a name per face"))
+}
+
+/// The part `facets` (one solid, carrying its face record) and `tool`.
 pub(super) fn world_of(facets: Vec<Triangle>, tool: &str) -> (World, History) {
     let world = new_world();
     let mut h = History::default();
-    h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(facets)));
+    let faces = plane_faces(&facets);
+    h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(facets)).with_source_faces(Some(faces)));
     let t = catalog().into_iter().find(|(n, _)| *n == tool).map(|(_, t)| t).expect("catalog");
     h.execute(&world, AddTool::new(&world, tool, t).expect("tool"));
     (world, h)

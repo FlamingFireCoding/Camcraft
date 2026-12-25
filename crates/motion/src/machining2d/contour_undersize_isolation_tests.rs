@@ -3,9 +3,29 @@
 use super::*;
 use crate::cl::{Move, MoveKind};
 
-/// The law on a soup part (no solids known).
+/// The law with the picked outline's upright facets of the part picked
+/// (every one within the skin of a picked ring or run, as a face record
+/// would join them), on a soup.
 fn undersize_wall_isolation(path: &Toolpath, rings: &[Vec<Point2>], runs: &[Vec<Point2>], solids: &[&[Triangle]], leave: f64) -> Result<(), GenError> {
-    super::undersize_wall_isolation(path, rings, runs, solids, &[], leave)
+    let part = solids.first().copied().unwrap_or(&[]);
+    let walls = walls_of(rings, runs);
+    let picked = part.iter().map(|t| walls.iter().any(|w| own(w, &flat(t).0))).collect();
+    super::undersize_wall_isolation(path, rings, runs, solids, &PickIdentity { picked, face: Vec::new() }, leave)
+}
+
+/// Facets `picked` picked, and `(range, solid, face)` of the face record.
+fn ident(n: usize, picked: std::ops::Range<usize>, faces: &[(std::ops::Range<usize>, u32, u32)]) -> PickIdentity {
+    let mut id = PickIdentity { picked: vec![false; n], face: vec![None; n] };
+    picked.for_each(|k| id.picked[k] = true);
+    for (r, s, f) in faces {
+        r.clone().for_each(|k| id.face[k] = Some((*s, *f)));
+    }
+    id
+}
+
+/// Each wall (two facets) of the first `walls` of a fixture its own face of solid 0.
+fn per_wall(walls: usize) -> Vec<(std::ops::Range<usize>, u32, u32)> {
+    (0..walls).map(|i| (2 * i..2 * i + 2, 0, i as u32)).collect()
 }
 
 /// The upright walls of the closed outline `pts` from `z0` to `z1`, faced
@@ -125,12 +145,22 @@ fn a_kept_or_neighbour_part_near_the_pick_is_another_wall() {
     assert!(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&part, &b], -0.15).is_ok());
 }
 
+/// The east run (x 0, y -20 to 20) picked on `part`: its facets 2..4
+/// picked, each of the first `n` walls its own face of solid 0.
+fn east_on(part: &[Triangle], n: usize, run: &[Point2]) -> Result<(), GenError> {
+    let id = ident(part.len(), 2..4, &per_wall(n));
+    super::undersize_wall_isolation(&at(0.0), &[], &[run.to_vec()], &[part], &id, -0.3)
+}
+
 #[test]
 fn an_open_run_trims_the_wall_at_a_square_outside_corner_only() {
     let mut part = Vec::new();
     walls(&rect(-20.0, -20.0, 0.0, 20.0), 0.0, 10.0, false, &mut part);
     let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&part], -0.3).is_ok());
+    assert!(east_on(&part, 4, &east).is_ok());
+    // On a soup the corner walls are not the pick's: refused by name.
+    let soup = super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&part], &ident(8, 2..4, &[]), -0.3);
+    assert!(soup.as_ref().is_err_and(|e| e.to_string().contains("carries no face record")), "{soup:?}");
     // The four rim edges picked as four runs are one ring.
     let c = rect(-20.0, -20.0, 0.0, 20.0);
     let runs: Vec<Vec<Point2>> = (0..4).map(|i| vec![Point2::new(c[i].0, c[i].1), Point2::new(c[(i + 1) % 4].0, c[(i + 1) % 4].1)]).collect();
@@ -138,44 +168,45 @@ fn an_open_run_trims_the_wall_at_a_square_outside_corner_only() {
     assert!(undersize_wall_isolation(&at(0.0), &[], &runs, &[&holed(0.3)], -0.3).is_err());
     // An acute outside corner (45 degrees) at the run's end: refused.
     let mut wedge = Vec::new();
-    walls(&[(0.0, -20.0), (0.0, 20.0), (-20.0, 0.0)], 0.0, 10.0, false, &mut wedge);
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&wedge], -0.3).is_err());
+    walls(&[(0.0, 20.0), (-20.0, 0.0), (0.0, -20.0)], 0.0, 10.0, false, &mut wedge);
+    assert!(wedge[4].normal().x > 0.99, "{:?}", wedge[4].normal());
+    let id = ident(6, 4..6, &per_wall(3));
+    assert!(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&wedge], &id, -0.3).is_err());
     // An 80 degree corner at one end (the other square): refused - only
     // a square or blunter corner is the run's own trim.
     let mut acute = Vec::new();
     walls(&[(-20.0, -20.0), (0.0, -20.0), (0.0, 20.0), (-19.696, 16.527)], 0.0, 10.0, false, &mut acute);
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&acute], -0.3).is_err());
+    assert!(east_on(&acute, 4, &east).is_err());
     // An inside corner at the run's end (the material goes on past it): refused.
     let mut ell = Vec::new();
     walls(&[(-20.0, -20.0), (0.0, -20.0), (0.0, 20.0), (20.0, 20.0), (20.0, 40.0), (-20.0, 40.0)], 0.0, 10.0, false, &mut ell);
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&ell], -0.3).is_err());
+    assert!(east_on(&ell, 6, &east).is_err());
     // The same straight wall going on past the run's end: refused.
     let half = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 0.0)];
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&half), &[&part], -0.3).is_err());
+    assert!(east_on(&part, 4, &half).is_err());
 }
 
 #[test]
-fn a_facet_on_the_corner_ray_that_faces_back_at_the_run_is_not_the_corner() {
+fn a_facet_on_the_corner_ray_not_joined_to_the_corner_wall_is_another_wall() {
     // A's square outside corner at the east run's north end exempts the
     // corner wall (y 20, faced +y, away from the run). A facet on the same
-    // ray 0.005 mm off it, faced -y (back toward the run), stands 0.3 mm
-    // from the run's end: another wall, refused by name.
+    // ray 0.005 mm off it, of the corner wall's own face but joined to it
+    // along no edge, stands 0.3 mm from the run's end: another wall, faced
+    // back toward the run or the corner wall's way out.
     let mut part = Vec::new();
     walls(&rect(-20.0, -20.0, 0.0, 20.0), 0.0, 10.0, false, &mut part);
     let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&part], -0.3).is_ok());
     let (p, q, r, s) = (Point3::new(-0.3, 20.005, 0.0), Point3::new(-5.0, 20.005, 0.0), Point3::new(-5.0, 20.005, 10.0), Point3::new(-0.3, 20.005, 10.0));
-    let mut back = part.clone();
-    back.push(Triangle::new(p, r, q));
-    back.push(Triangle::new(p, s, r));
-    assert!(back[back.len() - 1].normal().y < -0.99, "{:?}", back[back.len() - 1].normal());
-    let e = undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&back], -0.3).expect_err("faces back at the run");
-    assert!(e.to_string().contains("a wall that was not picked"), "{e}");
-    // The same facet faced +y, the corner wall's way out, is the corner's.
-    let mut out = part;
-    out.push(Triangle::new(p, q, r));
-    out.push(Triangle::new(p, r, s));
-    assert!(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&out], -0.3).is_ok());
+    for (tag, one, two) in [("back", Triangle::new(p, r, q), Triangle::new(p, s, r)), ("out", Triangle::new(p, q, r), Triangle::new(p, r, s))] {
+        let mut f = part.clone();
+        f.extend([one, two]);
+        let mut faces = per_wall(4);
+        faces.push((8..10, 0, 2));
+        let id = ident(10, 2..4, &faces);
+        not_picked(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&f], &id, -0.3), tag);
+    }
+    part.truncate(8);
+    assert!(east_on(&part, 4, &east).is_ok());
 }
 
 /// Stretches `(east, west)` of the line y `y`, faced +y, Z 0 to 10.
@@ -187,9 +218,10 @@ fn north(y: f64, spans: &[(f64, f64)], f: &mut Vec<Triangle>) {
     }
 }
 
-/// A's east wall (x 0, y -20 to 20, faced +x), Z 0 to 10, and `spans` of
-/// the line y 20 faced +y; the east run picked, at -0.3.
-fn east_run(spans: &[(f64, f64)], others: &[&[Triangle]]) -> Result<(), GenError> {
+/// A's east wall (x 0, y -20 to 20, faced +x), Z 0 to 10, picked, and
+/// `spans` of the line y 20 faced +y, all of face `north` (`None`: a soup);
+/// the east run picked, at -0.3.
+fn east_run_of(spans: &[(f64, f64)], others: &[&[Triangle]], north_face: Option<(u32, u32)>) -> Result<(), GenError> {
     let mut part = Vec::new();
     let (p, q, r, s) = (Point3::new(0.0, -20.0, 0.0), Point3::new(0.0, 20.0, 0.0), Point3::new(0.0, 20.0, 10.0), Point3::new(0.0, -20.0, 10.0));
     part.push(Triangle::new(p, q, r));
@@ -198,7 +230,16 @@ fn east_run(spans: &[(f64, f64)], others: &[&[Triangle]]) -> Result<(), GenError
     let mut solids: Vec<&[Triangle]> = vec![&part];
     solids.extend_from_slice(others);
     let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
-    undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &solids, -0.3)
+    let mut faces = vec![(0..2, 0, 0)];
+    if let Some((s, f)) = north_face {
+        faces.push((2..part.len(), s, f));
+    }
+    let id = ident(part.len(), 0..2, &faces);
+    super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &solids, &id, -0.3)
+}
+
+fn east_run(spans: &[(f64, f64)], others: &[&[Triangle]]) -> Result<(), GenError> {
+    east_run_of(spans, others, Some((0, 1)))
 }
 
 const NONE: &[Triangle] = &[];
@@ -209,18 +250,39 @@ fn not_picked(r: Result<(), GenError>, tag: &str) {
 }
 
 #[test]
-fn the_corner_wall_is_the_parts_own_wall_reached_facet_to_facet_from_the_corner() {
+fn the_corner_wall_is_the_picks_solid_reached_along_edges_within_its_face() {
     // #8172 pre-check case B: a 0.05 mm stub at the run's north corner,
     // then a gap, then a wall on the same ray faced the same way: across
     // the gap it is another wall, 0.15 mm off the run's end.
     not_picked(east_run(&[(0.0, -0.05), (-0.15, -5.0)], &[]), "gap 0.1");
     not_picked(east_run(&[(0.0, -0.05), (-0.055, -5.0)], &[]), "gap 0.005");
     not_picked(east_run(&[(-0.15, -5.0)], &[]), "no corner facet at all");
-    // The same wall in touching pieces (and a gap of float noise) is one
-    // wall, the corner's own: the run trims it.
+    // The same wall in pieces joined along edges (within 1 um) is one
+    // face, the corner's own: the run trims it.
     assert!(east_run(&[(0.0, -0.05), (-0.05, -0.15), (-0.15, -5.0)], &[]).is_ok());
     assert!(east_run(&[(0.0, -0.05), (-0.0505, -5.0)], &[]).is_ok());
     assert!(east_run(&[(0.0, -5.0)], &[]).is_ok());
+    // A soup, another solid: not the corner. Two faces of one solid: the
+    // corner is its own face only.
+    not_picked(east_run_of(&[(0.0, -5.0)], &[], None), "soup");
+    not_picked(east_run_of(&[(0.0, -5.0)], &[], Some((1, 1))), "another solid");
+    let mut part = Vec::new();
+    let (p, q, r, s) = (Point3::new(0.0, -20.0, 0.0), Point3::new(0.0, 20.0, 0.0), Point3::new(0.0, 20.0, 10.0), Point3::new(0.0, -20.0, 10.0));
+    part.extend([Triangle::new(p, q, r), Triangle::new(p, r, s)]);
+    north(20.0, &[(0.0, -0.05), (-0.05, -5.0)], &mut part);
+    let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
+    let id = ident(6, 0..2, &[(0..2, 0, 0), (2..4, 0, 1), (4..6, 0, 2)]);
+    not_picked(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&part], &id, -0.3), "a second face");
+    // A corner wall of the pick's solid that meets the run's end below the
+    // picked wall (Z 0 to 4.9 under a wall from Z 5), joined to it along no
+    // edge, is not the corner.
+    let mut low = Vec::new();
+    let (p, q, r, s) = (Point3::new(0.0, -20.0, 5.0), Point3::new(0.0, 20.0, 5.0), Point3::new(0.0, 20.0, 10.0), Point3::new(0.0, -20.0, 10.0));
+    low.extend([Triangle::new(p, q, r), Triangle::new(p, r, s)]);
+    let (p, q, r, s) = (Point3::new(0.0, 20.0, 0.0), Point3::new(-5.0, 20.0, 0.0), Point3::new(-5.0, 20.0, 4.9), Point3::new(0.0, 20.0, 4.9));
+    low.extend([Triangle::new(p, q, r), Triangle::new(p, r, s)]);
+    let id = ident(4, 0..2, &[(0..2, 0, 0), (2..4, 0, 1)]);
+    not_picked(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&low], &id, -0.3), "below, at a point");
 }
 
 #[test]
@@ -289,34 +351,38 @@ fn bands(zs: &[(f64, f64)]) -> Vec<Triangle> {
 fn a_flush_wall_of_another_body_or_part_under_the_pick_is_not_the_picks_own() {
     // #8172 pre-read finding 1: B, a second body of the same model with
     // A's outline, Z 0 to 5 under A (Z 6 to 10). Its walls lie on the pick
-    // in plan, so they read as the pick's own, and the undersize cuts B's
-    // unpicked wall by the full undersize: another wall, refused by name.
+    // in plan; only A's were picked: another wall, refused by name.
     let a = ring(&rect(-20.0, -20.0, 0.0, 20.0));
     let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
     let two = bands(&[(6.0, 10.0), (0.0, 5.0)]);
-    not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&two], -0.3), "ring, B a body");
-    not_picked(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&two], -0.05), "edge, B a body");
+    let only_a = |n: usize, picked: std::ops::Range<usize>| ident(n, picked, &[]);
+    not_picked(super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&two], &only_a(16, 0..8), -0.3), "ring, B a body");
+    not_picked(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&two], &only_a(16, 2..4), -0.05), "edge, B a body");
     // Finding 2: B a kept or neighbour part (A Z 5 to 10).
     let (top, under) = (bands(&[(5.0, 10.0)]), bands(&[(0.0, 5.0)]));
     not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&top, &under], -0.3), "B kept");
     not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&top, NONE, &under], -0.3), "B neighbour");
     // B below the path is not read.
-    assert!(undersize_wall_isolation(&at(5.5), std::slice::from_ref(&a), &[], &[&two], -0.3).is_ok());
-    // #8172 round 9: B touching A (Z 0 to 5 under Z 5 to 10) is another
-    // body too: in a soup (no solids known), as a second solid, and on the
-    // ring or the edge.
+    assert!(super::undersize_wall_isolation(&at(5.5), std::slice::from_ref(&a), &[], &[&two], &only_a(16, 0..8), -0.3).is_ok());
+    // B touching A (Z 0 to 5 under Z 5 to 10): in a soup, as a second solid
+    // and as a second face of one solid, on the ring or the edge.
     let touching = bands(&[(5.0, 10.0), (0.0, 5.0)]);
-    let n = touching.len() / 2;
-    for (bodies, tag) in [(vec![], "soup"), (vec![0..n, n..2 * n], "two solids")] {
-        let r = super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&touching], &bodies, -0.3);
+    let solid = |s: u32, f0: u32| (0..4).map(move |i| (8 * s as usize + 2 * i..8 * s as usize + 2 * i + 2, s, f0 + i as u32));
+    let soup = ident(16, 0..8, &[]);
+    let solids = ident(16, 0..8, &solid(0, 0).chain(solid(1, 0)).collect::<Vec<_>>());
+    let faces: Vec<_> = solid(0, 0).chain(solid(1, 4).map(|(r, _, f)| (r, 0, f))).collect();
+    let two_faces = ident(16, 0..8, &faces);
+    for (id, tag) in [(&soup, "soup"), (&solids, "two solids"), (&two_faces, "two faces")] {
+        let r = super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&touching], id, -0.3);
         not_picked(r, &format!("ring, B touching, {tag}"));
-        let r = super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&touching], &bodies, -0.3);
+        let r = super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&touching], id, -0.3);
         not_picked(r, &format!("edge, B touching, {tag}"));
     }
-    // One solid's wall in stacked pieces is one wall, the pick's own.
-    let mut one = touching.clone();
-    walls(&rect(100.0, 100.0, 110.0, 110.0), 0.0, 10.0, false, &mut one);
-    let bodies = [0..2 * n, 2 * n..one.len()];
-    assert!(super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&one], &bodies, -0.3).is_ok());
-    assert!(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&one], &bodies, -0.3).is_ok());
+    // One face of one solid in stacked pieces is one wall, the pick's own,
+    // reached along the shared edge at Z 5 from the picked facets only.
+    let one: Vec<_> = solid(0, 0).chain(solid(1, 0).map(|(r, _, f)| (r, 0, f))).collect();
+    assert!(super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&touching], &ident(16, 0..8, &one), -0.3).is_ok());
+    assert!(super::undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&touching], &ident(16, 3..4, &one), -0.3).is_ok());
+    // Nothing picked: nothing is the pick's own.
+    not_picked(super::undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&touching], &ident(16, 0..0, &one), -0.3), "none picked");
 }

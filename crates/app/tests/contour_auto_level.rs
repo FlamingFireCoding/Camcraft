@@ -34,6 +34,8 @@ mod wall_stock_include;
 mod wall_stock_thin;
 #[path = "contour_auto_level/wall_stock_wedge.rs"]
 mod wall_stock_wedge;
+#[path = "contour_auto_level/wall_stock_identity.rs"]
+mod wall_stock_identity;
 
 use common::solid_part::{P2, cap, circle, plate, plate_cell, rect, walls};
 use flecs_ecs::prelude::World;

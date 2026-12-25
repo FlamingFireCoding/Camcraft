@@ -89,6 +89,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         fixture_meshes,
         rotary_axis: (rotary_axis, a_turn_short),
         part_solid,
+        undersize_ident,
         around_part,
         mut keep_parts,
         keep_bodies,
@@ -971,7 +972,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         lk = cp.links;
                     }
                     tabs_cut = cut_tabs;
-                    let (solid, others) = ((&m_gen.facets[..], &m_gen.bodies[..]), [&keep_parts[..], &neighbour_parts[..]]);
+                    let (solid, others) = ((&m_gen.facets[..], &m_gen.bodies[..], &undersize_ident), [&keep_parts[..], &neighbour_parts[..]]);
                     super::contour_sketch_open::undersize_pick(part_solid, &picked, &path, solid, others, d * 0.5, *stock_to_leave)?; // #8172
                     path.notes.extend(limit_note);
                     (region, path)

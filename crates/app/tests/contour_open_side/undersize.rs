@@ -8,12 +8,31 @@
 //! Provenance: our own block fixture; a negative wall allowance of
 //! published CAM practice. No vendor material consulted.
 
+use std::sync::Arc;
+
+use camcraft_app::geometry::Triangle;
+use camcraft_app::geometry::source_faces::{FaceName, SourceFaces};
+
 use super::*;
+
+/// [`block_world`]'s block carrying its face record (each side one face):
+/// the undersize reads the pick's own wall by face identity.
+fn faced_block_world() -> World {
+    let mesh = cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 10.0));
+    let side = |t: &Triangle| {
+        let n = t.normal();
+        [n.x, n.y, n.z].iter().position(|v| v.abs() > 0.5).map_or(0, |i| 2 * i + usize::from(n.x + n.y + n.z > 0.0))
+    };
+    let tri_face: Vec<u32> = mesh.facets.iter().map(|t| side(t) as u32).collect();
+    let names = (0..6).map(|i| FaceName { name: format!("F{i}"), verified: true, former: None }).collect();
+    let faces = Arc::new(SourceFaces::from_tri_face(&tri_face, names).expect("a name per face"));
+    world_with(Some(ImportModel::from_mesh("part", mesh).with_source_faces(Some(faces))), 0.0, 10.0)
+}
 
 #[test]
 fn an_open_edge_of_a_part_takes_an_undersize_wall_on_its_air_side() {
     let leave = -0.05;
-    let world = block_world();
+    let world = faced_block_world();
     let mut h = History::default();
     let mut params = contour(10.0, 0.0, Side::Auto);
     if let OpParams::Contour { stock_to_leave, .. } = &mut params {

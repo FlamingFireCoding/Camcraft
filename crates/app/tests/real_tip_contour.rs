@@ -362,12 +362,13 @@ fn the_same_contour_pushed_into_the_floor_still_convicts() {
     }
 
     // (2) The app never lets the op itself get there, which is why (1)
-    // drives the path by hand. #8172: a negative stock to leave on the
-    // part moves the wall only - the ring still ends at the wall's foot,
-    // never in the fillet or the plate, and stays clean.
-    let (path, warns) = generate(-0.5);
-    assert!((deepest(&path) - FOOT).abs() < 1e-9, "an undersize wall moves no floor: {:?}", path.notes);
-    assert_eq!(gouged_moves(&warns), Vec::<usize>::new(), "{warns:?}");
+    // drives the path by hand. #8172: a negative stock to leave on a part
+    // that carries no face record cuts nothing beyond the picked facets -
+    // the boss's other wall facets refuse it by name.
+    let (world, mut h) = world_with(BULL);
+    h.execute(&world, CreateOperation::new(&world, "C1", BULL, boss_top(&world), contour_op(-0.5)).expect("create"));
+    let err = GenerateOperation::new(&world, "C1").err().map(|e| format!("{e:?}")).unwrap_or_default();
+    assert!(err.contains("undersize wall") && err.contains("carries no face record"), "{err}");
     // A Bottom below the floor is held by the ladder: the ring still
     // ends at the wall's foot, never in the plate, and stays clean.
     let (world, mut h) = world_with(BULL);

@@ -54,32 +54,43 @@
    - **Isolation** (`machining2d::undersize_wall_isolation`): no wall
      facet of the part or of a kept or neighbour part (item 4) that
      reaches above the lowest point of the path stands within
-     `2u + 0.02` mm of a picked wall, unless it is that wall's own (within
-     0.01 mm of it, of the part itself, and one wall of one body, facet to
-     facet along a shared edge longer than 1 um - a shared point is not
-     contact; a kept or neighbour part's wall, or a second body's or
-     face's wall flush with the pick - such as a body under the picked one
-     with the same outline, touching it or not - is another wall and
-     refuses, and the refusal names that body's wall). The body is the
-     part's solid as the slicers read it (the STEP reader's solids); a
-     part read as one soup of facets has no known bodies, so there a
-     facet that stands on another across a seam (one wholly above it, one
-     wholly below, as two bodies stacked flush meet, with caps between or
-     none) is another wall too; a wall face's own diagonal is not such a
-     seam. A pick also may not face itself across less than `2u + 0.03`
-     mm of its own material - a fin, a neck or a sharp tip of the picked
-     wall, which the undersize on both sides would thin through or remove:
-     it refuses naming "the picked wall's own far side" (a slot picked from
-     inside faces itself across air and is cut). And no two separate picks stand within `2u + 0.03`
-     mm of each other. Flat facets (floors and tops) are the floor law's
-     (item 2), not walls. The one exception is the upright wall that meets
-     the end of a picked open run at a square or blunter outside corner:
-     the undersize trims its end, which the cut of the run itself needs.
-     That wall is the part's own: the facet at the corner, and each facet
-     on its line, faced its way, that it reaches facet to facet (each
-     within 1 um of the last in the wall's plane). A kept or neighbour
-     part's wall at the corner, or a wall on the same line across a gap,
-     is another wall and refuses (the pre-check's cases A to D).
+     `2u + 0.02` mm of a picked wall, unless it is that wall's own. The
+     pick's own wall is read by **identity**, never guessed from the
+     geometry (`machining2d::PickIdentity`, built by
+     `operation::undersize_identity` from the pick records): the facets
+     the user picked - the facets on both sides of each edge of a picked
+     chain, the facet across each boundary edge of a picked face, a picked
+     patch's facets - and, where the model carries a face record (the
+     B-rep face table of a STEP import, the face record of a SolidCraft
+     import, `pick::source_partition`), the facets reached from them along
+     shared edges (both ends within 1 um) within the same source face of
+     the same solid (`mesh_solids`). Each own facet also lies within 0.01
+     mm of the picked outline. A model with no face record (STL, OBJ, a
+     record made stale) is a soup: nothing beyond the picked facets
+     themselves is the pick's own, so the other facets of a picked wall,
+     and every other wall near it, refuse by name ("the model carries no
+     face record"). A patch names its facets only where all carry a record
+     of one solid. A kept or neighbour part's wall is never the pick's.
+     A pick also may not face itself across its own material - a fin, a
+     neck or a sharp tip of the picked wall, which the undersize on both
+     sides would thin through or remove: two own facets that face apart
+     (normals more than 1e-6 past square, each behind the other) and stand
+     less than `2u + 0.03` mm apart refuse naming "the picked wall's own
+     far side"; two that meet at a corner of interior angle θ refuse only
+     when the undersize's offsets meet more than `2u + 0.03` from it
+     (`u / sin(θ/2)`, a corner sharper than about 57 degrees at -0.3), so
+     a square corner stored as f32 and an 85 degree corner are cut (a slot
+     picked from inside faces itself across air and is cut). And no two
+     separate picks stand within `2u + 0.03` mm of each other. Flat facets
+     (floors and tops) are the floor law's (item 2), not walls. The one
+     exception is the upright wall that meets the end of a picked open run
+     at a square or blunter outside corner: the undersize trims its end,
+     which the cut of the run itself needs. That wall is a corner facet of
+     the pick's own solid that shares an edge with the pick's own wall, and
+     each facet on its line, faced its way, reached from it along shared
+     edges within its source face; only on a model with a face record. A
+     kept or neighbour part's wall, another solid's, another face's, or a
+     wall on the same line across a gap is another wall and refuses.
      A refusal names "a wall that was not picked" or "another picked
      wall", the point, and the deepest stock that would pass.
    - **Reach** (`machining2d::undersize_pick_refusal`): the whole path -
@@ -117,9 +128,11 @@
    undersize opens room the pick lacks at 0) is cut.
    The scope is deliberately conservative: the PR's goal is a correct
    undersize on the plain pick (a face, ring or edge whose wall stands
-   clear of every other wall), not every pick. These now refuse by name
-   where the PR used to plan them: a wall, of any kind and picked or not,
-   within `2u + 0.02` mm of the pick above the path's floor (the thin wall
+   clear of every other wall) of a model that carries a face record, not
+   every pick. A picked wall of a soup refuses (its facets beyond the
+   picked ones are not known to be the pick's). These also refuse by
+   name: a wall, of any kind and picked or not, within `2u + 0.02` mm of
+   the pick above the path's floor (the thin wall
    to a hole, slot or pocket; a face whose hole ring stands that near its
    outer ring; a boss, ledge or neighbour part that near); a fillet,
    chamfer, draft or other sloped facet beside the picked wall; an acute
@@ -212,6 +225,14 @@ keeps a reported undersize from hiding a real floor gouge.
   proof is one inequality; it refuses some picks the clipped skin would
   have cut (a wall within `2u + 0.02` that the tool never reaches at
   that height), and that is accepted.
+- Decide "the same wall" from the geometry (rounds 7 to 9: a wall within
+  the skin of the pick, joined facet to facet along an edge longer than
+  1 um, of one body by the solid ranges, with a soup's seams read as
+  stacked bodies): each round left a hole - a point contact, a selection
+  of two models whose per-model ranges read as solids, a sloped seam -
+  where a second body flush with the pick was cut by the full undersize.
+  The identity of the pick and of the face record cannot be fooled by the
+  shape. It refuses every picked wall of a soup, which main refused too.
 - Judge the Reach law's cut by its area (round 6, at most 1e-4 mm^2 a
   height) or by an erosion of about 1 um: a tip entered `e` deep at a
   half angle `a` has an area of `e^2 tan a` and survives an erosion `t`

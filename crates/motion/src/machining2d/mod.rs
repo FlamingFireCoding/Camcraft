@@ -274,7 +274,7 @@ pub use contour_chain_room::{
 pub use contour_run_offset::{bridged_mouth_note, offset_run_side, offset_run_side_bridging, SideOffset};
 pub use contour_run_side::{contour_open_run, SectionAt};
 pub use contour_undersize_reach::{undersize_pick_refusal, undersize_whole_refusal};
-pub use contour_undersize_isolation::undersize_wall_isolation;
+pub use contour_undersize_isolation::{undersize_wall_isolation, PickIdentity};
 pub use contour_params::UNDERSIZE_GOUGE_TOL;
 pub use contour_run_stock::contour_open_run_sided;
 pub use contour_link::DEFAULT_LEVEL_RAMP_ANGLE;
