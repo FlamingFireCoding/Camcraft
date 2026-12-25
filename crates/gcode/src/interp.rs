@@ -13,7 +13,7 @@ use crate::domain::{check_feed, check_len, check_options};
 use crate::lexer::{ParsedLine, tokenize, tokenize_line};
 use crate::section::SectionBuilder;
 use crate::types::{
-    DwellEvent, GcodeError, LineMap, ModalState, MotionMode, MoveLine,
+    DwellEvent, FeedMode, GcodeError, LineMap, ModalState, MotionMode, MoveLine,
     ParseOptions, ParsedProgram, ParsedSection, PathControlMode, ProgramEnd, StopEvent,
 };
 
@@ -91,7 +91,7 @@ impl<'a> Interpreter<'a> {
             .saturating_add(self.cycle_move_overhead)
     }
 
-    fn step_block(&mut self, b: &DecodedBlock) -> Result<(), GcodeError> {
+    pub(crate) fn step_block(&mut self, b: &DecodedBlock) -> Result<(), GcodeError> {
         let line = b.line;
         if self.ended.is_some() {
             if b.is_percent || !b.has_executable_words() {
@@ -154,6 +154,10 @@ impl<'a> Interpreter<'a> {
             self.modal.units = Some(u);
         }
         if let Some(fm) = b.feed_mode {
+            // An F of one mode says nothing in the other.
+            if fm != self.modal.feed_mode {
+                self.modal.feed_rate_mm_min = None;
+            }
             self.modal.feed_mode = fm;
         }
         if let Some(pl) = b.plane {
@@ -210,8 +214,11 @@ impl<'a> Interpreter<'a> {
                     message: format!("feed rate F ({f}) must be positive"),
                 });
             }
-            let u = self.require_unit(line)?;
-            self.modal.feed_rate_mm_min = Some(check_feed(line, scale_rate(f, u))?);
+            // Under G93 it holds for its own block only (`line_feed`).
+            if self.modal.feed_mode == FeedMode::PerMinute {
+                let u = self.require_unit(line)?;
+                self.modal.feed_rate_mm_min = Some(check_feed(line, scale_rate(f, u))?);
+            }
         }
         if let Some(s) = b.s {
             if !s.is_finite() || s < 0.0 {
@@ -230,6 +237,13 @@ impl<'a> Interpreter<'a> {
     }
 
     pub(crate) fn require_feed(&self, line: usize, what: &str) -> Result<f64, GcodeError> {
+        if self.modal.feed_mode == FeedMode::InverseTime {
+            return Err(GcodeError::UnsupportedCode {
+                line,
+                code: "G93".to_string(),
+                reason: format!("{what} under G93 (inverse time) is not read; only a G1 line in the work offset is"),
+            });
+        }
         self.modal
             .feed_rate_mm_min
             .filter(|f| f.is_finite() && *f > 0.0)
@@ -287,14 +301,7 @@ fn scale_rate(v: f64, unit: Unit) -> f64 {
 }
 
 pub fn interpret(program: &str, options: &ParseOptions) -> Result<ParsedProgram, GcodeError> {
-    check_options(options)?;
-    let lines = tokenize(program)?;
-    let mut interp = Interpreter::new(options, None);
-    for parsed in &lines {
-        interp.step_line(parsed)?;
-    }
-    interp.comp_end(lines.last().map_or(0, |l| l.line))?;
-    Ok(interp.finish())
+    run(program, options, None)
 }
 
 pub(crate) fn interpret_bounded(
@@ -302,16 +309,35 @@ pub(crate) fn interpret_bounded(
     options: &ParseOptions,
     max_moves: usize,
 ) -> Result<ParsedProgram, GcodeError> {
+    run(program, options, Some(max_moves))
+}
+
+fn run(
+    program: &str,
+    options: &ParseOptions,
+    max_moves: Option<usize>,
+) -> Result<ParsedProgram, GcodeError> {
     check_options(options)?;
-    let mut interp = Interpreter::new(options, Some(max_moves));
+    let mut interp = Interpreter::new(options, max_moves);
     let mut line = 0;
-    for (index, raw) in program.lines().enumerate() {
-        line = index + 1;
-        interp.step_line(&tokenize_line(line, raw)?)?;
-        check_move_budget(line, interp.move_work(), max_moves)?;
+    if crate::subprogram::needed(program, options) {
+        line = crate::subprogram::execute(&mut interp, program)?;
+    } else if let Some(limit) = max_moves {
+        for (index, raw) in program.lines().enumerate() {
+            line = index + 1;
+            interp.step_line(&tokenize_line(line, raw)?)?;
+            check_move_budget(line, interp.move_work(), limit)?;
+        }
+    } else {
+        for parsed in tokenize(program)? {
+            line = parsed.line;
+            interp.step_line(&parsed)?;
+        }
     }
     interp.comp_end(line)?;
-    check_move_budget(line, interp.move_work(), max_moves)?;
+    if let Some(limit) = interp.max_moves {
+        check_move_budget(line, interp.move_work(), limit)?;
+    }
     Ok(interp.finish())
 }
 

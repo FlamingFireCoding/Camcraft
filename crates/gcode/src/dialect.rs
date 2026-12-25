@@ -41,6 +41,9 @@ impl DwellUnit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dialect {
     pub name: String,
+    /// Local O programs and bounded Macro B (see [`crate::parse_with`]).
+    /// Only the FANUC preset enables this subset.
+    pub local_subprograms: bool,
     pub default_arc_center: ArcCenterMode,
     pub default_unit: Option<Unit>,
     pub cycle_dwell_unit: DwellUnit,
@@ -94,6 +97,7 @@ impl Dialect {
     pub fn rs274() -> Self {
         Self {
             name: "rs274".to_string(),
+            local_subprograms: false,
             default_arc_center: ArcCenterMode::Incremental,
             default_unit: None,
             cycle_dwell_unit: DwellUnit::Seconds,
@@ -117,6 +121,7 @@ impl Dialect {
     pub fn fanuc() -> Self {
         Self {
             name: "fanuc".to_string(),
+            local_subprograms: true,
             cycle_dwell_unit: DwellUnit::Milliseconds,
             tap_dwell: true,
             g4_dwell_unit: DwellUnit::Milliseconds,
@@ -256,6 +261,13 @@ pub struct IndexedA {
 pub struct ParseOptions {
     /// The machine's indexed A axis (#5091). `None`: every A, B or C word is refused by line.
     pub indexed_a: Option<IndexedA>,
+    /// The axis of [`Self::indexed_a`] also turns while the tool moves (#2224): an A word is read
+    /// beside X, Y and Z on a `G0` or `G1` block, and `G93` is read. All axes of a block start and
+    /// end together, also in a rapid. Each section then states its [`ParsedSection::a_angles`],
+    /// and an A block is a motion, not an index.
+    ///
+    /// [`ParsedSection::a_angles`]: crate::types::ParsedSection::a_angles
+    pub continuous_a: bool,
     /// Machine M codes that move no axis (a clamp, a door, a conveyor signal).
     /// Each listed code on a block is kept as a [`crate::types::PassiveMEvent`] and moves nothing.
     /// A code that the parser reads itself, or M98/M99, is refused as a value.
