@@ -14,7 +14,9 @@ fn is_setup_probe(world: &World, op_name: &str) -> bool {
     !op_name.is_empty() && crate::model::find_by_name(world, op_name).is_some_and(|e| crate::model::operation_meta_of(world, &e).setup_work_offset_probe)
 }
 
-/// Give the setup probe its target, and raise the clearance over the stock.
+/// Give the setup probe its target, and raise the clearance over all the stock
+/// that stands in the setup, beside the own block too (#8908): the tool goes
+/// down to the clearance where the setup before it ended, then across.
 /// Returns the highest top of the stock where cuts stand behind a clip: the
 /// probe is judged on that stock, not on the uncut block of its setup.
 /// `incoming` is the stock carried in, and whether its grid is not to be read.
@@ -30,7 +32,8 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
             incoming.origin.as_deref().unwrap_or("prior setup")
         )));
     }
-    let standing = crate::rest::standing_stock(world, op_name, setup).map_err(refuse)?;
+    let crate::rest::Standing { grid: standing, round_top } = crate::rest::standing_stock(world, op_name, setup).map_err(refuse)?;
+    let mut over = |top: f64| *clearance = clearance.max(top.max(round_top.unwrap_or(top)) + 25.0);
     let highest = |grid: &Dexel| {
         let cols = Columns::of_grid(grid);
         let tops = (0..cols.ny()).flat_map(|iy| (0..cols.nx()).map(move |ix| (ix, iy))).map(|(ix, iy)| cols.top_at(ix, iy));
@@ -51,7 +54,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         let top_z = top_at(&grid, cx, cy, bmin.z)
             .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
         *target = [cx, cy, top_z];
-        *clearance = clearance.max(top_z + 25.0);
+        over(highest(&grid).max(top_z));
         return Ok(judged);
     }
     let (mut at, stock_top) = crate::commands::setup_probe::stock_surface_target(world, setup).map_err(refuse)?;
@@ -62,9 +65,10 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         let top = top_at(&grid, at[0], at[1], floor)
             .ok_or_else(|| refuse(format!("no stock stands at the probe center ({:.2}, {:.2}) after the cuts before this setup", at[0], at[1])))?;
         at[2] = at[2].min(top);
+        over(highest(&grid));
         judged = Some(highest(&grid).min(stock_top));
     }
     *target = at;
-    *clearance = clearance.max(stock_top + 25.0);
+    over(stock_top);
     Ok(judged)
 }

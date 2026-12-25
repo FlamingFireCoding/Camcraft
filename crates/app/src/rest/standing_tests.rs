@@ -92,3 +92,54 @@ fn a_height_from_before_the_empty_setup_was_read_is_stale_and_does_not_post() {
     let why = crate::posting::post_setup_unwritten(&back).map(|_| ()).expect_err("the old height is not posted");
     assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
 }
+
+/// A probe path from before #8908 has its clearance at 45, in the block of 50 that
+/// stands round the block of its setup. It must not post.
+#[test]
+fn a_clearance_from_before_the_stock_beside_the_block_was_read_is_stale() {
+    let (world, mut h) = job();
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 80.0, dy: 80.0, dz: 50.0 }, Default::default()).expect("a high block"));
+    let e = model::find_by_name(&world, "ProbeWCS1").expect("the probe");
+    let stamp_before = |at_fault: bool| {
+        BEFORE_8908.set(at_fault);
+        let mut op = model::operation_of(&world, &e).expect("op");
+        op.stamp = crate::operation::current_stamp(&world, &op.tool, &op.src, &op.params, "ProbeWCS1", op.setup.as_deref());
+        e.entity_view(&world).set(op);
+        let status = status_of(&world, &e);
+        BEFORE_8908.set(false);
+        status
+    };
+    assert_eq!(stamp_before(true), OpStatus::Ok, "the version before #8908 takes its own path as current");
+    assert_eq!(status_of(&world, &e), OpStatus::Stale);
+    let why = crate::posting::post_setup_unwritten(&world).map(|_| ()).expect_err("the low clearance is not posted");
+    assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
+}
+
+/// The same for a stock that Setup2 takes with a cut in it: its middle can be lower
+/// than its rim. With no cut, and with no higher block, no stamp moves.
+#[test]
+fn only_a_probe_whose_clearance_can_rise_moves_its_stamp() {
+    let stamps = |world: &World| {
+        let e = model::find_by_name(world, "ProbeWCS1").expect("the probe");
+        let op = model::operation_of(world, &e).expect("op");
+        [true, false].map(|before| {
+            BEFORE_8908.set(before);
+            let stamp = crate::operation::current_stamp(world, &op.tool, &op.src, &op.params, "ProbeWCS1", op.setup.as_deref());
+            BEFORE_8908.set(false);
+            assert!(stamp.is_some());
+            stamp
+        })
+    };
+    let (world, mut h) = job();
+    let [before, now] = stamps(&world);
+    assert_eq!(before, now, "blocks of one height");
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup4", StockSource::FromPrevious).expect("takes the stock"));
+    let [before, now] = stamps(&world);
+    assert_ne!(before, now, "a carried stock with a cut in it");
+    for name in ["Drill1", "Drill3"] {
+        h.execute(&world, crate::commands::DeleteOperation::new(&world, name).expect("delete"));
+    }
+    let [before, now] = stamps(&world);
+    assert_eq!(before, now, "a carried stock with no cut");
+}

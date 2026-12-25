@@ -7,14 +7,15 @@
 //! operation (`OpParams::Probe`); G54..G59 work-offset semantics per
 //! RS-274 / ISO 6983.
 
-use flecs_ecs::prelude::World;
+use flecs_ecs::prelude::{Entity, World};
 
 use crate::commands::operation::{CreateOperation, DeleteOperation};
 use crate::commands::{Command, CommandError};
 use crate::model;
-use crate::operation::{Height, HeightReference, OpParams, SrcRef};
+use crate::cl::Toolpath;
+use crate::operation::{Height, HeightReference, OpParams, ResolvedHeights, SrcRef, resolve_params};
 use crate::probing::{ProbeDir, ProbeMode};
-use crate::schema::OperationMeta;
+use crate::schema::{Operation, OperationMeta};
 use crate::{setup, setup_stock};
 use crate::tools::ToolKind;
 
@@ -95,6 +96,22 @@ pub(crate) fn stock_surface_target(
             format!("stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")
         })?;
     Ok(([cx, cy, hit], stock_box.max.z))
+}
+
+/// The heights that the post states for `op`. The setup probe starts over all the
+/// stock that stands in its setup (#8908), which can be over its own clearance, and
+/// a post goes down to the stated clearance, then across at it. So the clearance is
+/// the start of its path.
+///
+/// # Errors
+/// A height that does not resolve.
+pub(crate) fn posted_heights(world: &World, entity: &Entity, op: &Operation, path: &Toolpath) -> Result<ResolvedHeights, String> {
+    let mut heights = resolve_params(world, op.setup.as_deref(), Some(&op.src), &op.params)?;
+    if model::operation_meta_of(world, entity).setup_work_offset_probe && matches!(op.params, OpParams::Probe { .. }) {
+        let start = path.start().map(|p| p.z).filter(|z| z.is_finite());
+        heights.clearance = start.map_or(heights.clearance, |z| z.max(heights.clearance));
+    }
+    Ok(heights)
 }
 
 fn next_probe_name(world: &World) -> String {
