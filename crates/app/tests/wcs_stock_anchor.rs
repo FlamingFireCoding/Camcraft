@@ -5,7 +5,8 @@
 //!
 //! Gate map (#8281): covers app::wcs_stock_anchor, app::commands::set_wcs
 //! (SetWcsOrigin), app::commands::set_stock (SetStock), app::project,
-//! app::mcp::setup_tools (set_wcs), app::mcp::stock_tools (set_stock).
+//! app::mcp::setup_tools (set_wcs), app::mcp::stock_tools (set_stock), and
+//! the carried follow scope of app::commands::setup_align (AlignPartToSetup).
 //! Lane shape (M4.4): all tests here run in seconds.
 
 use flecs_ecs::prelude::World;
@@ -238,4 +239,44 @@ fn a_carried_stock_corner_is_placed_on_the_material_and_not_anchored() {
 
     h.execute(&world, SetWcsOrigin::on_stock_point(&world, Some("Setup1"), [0, 0, 2], IDENTITY_Q).expect("own corner"));
     assert_eq!(wcs_stock_anchor::of_setup(&world, Some("Setup1")).map(|a| a.cell), Some([0, 0, 2]), "own stock anchors");
+}
+
+/// #8281 (the review of `9de7720758`): the carried follow law on the
+/// align path. A setup linked relative to another (#316) is carried by
+/// its parent's alignment change, and its own stock re-fits with it. An
+/// origin anchored on that stock moves to the same point of the re-fitted
+/// box, in the same undo step. The test fails when the carried setups
+/// leave the follow scope of `AlignPartToSetup`: the origin stays.
+#[test]
+fn a_linked_setup_s_anchored_origin_follows_the_re_fitted_stock_of_a_turn() {
+    use camcraft_app::commands::{AlignPartToSetup, CreateSetup, ImportModel, SetSetupRelative};
+    use camcraft_app::geometry::cube;
+    let world = new_world();
+    let mut h = History::default();
+    // One part and one stock: the carried stock follows only with a
+    // single part in the document (commands::align_stock).
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::ZERO, Point3::new(100.0, 60.0, 20.0))));
+    let at = Location { pos: Point3::new(50.0, 30.0, 10.0), ..Location::default() };
+    let block = |dz| StockShape::Box { dx: 100.0, dy: 60.0, dz };
+    h.execute(&world, SetStock::new(&world, block(20.0), at).expect("stock 20"));
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+    h.execute(&world, SetWcsOrigin::on_stock_point(&world, Some("Setup1"), [0, 0, 2], IDENTITY_Q).expect("anchored on Setup1"));
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+    // The datum copy keeps the anchor on the copied stock; the link
+    // (#316) makes Setup2 carry the alignment changes of Setup1.
+    assert_eq!(wcs_stock_anchor::of_setup(&world, Some("Setup2")).map(|a| a.cell), Some([0, 0, 2]), "the datum copy keeps the anchor");
+    let link = SetSetupRelative::link(&world, "Setup2", "Setup1", [0.0, 0.0, 0.0]).expect("link");
+    h.execute(&world, link);
+    let origin = |w: &World| {
+        let e = camcraft_app::setup::wcs_entity(w, Some("Setup2")).expect("the setup's WCS");
+        let loc = model::transform_of(w, &e).expect("placed");
+        [loc.pos.x, loc.pos.y, loc.pos.z]
+    };
+    let before = origin(&world);
+    h.execute(&world, AlignPartToSetup::angles(&world, "Setup1", [90.0, 0.0, 90.0]).expect("part turn"));
+    let after = origin(&world);
+    assert!(!near(before, after), "the linked setup's anchored origin follows the re-fitted stock: {before:?} vs {after:?}");
+    assert!(h.undo(&world), "undo the turn");
+    let undone = origin(&world);
+    assert!(near(undone, before), "one undo returns the origin: {undone:?} vs {before:?}");
 }
