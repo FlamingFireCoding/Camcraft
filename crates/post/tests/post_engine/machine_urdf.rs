@@ -80,9 +80,8 @@ fn the_only_shipped_urdf_file_is_the_generic_vmc() {
         }
         let text = std::fs::read_to_string(&path).expect("machine text");
         let t = parse_mch_tree(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        if t.urdf.is_some() {
+        if let Some(s) = t.urdf.as_ref() {
             assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("generic-vmc.mch"), "{}: a second shipped URDF file is not pinned here", path.display());
-            let s = t.urdf.as_ref().expect("urdf");
             assert_eq!(s.file, "generic-vmc/generic-vmc.urdf");
             assert_eq!(
                 s.joints.iter().map(|j| (j.axis.as_str(), j.joint.as_str())).collect::<Vec<_>>(),

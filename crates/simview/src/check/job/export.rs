@@ -17,6 +17,8 @@ impl Temp {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
         let path = std::env::temp_dir().join(format!("camcraft-sim-job-{}-{t}-{n}", std::process::id()));
+        // The `mut` is for the unix mode call below; Windows never mutates the builder.
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut dir = std::fs::DirBuilder::new();
         // The job holds the project's geometry: only this user reads it.
         #[cfg(unix)]
