@@ -6,19 +6,33 @@ of the columns under the entries, `FreeColumns`, through a new entry point
 `emit_levels_proved`. `emit_levels` and `emit_plan` are unchanged and pass
 no proof.
 
-- The proof is a function `floor_at(xy, r) -> Option<f64>`, the cutter
-  radius `r` and a gap. The floor is the lowest setup Z that the tool tip
-  may reach on the straight way down over `xy` with no part of the tool
-  assembly touching the stock that is left after the earlier operations, a
-  jaw or a clamp. It is read over the whole tool, never at the point alone:
-  the highest obstacle under the cutter disc of radius `r` round `xy`, and
-  under the shank's and the holder's own discs, each lowered by its height
-  above the tip. The converter passes `r` to `floor_at` so that a recipe
+- The proof is a function `floor_at(xy, r) -> ColumnFloors`, the cutter
+  radius `r` and a gap. `ColumnFloors` has one floor for each part: the
+  cutter over the stock that is left after the earlier operations, the
+  cutter over the jaws and the clamps, the shank, and the holder. Each is
+  the lowest setup Z that the tool tip may reach on the straight way down
+  over `xy` with that part touching nothing, read over the part's whole
+  disc, never at the point alone, and lowered by the part's height above
+  the tip. The converter takes the highest of them
+  (`ColumnFloors::floor`). It passes `r` to `floor_at` so that a recipe
   cannot read the floor at the point by accident; a cutter radius that is
   not a positive finite number is refused by name (`BAD_FOOTPRINT`). `r`
   must be the full radius of the tool that the plan was built for: the
   entry does not keep its tool, so the converter cannot check it, and a
-  smaller `r` is a wrong proof. `None` means "not proved".
+  smaller `r` is a wrong proof.
+- For a part, `None` or NaN is "not proved", `-inf` is "read, and nothing
+  is there", and `+inf` is "no height is free". One part that is not proved
+  makes the whole column not proved, whatever the others say. The converter
+  joins the parts itself, so an unreadable stock cannot drop out of the
+  maximum and leave a proof that rests on the jaw alone.
+- The proof covers the rapid down and nothing else. The way under the feed
+  height is fed, through the floor when the plan goes under it. Under a
+  stock floor that is cutting; under a floor that a jaw or a clamp sets it
+  is a collision at feed, to the same points as without the proof. The
+  converter does not check it: the caller must check the fed part (the
+  approach, the descent and the cuts) against the fixtures. The floor is
+  read under the first point only, so a floor under a later approach point
+  is not seen.
 - With the proof, an entry goes from the height the tool comes in at (the
   clearance height, or the exit height of the level before when that is
   higher) straight down in rapid over its first point, to `floor + gap`, but never under that first
@@ -28,12 +42,14 @@ no proof.
   deep; the stock top bound keeps that rapid out of the stock too. The rest
   of the way down is fed, the approach included: over a proved column the
   approach is never a rapid, even above the clearance height, so no rapid
-  goes under `floor + gap`.
-- A floor above the height the tool comes in at says that the column is
+  down ends under `floor + gap`. The lateral rapid at the height the tool
+  comes in at is `main`'s; it can pass inside the gap, never under the
+  floor.
+- A floor above the height the tool comes in at, `+inf` included, says that the column is
   blocked there: the lateral rapid over it would already touch. The entry
   is refused by name (`COLUMN_BLOCKED`) rather than written.
-- Without the proof, with `None` or with a floor that is not a finite
-  number, the descent is the one of `main`: fed from the height the tool
+- Without the proof, with a part that is not proved, or with nothing under
+  any part (`-inf`), the descent is the one of `main`: fed from the height the tool
   comes in at. With a proved floor whose `floor + gap` is not under that
   height there is no rapid down, and the descent is fed from there. A gap that is not a positive
   finite number is refused by name (`BAD_FEED_GAP`).
@@ -67,12 +83,25 @@ moves in this PR (no app output change, no stamp salt).
   that reads the stock at the point puts the rapid inside the stock beside
   it (4 mm in the pre-review's case on a step). Dropped for the radius
   argument.
+- One number for the whole column (`floor_at -> Option<f64>`), with the
+  join left to the caller: the PR's own holder test joined the readings with
+  `flatten().reduce(max)`, which drops an unreadable stock. Dropped for one
+  field for each part, joined in the converter.
+- `+inf` read as "not proved": it gave the lateral rapid of `main` over a
+  column that the caller says has no free height, with no note. Dropped; it
+  is refused as blocked, as `f64::MAX` is.
+- A refusal of an entry that feeds under a fixture's floor: the converter
+  would have to check the cuts too, and `main` writes these moves. Dropped
+  here; the caller checks the fed part.
 
 **Not done here (follow-ups).** No recipe passes a proof yet, so no
 operation gets faster with this PR alone. V2 Pocket and V2 Adaptive can
 pass a floor built from the simulated rest stock and the fixture boxes
 (`finishing3d::StockCeiling::cylinder_at` and `fixture::cylinder_hits_box`
-read the same things) in their own recipe PRs. The work that is left is
+read the same things) in their own recipe PRs. `cylinder_at` falls back to
+the raw top where its stock reading is unreadable: a recipe must say `None`
+there, unless that top is proved to be over the stock. Each recipe also
+checks the fed part of its entries against the fixtures. The work that is left is
 tracked in #8888: `links::relink`, the simulator's rapid checks, and the
 recipes that pass a floor.
 

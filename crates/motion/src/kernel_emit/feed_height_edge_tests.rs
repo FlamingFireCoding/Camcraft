@@ -5,11 +5,11 @@
 //! radius edges, an approach of two points over different floors, several
 //! levels, and exact arcs first.
 
+use super::feed_height_tests::{cutter_only, jaw, to_rect};
 use super::*;
 use crate::cl::{Move, MoveKind};
-use crate::fixture::{FixtureBox, cylinder_hits_box};
+use crate::fixture::cylinder_hits_box;
 use crate::geo2d::{Loop, Point2, Region};
-use crate::geometry::Point3;
 use camcraft_pathkernel::entry::{ArcChoice, Area, Entry, EntryChoice, EntryKind, EntryPlanner, EntryStage, Exit, Heights, MaterialChoice, Proof};
 use camcraft_pathkernel::guide::{Curve, Family};
 use camcraft_pathkernel::plan::{Cut, Plan, Step};
@@ -68,7 +68,7 @@ fn entry_plan(approach: Vec<PlanePoint>, descent: Vec<PlanePoint>, kind: EntryKi
     Plan::new(vec![Step::Entry(e), Step::Cut(Cut::new(c, None).unwrap()), Step::Exit(exit)]).unwrap()
 }
 
-/// The caller's floor of a column, as `FreeColumns::new` takes it.
+/// A floor of the cutter alone ([`cutter_only`]).
 type Floor<'a> = &'a dyn Fn(Point2, f64) -> Option<f64>;
 
 fn run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Vec<Move> {
@@ -76,12 +76,18 @@ fn run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Vec<
 }
 
 fn try_run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Result<Emitted, EmitRefusal> {
-    let lv: Vec<LevelPlan<'_>> = plans.iter().map(|(p, l)| LevelPlan { plan: p, plane: WorkPlane::setup_xy(*l).unwrap() }).collect();
-    let h = EmitHeights::new(CLEAR, top).unwrap();
     match floor {
-        Some((f, gap)) => emit_levels_proved(&lv, h, feeds(), &FreeColumns::new(f, R, gap).unwrap()),
-        None => emit_levels(&lv, h, feeds()),
+        Some((f, gap)) => run_parts(plans, top, &|q, r| cutter_only(f(q, r)), gap),
+        None => emit_levels(&levels(plans), EmitHeights::new(CLEAR, top).unwrap(), feeds()),
     }
+}
+
+/// [`try_run`] with a floor for each part of the tool.
+fn run_parts(plans: &[(Plan, f64)], top: f64, floors: &dyn Fn(Point2, f64) -> ColumnFloors, gap: f64) -> Result<Emitted, EmitRefusal> {
+    emit_levels_proved(&levels(plans), EmitHeights::new(CLEAR, top).unwrap(), feeds(), &FreeColumns::new(floors, R, gap).unwrap())
+}
+fn levels(plans: &[(Plan, f64)]) -> Vec<LevelPlan<'_>> {
+    plans.iter().map(|(p, l)| LevelPlan { plan: p, plane: WorkPlane::setup_xy(*l).unwrap() }).collect()
 }
 fn downs(m: &[Move]) -> Vec<Move> {
     m.iter().filter(|m| m.kind == MoveKind::Rapid && m.to.z < m.from.z - 1e-9).cloned().collect()
@@ -111,26 +117,80 @@ fn a_floor_read_at_the_point_is_a_wrong_proof() {
     assert!((d[0].to.z - (under + GAP)).abs() < 1e-9, "the disc floor: the rapid ends {} over {under}", d[0].to.z);
 }
 
-/// Law: a jaw that only the holder meets (cutter R4, holder R15 from 2
-/// above the tip): with the holder's floor, neither cylinder meets it.
+/// The floors of the cutter `R` and of a holder of radius `hr` from `stick`
+/// above the tip, over the stock and the [`jaw`] (top Z 9); the shank is the cutter's.
+fn holder_floors(q: Point2, r: f64, hr: f64, stick: f64) -> ColumnFloors {
+    let j = jaw();
+    let jaw_top = |r: f64| if to_rect(q, [j.min.x, j.min.y, j.max.x, j.max.y]) < r { j.max.z } else { f64::NEG_INFINITY };
+    let (stock, fixture) = (disc_max(q, r), Some(jaw_top(r)));
+    ColumnFloors { stock, fixture, shank: stock.map(|z| z.max(jaw_top(r))), holder: disc_max(q, hr).map(|z| z.max(jaw_top(hr)) - stick) }
+}
+
+/// Whether the cutter, or the holder, meets the [`jaw`] at an end of `m`.
+fn meets_jaw(m: &Move, hr: f64, stick: f64) -> bool {
+    [m.from, m.to].iter().any(|p| cylinder_hits_box(p.x, p.y, p.z, CLEAR + 50.0, R, &jaw()) || cylinder_hits_box(p.x, p.y, p.z + stick, CLEAR + 50.0, hr, &jaw()))
+}
+
+/// Law: a jaw that only the holder meets (cutter R4, holder R30 from 16.5
+/// above the tip), in the pocket of the earlier operation: the holder's
+/// floor (Z -7.5, over the pocket floor -8) sets the end of the rapid, and
+/// neither cylinder meets the jaw on any move, the fed ones included.
 #[test]
 fn the_holder_floor_keeps_the_holder_off_a_jaw() {
-    let jaw = FixtureBox { min: Point3::new(-15.0, 0.0, -20.0), max: Point3::new(-1.0, 60.0, 9.0) };
-    let (hr, stick) = (15.0, 2.0);
-    let floor = |q: Point2, r: f64| -> Option<f64> {
-        let dx = (jaw.min.x - q.x).max(q.x - jaw.max.x).max(0.0);
-        let dy = (jaw.min.y - q.y).max(q.y - jaw.max.y).max(0.0);
-        let holder = (dx.hypot(dy) < hr).then_some(jaw.max.z - stick);
-        [disc_max(q, r), holder].into_iter().flatten().reduce(f64::max)
-    };
-    let (x, y, level) = (5.0, 30.0, -1.0);
-    let plan = entry_plan(vec![pp(x, y, 6.5 - level)], vec![pp(x, y, 0.0)], EntryKind::Air, level, CLEAR);
-    let d = downs(&run(&[(plan, level)], 6.0, Some((&floor, GAP))));
+    let (hr, stick) = (30.0, 16.5);
+    let (x, y, level) = (25.0, 30.0, -7.0);
+    let plan = entry_plan(vec![pp(x, y, 0.5)], vec![pp(x, y, 0.0)], EntryKind::Air, level, CLEAR);
+    let m = run_parts(&[(plan, level)], -8.0, &|q, r| holder_floors(q, r, hr, stick), GAP).unwrap().path.moves;
+    let d = downs(&m);
     assert_eq!(d.len(), 1);
-    let end = d[0].to.z;
-    assert!(!cylinder_hits_box(x, y, end, CLEAR, R, &jaw), "the cutter meets the jaw");
-    assert!(!cylinder_hits_box(x, y, end + stick, CLEAR + 50.0, hr, &jaw), "the holder meets the jaw at rapid end {end}");
-    assert!((end - (9.0 - stick + GAP)).abs() < 1e-9, "end {end}");
+    assert!((d[0].to.z - (9.0 - stick + GAP)).abs() < 1e-9, "end {}", d[0].to.z);
+    assert!(m.iter().all(|q| !meets_jaw(q, hr, stick)), "the cutter or the holder meets the jaw");
+}
+
+/// Pin (#8823 third pre-read, point 1): the limit of the proof. With a
+/// level under the holder's floor, the rapid down ends clear of the jaw, but
+/// the fed way takes the holder into it, to the same points as without the
+/// proof. The converter does not see it: the caller must check that part.
+#[test]
+fn the_proof_covers_the_rapid_and_not_the_fed_part() {
+    let (hr, stick) = (15.0, 2.0);
+    let (x, y, level) = (5.0, 30.0, -1.0);
+    let plan = [(entry_plan(vec![pp(x, y, 6.5 - level)], vec![pp(x, y, 0.0)], EntryKind::Air, level, CLEAR), level)];
+    let m = run_parts(&plan, 6.0, &|q, r| holder_floors(q, r, hr, stick), GAP).unwrap().path.moves;
+    let k = m.iter().position(|q| q == &downs(&m)[0]).unwrap();
+    assert!(!meets_jaw(&m[k], hr, stick), "the rapid down is clear");
+    assert!(meets_jaw(&m[k + 1], hr, stick) && m[k + 1].kind == MoveKind::Plunge, "the fed way is not covered");
+    let ends = |m: &[Move]| m.iter().filter(|q| q.kind != MoveKind::Rapid).map(|q| q.to).collect::<Vec<_>>();
+    assert_eq!(ends(&m), ends(&run(&plan, 6.0, None)), "the fed points are those without the proof");
+}
+
+/// Pin (#8823 third pre-read, point 2): a column with one part of the tool
+/// not proved is not proved, whichever part it is and whatever the others
+/// say (a blocked one too): the moves are those without the proof. With
+/// each part read there is one rapid down, and each part can set it.
+#[test]
+fn a_column_with_one_part_not_proved_is_not_proved() {
+    let (x, y, level) = (25.0, 30.0, -10.0);
+    let plan = [(entry_plan(vec![pp(x, y, 6.5 - level)], vec![pp(x, y, 0.0)], EntryKind::Air, level, CLEAR), level)];
+    let before = run(&plan, 6.0, None);
+    // The floors with `z` for part `i` and `rest` for the three others.
+    let parts = |i: usize, z: Option<f64>, rest: f64| {
+        let p = |k: usize| if k == i { z } else { Some(rest) };
+        ColumnFloors { stock: p(0), fixture: p(1), shank: p(2), holder: p(3) }
+    };
+    let go = |c: ColumnFloors| run_parts(&plan, 6.0, &move |_, _| c, GAP).map(|e| e.path.moves).map_err(|e| e.reason());
+    for i in 0..4 {
+        for unread in [None, Some(f64::NAN)] {
+            for rest in [f64::NEG_INFINITY, 0.0, 9.0, CLEAR + 1.0, f64::INFINITY] {
+                assert_eq!(go(parts(i, unread, rest)).as_ref(), Ok(&before), "part {i} {unread:?}, the others {rest}");
+            }
+        }
+        for rest in [f64::NEG_INFINITY, 0.0] {
+            let d = downs(&go(parts(i, Some(9.0), rest)).unwrap());
+            assert_eq!(d.iter().map(|q| q.to.z).collect::<Vec<_>>(), [9.0 + GAP], "part {i} sets the floor, the others {rest}");
+            assert_eq!(go(parts(i, Some(f64::INFINITY), rest)), Err(COLUMN_BLOCKED), "part {i} has no free height");
+        }
+    }
 }
 
 /// Pin (the `EMIT_TOL` margin): with the feed height at the clearance
@@ -150,11 +210,12 @@ fn a_feed_height_within_the_tolerance_of_the_clearance_adds_no_rapid() {
 }
 
 /// Pins: a gap or a cutter radius that is not a positive finite number is
-/// refused by name; the smallest positive ones are taken; a floor at either
-/// infinity, or one whose sum with the gap overflows, proves nothing.
+/// refused by name; the smallest positive ones are taken; a floor of `-inf`
+/// proves nothing; a floor of `+inf` is blocked, as one of `f64::MAX` is
+/// (#8823 third pre-read, point 3).
 #[test]
 fn the_edges_of_the_gap_the_radius_and_the_floor() {
-    let f = |_: Point2, _: f64| Some(0.0);
+    let f = |_: Point2, _: f64| cutter_only(Some(0.0));
     for g in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -f64::MIN_POSITIVE] {
         assert_eq!(FreeColumns::new(&f, R, g).err().map(|e| e.reason()), Some(BAD_FEED_GAP), "gap {g}");
     }
@@ -169,10 +230,12 @@ fn the_edges_of_the_gap_the_radius_and_the_floor() {
     let pinf = |_: Point2, _: f64| Some(f64::INFINITY);
     let ninf = |_: Point2, _: f64| Some(f64::NEG_INFINITY);
     let huge = |_: Point2, _: f64| Some(f64::MAX);
-    assert_eq!(run(&[(plan.clone(), level)], 6.0, Some((&pinf, GAP))), before);
     assert_eq!(run(&[(plan.clone(), level)], 6.0, Some((&ninf, GAP))), before);
-    let blocked = try_run(&[(plan.clone(), level)], 6.0, Some((&huge, f64::MAX))).err().map(|e| e.reason());
-    assert_eq!(blocked, Some(COLUMN_BLOCKED), "a floor of f64::MAX is above the tool: blocked");
+    let floors: [(Floor<'_>, f64); 3] = [(&huge, f64::MAX), (&pinf, f64::MAX), (&pinf, GAP)];
+    for (f, gap) in floors {
+        let blocked = try_run(&[(plan.clone(), level)], 6.0, Some((f, gap))).err().map(|e| e.reason());
+        assert_eq!(blocked, Some(COLUMN_BLOCKED), "a floor above each height is above the tool: blocked");
+    }
     let high = |_: Point2, _: f64| Some(6.4);
     assert!(downs(&run(&[(plan, level)], 6.0, Some((&high, 5e-324))))[0].to.z >= 6.5 - 1e-12);
 }
@@ -317,7 +380,7 @@ fn with_arcs_first_only_the_rapid_down_changes() {
     let h = EmitHeights::new(10.0, 0.0).unwrap();
     let base = emit_levels(&lv, h, feeds()).unwrap().path.moves;
     for fz in [0.0, -100.0, 3.0] {
-        let f = move |_: Point2, _: f64| Some(fz);
+        let f = move |_: Point2, _: f64| cutter_only(Some(fz));
         let m = emit_levels_proved(&lv, h, feeds(), &FreeColumns::new(&f, R, GAP).unwrap()).unwrap().path.moves;
         let d = downs(&m);
         assert_eq!(d.len(), 1, "floor {fz}");

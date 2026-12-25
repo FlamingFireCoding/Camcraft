@@ -38,12 +38,12 @@ const STOCK: [([f64; 4], f64); 6] = [
 ];
 
 /// A jaw beside the stock at its left, taller than the stock.
-fn jaw() -> FixtureBox {
+pub(super) fn jaw() -> FixtureBox {
     FixtureBox { min: Point3::new(-15.0, 0.0, -20.0), max: Point3::new(-1.0, 60.0, 9.0) }
 }
 
 /// The distance from `q` to the rectangle `[x0, y0, x1, y1]` (zero inside).
-fn to_rect(q: Point2, r: [f64; 4]) -> f64 {
+pub(super) fn to_rect(q: Point2, r: [f64; 4]) -> f64 {
     let dx = (r[0] - q.x).max(q.x - r[2]).max(0.0);
     let dy = (r[1] - q.y).max(q.y - r[3]).max(0.0);
     dx.hypot(dy)
@@ -56,6 +56,14 @@ fn floor_at(q: Point2, r: f64) -> Option<f64> {
     let j = jaw();
     let boxes = STOCK.iter().copied().chain(std::iter::once(([j.min.x, j.min.y, j.max.x, j.max.y], j.max.z)));
     boxes.filter(|(b, _)| to_rect(q, *b) < r).map(|(_, top)| top).reduce(f64::max)
+}
+
+/// A floor of the cutter alone, as the caller's reading of a column: `z`
+/// for the cutter over the stock (and what the test joins to it), and
+/// nothing under the other parts.
+pub(super) fn cutter_only(z: Option<f64>) -> ColumnFloors {
+    let nothing = Some(f64::NEG_INFINITY);
+    ColumnFloors { stock: z, fixture: nothing, shank: nothing, holder: nothing }
 }
 
 /// The independent reading of the material under the disc of `R` round
@@ -113,7 +121,8 @@ fn emit_with(plan: &Plan, level: f64, floor: &dyn Fn(Point2, f64) -> Option<f64>
 }
 
 fn emit_over(plan: &Plan, level: f64, h: EmitHeights, floor: &dyn Fn(Point2, f64) -> Option<f64>) -> Vec<Move> {
-    let cols = FreeColumns::new(floor, R, GAP).unwrap();
+    let parts = |q: Point2, r: f64| cutter_only(floor(q, r));
+    let cols = FreeColumns::new(&parts, R, GAP).unwrap();
     let lv = [LevelPlan { plan, plane: WorkPlane::setup_xy(level).unwrap() }];
     emit_levels_proved(&lv, h, feeds(), &cols).unwrap().path.moves
 }
@@ -135,7 +144,8 @@ const ENTRIES: [(f64, f64, f64); 6] =
 /// Law: each rapid ends above the material that is left under the tool,
 /// by the gap when it goes down; no rapid meets the jaw; each down rapid
 /// is straight down and is followed by a feed; and each entry goes down in
-/// rapid (its column is proved), below the clearance height.
+/// rapid (its column is proved), below the clearance height. The scene is
+/// sound: the cutter is off the jaw on the fed moves too.
 #[test]
 fn a_rapid_never_ends_in_the_stock_that_is_left_nor_meets_a_jaw() {
     for (x, y, level) in ENTRIES {
@@ -152,10 +162,18 @@ fn a_rapid_never_ends_in_the_stock_that_is_left_nor_meets_a_jaw() {
             assert!(lateral < 1e-9 || lo >= CLEAR - 1e-9, "({x}, {y}) move {i}: a lateral rapid under the clearance height");
             assert!(lateral > 0.0 || !cylinder_hits_box(m.to.x, m.to.y, lo, hi, R, &jaw()), "({x}, {y}) move {i}: a rapid meets the jaw");
         }
+        assert_off_the_jaw(&moves);
         let d = downs[0];
         assert!(d.to.z < CLEAR - 1.0 && d.to.z >= APPROACH_Z - 1e-9, "({x}, {y}): the rapid stops between the clearance and the approach");
         let k = moves.iter().position(|m| std::ptr::eq(m, d)).unwrap();
         assert_ne!(moves[k + 1].kind, MoveKind::Rapid, "({x}, {y}): the way under the feed height is fed");
+    }
+}
+
+/// The cutter is off the jaw at both ends of each move, the fed ones too.
+fn assert_off_the_jaw(moves: &[Move]) {
+    for p in moves.iter().flat_map(|m| [m.from, m.to]) {
+        assert!(!cylinder_hits_box(p.x, p.y, p.z, CLEAR + 50.0, R, &jaw()), "the cutter meets the jaw at {p:?}");
     }
 }
 
@@ -209,24 +227,24 @@ fn the_rapid_never_goes_under_the_first_point_of_the_entry() {
 #[test]
 fn a_bad_gap_is_refused_by_name() {
     for gap in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        let r = FreeColumns::new(&floor_at, R, gap).err().map(|e| e.reason());
+        let r = FreeColumns::new(&|q, r| cutter_only(floor_at(q, r)), R, gap).err().map(|e| e.reason());
         assert_eq!(r, Some(BAD_FEED_GAP), "gap {gap}");
     }
 }
 
 /// Readings where the jaw and the pocket of the earlier operation decide
 /// (#8823 pre-read): at (2, 30) the disc reaches over the jaw (top 9), and
-/// the rapid stops at Z 11 with the cutter off the jaw (it stands for a
-/// holder wider than the cutter). In the pocket, with the stock top
+/// the rapid stops at Z 11; the approach and the level are above the jaw
+/// too, so the whole entry is off it. In the pocket, with the stock top
 /// declared at the pocket floor (as a recipe whose top is a cut level) and
 /// the approach under the low top, the floor -8 decides: Z -6.
 #[test]
 fn the_jaw_and_the_earlier_pocket_decide_where_they_are_under_the_tool() {
-    let (x, y, level) = (2.0, 30.0, -1.0);
-    let moves = emit_with(&plan_at(x, y, level), level, &floor_at);
+    let (x, y, level) = (2.0, 30.0, 9.5);
+    let moves = emit_with(&plan_with(x, y, level, 10.0), level, &floor_at);
     let d = down_rapids(&moves);
     assert!((d[0].to.z - (jaw().max.z + GAP)).abs() < 1e-9, "beside the jaw: Z {}", d[0].to.z);
-    assert!(!cylinder_hits_box(x, y, d[0].to.z, CLEAR, R, &jaw()), "the rapid meets the jaw");
+    assert_off_the_jaw(&moves);
     let (x, y, level, approach_z) = (25.0, 30.0, -10.0, -7.0);
     let h = EmitHeights::new(CLEAR, -8.0).unwrap();
     let moves = emit_over(&plan_with(x, y, level, approach_z), level, h, &floor_at);
