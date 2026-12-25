@@ -65,6 +65,14 @@ pass a floor built from the simulated rest stock and the fixture boxes
 (`finishing3d::StockCeiling::cylinder_at` and `fixture::cylinder_hits_box`
 read the same things) in their own recipe PRs.
 
+Before V2 Pocket passes a proof, `links::relink` (`pocket_v2_links.rs`)
+must learn the rapid down: `Hop::at` takes a hop only when its descent has
+no rapid, and `retract` and `keep_down` read the first descent move as the
+plunge. With a proof as it stands, a Retract or Keep down link would be
+left at the clearance plane with no note (safe, but not what the user
+set). The simulator's rapid checks need the same look, with a rapid that
+ends under the clearance plane over a proved column.
+
 **Cost to change later.** Small: one optional argument of the converter.
 A recipe that passes a wrong floor would make a rapid end in material, so
 each recipe PR that passes one needs its own law test against its stock.

@@ -85,11 +85,16 @@ fn pp(x: f64, y: f64, d: f64) -> PlanePoint {
 /// One level at `level`: an air entry at `(x, y)` with its approach at
 /// `APPROACH_Z`, a short cut on the level and the exit to the clearance.
 fn plan_at(x: f64, y: f64, level: f64) -> Plan {
+    plan_with(x, y, level, APPROACH_Z)
+}
+
+/// [`plan_at`] with the approach at `approach_z`.
+fn plan_with(x: f64, y: f64, level: f64, approach_z: f64) -> Plan {
     let sq = vec![Point2::new(-50.0, -50.0), Point2::new(150.0, -50.0), Point2::new(150.0, 150.0), Point2::new(-50.0, 150.0)];
     let air = Area::new(Region::new(vec![Loop::new(sq).unwrap()]).unwrap()).unwrap();
     let choice = EntryChoice::new(EntryKind::Air, 1.0, vec![]).unwrap();
     let tool = ToolShape::disc(R, 0.0, true, 30.0).unwrap();
-    let e = Entry::new(EntryKind::Air, vec![pp(x, y, APPROACH_Z - level)], vec![pp(x, y, 0.0)], Proof::InAir(air), &choice, tool).unwrap();
+    let e = Entry::new(EntryKind::Air, vec![pp(x, y, approach_z - level)], vec![pp(x, y, 0.0)], Proof::InAir(air), &choice, tool).unwrap();
     let c = Curve::new(vec![pp(x, y, 0.0), pp(x + 1.0, y, 0.0)], None, false, 0, Family::Row).unwrap();
     let exit = Exit::new(None, CLEAR - level, TOP - level).unwrap();
     Plan::new(vec![Step::Entry(e), Step::Cut(Cut::new(c, None).unwrap()), Step::Exit(exit)]).unwrap()
@@ -104,9 +109,13 @@ fn feeds() -> EmitFeeds {
 }
 
 fn emit_with(plan: &Plan, level: f64, floor: &dyn Fn(Point2, f64) -> Option<f64>) -> Vec<Move> {
+    emit_over(plan, level, heights(), floor)
+}
+
+fn emit_over(plan: &Plan, level: f64, h: EmitHeights, floor: &dyn Fn(Point2, f64) -> Option<f64>) -> Vec<Move> {
     let cols = FreeColumns::new(floor, R, GAP).unwrap();
     let lv = [LevelPlan { plan, plane: WorkPlane::setup_xy(level).unwrap() }];
-    emit_levels_proved(&lv, heights(), feeds(), &cols).unwrap().path.moves
+    emit_levels_proved(&lv, h, feeds(), &cols).unwrap().path.moves
 }
 
 fn emit_without(plan: &Plan, level: f64) -> Vec<Move> {
@@ -203,4 +212,24 @@ fn a_bad_gap_is_refused_by_name() {
         let r = FreeColumns::new(&floor_at, R, gap).err().map(|e| e.reason());
         assert_eq!(r, Some(BAD_FEED_GAP), "gap {gap}");
     }
+}
+
+/// Readings where the jaw and the pocket of the earlier operation decide
+/// (#8823 pre-read): at (2, 30) the disc reaches over the jaw (top 9), and
+/// the rapid stops at Z 11 with the cutter off the jaw (it stands for a
+/// holder wider than the cutter). In the pocket, with the stock top
+/// declared at the pocket floor (as a recipe whose top is a cut level) and
+/// the approach under the low top, the floor -8 decides: Z -6.
+#[test]
+fn the_jaw_and_the_earlier_pocket_decide_where_they_are_under_the_tool() {
+    let (x, y, level) = (2.0, 30.0, -1.0);
+    let moves = emit_with(&plan_at(x, y, level), level, &floor_at);
+    let d = down_rapids(&moves);
+    assert!((d[0].to.z - (jaw().max.z + GAP)).abs() < 1e-9, "beside the jaw: Z {}", d[0].to.z);
+    assert!(!cylinder_hits_box(x, y, d[0].to.z, CLEAR, R, &jaw()), "the rapid meets the jaw");
+    let (x, y, level, approach_z) = (25.0, 30.0, -10.0, -7.0);
+    let h = EmitHeights::new(CLEAR, -8.0).unwrap();
+    let moves = emit_over(&plan_with(x, y, level, approach_z), level, h, &floor_at);
+    let d = down_rapids(&moves);
+    assert!((d[0].to.z - (-8.0 + GAP)).abs() < 1e-9, "in the pocket: Z {}", d[0].to.z);
 }

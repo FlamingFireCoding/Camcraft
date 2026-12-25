@@ -68,7 +68,10 @@ fn entry_plan(approach: Vec<PlanePoint>, descent: Vec<PlanePoint>, kind: EntryKi
     Plan::new(vec![Step::Entry(e), Step::Cut(Cut::new(c, None).unwrap()), Step::Exit(exit)]).unwrap()
 }
 
-fn run(plans: &[(Plan, f64)], top: f64, floor: Option<(&dyn Fn(Point2, f64) -> Option<f64>, f64)>) -> Vec<Move> {
+/// The caller's floor of a column, as `FreeColumns::new` takes it.
+type Floor<'a> = &'a dyn Fn(Point2, f64) -> Option<f64>;
+
+fn run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Vec<Move> {
     let lv: Vec<LevelPlan<'_>> = plans.iter().map(|(p, l)| LevelPlan { plan: p, plane: WorkPlane::setup_xy(*l).unwrap() }).collect();
     let h = EmitHeights::new(CLEAR, top).unwrap();
     match floor {
