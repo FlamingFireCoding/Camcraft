@@ -75,15 +75,22 @@ pub(crate) fn live_cell(state: &State) -> Option<usize> {
     // of the box as it stands, says it - not the remembered point.
     // A stock cell without its anchor (face to size held the origin for
     // program Z) is not live: the box moved under the remembered point.
-    // Once the setup takes a carried stock the anchor does not count; the
-    // cell is then live while the origin is on it in the material.
-    if rec.on_stock && camcraft_app::wcs_stock_anchor::reads_own_stock(&state.world, None) {
-        let a = camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref())?;
-        let k = usize::from(a.cell[0]) + 3 * (2 - usize::from(a.cell[1]).min(2));
-        let wcs = setup::wcs_entity_name(&state.world, active.as_deref());
-        return (k == rec.cell && camcraft_app::wcs_stock_anchor::holds(&state.world, &wcs, &a, at)).then_some(k);
-    }
+    // On a carried stock the origin goes with that stock: the cell is live
+    // while the origin is on it in the material.
     let same = |p: [f64; 3]| at.iter().zip(p).all(|(a, b)| (a - b).abs() <= SAME_MM);
+    if rec.on_stock {
+        let own = camcraft_app::wcs_stock_anchor::reads_own_stock(&state.world, None);
+        match camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref()) {
+            Some(a) => {
+                let k = usize::from(a.cell[0]) + 3 * (2 - usize::from(a.cell[1]).min(2));
+                let wcs = setup::wcs_entity_name(&state.world, active.as_deref());
+                let on = if own { camcraft_app::wcs_stock_anchor::holds(&state.world, &wcs, &a, at) } else { on_reference(state, k, same) };
+                return (k == rec.cell && on).then_some(k);
+            }
+            None if own => return None,
+            None => {}
+        }
+    }
     (same(rec.pos) && on_reference(state, rec.cell, same)).then_some(rec.cell)
 }
 

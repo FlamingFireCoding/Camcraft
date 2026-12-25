@@ -61,8 +61,9 @@ fn z_of_s2(st: &State) -> f64 {
 }
 
 /// The should-fix: S2 anchored on its own block, then on the carried
-/// stock. S1's block goes to 18 mm: S2's origin stays at Z20, still on
-/// the unread `S2/Stock`, but 2 mm over the material.
+/// stock. S1's block goes to 18 mm and takes S2's origin along, so the cell
+/// stays selected. An origin 2 mm over the material, still on the unread
+/// `S2/Stock`, is on no cell.
 #[test]
 fn a_cell_of_an_unread_block_is_not_shown_as_selected() {
     let mut st = two_setups();
@@ -74,7 +75,12 @@ fn a_cell_of_an_unread_block_is_not_shown_as_selected() {
     activate(&mut st, "S1");
     block(&mut st, 18.0);
     activate(&mut st, "S2");
-    assert_eq!(z_of_s2(&st), 20.0, "S2's origin stays");
+    assert_eq!(z_of_s2(&st), 18.0, "S2's origin goes with the stock S2 takes");
+    assert_eq!(bracket_cell(&st), Some(SW), "on the material's corner");
+    let wcs = setup::wcs_entity(&st.world, Some("S2")).expect("WCS");
+    let mut at = model::transform_of(&st.world, &wcs).expect("placed");
+    at.pos.z = 20.0;
+    model::set_transform(&st.world, &wcs, at);
     assert!(interact::anchor_points(&st)[SW].0[2] < 19.0, "the page measures the material");
     assert_eq!(bracket_cell(&st), None, "the origin is not on the material");
 }
