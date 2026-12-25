@@ -131,3 +131,26 @@ fn one_face_of_one_solid_in_pieces_is_the_picks_own_wall() {
 fn levels_below(t: &Toolpath, z: f64) -> bool {
     t.moves.iter().any(|m| m.kind == MoveKind::Feed && m.to.z < z - 1e-6)
 }
+
+/// The bore wall of [`bored_plate`] as one patch (its strips welded).
+fn bore_patch(world: &World) -> Vec<GeoSel> {
+    let e = model::find_by_name(world, "part").expect("part");
+    let f = model::features_of(world, &e).expect("features");
+    let upright = |id: &u64| f.faces.iter().find(|fa| fa.id == *id).is_some_and(|fa| fa.normal[2].abs() < 1e-6 && fa.area < 300.0);
+    let p = model::patches(&f).iter().find(|p| p.faces.len() > 8 && p.faces.iter().all(upright)).map(|p| p.id).expect("the bore patch");
+    pick(FeatureSel::Patch(p))
+}
+
+#[test]
+fn a_picked_patch_names_its_facets_only_with_a_record() {
+    let part = || bored_plate(4.0);
+    for (faced, cuts) in [(true, true), (false, false)] {
+        let (world, mut h) = world_of(part(), vec![], faced);
+        let src = SrcRef::Selection(bore_patch(&world));
+        match (cut(&world, &mut h, TOOL, src, params(-0.05, 2.5, None)), cuts) {
+            (Ok((_, w)), true) => assert_eq!(gouges(&w), 0, "{w:?}"),
+            (Err(e), false) => assert!(e.contains("carries no face record"), "{e}"),
+            (r, _) => panic!("faced {faced}: {:?}", r.map(|_| "generated")),
+        }
+    }
+}
