@@ -60,7 +60,8 @@ impl WcsFollow {
             let left = left.filter(|l| apart(*l));
             // A stale `left` is written over even where nothing moves.
             if apart(at) || anchor.left != left {
-                let anchor = WcsStockAnchor { left, ..anchor };
+                let placed = Some(anchor.placed.unwrap_or(at)).filter(|p| apart(*p));
+                let anchor = WcsStockAnchor { left, placed, ..anchor };
                 out.moves.push(SetWcsOrigin::following(world, &name, anchor, Point3::new(to[0], to[1], to[2]))?);
             }
         }
@@ -122,22 +123,26 @@ fn goes_to(world: &World, wcs: &str, anchor: &WcsStockAnchor, at: [f64; 3], reho
     let on = |b: Option<Aabb>| b.is_some_and(|b| is_on(&b, anchor.cell, at));
     let (was, now) = (counts(world, wcs, anchor, &before), counts(world, wcs, anchor, rehold));
     let on_own = || on(before.own_block(world, &anchor.stock));
-    // The place to go back to. On the own block it goes with that block when
-    // the part takes the block along; a block that the user states while the
-    // setup does not read it leaves the place alone.
-    let kept = |p: [f64; 3]| {
-        let goes = rehold.with_part && before.own_block(world, &anchor.stock).is_some_and(|b| is_on(&b, anchor.cell, p));
-        rehold.own_block(world, &anchor.stock).filter(|_| goes).map_or(p, |b| point(&b, anchor.cell))
+    // The place left on the own block goes with that block when the part takes
+    // the block along; a block that the user states while the setup does not
+    // read it leaves the place alone.
+    let left = anchor.left.filter(|_| !was).unwrap_or(at);
+    let left_is_on = || before.own_block(world, &anchor.stock).is_some_and(|b| is_on(&b, anchor.cell, left));
+    let kept = || {
+        let goes = rehold.with_part && left_is_on();
+        Some(rehold.own_block(world, &anchor.stock).filter(|_| goes).map_or(left, |b| point(&b, anchor.cell)))
     };
     match (was, now) {
         (true, true) => own(rehold).filter(|_| on_own()),
-        (true, false) => standing(rehold).filter(|_| on_own()).map(|b| (point(&b, anchor.cell), Some(kept(at)))),
-        (false, false) => standing(rehold).filter(|_| on(standing(&before))).map(|b| (point(&b, anchor.cell), Some(kept(anchor.left.unwrap_or(at))))),
+        (true, false) => standing(rehold).filter(|_| on_own()).map(|b| (point(&b, anchor.cell), kept())),
+        (false, false) => standing(rehold).filter(|_| on(standing(&before))).map(|b| (point(&b, anchor.cell), kept())),
         // Back on its own stock: a new block in another hold (#320). In the
         // hold of the setup before it that stock may be larger than what
-        // stands there, so the origin goes back to where it stood.
+        // stands there, so the origin goes onto it only if it left that very
+        // point; else to where the user placed it, as if nothing had followed.
         (false, true) if on(standing(&before)) => {
-            if setup.as_deref().is_some_and(|s| rehold.new_hold(world, s)) { own(rehold) } else { Some((kept(anchor.left.unwrap_or(at)), None)) }
+            let new = setup.as_deref().is_some_and(|s| rehold.new_hold(world, s));
+            if new || left_is_on() { own(rehold) } else { Some((anchor.placed.unwrap_or(at), None)) }
         }
         // Placed on its own block while that did not count: with it again.
         (false, true) => own(rehold).filter(|_| on_own()),

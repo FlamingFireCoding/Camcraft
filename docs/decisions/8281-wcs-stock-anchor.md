@@ -84,13 +84,18 @@ it. So:
 - While it takes the carried stock, a change of the earlier setup's block,
   a move of the part and a turn carry the origin with that block.
 - Back on its own stock in another hold, that stock is a new block (#320)
-  and the origin goes onto it. Back in the hold of the setup before it, the
-  origin goes back to where it stood before it first went with the carried
-  stock (`WcsStockAnchor::left`, an optional `left` key of `stock_anchor` in
-  the file); if it never moved, it stays. That place goes with the own block
-  when a move or turn of the part, or a new import of it, takes the block
-  along. A block that the user states while the setup does not read it leaves
-  the place alone.
+  and the origin goes onto it.
+- Back in the hold of the setup before it, the origin goes onto its own
+  block again when that is the block it left. The anchor remembers the point
+  it left (`WcsStockAnchor::left`), and that point goes along when a move or
+  turn of the part, or a new import of it, takes the block along.
+- When the user stated another own block meanwhile, the origin goes back to
+  where the user placed it (`WcsStockAnchor::placed`), as if no stock had
+  ever taken it along. So this return ends on the corner of the block, or
+  where the origin was before this change, and never on a third place.
+
+Both are optional keys of `stock_anchor` in the file, absent while the origin
+stands there.
 
 Each of these is in the undo step of the command that causes it, and is
 named like any other carried origin. An origin that is not on the point of
@@ -200,6 +205,10 @@ the program true without a new question for the user.
 - Leaving the origins alone at the end of a link (pre-read of `b55a3d6068`).
   The setup then reads its own block again with the origin still on the earlier
   setup's: 10 mm too deep after that block grew by 10 mm.
+- Going back to the point the origin left, whatever happened to the own block
+  since. After a part move, and then a block stated anew where the first one
+  was, that point was on neither block (72 of 7980 sequences were worse than
+  `main`).
 - One question for each member of a model group that moves. The answer for
   the stock of one member wrote over the answer for another; the group asks
   once, for all of its stocks.

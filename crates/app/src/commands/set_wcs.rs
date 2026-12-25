@@ -69,7 +69,7 @@ impl SetWcsOrigin {
         let location = Self::normalized_pose(&label, location)?;
         let prev = Self::previous(world, &entity_name)?;
         let pivots = Self::kept_pivots(world, &entity_name, prev, location.pos)?;
-        let (anchor, prev_anchor) = Self::anchors(world, &entity_name, location.pos);
+        let (anchor, prev_anchor) = Self::anchors(world, &entity_name, location, prev.flatten());
         Ok(Self { entity_name, location, prev, pivots, anchor, prev_anchor })
     }
 
@@ -123,7 +123,7 @@ impl SetWcsOrigin {
         let location = Location { pos, ..prev.flatten().unwrap_or_default() };
         let location = Self::normalized_pose(label, location)?;
         let pivots = Self::kept_pivots(world, entity_name, prev, location.pos)?;
-        let (anchor, prev_anchor) = Self::anchors(world, entity_name, location.pos);
+        let (anchor, prev_anchor) = Self::anchors(world, entity_name, location, prev.flatten());
         Ok(Self { entity_name: entity_name.to_owned(), location, prev, pivots, anchor, prev_anchor })
     }
 
@@ -175,10 +175,14 @@ impl SetWcsOrigin {
     /// (the anchor this placement keeps, the anchor the WCS holds now). A
     /// placement that leaves the origin on its anchored point (a turn, the
     /// angle fields' Apply, the same corner typed) keeps the anchor; any
-    /// other ends it.
-    fn anchors(world: &World, entity_name: &str, pos: Point3) -> (Option<WcsStockAnchor>, Option<WcsStockAnchor>) {
+    /// other ends it. Without a turn it is the user's word for that place
+    /// (`WcsStockAnchor::placed`).
+    fn anchors(world: &World, entity_name: &str, to: Location, from: Option<Location>) -> (Option<WcsStockAnchor>, Option<WcsStockAnchor>) {
+        let pos = to.pos;
         let held = model::find_by_name(world, entity_name).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e));
         let kept = held.clone().filter(|a| crate::wcs_stock_anchor::holds(world, entity_name, a, [pos.x, pos.y, pos.z]));
+        let turned = from.is_some_and(|f| f.rot != to.rot);
+        let kept = kept.map(|a| WcsStockAnchor { placed: a.placed.filter(|_| turned), ..a });
         (kept, held)
     }
 
