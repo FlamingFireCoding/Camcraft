@@ -25,7 +25,7 @@ pub(super) fn applies(params: &OpParams) -> bool {
     else {
         return false;
     };
-    matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline) && !(*stock_to_leave >= LEAVE_REACH)
+    matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline) && (stock_to_leave.is_nan() || *stock_to_leave < LEAVE_REACH)
 }
 
 /// Write the #8881 salt into `h` where [`applies`] holds.

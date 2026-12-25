@@ -51,12 +51,12 @@ pub(super) fn hold_in_area(center: &Region, leave: f64, pass: &[Point2], segs: V
             if let (Some(e), Some(&from)) = (end, pass.get(at)) {
                 let run = pass.get(at + 1..=e).map(<[Point2]>::to_vec);
                 at = e;
-                if !(outside(center, from, *c, *ccw, *to, slack) <= slack) {
-                    if let Some(run) = run {
-                        *held += 1;
-                        out.push(Seg::Line(run));
-                        continue;
-                    }
+                // A reading that is not a number holds the arc too.
+                let keeps = |gap: f64| gap <= slack;
+                if let Some(run) = run.filter(|_| !keeps(outside(center, from, *c, *ccw, *to, slack))) {
+                    *held += 1;
+                    out.push(Seg::Line(run));
+                    continue;
                 }
             }
         } else if let Seg::Line(qs) = &seg {
