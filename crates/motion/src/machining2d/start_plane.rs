@@ -11,8 +11,10 @@
 use crate::cl::{MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
+use crate::plunge_law;
 
 use super::descent::{Cuts, Descent, Lvl};
+use super::ladder_links::{StandDown, stand_down};
 use super::levels::Motion;
 
 /// The note of the stand-in, one text for every 2D entry.
@@ -50,6 +52,59 @@ pub(super) fn motion_hop(m: &Motion) -> f64 {
         Some(top) if top.is_finite() => carried_hop(top, m.links.approach.plunge_height, m.clearance_z, m.hop_z),
         _ => m.hop_z,
     }
+}
+
+impl Motion {
+    /// The ladder's own hop plane over carried stock (#8946): each link
+    /// that lifts to [`Motion::hop_z`] crosses at [`motion_hop`], and each
+    /// height that is held under that plane (a dive's rapid stop, a fed
+    /// retract's switch height) reads the same one. With no stock over the
+    /// retract plane nothing changes, and a second call changes nothing.
+    pub(super) fn over_carried(mut self) -> Self {
+        self.hop_z = motion_hop(&self);
+        self
+    }
+}
+
+/// Post the entry arm of a pass start inside a level, from the pass link's
+/// `plane` (`arm(b, from, plane)` plans it from the height `from`). Over
+/// carried stock the plane is raised (#8946), and an arm that fits from the
+/// retract plane may not fit from there. Then, where the arm from the retract
+/// plane stands down less and its start is over a column this path already
+/// cut (`plunge_law`: its core by one cut, or its full disc by several), the
+/// tool feeds down that open column and flies that arm. Where the column is not cut, the
+/// raised arm's own stand-in or refusal stands: never a rapid, and never an
+/// unasked dive, into the carried stock.
+pub(super) fn push_restart(
+    b: &mut PathBuilder,
+    l: &Lvl,
+    leg: Point2,
+    z: f64,
+    plane: f64,
+    m: &Motion,
+    arm: impl Fn(&PathBuilder, f64, f64) -> Descent,
+) -> Cuts {
+    let over = l.mat_top + m.links.approach.plunge_height;
+    let from = over.min(plane);
+    let d = arm(b, from, plane);
+    let low = over.min(m.low_hop);
+    if plane == m.hop_z && low < from && stand_down(&d) != StandDown::None {
+        let d0 = arm(b, low, m.low_hop);
+        let s = super::descent::start(&d0, l, leg, m);
+        let open = !plunge_law::into_solid(b, s, low, l.mat_top, m.tool_r()) || plunge_law::disc_cleared(b.moves(), s, low, m.tool_r());
+        if open && stand_down(&d0) < stand_down(&d) {
+            let n0 = b.moves_len();
+            let mut fed = b.clone();
+            fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, plane), None);
+            fed.push(MoveKind::Plunge, Point3::new(s.x, s.y, low), Some(m.links.approach.plunge(m.plunge_feed)));
+            let cuts = super::descent::push(&mut fed, &d0, l, z, low, m);
+            if !rapids_under(&fed, n0, from) && !crosses_prior(&fed, n0, b) {
+                *b = fed;
+                return cuts;
+            }
+        }
+    }
+    super::descent::push(b, &d, l, z, plane, m)
 }
 
 /// Do the moves posted on `t` after `n0` cross a move of `prior`?

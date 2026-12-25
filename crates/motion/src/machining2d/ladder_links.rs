@@ -17,7 +17,7 @@ use super::arcs::Seg;
 use super::descent::{Cuts, Descent, Lvl, entry_restart, feed_down, plan, push, restart, start};
 use super::descent_dive::moves_clear;
 use super::link_proofs::{feed_meets_a_ring, link_proof, through_cut, RING_CROSSING};
-use super::start_plane::{feed_to_floor, lifted_from, push_held, rapids_under};
+use super::start_plane::{feed_to_floor, lifted_from, push_held, push_restart, rapids_under};
 use crate::plunge_law;
 use super::levels::{Cert, Motion};
 use super::slots::chord_clears;
@@ -151,7 +151,7 @@ fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point
 /// fallback arm, to an axial dive into the stock (a substituted dive, or a
 /// named plunge into material), or to a refusal.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum StandDown {
+pub(super) enum StandDown {
     None,
     Fallback,
     Dive,
@@ -159,7 +159,7 @@ enum StandDown {
 }
 
 /// The [`StandDown`] of a planned descent.
-fn stand_down(d: &Descent) -> StandDown {
+pub(super) fn stand_down(d: &Descent) -> StandDown {
     match d {
         Descent::Refused(_) => StandDown::Refused,
         Descent::Sub(_) => StandDown::Dive,
@@ -317,9 +317,10 @@ pub(super) fn pass_link(b: &mut PathBuilder, lv: &LevelWalk, m: &Motion, cert: O
         && let Some(cen) = cert
     {
         let l = Lvl { cen, passes, pass: lv.pass, walk: lv.walk, mat_top, lift_mat_top: lv.lift_mat_top };
-        let from = (mat_top + m.links.approach.plunge_height).min(plane);
-        let d = if cc { entry_restart(b, &l, at, z, from, plane, m) } else { restart(b, &l, at, z, from, plane, m) };
-        st.level.extend(push(b, &d, &l, z, plane, m));
+        let cuts = push_restart(b, &l, at, z, plane, m, |b, from, plane| {
+            if cc { entry_restart(b, &l, at, z, from, plane, m) } else { restart(b, &l, at, z, from, plane, m) }
+        });
+        st.level.extend(cuts);
         return;
     }
     // #3884: a start-side pass start in material that the feed below
