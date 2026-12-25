@@ -252,6 +252,20 @@ fn a_deep_stepdown_is_never_steeper_than_the_old_planners_helix() {
     let mut tight = params(pitch(1.8));
     (tight.clearance_z, tight.bottom_z, tight.stepdown) = (1.0, -2.0, 1.0);
     check_laws("clearance 1, pitch 1.8", &tight, &round(15.0));
+    // A clearance plane under the air (0.5 mm) over the top clamps the air:
+    // the helix starts at the clearance plane, not 0.5 over the top (it
+    // went to Z0.3748 on a clearance of 0.3). The pitch of the transition
+    // with the entry's pitch 0 is the repro of #8786.
+    let mut air = params(Links { transition: Some(Entry3D::Helix), helix_pitch: 0.8, ..base });
+    (air.tool_diameter, air.stepover, air.helix_radius) = (3.0, 1.0, 0.9);
+    (air.bottom_z, air.stepdown, air.clearance_z) = (-0.001, 2.0, 0.3);
+    check_laws("clearance 0.3, transition 0.8, entry 0", &air, &round(6.0));
+    // The same clamp makes V2's drop equal the old planner's: a pitch of
+    // 0.01 is 230 whole turns of the 2.3 drop for both, so a cap that is 1 %
+    // too coarse (227.7 turns, rounded up to 228) is steeper than the old one.
+    let mut fine = params(pitch(0.01));
+    (fine.bottom_z, fine.stepdown, fine.clearance_z) = (-2.0, 2.0, 0.3);
+    check_laws("clearance 0.3, pitch 0.01", &fine, &round(15.0));
     // Transition 0 on a 5 mm stepdown: 2 r = 3 a turn, the old planner
     // 7/3 at the second level.
     let mut own = params(own_law);
