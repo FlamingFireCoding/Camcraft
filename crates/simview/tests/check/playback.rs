@@ -381,7 +381,7 @@ fn the_banded_picture_is_the_picture_of_one_march() {
 #[test]
 fn a_machine_face_is_a_veil_before_the_real_stock_and_hidden_behind_it() {
     use camcraft_sim::play::FieldPlay;
-    use camcraft_simview::playback::{trace, Face, Shot, Side};
+    use camcraft_simview::playback::{trace, Face, Shot, Side, Turn};
 
     let p = slot("play-depth.nc");
     let (lo, hi) = p.bounds();
@@ -401,7 +401,7 @@ fn a_machine_face_is_a_veil_before_the_real_stock_and_hidden_behind_it() {
     };
     let seen = |d: f64| {
         let machine = Some(half(d).to_vec().into());
-        let p = trace(&Shot { stock: stock.clone(), camera, w: 160, h: 120, at: 5, frac: 0.0, machine }).expect("traced");
+        let p = trace(&Shot { stock: stock.clone(), turn: Turn::NONE, camera, w: 160, h: 120, at: 5, frac: 0.0, machine }).expect("traced");
         let all = p.machine.expect("asked for");
         (0..all.len()).filter(|i| i % 160 < 79).map(|i| (p.shade[i] > 0, all[i].map(|s| s.before_stock))).collect::<Vec<_>>()
     };
