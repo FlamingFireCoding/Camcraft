@@ -298,8 +298,8 @@ fn sweep(program: &Program, m: &MachineFile, p: &Posable, report: &mut Report) {
             report.not_judged(CHECK, &format!("lines {first}-{last}: no machine position is given for G{} (--wcs)", 53 + s.offset));
             continue;
         };
-        let Some(length) = s.length else {
-            report.not_judged(CHECK, &format!("lines {first}-{last}: {}: {}", gauge::name(s.tool), gauge::NO_LENGTH));
+        let Some(length) = s.lift() else {
+            report.not_judged(CHECK, &format!("lines {first}-{last}: {}", gauge::unknown(s.tool)));
             continue;
         };
         let o = [o[0], o[1], o[2] + length];

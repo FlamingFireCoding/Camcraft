@@ -117,7 +117,7 @@ pub fn read_inputs(a: &Args) -> Result<Inputs, String> {
             return Err(format!("{}: line {line}: the program uses T{n}, and {source} does not state it", a.program));
         }
     }
-    gauge::settle(&mut program, &text, tools);
+    gauge::settle(&mut program, tools);
     Ok(Inputs { post, machine, dialect: dialect_name, program, job })
 }
 

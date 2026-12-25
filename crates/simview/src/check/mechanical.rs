@@ -3,9 +3,10 @@
 //! (work position + origin, with the gauge line one tool length over the
 //! tip, #9060) and each driven joint must stay inside its
 //! URDF `<limit>`. A move past a stop fails with its NC line; nothing is
-//! clamped. With no known tool length, Z is not judged. Each joint is driven by one program axis (its value is the
-//! joint zero plus the sign times the axis), so along a move it is
-//! extreme at an end or, on an arc, at a quarter point that the sweep
+//! clamped. With no known tool length Z is not judged, and a section at an
+//! A index is not judged. Each joint is driven by one program axis (its
+//! value is the joint zero plus the sign times the axis), so along a move
+//! it is extreme at an end or, on an arc, at a quarter point that the sweep
 //! passes: those points are judged, exactly. The `.mch` travel stays the
 //! program limit ("machine limits"); this is the stop of the steel. A machine with no URDF model has no
 //! mechanical limit, and this check prints nothing.
@@ -35,18 +36,25 @@ fn excess(f: &LimitFinding) -> f64 {
 /// URDF stops of `m`.
 pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
     let Some(u) = m.and_then(|m| m.urdf.as_ref()) else { return };
-    let (mut judged, mut found, mut no_z) = (0usize, 0usize, false);
+    let (mut judged, mut found, mut left_out) = (0usize, 0usize, false);
     for s in &program.sections {
         let Some((first, last)) = span(&s.lines, &s.skip) else { continue };
         let Some(o) = s.origin else {
             report.not_judged(CHECK, &format!("lines {first}-{last}: no machine position is given for G{} (--wcs)", 53 + s.offset));
             continue;
         };
+        // The moves at an A index are in the part frame, not at machine places.
+        if let Some(a) = s.index_a {
+            left_out = true;
+            report.not_judged(CHECK, &format!("lines {first}-{last}: the moves at A{a} are not judged"));
+            continue;
+        }
         // #9060: the Z slide carries the gauge line.
-        let o = [o[0], o[1], o[2] + s.length.unwrap_or(0.0)];
-        if s.length.is_none() {
-            no_z = true;
-            report.not_judged(CHECK, &format!("lines {first}-{last}: {}: {}; Z is not judged", gauge::name(s.tool), gauge::NO_LENGTH));
+        let lift = s.lift();
+        let o = [o[0], o[1], o[2] + lift.unwrap_or(0.0)];
+        if lift.is_none() {
+            left_out = true;
+            report.not_judged(CHECK, &format!("lines {first}-{last}: {}; Z is not judged", gauge::unknown(s.tool)));
         }
         for ((mv, line), skip) in s.moves.iter().zip(&s.lines).zip(&s.skip) {
             if *skip {
@@ -68,7 +76,7 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
                     Ok(f) => f,
                     Err(e) => return report.not_judged(CHECK, &format!("line {line}: {e}")),
                 };
-                for f in findings.into_iter().filter(|f| s.length.is_some() || urdf::program_axis(&f.axis) != Some(2)) {
+                for f in findings.into_iter().filter(|f| lift.is_some() || urdf::program_axis(&f.axis) != Some(2)) {
                     if worst.as_ref().is_none_or(|(w, _)| excess(&f) > excess(w)) {
                         worst = Some((f, at));
                     }
@@ -83,7 +91,7 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
             }
         }
     }
-    if judged > 0 && found == 0 && !no_z {
+    if judged > 0 && found == 0 && !left_out {
         report.pass(CHECK, &format!("{judged} moves: each driven joint stays inside its URDF <limit> ({})", BodySource::Urdf.judged_on()));
     }
 }

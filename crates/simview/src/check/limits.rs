@@ -2,7 +2,9 @@
 //! the machine's stated strokes and feed ceilings, by the pure machine
 //! check of #2585. A stroke of the machine file is in PROGRAM
 //! coordinates (`assets/machines/AGENTS.md`, `travel`), so the moves are
-//! judged as the program states them, with no work offset. A move cut at
+//! judged as the program states them, with no work offset. A Z that `G28`,
+//! `G30` or `G53` states is the place of the spindle nose, so its move is
+//! judged at the tip, one tool length lower (#9060, [`gauge`]). A move cut at
 //! an A index is judged at its program words too, before the part-frame
 //! turn (#5120); the travel of the A axis itself is not judged here. A
 //! stroke that the machine file does not state is named as not judged.
