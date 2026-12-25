@@ -373,3 +373,28 @@ fn a_reimport_names_the_origin_it_carried_at_the_stock_placement() {
     assert!(near(origin(&st), max(&st)), "on the new max corner at the stock's placement: {}", st.status);
     assert!(st.status.contains("G54 moved with the stock"), "{}", st.status);
 }
+
+/// #8438: a cell on a carried stock's box (the material left) is a fixed origin.
+#[test]
+fn a_cell_on_a_carried_stock_places_a_fixed_origin_on_the_material() {
+    use camcraft_app::commands::{ActivateSetup, CreateSetup, SetSetupStockSource};
+    let mut st = with_stock();
+    let (w, h) = (&st.world, &mut st.history);
+    h.execute(w, CreateSetup::new(w, Some("S1"), None).expect("S1"));
+    h.execute(w, CreateSetup::new(w, Some("S2"), Some("S1")).expect("S2"));
+    h.execute(w, SetSetupStockSource::new(w, "S2", camcraft_app::setup_stock::StockSource::FromPrevious).expect("carry"));
+    h.execute(w, ActivateSetup::new(w, Some("S1")).expect("S1"));
+    grow(&mut st, camcraft_app::stock::StockShape::Box { dx: 40.0, dy: 30.0, dz: 12.0 });
+    st.history.execute(&st.world, ActivateSetup::new(&st.world, Some("S2")).expect("S2"));
+    settle(&mut st);
+    st.wcs_ui.anchor_z = 2;
+    let top = cell(&st, SW);
+    let own = model::stock_world_aabb_for(&st.world, Some("S2")).expect("S2's own block");
+    assert!(top[2] < own.max.z - 1.0, "the carried top, below S2's own block: {top:?} {own:?}");
+    place_cell(&mut st, SW, top);
+    assert!(matches!(st.pending.back(), Some(CommandKind::SetWcs { .. })), "a fixed placement");
+    settle(&mut st);
+    let at = camcraft_app::setup::wcs_entity(&st.world, Some("S2")).and_then(|e| model::transform_of(&st.world, &e)).expect("placed");
+    assert!(near([at.pos.x, at.pos.y, at.pos.z], top), "on the material: {at:?}");
+    assert_eq!(camcraft_app::wcs_stock_anchor::of_setup(&st.world, Some("S2")), None);
+}
