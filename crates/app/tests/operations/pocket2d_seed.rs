@@ -1,0 +1,101 @@
+//! #8894: a new 2D Pocket for the 6 mm bull-nose `BB-0600-R1` generates, and
+//! a stepover the user set is untouched: the seed reaches the new operation
+//! only, and the planner's answer on a set stepover is what it was.
+//!
+//! The fixture is the flat plate of `pocket_stepover.rs`.
+//!
+//! Provenance: the issue's own repro; no vendor material.
+//!
+//! Gate map (#8894): covers app::operation::seed, app::operation::waterline_reach,
+//! app::operation::generate (the 2D Pocket arm).
+
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
+use camcraft_app::geometry::{Point3, cube};
+use camcraft_app::machining2d::PocketStrategy;
+use camcraft_app::operation::{Height, OpParams, OpType, SrcRef, seed_for_tool, seed_params};
+use camcraft_app::schema::Location;
+use camcraft_app::stock::StockShape;
+use camcraft_app::tools::catalog;
+use camcraft_app::model;
+use flecs_ecs::prelude::World;
+use std::hash::{Hash, Hasher};
+
+fn params(how: PocketStrategy, step: Option<f64>) -> OpParams {
+    let mut p = seed_params(OpType::Pocket.ordinal());
+    if let OpParams::Pocket { strategy, stepover, clearance_z, retract_z, top_z, bottom_z, .. } = &mut p {
+        *strategy = how;
+        *retract_z = None;
+        if let Some(s) = step {
+            *stepover = s;
+        }
+        (*clearance_z, *top_z, *bottom_z) = (Height::fixed(30.0), Height::fixed(14.0), Height::fixed(10.0));
+    }
+    p
+}
+
+/// A job for `tool`; `seed` runs the one seed chain on the params first, as
+/// every new-operation site does.
+fn job(tool: &str, mut p: OpParams, seed: bool) -> (World, History) {
+    let t = catalog().into_iter().find(|(n, _)| *n == tool).map(|(_, t)| t).expect("catalog");
+    let world = camcraft_app::world::new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -15.0, 0.0), Point3::new(20.0, 15.0, 10.0))));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 40.0, dy: 30.0, dz: 14.0 }, Location::default()).expect("stock"));
+    h.execute(&world, AddTool::new(&world, tool, t.clone()).expect("tool"));
+    if seed {
+        seed_for_tool(&world, &mut p, &t);
+    }
+    h.execute(&world, CreateOperation::new(&world, "O", tool, SrcRef::Entity("part".into()), p).expect("created; generate judges it"));
+    (world, h)
+}
+
+/// The outcome of a generate: the refusal text, or a fingerprint of the path.
+fn outcome(world: &World, h: &mut History) -> String {
+    match GenerateOperation::new(world, "O") {
+        Err(e) => format!("refused: {e}"),
+        Ok(cmd) => {
+            h.execute(world, cmd);
+            let e = model::find_by_name(world, "O").expect("op");
+            let path = model::toolpath_of(world, &e).expect("a path is cached");
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            format!("{:?}", path.path.moves).hash(&mut h);
+            format!("path {} moves, hash {:016x}", path.path.moves.len(), h.finish())
+        }
+    }
+}
+
+/// The issue's repro: a new 2D Pocket (Auto, the seeded start) with
+/// `BB-0600-R1` is not refused. Unseeded it still is, with the old text.
+#[test]
+fn a_new_pocket2d_with_the_6_mm_bull_nose_generates() {
+    let (w, mut h) = job("BB-0600-R1", params(PocketStrategy::Auto, None), true);
+    let o = outcome(&w, &mut h);
+    assert!(o.starts_with("path "), "the seeded pocket generates: {o}");
+    let (w, mut h) = job("BB-0600-R1", params(PocketStrategy::Auto, None), false);
+    assert!(outcome(&w, &mut h).contains("at most 2.000 mm for the Auto strategy"), "the 3.0 mm start is still refused by name");
+}
+
+/// Before/after of the planner on stepovers a user set: the seed reaches
+/// only a new operation, so a set value plans as it did. Each line below was
+/// taken on `origin/main` and on this branch, and is the same on both: the
+/// refusal text, or the move count and a hash of the moves.
+#[test]
+fn a_set_stepover_plans_as_it_did() {
+    let cases: [(&str, PocketStrategy, f64, &str); 6] = [
+        ("BB-0600-R1", PocketStrategy::Auto, 1.5, "path 51 moves, hash e9ea692ec49104f6"),
+        ("BB-0600-R1", PocketStrategy::Auto, 3.0, "refused: could not generate the toolpath: O: invalid machining parameters: stepover 3.000 mm leaves bands the tool cannot reach (at most 2.000 mm for the Auto strategy, and Auto lays the rings of Waterline at half the diameter and under: half the 4.000 mm flat at the tip of the 6.000 mm tool)"),
+        ("BB-0600-R1", PocketStrategy::Waterline, 2.0, "path 38 moves, hash 989ab756cab21836"),
+        ("BB-0600-R1", PocketStrategy::Zigzag, 4.0, "path 31 moves, hash 005e46b6b7117c0d"),
+        ("EM-0600-4FL", PocketStrategy::Auto, 3.0, "path 35 moves, hash 80ffbdde78f1acf6"),
+        ("EM-0600-4FL", PocketStrategy::Zigzag, 6.0, "path 27 moves, hash c106d3399f09d2d6"),
+    ];
+    for (tool, how, step, want) in cases {
+        // A set value is built without the seed: the operation keeps the
+        // stepover it was created with, and the planner answers as before.
+        let (world, mut h) = job(tool, params(how, Some(step)), false);
+        let e = model::find_by_name(&world, "O").expect("op");
+        let kept = model::operation_of(&world, &e).map(|o| o.params);
+        assert!(matches!(kept, Some(OpParams::Pocket { stepover, .. }) if stepover == step), "{tool} {how:?} {step}");
+        assert_eq!(outcome(&world, &mut h), want, "{tool} {how:?} {step}");
+    }
+}

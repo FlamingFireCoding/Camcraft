@@ -47,7 +47,7 @@ fn tip_diameter(tool: &Tool) -> f64 {
 
 /// The widest stepover at which the rings of `tool` stay inside the ridge
 /// bound, mm. Continuous from a square end mill through a bull-nose to a ball.
-fn limit(tool: &Tool) -> f64 {
+pub(super) fn limit(tool: &Tool) -> f64 {
     let flat = tool.face_width();
     let at_tip = tip_diameter(tool);
     let (r, ridge) = (at_tip * 0.5, at_tip * BALL_RIDGE);

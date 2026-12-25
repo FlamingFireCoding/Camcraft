@@ -104,6 +104,7 @@ use stamp_modules::*;
 mod stamp_air_stock;
 mod finish_links;
 mod waterline_reach;
+mod pocket2d_seed;
 mod stamp_deburr;
 mod stamp_tool;
 mod stamp_deburr_holder;
