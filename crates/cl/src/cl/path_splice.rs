@@ -17,13 +17,17 @@ impl PathBuilder {
     /// Refused, with nothing changed, where `i` is not a move of the
     /// chain, where a cycle or a compensated span reads a move after `i`
     /// (their indices would shift), or where `more` does not end where it
-    /// started. Returns whether the moves went in.
+    /// started. A cycle spans its `first_move` up to the next cycle's, the
+    /// last one up to the end of the chain: so a cycle at or before `i`
+    /// that is the last one would take the new moves in, and is refused
+    /// too. Returns whether the moves went in.
     pub fn splice_after(&mut self, i: usize, more: impl FnOnce(&mut PathBuilder)) -> bool {
         let Some(at_i) = self.moves.get(i) else {
             return false;
         };
         let (from, pose) = (at_i.to, at_i.axis);
-        let reads_tail = self.cycles.iter().any(|c| c.first_move > i) || self.comps.iter().any(|c| c.last > i);
+        let in_cycle = self.cycles.last().is_some_and(|c| c.first_move <= i);
+        let reads_tail = in_cycle || self.cycles.iter().any(|c| c.first_move > i) || self.comps.iter().any(|c| c.last > i);
         if reads_tail {
             return false;
         }
@@ -46,6 +50,7 @@ impl PathBuilder {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::cycle::{Cycle, CycleKind};
     use super::super::super::moves::MoveKind;
     use super::PathBuilder;
     use crate::geo2d::Point2;
@@ -82,5 +87,31 @@ mod tests {
         assert!(!b.splice_after(2, |b| b.push(MoveKind::Feed, Point3::new(9.0, 0.0, 0.0), Some(100.0))));
         assert_eq!(b.moves(), &before[..]);
         assert_eq!(b.at(), Point3::new(5.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn moves_inside_the_span_of_a_cycle_are_refused() {
+        let cycle = |first_move| Cycle {
+            kind: CycleKind::Drill,
+            xy: Point2::new(1.0, 0.0),
+            r_z: 2.0,
+            bottom_z: 0.0,
+            entry_z: 0.0,
+            peck: 0.0,
+            dwell: 0.0,
+            first_move,
+            deep: None,
+        };
+        let turn = |b: &mut PathBuilder| {
+            b.push_arc(MoveKind::Feed, Point3::new(3.0, 0.0, 0.0), Some(100.0), Point2::new(2.0, 0.0), true);
+            b.push_arc(MoveKind::Feed, Point3::new(1.0, 0.0, 0.0), Some(100.0), Point2::new(2.0, 0.0), true);
+        };
+        for first_move in [0, 1] {
+            let mut b = chain();
+            b.push_cycle(cycle(first_move));
+            let before = b.moves().to_vec();
+            assert!(!b.splice_after(0, turn), "a cycle from move {first_move} spans move 0 or a later move");
+            assert_eq!(b.moves(), &before[..]);
+        }
     }
 }

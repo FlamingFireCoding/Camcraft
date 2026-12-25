@@ -33,7 +33,7 @@ two more times than before (#8807's review, 174 probe paths).
 with no extra pass (no case found in this issue's input). The Arc entry
 (#8537). A Ramp or Plunge entry with a Helix transition beside the item:
 a later level's helix cuts 8.0 mm with a 4 mm stepdown, the same before
-and after this fix (found by #8807's review). The orbit there was never
+and after this fix (found by #8807's review; #8835). The orbit there was never
 opened, so it is not the sloped floor of this issue.
 
 **Saved projects.** The scoped salt `stamp_8658` takes a 2D Contour with a
@@ -45,4 +45,5 @@ once. Each other operation keeps its stamp.
 **Cost to change later.** Low. The flat turn is `flat_turn` in
 `contour_avoid_start.rs`, and only `step_down` calls it.
 `PathBuilder::splice_after` (`crates/cl/src/cl/path_splice.rs`) refuses
-where a cycle or a compensated span reads a later move.
+where a cycle or a compensated span reads a later move, or where the
+last cycle spans move `i` itself.
