@@ -11,6 +11,11 @@ use crate::geo2d::{Loop, Point2, Region};
 /// Sagitta bound for circumscribed circular corners on keep-out polygons (mm).
 const CIRC_SAG_MM: f64 = 0.001;
 
+/// The least half step (rad) of a dilated circle's facets: a circle of a
+/// large radius has 63 sides, so its circumscribed polygon reaches past
+/// the circle by up to about 0.00125 x the radius (#8738).
+const MIN_HALF_STEP: f64 = 0.05;
+
 pub(super) fn add_poly_for_atoms(
     verts: &[[f64; 3]],
     z_lo: f64,
@@ -167,7 +172,7 @@ fn dilate_convex_xy(hull: &[Point2], rad: f64) -> Result<Option<Region>, String>
     if hull.is_empty() || rad <= 0.0 {
         return Ok(None);
     }
-    let step_max = 2.0 * (1.0 - (CIRC_SAG_MM / rad).min(0.5)).acos().max(0.05);
+    let step_max = 2.0 * (1.0 - (CIRC_SAG_MM / rad).min(0.5)).acos().max(MIN_HALF_STEP);
     let n_circle = ((2.0 * PI / step_max).ceil() as usize).clamp(12, 64);
     let max_step = 2.0 * PI / n_circle as f64;
     let r_outer = rad / (0.5 * max_step).cos();
@@ -208,6 +213,16 @@ fn dilate_convex_xy(hull: &[Point2], rad: f64) -> Result<Option<Region>, String>
         return Ok(None);
     }
     Loop::new(out).and_then(|l| Region::new(vec![l])).map(Some).map_err(|e| e.to_string())
+}
+
+/// The most a polygon of [`dilate_convex_xy`] at any radius up to `rad_max`
+/// reaches past the true disk dilation, mm (#8738). Each vertex and flat
+/// side lies at `r_outer = rad / cos(half step)`; the half step is the
+/// sagitta step, where `rad / cos - rad <= 2 x CIRC_SAG_MM`, or else
+/// [`MIN_HALF_STEP`] (63 sides never meet the cap of 64, so the circle's
+/// step is never longer than the one asked for).
+pub(super) fn dilate_slack(rad_max: f64) -> f64 {
+    (2.0 * CIRC_SAG_MM).max(rad_max.max(0.0) * (1.0 / MIN_HALF_STEP.cos() - 1.0))
 }
 
 fn outward_angle(a: Point2, b: Point2) -> f64 {
@@ -267,3 +282,7 @@ fn pt_in_tri(p: [f64; 2], tri: &[[f64; 3]]) -> bool {
     let (s0, s1, s2) = (o(0, 1), o(1, 2), o(2, 0));
     (s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0)
 }
+
+#[cfg(test)]
+#[path = "avoid_poly_tests.rs"]
+mod tests;

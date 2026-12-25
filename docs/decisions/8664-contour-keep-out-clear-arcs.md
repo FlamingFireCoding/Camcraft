@@ -5,8 +5,9 @@ keep-out of a "Do not touch" item, `safe_walk` no longer turns every arc of
 that piece into its chords. A chord that comes near the keep-out stays a
 line. Arcs are fitted again on each run of the other chords. Then each arc
 that touches the keep-out, or that comes nearer to it than the piece's own
-least chord gap plus 0.05 mm, goes back to its chords. All other arcs stay.
-"Near" means within that least gap plus 0.05 mm and the arc tolerance. A
+least chord gap plus the margin, goes back to its chords. All other arcs
+stay. "Near" means within that least gap plus the margin and the arc
+tolerance. The margin is 0.05 mm, or more for a wide tool (below). A
 walk whose fitted arcs are all clear is not changed.
 
 **Why.** A piece that is cut by an item starts and ends at the keep-out. Its
@@ -19,10 +20,21 @@ on main. With the fix each level posts 5 lines and 2 arcs.
 distance of each chord and of each arc to each edge of the keep-out, with no
 sampling. It is taken for each item's own keep-out: an arc is kept only if,
 for each item, its gap to that item's keep-out is at least the piece's least
-chord gap to that same keep-out plus 0.05 mm. Thus a kept arc is never the
-nearest place of the piece to any item, and the path keeps main's least
-clearance to each item, not only to all items together. The 0.05 mm covers
-the polygon error of the keep-out region against the item. The full-tool
+chord gap to that same keep-out plus the margin. Thus a kept arc is never
+the nearest place of the piece to any item, and the path keeps main's least
+clearance to each item, not only to all items together. The margin covers
+the polygon error of the keep-out region against the item: a point's true
+gap is at least its gap to the polygon and at most that plus the error.
+That error grows with the radius of the flute, shank or holder that reaches
+the item: a large circle has 63 sides, so the polygon reaches up to about
+0.00125 x the radius past the true keep-out over a flat side, and almost
+not at all in the middle of a facet (`AvoidSpec::keepout_slack`, a bound
+for the widest atom plus the standoff). The margin is the larger of
+0.05 mm and that bound: it rises from about 40 mm (a pre-read found, with a
+fixed 0.05 mm and a holder of R64, an arc 0.2505 mm from the item where
+main's nearest chord was 0.2772 mm). Under 40 mm the path is the same to
+the byte. Dropped: the true gap to the item (an exact offset of each atom
+in place of the polygon), a second geometry for one comparison. The full-tool
 verification of the item (`finalize_avoid`) still runs on the whole path.
 The keep-out of each item (`ItemKeepouts`) is built only when the fitted
 walk of a piece touches the keep-out, once per Z, and kept for the other

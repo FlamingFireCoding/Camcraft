@@ -84,7 +84,7 @@ fn a_circle_piece_cut_by_a_keep_out_keeps_its_far_arcs() {
     );
     for air_left in [Some(true), Some(false), None] {
         let walk =
-            keep_clear_arcs(&poly, &ko, std::slice::from_ref(&ko), TOL, air_left).expect("the walk follows the piece");
+            keep_clear_arcs(&poly, &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left).expect("the walk follows the piece");
         let gaps = arc_gaps(poly[0], &walk, &ko, poly[poly.len() - 1]);
         assert!(
             gaps.len() >= 2,
@@ -117,7 +117,7 @@ fn a_kept_arc_stays_the_margin_further_than_the_nearest_chord() {
     );
     for air_left in [Some(true), Some(false), None] {
         let walk =
-            keep_clear_arcs(&poly, &ko, std::slice::from_ref(&ko), TOL, air_left).expect("the walk follows the piece");
+            keep_clear_arcs(&poly, &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left).expect("the walk follows the piece");
         let gaps = arc_gaps(poly[0], &walk, &ko, poly[poly.len() - 1]);
         assert!(!gaps.is_empty(), "{air_left:?}: the far ends stay arcs");
         for g in gaps {
@@ -223,7 +223,7 @@ fn an_arc_beside_a_second_item_keeps_that_items_own_least_chord_gap() {
         assert_eq!(ko.loops().len(), 2 - n, "case {n}: loops of the union");
         let items = [a, b];
         for air_left in [Some(true), Some(false), None] {
-            let walk = keep_clear_arcs(&poly, &ko, &items, TOL, air_left)
+            let walk = keep_clear_arcs(&poly, &ko, (&items, GAP_MARGIN), TOL, air_left)
                 .expect("the walk follows the piece");
             assert!(
                 walk.iter().any(|s| matches!(s, Seg::Arc { .. })),

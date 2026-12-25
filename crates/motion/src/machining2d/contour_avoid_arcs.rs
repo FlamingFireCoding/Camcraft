@@ -8,8 +8,8 @@
 //! The nearness test is exact: the gap of a chord or an arc to each edge of
 //! the keep-out's loops, with no sampling. It is taken item by item (#8738):
 //! an arc is kept only where its gap to each item's own keep-out is at
-//! least the piece's least chord gap to that same keep-out plus
-//! [`GAP_MARGIN`]. So an arc beside a second item is held to that item's
+//! least the piece's least chord gap to that same keep-out plus the
+//! margin of [`gap_margin`]. So an arc beside a second item is held to that item's
 //! own least chord gap, not to the item that cuts the piece (also where the
 //! two keep-outs merge into one loop), and the posted path never comes
 //! nearer to any item than main's all-chord walk.
@@ -26,11 +26,21 @@ use super::arcs::{Seg, fit_arcs_sided};
 use super::contour_avoid_clip::segs_clear_of;
 use super::ring::dist;
 
-/// The margin (mm) an arc's gap to the keep-out must keep above the
-/// piece's least chord gap. It covers the keep-out region's own polygon
-/// error against the item, so a kept arc is not nearer to the item than
-/// the nearest chord of main's walk.
+/// The least margin (mm) an arc's gap to the keep-out must keep above the
+/// piece's least chord gap; [`gap_margin`] raises it for a wide tool.
 const GAP_MARGIN: f64 = 0.05;
+
+/// The margin (mm) an arc's gap to each item's keep-out must keep above
+/// the piece's least chord gap to it, with the keep-out pad `pad`. It
+/// covers the keep-out polygon's own error against the item: a point's
+/// true gap is at least its gap to the polygon and at most that plus
+/// [`AvoidSpec::keepout_slack`], so a kept arc is not nearer to the item
+/// than the nearest chord of main's walk. That error grows with the
+/// radius of the flute, shank or holder (#8738: past [`GAP_MARGIN`] from
+/// about 40 mm), so the margin follows it.
+pub(super) fn gap_margin(avoid: &AvoidSpec, pad: f64) -> f64 {
+    GAP_MARGIN.max(avoid.keepout_slack(pad) + 1e-6)
+}
 
 /// Each item's own keep-out at one Z (#8738), the parts of the union `ko`
 /// one per item. Built only when a piece of a ring at that Z needs them
@@ -41,8 +51,9 @@ const GAP_MARGIN: f64 = 0.05;
 pub(super) struct ItemKeepouts {
     /// The Z (bits) and pad of the rings now cut.
     at: Option<(u64, u64)>,
-    /// The parts at `at`, once built; `Err` when one failed to build.
-    built: Option<Result<Vec<Region>, ()>>,
+    /// The parts at `at` and their [`gap_margin`], once built; `Err` when
+    /// one failed to build.
+    built: Option<Result<(Vec<Region>, f64), ()>>,
 }
 
 impl ItemKeepouts {
@@ -55,14 +66,16 @@ impl ItemKeepouts {
         }
     }
 
-    /// The parts of `ko` per item at the Z of [`Self::at`]. Empty with one
-    /// item: `ko` is that item. `None` when one fails to build: the caller
-    /// then posts chords, as main does.
-    pub(super) fn get(&mut self, avoid: &AvoidSpec) -> Option<&[Region]> {
+    /// The parts of `ko` per item at the Z of [`Self::at`], and the
+    /// [`gap_margin`] at its pad. No parts with one item: `ko` is that
+    /// item. `None` when one fails to build: the caller then posts
+    /// chords, as main does.
+    pub(super) fn get(&mut self, avoid: &AvoidSpec) -> Option<(&[Region], f64)> {
         let (z, pad) = self.at.map(|(z, pad)| (f64::from_bits(z), f64::from_bits(pad)))?;
         let built = self.built.get_or_insert_with(|| {
+            let margin = gap_margin(avoid, pad);
             if avoid.items.len() < 2 {
-                return Ok(Vec::new());
+                return Ok((Vec::new(), margin));
             }
             let mut out = Vec::new();
             for item in &avoid.items {
@@ -72,15 +85,15 @@ impl ItemKeepouts {
                     out.push(r);
                 }
             }
-            Ok(out)
+            Ok((out, margin))
         });
-        built.as_deref().ok()
+        built.as_ref().ok().map(|(parts, margin)| (parts.as_slice(), *margin))
     }
 }
 
 /// The fitted walk of `poly` beside `ko` (#8664), whose parts per item are
 /// `items` (#8738). Each item has its own floor: the piece's least chord
-/// gap to that item's keep-out plus [`GAP_MARGIN`]. Each chord that comes
+/// gap to that item's keep-out plus `margin` (from [`gap_margin`]). Each chord that comes
 /// within an item's floor and `tol` of that item's keep-out stays a line;
 /// arcs are fitted again on each run of the other chords, and each arc
 /// that touches `ko`, or comes within an item's floor of that item's
@@ -90,12 +103,12 @@ impl ItemKeepouts {
 pub(super) fn keep_clear_arcs(
     poly: &[Point2],
     ko: &Region,
-    items: &[Region],
+    (items, margin): (&[Region], f64),
     tol: f64,
     air_left: Option<bool>,
 ) -> Option<Vec<Seg>> {
     let items = if items.is_empty() { std::slice::from_ref(ko) } else { items };
-    let floors: Vec<f64> = items.iter().map(|it| chain_gap(poly, it) + GAP_MARGIN).collect();
+    let floors: Vec<f64> = items.iter().map(|it| chain_gap(poly, it) + margin).collect();
     let near = |k: usize| {
         items.iter().zip(&floors).any(|(it, &f)| {
             edges(it).any(|(c, d)| seg_seg(poly[k], poly[k + 1], c, d) < f + tol.max(0.0))
@@ -308,3 +321,7 @@ fn seg_seg(a: Point2, b: Point2, c: Point2, d: Point2) -> f64 {
 #[cfg(test)]
 #[path = "contour_avoid_arcs_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "contour_avoid_arcs_wide_tests.rs"]
+mod wide_tests;

@@ -7,7 +7,7 @@
 //! over `swept::Body` and `swept::pen_3d`; no vendor source consulted.
 
 use super::arc_bulge::Bulge;
-use super::avoid_poly::{add_poly_for_atoms, add_surface_poly, union_all, xy_seg_poly_dist};
+use super::avoid_poly::{add_poly_for_atoms, add_surface_poly, dilate_slack, union_all, xy_seg_poly_dist};
 use super::midpose;
 use super::probe::{Atom, Cutter, Frame};
 use super::solid::ARC_SAG;
@@ -90,6 +90,16 @@ impl AvoidSpec {
             }
         }
         union_all(polys)
+    }
+
+    /// The most [`Self::keepout_region`] with `extra_pad` reaches past the
+    /// true cutter-center keep-out, mm (#8738): its polygon error at the
+    /// widest atom (flute, shank or holder) plus the standoff, which no
+    /// atom's dilation radius exceeds. It grows with that radius.
+    #[must_use]
+    pub fn keepout_slack(&self, extra_pad: f64) -> f64 {
+        let rho = self.cutter.atoms().iter().map(Atom::rho_max).fold(0.0, f64::max);
+        dilate_slack(rho + self.clearance.max(0.0) + extra_pad.max(0.0))
     }
 
     /// 2D surface keep-out region covering protected items within `[z_lo, z_hi]`

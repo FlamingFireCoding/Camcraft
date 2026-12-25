@@ -262,7 +262,7 @@ pub(super) fn safe_walk(
     } else if poly.len() > 1 {
         ko_items
             .get(avoid)
-            .and_then(|items| keep_clear_arcs(poly, ko_cut, items, p.tolerance, legal_cut.air_left))
+            .and_then(|parts| keep_clear_arcs(poly, ko_cut, parts, p.tolerance, legal_cut.air_left))
             .unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())])
     } else {
         Vec::new()
