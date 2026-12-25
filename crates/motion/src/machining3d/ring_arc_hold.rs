@@ -1,167 +1,182 @@
-//! #8881: a ring arc of the 3-D rough stays in the level's cutter-centre
-//! area, or its run stays chords. The arc fit (`fit_arcs_sided`) bounds
-//! each vertex's side and each chord's bow at the fit tolerance, and that
-//! tolerance is the verifier's whole gouge allowance (0.01 mm). Where a
-//! ring runs along the area's edge and the edge bends away from the area
-//! (a corner of the area seen from outside it), the arc bows past its
-//! chords out of the area, toward the part. At stock to leave 0 that bow
-//! (0.009 mm on the issue's boss) came on top of the offset's own round
-//! join chords (up to 0.005 mm inside the true offset), so the cut reached
-//! 0.0136 mm past the finish surface and `verify` held the program.
+//! #8881: a ring arc of the 3-D rough that the verifier would convict as
+//! cut past the finish surface posts as lines. The arc fit
+//! (`fit_arcs_sided`) bounds each vertex's side and each chord's bow at
+//! the fit tolerance, and that tolerance is the verifier's whole gouge
+//! allowance (0.01 mm). Where a ring runs along a corner of the
+//! cutter-centre area seen from outside it, the arc bows out of the area
+//! toward the part. At stock to leave 0 that bow (0.009 mm on the issue's
+//! boss) came on top of the offset's own round join chords (up to
+//! 0.005 mm inside the true offset), so the cut reached 0.0136 mm past
+//! the finish surface and `verify` held the program.
 //!
-//! Each fitted arc is traced against the area it was planned in. An arc
-//! whose trace leaves the area by more than [`ARC_AREA_SLACK`] plus the
-//! radial stock to leave posts its vertices as lines instead: the points
-//! the plan proved, and the level's arc note counts it among the arcs that
-//! could not be proved inside the area. A positive leave is room the arc
-//! may spend, so a rough with a leave keeps the arcs it had.
+//! The arcs that run beside the area's edge are read by `verify` itself,
+//! with the level's model, footprint and leave and the tool's true tip.
+//! An arc it convicts goes back to the lines of its own vertices: the
+//! points the plan proved. Every arc it clears stays, so a program that
+//! verified clean before keeps each of its arcs - also the wall ring of a
+//! round pocket, which always bows past its mesh's chords.
 //!
-//! Provenance: sampling a circular arc at a bounded sagitta and the
-//! point-to-segment distance (elementary plane geometry); no vendor
+//! Provenance: our own verifier (`camcraft_sim::verify`) and the distance
+//! of a segment to a circle (elementary plane geometry); no vendor
 //! material consulted.
 
+use camcraft_sim::verify::{Cutter, Mode, ToolGeom, VerifyContext, Warning, verify};
+
+use super::params::Pocket3DParams;
+use crate::cl::{MoveKind, PathBuilder};
 use crate::geo2d::{Point2, Region};
-use crate::machining2d::Seg;
+use crate::geometry::{Point3, Triangle};
+use crate::machining2d::{ARC_FIT_TOL, Seg};
 
-/// How far a ring arc may stand outside the cutter-centre area at stock
-/// to leave 0, in mm: one micron, ten times under the verifier's 0.01 mm
-/// and a thousand lattice units over the area's own rounding.
-pub(super) const ARC_AREA_SLACK: f64 = 1e-3;
+/// How near the area's edge an arc is read, in mm: twice the fit's
+/// tolerance. A fitted arc stands at most about 0.015 mm off its chords,
+/// and the chords lie in the area, so an arc farther than this from each
+/// edge lies in the area, where the plan proved every point. A radial
+/// leave of this much holds the bow by itself.
+const REACH: f64 = 2.0 * ARC_FIT_TOL;
 
-/// The most an arc's trace bows between two of its samples, in mm; added
-/// to every reading.
-const TRACE_SAG: f64 = 1e-5;
+/// A flute with no stated end, in mm: longer than any part is deep.
+const LONG_FLUTE: f64 = 1e3;
 
-/// Most even samples one arc is read at. A longer arc (a half turn past
-/// about r 136 mm) is read coarser and its larger bow between samples is
-/// added to its reading instead: 0.00004 mm for a half turn at r 500 mm.
-const TRACE_MAX: usize = 4096;
+/// What the verifier reads a level's arcs against.
+pub(super) struct Finish<'a> {
+    facets: &'a [Triangle],
+    footprint: &'a Region,
+    tool: ToolGeom,
+    corner: f64,
+    leave: f64,
+}
 
-/// `segs` (the fit of `pass`) with every arc that leaves `center` by more
-/// than [`ARC_AREA_SLACK`] plus `leave` (the radial stock to leave, a
-/// negative one counted 0) put back as the lines of its own vertex run,
-/// each counted in `held`. Every arc ends on a pass vertex, so the lines
-/// chain exactly. Segments that do not map back onto the pass (never
-/// expected) hold every arc: the pass posts as its own vertices.
-pub(super) fn hold_in_area(center: &Region, leave: f64, pass: &[Point2], segs: Vec<Seg>, held: &mut usize) -> Vec<Seg> {
-    let slack = ARC_AREA_SLACK + if leave.is_finite() { leave.max(0.0) } else { 0.0 };
-    let arcs = segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
-    match judge(center, slack, pass, segs) {
-        Some((out, n)) => {
-            *held += n;
-            out
+impl<'a> Finish<'a> {
+    pub(super) fn new(facets: &'a [Triangle], footprint: &'a Region, p: &Pocket3DParams) -> Self {
+        let r = p.tool_diameter * 0.5;
+        // Only the cutting edge is read: no shank and no holder.
+        let tool = ToolGeom {
+            radius: r,
+            nose_radius: 0.0,
+            flute_len: p.links.approach.tool_flute.min(LONG_FLUTE),
+            shank_radius: r,
+            shank_len: 0.0,
+            holder_radius: r,
+            holder_len: 0.0,
+        };
+        Self { facets, footprint, tool, corner: p.links.approach.tool_corner, leave: p.stock_to_leave }
+    }
+
+    /// `runs` (the fit of `passes`, cut at `z` in the area `center`) with
+    /// every arc the verifier convicts put back as the lines of its own
+    /// vertices, each counted in `held`.
+    pub(super) fn hold(&self, center: &Region, passes: &[Vec<Point2>], mut runs: Vec<Vec<Seg>>, z: f64, held: &mut usize) -> Vec<Vec<Seg>> {
+        if self.leave >= REACH {
+            return runs;
         }
-        None => {
-            *held += arcs;
-            vec![Seg::Line(pass.get(1..).unwrap_or(&[]).to_vec())]
+        let bad = self.convicted(center, passes, &runs, z);
+        for (i, (run, pass)) in runs.iter_mut().zip(passes).enumerate() {
+            let at: Vec<usize> = bad.iter().filter(|b| b.0 == i).map(|b| b.1).collect();
+            if at.is_empty() {
+                continue;
+            }
+            match unfit(pass, run, &at) {
+                Some(lines) => {
+                    *held += at.len();
+                    *run = lines;
+                }
+                // The fit does not map back onto its pass (never
+                // expected): the whole pass posts as its own vertices.
+                None => {
+                    *held += run.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
+                    *run = vec![Seg::Line(pass.get(1..).unwrap_or(&[]).to_vec())];
+                }
+            }
         }
+        runs
+    }
+
+    /// The arcs, as (pass, segment), that the verifier convicts of
+    /// cutting past the finish surface at `z`; each arc read, when it
+    /// cannot judge the level.
+    fn convicted(&self, center: &Region, passes: &[Vec<Point2>], runs: &[Vec<Seg>], z: f64) -> Vec<(usize, usize)> {
+        let p3 = |q: Point2| Point3::new(q.x, q.y, z);
+        let mut b: Option<PathBuilder> = None;
+        // Each arc read: its place in the runs and its move's index.
+        let mut read: Vec<((usize, usize), usize)> = Vec::new();
+        for (i, (run, pass)) in runs.iter().zip(passes).enumerate() {
+            let Some(&start) = pass.first() else { continue };
+            let mut at = start;
+            for (k, seg) in run.iter().enumerate() {
+                match seg {
+                    Seg::Line(qs) => at = qs.last().copied().unwrap_or(at),
+                    Seg::Arc { center: c, ccw, to } => {
+                        if beside_edge(center, at, *c) {
+                            let b = b.get_or_insert_with(|| PathBuilder::new(p3(at)));
+                            b.push(MoveKind::Rapid, p3(at), None);
+                            b.push_arc(MoveKind::Feed, p3(*to), Some(1.0), *c, *ccw);
+                            read.push(((i, k), b.moves().len().saturating_sub(1)));
+                        }
+                        at = *to;
+                    }
+                }
+            }
+        }
+        let Some(b) = b else { return Vec::new() };
+        let path = b.finish();
+        let warns = verify(
+            &path,
+            &VerifyContext {
+                region: self.footprint,
+                model: Some(self.facets),
+                tool: &self.tool,
+                cutter: Some(Cutter { corner_r: self.corner, ..Cutter::flat(&self.tool) }),
+                mode: Mode::Area,
+                stock_top_z: z,
+                clearance_z: z,
+                stock_to_leave: self.leave,
+                gouge_tol: ARC_FIT_TOL,
+                z_tol: 1e-6,
+                ..Default::default()
+            },
+        );
+        let unjudged = |w: &Warning| matches!(w, Warning::SectionUnjudged { .. } | Warning::EnvelopeUnjudged { .. } | Warning::NonFinite { .. });
+        let all = warns.iter().any(unjudged);
+        let gouged = |m: usize| warns.iter().any(|w| matches!(w, Warning::Gouge { at } if *at == m));
+        read.into_iter().filter(|&(_, m)| all || gouged(m)).map(|(place, _)| place).collect()
     }
 }
 
-/// [`hold_in_area`]'s walk of `segs` along `pass`: the segments and how
-/// many arcs it held, or None when a segment does not map back onto the
-/// pass (an arc ends off it, a line leaves it, or the walk stops short).
-fn judge(center: &Region, slack: f64, pass: &[Point2], segs: Vec<Seg>) -> Option<(Vec<Seg>, usize)> {
-    let mut out = Vec::with_capacity(segs.len());
-    let (mut at, mut held) = (0usize, 0usize);
-    for seg in segs {
-        match &seg {
-            Seg::Arc { center: c, ccw, to } => {
-                let from = *pass.get(at)?;
-                let e = (at + 1..pass.len()).find(|&k| pass[k] == *to)?;
-                let run = &pass[at + 1..=e];
-                at = e;
-                // A reading that is not a number holds the arc too.
-                let keeps = |gap: f64| gap <= slack;
-                if !keeps(outside(center, from, *c, *ccw, *to, slack)) {
-                    held += 1;
-                    out.push(Seg::Line(run.to_vec()));
-                    continue;
-                }
-            }
+/// Whether the circle about `c` through `on` runs within [`REACH`] of an
+/// edge of `center`. A reading that is not a number is beside it.
+fn beside_edge(center: &Region, on: Point2, c: Point2) -> bool {
+    let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
+    let r = off(on);
+    let clear = |a: Point2, b: Point2| off(a).max(off(b)) < r - REACH || seg_dist(c, a, b) > r + REACH;
+    !r.is_finite()
+        || center.loops().iter().any(|l| {
+            let pts = l.points();
+            (0..pts.len()).any(|i| !clear(pts[i], pts[(i + 1) % pts.len()]))
+        })
+}
+
+/// `run` (the fit of `pass`) with the arcs at the places `bad` put back as
+/// the lines of their own vertices; None when a segment does not map back
+/// onto the pass (an arc ends off it, a line leaves it, or the walk stops
+/// short).
+fn unfit(pass: &[Point2], run: &[Seg], bad: &[usize]) -> Option<Vec<Seg>> {
+    let mut out = Vec::with_capacity(run.len());
+    let mut at = 0usize;
+    for (k, seg) in run.iter().enumerate() {
+        let from = at + 1;
+        match seg {
+            Seg::Arc { to, .. } => at = (from..pass.len()).find(|&j| pass[j] == *to)?,
             Seg::Line(qs) => {
-                if pass.get(at + 1..=at + qs.len())? != qs.as_slice() {
+                at += qs.len();
+                if pass.get(from..=at)? != qs.as_slice() {
                     return None;
                 }
-                at += qs.len();
             }
         }
-        out.push(seg);
+        out.push(if bad.contains(&k) { Seg::Line(pass.get(from..=at)?.to_vec()) } else { seg.clone() });
     }
-    (at + 1 >= pass.len()).then_some((out, held))
-}
-
-/// How far the arc from `from` to `to` about `c` (counter-clockwise when
-/// `ccw`) stands outside `center` at most, in mm (0 inside): read at even
-/// samples and where each of the area's own corners near the arc faces
-/// it, so a corner that pokes over the arc between two samples is read
-/// too. A reading over `limit` only says it is over. Infinity when the arc
-/// cannot be read.
-pub(super) fn outside(center: &Region, from: Point2, c: Point2, ccw: bool, to: Point2, limit: f64) -> f64 {
-    let r = (from.x - c.x).hypot(from.y - c.y);
-    let (t0, t1) = ((from.y - c.y).atan2(from.x - c.x), (to.y - c.y).atan2(to.x - c.x));
-    let sweep = if ccw { t1 - t0 } else { t0 - t1 }.rem_euclid(std::f64::consts::TAU);
-    if !(r.is_finite() && r > TRACE_SAG && sweep.is_finite() && limit.is_finite()) {
-        return f64::INFINITY;
-    }
-    let n = (sweep / (2.0 * (1.0 - TRACE_SAG / r).acos())).ceil();
-    if n.is_nan() {
-        return f64::INFINITY;
-    }
-    let n = n.clamp(1.0, TRACE_MAX as f64) as usize;
-    let step = sweep / n as f64;
-    // The bow between two samples: TRACE_SAG, or more on an arc read coarser.
-    let sag = (2.0 * r * (step * 0.25).sin().powi(2)).max(TRACE_SAG);
-    let dir = if ccw { 1.0 } else { -1.0 };
-    let on = |turn: f64| {
-        let t = t0 + dir * turn;
-        Point2::new(c.x + r * t.cos(), c.y + r * t.sin())
-    };
-    let mut samples: Vec<Point2> = (1..n).map(|k| on(sweep * k as f64 / n as f64)).collect();
-    // Only the area's edges within `reach` of the arc's box and of its
-    // circle can stand within `reach` of a sample: a sample nearer none of
-    // them is either inside, or out by more than `reach`, which is over
-    // the limit.
-    let reach = 2.0 * (limit + sag) + r * step;
-    let Some((lo, hi)) = bbox(&samples, reach) else {
-        return 0.0;
-    };
-    let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
-    let near: Vec<(Point2, Point2)> = center
-        .loops()
-        .iter()
-        .flat_map(|l| {
-            let pts = l.points();
-            (0..pts.len()).map(move |i| (pts[i], pts[(i + 1) % pts.len()]))
-        })
-        .filter(|(a, b)| a.x.max(b.x) >= lo.x && a.x.min(b.x) <= hi.x && a.y.max(b.y) >= lo.y && a.y.min(b.y) <= hi.y)
-        .filter(|&(a, b)| off(a).max(off(b)) >= r - reach && seg_dist(c, a, b) <= r + reach)
-        .collect();
-    if near.is_empty() {
-        // No edge near the arc: it never meets the area's edge, and its
-        // ends are pass vertices in the area.
-        return 0.0;
-    }
-    let corners = near.iter().flat_map(|&(a, b)| [a, b]).filter(|&p| (off(p) - r).abs() <= reach);
-    let turns = corners.map(|p| (dir * ((p.y - c.y).atan2(p.x - c.x) - t0)).rem_euclid(std::f64::consts::TAU));
-    samples.extend(turns.filter(|&turn| turn < sweep).map(on));
-    let worst = samples
-        .iter()
-        .filter(|&&p| !center.contains(p))
-        .map(|&p| near.iter().map(|&(a, b)| seg_dist(p, a, b)).fold(f64::INFINITY, f64::min))
-        .fold(0.0, f64::max);
-    worst + sag
-}
-
-/// The box of `pts` grown by `m`; None when `pts` is empty.
-fn bbox(pts: &[Point2], m: f64) -> Option<(Point2, Point2)> {
-    let first = pts.first()?;
-    let (mut lo, mut hi) = (*first, *first);
-    for p in pts {
-        lo = Point2::new(lo.x.min(p.x), lo.y.min(p.y));
-        hi = Point2::new(hi.x.max(p.x), hi.y.max(p.y));
-    }
-    Some((Point2::new(lo.x - m, lo.y - m), Point2::new(hi.x + m, hi.y + m)))
+    (at + 1 >= pass.len()).then_some(out)
 }
 
 fn seg_dist(p: Point2, a: Point2, b: Point2) -> f64 {

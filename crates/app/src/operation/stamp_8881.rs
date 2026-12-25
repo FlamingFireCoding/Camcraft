@@ -1,19 +1,19 @@
 //! The scoped salt of #8881: a ring level of the 3-D rough (Offset rings or
-//! Waterline) posts as lines an arc that bows out of the cutter-centre area
-//! past the radial stock to leave. A fitted arc stands at most about
-//! 0.015 mm off its chords (the fit's vertex share and chord bow), so only
-//! a leave under [`LEAVE_REACH`] can move a path. A cache made before with
-//! such a leave reads Stale once; every other strategy, leave and kind keeps
-//! its stamp. Provenance: our own staleness design (`stamp`, the #3704 law,
-//! the #8136 pattern); no vendor material.
+//! Waterline) posts as lines an arc that the verifier convicts as cut past
+//! the finish surface. A fitted arc stands at most about 0.015 mm off its
+//! chords (the fit's vertex share and chord bow), so only a leave under
+//! [`LEAVE_REACH`] can move a path. A cache made before with such a leave
+//! reads Stale once; every other strategy, leave and kind keeps its stamp.
+//! Provenance: our own staleness design (`stamp`, the #3704 law, the #8136
+//! pattern); no vendor material.
 
 use std::hash::Hasher;
 
 use super::OpParams;
 use crate::machining2d::PocketStrategy;
 
-/// The radial leave under which a ring arc can bow out of its area past
-/// the leave: twice the arc fit's tolerance (`ARC_FIT_TOL`, 0.01 mm).
+/// The radial leave under which a ring arc can bow past the finish
+/// surface: twice the arc fit's tolerance (`ARC_FIT_TOL`, 0.01 mm).
 const LEAVE_REACH: f64 = 0.02;
 
 /// Whether an older build could post a ring arc that this one posts as

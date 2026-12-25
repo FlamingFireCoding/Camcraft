@@ -266,8 +266,7 @@ fn stamp_full(
     super::stamp_7442::write(params, &mut h); // #7442: the 2D Chamfer entry from its retract plane
     super::stamp_8407::write(world, tool_name, params, &mut h); // #8407: rows wider than the tip of the tool clears
     super::stamp_8540::write(world, tool_name, params, &mut h); // #8540: a 2D Pocket stepover wider than the tip of the tool clears
-    super::stamp_8136::write(world, tool_name, params, &mut h); // #8136: a Waterline stepover past one tool radius
-    super::stamp_8881::write(params, &mut h); // #8881: a ring arc that bows out of its area past the leave
+    super::stamp_8136::write(world, tool_name, params, &mut h); super::stamp_8881::write(params, &mut h); // #8136: a Waterline stepover past one tool radius; #8881: a ring arc cut past the finish surface
     super::stamp_8127::write(world, tool_name, params, &mut h); // #8127: a Face whose tool's flat is narrower than its stepover or its diameter
     super::stamp_8134::write(world, tool_name, params, &mut h); // #8134: a V-Carve floor stepover that leaves ribs
     super::stamp_8135::write(world, tool_name, params, &mut h); // #8135: a Slot Undercut stepover that leaves strips

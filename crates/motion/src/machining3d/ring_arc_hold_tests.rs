@@ -1,174 +1,168 @@
-//! #8881 on a made-up area: an arc along the edge of a 10 x 10 square that
-//! bows out of it stays chords, one that bows in keeps its arc, and a
-//! radial leave is room the arc may spend. A module of `ring_arc_hold`.
+//! #8881 on a made-up level: a 10 x 10 pocket floor with a square post in
+//! it, a 2 mm tool, and hand-made arcs that bow toward the walls by a
+//! known amount. A module of `ring_arc_hold`.
 //! Provenance: our own fixtures; no vendor material consulted.
 
-use super::{ARC_AREA_SLACK, hold_in_area, outside};
+use super::{Finish, REACH, beside_edge, unfit};
 use crate::geo2d::{Loop, Point2, Region};
+use crate::geometry::{Point3, Triangle, cube};
 use crate::machining2d::Seg;
+use camcraft_sim::verify::ToolGeom;
 
 fn pt(x: f64, y: f64) -> Point2 {
     Point2::new(x, y)
 }
 
-fn square() -> Region {
-    Region::new(vec![Loop::new(vec![pt(0.0, 0.0), pt(10.0, 0.0), pt(10.0, 10.0), pt(0.0, 10.0)]).unwrap()]).unwrap()
+fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Loop {
+    Loop::new(vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)]).unwrap()
 }
 
-/// The circle through (2, 0) and (8, 0) whose bow off the edge y = 0 is
-/// `sag` (down out of the square when `out`), and its middle vertex.
-fn bow(sag: f64, out: bool) -> (Point2, Point2) {
-    let r = (9.0 + sag * sag) / (2.0 * sag);
-    if out { (pt(5.0, r - sag), pt(5.0, -sag)) } else { (pt(5.0, sag - r), pt(5.0, sag)) }
+const R: f64 = 1.0;
+
+/// A post on 4..6 x 4..6, from Z 0 to Z 5.
+fn post() -> Vec<Triangle> {
+    cube(Point3::new(4.0, 4.0, 0.0), Point3::new(6.0, 6.0, 5.0)).facets.to_vec()
 }
 
+fn finish<'a>(facets: &'a [Triangle], footprint: &'a Region, leave: f64, corner: f64) -> Finish<'a> {
+    let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 10.0, shank_radius: R, shank_len: 0.0, holder_radius: R, holder_len: 0.0 };
+    Finish { facets, footprint, tool, corner, leave }
+}
+
+/// The three vertices x = `xs` on the line at `y`, and the centre of the
+/// arc through the outer two that bows `sag` up from it.
+fn bow(xs: [f64; 3], y: f64, sag: f64) -> (Vec<Point2>, Point2) {
+    let half = (xs[2] - xs[0]).abs() * 0.5;
+    let r = (half * half + sag * sag) / (2.0 * sag);
+    (xs.map(|x| pt(x, y)).to_vec(), pt(xs[1], y + sag - r))
+}
+
+fn footprint() -> Region {
+    Region::new(vec![rect(0.0, 0.0, 10.0, 10.0)]).unwrap()
+}
+
+/// The centre area beside the post: the tool's radius and `leave` off it.
+fn area(leave: f64) -> Region {
+    let d = R + leave;
+    Region::new(vec![rect(d, d, 10.0 - d, 10.0 - d), rect(4.0 - d, 4.0 - d, 6.0 + d, 6.0 + d)]).unwrap()
+}
+
+/// An arc along the post's south side that bows toward it: held exactly
+/// where the verifier's 0.01 mm is passed, whichever way it runs, and a
+/// leave is room it may spend.
 #[test]
-fn an_arc_that_bows_out_of_the_area_reads_its_gap() {
-    let (c, _) = bow(0.004, true);
-    // Counter-clockwise from (2, 0) to (8, 0) about a centre above: the bow dips under y = 0.
-    let gap = outside(&square(), pt(2.0, 0.0), c, true, pt(8.0, 0.0), 0.01);
-    assert!((gap - 0.004).abs() < 2e-5, "gap {gap}");
-    let (c, _) = bow(0.004, false);
-    let gap = outside(&square(), pt(2.0, 0.0), c, false, pt(8.0, 0.0), 0.01);
-    assert!(gap <= 2e-5, "an arc bowing into the area read {gap}");
-}
-
-#[test]
-fn an_arc_out_of_the_area_stays_chords_unless_the_leave_covers_it() {
-    let pass = [pt(2.0, 0.0), pt(5.0, 0.0), pt(8.0, 0.0)];
-    let mut held = 0;
-    let (c, _) = bow(0.004, true);
-    let arc = vec![Seg::Arc { center: c, ccw: true, to: pt(8.0, 0.0) }];
-    assert_eq!(hold_in_area(&square(), 0.0, &pass, arc.clone(), &mut held), vec![Seg::Line(pass[1..].to_vec())]);
-    assert_eq!(hold_in_area(&square(), 0.005, &pass, arc.clone(), &mut held), arc);
-    let (c, _) = bow(ARC_AREA_SLACK * 0.5, true);
-    let small = vec![Seg::Arc { center: c, ccw: true, to: pt(8.0, 0.0) }];
-    assert_eq!(hold_in_area(&square(), 0.0, &pass, small.clone(), &mut held), small);
-    assert_eq!(held, 1, "only the arc out of the area at leave 0 is counted");
-}
-
-#[test]
-fn lines_before_a_held_arc_keep_the_run_aligned() {
-    let pass = [pt(1.0, 1.0), pt(2.0, 0.0), pt(5.0, 0.0), pt(8.0, 0.0), pt(9.0, 1.0)];
-    let (c, _) = bow(0.004, true);
-    let segs = vec![Seg::Line(vec![pass[1]]), Seg::Arc { center: c, ccw: true, to: pass[3] }, Seg::Line(vec![pass[4]])];
-    let want = vec![Seg::Line(vec![pass[1]]), Seg::Line(vec![pass[2], pass[3]]), Seg::Line(vec![pass[4]])];
-    assert_eq!(hold_in_area(&square(), 0.0, &pass, segs, &mut 0), want);
-}
-
-/// Segments that do not map back onto the pass hold every arc: the pass
-/// posts as its own vertices. Each arc here is one the area would keep.
-#[test]
-fn segments_off_the_pass_post_the_pass_itself() {
-    let pass = [pt(2.0, 0.0), pt(5.0, 0.0), pt(8.0, 0.0), pt(9.0, 1.0)];
-    let (c, _) = bow(0.004, false);
-    let arc = |to: Point2| Seg::Arc { center: c, ccw: false, to };
-    let whole = vec![Seg::Line(pass[1..].to_vec())];
-    for (what, segs, arcs) in [
-        ("an arc that ends off the pass", vec![arc(pt(8.0, 0.5)), arc(pass[2]), Seg::Line(vec![pass[3]])], 2),
-        ("a line that leaves the pass", vec![arc(pass[2]), Seg::Line(vec![pt(9.0, 2.0)])], 1),
-        ("a walk that stops short", vec![arc(pass[2])], 1),
-    ] {
-        let mut held = 0;
-        assert_eq!(hold_in_area(&square(), 0.0, &pass, segs, &mut held), whole, "{what}");
-        assert_eq!(held, arcs, "{what}");
-    }
-}
-
-/// Line, held arc, line, kept arc, line, and the same walked backwards
-/// (kept before held): the kept arc is unchanged and the held one is its
-/// own vertices.
-#[test]
-fn a_kept_and_a_held_arc_keep_the_walk_aligned_both_ways() {
-    // The held arc runs under y = 0, the kept one bows in from x = 10.
-    let (c, _) = bow(0.004, true);
-    let (k, _) = bow(0.004, false);
-    let k = pt(10.0 - k.y, k.x);
-    let pass = [pt(1.0, 0.0), pt(2.0, 0.0), pt(5.0, 0.0), pt(8.0, 0.0), pt(10.0, 2.0), pt(10.0, 5.0), pt(10.0, 8.0), pt(9.0, 9.0)];
-    let fwd = vec![
-        Seg::Line(vec![pass[1]]),
-        Seg::Arc { center: c, ccw: true, to: pass[3] },
-        Seg::Line(vec![pass[4]]),
-        Seg::Arc { center: k, ccw: false, to: pass[6] },
-        Seg::Line(vec![pass[7]]),
-    ];
-    let mut want = fwd.clone();
-    want[1] = Seg::Line(pass[2..=3].to_vec());
-    let mut held = 0;
-    assert_eq!(hold_in_area(&square(), 0.0, &pass, fwd, &mut held), want);
-    assert_eq!(held, 1);
-    let mut back = pass;
-    back.reverse();
-    let rev = vec![
-        Seg::Line(vec![pass[6]]),
-        Seg::Arc { center: k, ccw: true, to: pass[4] },
-        Seg::Line(vec![pass[3]]),
-        Seg::Arc { center: c, ccw: false, to: pass[1] },
-        Seg::Line(vec![pass[0]]),
-    ];
-    let mut want = rev.clone();
-    want[3] = Seg::Line(vec![pass[2], pass[1]]);
-    assert_eq!(hold_in_area(&square(), 0.0, &back, rev, &mut held), want);
-    assert_eq!(held, 2);
-}
-
-/// The same law on an island's edge, in both directions, just under and
-/// just over the slack plus the leave.
-#[test]
-fn an_arc_over_an_island_edge_is_held_past_the_slack_and_the_leave() {
-    let hole = square().loops()[0].clone();
-    let rim = Loop::new(vec![pt(-20.0, -20.0), pt(30.0, -20.0), pt(30.0, 30.0), pt(-20.0, 30.0)]).unwrap();
-    let area = Region::new(vec![rim, hole]).unwrap();
-    assert!(!area.contains(pt(5.0, 5.0)) && area.contains(pt(5.0, -5.0)), "the square is an island");
-    for leave in [0.0, 0.005] {
-        for (gap, kept) in [(ARC_AREA_SLACK + leave - 5e-5, true), (ARC_AREA_SLACK + leave + 5e-5, false)] {
-            // Bows up over y = 0, into the island.
-            let (c, _) = bow(gap, false);
-            for (ccw, xs) in [(false, [2.0, 5.0, 8.0]), (true, [8.0, 5.0, 2.0])] {
-                let pass = xs.map(|x| pt(x, 0.0));
-                let arc = vec![Seg::Arc { center: c, ccw, to: pass[2] }];
-                let want = if kept { arc.clone() } else { vec![Seg::Line(pass[1..].to_vec())] };
-                assert_eq!(hold_in_area(&area, leave, &pass, arc, &mut 0), want, "leave {leave} gap {gap} ccw {ccw}");
-            }
-        }
-    }
-}
-
-/// A half turn past r 136 mm takes more than `TRACE_MAX` samples at the
-/// fine sagitta: it is read coarser, not held unread.
-#[test]
-fn a_large_half_turn_inside_the_area_keeps_its_arc() {
-    let area = Region::new(vec![Loop::new(vec![pt(-600.0, -600.0), pt(600.0, -600.0), pt(600.0, 600.0), pt(-600.0, 600.0)]).unwrap()]).unwrap();
-    for r in [135.0, 136.0, 150.0, 500.0, 600.0] {
-        let pass = [pt(r, 0.0), pt(0.0, r), pt(-r, 0.0)];
-        let arc = vec![Seg::Arc { center: pt(0.0, 0.0), ccw: true, to: pass[2] }];
-        for leave in [0.0, 0.02, 0.3] {
+fn an_arc_is_held_only_where_it_cuts_past_the_allowance() {
+    let (part, foot) = (post(), footprint());
+    for (leave, sag, kept) in [(0.0, 0.004, true), (0.0, 0.009, true), (0.0, 0.0125, false), (0.005, 0.0125, true), (0.005, 0.0175, false)] {
+        for (ccw, xs) in [(false, [4.5, 5.0, 5.5]), (true, [5.5, 5.0, 4.5])] {
+            let (pass, c) = bow(xs, 4.0 - R - leave, sag);
+            let run = vec![Seg::Arc { center: c, ccw, to: pass[2] }];
+            let want = if kept { run.clone() } else { vec![Seg::Line(pass[1..].to_vec())] };
             let mut held = 0;
-            assert_eq!(hold_in_area(&area, leave, &pass, arc.clone(), &mut held), arc, "r {r} leave {leave}");
-            assert_eq!(held, 0);
+            let out = finish(&part, &foot, leave, 0.0).hold(&area(leave), &[pass], vec![run], 2.0, &mut held);
+            assert_eq!(out, vec![want], "leave {leave} sag {sag} ccw {ccw}");
+            assert_eq!(held, usize::from(!kept));
         }
     }
-    // Read coarser is still read: 0.004 mm over the edge at r 600.
-    let r = 600.004;
-    let gap = outside(&area, pt(r, 0.0), pt(0.0, 0.0), true, pt(-r, 0.0), 0.01);
-    assert!((gap - 0.004).abs() < 1e-4, "gap {gap}");
 }
 
-/// A square corner of an island that pokes 0.0057 mm over an arc between
-/// two of its even samples (0.04 mm apart at r 20) is read.
+/// The pocket's own outline is a wall too, with no part standing there.
 #[test]
-fn a_corner_between_two_samples_is_read() {
-    let r = 20.0;
-    let rim = Loop::new(vec![pt(-40.0, -40.0), pt(40.0, -40.0), pt(40.0, 40.0), pt(-40.0, 40.0)]).unwrap();
-    // Corners at eight turns, a quarter milliradian apart, so some fall
-    // midway between samples.
-    for k in 0..8 {
-        let t = 1.0 + k as f64 * 0.00025;
-        let at = |d: f64, side: f64| pt((r + d) * t.cos() - side * t.sin(), (r + d) * t.sin() + side * t.cos());
-        let tip = Loop::new(vec![at(-0.0057, 0.0), at(4.9943, 5.0), at(9.9943, 0.0), at(4.9943, -5.0)]).unwrap();
-        let area = Region::new(vec![rim.clone(), tip]).unwrap();
-        let gap = outside(&area, pt(r, 0.0), pt(0.0, 0.0), true, pt(-r, 0.0), 0.01);
-        let want = 0.0057 * std::f64::consts::FRAC_1_SQRT_2;
-        assert!((gap - want).abs() < 1e-4, "corner {k}: gap {gap}, want {want}");
+fn an_arc_past_the_footprint_is_held() {
+    let foot = footprint();
+    let (pass, c) = bow([4.5, 5.0, 5.5], 10.0 - R, 0.0125);
+    let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
+    let out = finish(&post(), &foot, 0.0, 0.0).hold(&area(0.0), &[pass.clone()], vec![run], 2.0, &mut 0);
+    assert_eq!(out, vec![vec![Seg::Line(pass[1..].to_vec())]]);
+}
+
+/// The tool's true tip is read: beside a step 0.1 mm over the tip a ball
+/// stands clear, and a square end does not.
+#[test]
+fn a_ball_is_read_by_its_own_tip() {
+    let foot = footprint();
+    let step = cube(Point3::new(4.0, 4.0, 0.0), Point3::new(6.0, 6.0, 2.1)).facets.to_vec();
+    let (pass, c) = bow([4.5, 5.0, 5.5], 4.0 - R, 0.0125);
+    let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
+    for (corner, kept) in [(R, true), (0.0, false)] {
+        let mut held = 0;
+        finish(&step, &foot, 0.0, corner).hold(&area(0.0), &[pass.clone()], vec![run.clone()], 2.0, &mut held);
+        assert_eq!(held == 0, kept, "corner {corner}");
+    }
+}
+
+/// Only the convicted arc of a level goes back to lines: the arc before it
+/// on the same pass, and another pass, stay.
+#[test]
+fn only_the_convicted_arc_goes_back_to_lines() {
+    let (part, foot) = (post(), footprint());
+    let (a, ca) = bow([4.0, 4.4, 4.8], 3.0, 0.004);
+    let (b, cb) = bow([5.0, 5.4, 5.8], 3.0, 0.0125);
+    let pass = [vec![pt(3.5, 2.5)], a.clone(), b.clone(), vec![pt(6.5, 2.5)]].concat();
+    let run = vec![
+        Seg::Line(vec![a[0]]),
+        Seg::Arc { center: ca, ccw: false, to: a[2] },
+        Seg::Line(vec![b[0]]),
+        Seg::Arc { center: cb, ccw: false, to: b[2] },
+        Seg::Line(vec![pt(6.5, 2.5)]),
+    ];
+    let (other, co) = bow([4.5, 5.0, 5.5], 3.0, 0.006);
+    let two = vec![Seg::Arc { center: co, ccw: false, to: other[2] }];
+    let mut want = run.clone();
+    want[3] = Seg::Line(b[1..].to_vec());
+    let mut held = 0;
+    let out = finish(&part, &foot, 0.0, 0.0).hold(&area(0.0), &[pass, other], vec![run, two.clone()], 2.0, &mut held);
+    assert_eq!(out, vec![want, two]);
+    assert_eq!(held, 1);
+}
+
+/// A convicted arc on a fit that does not map back onto its pass: the
+/// whole pass posts as its own vertices. A clean arc there stays.
+#[test]
+fn a_fit_off_its_pass_posts_the_pass_itself() {
+    let (part, foot) = (post(), footprint());
+    for (sag, kept) in [(0.0125, false), (0.004, true)] {
+        let (pass, c) = bow([4.5, 5.0, 5.5], 3.0, sag);
+        let pass = [pass, vec![pt(6.0, 2.5)]].concat();
+        // The walk stops short of the pass's last vertex.
+        let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
+        let want = if kept { run.clone() } else { vec![Seg::Line(pass[1..].to_vec())] };
+        let mut held = 0;
+        let out = finish(&part, &foot, 0.0, 0.0).hold(&area(0.0), &[pass], vec![run], 2.0, &mut held);
+        assert_eq!((out, held), (vec![want], usize::from(!kept)), "sag {sag}");
+    }
+}
+
+#[test]
+fn a_walk_off_the_pass_maps_to_nothing() {
+    let pass = [pt(0.0, 0.0), pt(1.0, 0.0), pt(2.0, 0.0), pt(3.0, 1.0)];
+    let arc = |to: Point2| Seg::Arc { center: pt(1.0, -9.0), ccw: false, to };
+    let end = Seg::Line(vec![pass[3]]);
+    assert_eq!(unfit(&pass, &[arc(pass[2]), end.clone()], &[0]), Some(vec![Seg::Line(pass[1..3].to_vec()), end.clone()]));
+    assert_eq!(unfit(&pass, &[arc(pt(2.0, 0.5)), end], &[0]), None, "an arc that ends off the pass");
+    assert_eq!(unfit(&pass, &[arc(pass[2]), Seg::Line(vec![pt(3.0, 2.0)])], &[0]), None, "a line that leaves the pass");
+    assert_eq!(unfit(&pass, &[arc(pass[2])], &[0]), None, "a walk that stops short");
+}
+
+/// A level the verifier cannot judge (a model with a hole in its wall)
+/// holds each arc it would have read.
+#[test]
+fn an_unjudged_level_holds_its_arcs() {
+    let foot = footprint();
+    let open: Vec<Triangle> = post().into_iter().take(5).collect();
+    let (pass, c) = bow([4.5, 5.0, 5.5], 3.0, 0.004);
+    let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
+    let mut held = 0;
+    finish(&open, &foot, 0.0, 0.0).hold(&area(0.0), &[pass], vec![run], 2.0, &mut held);
+    assert_eq!(held, 1);
+}
+
+/// The arcs that are read: within the reach of an edge of the area, on
+/// either side of it, and none beyond.
+#[test]
+fn an_arc_is_read_within_the_reach_of_an_edge() {
+    let area = Region::new(vec![rect(-10.0, -10.0, 10.0, 10.0)]).unwrap();
+    for (r, read) in [(10.0, true), (10.0 - REACH * 0.9, true), (10.0 - REACH * 1.1, false), (5.0, false), (14.0, true), (15.0, false)] {
+        assert_eq!(beside_edge(&area, pt(r, 0.0), pt(0.0, 0.0)), read, "r {r}");
     }
 }
