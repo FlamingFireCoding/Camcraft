@@ -268,3 +268,48 @@ fn a_tabbed_level_remembers_a_zig_zag_two_levels_up() {
     let (_, rapid, at) = read(&tp, c.tool / 2.0, 30.0, c.material);
     assert!(rapid <= RAPID_SLACK, "a rapid meets {rapid:.3} mm of carried stock at move {at}: {:?}", tp.moves.get(at));
 }
+
+/// The refresh pre-reads' case (an island bore, D6, Helix entry, Ramp
+/// transition, Retract links): after a ring-to-ring traverse rose over the
+/// core, the helix arm started from the lead-in's start at the link's
+/// lower plane, so its first rapid to the orbit came down across the core
+/// in one diagonal move (7.21 mm). The arm now traverses on at the plane
+/// the traverse crossed at.
+fn helix_ring_case(entry: Entry3D, transition: Entry3D) -> (ContourParams, Region) {
+    let c = Case {
+        tool: 6.0,
+        top: 10.0,
+        step: 2.014036768630872,
+        depth: 4.848228298933331,
+        material: 17.867983653919467,
+        retract: 10.659887015601742,
+        clearance: 17.867983653919467 + 5.0,
+        entry,
+        ramp_angle: 23.03584852939015,
+        ramp_max_len: 0.0,
+        plunge_height: 1.0,
+        overlap: 0.0,
+        lead: Lead::None,
+        tabs: false,
+        stock_to_leave: 0.0,
+        helix_radius: 2.4661962608366146,
+        pass: Link::Retract,
+    };
+    let mut p = c.params();
+    p.links.transition = Some(transition);
+    (p, island(15.813800485662231, 3.1236956221278795, -1.8238963859868034, 1.0565601105871743))
+}
+
+#[test]
+fn an_arm_off_the_lead_in_never_drops_across_the_carried_core() {
+    for (entry, transition) in [(Entry3D::Helix, Entry3D::Ramp), (Entry3D::Helix, Entry3D::Helix), (Entry3D::Arc, Entry3D::Arc)] {
+        let (p, region) = helix_ring_case(entry, transition);
+        let tp = contour(&region, &p).expect("the contour posts");
+        let material = p.links.approach.material_top.expect("carried");
+        let deep = per_move(&tp, p.tool_diameter / 2.0, 24.0, material);
+        for (i, m) in tp.moves.iter().enumerate() {
+            let drop = m.kind == MoveKind::Rapid && m.to.z < m.from.z - 1e-9 && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-9;
+            assert!(!drop || deep[i] <= RAPID_SLACK, "{entry:?} / {transition:?}: move {i} drops {:.3} mm into the carried core: {m:?}", deep[i]);
+        }
+    }
+}

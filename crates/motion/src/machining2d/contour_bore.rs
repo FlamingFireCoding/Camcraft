@@ -41,6 +41,10 @@ pub(super) struct BoreStep {
     pub prev_z: f64,
     /// The plane the tool traverses at.
     pub tz: f64,
+    /// The level link's plane: `tz`, except where a ring after another
+    /// one crossed the core higher (#8647). The tabbed levels below read
+    /// a zig-zag over the core against it.
+    pub link_tz: f64,
     /// Is this the path's first engagement (its descent starts over the
     /// top of the cut)?
     pub first: bool,
@@ -211,7 +215,7 @@ pub(super) fn bore_entry(
                 Some((link, zig)) => {
                     // A tabbed level below dives at its lead-in's start
                     // over the same core (`contour_step::engage_level`).
-                    *zigged |= zig && hop > tz;
+                    *zigged |= zig && hop > s.link_tz;
                     link
                 }
                 None => sub(b, "the lead-in and ring are too short to ramp at the angle"),

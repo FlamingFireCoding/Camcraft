@@ -18,8 +18,12 @@ lead-in's start. The rise runs in four places:
 3. A ring after another one at its level (`contour_step::engage_level`,
    `Step::traverse`): the pass link's traverse from the earlier ring's end
    to the next ring's lead-in. This applies on every level, the first
-   included, and whatever arm enters the ring. The wall side keeps its
-   plane.
+   included, and whatever arm enters the ring. The arm then starts from
+   the plane the traverse crossed at (`BoreStep::tz`), so a helix orbit,
+   an arc lead or a substituted dive that starts off the lead-in's start
+   traverses on at that plane and never comes down across the core in one
+   diagonal rapid. `Said::zigged` still reads the level link's plane
+   (`BoreStep::link_tz`). The wall side keeps its plane.
 4. A tabbed level after a zig-zag of the Ramp arm on the same path
    (`Said::zigged`). The flag is set where the zig-zag ran with
    `over_core` over `tz`, also where that level's own traverse did not
@@ -30,7 +34,8 @@ lead-in's start. The rise runs in four places:
    stands over the tool.
 
 The chord, the first engagement (it comes down from clearance) and the
-other arms' own traverses keep their plane.
+other arms' own traverses keep their plane (except after a ring-to-ring
+rise, place 3).
 
 **Why.** #8425 replaced the straight chord across the uncut core by the
 zig-zag on the lead-in and the ring. The chord had fed through that core
@@ -93,6 +98,15 @@ below rise. Both salts sit on their own lines in `stamp.rs` and `stamp_modules.r
   over the tool). Carried stock 0.49 mm over the retract plane still
   meets the tool; each rise has a pin just under its plane.
 
+**Refresh on `main` 906a9b49d0.** Two pre-reads of `0b529fd1d3` found
+that after the ring-to-ring rise the arm still got the link's lower plane,
+so a Helix, Arc or substituted arm that starts off the lead-in's start
+came down across the core in one diagonal rapid (7.21 mm in their case;
+not worse than `main`, where the crossing before it was in the stock).
+The arm now gets the crossing plane. Giving it the plane alone hid the
+zig-zag from the tabbed levels (two pins went red in the pre-read's
+trial), so the `zigged` test keeps the link's plane.
+
 **Cost to change later.** The plane is one function (`over_core`), read in
 four places. A wider rule is a change to that function plus a new salt.
 
@@ -111,7 +125,8 @@ are pure moves: the output is byte-identical to the head before them.
   (`contour_ring_link::ring_dive`).
 - The chord's own traverse to its start (a rise there would come down
   over the chord's start, where the core stands; a pin holds the plane).
-- The entry ramp's own zig-zag arm and the named substituted dive.
+- The entry ramp's own zig-zag arm and the named substituted dive, where
+  no ring-to-ring traverse rose before them.
 - The wall side's ring-to-ring traverse between two part loops.
 
 These still cross at the retract plane where carried stock stands over it.

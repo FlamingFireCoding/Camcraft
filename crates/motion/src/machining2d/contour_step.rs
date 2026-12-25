@@ -199,6 +199,9 @@ pub(super) fn engage_level(
         b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, tz), None);
     }
     let (e2, z) = (s.e2, s.z);
+    // The plane the bore side's arm starts from: the level link's, or the
+    // plane a ring after another one crossed the core at (#8647).
+    let mut arm_tz = tz;
     if s.traverse.is_some() && (cur.x != e2.x || cur.y != e2.y) {
         // #8647: on the bore side the rings cut only their bands, so the
         // core between them (an island bore's floor, the part between two
@@ -213,6 +216,10 @@ pub(super) fn engage_level(
             b.push(MoveKind::Rapid, Point3::new(at.x, at.y, plane), None);
         }
         b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, plane.max(at.z)), None);
+        // An arm that starts off the lead-in's start (a helix orbit, an
+        // arc lead, a substituted dive) traverses on at this plane, never
+        // down across the core in one diagonal rapid.
+        arm_tz = plane;
     }
     if s.inside && s.tabbed {
         // M8.2 C: the arm stands down where a tab is material. dive_room
@@ -257,7 +264,8 @@ pub(super) fn engage_level(
             e2,
             z,
             prev_z: s.prev_z,
-            tz,
+            tz: arm_tz,
+            link_tz: tz,
             first: s.first,
             opened: s.opened,
             uncut: s.uncut,
