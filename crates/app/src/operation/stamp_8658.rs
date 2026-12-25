@@ -112,10 +112,30 @@ mod tests {
         SKIP_8658.set(false);
     }
 
+    /// The op's own stamp moves with the salt (#8807's review: read from
+    /// `op_stamp`, not from the source text), and only where it applies.
     #[test]
-    fn the_area_stamp_writes_the_salt() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/operation");
-        let read = |f: &str| std::fs::read_to_string(dir.join(f)).expect(f);
-        assert!(read("boundary_ctx.rs").contains("super::stamp_8658::write(op, &mut h);"));
+    fn the_op_stamp_takes_the_salt() {
+        use crate::commands::{AddTool, History, ImportModel};
+        use crate::geometry::{Point3, cube};
+        const TOOL: &str = "EM-0600-4FL";
+        let world = crate::world::new_world();
+        let mut h = History::default();
+        h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-30.0, -30.0, 0.0), Point3::new(30.0, 30.0, 20.0))));
+        h.execute(&world, ImportModel::from_mesh("clamp", cube(Point3::new(-5.0, -5.0, 0.0), Point3::new(5.0, 5.0, 30.0))));
+        let tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
+        h.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
+        let stamps = |mut o: Operation| {
+            o.tool = TOOL.into();
+            let o = &o;
+            SKIP_8658.set(true);
+            let old = crate::operation::op_stamp(&world, o, "C");
+            SKIP_8658.set(false);
+            let now = crate::operation::op_stamp(&world, o, "C");
+            assert!(old.is_some() && now.is_some(), "both laws digest");
+            old != now
+        };
+        assert!(stamps(op(OpType::Contour, Side::Inside, Entry3D::Helix, None, false, true)), "the cache made before reads stale");
+        assert!(!stamps(op(OpType::Contour, Side::Inside, Entry3D::Helix, None, false, false)), "no item: the stamp is the one it had");
     }
 }

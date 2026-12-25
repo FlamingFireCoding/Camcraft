@@ -26,7 +26,6 @@ use super::contour_entry::{Engage, OpenedArc, flatten, say};
 use super::contour_step::{Said, Step, engage_level};
 use super::face::GenError;
 use super::ring::dist;
-use super::start_plane::lifted_from;
 
 /// One level's ring as it was fitted: the lead-in from `e2`, the walk
 /// along `poly` and the lead-out.
@@ -247,8 +246,7 @@ fn step_down(
             push_segs(b, c.out, z, p.feed);
         }
         if c.inside && c.arm == Entry3D::Helix {
-            let a = &p.links.approach;
-            flat_turn(b, n0, z, plane, a.plunge_height, a.plunge(p.plunge_feed));
+            flat_turn(b, n0, z);
         }
         prev = Some(z);
     }
@@ -259,27 +257,23 @@ fn step_down(
 /// the floor under its orbit slopes up toward the plane above. The next
 /// level's helix can start lower on that orbit (the fed stand-in of
 /// `start_plane`), and then it cuts under the slope deeper than a stepdown.
-/// Thus the orbit is flown once more, flat at `z`: over its landing point
-/// at `plane`, down to the plunge height over `z` (that column is cut to
-/// `z`), the plunge feed to `z`, and the circle in the helix's own sense.
+/// Thus the orbit is flown once more, flat at `z` and in the helix's own
+/// sense, right where the helix lands: the moves the pass posted after
+/// the landing (a link to the lead-in, the leads, the walk) follow it as
+/// they were, so the tool never flies back over the part to the orbit.
 /// Nothing is posted where the pass flew no helix onto `z`.
-fn flat_turn(b: &mut PathBuilder, n0: usize, z: f64, plane: f64, plunge_height: f64, plunge_feed: f64) {
+fn flat_turn(b: &mut PathBuilder, n0: usize, z: f64) {
     let new = b.moves().get(n0..).unwrap_or_default();
-    let landed = new.iter().rev().find_map(|m| {
+    let landed = new.iter().enumerate().rev().find_map(|(k, m)| {
         let arc = m.arc.filter(|a| a.plane.is_xy() && m.kind == MoveKind::Feed && m.to.z < m.from.z && m.to.z == z)?;
-        Some((Point2::new(m.to.x, m.to.y), arc, m.feed))
+        Some((n0 + k, Point2::new(m.to.x, m.to.y), arc, m.feed))
     });
-    let Some((d, arc, feed)) = landed else {
+    let Some((k, d, arc, feed)) = landed else {
         return;
     };
     let far = Point2::new(lattice(2.0 * arc.center.x - d.x), lattice(2.0 * arc.center.y - d.y));
-    let cur = b.at();
-    if cur.x != d.x || cur.y != d.y || cur.z != z {
-        b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, plane), None);
-        b.push(MoveKind::Rapid, Point3::new(d.x, d.y, plane), None);
-        b.push(MoveKind::Rapid, Point3::new(d.x, d.y, lifted_from(z, plane, plunge_height)), None);
-        b.push(MoveKind::Plunge, Point3::new(d.x, d.y, z), Some(plunge_feed));
-    }
-    b.push_arc(MoveKind::Feed, Point3::new(far.x, far.y, z), feed, arc.center, arc.ccw);
-    b.push_arc(MoveKind::Feed, Point3::new(d.x, d.y, z), feed, arc.center, arc.ccw);
+    b.splice_after(k, |b| {
+        b.push_arc(MoveKind::Feed, Point3::new(far.x, far.y, z), feed, arc.center, arc.ccw);
+        b.push_arc(MoveKind::Feed, Point3::new(d.x, d.y, z), feed, arc.center, arc.ccw);
+    });
 }
