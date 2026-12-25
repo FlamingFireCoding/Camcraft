@@ -40,13 +40,26 @@ pub struct ColumnFloors {
 }
 
 impl ColumnFloors {
+    /// The parts, a NaN as `None`: not proved.
+    fn parts(&self) -> [Option<f64>; 4] {
+        let Self { stock, fixture, shank, holder } = *self;
+        [stock, fixture, shank, holder].map(|part| part.filter(|z| !z.is_nan()))
+    }
+
     /// The floor of the whole tool: the highest of the parts. `None` when
     /// any part is not proved, whatever the other parts say: a part that is
-    /// not read never drops out of the maximum.
+    /// not read never drops out of the maximum. `Some(-inf)` means "each part
+    /// is read, and nothing is there"; it does not mean "proved free", and
+    /// the converter gives such a column no rapid down.
     #[must_use]
     pub fn floor(&self) -> Option<f64> {
-        let Self { stock, fixture, shank, holder } = *self;
-        [stock, fixture, shank, holder].into_iter().try_fold(f64::NEG_INFINITY, |high, part| part.filter(|z| !z.is_nan()).map(|z| high.max(z)))
+        self.parts().into_iter().try_fold(f64::NEG_INFINITY, |high, part| part.map(|z| high.max(z)))
+    }
+
+    /// The highest part that is read (`-inf` when none is): the floor of the
+    /// whole tool is there or higher, whatever the unread parts are.
+    fn highest_read(&self) -> f64 {
+        self.parts().into_iter().flatten().fold(f64::NEG_INFINITY, f64::max)
     }
 }
 
@@ -67,12 +80,14 @@ impl ColumnFloors {
 /// - It is read under the first point of the entry only. A floor under a
 ///   later approach point is not read.
 ///
-/// When any part is not proved, or no part has anything under it (`-inf`),
-/// the column is not proved, and the entry gets the moves without the proof.
-/// A floor above the height the tool comes in at (the clearance height, or
+/// One part above the height the tool comes in at (the clearance height, or
 /// the exit height of the level before when that is higher), `+inf`
-/// included, says that the column is blocked: the entry is refused by name
-/// ([`COLUMN_BLOCKED`]). Over a proved column the rapid down ends `gap`
+/// included, says that the column is blocked, also when another part is not
+/// proved: that part can only make the floor higher. The entry is refused by
+/// name ([`COLUMN_BLOCKED`]). Else, when any part is not proved, or no part
+/// has anything under it (`-inf`: an empty reading is also what a reader
+/// gives outside its model), the column is not proved, and the entry gets
+/// the moves without the proof. Over a proved column the rapid down ends `gap`
 /// above the floor, never under the first point of the entry nor under the
 /// stock top; the rest of the way down, the approach included, is fed.
 pub struct FreeColumns<'a> {
@@ -108,16 +123,16 @@ impl<'a> FreeColumns<'a> {
     /// `at` straight over it and the stock top at `top`. Not proved: `None`.
     /// Proved: `Some(stop)`, where `stop` is where the rapid down ends
     /// (`gap` above the floor, never under `first` nor under `top`), or
-    /// `None` when that is not under `at`; the rest is fed. A floor above
-    /// `at`, `+inf` included, is refused by name.
+    /// `None` when that is not under `at`; the rest is fed. A read part
+    /// above `at`, `+inf` included, is refused by name first.
     pub(super) fn column(&self, at: Point3, first: Point3, top: f64) -> Result<Option<Option<f64>>, EmitRefusal> {
         let floors = (self.floor_at)(Point2::new(first.x, first.y), self.radius);
+        if floors.highest_read() > at.z {
+            return Err(EmitRefusal::new(COLUMN_BLOCKED));
+        }
         let Some(floor) = floors.floor().filter(|f| *f > f64::NEG_INFINITY) else {
             return Ok(None);
         };
-        if floor > at.z {
-            return Err(EmitRefusal::new(COLUMN_BLOCKED));
-        }
         let z = (floor + self.gap).max(first.z).max(top);
         Ok(Some((z.is_finite() && z < at.z - EMIT_TOL).then_some(z)))
     }

@@ -22,7 +22,8 @@ no proof.
   smaller `r` is a wrong proof.
 - For a part, `None` or NaN is "not proved", `-inf` is "read, and nothing
   is there", and `+inf` is "no height is free". One part that is not proved
-  makes the whole column not proved, whatever the others say. The converter
+  makes the whole column not proved, unless a part that is read already
+  blocks it (below). The converter
   joins the parts itself, so an unreadable stock cannot drop out of the
   maximum and leave a proof that rests on the jaw alone.
 - The proof covers the rapid down and nothing else. The way under the feed
@@ -45,9 +46,13 @@ no proof.
   down ends under `floor + gap`. The lateral rapid at the height the tool
   comes in at is `main`'s; it can pass inside the gap, never under the
   floor.
-- A floor above the height the tool comes in at, `+inf` included, says that the column is
-  blocked there: the lateral rapid over it would already touch. The entry
-  is refused by name (`COLUMN_BLOCKED`) rather than written.
+- A part above the height the tool comes in at, `+inf` included, says that
+  the column is blocked there: the lateral rapid over it would already
+  touch. The entry is refused by name (`COLUMN_BLOCKED`) rather than
+  written. This is asked first, of the parts that are read: an unread part
+  can only make the true floor higher, never lower, so one read part above
+  the tool is enough, whatever the unread parts are. A clamp at Z 30 at
+  clearance 25 is refused also when the holder is not read.
 - Without the proof, with a part that is not proved, or with nothing under
   any part (`-inf`), the descent is the one of `main`: fed from the height the tool
   comes in at. With a proved floor whose `floor + gap` is not under that
@@ -90,9 +95,26 @@ moves in this PR (no app output change, no stamp salt).
 - `+inf` read as "not proved": it gave the lateral rapid of `main` over a
   column that the caller says has no free height, with no note. Dropped; it
   is refused as blocked, as `f64::MAX` is.
+- An unread part asked before a blocked one: a clamp known to be above the
+  clearance then gave `main`'s lateral rapid into it, with no note, because
+  the holder was not read. Dropped for the order above. The cost is a
+  refusal where `main` writes that rapid; no caller passes a floor today,
+  and #8888 (point 4) asks the first recipe to show none against `main`.
+- A rapid down over a column with nothing under any part (all `-inf`): it
+  is safe if the reading is true, but an empty reading is also what a
+  reader gives outside its model, and then nothing proves the column.
+  Dropped for the slow descent. A recipe that wants the rapid there gives a
+  finite floor that it knows, such as the table's top.
 - A refusal of an entry that feeds under a fixture's floor: the converter
   would have to check the cuts too, and `main` writes these moves. Dropped
   here; the caller checks the fed part.
+
+**Callers.** On this branch V2 Pocket and V2 Adaptive call the converter.
+`main` has since added V2 Face, V2 Circular and the V2 trochoid
+(`face_v2.rs`, `circular_v2.rs`, `trochoid_v2.rs`); each calls `emit_levels`,
+so it passes no proof. The byte comparison with `main` in the PR covers V2
+Pocket and V2 Adaptive only. It gets cases for the other three after the
+ordered refresh of the branch.
 
 **Not done here (follow-ups).** No recipe passes a proof yet, so no
 operation gets faster with this PR alone. V2 Pocket and V2 Adaptive can
@@ -100,7 +122,9 @@ pass a floor built from the simulated rest stock and the fixture boxes
 (`finishing3d::StockCeiling::cylinder_at` and `fixture::cylinder_hits_box`
 read the same things) in their own recipe PRs. `cylinder_at` falls back to
 the raw top where its stock reading is unreadable: a recipe must say `None`
-there, unless that top is proved to be over the stock. Each recipe also
+there, unless that top is proved to be over the stock. The reader under it
+(`verify::prior_surface`) gives `None` both for "no column under the disc" and
+for an unreadable height, so a recipe cannot make `-inf` out of it. Each recipe also
 checks the fed part of its entries against the fixtures. The work that is left is
 tracked in #8888: `links::relink`, the simulator's rapid checks, and the
 recipes that pass a floor.

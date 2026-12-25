@@ -17,11 +17,11 @@ use camcraft_pathkernel::{Bounds, MaterialSide, PlanePoint, Positive, Selection,
 use std::cell::Cell;
 use std::f64::consts::PI;
 
-const CLEAR: f64 = 25.0;
-const GAP: f64 = 2.0;
+pub(super) const CLEAR: f64 = 25.0;
+pub(super) const GAP: f64 = 2.0;
 const R: f64 = 4.0;
 
-fn pp(x: f64, y: f64, d: f64) -> PlanePoint {
+pub(super) fn pp(x: f64, y: f64, d: f64) -> PlanePoint {
     PlanePoint::new(Point2::new(x, y), d).unwrap()
 }
 fn feeds() -> EmitFeeds {
@@ -58,7 +58,7 @@ fn disc_max(q: Point2, r: f64) -> Option<f64> {
     best
 }
 
-fn entry_plan(approach: Vec<PlanePoint>, descent: Vec<PlanePoint>, kind: EntryKind, level: f64, exit_z: f64) -> Plan {
+pub(super) fn entry_plan(approach: Vec<PlanePoint>, descent: Vec<PlanePoint>, kind: EntryKind, level: f64, exit_z: f64) -> Plan {
     let choice = EntryChoice::new(kind, 1.0, vec![]).unwrap();
     let proof = if kind == EntryKind::Plunge { Proof::IntoMaterial { area: big_air(), angle_or_pitch: Positive::new(Stage::Entry, 1.0).unwrap() } } else { Proof::InAir(big_air()) };
     let last = *descent.last().unwrap();
@@ -71,7 +71,7 @@ fn entry_plan(approach: Vec<PlanePoint>, descent: Vec<PlanePoint>, kind: EntryKi
 /// A floor of the cutter alone ([`cutter_only`]).
 type Floor<'a> = &'a dyn Fn(Point2, f64) -> Option<f64>;
 
-fn run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Vec<Move> {
+pub(super) fn run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Vec<Move> {
     try_run(plans, top, floor).unwrap().path.moves
 }
 
@@ -83,13 +83,13 @@ fn try_run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> 
 }
 
 /// [`try_run`] with a floor for each part of the tool.
-fn run_parts(plans: &[(Plan, f64)], top: f64, floors: &dyn Fn(Point2, f64) -> ColumnFloors, gap: f64) -> Result<Emitted, EmitRefusal> {
+pub(super) fn run_parts(plans: &[(Plan, f64)], top: f64, floors: &dyn Fn(Point2, f64) -> ColumnFloors, gap: f64) -> Result<Emitted, EmitRefusal> {
     emit_levels_proved(&levels(plans), EmitHeights::new(CLEAR, top).unwrap(), feeds(), &FreeColumns::new(floors, R, gap).unwrap())
 }
 fn levels(plans: &[(Plan, f64)]) -> Vec<LevelPlan<'_>> {
     plans.iter().map(|(p, l)| LevelPlan { plan: p, plane: WorkPlane::setup_xy(*l).unwrap() }).collect()
 }
-fn downs(m: &[Move]) -> Vec<Move> {
+pub(super) fn downs(m: &[Move]) -> Vec<Move> {
     m.iter().filter(|m| m.kind == MoveKind::Rapid && m.to.z < m.from.z - 1e-9).cloned().collect()
 }
 
@@ -162,35 +162,6 @@ fn the_proof_covers_the_rapid_and_not_the_fed_part() {
     assert!(meets_jaw(&m[k + 1], hr, stick) && m[k + 1].kind == MoveKind::Plunge, "the fed way is not covered");
     let ends = |m: &[Move]| m.iter().filter(|q| q.kind != MoveKind::Rapid).map(|q| q.to).collect::<Vec<_>>();
     assert_eq!(ends(&m), ends(&run(&plan, 6.0, None)), "the fed points are those without the proof");
-}
-
-/// Pin (#8823 third pre-read, point 2): a column with one part of the tool
-/// not proved is not proved, whichever part it is and whatever the others
-/// say (a blocked one too): the moves are those without the proof. With
-/// each part read there is one rapid down, and each part can set it.
-#[test]
-fn a_column_with_one_part_not_proved_is_not_proved() {
-    let (x, y, level) = (25.0, 30.0, -10.0);
-    let plan = [(entry_plan(vec![pp(x, y, 6.5 - level)], vec![pp(x, y, 0.0)], EntryKind::Air, level, CLEAR), level)];
-    let before = run(&plan, 6.0, None);
-    // The floors with `z` for part `i` and `rest` for the three others.
-    let parts = |i: usize, z: Option<f64>, rest: f64| {
-        let p = |k: usize| if k == i { z } else { Some(rest) };
-        ColumnFloors { stock: p(0), fixture: p(1), shank: p(2), holder: p(3) }
-    };
-    let go = |c: ColumnFloors| run_parts(&plan, 6.0, &move |_, _| c, GAP).map(|e| e.path.moves).map_err(|e| e.reason());
-    for i in 0..4 {
-        for unread in [None, Some(f64::NAN)] {
-            for rest in [f64::NEG_INFINITY, 0.0, 9.0, CLEAR + 1.0, f64::INFINITY] {
-                assert_eq!(go(parts(i, unread, rest)).as_ref(), Ok(&before), "part {i} {unread:?}, the others {rest}");
-            }
-        }
-        for rest in [f64::NEG_INFINITY, 0.0] {
-            let d = downs(&go(parts(i, Some(9.0), rest)).unwrap());
-            assert_eq!(d.iter().map(|q| q.to.z).collect::<Vec<_>>(), [9.0 + GAP], "part {i} sets the floor, the others {rest}");
-            assert_eq!(go(parts(i, Some(f64::INFINITY), rest)), Err(COLUMN_BLOCKED), "part {i} has no free height");
-        }
-    }
 }
 
 /// Pin (the `EMIT_TOL` margin): with the feed height at the clearance

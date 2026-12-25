@@ -14,7 +14,7 @@
 //!   caller proved free of stock, jaws and clamps under the whole tool
 //!   ([`FreeColumns`], #8782), never under that first point nor under the
 //!   stock top. The rest of the way down, the approach included, is fed, and
-//!   the proof does not cover it; a floor above the height the tool comes in
+//!   the proof does not cover it; a part above the height the tool comes in
 //!   at is refused by name. Without the proof, or with one part of the tool
 //!   not proved, the descent is fed from the clearance height.
 //! - Below the stock top only the moves of a step that the plan proved: a
@@ -47,6 +47,8 @@ mod entry_tests;
 mod feed_height;
 #[cfg(test)]
 mod feed_height_edge_tests;
+#[cfg(test)]
+mod feed_height_parts_tests;
 #[cfg(test)]
 mod feed_height_tests;
 #[cfg(test)]
