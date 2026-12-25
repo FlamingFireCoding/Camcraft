@@ -138,10 +138,10 @@ thread_local! {
 
 #[cfg(test)]
 fn cancel_on_read(z: f64) {
-    if CANCEL_ON_READ.with(std::cell::Cell::get).is_some_and(|(lo, hi)| z > lo && z < hi) {
-        if let Some(flag) = crate::cancel::current_flag() {
-            flag.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+    if CANCEL_ON_READ.with(std::cell::Cell::get).is_some_and(|(lo, hi)| z > lo && z < hi)
+        && let Some(flag) = crate::cancel::current_flag()
+    {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
