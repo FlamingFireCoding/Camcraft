@@ -30,10 +30,11 @@ the item: a large circle has 63 sides, so the polygon reaches up to about
 0.00125 x the radius past the true keep-out over a flat side, and almost
 not at all in the middle of a facet (`AvoidSpec::keepout_slack`, a bound
 for the widest atom plus the standoff). The margin is the larger of
-0.05 mm and that bound: it rises from about 40 mm (a pre-read found, with a
-fixed 0.05 mm and a holder of R64, an arc 0.2505 mm from the item where
-main's nearest chord was 0.2772 mm). Under 40 mm the path is the same to
-the byte. Dropped: the true gap to the item (an exact offset of each atom
+0.05 mm and that bound: it rises once the widest atom's radius plus the
+clearance plus the pad passes 39.96 mm, so a large clearance raises it too
+(a pre-read found, with a fixed 0.05 mm and a holder of R64, an arc
+0.2505 mm from the item where main's nearest chord was 0.2772 mm). Below
+that sum the path is the same to the byte. Dropped: the true gap to the item (an exact offset of each atom
 in place of the polygon), a second geometry for one comparison. The full-tool
 verification of the item (`finalize_avoid`) still runs on the whole path.
 The keep-out of each item (`ItemKeepouts`) is built only when the fitted

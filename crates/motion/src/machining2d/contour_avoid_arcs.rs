@@ -36,8 +36,8 @@ const GAP_MARGIN: f64 = 0.05;
 /// true gap is at least its gap to the polygon and at most that plus
 /// [`AvoidSpec::keepout_slack`], so a kept arc is not nearer to the item
 /// than the nearest chord of main's walk. That error grows with the
-/// radius of the flute, shank or holder (#8738: past [`GAP_MARGIN`] from
-/// about 40 mm), so the margin follows it.
+/// widest atom's radius plus the clearance and pad (#8738: past
+/// [`GAP_MARGIN`] once that sum passes 39.96 mm), so the margin follows it.
 pub(super) fn gap_margin(avoid: &AvoidSpec, pad: f64) -> f64 {
     GAP_MARGIN.max(avoid.keepout_slack(pad) + 1e-6)
 }
