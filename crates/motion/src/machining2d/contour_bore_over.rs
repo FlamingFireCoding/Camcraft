@@ -10,6 +10,8 @@ use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
 use super::arcs::Seg;
+use super::contour_bore::{BoreStep, bore_entry};
+use super::contour_entry::{Engage, OpenedArc};
 use super::contour_wall_ramp::zig_segs_onto;
 
 /// The plane a lower level's traverse to its lead-in crosses the bore's
@@ -60,4 +62,39 @@ pub(super) fn zig_over_core(
     } else {
         zig_segs_onto(b, e2, lead, walk, leg, tz, zf, z, angle, max_len, tol, fd)
     }
+}
+
+/// The bore side's arm after a ring-to-ring traverse that crossed the core
+/// at `s.tz`, over the level link's plane `s.link_tz` (#8647). The arm
+/// starts from the crossing plane, so a helix orbit, an arc lead or a
+/// substituted dive that starts off the lead-in's start traverses on over
+/// the core instead of coming down across it in one diagonal rapid. The
+/// arm's own start plane rises with it, and a longer drop may no longer
+/// fit: where the arm from the crossing plane states a note that the arm
+/// from the link's plane does not (a substituted dive, a refusal), the
+/// arm keeps the link's plane, as before.
+pub(super) fn bore_entry_over(
+    b: &mut PathBuilder,
+    eng: &Engage,
+    s: &BoreStep,
+    lead: &[Seg],
+    walk: &[Seg],
+    arc_opened: &mut Option<OpenedArc>,
+    zigged: &mut bool,
+) -> Option<Point2> {
+    if s.tz <= s.link_tz {
+        return bore_entry(b, eng, s, lead, walk, arc_opened, zigged);
+    }
+    let n = b.notes().len();
+    let attempt = |s: &BoreStep| {
+        let (mut t, mut arc, mut zig) = (b.clone(), *arc_opened, *zigged);
+        let link = bore_entry(&mut t, eng, s, lead, walk, &mut arc, &mut zig);
+        (t, arc, zig, link)
+    };
+    let high = attempt(s);
+    let low = attempt(&BoreStep { tz: s.link_tz, ..*s });
+    let quiet = high.0.notes()[n..].iter().all(|m| low.0.notes()[n..].contains(m));
+    let (t, arc, zig, link) = if quiet { high } else { low };
+    (*b, *arc_opened, *zigged) = (t, arc, zig);
+    link
 }

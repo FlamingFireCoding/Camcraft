@@ -18,8 +18,8 @@ use crate::links::Link;
 use super::arcs::Seg;
 use crate::approach::CENTER_CUT_REFUSAL;
 
-use super::contour_bore::{BoreStep, bore_entry};
-use super::contour_bore_over::over_core;
+use super::contour_bore::BoreStep;
+use super::contour_bore_over::{bore_entry_over, over_core};
 use super::contour_entry::{Engage, OpenedArc};
 use super::contour_params::Lead;
 use super::contour_peck;
@@ -218,7 +218,8 @@ pub(super) fn engage_level(
         b.push(MoveKind::Rapid, Point3::new(e2.x, e2.y, plane.max(at.z)), None);
         // An arm that starts off the lead-in's start (a helix orbit, an
         // arc lead, a substituted dive) traverses on at this plane, never
-        // down across the core in one diagonal rapid.
+        // down across the core in one diagonal rapid, where it fits from
+        // there (`contour_bore_over::bore_entry_over`).
         arm_tz = plane;
     }
     if s.inside && s.tabbed {
@@ -271,7 +272,7 @@ pub(super) fn engage_level(
             uncut: s.uncut,
             rzi: s.rzi,
         };
-        bore_entry(b, eng, &bs, lead, walk, arc_opened, &mut said.zigged)
+        bore_entry_over(b, eng, &bs, lead, walk, arc_opened, &mut said.zigged)
     } else {
         // The wall side (explicit Outside, and every direct Auto): the
         // grown region holds the part's own interior, so a dive_room or a

@@ -23,7 +23,11 @@ lead-in's start. The rise runs in four places:
    an arc lead or a substituted dive that starts off the lead-in's start
    traverses on at that plane and never comes down across the core in one
    diagonal rapid. `Said::zigged` still reads the level link's plane
-   (`BoreStep::link_tz`). The wall side keeps its plane.
+   (`BoreStep::link_tz`). The arm's own start plane rises with it, and a
+   longer drop may no longer fit. Where the arm from the crossing plane
+   states a note that the arm from the link's plane does not (a
+   substituted dive, a refusal), the arm keeps the link's plane, as before
+   (`contour_bore_over::bore_entry_over`). The wall side keeps its plane.
 4. A tabbed level after a zig-zag of the Ramp arm on the same path
    (`Said::zigged`). The flag is set where the zig-zag ran with
    `over_core` over `tz`, also where that level's own traverse did not
@@ -105,7 +109,10 @@ came down across the core in one diagonal rapid (7.21 mm in their case;
 not worse than `main`, where the crossing before it was in the stock).
 The arm now gets the crossing plane. Giving it the plane alone hid the
 zig-zag from the tabbed levels (two pins went red in the pre-read's
-trial), so the `zigged` test keeps the link's plane.
+trial), so the `zigged` test keeps the link's plane. From the higher plane
+an arc that is not centre-cutting refused two probe cases that `main`
+posts (its lead room is blocked for the longer drop), so the arm keeps the
+link's plane wherever the higher one states a new note.
 
 **Cost to change later.** The plane is one function (`over_core`), read in
 four places. A wider rule is a change to that function plus a new salt.

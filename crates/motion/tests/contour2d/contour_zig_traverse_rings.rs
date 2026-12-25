@@ -2,7 +2,9 @@
 //! grid and cases): on an island bore, a ring after another one at its
 //! level crosses the core over the carried top plus the plunge height
 //! (never over clearance), and a tabbed level after a zig-zag rises over
-//! the core, also two levels below it.
+//! the core, also two levels below it. After that rise the arm starts
+//! from the crossing plane where it fits from there, and keeps the
+//! link's plane where it does not.
 //! Provenance: our own height-grid reading of the path; the inputs are
 //! cases of a seeded probe of the issue's class; no vendor material.
 
@@ -312,4 +314,40 @@ fn an_arm_off_the_lead_in_never_drops_across_the_carried_core() {
             assert!(!drop || deep[i] <= RAPID_SLACK, "{entry:?} / {transition:?}: move {i} drops {:.3} mm into the carried core: {m:?}", deep[i]);
         }
     }
+}
+
+/// The refresh probe's islands case 1375 (seed 2): an island bore, D3, a
+/// tool that is not centre-cutting, Arc entry and Arc transition, Retract
+/// links. From the crossing plane the arc's drop is longer and its lead
+/// room is blocked, so the arm would refuse the whole path where `main`
+/// posts it. Where the arm from the crossing plane states a note that the
+/// arm from the link's plane does not, it keeps the link's plane: no new
+/// refusal.
+#[test]
+fn an_arm_that_does_not_fit_from_the_crossing_plane_keeps_the_link_plane() {
+    let c = Case {
+        tool: 3.0,
+        top: 10.0,
+        step: 2.2473923232743385,
+        depth: 10.0 - 2.9359474473019835,
+        material: 17.337657766264012,
+        retract: 13.542100448022916,
+        clearance: 18.773260158176033,
+        entry: Entry3D::Arc,
+        ramp_angle: 21.094872640199156,
+        ramp_max_len: 0.0,
+        plunge_height: 0.5,
+        overlap: 0.0,
+        lead: Lead::Linear { length: 0.5700687437921749 },
+        tabs: false,
+        stock_to_leave: 0.0,
+        helix_radius: 2.9387868779888815,
+        pass: Link::Retract,
+    };
+    let mut p = c.params();
+    p.links.transition = Some(Entry3D::Arc);
+    p.links.approach.center_cutting = false;
+    let region = island(16.0990714565065, 2.226467618148446, 0.777587634562984, -1.8646426850429263);
+    let tp = contour(&region, &p);
+    assert!(tp.is_ok(), "the arm keeps the link's plane and the path posts: {:?}", tp.err());
 }
