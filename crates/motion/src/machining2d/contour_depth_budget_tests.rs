@@ -37,7 +37,7 @@ fn dense_box(w: f64, d: f64, h: f64, strips: usize) -> Vec<Triangle> {
     f
 }
 
-fn params(side: Side, top_z: f64, bottom_z: f64) -> ContourParams {
+pub(super) fn params(side: Side, top_z: f64, bottom_z: f64) -> ContourParams {
     ContourParams {
         tool_diameter: 6.0,
         stock_to_leave: 0.0,

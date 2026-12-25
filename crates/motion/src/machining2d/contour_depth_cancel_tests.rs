@@ -1,19 +1,22 @@
 //! #8556 pins: the depth ladder's level walk and its floor search reach a
 //! cancel point at each plane they try, so a cancel set during a long floor
 //! search on a dense mesh ends the contour with `GenError::Cancelled`; a
-//! clear flag leaves the levels and the notes as they were.
+//! clear flag leaves the levels and the notes as they were. The floor
+//! search's Top Z arm and its stop at the first illegal candidate are pinned
+//! here too.
 //! Provenance: a synthetic block with a blind square pocket whose walls are
 //! cut into many horizontal bands; no vendor material consulted.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use super::planes::CANCEL_ON_READ;
+use super::budget_tests::params;
+use super::planes::{CANCEL_ON_READ, SHADOW_FAULT};
 use super::{Ladder, ladder, ladder_picked};
 use crate::cancel::{Scope, inner_points_reached};
-use crate::geo2d::Point2;
+use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Point3, Triangle};
-use crate::machining2d::GenError;
+use crate::machining2d::{GenError, Side, contour_on_part, contour_whole_bodies};
 
 /// Block `[0,40]^2 x [0,10]` with a blind pocket `[10,30]^2` down to Z 4.
 /// The pocket walls are cut into `bands` strips: `bands + 1` vertex heights
@@ -131,4 +134,97 @@ fn a_cancel_set_during_the_floor_search_stops_it_at_the_next_candidate() {
         // Three levels, the first candidate, then the check in front of the second one.
         assert_eq!(reached, 5, "picked {picked}: it stops at the next candidate");
     }
+}
+
+/// Run `f` with a cancel scope whose flag the read of a plane in `window` sets.
+fn cancel_during<T>(window: (f64, f64), f: impl FnOnce() -> T) -> (T, bool) {
+    let flag = Arc::new(AtomicBool::new(false));
+    let _scope = Scope::install(Arc::clone(&flag));
+    CANCEL_ON_READ.with(|c| c.set(Some(window)));
+    let got = f();
+    CANCEL_ON_READ.with(|c| c.set(None));
+    (got, flag.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+#[test]
+fn a_cancel_inside_the_ladder_ends_the_public_contour_as_cancelled() {
+    let facets = pocket_block(BANDS);
+    let pts = vec![Point2::new(10.0, 10.0), Point2::new(30.0, 10.0), Point2::new(30.0, 30.0), Point2::new(10.0, 30.0)];
+    let pocket = Region::new(vec![Loop::new(pts).expect("loop")]).expect("region");
+    let p = params(Side::Inside, 10.0, 2.0);
+    // No caller may turn the ladder's cancel into a uniform ladder or a refusal.
+    let on_part = || contour_on_part(&pocket, &facets, &p).map(|_| ());
+    let whole = || contour_whole_bodies(&pocket, &facets, &[], &p).map(|_| ());
+    for (name, run) in [("on_part", &on_part as &dyn Fn() -> Result<(), GenError>), ("whole", &whole)] {
+        assert_eq!(run(), Ok(()), "{name}: the fixture contours without a cancel");
+        let (got, fired) = cancel_during((3.0, 6.99), run);
+        assert!(fired, "{name}: the cancel lands at a plane read");
+        assert_eq!(got, Err(GenError::Cancelled), "{name}: the contour ends as a cancel");
+    }
+}
+
+#[test]
+fn a_cancel_during_the_last_plane_read_still_cancels_the_ladder() {
+    for picked in [false, true] {
+        // The floor at Z 4 is the last candidate: its read is followed by no loop check.
+        let (got, fired) = cancel_during((3.9, 4.1), || run(picked, &mut Vec::new()));
+        assert!(fired, "picked {picked}: the cancel lands at the floor read");
+        assert_eq!(got.map(|l| l.per_ring), Err(GenError::Cancelled), "picked {picked}: a late cancel is a cancel");
+    }
+}
+
+#[test]
+fn an_unreadable_top_z_in_the_floor_search_names_the_plane() {
+    // The ring walks no level (its first one is under the floor), so the search tries Top Z.
+    let facets = pocket_block(4);
+    SHADOW_FAULT.with(|f| f.set(Some(10.0)));
+    let mut notes = Vec::new();
+    let got = ladder(&[pocket_ring()], &facets, &[], &[2.0], 10.0, 3.0, 0.0, &mut notes);
+    SHADOW_FAULT.with(|f| f.set(None));
+    let lad = got.expect("not cancelled");
+    let why = lad.unread[0].as_deref().expect("an unreadable Top Z must refuse by name");
+    assert!(why.contains("injected shadow failure"), "{why}");
+    assert!(lad.per_ring[0].is_empty(), "{lad:?}");
+    assert!(notes.iter().all(|n| !n.contains("not walked")), "{notes:?}");
+}
+
+/// Block `[0,40]^2 x [0,10]` with a pocket `[10,30]^2` down to a ledge at Z 6 and a
+/// pocket `[14,26]^2` below it to Z 4, whose walls are cut into `bands` strips.
+fn ledge_block(bands: usize) -> Vec<Triangle> {
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let sq = |a: f64, b: f64| [(a, a), (b, a), (b, b), (a, b)];
+    let (outer, big, small) = (sq(0.0, 40.0), sq(10.0, 30.0), sq(14.0, 26.0));
+    let mut f = Vec::new();
+    let quad = |f: &mut Vec<Triangle>, a: Point3, b: Point3, c: Point3, d: Point3| {
+        f.push(Triangle::new(a, b, c));
+        f.push(Triangle::new(a, c, d));
+    };
+    let low: Vec<f64> = (0..=bands).map(|i| 4.0 + 2.0 * i as f64 / bands as f64).collect();
+    for k in 0..4 {
+        let n = (k + 1) % 4;
+        let at = |s: &[(f64, f64); 4], i: usize, z: f64| p(s[i].0, s[i].1, z);
+        quad(&mut f, at(&outer, k, 0.0), at(&outer, n, 0.0), at(&outer, n, 10.0), at(&outer, k, 10.0));
+        quad(&mut f, at(&outer, k, 10.0), at(&outer, n, 10.0), at(&big, n, 10.0), at(&big, k, 10.0));
+        quad(&mut f, at(&big, n, 6.0), at(&big, k, 6.0), at(&big, k, 10.0), at(&big, n, 10.0));
+        quad(&mut f, at(&big, k, 6.0), at(&big, n, 6.0), at(&small, n, 6.0), at(&small, k, 6.0));
+        for w in low.windows(2) {
+            quad(&mut f, at(&small, n, w[0]), at(&small, k, w[0]), at(&small, k, w[1]), at(&small, n, w[1]));
+        }
+    }
+    let c = |s: &[(f64, f64); 4], k: usize, z: f64| p(s[k].0, s[k].1, z);
+    quad(&mut f, c(&outer, 0, 0.0), c(&outer, 3, 0.0), c(&outer, 2, 0.0), c(&outer, 1, 0.0));
+    quad(&mut f, c(&small, 0, 4.0), c(&small, 1, 4.0), c(&small, 2, 4.0), c(&small, 3, 4.0));
+    f
+}
+
+#[test]
+fn the_floor_search_stops_at_the_first_illegal_candidate() {
+    // The ring fits the upper pocket only: every candidate under the ledge is illegal,
+    // so the search ends at the first of them instead of trying all of them.
+    let mut notes = Vec::new();
+    let n0 = inner_points_reached();
+    let lad = ladder(&[pocket_ring()], &ledge_block(BANDS), &[], &[9.0, 2.0], 10.0, 3.0, 0.0, &mut notes).expect("not cancelled");
+    let reached = inner_points_reached().wrapping_sub(n0);
+    assert_eq!(lad.per_ring[0].last().copied(), Some(6.0), "the ring ends on the ledge: {lad:?} {notes:?}");
+    assert!((reached as usize) < 10, "{reached} cancel points for {BANDS} candidates under the ledge");
 }

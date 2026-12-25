@@ -311,6 +311,8 @@ fn ladder_in(
     let mut all: Vec<f64> = per_ring.iter().flatten().copied().collect();
     all.sort_by(|a, b| b.total_cmp(a));
     all.dedup_by(|a, b| a.to_bits() == b.to_bits());
+    // A cancel during the last plane read is not followed by a check in the loops.
+    crate::cancel::check_inner()?;
     Ok(Ladder { zs: all, per_ring, unread })
 }
 
