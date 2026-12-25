@@ -146,6 +146,9 @@ fn cancel_during<T>(window: (f64, f64), f: impl FnOnce() -> T) -> (T, bool) {
     (got, flag.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// One public contour entry, run to its result.
+type Entry<'a> = dyn Fn() -> Result<(), GenError> + 'a;
+
 #[test]
 fn a_cancel_inside_the_ladder_ends_the_public_contour_as_cancelled() {
     let facets = pocket_block(BANDS);
@@ -160,7 +163,7 @@ fn a_cancel_inside_the_ladder_ends_the_public_contour_as_cancelled() {
     let on_part = || contour_on_part(&pocket, &facets, &inside).map(|_| ());
     let picked = || contour_on_picked(&pocket, &facets, &[], &inside).map(|_| ());
     let whole = || contour_whole_bodies(&outline, &facets, &[], &outside).map(|_| ());
-    let runs: [(&str, &dyn Fn() -> Result<(), GenError>); 3] = [("on_part", &on_part), ("picked", &picked), ("whole", &whole)];
+    let runs: [(&str, &Entry); 3] = [("on_part", &on_part), ("picked", &picked), ("whole", &whole)];
     for (name, run) in runs {
         assert_eq!(run(), Ok(()), "{name}: the fixture contours without a cancel");
         CANCEL_SET_AT.with(|c| c.set(None));
