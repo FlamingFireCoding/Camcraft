@@ -34,6 +34,24 @@ existing `SHADOW_FAULT`), which sets the thread's real cancel flag during a
 fresh plane read in a Z range. The first three pins are red on main by their
 assertions.
 
+Four more pins came from the pre-review. A cancel inside the ladder ends
+`contour_on_part`, `contour_on_picked` and `contour_whole_bodies` (Outside,
+which runs the whole-model ladder) as `GenError::Cancelled`, and the first
+cancel point after the read that set the flag ends the run. A caller that
+swallowed the cancel would still end as `Cancelled` at a later cancel point,
+so the hook also records the count of cancel points when it sets the flag
+(`CANCEL_SET_AT`). A cancel during the last plane read of a ladder (the
+floor candidate, which no loop check follows) gives `Cancelled`: `ladder_in`
+checks once more before it returns. The floor search's Top Z arm names an
+unreadable Top Z in `unread` instead of reporting the ring as not walked.
+Its stop at the first illegal candidate is pinned by the work it does: a
+ring that fits only the upper step of a stepped pocket reaches fewer than 10
+cancel points, not one per wall band under the ledge. Each of these went
+red under its mutation (a caller's `?` turned into a uniform ladder at
+`contour_region` for both ladders and at `contour_whole`; the Top Z `Err` arm
+turned into `Ok(None)`; the last check removed or swallowed; `break` turned
+into `continue`).
+
 **What was considered and dropped.**
 
 - A `cancelled` field on `Ladder`, so that the signature stays: dropped. Each
