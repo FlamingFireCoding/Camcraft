@@ -19,22 +19,17 @@ use camcraft_sim::cl::Toolpath;
 
 use super::args::ToolSpec;
 use super::frames::unturned;
+use super::gauge;
 use super::inputs::MachineFile;
 use super::program::Program;
 use super::report::Report;
 
 const CHECK: &str = "machine limits";
 
-/// The name and the whole length (flute + shank + holder, mm) of the tool
-/// of a section from the T map, the stack that the fixture law reads. A
-/// tool that the map does not state with a flute and a holder has NaN.
+/// The name and the whole length of the tool of a section ([`gauge`]). A
+/// length that is not known is NaN.
 fn tool_length(tool: Option<u32>, tools: &BTreeMap<u32, ToolSpec>) -> (String, f64) {
-    let name = tool.map_or_else(|| "(no T word)".to_owned(), |n| format!("T{n}"));
-    let length = tool
-        .and_then(|n| tools.get(&n))
-        .and_then(|t| Some(t.flute? + t.shank.map_or(0.0, |s| s.1) + t.holder?.1))
-        .unwrap_or(f64::NAN);
-    (name, length)
+    (gauge::name(tool), gauge::length(tool, tools).unwrap_or(f64::NAN))
 }
 
 /// Judge each move that the run knows against `m`; `tools` is the T map.

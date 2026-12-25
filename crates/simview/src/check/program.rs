@@ -40,6 +40,9 @@ pub struct Section {
     /// `Off` is the state before the first spindle word, after `M5` and after a tool
     /// change `M6` until the next `M3` or `M4` (RS-274/NGC §3.7.3).
     pub spindle_dir: SpindleDir,
+    /// The whole length of the tool, mm (#9060): the gauge line is this far over the tip.
+    /// `None` where it is not stated; [`super::gauge::settle`] gives it.
+    pub length: Option<f64>,
 }
 
 /// The parsed program.
@@ -203,6 +206,7 @@ pub fn read_with(
             blind,
             index_a: s.index_a,
             spindle_dir: s.spindle_dir,
+            length: None,
         });
     }
     // The first move starts where the machine stands. Only `--start` says

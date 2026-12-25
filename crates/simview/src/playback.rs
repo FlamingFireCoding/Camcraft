@@ -41,11 +41,19 @@ pub struct Tool {
     pub tip: Point3,
     pub radius: f64,
     pub ball: bool,
+    /// The whole length, tip to gauge line, where it is stated (#9060).
+    pub length: Option<f64>,
 }
 
 impl Tool {
+    /// Where the spindle nose is: one length over the tip.
+    #[must_use]
+    pub fn nose(&self) -> Option<Point3> {
+        self.length.map(|l| Point3::new(self.tip.x, self.tip.y, self.tip.z + l))
+    }
+
     /// The lines that draw the tool from `camera`: its end, its two sides
-    /// and a ring `6 * radius` up. The tool's length is not known here.
+    /// and a ring `6 * radius` up. It does not show the tool's length.
     #[must_use]
     pub fn outline(&self, camera: &Camera) -> Vec<Vec<Point3>> {
         let Some(eye) = camera.preview() else { return Vec::new() };
@@ -77,6 +85,8 @@ pub struct Playback {
     lines: Vec<usize>,
     /// Each move with its tool's radius and whether it is a ball.
     moves: Vec<(Move, f64, bool)>,
+    /// The whole length of the tool of each move, where it is stated.
+    lengths: Vec<Option<f64>>,
     pub transport: Transport,
     /// Why the last jump to a line did not move the playhead.
     note: Option<String>,
@@ -123,7 +133,7 @@ fn bounds(facets: &[Triangle]) -> (Point3, Point3) {
 impl Playback {
     #[must_use]
     pub fn new(seed: PlaySeed) -> Self {
-        let PlaySeed { mut inputs, lines, machine } = seed;
+        let PlaySeed { mut inputs, lines, lengths, machine } = seed;
         let moves: Vec<(Move, f64, bool)> =
             inputs.ops.iter().flat_map(|op| op.moves.iter().map(|mv| (*mv, op.radius, op.ball))).collect();
         let transport = Transport::new(moves.iter().map(|(mv, ..)| length(mv)).collect());
@@ -132,7 +142,7 @@ impl Playback {
         let face = (x * y).max(x * z).max(y * z);
         let by_face = (face / FACE_CELLS).sqrt().min(WITHIN * thinnest(lo, hi));
         inputs.cell = inputs.cell.max((x * y * z / CELLS).cbrt()).max(by_face);
-        Self { inputs, lines, moves, transport, note: None, machine, machine_at: std::cell::RefCell::new(None), poses: std::cell::Cell::new(0) }
+        Self { inputs, lines, moves, lengths, transport, note: None, machine, machine_at: std::cell::RefCell::new(None), poses: std::cell::Cell::new(0) }
     }
 
     /// The side of a cell of the picture, in mm.
@@ -185,7 +195,8 @@ impl Playback {
                 (mv, *radius, *ball, 1.0)
             }
         };
-        Some(Tool { tip: point(mv, f), radius, ball })
+        let length = self.lengths.get(at.min(self.moves.len().saturating_sub(1))).copied().flatten();
+        Some(Tool { tip: point(mv, f), radius, ball, length })
     }
 
     /// The machine, or why it is not drawn.
@@ -224,7 +235,8 @@ impl Playback {
     fn pose_machine(&self, at: usize, frac: f64) -> Result<Vec<Edge>, String> {
         let rig = self.machine.as_ref().map_err(Clone::clone)?;
         let tool = self.tool_at(at, frac).ok_or("the program has no move")?;
-        rig.edges_at(tool.tip)
+        let nose = tool.nose().ok_or("the whole length of this tool is not stated (flute=, holder=): the spindle nose is not known")?;
+        rig.edges_at(nose)
     }
 
     /// What to say over a picture with `drawn` moves cut while the paused

@@ -1,8 +1,9 @@
 //! The mechanical limits of `camcraft-sim check` (#3641): on a machine
 //! file with a URDF model, each move is posed at its machine position
-//! (work position + origin) and each driven joint must stay inside its
+//! (work position + origin, with the gauge line one tool length over the
+//! tip, #9060) and each driven joint must stay inside its
 //! URDF `<limit>`. A move past a stop fails with its NC line; nothing is
-//! clamped. Each joint is driven by one program axis (its value is the
+//! clamped. With no known tool length, Z is not judged. Each joint is driven by one program axis (its value is the
 //! joint zero plus the sign times the axis), so along a move it is
 //! extreme at an end or, on an arc, at a quarter point that the sweep
 //! passes: those points are judged, exactly. The `.mch` travel stays the
@@ -17,6 +18,7 @@ use camcraft_post::machine::move_extremes;
 use camcraft_sim::machine_model::{BodySource, LimitFinding};
 
 use super::frames::span;
+use super::gauge;
 use super::inputs::MachineFile;
 use super::program::Program;
 use super::report::{Frame, Position, Report};
@@ -33,13 +35,19 @@ fn excess(f: &LimitFinding) -> f64 {
 /// URDF stops of `m`.
 pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
     let Some(u) = m.and_then(|m| m.urdf.as_ref()) else { return };
-    let (mut judged, mut found) = (0usize, 0usize);
+    let (mut judged, mut found, mut no_z) = (0usize, 0usize, false);
     for s in &program.sections {
         let Some((first, last)) = span(&s.lines, &s.skip) else { continue };
         let Some(o) = s.origin else {
             report.not_judged(CHECK, &format!("lines {first}-{last}: no machine position is given for G{} (--wcs)", 53 + s.offset));
             continue;
         };
+        // #9060: the Z slide carries the gauge line.
+        let o = [o[0], o[1], o[2] + s.length.unwrap_or(0.0)];
+        if s.length.is_none() {
+            no_z = true;
+            report.not_judged(CHECK, &format!("lines {first}-{last}: {}: {}; Z is not judged", gauge::name(s.tool), gauge::NO_LENGTH));
+        }
         for ((mv, line), skip) in s.moves.iter().zip(&s.lines).zip(&s.skip) {
             if *skip {
                 continue;
@@ -60,7 +68,7 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
                     Ok(f) => f,
                     Err(e) => return report.not_judged(CHECK, &format!("line {line}: {e}")),
                 };
-                for f in findings {
+                for f in findings.into_iter().filter(|f| s.length.is_some() || urdf::program_axis(&f.axis) != Some(2)) {
                     if worst.as_ref().is_none_or(|(w, _)| excess(&f) > excess(w)) {
                         worst = Some((f, at));
                     }
@@ -75,7 +83,7 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
             }
         }
     }
-    if judged > 0 && found == 0 {
+    if judged > 0 && found == 0 && !no_z {
         report.pass(CHECK, &format!("{judged} moves: each driven joint stays inside its URDF <limit> ({})", BodySource::Urdf.judged_on()));
     }
 }

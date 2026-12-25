@@ -36,6 +36,8 @@ pub struct PlaySeed {
     /// The 1-based NC line of each played move, in playing order (the
     /// moves of all ops, one after the other, as `PlayIndex` counts them).
     pub lines: Vec<usize>,
+    /// The whole length of the tool of each played move, mm, where it is stated (#9060).
+    pub lengths: Vec<Option<f64>>,
     /// The machine to pose at the playhead, or why there is none.
     pub machine: Result<Rig, String>,
 }
@@ -101,7 +103,7 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         ));
     }
     let base = program.sections.first().map(|s| (s.offset, s.origin));
-    let (mut ops, mut lines) = (Vec::new(), Vec::new());
+    let (mut ops, mut lines, mut lengths) = (Vec::new(), Vec::new(), Vec::new());
     for s in &program.sections {
         let Some((first, last)) = span(&s.lines, &s.skip) else { continue };
         if let Some(index) = s.index_a {
@@ -131,6 +133,7 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
             undercut: None,
         });
         lines.extend_from_slice(&s.lines);
+        lengths.extend(s.moves.iter().map(|_| s.length));
     }
     if ops.is_empty() {
         return Err(format!("{name}: the program has no move to play"));
@@ -148,5 +151,5 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         clock: monotonic,
     };
     let machine = Rig::new(machine.as_ref(), program.sections.first().and_then(|s| s.origin));
-    Ok(PlaySeed { inputs, lines, machine })
+    Ok(PlaySeed { inputs, lines, lengths, machine })
 }

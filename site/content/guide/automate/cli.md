@@ -373,7 +373,10 @@ cells of material without a cut that the stock grid can show is named as not
 judged. `--wcs G54=x,y,z`
 gives the machine position of a work offset, one for each offset from G54
 to G59. A check that needs the machine position of an offset that no
-`--wcs` gives is named as not judged. `--cell <mm>` sets the cell of the
+`--wcs` gives is named as not judged. The position is the place of the spindle
+nose when it is at the zero of the offset: the check adds the whole length of
+each tool (flute, shank and holder). A tool with no `flute=` or no `holder=`
+is named as not judged on the Z stop and on the machine model. `--cell <mm>` sets the cell of the
 stock grid; without it the cell comes from the smallest tool.
 `--passive-m 10,11` (or `M10,M11`) names machine M codes that move no
 axis, such as a clamp or a door: each one is kept and moves nothing. A
