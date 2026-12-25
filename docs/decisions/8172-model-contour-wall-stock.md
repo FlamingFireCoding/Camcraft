@@ -63,8 +63,13 @@
      patch's facets - and, where the model carries a face record (the
      B-rep face table of a STEP import, the face record of a SolidCraft
      import, `pick::source_partition`), the facets reached from them along
-     shared edges (both ends within 1 um) within the same source face of
-     the same solid (`mesh_solids`). Each own facet also lies within 0.01
+     shared manifold edges (both ends within 1 um, and no third facet of
+     the part on the edge) within the same source face of the same solid
+     (a STEP table's face body, also where the mesh carries no solid
+     ranges; else `mesh_solids`). An edge that a third facet carries -
+     two shells that meet along it, as a hand-edited record that names
+     two solids' walls one face would claim - stops the reach, so what
+     lies past it is another wall. Each own facet also lies within 0.01
      mm of the picked outline. A model with no face record (STL, OBJ, a
      record made stale) is a soup: nothing beyond the picked facets
      themselves is the pick's own, so the other facets of a picked wall,
@@ -88,7 +93,8 @@
      which the cut of the run itself needs. That wall is a corner facet of
      the pick's own solid that shares an edge with the pick's own wall, and
      each facet on its line, faced its way, reached from it along shared
-     edges within its source face; only on a model with a face record. A
+     manifold edges within its source face; only on a model with a face
+     record. A
      kept or neighbour part's wall, another solid's, another face's, or a
      wall on the same line across a gap is another wall and refuses.
      A refusal names "a wall that was not picked" or "another picked

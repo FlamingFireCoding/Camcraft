@@ -110,6 +110,24 @@ fn a_second_solid_flush_beside_the_pick_is_another_wall_and_is_named() {
         GenError::At { at, .. } => assert!(at.z < 5.0, "named on the picked wall: {at:?}"),
         e => panic!("no point: {e:?}"),
     }
+    // r10 probe TST PlaneOnly: the same stack with its caps (A's bottom and
+    // B's top at Z 5), and a forged record that names A's wall and B's wall
+    // one face of one solid. The Z 5 edge carries four facets, so the flood
+    // stops there: B is another wall. Without the caps it is one band (above).
+    let cap = |z: f64, up: bool, f: &mut Vec<Triangle>| {
+        let q: Vec<Point3> = rect(-20.0, -20.0, 0.0, 20.0).iter().map(|&(x, y)| Point3::new(x, y, z)).collect();
+        for (b, c) in [(1, 2), (2, 3)] {
+            f.push(if up { Triangle::new(q[0], q[b], q[c]) } else { Triangle::new(q[0], q[c], q[b]) });
+        }
+    };
+    let (mut t, mut faces) = (s.clone(), Vec::new());
+    cap(5.0, false, &mut t);
+    cap(5.0, true, &mut t);
+    faces.extend((0..8).map(|i| (2 * i..2 * i + 2, 0, (i % 4) as u32)));
+    faces.extend([(16..18, 0, 4), (18..20, 0, 5)]);
+    let forged = ident(20, 0..8, &faces);
+    not_picked(undersize_wall_isolation(&at(2.0), std::slice::from_ref(&a), &[], &[&t], &forged, -0.3), "stacked, forged record");
+    not_picked(undersize_wall_isolation(&at(2.0), &[], std::slice::from_ref(&east), &[&t], &forged, -0.05), "stacked east, forged record");
 }
 
 /// The ring `pts` (counter-clockwise), its walls Z 0 to 10 all picked, at `leave`.

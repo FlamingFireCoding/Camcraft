@@ -2,8 +2,8 @@
 //! undersize isolation law (`machining2d::undersize_wall_isolation`): the
 //! facets each pick names by its own identity - a chain's edges, a face's
 //! boundary edges, a patch's facets - and each facet's solid and source
-//! face where the model carries a face record (`pick::source_partition`,
-//! the solids of `mesh_solids`). A soup (STL, OBJ, a model whose record is
+//! face where the model carries a face record (`pick::source_partition`;
+//! the solid is a STEP table's face body, else the solids of `mesh_solids`). A soup (STL, OBJ, a model whose record is
 //! stale or never landed) carries none; a patch names its facets only where
 //! all of them carry a record of one solid.
 //!
@@ -60,16 +60,23 @@ pub(in crate::operation) fn pick_identity(world: &World, src: &SrcRef, params: &
 }
 
 /// Each facet's (solid, source face) of one model, the `model`-th of the
-/// selection; all `None` without a fresh record over its `n` facets.
+/// selection; all `None` without a fresh record over its `n` facets. A STEP
+/// table names each face's body, also where the mesh carries no solid
+/// ranges (a file with a sheet); a SolidCraft record is read by the solids
+/// of `mesh_solids`. A face whose body the table does not hold has none.
 fn faces_of(world: &World, e: &Entity, n: usize, model: usize, solids: &mut HashMap<(usize, usize), u32>) -> Vec<Face> {
     let Some(part) = crate::pick::source_partition(world, e).filter(|p| p.tiles(n)) else { return vec![None; n] };
+    let table = crate::brep_faces::of(world, e);
     let ranges = crate::mesh_solids::of(world, e);
     (0..n)
         .map(|i| {
-            let solid = ranges.iter().position(|r| r.contains(&i)).unwrap_or(0);
+            let f = part.face_of(i)?;
+            let solid = match &table {
+                Some(t) => t.faces.get(f as usize).and_then(|x| usize::try_from(x.body).ok())?,
+                None => ranges.iter().position(|r| r.contains(&i)).unwrap_or(0),
+            };
             let next = u32::try_from(solids.len()).unwrap_or(u32::MAX);
-            let s = *solids.entry((model, solid)).or_insert(next);
-            part.face_of(i).map(|f| (s, f))
+            Some((*solids.entry((model, solid)).or_insert(next), f))
         })
         .collect()
 }
@@ -118,3 +125,7 @@ fn named(world: &World, e: &Entity, features: &Arc<Features>, f: &FeatureSel, fa
         FeatureSel::Vertex(_) | FeatureSel::SketchChain(_) | FeatureSel::SketchLayer(_) => Vec::new(),
     }
 }
+
+#[cfg(test)]
+#[path = "undersize_identity_tests.rs"]
+mod tests;

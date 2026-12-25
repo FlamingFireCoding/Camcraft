@@ -1,13 +1,16 @@
 //! #8172: which facets of the part are the picked wall's own for
 //! `contour_undersize_isolation`, by IDENTITY, never by a guess at the
 //! geometry: the facets the user picked (`PickIdentity::picked`), and the
-//! facets reached from them along shared edges within the same topological
-//! face of the same solid, where the model carries a face record. On a
-//! soup (no record) nothing beyond the picked facets is the pick's own.
+//! facets reached from them along shared manifold edges (two facets, no
+//! third) within the same topological face of the same solid, where the
+//! model carries a face record. On a soup (no record) nothing beyond the
+//! picked facets is the pick's own.
 //! The corner walls at a run's end follow the same rule.
 //!
 //! Provenance: our own identity law over the pick records and the face
 //! tables this repo lands; no vendor source.
+
+use std::collections::HashMap;
 
 use super::*;
 
@@ -77,15 +80,14 @@ fn on_ray(p: &[P; 3], nrm: Point3, (e, t, dir): (P, P, P)) -> bool {
 
 /// The corner walls of `w` on the part: a corner facet that shares an edge
 /// with the pick's own wall (`mine`) of its own solid, and the facets on
-/// its ray (faced its way out) reached from it along shared edges within
-/// its topological face. A facet of a soup, of another solid or face, or
+/// its ray (faced its way out) reached from it along shared manifold edges
+/// within its topological face. A facet of a soup, of another solid or face, or
 /// across a gap is another wall.
 pub(super) fn corner_walls(w: &Wall, part: &[Triangle], ident: &PickIdentity, mine: &[bool], zmin: f64) -> Vec<bool> {
     let mut wall = vec![false; part.len()];
     for (e, t, dir, seed) in corners(w, part, zmin) {
         let Some(face) = ident.face(seed) else { continue };
-        let meets = |m: usize| mine[m] && ident.face(m).is_some_and(|f| f.0 == face.0) && shares_edge(&part[m], &part[seed]);
-        if wall[seed] || !(0..part.len()).any(meets) {
+        if wall[seed] {
             continue;
         }
         let ray: Vec<usize> = (0..part.len())
@@ -94,20 +96,92 @@ pub(super) fn corner_walls(w: &Wall, part: &[Triangle], ident: &PickIdentity, mi
                 on_ray(&p, nrm, (e, t, dir))
             })
             .collect();
-        flood(part, &ray, seed, &mut wall);
+        let (lo, hi) = ray.iter().chain([&seed]).map(|&k| bounds(&part[k])).fold(
+            ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]),
+            |(lo, hi), (a, b)| (std::array::from_fn(|i| lo[i].min(a[i])), std::array::from_fn(|i| hi[i].max(b[i]))),
+        );
+        let joins = Edges::new(part, |t| {
+            let (a, b) = bounds(t);
+            (0..3).all(|i| a[i] <= hi[i] + CONTACT && b[i] >= lo[i] - CONTACT)
+        });
+        let meets = |m: usize| mine[m] && ident.face(m).is_some_and(|f| f.0 == face.0) && joins.joined(m, seed);
+        if !(0..part.len()).any(meets) {
+            continue;
+        }
+        flood(&joins, &ray, seed, &mut wall);
     }
     wall
 }
 
 /// Mark `seed` and every facet of `among` reached from it along shared
-/// edges in `out`.
-fn flood(part: &[Triangle], among: &[usize], seed: usize, out: &mut [bool]) {
+/// manifold edges ([`Edges::joined`]) in `out`.
+fn flood(joins: &Edges, among: &[usize], seed: usize, out: &mut [bool]) {
     let mut todo = vec![seed];
     while let Some(k) = todo.pop() {
         if std::mem::replace(&mut out[k], true) {
             continue;
         }
-        todo.extend(among.iter().copied().filter(|&j| !out[j] && shares_edge(&part[k], &part[j])));
+        todo.extend(among.iter().copied().filter(|&j| !out[j] && joins.joined(k, j)));
+    }
+}
+
+/// The grid that [`Edges`] files facet corners on: wider than `CONTACT`, so
+/// every corner within `CONTACT` of a point lies in its cell or one of the
+/// 26 around it.
+const CELL: f64 = 0.01;
+
+fn cell(p: Point3) -> [i64; 3] {
+    [p.x, p.y, p.z].map(|v| (v / CELL).floor() as i64)
+}
+
+fn bounds(t: &Triangle) -> ([f64; 3], [f64; 3]) {
+    let v = [t.a, t.b, t.c].map(|p| [p.x, p.y, p.z]);
+    (std::array::from_fn(|i| v[0][i].min(v[1][i]).min(v[2][i])), std::array::from_fn(|i| v[0][i].max(v[1][i]).max(v[2][i])))
+}
+
+/// The facets that can carry an edge of a flood, filed by the grid cell of
+/// each corner. The flood crosses only a manifold edge: one that exactly
+/// the two facets it joins carry. A third facet on it (two shells meeting
+/// along the edge, as when a record names two solids' walls one face)
+/// stops the flood there, and what lies past it is another wall.
+struct Edges<'a> {
+    part: &'a [Triangle],
+    cells: HashMap<[i64; 3], Vec<usize>>,
+}
+
+impl<'a> Edges<'a> {
+    /// File every facet of `part` that `keep` holds; it must hold each one
+    /// that can carry an edge the flood asks about.
+    fn new(part: &'a [Triangle], keep: impl Fn(&Triangle) -> bool) -> Self {
+        let mut cells: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+        for (k, t) in part.iter().enumerate().filter(|(_, t)| keep(t)) {
+            for p in [t.a, t.b, t.c] {
+                let v = cells.entry(cell(p)).or_default();
+                if v.last() != Some(&k) {
+                    v.push(k);
+                }
+            }
+        }
+        Self { part, cells }
+    }
+
+    /// Do facets `a` and `b` share a whole edge that no third filed facet
+    /// carries?
+    fn joined(&self, a: usize, b: usize) -> bool {
+        edges(&self.part[a]).into_iter().any(|e| carries(&self.part[b], e) && self.carriers(e) == 2)
+    }
+
+    /// How many filed facets carry the edge `e`.
+    fn carriers(&self, e: (Point3, Point3)) -> usize {
+        let c = cell(e.0);
+        let mut near: Vec<usize> = (0..27_i64)
+            .filter_map(|d| self.cells.get(&[c[0].saturating_add(d / 9 - 1), c[1].saturating_add(d / 3 % 3 - 1), c[2].saturating_add(d % 3 - 1)]))
+            .flatten()
+            .copied()
+            .collect();
+        near.sort_unstable();
+        near.dedup();
+        near.into_iter().filter(|&k| carries(&self.part[k], e)).count()
     }
 }
 
@@ -123,16 +197,16 @@ fn edges(t: &Triangle) -> [(Point3, Point3); 3] {
     [(t.a, t.b), (t.b, t.c), (t.c, t.a)]
 }
 
-/// Do the facets share a whole edge (both ends within `CONTACT`)?
-fn shares_edge(a: &Triangle, b: &Triangle) -> bool {
+/// Does facet `t` carry the whole edge `e` (both ends within `CONTACT`)?
+fn carries(t: &Triangle, e: (Point3, Point3)) -> bool {
     let near = |p: Point3, q: Point3| (p - q).dot(p - q) <= CONTACT * CONTACT;
-    edges(a).into_iter().any(|e| edges(b).into_iter().any(|f| (near(e.0, f.0) && near(e.1, f.1)) || (near(e.0, f.1) && near(e.1, f.0))))
+    edges(t).into_iter().any(|f| (near(e.0, f.0) && near(e.1, f.1)) || (near(e.0, f.1) && near(e.1, f.0)))
 }
 
 /// The pick's own facets of `w` on the part: the upright facets within
 /// `SKIN_SLACK` of it that the user picked, and those reached from them
-/// along shared edges within the same topological face of the same solid.
-/// Every other facet near the pick is another wall.
+/// along shared manifold edges within the same topological face of the
+/// same solid. Every other facet near the pick is another wall.
 pub(super) fn own_walls(w: &Wall, part: &[Triangle], ident: &PickIdentity) -> Vec<bool> {
     let near: Vec<usize> = (0..part.len())
         .filter(|&k| {
@@ -143,6 +217,7 @@ pub(super) fn own_walls(w: &Wall, part: &[Triangle], ident: &PickIdentity) -> Ve
         })
         .collect();
     let mut mine = vec![false; part.len()];
+    let mut joins = None;
     for &s in near.iter().filter(|&&k| ident.picked(k)) {
         if mine[s] {
             continue;
@@ -151,8 +226,16 @@ pub(super) fn own_walls(w: &Wall, part: &[Triangle], ident: &PickIdentity) -> Ve
             mine[s] = true;
             continue;
         };
+        // Every facet that carries an edge of a `near` facet stands within
+        // `SKIN_SLACK + CONTACT` of the pick.
+        let joins = joins.get_or_insert_with(|| {
+            Edges::new(part, |t| {
+                let (lo, hi) = bounds(t);
+                w.near_box((lo[0], lo[1]), (hi[0], hi[1]), SKIN_SLACK + CONTACT)
+            })
+        });
         let same: Vec<usize> = near.iter().copied().filter(|&k| ident.face(k) == Some(face)).collect();
-        flood(part, &same, s, &mut mine);
+        flood(joins, &same, s, &mut mine);
     }
     mine
 }

@@ -13,8 +13,8 @@
 //!
 //! The pick's own wall is read by IDENTITY (`PickIdentity`), never guessed
 //! from the geometry: the facets the user picked, and those reached from
-//! them along shared edges within the same topological face of the same
-//! solid where the model carries a face record. On a soup, nothing beyond
+//! them along shared manifold edges within the same topological face of
+//! the same solid where the model carries a face record. On a soup, nothing beyond
 //! the picked facets is the pick's own. Two separate picks are other walls
 //! to each other. The one exception is the wall that meets the end of a
 //! picked open run at a square or blunter outside corner, of the pick's
