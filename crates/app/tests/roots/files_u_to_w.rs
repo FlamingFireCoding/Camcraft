@@ -74,6 +74,10 @@ mod f0_wcs_rotation_control;
 mod f0_wcs_start;
 #[path = "../wcs_stock_anchor.rs"]
 mod f0_wcs_stock_anchor;
+#[path = "../wcs_stock_anchor_carried.rs"]
+mod f0_wcs_stock_anchor_carried;
+#[path = "../wcs_stock_anchor_holds.rs"]
+mod f0_wcs_stock_anchor_holds;
 #[path = "../wcs_stock_anchor_paths.rs"]
 mod f0_wcs_stock_anchor_paths;
 #[path = "../wcs_stock_anchor_script.rs"]

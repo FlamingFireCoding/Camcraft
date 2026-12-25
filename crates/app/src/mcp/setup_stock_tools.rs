@@ -17,7 +17,7 @@ use crate::setup_stock::{self, StockSource};
 pub(super) const TOOLS: &[Tool] = &[
     Tool {
         name: "set_setup_stock_source",
-        description: "Pick whether a declared setup (not the first) starts from its own stock (\"own\") or from what the preceding setup leaves behind (\"from_previous\"). One undo step. Refused by name on the first setup, an uncarryable setup transition, or when already using that source.",
+        description: "Pick whether a declared setup (not the first) starts from its own stock (\"own\") or from what the preceding setup leaves behind (\"from_previous\"). One undo step. A WCS on a stock point follows the setup's own stock only while the setup starts from it; when it went with that stock and the setup takes the carried one, it goes to the same point of the block the carried stock is cut from (origins_moved). Refused by name on the first setup, an uncarryable setup transition, or when already using that source.",
         schema: s_set_setup_stock_source,
         run: set_setup_stock_source,
     },

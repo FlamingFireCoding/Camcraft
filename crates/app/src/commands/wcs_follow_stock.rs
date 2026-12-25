@@ -4,7 +4,11 @@
 //! same undo step as the stock. Every command that writes a stock box
 //! holds one [`WcsFollow`]: `SetStock`, `MoveModel` (a stock that follows
 //! the part), `AlignPartToSetup` (a re-fitted stock) and `UpdateModel` (a
-//! from-model stock rewritten by a re-import).
+//! from-model stock rewritten by a re-import). An anchor whose setup does
+//! not read that stock (it takes what an earlier setup leaves) does not
+//! count: its origin stays (`wcs_stock_anchor::counts`). A command that
+//! makes a setup stop reading its own block (`SetSetupStockSource`, a turn,
+//! a link, `DeleteSetup`) holds one too: [`WcsFollow::onto_carried`].
 //!
 //! Provenance: our own design notes over our own WCS and stock commands;
 //! no vendor material.
@@ -15,7 +19,8 @@ use crate::commands::{Command, CommandError, SetWcsOrigin};
 use crate::geometry::{Aabb, Point3, Triangle};
 use crate::model;
 use crate::schema::Name;
-use crate::wcs_stock_anchor::{WcsStockAnchor, is_on, point};
+use crate::setup_rehold::Rehold;
+use crate::wcs_stock_anchor::{WcsStockAnchor, counts, holds, is_on, point};
 
 /// The origin moves of one stock change, applied and undone with it.
 #[derive(Default)]
@@ -32,11 +37,21 @@ impl WcsFollow {
     /// origin already on the new point needs no move. A move that the WCS
     /// refuses (a rotary pivot pushed out of range) refuses the change.
     pub(super) fn of<'a>(world: &World, changes: impl IntoIterator<Item = (&'a str, Option<Aabb>)>) -> Result<Self, CommandError> {
+        Self::after(world, changes, &Rehold::default())
+    }
+
+    /// [`WcsFollow::of`] for a command that also writes the holds `rehold`:
+    /// the anchors are read on the setups as it leaves them.
+    pub(super) fn after<'a>(
+        world: &World,
+        changes: impl IntoIterator<Item = (&'a str, Option<Aabb>)>,
+        rehold: &Rehold,
+    ) -> Result<Self, CommandError> {
         let mut out = Self::default();
         for (stock, new) in changes {
             let (Some(new), Some(old)) = (new, model::stock_world_aabb_named(world, stock)) else { continue };
             for (name, anchor, at) in anchored(world, stock) {
-                if is_on(&new, anchor.cell, at) {
+                if is_on(&new, anchor.cell, at) || !counts(world, &name, &anchor, rehold) {
                     continue;
                 }
                 // Something moved it off its point: it stays
@@ -48,7 +63,37 @@ impl WcsFollow {
                 out.moves.push(SetWcsOrigin::following(world, &name, anchor, Point3::new(x, y, z))?);
             }
         }
+        out.onto_carried(world, rehold)?;
         Ok(out)
+    }
+
+    /// The moves of a command that writes the holds `rehold` and no stock.
+    pub(super) fn rehold(world: &World, rehold: &Rehold) -> Result<Self, CommandError> {
+        Self::after(world, [], rehold)
+    }
+
+    /// A setup that stops reading its own block takes what an earlier setup
+    /// leaves. An origin that went with the own block, away from the block
+    /// that setup stands on from now, goes to the same point of that one:
+    /// left behind, it would be off the material by the size of the change.
+    /// With the two blocks alike (a datum copy) nothing moves, a turn
+    /// included: the origin stays as it did before #8281.
+    fn onto_carried(&mut self, world: &World, rehold: &Rehold) -> Result<(), CommandError> {
+        for setup in crate::setup::names(world) {
+            let wcs = crate::setup::wcs_entity_name(world, Some(&setup));
+            let Some(entity) = model::find_by_name(world, &wcs).filter(|e| model::is_wcs(world, e)) else { continue };
+            let (Some(anchor), Some(at)) = (crate::wcs_stock_anchor::of_entity(world, &entity), model::transform_of(world, &entity)) else { continue };
+            let at = [at.pos.x, at.pos.y, at.pos.z];
+            if !holds(world, &wcs, &anchor, at) || counts(world, &wcs, &anchor, rehold) {
+                continue;
+            }
+            let Some((now, then)) = rehold.carried_block(world, &setup) else { continue };
+            if !is_on(&now, anchor.cell, at) {
+                let [x, y, z] = point(&then, anchor.cell);
+                self.moves.push(SetWcsOrigin::following(world, &wcs, anchor, Point3::new(x, y, z))?);
+            }
+        }
+        Ok(())
     }
 
     /// The moves for each stock entity in `copies` when its facets become

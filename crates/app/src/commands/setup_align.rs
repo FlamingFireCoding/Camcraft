@@ -110,17 +110,23 @@ pub struct AlignPartToSetup {
 impl AlignPartToSetup {
     /// Any rigid transform document -> setup frame; `None` clears.
     pub fn new(world: &World, setup: &str, alignment: Option<Location>) -> Result<Self, CommandError> {
-        Self::build(world, setup, alignment, false)
+        Self::build(world, setup, alignment, false, None)
     }
 
     /// The alignment a locate writes (#561): this setup's square box or
     /// cylinder stock keeps its allowance on each side round the part
     /// (`crate::stock_follow`) instead of re-fitting the turned block.
     pub fn locating(world: &World, setup: &str, alignment: Option<Location>) -> Result<Self, CommandError> {
-        Self::build(world, setup, alignment, true)
+        Self::build(world, setup, alignment, true, None)
     }
 
-    fn build(world: &World, setup: &str, alignment: Option<Location>, square: bool) -> Result<Self, CommandError> {
+    /// The alignment that places `setup` relative to `parent` (#316): the
+    /// link lands in the same step, and with it the stock the setup reads.
+    pub(super) fn linking(world: &World, setup: &str, alignment: Option<Location>, parent: &str) -> Result<Self, CommandError> {
+        Self::build(world, setup, alignment, false, Some(parent))
+    }
+
+    fn build(world: &World, setup: &str, alignment: Option<Location>, square: bool, parent: Option<&str>) -> Result<Self, CommandError> {
         let (prev, next) = change_of(world, setup, alignment)?;
         let stock = following_stock(world, setup, prev, next, square)?;
         let mut carried = Vec::new();
@@ -141,8 +147,14 @@ impl AlignPartToSetup {
         }
         let places = super::turn_places::Changes::setup(world, setup, prev, next, ride_of(&stock, prev, next))?;
         let main = Step { places, setup: setup.to_string(), prev, next, stock };
-        let after = std::iter::once(&main).chain(&carried).filter_map(|s| s.stock.as_ref());
-        let follow = super::wcs_follow_stock::WcsFollow::of(world, after.map(|(n, _, (_, at, tris))| (n.as_str(), model::placed_facets_aabb(tris, *at))))?;
+        let steps = || std::iter::once(&main).chain(&carried);
+        let rehold = crate::setup_rehold::Rehold {
+            turned: steps().map(|s| (s.setup.as_str(), s.next)).collect(),
+            linked: parent.map(|p| (setup, p)),
+            ..Default::default()
+        };
+        let after = steps().filter_map(|s| s.stock.as_ref()).map(|(n, _, (_, at, tris))| (n.as_str(), model::placed_facets_aabb(tris, *at)));
+        let follow = super::wcs_follow_stock::WcsFollow::after(world, after, &rehold)?;
         Ok(AlignPartToSetup { main, carried, follow })
     }
 

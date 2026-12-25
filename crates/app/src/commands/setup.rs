@@ -383,9 +383,9 @@ fn copied_anchor(
     loc: Location,
 ) -> Option<WcsStockAnchor> {
     let (anchor, snap) = (anchor?, snap?);
-    let own = anchor.stock == setup::stock_entity_name(world, Some(from));
-    let on = crate::wcs_stock_anchor::holds(world, &anchor, [loc.pos.x, loc.pos.y, loc.pos.z]);
-    (own && on).then(|| WcsStockAnchor { stock: snap.name.clone(), cell: anchor.cell })
+    let wcs = setup::wcs_entity_name(world, Some(from));
+    let on = crate::wcs_stock_anchor::holds(world, &wcs, &anchor, [loc.pos.x, loc.pos.y, loc.pos.z]);
+    on.then(|| WcsStockAnchor { stock: snap.name.clone(), cell: anchor.cell })
 }
 
 #[path = "setup_activate.rs"]

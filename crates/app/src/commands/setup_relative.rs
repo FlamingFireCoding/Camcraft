@@ -37,6 +37,9 @@ pub struct SetSetupRelative {
     /// The alignment change the turn needs (`None`: the part already sits
     /// that way).
     align: Option<AlignPartToSetup>,
+    /// #8281: with no turn, the origins that the link alone puts on a
+    /// carried stock (a turn holds its own).
+    follow: super::wcs_follow_stock::WcsFollow,
 }
 
 impl SetSetupRelative {
@@ -62,12 +65,18 @@ impl SetSetupRelative {
         let align = if setup_relative::same(held, next) {
             None
         } else {
-            Some(AlignPartToSetup::new(world, name, next)?)
+            Some(AlignPartToSetup::linking(world, name, next, parent)?)
         };
         if align.is_none() && prev_link.as_deref() == Some(parent) {
             return Err(CommandError::Invalid(format!("setup '{name}' already sits that way relative to '{parent}'")));
         }
-        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: Some(parent.to_string()), align })
+        let follow = if align.is_none() {
+            let rehold = crate::setup_rehold::Rehold { linked: Some((name, parent)), ..Default::default() };
+            super::wcs_follow_stock::WcsFollow::rehold(world, &rehold)?
+        } else {
+            Default::default()
+        };
+        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: Some(parent.to_string()), align, follow })
     }
 
     /// Unlink `name`: the part stays where it is.
@@ -76,7 +85,7 @@ impl SetSetupRelative {
         if prev_link.is_none() {
             return Err(CommandError::Invalid(format!("setup '{name}' is not placed relative to another setup")));
         }
-        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: None, align: None })
+        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: None, align: None, follow: Default::default() })
     }
 
     fn write(&self, world: &World, link: Option<String>) {
@@ -105,9 +114,11 @@ impl Command for SetSetupRelative {
         if let Some(a) = &self.align {
             a.apply(world);
         }
+        self.follow.apply(world);
     }
 
     fn invert(&self, world: &World) {
+        self.follow.invert(world);
         if let Some(a) = &self.align {
             a.invert(world);
         }

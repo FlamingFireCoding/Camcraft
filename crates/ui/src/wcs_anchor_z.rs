@@ -75,12 +75,25 @@ pub(crate) fn live_cell(state: &State) -> Option<usize> {
     // of the box as it stands, says it - not the remembered point.
     // A stock cell without its anchor (face to size held the origin for
     // program Z) is not live: the box moved under the remembered point.
-    if rec.on_stock {
+    // Once the setup takes a carried stock the anchor does not count; the
+    // cell is then live while the origin is on it in the material.
+    if rec.on_stock && camcraft_app::wcs_stock_anchor::reads_own_stock(&state.world, None) {
         let a = camcraft_app::wcs_stock_anchor::of_setup(&state.world, active.as_deref())?;
         let k = usize::from(a.cell[0]) + 3 * (2 - usize::from(a.cell[1]).min(2));
-        return (k == rec.cell && camcraft_app::wcs_stock_anchor::holds(&state.world, &a, at)).then_some(k);
+        let wcs = setup::wcs_entity_name(&state.world, active.as_deref());
+        return (k == rec.cell && camcraft_app::wcs_stock_anchor::holds(&state.world, &wcs, &a, at)).then_some(k);
     }
-    at.iter().zip(rec.pos).all(|(a, b)| (a - b).abs() <= SAME_MM).then_some(rec.cell)
+    let same = |p: [f64; 3]| at.iter().zip(p).all(|(a, b)| (a - b).abs() <= SAME_MM);
+    (same(rec.pos) && on_reference(state, rec.cell, same)).then_some(rec.cell)
+}
+
+/// #8281 done means 4: whether cell `k` of the box the page measures now
+/// (a carried stock's material, the model bounds) is still where the origin
+/// is, on one of its three Z levels. When the sim cannot say what material
+/// is left there is no box, and the remembered point stands.
+fn on_reference(state: &State, k: usize, same: impl Fn([f64; 3]) -> bool) -> bool {
+    interact::anchor_reference(state)
+        .is_none_or(|(b, _)| (0..3).any(|z| same(model::anchor_point(&b, [k % 3, 2 - (k / 3).min(2), z]))))
 }
 
 /// #8281 done means 4: the compass cell the page brackets - the live

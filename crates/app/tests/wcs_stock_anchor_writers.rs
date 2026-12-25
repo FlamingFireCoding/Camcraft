@@ -271,7 +271,7 @@ fn each_sheet_zero_is_on_its_cell() {
             let anchor = wcs_stock_anchor::of_setup(&world, None).expect("anchored");
             assert_eq!((anchor.stock.as_str(), anchor.cell), ("Stock", [cx, cy, cz]), "{xy_zero:?} {z_zero:?}");
             let o = wcs_at(&world, None);
-            assert!(wcs_stock_anchor::holds(&world, &anchor, o), "{xy_zero:?} {z_zero:?}: the origin is on its point: {o:?}");
+            assert!(wcs_stock_anchor::holds(&world, &setup::wcs_entity_name(&world, None), &anchor, o), "{xy_zero:?} {z_zero:?}: the origin is on its point: {o:?}");
             h.undo(&world);
             assert!(wcs_stock_anchor::of_setup(&world, None).is_none(), "{xy_zero:?} {z_zero:?}: undo takes it off");
         }

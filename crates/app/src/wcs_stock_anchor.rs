@@ -1,8 +1,9 @@
 //! #8281: a WCS origin placed on one of the 27 points of the stock box
 //! remembers that point ([`WcsStockAnchor`]), so a later change of the
 //! stock moves the origin with it (`commands::wcs_follow_stock`, in the
-//! undo step of the stock change). An origin typed, picked or placed any
-//! other way has no anchor and stays.
+//! undo step of the stock change) while its setup reads that stock
+//! ([`counts`]). An origin typed, picked or placed any other way has no
+//! anchor and stays.
 //! This module reads and writes the anchor and turns its point words.
 //!
 //! Provenance: our own design notes over our own WCS and stock model; no
@@ -11,6 +12,7 @@
 use flecs_ecs::prelude::*;
 
 use crate::geometry::Aabb;
+use crate::setup_rehold::Rehold;
 
 /// The stock box point a WCS origin was placed on - the stock entity and
 /// the low (0), centre (1) or high (2) index on each axis, as
@@ -99,11 +101,31 @@ pub fn is_on(b: &Aabb, cell: [u8; 3], at: [f64; 3]) -> bool {
     point(b, cell).iter().zip(at).all(|(p, a)| (p - a).abs() <= SAME_MM)
 }
 
-/// Whether `at` is on the point `anchor` names of its stock's box as it
-/// stands now (`false` when that stock has no box).
+/// Whether the anchor of the WCS entity `wcs` counts once a command has
+/// written the holds `after`: each setup that places its zero with that WCS
+/// starts from the stock the anchor names, as its own. A setup that takes
+/// what an earlier setup leaves does not read its own block, so its origin
+/// is a fixed one until it reads that block again.
 #[must_use]
-pub fn holds(world: &World, anchor: &WcsStockAnchor, at: [f64; 3]) -> bool {
-    crate::model::stock_world_aabb_named(world, &anchor.stock).is_some_and(|b| is_on(&b, anchor.cell, at))
+pub fn counts(world: &World, wcs: &str, anchor: &WcsStockAnchor, after: &Rehold) -> bool {
+    let names = crate::setup::names(world);
+    let reads = |setup: Option<&str>| {
+        setup.is_none_or(|n| after.reads_own(world, n)) && crate::setup::stock_entity_name(world, setup) == anchor.stock
+    };
+    if names.is_empty() {
+        return reads(None);
+    }
+    let mut placed = names.iter().map(|n| Some(n.as_str())).filter(|s| crate::setup::wcs_entity_name(world, *s) == wcs).peekable();
+    placed.peek().is_some() && placed.all(reads)
+}
+
+/// Whether `anchor`, held by the WCS entity `wcs`, counts ([`counts`]) and
+/// `at` is on the point it names of its stock's box as it stands now
+/// (`false` when that stock has no box).
+#[must_use]
+pub fn holds(world: &World, wcs: &str, anchor: &WcsStockAnchor, at: [f64; 3]) -> bool {
+    counts(world, wcs, anchor, &Rehold::default())
+        && crate::model::stock_world_aabb_named(world, &anchor.stock).is_some_and(|b| is_on(&b, anchor.cell, at))
 }
 
 /// #8438: whether `setup` (`None`: the active one) reads its corners from
@@ -114,7 +136,7 @@ pub fn holds(world: &World, anchor: &WcsStockAnchor, at: [f64; 3]) -> bool {
 #[must_use]
 pub fn reads_own_stock(world: &World, setup: Option<&str>) -> bool {
     let name = setup.map(str::to_owned).or_else(|| crate::setup::active(world));
-    name.is_none_or(|n| crate::setup_stock::effective(world, &n) != Some(crate::setup_stock::StockSource::FromPrevious))
+    name.is_none_or(|n| Rehold::default().reads_own(world, &n))
 }
 
 /// The word the post writes for the WCS entity `wcs` (`G57`, or a

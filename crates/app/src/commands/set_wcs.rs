@@ -90,7 +90,7 @@ impl SetWcsOrigin {
             let stock = crate::setup::stock_entity_name(world, Some(setup));
             cmd.anchor = Some(WcsStockAnchor { stock, cell: point.cell() });
         }
-        if held == Some(location) && cmd.anchor == cmd.prev_anchor {
+        if held == Some(location) && (cmd.anchor.is_none() || cmd.anchor == cmd.prev_anchor) {
             return Err(CommandError::Needs(format!("setup '{setup}' already holds that origin")));
         }
         Ok(cmd)
@@ -178,7 +178,7 @@ impl SetWcsOrigin {
     /// other ends it.
     fn anchors(world: &World, entity_name: &str, pos: Point3) -> (Option<WcsStockAnchor>, Option<WcsStockAnchor>) {
         let held = model::find_by_name(world, entity_name).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e));
-        let kept = held.clone().filter(|a| crate::wcs_stock_anchor::holds(world, a, [pos.x, pos.y, pos.z]));
+        let kept = held.clone().filter(|a| crate::wcs_stock_anchor::holds(world, entity_name, a, [pos.x, pos.y, pos.z]));
         (kept, held)
     }
 

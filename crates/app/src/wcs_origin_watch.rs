@@ -16,7 +16,8 @@ use crate::geometry::{Aabb, Point3};
 use crate::model;
 use crate::schema::Name;
 use crate::stock::StockShape;
-use crate::wcs_stock_anchor::{SAME_MM, WcsStockAnchor, is_on};
+use crate::setup_rehold::Rehold;
+use crate::wcs_stock_anchor::{SAME_MM, WcsStockAnchor, counts, is_on};
 
 /// One anchored origin as it stood before the command.
 struct Seen {
@@ -24,6 +25,8 @@ struct Seen {
     anchor: WcsStockAnchor,
     at: Point3,
     stock_box: Option<Aabb>,
+    /// Its setup read that stock (`wcs_stock_anchor::counts`).
+    counted: bool,
 }
 
 /// One origin that a stock change carried.
@@ -57,7 +60,8 @@ impl OriginWatch {
                 .filter_map(|(wcs, anchor)| {
                     let at = origin(world, &wcs)?;
                     let stock_box = model::stock_world_aabb_named(world, &anchor.stock);
-                    Some(Seen { wcs, anchor, at, stock_box })
+                    let counted = counts(world, &wcs, &anchor, &Rehold::default());
+                    Some(Seen { wcs, anchor, at, stock_box, counted })
                 })
                 .collect(),
             world_id(world),
@@ -109,12 +113,15 @@ impl OriginWatch {
     }
 
     /// The posted word of each origin still anchored whose stock box
-    /// changed but that stayed where it was, off the point it names.
+    /// changed but that stayed where it was, off the point it names. An
+    /// anchor on a stock its setup does not read is not named.
     #[must_use]
     pub fn stayed(&self, world: &World) -> Vec<String> {
         self.changed(world)
             .filter(|(seen, now, new)| {
-                let still = model::find_by_name(world, &seen.wcs).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e)).is_some();
+                let still = model::find_by_name(world, &seen.wcs)
+                    .and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e))
+                    .is_some_and(|a| counts(world, &seen.wcs, &a, &Rehold::default()));
                 still
                     && now.is_some_and(|p| dist(seen.at, p) <= SAME_MM)
                     && new.is_none_or(|b| !is_on(&b, seen.anchor.cell, [seen.at.x, seen.at.y, seen.at.z]))
@@ -124,12 +131,14 @@ impl OriginWatch {
     }
 
     /// (seen, origin now, stock box now) of each origin whose stock box
-    /// changed.
+    /// changed, or whose setup reads another stock than before.
     fn changed<'a>(&'a self, world: &'a World) -> impl Iterator<Item = (&'a Seen, Option<Point3>, Option<Aabb>)> + 'a {
         let same_document = self.1 == world_id(world);
         self.0.iter().filter(move |_| same_document).filter_map(move |seen| {
             let new = model::stock_world_aabb_named(world, &seen.anchor.stock);
-            (!same_box(seen.stock_box, new)).then(|| (seen, origin(world, &seen.wcs), new))
+            let still = model::find_by_name(world, &seen.wcs).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e));
+            let turned = || still.is_some_and(|a| a == seen.anchor && counts(world, &seen.wcs, &a, &Rehold::default()) != seen.counted);
+            (!same_box(seen.stock_box, new) || turned()).then(|| (seen, origin(world, &seen.wcs), new))
         })
     }
 }

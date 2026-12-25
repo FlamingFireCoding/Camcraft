@@ -23,6 +23,9 @@ pub struct DeleteSetup {
     /// (#8281) stock anchor (`DeleteEntity` keeps them all).
     wcs: Option<Box<DeleteEntity>>,
     prev_active: Option<String>,
+    /// #8281: the origin of the setup after it, when that one takes a
+    /// carried stock from now on.
+    follow: super::wcs_follow_stock::WcsFollow,
 }
 
 impl DeleteSetup {
@@ -75,7 +78,9 @@ impl DeleteSetup {
         } else {
             None
         };
+        let rehold = crate::setup_rehold::Rehold { removed: Some(name), ..Default::default() };
         Ok(DeleteSetup {
+            follow: super::wcs_follow_stock::WcsFollow::rehold(world, &rehold)?,
             name: name.to_string(),
             def,
             stock,
@@ -93,12 +98,14 @@ impl Command for DeleteSetup {
         if let Some(e) = model::find_by_name(world, &self.name) {
             model::remove(world, &e);
         }
+        self.follow.apply(world);
         // The active-setup singleton is left pointing where it pointed:
         // `setup::active`'s existence fallback makes a deleted name read
         // as the first remaining setup, exactly the law.
     }
 
     fn invert(&self, world: &World) {
+        self.follow.invert(world);
         let entity = model::spawn(world, &self.name);
         entity.entity_view(world).set(self.def.clone());
         for furniture in [&self.wcs, &self.stock].into_iter().flatten() {

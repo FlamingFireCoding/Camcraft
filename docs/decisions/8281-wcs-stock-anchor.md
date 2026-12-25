@@ -67,7 +67,33 @@ position match); before any cell placed the origin no cell is bracketed. The pro
 the anchor as an optional `stock_anchor` key on the WCS row; a file
 without the key opens with a fixed origin.
 
-`face_to_size` with a new stock is the one exception: its Z values are
+An anchor counts only while the setup of its WCS reads the stock it
+names (`wcs_stock_anchor::counts`). A setup that takes what an earlier
+setup leaves (`from_previous`, picked, or by the #317 rule after a turn or
+a link) does not read its own block, so a change of that block leaves its
+origin where it is, with no line about it, and the Origin page measures
+its cells on the material. The stored anchor stays: once the setup reads
+its own stock again, and the origin is still on that block's point, it
+follows again. The question is asked when the stock changes, on the setup
+as the command leaves it (`setup_rehold::Rehold`), because the source
+changes in many ways: the pick, an undo, a file, the setup order, a turn
+of either setup, a link.
+
+The step that makes a setup stop reading its own block looks once more at
+the origin (`WcsFollow::onto_carried`, held by `SetSetupStockSource`,
+`AlignPartToSetup`, `SetSetupRelative` and `DeleteSetup`). When the origin
+had followed the own block away from the block that the carried stock is
+cut from, it goes to the same point of that block, in the same undo step,
+and is named like any other carried origin. Without this, a B block grown
+to 30 mm and then given up for the carried 20 mm stock left the origin at
+Z30, and the post cut 10 mm too deep. When the two blocks agree (a datum
+copy) the origin stays, a turn included. A WCS that two setups place counts only when both
+read that block. A datum copy of a setup whose anchor does not count is a
+fixed origin. A setup with its own stock in the same hold still follows
+it: a stock stated for a setup is the user's word (#320), and it is the
+box the page and MCP measure its corners on.
+
+`face_to_size` with a new stock is another exception: its Z values are
 program Z, measured from the origin as it stands, and it places the new
 box from them. An anchored origin that the new box would move along Z
 stays where it is and drops its anchor in the same undo step, so the post
@@ -134,6 +160,18 @@ the program true without a new question for the user.
   was checked the same way; each that puts or copies an origin on a stock
   point stores the anchor.
 
+- Asking which stock the setup reads only when the origin is placed
+  (review of `a5ca811feb`). An anchor stored on the own block, then
+  `from_previous`, then a change of that block moved the origin by 10 mm
+  with the material standing still, and the post cut 10 mm too deep.
+- Dropping the anchor in `SetSetupStockSource`. The other ways to a
+  carried stock would keep it, and a return to the own stock would not
+  follow.
+
+- Putting the origin back to where the user first placed it when the own
+  block is given up. After a part move that carried part, stock and origin
+  that place is wrong, and the origin had been right.
+
 **Not covered here.** A model-bounds anchor (following a moved model) is
 not stored. A corner anchor on a cylinder goes to the corner of its
 bounding box, which lies in the air; the status line says "the corner of
@@ -141,7 +179,9 @@ the cylinder's bounds" (edge-finding on the bounds gives that point).
 A setup that takes over an earlier setup's stock reads its corners from
 the material that is left (#8438); an origin placed on such a corner is
 placed there and stays fixed, because that material is no stock box an
-anchor could follow.
+anchor could follow. So a part move or a turn of the part leaves the
+origin of such a setup in place, as before this change; the Issues row of
+#8438 names a zero that is off the material.
 
 **Cost to change later.** Small: the anchor is one optional component and
 one optional file key; removing it returns every origin to a fixed point.

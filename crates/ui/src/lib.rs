@@ -185,6 +185,8 @@ pub(crate) mod wcs_anchor_z;
 #[cfg(test)]
 mod wcs_anchor_z_tests;
 #[cfg(test)]
+mod wcs_anchor_carried_tests;
+#[cfg(test)]
 mod wcs_origin_watch_tests;
 
 #[cfg(test)]
