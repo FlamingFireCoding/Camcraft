@@ -148,7 +148,7 @@ pub(super) fn ring_arcs(
     let mut proof = ProofTally::default();
     let runs: Vec<Vec<Seg>> = passes
         .iter()
-        .map(|w| hold_in_area(center, leave, w, fit_arcs_sided(w, ARC_FIT_TOL, area_left(center, w))))
+        .map(|w| hold_in_area(center, leave, w, fit_arcs_sided(w, ARC_FIT_TOL, area_left(center, w)), &mut proof.refused))
         .collect();
     proof.arcs += runs.iter().flatten().filter(|s| matches!(s, Seg::Arc { .. })).count();
     let start = passes.first().and_then(|w| w.first()).map_or(Point3::new(0.0, 0.0, hop_z), |e| Point3::new(e.x, e.y, hop_z));

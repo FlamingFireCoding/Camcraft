@@ -12,8 +12,9 @@
 //! Each fitted arc is traced against the area it was planned in. An arc
 //! whose trace leaves the area by more than [`ARC_AREA_SLACK`] plus the
 //! radial stock to leave posts its vertices as lines instead: the points
-//! the plan proved. A positive leave is room the arc may spend, so a rough
-//! with a leave keeps the arcs it had.
+//! the plan proved, and the level's arc note counts it among the arcs that
+//! could not be proved inside the area. A positive leave is room the arc
+//! may spend, so a rough with a leave keeps the arcs it had.
 //!
 //! Provenance: sampling a circular arc at a bounded sagitta and the
 //! point-to-segment distance (elementary plane geometry); no vendor
@@ -37,9 +38,10 @@ const TRACE_MAX: usize = 4096;
 
 /// `segs` (the fit of `pass`) with every arc that leaves `center` by more
 /// than [`ARC_AREA_SLACK`] plus `leave` (the radial stock to leave, a
-/// negative one counted 0) put back as the lines of its own vertex run.
-/// Every arc ends on a pass vertex, so the lines chain exactly.
-pub(super) fn hold_in_area(center: &Region, leave: f64, pass: &[Point2], segs: Vec<Seg>) -> Vec<Seg> {
+/// negative one counted 0) put back as the lines of its own vertex run,
+/// each counted in `held`. Every arc ends on a pass vertex, so the lines
+/// chain exactly.
+pub(super) fn hold_in_area(center: &Region, leave: f64, pass: &[Point2], segs: Vec<Seg>, held: &mut usize) -> Vec<Seg> {
     let slack = ARC_AREA_SLACK + if leave.is_finite() { leave.max(0.0) } else { 0.0 };
     let mut out = Vec::with_capacity(segs.len());
     let mut at = 0usize;
@@ -51,6 +53,7 @@ pub(super) fn hold_in_area(center: &Region, leave: f64, pass: &[Point2], segs: V
                 at = e;
                 if !(outside(center, from, *c, *ccw, *to, slack) <= slack) {
                     if let Some(run) = run {
+                        *held += 1;
                         out.push(Seg::Line(run));
                         continue;
                     }

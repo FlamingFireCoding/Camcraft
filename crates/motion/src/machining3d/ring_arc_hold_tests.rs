@@ -36,13 +36,15 @@ fn an_arc_that_bows_out_of_the_area_reads_its_gap() {
 #[test]
 fn an_arc_out_of_the_area_stays_chords_unless_the_leave_covers_it() {
     let pass = [pt(2.0, 0.0), pt(5.0, 0.0), pt(8.0, 0.0)];
+    let mut held = 0;
     let (c, _) = bow(0.004, true);
     let arc = vec![Seg::Arc { center: c, ccw: true, to: pt(8.0, 0.0) }];
-    assert_eq!(hold_in_area(&square(), 0.0, &pass, arc.clone()), vec![Seg::Line(pass[1..].to_vec())]);
-    assert_eq!(hold_in_area(&square(), 0.005, &pass, arc.clone()), arc);
+    assert_eq!(hold_in_area(&square(), 0.0, &pass, arc.clone(), &mut held), vec![Seg::Line(pass[1..].to_vec())]);
+    assert_eq!(hold_in_area(&square(), 0.005, &pass, arc.clone(), &mut held), arc);
     let (c, _) = bow(ARC_AREA_SLACK * 0.5, true);
     let small = vec![Seg::Arc { center: c, ccw: true, to: pt(8.0, 0.0) }];
-    assert_eq!(hold_in_area(&square(), 0.0, &pass, small.clone()), small);
+    assert_eq!(hold_in_area(&square(), 0.0, &pass, small.clone(), &mut held), small);
+    assert_eq!(held, 1, "only the arc out of the area at leave 0 is counted");
 }
 
 #[test]
@@ -51,5 +53,5 @@ fn lines_before_a_held_arc_keep_the_run_aligned() {
     let (c, _) = bow(0.004, true);
     let segs = vec![Seg::Line(vec![pass[1]]), Seg::Arc { center: c, ccw: true, to: pass[3] }, Seg::Line(vec![pass[4]])];
     let want = vec![Seg::Line(vec![pass[1]]), Seg::Line(vec![pass[2], pass[3]]), Seg::Line(vec![pass[4]])];
-    assert_eq!(hold_in_area(&square(), 0.0, &pass, segs), want);
+    assert_eq!(hold_in_area(&square(), 0.0, &pass, segs, &mut 0), want);
 }
