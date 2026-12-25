@@ -22,7 +22,7 @@ use crate::stock::StockShape;
 /// accessory), a mod-vise jaw and an extruded profile are cut to fit a part, so
 /// they can be the part too: they are not read here, and their move asks
 /// ([`part_in`]).
-pub(crate) fn is_workholding(world: &World, body: &str) -> bool {
+pub(super) fn is_workholding(world: &World, body: &str) -> bool {
     let def = model::find_by_name(world, body).and_then(|e| crate::fixture::def_of(world, &e));
     def.is_some_and(|d| d.vise.is_some() || d.plate.plate.is_some())
 }
