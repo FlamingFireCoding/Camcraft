@@ -246,7 +246,7 @@ fn step_down(
             push_segs(b, c.out, z, p.feed);
         }
         if c.inside && c.arm == Entry3D::Helix {
-            flat_turn(b, n0, z);
+            flat_turn(b, n0, z, &mut sink.lead_notes);
         }
         prev = Some(z);
     }
@@ -261,8 +261,9 @@ fn step_down(
 /// sense, right where the helix lands: the moves the pass posted after
 /// the landing (a link to the lead-in, the leads, the walk) follow it as
 /// they were, so the tool never flies back over the part to the orbit.
-/// Nothing is posted where the pass flew no helix onto `z`.
-fn flat_turn(b: &mut PathBuilder, n0: usize, z: f64) {
+/// Nothing is posted where the pass flew no helix onto `z`; a turn the
+/// builder refuses is said in `notes`, never dropped silently.
+fn flat_turn(b: &mut PathBuilder, n0: usize, z: f64, notes: &mut Vec<String>) {
     let new = b.moves().get(n0..).unwrap_or_default();
     let landed = new.iter().enumerate().rev().find_map(|(k, m)| {
         let arc = m.arc.filter(|a| a.plane.is_xy() && m.kind == MoveKind::Feed && m.to.z < m.from.z && m.to.z == z)?;
@@ -272,8 +273,11 @@ fn flat_turn(b: &mut PathBuilder, n0: usize, z: f64) {
         return;
     };
     let far = Point2::new(lattice(2.0 * arc.center.x - d.x), lattice(2.0 * arc.center.y - d.y));
-    b.splice_after(k, |b| {
+    let went = b.splice_after(k, |b| {
         b.push_arc(MoveKind::Feed, Point3::new(far.x, far.y, z), feed, arc.center, arc.ccw);
         b.push_arc(MoveKind::Feed, Point3::new(d.x, d.y, z), feed, arc.center, arc.ccw);
     });
+    if !went {
+        say(notes, format!("entry: the flat turn of the helix onto Z {z:.3} at ({:.3}, {:.3}) could not go in where the helix lands - that level's floor under the orbit may slope", d.x, d.y));
+    }
 }

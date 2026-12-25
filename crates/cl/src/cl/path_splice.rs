@@ -20,7 +20,9 @@ impl PathBuilder {
     /// started. A cycle spans its `first_move` up to the next cycle's, the
     /// last one up to the end of the chain: so a cycle at or before `i`
     /// that is the last one would take the new moves in, and is refused
-    /// too. Returns whether the moves went in.
+    /// too. Returns whether the moves went in. `more` posts moves only:
+    /// a refusal rolls back any cycle, compensated span or note it
+    /// pushed, so nothing outlives the refused moves.
     pub fn splice_after(&mut self, i: usize, more: impl FnOnce(&mut PathBuilder)) -> bool {
         let Some(at_i) = self.moves.get(i) else {
             return false;
@@ -33,6 +35,7 @@ impl PathBuilder {
         }
         let tail = self.moves.split_off(i + 1);
         let (at, at_pose, axis) = (self.at, self.at_pose, self.axis);
+        let kept = (self.cycles.len(), self.comps.len(), self.notes.len(), self.lost.len());
         self.at = from;
         self.at_pose = pose;
         more(self);
@@ -40,6 +43,12 @@ impl PathBuilder {
             self.moves.truncate(i + 1);
         }
         let spliced = self.moves.len() > i + 1;
+        if !spliced {
+            self.cycles.truncate(kept.0);
+            self.comps.truncate(kept.1);
+            self.notes.truncate(kept.2);
+            self.lost.truncate(kept.3);
+        }
         self.moves.extend(tail);
         self.at = at;
         self.at_pose = at_pose;
@@ -50,8 +59,9 @@ impl PathBuilder {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::comp::{CompSide, CompSpan};
     use super::super::super::cycle::{Cycle, CycleKind};
-    use super::super::super::moves::MoveKind;
+    use super::super::super::moves::{Move, MoveKind};
     use super::PathBuilder;
     use crate::geo2d::Point2;
     use crate::geometry::Point3;
@@ -89,6 +99,60 @@ mod tests {
         assert_eq!(b.at(), Point3::new(5.0, 0.0, 0.0));
     }
 
+    fn turn(b: &mut PathBuilder) {
+        b.push_arc(MoveKind::Feed, Point3::new(3.0, 0.0, 0.0), Some(100.0), Point2::new(2.0, 0.0), true);
+        b.push_arc(MoveKind::Feed, Point3::new(1.0, 0.0, 0.0), Some(100.0), Point2::new(2.0, 0.0), true);
+    }
+
+    #[test]
+    fn a_compensated_span_over_a_later_move_refuses_and_one_ending_at_the_move_does_not() {
+        let feed = |a, b| Move::new(MoveKind::Feed, a, b, Some(100.0));
+        let (p0, mid, p1, p2) = (Point3::new(0.0, 0.0, 5.0), Point3::new(0.5, 0.0, 2.5), Point3::new(1.0, 0.0, 0.0), Point3::new(5.0, 0.0, 0.0));
+        let span = |last, programmed| CompSpan { side: CompSide::Left, radius: 3.0, wear: false, first: 0, last, programmed };
+        let mut b = chain();
+        b.push_comp(span(1, vec![feed(p0, p1), feed(p1, p2)]));
+        assert_eq!(b.comps.len(), 1);
+        let before = b.moves().to_vec();
+        assert!(!b.splice_after(0, turn), "the span reads move 1, which would shift");
+        assert_eq!(b.moves(), &before[..]);
+        let mut b = chain();
+        b.push_comp(span(0, vec![feed(p0, mid), feed(mid, p1)]));
+        assert_eq!(b.comps.len(), 1);
+        assert!(b.splice_after(0, turn), "the span ends at move 0, before the new moves");
+        assert_eq!((b.moves().len(), b.comps[0].last), (4, 0));
+    }
+
+    #[test]
+    fn moves_that_end_at_another_pose_are_refused_and_leave_nothing_behind() {
+        let mut b = chain();
+        let before = b.moves().to_vec();
+        let went = b.splice_after(0, |b| {
+            b.note("said inside a refused splice");
+            b.push_cycle(Cycle { kind: CycleKind::Drill, xy: Point2::new(1.0, 0.0), r_z: 2.0, bottom_z: 0.0, entry_z: 0.0, peck: 0.0, dwell: 0.0, first_move: 1, deep: None });
+            b.set_axis(Some([1.0, 0.0, 1.0]));
+            turn(b);
+        });
+        assert!(!went, "the turn closes on the point but leans the tool");
+        assert_eq!(b.moves(), &before[..]);
+        assert!(b.notes.is_empty() && b.cycles.is_empty(), "a refusal rolls back what `more` pushed");
+        assert_eq!((b.at(), b.axis), (Point3::new(5.0, 0.0, 0.0), None));
+    }
+
+    #[test]
+    fn an_axis_set_after_the_move_refuses_a_closing_turn_and_the_axis_is_restored() {
+        let up = Some([0.0, 0.0, 1.0]);
+        let mut b = chain();
+        b.set_axis(up);
+        let before = b.moves().to_vec();
+        assert!(!b.splice_after(0, turn), "the turn would carry a pose move 0 does not hold");
+        assert_eq!(b.moves(), &before[..]);
+        assert!(b.splice_after(0, |b| {
+            b.set_axis(None);
+            turn(b);
+        }));
+        assert_eq!((b.moves().len(), b.axis), (4, up), "the pose said after move 0 holds again");
+    }
+
     #[test]
     fn moves_inside_the_span_of_a_cycle_are_refused() {
         let cycle = |first_move| Cycle {
@@ -101,10 +165,6 @@ mod tests {
             dwell: 0.0,
             first_move,
             deep: None,
-        };
-        let turn = |b: &mut PathBuilder| {
-            b.push_arc(MoveKind::Feed, Point3::new(3.0, 0.0, 0.0), Some(100.0), Point2::new(2.0, 0.0), true);
-            b.push_arc(MoveKind::Feed, Point3::new(1.0, 0.0, 0.0), Some(100.0), Point2::new(2.0, 0.0), true);
         };
         for first_move in [0, 1] {
             let mut b = chain();
