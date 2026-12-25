@@ -87,14 +87,21 @@ it. So:
   and the origin goes onto it. Back in the hold of the setup before it, the
   origin goes back to where it stood before it first went with the carried
   stock (`WcsStockAnchor::left`, an optional `left` key of `stock_anchor` in
-  the file); if it never moved, it stays.
+  the file); if it never moved, it stays. That place goes with the own block
+  when a move or turn of the part, or a new import of it, takes the block
+  along. A block that the user states while the setup does not read it leaves
+  the place alone.
 
 Each of these is in the undo step of the command that causes it, and is
 named like any other carried origin. An origin that is not on the point of
 the stock its setup reads stays. The question is asked on the setup as the
 command leaves it (`setup_rehold::Rehold`), because the source changes in
-many ways: the pick, an undo, a file, the setup order, a turn of either
-setup, a link, a deleted setup.
+many ways: the pick, a turn of either setup, a link, the end of a link, a link
+to another setup, a deleted setup. An undo and a redo write back what the
+step stored; a file stores the origin with the anchor. The setup order cannot
+change it (`ReorderSetup` refuses a move that would), and a new setup comes
+last. `the_writers_of_the_stock_choice_are_known` lists the places that write
+what the choice is read from, so a new one has to be looked at.
 
 A WCS that two setups place follows only a block that both read. A datum
 copy of a setup whose anchor does not count is a fixed origin. A setup with
@@ -190,6 +197,12 @@ the program true without a new question for the user.
 - Putting the origin back to where the user first placed it when the own
   block is given up. After a part move that carried part, stock and origin
   that place is wrong, and the origin had been right.
+- Leaving the origins alone at the end of a link (pre-read of `b55a3d6068`).
+  The setup then reads its own block again with the origin still on the earlier
+  setup's: 10 mm too deep after that block grew by 10 mm.
+- One question for each member of a model group that moves. The answer for
+  the stock of one member wrote over the answer for another; the group asks
+  once, for all of its stocks.
 
 **Not covered here.** A model-bounds anchor (following a moved model) is
 not stored. A corner anchor on a cylinder goes to the corner of its

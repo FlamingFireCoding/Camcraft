@@ -26,8 +26,9 @@ pub struct WcsStockAnchor {
     pub cell: [u8; 3],
     /// Where the origin stood before it first went with the stock that an
     /// earlier setup leaves: back on its own stock in the same hold, it goes
-    /// there again (`commands::wcs_follow_stock`). `None` while it stands on
-    /// its own stock, or has not moved since.
+    /// there again (`commands::wcs_follow_stock`). A move or turn of the part
+    /// that takes its own block along takes this place along. `None` while it
+    /// stands on its own stock, or where it stood.
     pub left: Option<[f64; 3]>,
 }
 

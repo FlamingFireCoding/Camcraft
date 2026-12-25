@@ -37,8 +37,8 @@ pub struct SetSetupRelative {
     /// The alignment change the turn needs (`None`: the part already sits
     /// that way).
     align: Option<AlignPartToSetup>,
-    /// #8281: with no turn, the origins that the link alone puts on a
-    /// carried stock (a turn holds its own).
+    /// #8281: with no turn, the origins that go with the stock the setup
+    /// reads by the link, or by its end (a turn holds its own).
     follow: super::wcs_follow_stock::WcsFollow,
 }
 
@@ -71,8 +71,7 @@ impl SetSetupRelative {
             return Err(CommandError::Invalid(format!("setup '{name}' already sits that way relative to '{parent}'")));
         }
         let follow = if align.is_none() {
-            let rehold = crate::setup_rehold::Rehold { linked: Some((name, parent)), ..Default::default() };
-            super::wcs_follow_stock::WcsFollow::after(world, &rehold)?
+            follow_link(world, name, Some(parent))?
         } else {
             Default::default()
         };
@@ -85,7 +84,9 @@ impl SetSetupRelative {
         if prev_link.is_none() {
             return Err(CommandError::Invalid(format!("setup '{name}' is not placed relative to another setup")));
         }
-        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: None, align: None, follow: Default::default() })
+        // Without the link the setup can read its own stock again (#317).
+        let follow = follow_link(world, name, None)?;
+        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: None, align: None, follow })
     }
 
     fn write(&self, world: &World, link: Option<String>) {
@@ -97,6 +98,13 @@ impl SetSetupRelative {
             }
         }
     }
+}
+
+/// #8281: the origins that go with the stock `name` reads once its link is
+/// `parent` and nothing turns.
+fn follow_link(world: &World, name: &str, parent: Option<&str>) -> Result<super::wcs_follow_stock::WcsFollow, CommandError> {
+    let rehold = crate::setup_rehold::Rehold { linked: Some((name, parent)), ..Default::default() };
+    super::wcs_follow_stock::WcsFollow::after(world, &rehold)
 }
 
 /// The link a live setup holds now.

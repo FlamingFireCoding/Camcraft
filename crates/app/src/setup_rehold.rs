@@ -23,8 +23,9 @@ use crate::setup_stock::StockSource;
 pub struct Rehold<'a> {
     /// Each setup whose part alignment changes, with the new alignment.
     pub turned: Vec<(&'a str, Option<Location>)>,
-    /// (setup, parent): the setup the command places relative to another.
-    pub linked: Option<(&'a str, &'a str)>,
+    /// (setup, parent): the setup the command places relative to another,
+    /// or, with no parent, the one it unlinks.
+    pub linked: Option<(&'a str, Option<&'a str>)>,
     /// (setup, source): the stock source the command picks.
     pub picked: Option<(&'a str, StockSource)>,
     /// The setup the command deletes.
@@ -32,6 +33,9 @@ pub struct Rehold<'a> {
     /// (entity name, facets, placement) of each stock the command writes,
     /// in the frame its setup holds after the command.
     pub stocks: Vec<(&'a str, &'a [Triangle], Location)>,
+    /// The command moves or changes the part, and `stocks` go with it (not
+    /// a block that the user states).
+    pub with_part: bool,
 }
 
 impl Rehold<'_> {
@@ -44,7 +48,7 @@ impl Rehold<'_> {
 
     fn parent(&self, world: &World, setup: &str) -> Option<String> {
         match self.linked {
-            Some((n, parent)) if n == setup => Some(parent.to_owned()),
+            Some((n, parent)) if n == setup => parent.map(str::to_owned),
             _ => crate::setup_relative::relative_to(world, setup),
         }
     }

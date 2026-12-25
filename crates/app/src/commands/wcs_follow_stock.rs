@@ -6,7 +6,7 @@
 //! the part), `AlignPartToSetup` (a re-fitted stock) and `UpdateModel` (a
 //! from-model stock rewritten by a re-import). So does each command that
 //! changes which stock a setup reads (`SetSetupStockSource`, a turn, a
-//! link, `DeleteSetup`). The box is the one the setup reads
+//! link and its end, `DeleteSetup`). The box is the one the setup reads
 //! ([`goes_to`]): its own block, or, when it takes what an earlier setup
 //! leaves, the block that stock is cut from. A change of a block that the
 //! setup does not read moves nothing.
@@ -34,9 +34,15 @@ pub struct WcsFollow {
 }
 
 impl WcsFollow {
-    /// The moves for each (stock entity, its new facets, their placement).
+    /// The moves for each (stock entity, its new facets, their placement)
+    /// that the user states.
     pub(super) fn of<'a>(world: &World, stocks: impl IntoIterator<Item = (&'a str, &'a [Triangle], Location)>) -> Result<Self, CommandError> {
         Self::after(world, &Rehold { stocks: stocks.into_iter().collect(), ..Default::default() })
+    }
+
+    /// The same for the stocks that go with the part.
+    pub(super) fn with_part<'a>(world: &World, stocks: impl IntoIterator<Item = (&'a str, &'a [Triangle], Location)>) -> Result<Self, CommandError> {
+        Self::after(world, &Rehold { stocks: stocks.into_iter().collect(), with_part: true, ..Default::default() })
     }
 
     /// The moves of a command that writes `rehold`: each anchored origin on
@@ -49,9 +55,11 @@ impl WcsFollow {
         let mut out = Self::default();
         for (name, anchor, at) in anchored(world) {
             let Some((to, left)) = goes_to(world, &name, &anchor, at, rehold) else { continue };
-            let moved = to.iter().zip(at).any(|(a, b)| (a - b).abs() > SAME_MM);
+            let apart = |p: [f64; 3]| to.iter().zip(p).any(|(a, b)| (a - b).abs() > SAME_MM);
+            // The place where it stands is none to go back to.
+            let left = left.filter(|l| apart(*l));
             // A stale `left` is written over even where nothing moves.
-            if moved || (anchor.left.is_some() && anchor.left != left) {
+            if apart(at) || anchor.left != left {
                 let anchor = WcsStockAnchor { left, ..anchor };
                 out.moves.push(SetWcsOrigin::following(world, &name, anchor, Point3::new(to[0], to[1], to[2]))?);
             }
@@ -64,7 +72,7 @@ impl WcsFollow {
     pub(super) fn of_copies(world: &World, copies: &[Entity], tris: &[Triangle]) -> Result<Self, CommandError> {
         let named: Vec<(String, Location)> =
             copies.iter().filter_map(|e| Some((model::name_of(world, e)?, model::transform_of(world, e).unwrap_or_default()))).collect();
-        Self::of(world, named.iter().map(|(n, at)| (n.as_str(), tris, *at)))
+        Self::with_part(world, named.iter().map(|(n, at)| (n.as_str(), tris, *at)))
     }
 
     /// The same change, but an origin it would move along Z stays where it
@@ -114,15 +122,22 @@ fn goes_to(world: &World, wcs: &str, anchor: &WcsStockAnchor, at: [f64; 3], reho
     let on = |b: Option<Aabb>| b.is_some_and(|b| is_on(&b, anchor.cell, at));
     let (was, now) = (counts(world, wcs, anchor, &before), counts(world, wcs, anchor, rehold));
     let on_own = || on(before.own_block(world, &anchor.stock));
+    // The place to go back to. On the own block it goes with that block when
+    // the part takes the block along; a block that the user states while the
+    // setup does not read it leaves the place alone.
+    let kept = |p: [f64; 3]| {
+        let goes = rehold.with_part && before.own_block(world, &anchor.stock).is_some_and(|b| is_on(&b, anchor.cell, p));
+        rehold.own_block(world, &anchor.stock).filter(|_| goes).map_or(p, |b| point(&b, anchor.cell))
+    };
     match (was, now) {
         (true, true) => own(rehold).filter(|_| on_own()),
-        (true, false) => standing(rehold).filter(|_| on_own()).map(|b| (point(&b, anchor.cell), Some(at))),
-        (false, false) => standing(rehold).filter(|_| on(standing(&before))).map(|b| (point(&b, anchor.cell), anchor.left.or(Some(at)))),
+        (true, false) => standing(rehold).filter(|_| on_own()).map(|b| (point(&b, anchor.cell), Some(kept(at)))),
+        (false, false) => standing(rehold).filter(|_| on(standing(&before))).map(|b| (point(&b, anchor.cell), Some(kept(anchor.left.unwrap_or(at))))),
         // Back on its own stock: a new block in another hold (#320). In the
         // hold of the setup before it that stock may be larger than what
         // stands there, so the origin goes back to where it stood.
         (false, true) if on(standing(&before)) => {
-            if setup.as_deref().is_some_and(|s| rehold.new_hold(world, s)) { own(rehold) } else { Some((anchor.left.unwrap_or(at), None)) }
+            if setup.as_deref().is_some_and(|s| rehold.new_hold(world, s)) { own(rehold) } else { Some((kept(anchor.left.unwrap_or(at)), None)) }
         }
         // Placed on its own block while that did not count: with it again.
         (false, true) => own(rehold).filter(|_| on_own()),

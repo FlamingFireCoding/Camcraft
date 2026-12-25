@@ -239,13 +239,24 @@ impl MoveModel {
             stock.iter().find(|m| m.name == n).map(|m| m.ride(world))
         })?;
         let mut command = MoveModel { places, name: name.to_string(), prev, next, stock, warning: None, follow: Default::default() };
-        let moved = command.moved_stock(world);
-        let boxes = moved.iter().map(|(n, tris)| (n.as_str(), tris.as_slice(), Location::default()));
-        command.follow = Box::new(super::wcs_follow_stock::WcsFollow::of(world, boxes)?);
+        Self::carry_origins(world, std::slice::from_mut(&mut command))?;
         if check {
             command.warning = crate::fixture_clash::after_part_move(world, name, next, &command.moved_stock(world));
         }
         Ok(command)
+    }
+
+    /// #8281: one question for all the stocks that `moves`, one undo step,
+    /// take along; the last one holds the answer. Asked one by one, the
+    /// answer for one stock would write over the answer for another.
+    pub(super) fn carry_origins(world: &World, moves: &mut [Self]) -> Result<(), CommandError> {
+        let moved: Vec<_> = moves.iter().flat_map(|m| m.moved_stock(world)).collect();
+        let boxes = moved.iter().map(|(n, tris)| (n.as_str(), tris.as_slice(), Location::default()));
+        let mut follow = super::wcs_follow_stock::WcsFollow::with_part(world, boxes)?;
+        for m in moves.iter_mut().rev() {
+            *m.follow = std::mem::take(&mut follow);
+        }
+        Ok(())
     }
 
     /// The placement this move stores, as validated (#4565: the
