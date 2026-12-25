@@ -2,7 +2,8 @@
 
 **What was decided.** `guide/rows.rs` makes one row, in the middle of the
 cutter-centre area, when the area is one step wide or less across the rows
-(`span <= step`, so `gaps` is 1) and either:
+(`span <= step`, so `gaps` is 1), the band stays under the tool diameter
+by the plan tolerance (`span <= 2 r (1 - PLAN_TOL)`), and either:
 
 - the choice asks for the closing ring, or
 - the area has no width: it is at most the guide tolerance across.
@@ -20,8 +21,12 @@ of its own for it.
 **Why.**
 
 - *Load.* The band is at most one step wide, so one row takes at most the
-  step of new material. This is read by the load stage (`load_limit`) in
-  the law tests, on open stock over the band (a face).
+  step of new material. At a step of the whole diameter a band of nearly
+  the diameter would make the one row a full-width cut (180 deg contact),
+  which the load stage refuses (`FULL_WIDTH_SLOT`); the two rows of `main`
+  do not. The probe against `main` found this, so the band must stay under
+  the diameter by the plan tolerance (5 %). The law tests read the load
+  with the load stage (`load_limit`), on open stock over the band (a face).
 - *Coverage with the ring.* Each point of the area is at most half the
   step, so at most the tool radius, from the area's boundary. The ring
   therefore cuts the centre area and the material beyond it (the material

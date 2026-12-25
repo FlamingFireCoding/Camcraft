@@ -16,6 +16,7 @@ use super::cover::{ARC_SAG, Ask, Raw, check_step, check_tol, finish, geo, grown_
 use super::mark::{Mark, MarkKind};
 use super::rings::length;
 use super::{Family, GuideChoice, GuidePlanner, GuideSet, RowsChoice};
+use crate::load::PLAN_TOL;
 use crate::region::{KernelRegion, PlanarRegion};
 use crate::verdict::{Note, Refusal, Stage, Verdict};
 use crate::{Point2, Region};
@@ -77,13 +78,16 @@ fn plan(p: &PlanarRegion, c: &RowsChoice, tol: f64) -> Result<Verdict<GuideSet>,
     let ring: Vec<Raw> = if c.closing_ring() { center.loops().iter().map(|l| Raw { pts: l.points().to_vec(), closed: true, k: 0 }).collect() } else { Vec::new() };
     let mut one = None;
     // One row (#8781): an area one step wide or less is one band, and a row
-    // in its middle takes the band at a load of at most the step. Its two
+    // in its middle takes the band at a load of at most the step. The band
+    // also stays under the tool diameter by the plan tolerance, so the row
+    // is never a full-width cut (a step of the whole diameter). Its two
     // walls are then cut by the closing ring (each point of the area is at
     // most half the step, so at most the tool radius, from the ring), or
     // they are the same line (an area of no width, within the tolerance).
     // Without a ring a middle row would leave half the band at each wall
     // uncut, so the two rows stay. The guard below reads the coverage.
-    if gaps <= 1.0 && (c.closing_ring() || span <= tol) {
+    let narrow = span <= step && span <= 2.0 * rad * (1.0 - PLAN_TOL);
+    if narrow && (c.closing_ring() || span <= tol) {
         (raws, crumbs) = lay.rows(&[0.5 * (vmin + vmax)])?;
         one = Some(span);
     }

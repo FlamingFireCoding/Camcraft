@@ -26,7 +26,11 @@ fn band(h: f64) -> KernelRegion {
 }
 
 fn plan(r: &KernelRegion, closing: bool, tol: f64) -> Verdict<GuideSet> {
-    RowPlanner.guide(r, &GuideChoice::Rows(RowsChoice::new(0.0, STEP, closing).unwrap()), tol).unwrap()
+    plan_at(r, STEP, closing, tol)
+}
+
+fn plan_at(r: &KernelRegion, step: f64, closing: bool, tol: f64) -> Verdict<GuideSet> {
+    RowPlanner.guide(r, &GuideChoice::Rows(RowsChoice::new(0.0, step, closing).unwrap()), tol).unwrap()
 }
 
 /// The texts of the notes of a done verdict.
@@ -65,11 +69,15 @@ fn uncut(r: &KernelRegion, set: &GuideSet) -> f64 {
 /// and then the ring, on open stock over the centre area (a face: the band
 /// that the rows run over is the material), and its resolution.
 fn load(r: &KernelRegion, set: &GuideSet) -> (f64, f64) {
+    load_at(r, set, STEP)
+}
+
+fn load_at(r: &KernelRegion, set: &GuideSet, step: f64) -> (f64, f64) {
     let (lo, hi) = center(r).bounds().unwrap();
     let stock = Stock(move |q: Point2| q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y);
     let (rows, rings): (Vec<_>, Vec<_>) = set.curves().iter().partition(|c| c.family() == Family::Row);
     let cuts: Vec<Vec<Point2>> = rows.into_iter().chain(rings).map(xy_of).collect();
-    let v = load_limit(r, &stock, &LimitInput::new(STEP, TOL).unwrap(), &cuts).unwrap_or_else(|e| panic!("{}", e.text()));
+    let v = load_limit(r, &stock, &LimitInput::new(step, TOL).unwrap(), &cuts).unwrap_or_else(|e| panic!("{}", e.text()));
     let read = v.out().unwrap();
     (read.worst, read.resolution)
 }
@@ -108,6 +116,26 @@ fn a_band_just_over_one_step_gets_the_rows_at_the_step_or_less() {
     assert!(uncut(&r, set) < 1e-3, "{}", uncut(&r, set));
     let (w, _) = load(&r, set);
     assert!(w <= STEP * (1.0 + PLAN_TOL), "each row within the step: {w}");
+}
+
+#[test]
+fn a_band_near_the_tool_diameter_keeps_its_two_rows_at_a_step_of_the_diameter() {
+    // At a step of 6 (the diameter) a band 5.8 across is one step wide, but
+    // one row would take nearly the whole diameter: a full-width cut that
+    // the load stage refuses. Under 5.7 (the diameter less the plan
+    // tolerance) it is one row.
+    let r = band(11.8);
+    let v = plan_at(&r, 2.0 * R, true, TOL);
+    assert!(v.postable(), "{v:?}");
+    let set = v.out().unwrap();
+    assert_eq!(row_ys(set).len(), 2, "{:?}", row_ys(set));
+    let (w, _) = load_at(&r, set, 2.0 * R);
+    assert!(w <= 2.0 * R * (1.0 + PLAN_TOL), "{w}");
+    let r = band(11.6);
+    let set = plan_at(&r, 2.0 * R, true, TOL).out().unwrap().clone();
+    assert_eq!(row_ys(&set).len(), 1, "{:?}", row_ys(&set));
+    let (w, res) = load_at(&r, &set, 2.0 * R);
+    assert!((w - 5.6).abs() <= res, "one row takes the 5.6 mm band: {w} ({res})");
 }
 
 #[test]
