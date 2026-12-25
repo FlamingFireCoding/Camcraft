@@ -47,6 +47,10 @@ pub(super) struct History {
     pub(super) lo: Point3,
     pub(super) hi: Point3,
     pub(super) cylinder: Option<(f64, f64, f64)>,
+    /// A laid bar's analytic section, in stock coordinates (#8363): the
+    /// round side of a lying bar stays exact for a later setup, as a
+    /// standing bar's does. The frame carries any turn.
+    pub(super) laid: Option<super::laid_cylinder::LaidCylinder>,
     pub(super) mesh: Option<Arc<FixtureMesh>>,
     pub(super) cell: f64,
     pub(super) cuts: Vec<Cut>,
@@ -58,6 +62,11 @@ pub(super) struct History {
     pub(super) entry: Option<Arc<History>>,
     /// XY reach index of `cuts`. Empty after a clone and after each change of `cuts`.
     pub(super) reach_cache: ReachCache,
+    /// A same-setup prior keeps no cut records (#8212): its grid tiles carry
+    /// the result of each cut. A history without records answers no exact
+    /// read - it acts as no history, and the readers fall back to the column
+    /// tops. `add_ops` still runs every refusal, but stores no cut.
+    pub(super) record: bool,
 }
 
 impl History {
@@ -67,6 +76,7 @@ impl History {
             lo: Point3::new(x0, y0, f64::NEG_INFINITY),
             hi: Point3::new(x1, y1, top),
             cylinder: None,
+            laid: None,
             mesh: None,
             cell,
             cuts: Vec::new(),
@@ -75,6 +85,7 @@ impl History {
             side_hull: false,
             entry: None,
             reach_cache: ReachCache::default(),
+            record: true,
         }
     }
 
@@ -84,6 +95,7 @@ impl History {
             lo,
             hi,
             cylinder: None,
+            laid: None,
             mesh: Some(mesh),
             cell,
             cuts: Vec::new(),
@@ -92,6 +104,7 @@ impl History {
             side_hull: false,
             entry: None,
             reach_cache: ReachCache::default(),
+            record: true,
         }
     }
 
@@ -116,6 +129,11 @@ impl History {
                 let length = (m.to.x - m.from.x).hypot(m.to.y - m.from.y).hypot(m.to.z - m.from.z);
                 if !(op.radius * op.radius).is_finite() || !(length * length).is_finite() {
                     return Err("exact side-on carry tool coordinates exceed finite geometric arithmetic".into());
+                }
+                // A record-free prior (#8212) validates each move and stores
+                // nothing: its tiles already carry the cut result.
+                if !self.record {
+                    continue;
                 }
                 let profile = Arc::new(Profile::new(op, *m, chord_tol));
                 if let Some(cot) = op.cone {
@@ -172,6 +190,16 @@ impl History {
         }
         if let Some((cx, cy, r)) = self.cylinder {
             let Some((cl, ch)) = cylinder_span(self.frame, cx, cy, r, x, y) else {
+                return Ok(Vec::new());
+            };
+            lo = lo.max(cl);
+            hi = hi.min(ch);
+            if lo > hi {
+                return Ok(Vec::new());
+            }
+        }
+        if let Some(laid) = &self.laid {
+            let Some((cl, ch)) = laid.ray_span(self.frame, x, y) else {
                 return Ok(Vec::new());
             };
             lo = lo.max(cl);

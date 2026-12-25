@@ -211,11 +211,12 @@ fn each_option_that_v2_does_not_honour_is_refused_by_name() {
     let approach = |a: Approach| links(Links { approach: a, ..Links::PLANAR });
     let cases = [
         (ContourParams { side: Side::Outside, ..approach(Approach { compensation: crate::approach::Compensation::Control, ..Approach::DEFAULT }) }, "compensation on an outside contour"),
-        (ContourParams { climb: false, ..base.clone() }, "conventional"),
+        (ContourParams { side: Side::Outside, ..approach(Approach { compensation: crate::approach::Compensation::Wear, ..Approach::DEFAULT }) }, "compensation on an outside contour"),
+        (ContourParams { climb: false, ..approach(Approach { compensation: crate::approach::Compensation::Control, ..Approach::DEFAULT }) }, "compensation with conventional"),
+        (ContourParams { climb: false, ..approach(Approach { compensation: crate::approach::Compensation::Wear, ..Approach::DEFAULT }) }, "compensation with conventional"),
         (ContourParams { stock_to_leave: 0.1, ..base.clone() }, "stock to leave"),
         (ContourParams { tab_count: 2, ..base.clone() }, "tabs"),
         (ContourParams { entry: Entry3D::Arc, ..base.clone() }, "an arc entry yet: no kernel stage proves an arc ramp"),
-        (ContourParams { blend_turns: true, ..base.clone() }, "blends"),
         (
             ContourParams {
                 picks: crate::path_picks::PathPicks {
@@ -382,3 +383,6 @@ fn a_keep_down_link_across_uncut_material_lifts_by_name() {
 
 #[path = "contour_v2_side_tests.rs"]
 mod side; // #7775: the outside contour
+
+#[path = "contour_v2_blend_tests.rs"]
+mod blend; // #8184: the turning-point blends

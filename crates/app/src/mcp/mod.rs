@@ -60,6 +60,8 @@ mod holder_dxf_tools;
 mod job;
 mod kind_fields;
 mod kind_ranges;
+// #6888: the Auto seed of each off-till-stated field.
+mod auto_rows;
 mod listen;
 mod probe_fields;
 pub mod link;
@@ -76,6 +78,7 @@ mod tilt_face_tools;
 mod model_tools;
 // #4596: persistent Browser groups over ordinary part models.
 mod model_group_tools;
+mod model_group_transform_tools;
 // #1862: DXF profiles placed on a setup's stock.
 mod sketch_tools;
 mod sketch_recipe_tools;
@@ -186,6 +189,8 @@ mod holder_shape_tools;
 // #4389: holder files.
 mod holder_file_tools;
 mod convert_tools;
+// #6645: toggle a setup's leading Probe work-offset operation.
+mod setup_probe_tools;
 #[cfg(test)]
 mod session_env_tests;
 
@@ -205,7 +210,8 @@ pub use selection::{PickMode, SelectionContext};
 pub(crate) use tools::call_from_script as call;
 
 use crate::script::Env;
-use rpc::{initialize, parse_error, rpc_error, tool_err, tool_ok};
+pub(crate) use rpc::refusal_json;
+use rpc::{initialize, parse_error, rpc_error, tool_err, tool_ok, tool_refused};
 use rpc::{INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR};
 
 use serde_json::{json, Value};
@@ -333,6 +339,7 @@ impl Server {
         // session the agent is driving.
         // #8281: `tools::call` names the origins its call carried.
         let env = &mut self.env;
+        env.refused.clear();
         let headless = self.headless;
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools::call(env, name, &args, headless)));
         let outcome = match run {
@@ -341,7 +348,8 @@ impl Server {
         };
         Ok(match outcome {
             Ok(value) => tool_ok(value),
-            Err(msg) => tool_err(&msg),
+            // #5859: a refused post says its findings as data too.
+            Err(msg) => tool_refused(&msg, &std::mem::take(&mut self.env.refused)),
         })
     }
 }

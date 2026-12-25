@@ -9,6 +9,7 @@ pub use camcraft_cl::cl;
 pub mod active_program;
 pub mod cli;
 pub mod cli_exports;
+mod cli_run;
 pub mod cli_skill;
 pub mod cli_ui;
 pub mod clock;
@@ -247,6 +248,8 @@ pub mod part_in_spindle;
 pub mod setup_sheet;
 // #320: a setup's stock source - its own, or what the setup before leaves.
 pub mod setup_stock;
+// #8438: the box a stock corner is read from (material left, not the raw block).
+pub mod stock_corner;
 // #8078: an own stock that is a copy, and that its source stock outgrew.
 pub mod setup_stock_copy;
 // #406: the incoming stock's sheet for the viewport.
@@ -351,6 +354,7 @@ pub mod sim_lathe_body;
 // #6895: test documents for the crates above app (feature `testkit`).
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
+pub mod request;
 pub mod units;
 pub use camcraft_sim::verify;
 // #645: the viewport view preferences (#727's name toggle), per user.

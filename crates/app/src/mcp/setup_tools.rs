@@ -158,8 +158,7 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
             if let Some(k) = sp.keys().find(|k| !["x", "y", "z"].contains(&k.as_str())) {
                 return Err(format!("\"stock_point\" has no axis \"{k}\" - give x, y and z"));
             }
-            let b = model::stock_world_aabb_for(w, active.as_deref())
-                .ok_or("the active setup has no stock to measure from - set_stock first")?;
+            let b = crate::stock_corner::measure(w, active.as_deref(), "the active setup has no stock to measure from - set_stock first")?;
             let word = |k: &str| sp.get(k).and_then(Value::as_str);
             let d = offset.unwrap_or([0.0; 3]);
             // #8281: a bare stock point (no offset) anchors the origin to the stock.
@@ -191,6 +190,11 @@ fn set_wcs(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
     out["name"] = json!(setup::wcs_name(w, active.as_deref()));
     out["word"] = json!(setup::wcs_name(w, active.as_deref()));
     out["stock_anchor"] = json!(crate::wcs_stock_anchor::of_setup(w, active.as_deref()).map(|a| a.cell));
+    if let Some(s) = active.as_deref()
+        && let Some(note) = crate::stock_corner::off_line(w, s, &crate::stock_corner::read(w, Some(s)))
+    {
+        out["note"] = json!(note);
+    }
     Ok(out)
 }
 

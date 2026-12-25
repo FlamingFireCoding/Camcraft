@@ -326,8 +326,11 @@ pub struct ToolPickerRevisions {
     pub(crate) machines: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
+/// The cached first-traverse warnings of one revision, keyed by the
+/// operation, its path signature and the digest of the mounted post script
+/// (#8490).
 pub(crate) type FirstTraverseSlots =
-    std::sync::Mutex<(u64, std::collections::HashMap<(u64, u64), std::sync::Arc<Vec<crate::verify::Warning>>>)>;
+    std::sync::Mutex<(u64, std::collections::HashMap<(u64, u64, Option<[u8; 32]>), std::sync::Arc<Vec<crate::verify::Warning>>>)>;
 
 /// Revision-keyed cache of live first-traverse clearance warnings (#5886),
 /// shared across UI frames so unchanged frames do not clone meshes.
@@ -709,6 +712,10 @@ pub struct OperationMeta {
     pub label: Option<String>,
     pub order: Option<u32>,
     pub needs_review: Vec<String>,
+    /// True only for the leading operation created by
+    /// `SetSetupProbeWorkOffset` (#6645), so user-created `Probe` ops
+    /// are never claimed, blocked, or deleted by the setup toggle.
+    pub setup_work_offset_probe: bool,
 }
 
 /// A standalone Pause or Home entry in the operation list (#155): an
@@ -747,10 +754,9 @@ pub enum PatternKind {
     Grid { dir1: [f64; 3], count1: u32, spacing1: f64, dir2: [f64; 3], count2: u32, spacing2: f64 },
 }
 
-/// A pattern folder in the operation list (#3012): member operations of
-/// one setup, posted again at each enabled copy, all in the setup's WCS.
-/// Like a `ProgramEntry` it is not an `Operation` and takes its row by
-/// `OperationMeta::order`; its members stand directly after it.
+/// A pattern folder (#3012): member operations of one setup, posted again at each enabled copy,
+/// all in the setup's WCS. Like a `ProgramEntry` it is not an `Operation` and takes its row
+/// by `OperationMeta::order`; its members stand directly after it.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct PatternDef {
     /// The setup it stands in, the `Operation::setup` law.
@@ -763,6 +769,7 @@ pub struct PatternDef {
     pub members: Vec<String>,
     /// 1-based copy numbers left out of the program.
     pub disabled_instances: Vec<u32>,
+    pub turn: Option<crate::pattern_folder::PatternTurn>, // #8412: the part turned under the directions
 }
 
 /// Persistent organisation for ordinary part models. The entity's [`Name`]
