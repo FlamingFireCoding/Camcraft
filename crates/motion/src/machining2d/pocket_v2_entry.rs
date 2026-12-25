@@ -9,6 +9,7 @@
 use crate::entry::Entry3D;
 use crate::links::Links;
 
+use super::super::start_plane::lifted_from;
 use super::PocketParams;
 
 /// The refusal of a pre-drilled entry (#3750 puts it first in the entry
@@ -36,43 +37,73 @@ pub(super) fn cleared(links: &Links) -> Result<Links, &'static str> {
 const FIT: f64 = 1e-12;
 
 /// The pitch (mm per turn) that the old planner asks for the helix of the
-/// level at `z`, `prev` the level above it (`None` at the first), as
+/// level, `prev` the level above it (`None` at the first), as
 /// `descent::plan_arm` reads it: after the first level of a Helix level
-/// transition, `links.helix_pitch`, and with 0 there its own law of one turn
-/// for each 2 r of drop (`links::helix_turns`); else the entry's helix angle
-/// or pitch (`Approach::entry_pitch`). 0 when no pitch is asked: a Helix
-/// transition of pitch 0 after an entry of pitch 0 keeps the V2 law, as V2
-/// planned it before #7794.
+/// transition, `links.helix_pitch`; else the entry's helix angle or pitch
+/// (`Approach::entry_pitch`); and a pitch of 0 there is its own law of one
+/// turn for each 2 r of drop (`links::helix_turns`). 0 when no pitch is set
+/// at all (neither the entry's nor the transition's): the V2 law, as V2
+/// planned it before #7794. Every job with a pitch set was refused before,
+/// so each of them follows the old planner's law on every level.
 fn asked(p: &PocketParams, prev: Option<f64>) -> f64 {
     let (links, r) = (&p.links, p.helix_radius);
     let entry = links.approach.entry_pitch(r);
-    match prev {
-        Some(_) if links.transition == Some(Entry3D::Helix) && links.helix_pitch > 0.0 => links.helix_pitch,
-        Some(_) if links.transition == Some(Entry3D::Helix) && entry > 0.0 => 2.0 * r,
-        _ => entry,
+    if !(entry > 0.0 || links.helix_pitch > 0.0) {
+        return 0.0;
     }
+    let pitch = match prev {
+        Some(_) if links.transition == Some(Entry3D::Helix) => links.helix_pitch,
+        _ => entry,
+    };
+    if pitch > 0.0 { pitch } else { 2.0 * r }
+}
+
+/// The old planner's cap of `pitch` (`links::helix_turns`): `drop` in
+/// whole turns of at most `pitch`, at least one.
+fn whole(drop: f64, pitch: f64) -> f64 {
+    drop / (drop / pitch).ceil().max(1.0)
+}
+
+/// The old planner's capped pitch of the helix of the level at `z`, `prev`
+/// the level above it (`None` at the first). Its helix of the first level
+/// starts at the plunge height over the top, never over the clearance plane
+/// (`descent::descent_from`). Each later one starts where the link of the
+/// level leaves it (`ladder_links`): lifted to the clearance or the retract
+/// plane, at the plunge height over the level above, never over that plane
+/// (`start_plane::lifted_from`); on the level above itself after a
+/// keep-down link, or where the lifted plan stands down to the floor plan
+/// (`push_lifted`). The whole-turn cap is not monotonic in the drop (a
+/// sawtooth), so the least cap of those starts is taken: never steeper than
+/// the old planner's helix, whichever start it takes.
+fn capped(p: &PocketParams, prev: Option<f64>, z: f64, pitch: f64) -> f64 {
+    let ph = p.links.approach.plunge_height;
+    let Some(prev) = prev else {
+        return whole((p.top_z + ph).min(p.clearance_z) - z, pitch);
+    };
+    let hop = p.retract_z.unwrap_or(p.clearance_z).min(p.clearance_z);
+    [prev, lifted_from(prev, p.clearance_z, ph), lifted_from(prev, hop, ph)]
+        .into_iter()
+        .map(|from| whole(from - z, pitch))
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// The descent angle (degrees) of the helix of the level at `z`, `prev` the
 /// level above it (`None` at the first); each V2 helix starts `air` over the
 /// top (#7786). The pitch asked (`asked`) is capped as the old planner caps
-/// it (`links::helix_turns`, at least one whole turn): its drop of the level
-/// in whole turns of at most that pitch. That cap is then fitted in whole
-/// turns to the V2 drop from the top plus `air`, so the helix starts there
-/// exactly, under the clearance plane, and is never steeper than the old
-/// planner's helix of the level nor than the pitch asked. No pitch asked
-/// keeps the V2 law: the ramp angle of the links. `validate` holds each
+/// it on that level (`capped`), then fitted in whole turns to the V2 drop
+/// from the top plus `air`: so the helix starts there exactly, under the
+/// clearance plane, takes at least one whole turn, and is never steeper than
+/// the old planner's helix of the level nor than the pitch asked. No pitch
+/// set keeps the V2 law: the ramp angle of the links. `validate` holds each
 /// pitch at 0 or more and each angle under 90 degrees.
 pub(super) fn helix_angle(p: &PocketParams, prev: Option<f64>, z: f64, air: f64) -> f64 {
     let (pitch, r) = (asked(p, prev), p.helix_radius);
     if !(pitch > 0.0 && r > 0.0) {
         return p.links.ramp_angle;
     }
-    let whole = |drop: f64, per: f64| drop / (drop / per).ceil().max(1.0);
-    // The old planner's helix of the first level starts at the plunge height
-    // over the top (`descent::descent_from`), of each later one at the level above.
-    let from = prev.unwrap_or((p.top_z + p.links.approach.plunge_height).min(p.clearance_z));
-    let fitted = whole((p.top_z - z) + air, whole(from - z, pitch)) * (1.0 + FIT);
+    // The drop is the very expression of the kernel's helix start
+    // (`Heights::start`), so the fit and the kernel agree to the bit.
+    let fitted = whole((p.top_z - z) + air, capped(p, prev, z, pitch)) * (1.0 + FIT);
     (fitted / (std::f64::consts::TAU * r)).atan().to_degrees()
 }
 

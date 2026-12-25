@@ -9,8 +9,8 @@ finish lap, turning-point blends) are left for later parts.
 
 | Option | V2 | Proof or reason |
 |---|---|---|
-| Helix pitch of the entry (`approach.helix_pitch`, `approach.helix_angle`) | planned, capped as the old planner caps it | The pitch asked is read as in `Approach::entry_pitch` (the angle wins over the pitch, at the helix radius r). It is capped as the old planner caps it (`links::helix_turns`, `links.rs:300`): the old planner's drop of the level in whole turns of at most that pitch, so at least one whole turn. That cap is then fitted in whole turns to the V2 drop of the level (each V2 helix starts at the top plus the air, #7786), and the helix descends at atan(fitted / (2 pi r)). So the helix starts exactly at the top plus the air, never over the clearance plane, and is never steeper than the old planner's helix of the level nor than the pitch asked. A pitch of 0 keeps the V2 law (the ramp angle of the links). |
-| Helix pitch of the level transition (`links.helix_pitch`) | planned, capped as above | Read as the old planner reads it (`descent::plan_arm`, `descent.rs:252`): only for a level after the first, and only with a Helix level transition. A transition pitch of 0 there is the old planner's own law, one turn for each 2 r of drop (`helix_turns`), not the entry's pitch; when the entry has no pitch either, V2 keeps its ramp-angle law, the path that V2 planned before #7794 (so no V2 path that was planned before changes). With no transition the old planner does not read it, and V2 does not either (the path is the same as with 0). |
+| Helix pitch of the entry (`approach.helix_pitch`, `approach.helix_angle`) | planned, capped as the old planner caps it | The pitch asked is read as in `Approach::entry_pitch` (the angle wins over the pitch, at the helix radius r). It is capped as the old planner caps it (`links::helix_turns`, `links.rs:300`): the old planner's drop of the level in whole turns of at most that pitch, so at least one whole turn (the least cap of each start the old planner can take on that level, below). That cap is then fitted in whole turns to the V2 drop of the level (each V2 helix starts at the top plus the air, #7786), and the helix descends at atan(fitted / (2 pi r)). So for every job with a pitch or an angle set, each helix starts exactly at the top plus the air, never over the clearance plane, takes at least one whole turn, and is never steeper than the old planner's helix of the level nor than the pitch asked. With no pitch and no angle set (and no transition pitch), V2 keeps its own law (the ramp angle of the links), byte for byte the path that main plans; that law is main's and is not bound by the old planner's helix. |
+| Helix pitch of the level transition (`links.helix_pitch`) | planned, capped as above | Read as the old planner reads it (`descent::plan_arm`, `descent.rs:252`): only for a level after the first, and only with a Helix level transition. A transition pitch of 0 there is the old planner's own law, one turn for each 2 r of drop (`helix_turns`), not the entry's pitch; when the entry has no pitch either, V2 keeps its ramp-angle law, the path that V2 planned before #7794 (so no V2 path that was planned before changes). A transition pitch with the entry's pitch 0, or with no transition, was refused before: it now follows the old planner's law on every level, as the old planner reads it (an entry pitch of 0 is its 2 r law on the first level, and on every level with no transition), capped as above. So the same laws hold for it: never over the clearance plane, at least one whole turn, never steeper than the old planner. |
 | Pass start Auto, Inside | planned, one path | The rings of the pocket recipe grow from the helix opening out to the wall. With no island (V2 refuses each, #7791) that is the order of Inside: the core first, then out. Auto already planned that order. |
 | Pass start Outside | refused: "does not plan the pass start side Outside" | Its first ring runs at the wall. In a closed pocket of solid stock that ring cuts a slot of the full tool width, over the load limit that the rings are read against. No V2 stage proves that slot. |
 | Pre-drilled entry (`approach.predrilled`) | refused by name: "does not plan a pre-drilled entry yet" | First in the #3750 entry order. The pocket recipe accepts only a helix centred on its seed (`recipe_pocket::chain::centred`, `RECIPE_ENTRY_OFF_SEED`): a hole entry needs that recipe stage to change. Before, it was refused with the other approach settings; now by its own name. |
@@ -51,6 +51,7 @@ finish lap, turning-point blends) are left for later parts.
 - `machining2d::pocket_v2::entry_settings::tests::a_pre_drilled_entry_and_each_other_approach_setting_are_refused_by_name`
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_plans_the_inside_start_side_as_auto_and_refuses_outside_by_name`
 - `machining2d::pocket_v2::entry_settings::tests::a_steep_pitch_is_capped_at_the_old_planners_whole_turn`
+- `machining2d::pocket_v2::entry_settings::tests::a_deep_stepdown_is_never_steeper_than_the_old_planners_helix`
 - `machining2d::pocket_v2::entry_settings::tests::the_fitted_pitch_gives_the_kernel_whole_turns_from_the_top_plus_the_air`
 - `view_prefs::planner_compare::pocket::entry::v2_pocket_helix_descends_by_the_pitch_of_the_old_planner`
   (both capped at whole turns; V2 never steeper than the old planner, never over the clearance plane)
@@ -67,7 +68,11 @@ read as 0 (the ramp law) or as the entry's pitch; the pitch asked sent
 uncapped to the kernel; the fit without the old planner's cap; the cap
 without the fit; `FIT` at 0; the old planner's first drop from the top
 without the plunge height; the V2 drop without the air; the first level
-capped as a later one; whole turns rounded down.
+capped as a later one; whole turns rounded down; a later level's cap from
+the level above alone, or from the lifted start alone; the first level's
+start not clamped at the clearance plane; the retract plane's start left
+out; 4 r for the 2 r law; a transition pitch with the entry's pitch 0 kept
+on the V2 law at the first level.
 
 **The cap of a steep pitch (#8786 pre-review).** The kernel makes whole
 half-turns of the asked pitch from the level up to the top plus the air,
@@ -80,15 +85,26 @@ V2 now takes the old planner's cap and fits it to its own drop:
     cap    = d1 / max(1, ceil(d1 / pitch))   d1: the old planner's drop
     fitted = d2 / max(1, ceil(d2 / cap))     d2: (top - level) + air
 
-d1 runs from the plunge height over the top at the first level
-(`descent::descent_from`), and from the level above at each later one.
+d1 runs from the plunge height over the top at the first level, never
+over the clearance plane (`descent::descent_from`). At each later level the
+old planner's start depends on the link of the level (`ladder_links`): after
+a lift to the clearance or the retract plane it starts at the plunge height
+over the level above, never over that plane (`start_plane::lifted_from`);
+after a keep-down link, or where the lifted plan stands down to the floor
+plan (`push_lifted`), on the level above itself. The cap is a sawtooth of
+d1 (not monotonic: 10 mm at pitch 10 is one turn of 10, 12 mm is two of 6),
+so V2 takes the least cap over those starts. An earlier head took d1 from
+the level above alone, and was up to 1.52 times steeper than the old
+planner on a deep stepdown (z-100 / 20, pitch 20: 16.75 a turn against the
+old planner's 11); the #8786 re-check found it.
 fitted is raised by 1e-12 of itself, so that the kernel's half-turns,
 rounded up, come out at exactly 2 ceil(d2 / cap) and not one more. Each
 V2 helix is then a whole number of turns from the top plus the air, at
 most the old planner's pitch of the level. On the round pocket of the app
-pin (old planner 4.5 and 2.5 mm, V2 3 and 5.5 mm), 0.6 mm a turn gives the
-old planner 0.5625 and 0.5, V2 0.5 and 0.5; 89 degrees gives the old
-planner 4.5 and 2.5, V2 3 and 1.833. A refusal by name of a steep pitch was
+pin (the old planner 4.5 mm at each level from the plunge height, or 2.5 mm
+at the second from the level above; V2 3 and 5.5 mm), 0.6 mm a turn gives
+the old planner 0.5625, V2 0.5 and 0.5; 89 degrees gives the old planner
+4.5, V2 3 and 1.833. A refusal by name of a steep pitch was
 dropped: the cap plans what the old planner plans, never steeper.
 
 **Air time of a fine pitch.** Each V2 level's helix descends from the top

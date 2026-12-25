@@ -83,25 +83,29 @@ fn v2_pocket_plans_the_inside_start_side_as_auto_and_refuses_outside_by_name() {
 
 /// The helix pitch: V2 descends each level's helix by the pitch that the old
 /// planner reads there - the entry's pitch or angle; after the first level
-/// of a Helix transition the transition's pitch, or with 0 the old
+/// of a Helix transition the transition's pitch; a pitch of 0 there the old
 /// planner's own law (2 r a turn) - capped as the old planner caps it, in
 /// whole turns over its drop of the level, then fitted in whole turns to the
 /// V2 drop from the top plus the air. So each V2 helix takes at least one
 /// whole turn, never starts over the clearance plane, and is never steeper
 /// than the old planner's helix of the level; each V2 path neither gouges nor
-/// leaves stock. Here the old planner drops 4.5 mm at the first level (from
-/// the plunge height 2 over the top) and 2.5 mm at the second; V2 drops 3
-/// and 5.5 mm. A steep angle of 89 degrees or a pitch of 500 started the
-/// helix 255 mm over the clearance plane before.
+/// leaves stock. Here the old planner drops 4.5 mm at each level: from the
+/// plunge height 2 over the top at the first, from the plunge height 2 over
+/// the level above at the second, after the lift. Its cap there is the least
+/// of that drop's and of the 2.5 mm drop from the level above itself (a
+/// keep-down link, or its stand-in). V2 drops 3 and 5.5 mm. A steep angle of
+/// 89 degrees or a pitch of 500 started the helix 255 mm over the clearance
+/// plane before.
 #[test]
 fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
     assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
     let cases: [(&str, Edit, [f64; 2]); 6] = [
-        // 0.6: the old planner 4.5/8 and 2.5/5, V2 3/6 and 5.5/11.
+        // 0.6: the old planner 4.5/8, then the least of 2.5/5 and 4.5/8; V2 3/6 and 5.5/11.
         ("pitch 0.6", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 0.6 }, [0.5, 0.5]),
-        // 4 degrees, 0.6591 a turn: the old planner 4.5/7 and 2.5/4, V2 3/5 and 5.5/9.
+        // 4 degrees, 0.6591 a turn: the old planner 4.5/7, then the least of
+        // 2.5/4 and 4.5/7; V2 3/5 and 5.5/9.
         ("angle 4", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_angle = 4.0 }, [0.6, 5.5 / 9.0]),
-        // Transition 0.8: the old planner 2.5/4 at the second level, V2 5.5/9.
+        // Transition 0.8: at the second level the least of 2.5/4 and 4.5/6, V2 5.5/9.
         (
             "transition 0.8",
             |p| {
@@ -112,7 +116,7 @@ fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
             [0.5, 5.5 / 9.0],
         ),
         // Transition 0: 2 r = 3 a turn at the second level, not the entry's
-        // 0.6: the old planner 2.5/1, V2 5.5/3.
+        // 0.6: the least of 2.5/1 and 4.5/2, V2 5.5/3.
         (
             "transition 0",
             |p| {
@@ -123,7 +127,7 @@ fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
             [0.5, 5.5 / 3.0],
         ),
         // 89 degrees, 540 a turn: one whole turn of each drop, the old
-        // planner 4.5/1 and 2.5/1, V2 3/1 and 5.5/3.
+        // planner 4.5/1, then the least of 2.5/1 and 4.5/1; V2 3/1 and 5.5/3.
         ("angle 89", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_angle = 89.0 }, [3.0, 5.5 / 3.0]),
         ("pitch 500", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 500.0 }, [3.0, 5.5 / 3.0]),
     ];
