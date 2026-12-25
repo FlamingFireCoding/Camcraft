@@ -219,6 +219,7 @@ pub fn decode_block(parsed: &ParsedLine, options: &crate::types::ParseOptions) -
         }
     }
 
+    crate::work_offset::take_extended_p(&mut b)?;
     if b.constant_surface_speed == Some(true) {
         return Err(GcodeError::UnsupportedCode {
             line,

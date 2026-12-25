@@ -5,6 +5,7 @@ use camcraft_cl::cl::Toolpath;
 use camcraft_geometry::geometry::Point3;
 
 pub use crate::dialect::{Dialect, DwellUnit, IndexedA, ModalState, ParseOptions, ReferencePositions};
+pub use crate::work_offset::{ExtendedOffsets, WorkOffset};
 pub use crate::error::GcodeError;
 
 /// How `I`/`J`/`K` arc center words are interpreted.
@@ -82,48 +83,6 @@ pub struct CoolantState {
     pub flood: bool,
     pub mist: bool,
     pub through_spindle: bool,
-}
-
-/// Modal Group 12 work coordinate system (`G54`..`G59`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum WorkOffset {
-    #[default]
-    G54 = 1,
-    G55 = 2,
-    G56 = 3,
-    G57 = 4,
-    G58 = 5,
-    G59 = 6,
-}
-
-impl WorkOffset {
-    /// The six offsets in table order (`G54` .. `G59`).
-    pub const ALL: [WorkOffset; 6] = [
-        WorkOffset::G54,
-        WorkOffset::G55,
-        WorkOffset::G56,
-        WorkOffset::G57,
-        WorkOffset::G58,
-        WorkOffset::G59,
-    ];
-
-    /// 1-based offset number (1 for `G54` .. 6 for `G59`).
-    #[must_use]
-    pub const fn number(self) -> u8 {
-        self as u8
-    }
-
-    /// 0-based array index (0..6).
-    #[must_use]
-    pub const fn index(self) -> usize {
-        (self as usize) - 1
-    }
-
-    /// RS-274 G-code integer (`54`..`59`).
-    #[must_use]
-    pub const fn g_code(self) -> u8 {
-        53 + (self as u8)
-    }
 }
 
 /// Active canned cycle variant.

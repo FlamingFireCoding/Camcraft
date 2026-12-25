@@ -109,8 +109,8 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         }
         let Some(d) = base.and_then(|b| shift(b, (s.offset, s.origin))) else {
             return Err(format!(
-                "{name}: lines {first}-{last} (G{}): the machine positions of this work offset and the stock's are not both given (--wcs)",
-                53 + s.offset
+                "{name}: lines {first}-{last} ({}): the machine positions of this work offset and the stock's are not both given (--wcs)",
+                s.offset
             ));
         };
         let Some(n) = s.tool else {

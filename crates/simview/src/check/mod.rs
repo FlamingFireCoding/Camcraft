@@ -228,11 +228,11 @@ fn post_checks(program: &Program, post: Option<&PostManifest>, machine: Option<&
         }
     }
     for s in &program.sections {
-        if u32::from(s.offset) > p.work_offset_max {
+        if u32::from(s.offset.number()) > p.work_offset_max {
             let line = s.lines.first().copied().unwrap_or_default();
             r.fail(
                 POST,
-                &format!("line {line}: the program uses G{}, and {} posts work offsets 1..{} only", 53 + s.offset, p.name, p.work_offset_max),
+                &format!("line {line}: the program uses {}, and {} posts work offsets 1..{} only", s.offset, p.name, p.work_offset_max),
             );
         }
     }

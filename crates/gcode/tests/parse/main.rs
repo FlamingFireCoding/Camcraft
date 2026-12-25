@@ -15,6 +15,8 @@ mod cycle_rules;
 mod degenerate_input;
 mod dialects_and_planes;
 mod fanuc_g80;
+// #9044: G154 P and G54.1 P.
+mod extended_offsets;
 mod frames;
 // #8076: the posted Grbl 1.1 program with an indexed A.
 mod grbl_indexed_a;

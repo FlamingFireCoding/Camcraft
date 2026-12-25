@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use camcraft_gcode::{DReading, Dialect, ParseOptions, ReferencePositions, SpindleDir};
+use camcraft_gcode::{DReading, Dialect, ParseOptions, ReferencePositions, SpindleDir, WorkOffset};
 use camcraft_sim::cl::{Move, MoveKind};
 use camcraft_sim::geometry::Point3;
 
@@ -16,8 +16,7 @@ use super::height::Heights;
 #[derive(Clone, Debug)]
 pub struct Section {
     pub tool: Option<u32>,
-    /// 1 = G54 .. 6 = G59.
-    pub offset: u8,
+    pub offset: WorkOffset,
     /// The machine position of the offset while the section ran: the
     /// `--wcs` value or a program `G10 L2` value, or `None`.
     pub origin: Option<[f64; 3]>,
@@ -117,7 +116,7 @@ pub(super) fn g_words(line: &str) -> Vec<f64> {
 ///
 /// # Errors
 /// The parser's line-numbered refusal, as text.
-pub fn read(text: &str, dialect: Dialect, wcs: &BTreeMap<u8, [f64; 3]>, start: Option<[f64; 3]>) -> Result<Program, String> {
+pub fn read(text: &str, dialect: Dialect, wcs: &BTreeMap<WorkOffset, [f64; 3]>, start: Option<[f64; 3]>) -> Result<Program, String> {
     read_with(text, dialect, wcs, start, &[], None, None)
 }
 
@@ -135,7 +134,7 @@ pub fn read(text: &str, dialect: Dialect, wcs: &BTreeMap<u8, [f64; 3]>, start: O
 pub fn read_with(
     text: &str,
     dialect: Dialect,
-    wcs: &BTreeMap<u8, [f64; 3]>,
+    wcs: &BTreeMap<WorkOffset, [f64; 3]>,
     start: Option<[f64; 3]>,
     passive_m: &[u16],
     indexed_a: Option<camcraft_gcode::IndexedA>,
@@ -157,10 +156,11 @@ pub fn read_with(
         ..ReferencePositions::default()
     };
     // Each `--wcs` value is a known origin of its offset.
-    for (i, slot) in references.wcs_origins.iter_mut().enumerate() {
-        let n = u8::try_from(i + 1).unwrap_or(u8::MAX);
-        let Some(at) = wcs.get(&n).copied() else { continue };
-        *slot = Some(Point3::new(at[0], at[1], at[2]));
+    for (offset, at) in wcs {
+        if !dialect.extended_offsets.has(*offset) {
+            return Err(format!("--wcs names {offset}, and the {} dialect has no such work offset", dialect.name));
+        }
+        references.set_origin(*offset, Point3::new(at[0], at[1], at[2]));
     }
     let parsed = parse_with(text, &ParseOptions { dialect, references, ..Default::default() }).map_err(|e| e.to_string())?;
     // #4784: under the radius reading a D word must name the cutting tool.
@@ -174,10 +174,10 @@ pub fn read_with(
     let mut sections = Vec::with_capacity(parsed.sections.len());
     // The end of the last move is a point that this run cannot know.
     let mut end_unknown = false;
-    let mut last_frame: Option<(u8, Option<[f64; 3]>)> = None;
+    let mut last_frame: Option<(WorkOffset, Option<[f64; 3]>)> = None;
     let mut heights = Heights::new(&source);
     for s in parsed.sections {
-        let offset = s.work_offset.number();
+        let offset = s.work_offset;
         // The origin that the parser used: `--wcs` or a program G10 L2.
         let origin = s.work_origin.map(|o| [o.x, o.y, o.z]);
         // A change of frame after motion moves the cursor by the two

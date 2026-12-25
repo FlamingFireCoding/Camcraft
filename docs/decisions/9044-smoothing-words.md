@@ -35,6 +35,4 @@ checks judge the programmed path on every control, also under `G64`, which
 rounds corners too. A "not judged" for the smoothing words only would say that
 other programs are followed exactly.
 
-## Not in this slice
-
-The extended work offsets `G154 P` and `G54.1 P` (part 3 of #9044).
+The extended work offsets are in `9044-extended-offsets.md`.
