@@ -21,7 +21,7 @@
 //! distance from the axis `hypot(rho, shift)`, so the reach read against
 //! the true distance can run up to about 0.005 mm further (a 1 mm shift
 //! at ball 4 and hop 18). A window's end, a held end and a steel end
-//! ([`steel_past`]) stay strict, and Rotary Flow states no free end
+//! (`rotary_lead_steel`) stay strict, and Rotary Flow states no free end
 //! (`Reach::model`).
 //!
 //! The half circle is not read here: its program is the one it posted
@@ -47,10 +47,8 @@
 //!
 //! Provenance: our own code (#8079); no vendor material consulted.
 
-use crate::geometry::Point3;
-
 use super::RotaryLead;
-use crate::multiaxis::axis::Axis;
+use super::steel::Near;
 
 #[cfg(test)]
 #[path = "rotary_lead_reach_tests.rs"]
@@ -75,7 +73,7 @@ pub(in crate::multiaxis) enum End {
     /// The model's end, no stock stated past it, but workholding (a
     /// tagged chuck or fixture, or the machine table) standing within a
     /// lead's reach past it
-    /// ([`steel_past`]): strict, as a held end.
+    /// (`rotary_lead_steel`): strict, as a held end.
     Steel,
 }
 
@@ -97,18 +95,21 @@ impl End {
 pub(in crate::multiaxis) struct Reach {
     pub lo: (f64, End),
     pub hi: (f64, End),
+    /// The workholding past the model's ends, where some stands within
+    /// a lead's reach ([`Self::beside`]).
+    pub near: Option<Near>,
 }
 
 impl Reach {
     /// The model's own span, no window or stock stated (Rotary Flow).
     pub(in crate::multiaxis) fn model((lo, hi): (f64, f64)) -> Reach {
-        Reach { lo: (lo, End::Model), hi: (hi, End::Model) }
+        Reach { lo: (lo, End::Model), hi: (hi, End::Model), near: None }
     }
 
     /// The cut's span `cut` (the model's span `model` clipped by the
     /// stated window), the stated stock's span, if any, and whether
     /// tagged workholding stands within a lead's reach past the low and
-    /// the high model end (`steel`, [`steel_past`]).
+    /// the high model end (`steel`, `steel_near`).
     pub(in crate::multiaxis) fn stated(model: (f64, f64), cut: (f64, f64), stock: Option<(f64, f64)>, steel: (bool, bool)) -> Reach {
         let end = |at: f64, m: f64, past: bool, steel: bool| {
             if at != m {
@@ -125,7 +126,14 @@ impl Reach {
         Reach {
             lo: (cut.0, end(cut.0, model.0, s_lo < model.0 - EPS, steel.0)),
             hi: (cut.1, end(cut.1, model.1, s_hi > model.1 + EPS, steel.1)),
+            near: None,
         }
+    }
+
+    /// The same span beside the workholding `near`: past an end it stands
+    /// at, a lead's whole stack is read by [`Self::stack_holds`].
+    pub(in crate::multiaxis) fn beside(self, near: Near) -> Reach {
+        Reach { near: (near.ends.0 || near.ends.1).then_some(near), ..self }
     }
 
     /// Every station `vs` of a tangent arc or tangent line lead within
@@ -173,6 +181,32 @@ impl Reach {
     /// A free end is read by [`Self::holds`] alone. The reason names the
     /// end and both reaches.
     pub(in crate::multiaxis) fn body_holds(&self, lead: RotaryLead, reads: impl IntoIterator<Item = (f64, f64, f64)>, off: (f64, f64)) -> Result<(), String> {
+        let law = "a lead's body stays within lead-off's reach past a strict end";
+        self.no_farther(lead, reads, off, ("under the lean the", "tool body", "lead-off's body", law))
+    }
+
+    /// #8079 round 6 (mkinney's pre-read): past an end workholding stands
+    /// at ([`Near`]), the whole stack the gate sweeps - the spindle housing
+    /// included - may stand no farther than it does at the lead's own
+    /// `join`, where lead-off's tool stands too, under the same pose and at
+    /// the same radius; within the end it may stand anywhere. `reads` and
+    /// `join` are [`Self::body_holds`]' reads and span, of that stack.
+    pub(in crate::multiaxis) fn stack_holds(&self, lead: RotaryLead, reads: impl IntoIterator<Item = (f64, f64, f64)>, join: (f64, f64)) -> Result<(), String> {
+        let Some(near) = self.near else { return Ok(()) };
+        let off = (if near.ends.0 { join.0 } else { f64::NEG_INFINITY }, if near.ends.1 { join.1 } else { f64::INFINITY });
+        let law = "beside workholding (a tagged fixture or the machine table) a lead brings no steel nearer than lead-off's plunge or lift does";
+        self.no_farther(lead, reads, off, ("the", "steel stack", "at its join with the pass", law))
+    }
+
+    /// Each strict end's read of [`Self::body_holds`] and
+    /// [`Self::stack_holds`], in the words `(head, what, than, law)`.
+    fn no_farther(
+        &self,
+        lead: RotaryLead,
+        reads: impl IntoIterator<Item = (f64, f64, f64)>,
+        off: (f64, f64),
+        (head, steel, than, law): (&str, &str, &str, &str),
+    ) -> Result<(), String> {
         if !matches!(lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
             return Ok(());
         }
@@ -188,12 +222,11 @@ impl Reach {
                 continue;
             }
             if g.is_nan() || w.is_nan() {
-                return Err(format!("the {} lead's tilted body does not read an axial reach", lead.name()));
+                return Err(format!("the {} lead's {steel} does not read an axial reach", lead.name()));
             }
             if g > w.max(0.0) + EPS {
                 return Err(format!(
-                    "under the lean the {:.3} mm {} lead's tool body reaches {g:.3} mm past {} at {e:.3} mm, \
-                     {:.3} mm farther than lead-off's body - a lead's body stays within lead-off's reach past a strict end",
+                    "{head} {:.3} mm {} lead's {steel} reaches {g:.3} mm past {} at {e:.3} mm, {:.3} mm farther than {than} - {law}",
                     lead.size().unwrap_or(0.0),
                     lead.name(),
                     what.words(),
@@ -236,82 +269,4 @@ pub(in crate::multiaxis) fn floor(lead: RotaryLead, join: f64, rs: impl IntoIter
 /// for a dive the three decimals would print as nothing (round 3's N2).
 fn depth(d: f64) -> String {
     if d < 0.0005 { "less than 0.001 mm".to_string() } else { format!("{d:.3} mm") }
-}
-
-/// #8079 round 3 (B1): whether tagged workholding `steel` stands within
-/// a lead's reach past the low and the high model end of `model` - its
-/// span along `ax` - for a lead under the hop cylinder `hop`, plunging
-/// from no farther out than `clear`, cut with `tool`. Round 4 (B1): the
-/// whole steel stack the post gate sweeps - tool, holder and the spindle
-/// housing the machine states - stands in for the tool where it is wider
-/// or taller: `stack` is its widest radius and its top over the tip
-/// (`None` reads the tool alone), and `shift` the lateral tool shift.
-///
-/// A lead's ball centre reaches past a free end less than half the hop
-/// (`0.5 * (hop - rho)`, `rho > 0`), and the stack stands at most its
-/// widest radius further along the axis (the Guided tool is never
-/// tilted). Out from the axis the stack stands no farther than its top
-/// over a centre at `clear`, beside the radial by its widest radius plus
-/// the shift: `hypot(clear + top, wide + |shift|)`. Steel inside that
-/// window holds the end, so the window is an upper bound of all the
-/// gate reads there.
-pub(in crate::multiaxis) fn steel_ends(
-    ax: &Axis,
-    steel: &[(Point3, Point3)],
-    model: (f64, f64),
-    (hop, clear): (f64, f64),
-    tool: &crate::tools::Tool,
-    (stack, shift): (Option<(f64, f64)>, f64),
-) -> (bool, bool) {
-    if steel.is_empty() {
-        return (false, false);
-    }
-    let reach = steel_window(hop, clear, tool, stack, shift);
-    (steel_past(ax, steel, model.0, -1.0, reach), steel_past(ax, steel, model.1, 1.0, reach))
-}
-
-/// The window of [`steel_ends`]: `(axial, radial)` mm.
-pub(in crate::multiaxis) fn steel_window(hop: f64, clear: f64, tool: &crate::tools::Tool, stack: Option<(f64, f64)>, shift: f64) -> (f64, f64) {
-    let g = tool.geom();
-    let (sw, st) = stack.unwrap_or((0.0, 0.0));
-    let wide = g.radius.max(g.shank_radius).max(g.holder_radius).max(sw);
-    let top = (g.flute_len + g.shank_len + g.holder_len).max(st);
-    let out = hop.max(clear).max(0.0) + top;
-    (0.5 * hop.max(0.0) + wide, out.hypot(wide + shift.abs()))
-}
-
-/// #8079 round 3 (B1): whether any of the tagged workholding boxes
-/// `steel` (each `(min, max)`, world corners, in the frame of `ax`)
-/// stands within a lead's reach past the model end at axial station
-/// `end` on the side `side` (-1 the low end, +1 the high end): its
-/// axial span meets the `axial` mm past the end, and it comes within
-/// `radial` mm of the axis there. Such an end is the chuck's or a
-/// fixture's side, so it is read strict ([`End::Steel`]) even when no
-/// stock is stated past it. The box is the fixture's whole world AABB,
-/// never smaller than its steel, so the read errs toward "held".
-pub(in crate::multiaxis) fn steel_past(ax: &Axis, steel: &[(Point3, Point3)], end: f64, side: f64, (axial, radial): (f64, f64)) -> bool {
-    let (w0, w1) = if side < 0.0 { (end - axial, end) } else { (end, end + axial) };
-    steel.iter().any(|&(lo, hi)| {
-        let corner = |i: u8| Point3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
-        let (b0, b1) = (0..8u8).map(|i| (corner(i) - ax.origin).dot(ax.dir)).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
-        let (t0, t1) = (b0.max(w0), b1.min(w1));
-        if t0.is_nan() || t1.is_nan() || t0 > t1 + EPS {
-            return false;
-        }
-        // The distance from the axis point at station `t` to the box:
-        // convex in `t`, so a golden-section search finds its least.
-        let gap = |t: f64| {
-            let q = Point3::new(ax.origin.x + ax.dir.x * t, ax.origin.y + ax.dir.y * t, ax.origin.z + ax.dir.z * t);
-            let d = |v: f64, a: f64, b: f64| if v < a { a - v } else if v > b { v - b } else { 0.0 };
-            let (dx, dy, dz) = (d(q.x, lo.x, hi.x), d(q.y, lo.y, hi.y), d(q.z, lo.z, hi.z));
-            (dx * dx + dy * dy + dz * dz).sqrt()
-        };
-        let (mut a, mut b) = (t0, t1.max(t0));
-        let g = 0.5 * (5.0_f64.sqrt() - 1.0);
-        for _ in 0..80 {
-            let (c, d) = (b - g * (b - a), a + g * (b - a));
-            if gap(c) <= gap(d) { b = d } else { a = c }
-        }
-        gap(0.5 * (a + b)).min(gap(t0)).min(gap(t1.max(t0))) <= radial
-    })
 }

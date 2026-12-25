@@ -34,6 +34,8 @@ mod leads;
 mod refusals;
 #[path = "rotary_guided/screw.rs"]
 mod screw;
+#[path = "rotary_guided/table_past_end.rs"]
+mod table_past_end;
 
 use camcraft_app::cl::{Move, MoveKind, Toolpath};
 use camcraft_app::model;

@@ -19,6 +19,7 @@ use crate::machining2d::GenError;
 
 use super::rotary_flow_emit::{Emitter, LeadRead, Rise};
 use super::rotary_lead::reach::Reach;
+use super::rotary_lead::steel::{Near, Stance, steel_near};
 use super::rotary_lead::{Body, RotaryLead, add, scale};
 use super::axis::Axis;
 use super::rotary_flow::RotaryFlowParams;
@@ -38,6 +39,8 @@ pub(super) struct Leads<'m> {
     tail: Option<(Point3, Point3)>,
     written: (usize, usize),
     notes: Vec<String>,
+    /// The workholding past Rotary Flow's model ends (#8079).
+    near: Option<Near>,
 }
 
 impl<'m> Leads<'m> {
@@ -51,7 +54,7 @@ impl<'m> Leads<'m> {
         kind: &'static str,
     ) -> Self {
         let read = lead.size().map(|_| LeadRead { lead, hop, model, tol, column: None, reach: None, off: None });
-        Leads { read, kind, band: None, pass: 0, tail: None, written: (0, 0), notes: Vec::new() }
+        Leads { read, kind, band: None, pass: 0, tail: None, written: (0, 0), notes: Vec::new(), near: None }
     }
 
     /// Band `k` (1-based) begins: the notes count its passes from 1.
@@ -100,7 +103,7 @@ impl<'m> Leads<'m> {
     fn bound(&mut self, emit: &Emitter<'_>) -> Option<LeadRead<'m>> {
         let read = self.read.as_mut()?;
         if read.reach.is_none() && matches!(read.lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
-            read.reach = emit.span_of(read.model.0).map(Reach::model);
+            read.reach = emit.span_of(read.model.0).map(|s| self.near.map_or(Reach::model(s), |n| Reach::model(s).beside(n)));
         }
         Some(*read)
     }
@@ -238,11 +241,45 @@ impl<'m> Leads<'m> {
     }
 }
 
-/// #8079 round 4 (S2): Rotary Flow's program with the lead off, to read
-/// its body's axial reach ([`Leads::against`]), when a tangent arc or
-/// line is planned under a lean; else, or where it is refused, nothing.
+/// Rotary Flow's lead driver: the tool column (#7985), and for a tangent
+/// arc or line (#8079) the workholding `p.steel` beside the model's ends
+/// ([`steel_near`]) and, under a lean, the body of the same program with
+/// the lead off ([`flow_lead_off`]). `(r, hop, tol)`: the ball's radius,
+/// the link cylinder and the chord budget.
 #[allow(clippy::too_many_arguments)] // `flow_core`'s own reads
-pub(super) fn flow_lead_off(
+pub(super) fn flow_leads<'m>(
+    chains: &[Vec<Point3>],
+    (facets, boxes): (&'m [Triangle], &'m [[f64; 6]]),
+    stock: Option<&[Triangle]>,
+    ax: &Axis,
+    p: &RotaryFlowParams<'_>,
+    c: &AxisControl,
+    air: Option<AirSpec<'_>>,
+    (memo, leave): (Option<&PatternMemo>, f64),
+    (r, hop, tol): (f64, f64, f64),
+) -> Leads<'m> {
+    let mut ld = Leads::new(p.pass_lead, (facets, boxes), hop, tol, "Rotary Flow").with_column(Body::of(p.tool).leaving(leave));
+    if !matches!(p.pass_lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
+        return ld;
+    }
+    let (steel, stack) = p.steel;
+    if !steel.is_empty() {
+        let v = |q: Point3| (q - ax.origin).dot(ax.dir);
+        let span = facets.iter().flat_map(|f| [f.a, f.b, f.c]).map(v).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(s), h.max(s)));
+        let at = Stance { stack, shift: p.lateral_shift, lead: p.pass_lead.size().unwrap_or(0.0), tilt_deg: c.lead_deg.abs() + c.lag_deg.abs() };
+        ld.near = Some(steel_near(ax, steel, span, (hop, p.clearance), p.tool, at));
+    }
+    // A refused lead-off program is `None`: the leads are then held to
+    // lead-off's body at their own join, the stricter read.
+    let off = flow_lead_off(chains, facets, stock, ax, p, c, air, (memo, leave));
+    ld.against(ax, r, off.as_ref())
+}
+
+/// #8079 round 4 (S2): Rotary Flow's program with the lead off, to read
+/// its body's axial reach ([`Leads::against`]), when it is planned under
+/// a lean; else, or where it is refused, nothing.
+#[allow(clippy::too_many_arguments)] // `flow_core`'s own reads
+fn flow_lead_off(
     chains: &[Vec<Point3>],
     facets: &[Triangle],
     stock: Option<&[Triangle]>,
@@ -252,8 +289,7 @@ pub(super) fn flow_lead_off(
     air: Option<AirSpec<'_>>,
     (memo, leave): (Option<&PatternMemo>, f64),
 ) -> Option<Toolpath> {
-    let tangent = matches!(p.pass_lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. });
-    if !tangent || (c.lead_deg == 0.0 && c.lag_deg == 0.0) {
+    if c.lead_deg == 0.0 && c.lag_deg == 0.0 {
         return None;
     }
     let q = RotaryFlowParams { pass_lead: RotaryLead::None, ..*p };

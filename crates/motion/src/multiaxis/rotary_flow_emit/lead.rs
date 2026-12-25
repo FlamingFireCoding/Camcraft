@@ -247,17 +247,26 @@ impl Emitter<'_> {
     /// the retract's pose), stands past a strict end no farther than the
     /// body of the program with the lead off does (`l.off`), or, unread,
     /// than lead-off's body at the `join` under the same poses
-    /// ([`Reach::body_holds`]). Not leaning, nothing is read here: the
-    /// body stands about the centre as it does on the pass.
+    /// ([`Reach::body_holds`]). Not leaning, that is not read: the body
+    /// stands about the centre as it does on the pass. Beside workholding
+    /// past an end, leaning or not, the whole stack stands no farther past
+    /// it than at the `join` ([`Reach::stack_holds`], round 6).
     fn body_within(&self, l: LeadRead<'_>, join: Point3, pts: &[Point3], poses: &[[f64; 3]]) -> Result<(), String> {
-        let Some(reach) = l.reach.filter(|_| self.tilted()) else {
-            return Ok(());
-        };
+        let Some(reach) = l.reach else { return Ok(()) };
         let d = self.ax.dir;
+        let v = |q: Point3| cyl_of(self.ax, self.basis, q).0;
+        let at_join = |ks: &[(f64, f64)]| ks.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &(lo, hi)| (a.min(v(join) - lo), b.max(v(join) + hi)));
+        if let Some(near) = reach.near {
+            let ks: Vec<(f64, f64)> = poses.iter().map(|&u| (near.ahead(self.r, u, scale(d, -1.0)), near.ahead(self.r, u, d))).collect();
+            let reads = pts.iter().flat_map(|&q| ks.iter().map(move |&(lo, hi)| (v(q), lo, hi)));
+            reach.stack_holds(l.lead, reads, at_join(&ks))?;
+        }
+        if !self.tilted() {
+            return Ok(());
+        }
         let ahead = |u: [f64; 3], s: f64| l.column.map_or(self.r, |b| b.ahead(self.r, u, scale(d, s)));
         let ks: Vec<(f64, f64)> = poses.iter().map(|&u| (ahead(u, -1.0), ahead(u, 1.0))).collect();
-        let v = |q: Point3| cyl_of(self.ax, self.basis, q).0;
-        let off = l.off.unwrap_or_else(|| ks.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &(lo, hi)| (a.min(v(join) - lo), b.max(v(join) + hi))));
+        let off = l.off.unwrap_or_else(|| at_join(&ks));
         reach.body_holds(l.lead, pts.iter().flat_map(|&q| ks.iter().map(move |&(lo, hi)| (v(q), lo, hi))), off)
     }
 

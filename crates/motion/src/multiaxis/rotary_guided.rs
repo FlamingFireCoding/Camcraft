@@ -56,7 +56,7 @@ use super::rotary_guided_fold::fold_note;
 use super::rotary_guided_link::{Linked, Loop, RotaryGuidedLinks, link_passes};
 use super::rotary_guided_stop::stop_notes;
 use super::rotary_guided_twist::{KIND, Twist, lead_words, read_guide};
-use super::rotary_lead::reach::{Reach, steel_ends};
+use super::rotary_lead::{reach::Reach, steel::{Stance, steel_near}};
 use super::rotary_ladder::{Air, AirSpec};
 use super::tilt::AxisControl;
 
@@ -103,9 +103,9 @@ pub struct RotaryGuidedParams<'a> {
     /// The setup stock, when stated: an end of the model it goes on
     /// past is a held end, said in the notes.
     pub stock: Option<&'a [Triangle]>,
-    /// The setup's tagged workholding boxes `(min, max)`, facets' frame:
-    /// a model end with steel past it is held for the leads (#8079).
-    pub steel: &'a [(Point3, Point3)],
+    /// The setup's workholding boxes `(min, max, fixed)`, facets' frame - fixed: judged in the
+    /// machine frame, the tool upright over the axis; a model end with steel past it is held (#8079).
+    pub steel: &'a [(Point3, Point3, bool)],
     /// The widest radius and the top over the tip of the steel stack the
     /// post gate sweeps with `steel` (tool, holder, the stated spindle
     /// housing); `None` reads the tool alone (#8079 round 4).
@@ -149,7 +149,7 @@ impl RotaryGuidedParams<'_> {
             link_style: RotaryLinkStyle::Lift,
             lateral_shift: self.lateral_shift,
             pass_lead: super::rotary_lead::RotaryLead::None,
-            lean_about_axis: false,
+            lean_about_axis: false, steel: (&[], None),
         }
     }
 }
@@ -311,6 +311,8 @@ pub(super) fn planned(
     let mut emit = Emitter::new(ax, &basis, c, r, p.clearance, p.feed, p.plunge_feed).named(KIND).keeping(keep);
     let mut tally = Tally::new();
     let air = air.map(|a| Air::new(ax, &basis, a, c));
+    let stance = Stance { stack: p.steel_stack, shift: p.lateral_shift, lead: p.pass_lead.size().unwrap_or(0.0), tilt_deg: 0.0 };
+    let near = steel_near(ax, p.steel, (m_lo, m_hi), (hop, p.clearance), p.tool, stance);
     let lp = Loop {
         field: &field,
         model: (facets, &boxes),
@@ -319,7 +321,7 @@ pub(super) fn planned(
         climb: p.climb,
         hop,
         lead: (p.pass_lead, super::rotary_lead::Body::of(p.tool).leaving(leave)),
-        reach: Some(Reach::stated((m_lo, m_hi), (lo, hi), p.stock.and_then(|s| span(ax, s)), steel_ends(ax, p.steel, (m_lo, m_hi), (hop, p.clearance), p.tool, (p.steel_stack, p.lateral_shift)))), // #8079
+        reach: Some(Reach::stated((m_lo, m_hi), (lo, hi), p.stock.and_then(|s| span(ax, s)), near.ends).beside(near)), // #8079
         tol,
         band: &band,
         keep,

@@ -47,6 +47,22 @@ pub(super) fn stack_of(bands: &[crate::verify::SteelBand]) -> Option<(f64, f64)>
     (!bands.is_empty()).then(|| bands.iter().fold((0.0_f64, 0.0_f64), |(w, t), b| (w.max(b.r), t.max(b.hi))))
 }
 
+/// #8079 round 5: whether the post gate reads the fixed steel in the
+/// machine frame, the tool upright over the axis: the line is stated, the
+/// machine has one rotary at most, not the spindle's C, and the tool is
+/// not `tilted` out of that rotary's plane, by a tilted plane or a lean
+/// (`verify::workholding`). Else it reads as turning.
+pub(super) fn upright_of(stated: bool, spindle_c: bool, tilted: bool, machine: Option<&(String, Vec<crate::machine::AxisLimits>)>) -> bool {
+    stated && !spindle_c && !tilted && machine.is_none_or(|(_, r)| r.len() <= 1)
+}
+
+/// The setup's workholding boxes, turning and fixed - the ones the post
+/// gate's steel laws read - as the kernels take them: `(min, max, fixed)`,
+/// a fixed box said fixed only where `upright` ([`upright_of`]).
+pub(super) fn steel_of((turning, fixed): (&[crate::fixture::FixtureBox], &[crate::fixture::FixtureBox]), upright: bool) -> Vec<(Point3, Point3, bool)> {
+    turning.iter().map(|b| (b.min, b.max, false)).chain(fixed.iter().map(|b| (b.min, b.max, upright))).collect()
+}
+
 /// The guided seed (#6462): Rotary Flow's pace and heights - a ball
 /// nose, climb on, Lift links - with no axial window (the model's
 /// whole axial extent) and the radial pose (lead and lag at zero).
@@ -139,10 +155,12 @@ pub(super) fn generate(params: &OpParams, chains: Vec<Vec<Point3>>, cx: &Ctx<'_>
         None => crate::multiaxis::axis::fit(cx.facets)?,
     };
     let axis = crate::multiaxis::AxisControl { lead_deg: *lead_deg, lag_deg: *lag_deg, max_tilt_deg: Some(*max_tilt_deg) };
-    // #8079 round 3: the setup's workholding, turning and fixed - the
-    // boxes the post gate's steel laws read - so that an end with a chuck
+    // M13.5 B: the letter is the machine's - the line the kernel turns
+    // the part about must be a rotary the mounted machine states.
+    let spindle_c = super::rotary_gate::letter_gate(cx.machine, lines.as_ref().map(|_| &ax), cx.facets, KIND)?;
+    // #8079 round 3: the setup's workholding, so that an end with a chuck
     // or a fixture past it is held for the tangent leads, not free.
-    let steel: Vec<(Point3, Point3)> = cx.work.turning.iter().chain(cx.work.fixed).map(|b| (b.min, b.max)).collect();
+    let steel = steel_of((cx.work.turning, cx.work.fixed), upright_of(lines.is_some(), spindle_c.is_some(), cx.frame.is_some(), cx.machine));
     let gp = crate::multiaxis::RotaryGuidedParams {
         tool,
         stepover: *stepover,
@@ -169,9 +187,6 @@ pub(super) fn generate(params: &OpParams, chains: Vec<Vec<Point3>>, cx: &Ctx<'_>
         // #6762 part 2: the tangential lead where a Lift hop joins a pass.
         pass_lead: *pass_lead,
     };
-    // M13.5 B: the letter is the machine's - the line the kernel turns
-    // the part about must be a rotary the mounted machine states.
-    let spindle_c = super::rotary_gate::letter_gate(cx.machine, lines.as_ref().map(|_| &ax), cx.facets, KIND)?;
     // #7409: the stock to leave plans a grown ball (0: the kind as it was), #7407: kept clear of "Do not touch".
     let mut path = match (shaped, stepdown) {
         // #7523: the ball's passes, each point seated for the real cutter;
@@ -225,6 +240,23 @@ mod tests {
 
     fn x_axis(origin: Point3, sign: f64) -> Axis {
         Axis { origin, dir: Point3::new(sign, 0.0, 0.0) }
+    }
+
+    /// #8079: a fixed box is said fixed only where the gate states the
+    /// machine frame; the turning ones never.
+    #[test]
+    fn fixed_steel_is_upright_only_where_the_gate_states_the_machine_frame() {
+        let on = |n: usize| ("m".to_string(), vec![crate::machine::AxisLimits::default(); n]);
+        let (one, two) = (on(1), on(2));
+        assert!(upright_of(true, false, false, Some(&one)) && upright_of(true, false, false, None));
+        assert!(!upright_of(false, false, false, Some(&one)), "a fitted axis");
+        assert!(!upright_of(true, true, false, Some(&one)), "the spindle's C");
+        assert!(!upright_of(true, false, true, Some(&one)), "a tilted plane or a lean out of the rotary's plane");
+        assert!(!upright_of(true, false, false, Some(&two)), "stacked rotaries");
+        let b = |x: f64| crate::fixture::FixtureBox { min: Point3::new(x, 0.0, 0.0), max: Point3::new(x + 1.0, 1.0, 1.0) };
+        let flags = |up| steel_of((&[b(0.0)], &[b(5.0)]), up).iter().map(|s| (s.0.x, s.2)).collect::<Vec<_>>();
+        assert_eq!(flags(true), [(0.0, false), (5.0, true)]);
+        assert_eq!(flags(false), [(0.0, false), (5.0, false)]);
     }
 
     #[test]

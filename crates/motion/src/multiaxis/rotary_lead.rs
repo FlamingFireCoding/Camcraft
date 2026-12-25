@@ -56,6 +56,9 @@ pub(super) mod shape;
 // #8079: no point of a tangent arc or line stands past the part's ends.
 #[path = "rotary_lead_reach.rs"]
 pub(super) mod reach;
+// #8079: the workholding a lead stands beside.
+#[path = "rotary_lead_steel.rs"]
+pub(super) mod steel;
 
 /// The chord cap of one lead half circle.
 const MAX_CHORDS: usize = 512;

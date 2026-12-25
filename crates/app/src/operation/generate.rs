@@ -3024,6 +3024,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lag_deg: *lag_deg,
                 max_tilt_deg: Some(*max_tilt_deg),
             };
+            // M13.5 B: the line the kernel will turn the part about -
+            // stated (#2772) or fitted - must be a rotary the mounted machine
+            // states (A/B on a table, or the spindle's C - issue #33).
+            let spindle_c = super::rotary_gate::letter_gate(machine_rotaries.as_ref(), lines.as_ref().map(|_| &ax), &material.facets, "Rotary Flow")?;
+            let upright = super::rotary_guided_arm::upright_of(lines.is_some(), spindle_c.is_some(), frame.is_some() || (!about && (*lead_deg != 0.0 || *lag_deg != 0.0)), machine_rotaries.as_ref()); // #8079
             let fp = crate::multiaxis::RotaryFlowParams {
                 tool: &tool,
                 stepover: *stepover,
@@ -3037,13 +3042,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lateral_shift: *lateral_shift,
                 // #6762 part 1b: the tangential lead where a Lift hop joins a pass.
                 pass_lead: *pass_lead,
-                lean_about_axis: about,
+                lean_about_axis: about, steel: (&super::rotary_guided_arm::steel_of((&workholding.0, &workholding.1), upright), super::rotary_guided_arm::stack_of(&verify::steel_stack(&steel_geom, &holder, spindle))),
             };
-            // M13.5 B: the letter is the machine's. The line the
-            // kernel will turn the part about - stated (#2772) or
-            // fitted - must be a rotary the mounted machine states
-            // (A/B on a table, or the spindle's C - issue #33).
-            let spindle_c = super::rotary_gate::letter_gate(machine_rotaries.as_ref(), lines.as_ref().map(|_| &ax), &material.facets, "Rotary Flow")?;
             // #5084, decision 3: a spiral link keeps the tool in the
             // cut a whole band, and the C unwind law rewinds only at
             // clear retract links (cl::unwind_c) - a limited C travel
@@ -3116,8 +3116,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 clearance: hl.clearance,
                 retract: hl.retract,
                 avoid: avoid_spec.as_ref(),
-                work: &work,
-                steel_stack: super::rotary_guided_arm::stack_of(&verify::steel_stack(&steel_geom, &holder, spindle)),
+                work: &work, steel_stack: super::rotary_guided_arm::stack_of(&verify::steel_stack(&steel_geom, &holder, spindle)),
             };
             (region, super::rotary_guided_arm::generate(&params, chains, &cx)?)
         }
