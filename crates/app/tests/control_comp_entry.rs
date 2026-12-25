@@ -1,6 +1,6 @@
 //! Control-side and wear cutter compensation at the entry (M13.11
 //! follow-ups, split out of `control_comp.rs`): a Ramp or Helix entry
-//! (#3888) and a Linear lead-in or lead-out (#3891) under control or wear
+//! (#3888) and a Tangent line lead-in or lead-out (#3891) under control or wear
 //! are refused at generation by name and post nothing compensated, while
 //! computer keeps them; and the pre-G41 stands of the Perpendicular lead
 //! hold the finished wall clear under an oversized register and positive
@@ -104,7 +104,7 @@ fn a_wall_side_ramp_in_computer_posts_its_ramp_without_comp_words() {
     assert!(!out.program.contains("G41") && !out.program.contains("G42"), "{}", out.program);
 }
 
-/// #3891: a Contour under control or wear with a Linear lead-in or
+/// #3891: a Contour under control or wear with a Tangent line lead-in or
 /// lead-out, generated; `Err` carries the generation's refusal.
 fn linear_world(comp: Compensation, lead: Lead, lead_out: Option<Lead>) -> (World, Result<(), String>) {
     let world = camcraft_app::world::new_world();
@@ -147,7 +147,7 @@ fn a_linear_lead_in_or_out_under_control_or_wear_is_refused_and_posts_nothing() 
         ] {
             let (world, made) = linear_world(comp, lead, lead_out);
             let why = made.expect_err("a Tangent line lead under compensation must refuse");
-            let want = format!("{} compensation does not ride a Linear {end}", comp.label());
+            let want = format!("{} compensation does not ride a Tangent line {end}", comp.label());
             assert!(why.contains(&want), "{comp:?} {end}: {why}");
             assert!(why.contains("pick the Perpendicular"), "{comp:?} {end}: {why}");
             let e = model::find_by_name(&world, "Contour1").expect("op");
@@ -163,7 +163,7 @@ fn a_linear_lead_in_or_out_under_control_or_wear_is_refused_and_posts_nothing() 
             }
             let _ = std::fs::remove_file(&path);
         }
-        // Computer takes both Linear ends: the option narrows only the
+        // Computer takes both Tangent line ends: the option narrows only the
         // compensated modes.
         let (world, made) = linear_world(
             Compensation::Computer,
