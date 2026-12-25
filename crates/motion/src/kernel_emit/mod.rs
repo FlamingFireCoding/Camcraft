@@ -13,8 +13,9 @@
 //!   entry's first point, to the gap above the floor of the column that the
 //!   caller proved free of stock, jaws and clamps under the whole tool
 //!   ([`FreeColumns`], #8782), never under that first point nor under the
-//!   stock top. Without the proof the descent is fed from the clearance
-//!   height.
+//!   stock top. The rest of the way down, the approach included, is fed; a
+//!   floor above the height the tool comes in at is refused by name.
+//!   Without the proof the descent is fed from the clearance height.
 //! - Below the stock top only the moves of a step that the plan proved: a
 //!   cut, a stay-down link, the descent and lead of an entry, the lead-out
 //!   of an exit. Each step must start where the tool stands.
@@ -59,7 +60,7 @@ use crate::cl::Toolpath;
 use camcraft_pathkernel::WorkPlane;
 use camcraft_pathkernel::plan::{Plan, Step};
 
-pub use feed_height::{BAD_FEED_GAP, BAD_FOOTPRINT, FreeColumns};
+pub use feed_height::{BAD_FEED_GAP, BAD_FOOTPRINT, COLUMN_BLOCKED, FreeColumns};
 use pen::Pen;
 
 /// Refusal reason: heights that are not finite, or a clearance under the stock top.

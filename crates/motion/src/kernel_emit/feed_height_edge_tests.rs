@@ -72,11 +72,15 @@ fn entry_plan(approach: Vec<PlanePoint>, descent: Vec<PlanePoint>, kind: EntryKi
 type Floor<'a> = &'a dyn Fn(Point2, f64) -> Option<f64>;
 
 fn run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Vec<Move> {
+    try_run(plans, top, floor).unwrap().path.moves
+}
+
+fn try_run(plans: &[(Plan, f64)], top: f64, floor: Option<(Floor<'_>, f64)>) -> Result<Emitted, EmitRefusal> {
     let lv: Vec<LevelPlan<'_>> = plans.iter().map(|(p, l)| LevelPlan { plan: p, plane: WorkPlane::setup_xy(*l).unwrap() }).collect();
     let h = EmitHeights::new(CLEAR, top).unwrap();
     match floor {
-        Some((f, gap)) => emit_levels_proved(&lv, h, feeds(), &FreeColumns::new(f, R, gap).unwrap()).unwrap().path.moves,
-        None => emit_levels(&lv, h, feeds()).unwrap().path.moves,
+        Some((f, gap)) => emit_levels_proved(&lv, h, feeds(), &FreeColumns::new(f, R, gap).unwrap()),
+        None => emit_levels(&lv, h, feeds()),
     }
 }
 fn downs(m: &[Move]) -> Vec<Move> {
@@ -167,9 +171,42 @@ fn the_edges_of_the_gap_the_radius_and_the_floor() {
     let huge = |_: Point2, _: f64| Some(f64::MAX);
     assert_eq!(run(&[(plan.clone(), level)], 6.0, Some((&pinf, GAP))), before);
     assert_eq!(run(&[(plan.clone(), level)], 6.0, Some((&ninf, GAP))), before);
-    assert_eq!(run(&[(plan.clone(), level)], 6.0, Some((&huge, f64::MAX))), before, "floor + gap overflows");
+    let blocked = try_run(&[(plan.clone(), level)], 6.0, Some((&huge, f64::MAX))).err().map(|e| e.reason());
+    assert_eq!(blocked, Some(COLUMN_BLOCKED), "a floor of f64::MAX is above the tool: blocked");
     let high = |_: Point2, _: f64| Some(6.4);
     assert!(downs(&run(&[(plan, level)], 6.0, Some((&high, 5e-324))))[0].to.z >= 6.5 - 1e-12);
+}
+
+/// Pin (#8823 second pre-read SF1): after an exit above the clearance
+/// height (Z 30), the rapid down stops the gap above the floor (26 + 2 =
+/// Z 28), and the approach at Z 25.5, above the clearance height but under
+/// the feed height, is fed, not a second rapid under the proved floor.
+#[test]
+fn over_a_proved_column_the_approach_under_the_feed_height_is_fed() {
+    let floor = |q: Point2, _: f64| Some(if q.x < 50.0 { -8.0 } else { 26.0 });
+    let first = (entry_plan(vec![pp(25.0, 30.0, 6.5 + 2.0)], vec![pp(25.0, 30.0, 0.0)], EntryKind::Air, -2.0, 30.0), -2.0);
+    let second = (entry_plan(vec![pp(75.0, 30.0, 25.5 - 4.0)], vec![pp(75.0, 30.0, 0.0)], EntryKind::Air, 4.0, CLEAR), 4.0);
+    let m = run(&[first, second], 6.0, Some((&floor, GAP)));
+    let k = m.iter().rposition(|q| q.kind == MoveKind::Rapid && q.to.z < q.from.z - 1e-9).unwrap();
+    assert_eq!((m[k].from.z, m[k].to.z), (30.0, 28.0), "the rapid down from the exit height to the feed height");
+    assert_eq!((m[k + 1].kind, m[k + 1].to.z), (MoveKind::Plunge, 25.5), "the approach under the feed height is fed");
+    let low = m.iter().filter(|q| q.kind == MoveKind::Rapid && q.to.x > 50.0 && q.to.z < q.from.z).map(|q| q.to.z).fold(f64::INFINITY, f64::min);
+    assert!(low >= 28.0 - 1e-9, "no rapid down over the high column ends under the feed height: Z {low}");
+}
+
+/// Pin (#8823 second pre-read SF2): a proved floor above the height the
+/// tool comes in at says that the column is blocked at the clearance
+/// height; the entry is refused by name, not written as a lateral rapid
+/// that touches. A floor exactly at that height is taken.
+#[test]
+fn a_floor_above_the_tool_is_refused_by_name() {
+    let (x, y, level) = (25.0, 30.0, -10.0);
+    let plan = entry_plan(vec![pp(x, y, 6.5 - level)], vec![pp(x, y, 0.0)], EntryKind::Air, level, CLEAR);
+    let over = |_: Point2, _: f64| Some(CLEAR + 1.0);
+    let r = try_run(&[(plan.clone(), level)], 6.0, Some((&over, GAP))).err().map(|e| e.reason());
+    assert_eq!(r, Some(COLUMN_BLOCKED));
+    let at = |_: Point2, _: f64| Some(CLEAR);
+    assert!(try_run(&[(plan, level)], 6.0, Some((&at, GAP))).is_ok(), "a floor at the clearance height is not blocked");
 }
 
 /// Pin (#8823 pre-review S1): an entry with no approach, whose first point
@@ -217,7 +254,10 @@ fn the_floor_is_read_under_the_first_approach_point() {
     for ((x0, x1), want) in [((75.0, 25.0), 8.0), ((25.0, 75.0), 6.5)] {
         let approach = vec![pp(x0, 30.0, 6.5 - level), pp(x1, 30.0, 6.5 - level)];
         let plan = entry_plan(approach, vec![pp(x1, 30.0, 0.0)], EntryKind::Air, level, CLEAR);
-        let d = downs(&run(&[(plan, level)], 6.0, Some((&disc, GAP))));
+        let m = run(&[(plan, level)], 6.0, Some((&disc, GAP)));
+        let across = m.iter().find(|q| (q.to.x - x1).abs() < 1e-12 && (q.from.x - x0).abs() < 1e-12).unwrap();
+        assert_eq!(across.kind, MoveKind::Feed, "the lateral approach move under the clearance height is fed");
+        let d = downs(&m);
         assert_eq!(d.len(), 1);
         assert!((d[0].to.x - x0).abs() < 1e-12, "down over the first approach point");
         let under = disc_max(Point2::new(x0, 30.0), R).unwrap();

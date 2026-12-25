@@ -15,18 +15,27 @@ no proof.
   under the shank's and the holder's own discs, each lowered by its height
   above the tip. The converter passes `r` to `floor_at` so that a recipe
   cannot read the floor at the point by accident; a cutter radius that is
-  not a positive finite number is refused by name (`BAD_FOOTPRINT`). `None`
-  means "not proved".
-- With the proof, an entry goes from the clearance height straight down in
-  rapid over its first point, to `floor + gap`, but never under that first
+  not a positive finite number is refused by name (`BAD_FOOTPRINT`). `r`
+  must be the full radius of the tool that the plan was built for: the
+  entry does not keep its tool, so the converter cannot check it, and a
+  smaller `r` is a wrong proof. `None` means "not proved".
+- With the proof, an entry goes from the height the tool comes in at (the
+  clearance height, or the exit height of the level before when that is
+  higher) straight down in rapid over its first point, to `floor + gap`, but never under that first
   point and never under the stock top. The first point is the first
   approach point (at or above the stock top) or, for an entry with no
   approach (`Entry::led` allows one), its first descent point, which may be
   deep; the stock top bound keeps that rapid out of the stock too. The rest
-  of the way is fed, as before.
-- Without the proof, with `None`, with a floor that is not a finite number,
-  or when `floor + gap` is not under the clearance height, the descent is
-  fed from the clearance height as before. A gap that is not a positive
+  of the way down is fed, the approach included: over a proved column the
+  approach is never a rapid, even above the clearance height, so no rapid
+  goes under `floor + gap`.
+- A floor above the height the tool comes in at says that the column is
+  blocked there: the lateral rapid over it would already touch. The entry
+  is refused by name (`COLUMN_BLOCKED`) rather than written.
+- Without the proof, with `None` or with a floor that is not a finite
+  number, the descent is the one of `main`: fed from the height the tool
+  comes in at. With a proved floor whose `floor + gap` is not under that
+  height there is no rapid down, and the descent is fed from there. A gap that is not a positive
   finite number is refused by name (`BAD_FEED_GAP`).
 - The move rule of the module doc changes in one place: a rapid along the
   tool axis may go down only in the descent of an entry, to that height.
@@ -63,7 +72,9 @@ moves in this PR (no app output change, no stamp salt).
 operation gets faster with this PR alone. V2 Pocket and V2 Adaptive can
 pass a floor built from the simulated rest stock and the fixture boxes
 (`finishing3d::StockCeiling::cylinder_at` and `fixture::cylinder_hits_box`
-read the same things) in their own recipe PRs.
+read the same things) in their own recipe PRs. The work that is left is
+tracked in #8888: `links::relink`, the simulator's rapid checks, and the
+recipes that pass a floor.
 
 Before V2 Pocket passes a proof, `links::relink` (`pocket_v2_links.rs`)
 must learn the rapid down: `Hop::at` takes a hop only when its descent has
