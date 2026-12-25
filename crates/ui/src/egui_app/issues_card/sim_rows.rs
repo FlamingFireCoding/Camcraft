@@ -80,7 +80,7 @@ fn rows_of(sim: &SimClause, taken: &[String]) -> Vec<IssueRow> {
             None => format!("The post gate refuses: {p}. Nothing can be posted until it is fixed."),
         };
         let fix = sim.operation.clone().map_or(Fix::ShowChecks, Fix::Open);
-        out.push(IssueRow { level: Level::Failed, cause, fix, op: None });
+        out.push(IssueRow { level: Level::Failed, cause, fix, op: None, say: super::rows::Say::stops() });
     }
     if let Some(raw) = &sim.not_judged {
         // #8772: peel the missing-part sentence before asking whether the
@@ -98,7 +98,7 @@ fn rows_of(sim: &SimClause, taken: &[String]) -> Vec<IssueRow> {
             !probe.is_empty() && p.contains(probe)
         });
         if mentions_no_part {
-            out.push(IssueRow { level: Level::Note, cause: posting::NO_PART.to_owned(), fix: Fix::ShowChecks, op: None });
+            out.push(IssueRow { level: Level::Note, cause: posting::NO_PART.to_owned(), fix: Fix::ShowChecks, op: None, say: Default::default() });
         }
         if reason_already_in_the_refusal || rest.is_empty() {
             return out;
@@ -108,7 +108,7 @@ fn rows_of(sim: &SimClause, taken: &[String]) -> Vec<IssueRow> {
             taken.iter().any(|w| line.contains(w.as_str()) && !line.replace(w.as_str(), "").chars().any(char::is_alphanumeric));
         if !only_said_by_the_stock_row {
             let cause = format!("The stock simulation did not judge every line: {line}.");
-            out.push(IssueRow { level: Level::Note, cause, fix: Fix::ShowChecks, op: None });
+            out.push(IssueRow { level: Level::Note, cause, fix: Fix::ShowChecks, op: None, say: Default::default() });
         }
     }
     out

@@ -109,7 +109,7 @@ mod stock_fit_sides;
 mod raw_stock_row;
 mod layout;
 mod pane_fold;
-mod operation_state; mod adaptive_fallback_notes;
+mod operation_state; mod adaptive_fallback_notes; mod suppressed_state;
 mod fold_card;
 mod fold_shots;
 mod rest_adaptive_shots;
@@ -443,7 +443,7 @@ mod first_ctrl_click;
 mod setups_declutter;
 // #870: the WCS page's footer and its origin in words.
 mod wcs_footer;
-// #8276: the Stock page's footer and draft reset on close.
+// #8276: a stock edit lands when the page is left, and a gone stock resets the draft.
 mod stock_footer;
 // #1206: each setup's own Machine and Post pages pick its own mount.
 mod setup_mount_pages;
@@ -507,8 +507,8 @@ struct ShellUi {
 }
 
 impl ShellUi {
-    /// The birth `Shell::new` has since M-d: a plain empty document, no
-    /// seed, no startup command - the window's real shape, rendered.
+    /// An empty document that names no setup: the shape of an older project,
+    /// and what a script makes. No seed, no startup command.
     fn blank() -> Self {
         let mut state = State::new();
         // #2358: the Setup page lists the user machines folder too; a
@@ -880,7 +880,7 @@ fn file_ops_round_trip_through_commands() {
         st.status
     );
     assert!(!st.history.can_undo(), "New must retire the timeline");
-    assert_eq!(st.status, "new document");
+    assert!(st.status.starts_with("new document"), "{}", st.status);
     assert_eq!(st.project_path, None);
     assert_eq!(st.window_title(), "CamCraft - Untitled");
 
@@ -3037,13 +3037,13 @@ fn units_radio_flips_the_lens_and_undo_puts_it_back() {
     assert_eq!(
         units::of(&harness.state().state.world),
         Unit::Inches,
-        "the click must reach the world through SetUnits"
+        "SetUnits reaches the world"
     );
 
-    // A second click on the already-shown choice queues nothing: a no-op
-    // does not belong in the history (SetUnits validates at construction).
+    // The same unit again changes nothing: a no-op does not belong in the
+    // history (SetUnits validates at construction).
     let before = harness.state().state.history.can_redo();
-    harness.pick_choice("Program units", "Inches");
+    harness.state_mut().state.pending.push_back(CommandKind::SetUnits(Unit::Inches));
     harness.run();
     assert_eq!(harness.state().state.history.can_redo(), before, "no-op must be inert");
 

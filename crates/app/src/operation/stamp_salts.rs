@@ -63,6 +63,9 @@ pub(super) fn write(op: &Operation, salt_5678: bool, salt_5998: bool, salt_8063:
     }
     if lead_height_beside_an_item(op) {
         h.write(b"camcraft-contour-blocked-ring-lead-height-8902");
+        if !skip_8953() {
+            h.write(b"camcraft-contour-do-not-touch-lead-height-8953");
+        }
     }
 }
 
@@ -70,6 +73,10 @@ pub(super) fn write(op: &Operation, salt_5678: bool, salt_5998: bool, salt_8063:
 /// dive at the lead height again. A path cached before can cut the ridge under
 /// the lead-in together with a full stepdown. Which ring an item blocks needs
 /// the whole plan, so each contour with an item and a height is salted.
+///
+/// #8953: the same contours: the height no longer hides the stock under the
+/// lead-in. A path cached before can hold a rapid into stock, or a feed of two
+/// stepdowns, on each side.
 fn lead_height_beside_an_item(op: &Operation) -> bool {
     matches!(&op.params, OpParams::Contour { links, .. } if links.approach.lead_height > 0.0) && !op.area.do_not_touch.is_empty()
 }
@@ -90,6 +97,18 @@ thread_local! {
     static SKIP_8529: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Test seam (#8864): the same for the thin-rest salt.
     static SKIP_8864: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Test seam (#8953): the same for the lead-height salt.
+    static SKIP_8953: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn skip_8953() -> bool {
+    SKIP_8953.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn skip_8953() -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -147,6 +166,10 @@ mod contour_ring_start_8529_tests;
 #[cfg(test)]
 #[path = "stamp_8864_tests.rs"]
 mod contour_thin_rest_8864_tests;
+
+#[cfg(test)]
+#[path = "stamp_8953_tests.rs"]
+mod contour_lead_height_8953_tests;
 
 #[cfg(test)]
 mod tests {

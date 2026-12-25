@@ -196,8 +196,7 @@ mod tool_holder_picker;
 mod tool_cutter_page;
 mod tool_cutter_params;
 mod setup_wcs_pick;
-// #870: the WCS page's footer (Set origin beside Close) and origin line.
-mod wcs_footer;
+mod wcs_footer; mod wcs_lathe_zero;
 // #343: a setup's own node pages (settings, machine, post, fixtures, tools).
 mod agie_inspection;
 mod setup_pages;
@@ -224,6 +223,7 @@ mod model_align_row;
 mod tilt_pick_row; // #6918: the Tilted plane group's Pick a face row.
 mod setup_plane_pick;
 mod setup_axis_pick;
+mod setup_commit;
 mod setup_orient_pick;
 // #555: the Setups page's lay-on-three-points row.
 mod setup_points_pick;
@@ -319,7 +319,7 @@ mod setup_file_drop;
 mod view_notices;
 // #343: the browser tree, split from panes (rows / pane / operation menu).
 pub(crate) mod browser_tree;
-pub(crate) mod browser_kit; mod browser_live;
+pub(crate) mod browser_kit; mod browser_live; mod browser_state;
 mod browser_kit_fonts;
 pub(crate) mod tree_rows;
 // #155: Pause / Home entry rows and their menu.

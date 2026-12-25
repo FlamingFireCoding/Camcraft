@@ -162,7 +162,7 @@ mod kernel_budget;
 mod kernel_parts;
 mod kernel_region;
 mod ring_fill;
-pub(crate) mod ring_feed;
+pub mod ring_feed;
 mod ring_links;
 mod ring_side;
 mod pocket;
