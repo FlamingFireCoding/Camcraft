@@ -88,7 +88,7 @@ fn plan_in(model: &[Triangle], keep: Option<&Keepout>) -> Result<LeadPlan, Strin
     let b = basis(&ax).map_err(|e| e.to_string())?;
     let c = AxisControl::default();
     let bx = boxes(model);
-    let read = LeadRead { lead: LINE, hop: HOP, model: (model, &bx), tol: 0.01, column: None, reach: None };
+    let read = LeadRead { lead: LINE, hop: HOP, model: (model, &bx), tol: 0.01, column: None, reach: None, off: None };
     let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0).named("Rotary Guided").keeping(keep);
     let pass = ring();
     e.aim(&pass).map_err(|e| e.to_string())?;
@@ -118,7 +118,7 @@ fn the_move_across_rides_the_hop_cylinder_and_the_plunge_comes_down_the_join_rad
     let ax = axis();
     let b = basis(&ax).unwrap();
     let c = AxisControl::default();
-    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None };
+    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None, off: None };
     let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0);
     let pass = ring();
     let end = pass[pass.len() - 1];
@@ -154,7 +154,7 @@ fn plan_out(model: &[Triangle], keep: Option<&Keepout>) -> Result<LeadPlan, Stri
     let b = basis(&ax).map_err(|e| e.to_string())?;
     let c = AxisControl::default();
     let bx = boxes(model);
-    let read = LeadRead { lead: LINE, hop: HOP, model: (model, &bx), tol: 0.01, column: None, reach: None };
+    let read = LeadRead { lead: LINE, hop: HOP, model: (model, &bx), tol: 0.01, column: None, reach: None, off: None };
     let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0).named("Rotary Guided").keeping(keep);
     let pass = ring();
     let end = pass[pass.len() - 1];
@@ -197,7 +197,7 @@ fn open_in(model: &[Triangle]) -> Result<LeadPlan, String> {
     let b = basis(&ax).map_err(|e| e.to_string())?;
     let c = AxisControl::default();
     let bx = boxes(model);
-    let read = LeadRead { lead: LONG, hop: HOP, model: (model, &bx), tol: 0.01, column: Some(Body::of(&stub())), reach: None };
+    let read = LeadRead { lead: LONG, hop: HOP, model: (model, &bx), tol: 0.01, column: Some(Body::of(&stub())), reach: None, off: None };
     let mut e = Emitter::new(&ax, &b, &c, R, CLEAR, 500.0, 200.0);
     let pass = ring();
     e.aim(&pass).map_err(|e| e.to_string())?;
@@ -227,7 +227,7 @@ fn a_tangent_line_whose_ends_stand_over_the_join_but_whose_middle_dips_under_it_
     let ax = axis();
     let b = basis(&ax).unwrap();
     let c = AxisControl::default();
-    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None };
+    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None, off: None };
     let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0);
     let t = Point3::new(0.0, 0.1_f64.sin(), 0.1_f64.cos());
     let pass: Vec<Point3> = (0..3).map(|k| Point3::new(0.0, 9.0 + 0.5 * f64::from(k) * t.y, 0.5 * f64::from(k) * t.z)).collect();
@@ -262,7 +262,7 @@ fn a_tangent_line_out_whose_end_stands_over_the_join_but_whose_middle_dips_under
     let ax = axis();
     let b = basis(&ax).unwrap();
     let c = AxisControl::default();
-    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None };
+    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None, off: None };
     let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0);
     let t = Point3::new(0.0, -0.1_f64.sin(), 0.1_f64.cos());
     let at = |k: f64| Point3::new(0.0, 9.0 + 0.5 * k * t.y, 0.5 * k * t.z);

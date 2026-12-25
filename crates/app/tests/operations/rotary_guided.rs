@@ -26,6 +26,8 @@ mod chuck_past_end;
 mod golden;
 #[path = "rotary_guided/grbl.rs"]
 mod grbl;
+#[path = "rotary_guided/housing_past_end.rs"]
+mod housing_past_end;
 #[path = "rotary_guided/leads.rs"]
 mod leads;
 #[path = "rotary_guided/refusals.rs"]

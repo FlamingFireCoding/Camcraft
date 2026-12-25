@@ -1,6 +1,6 @@
 //! #8079: the axial reach of a tangent arc or tangent line lead.
 
-use super::{End, Reach, floor, steel_past};
+use super::{End, Reach, floor, steel_ends, steel_past};
 use crate::geometry::Point3;
 use crate::multiaxis::RotaryLead;
 use crate::multiaxis::axis::Axis;
@@ -121,11 +121,106 @@ fn steel_within_a_lead_s_reach_past_an_end_holds_it() {
     assert_eq!((held.lo.1, held.hi.1), (End::Steel, End::Free));
     let arc = RotaryLead::TangentArc { radius: 1.0 };
     let e = held.holds(arc, 2.0, [-16.5]).unwrap_err();
-    for want in ["0.500 mm past the model's end, where tagged workholding stands within a lead's reach past it at -16.000 mm", "a lead stays within the part's axial ends"] {
+    for want in ["0.500 mm past the model's end, where workholding (a tagged fixture or the machine table) stands within a lead's reach past it at -16.000 mm", "a lead stays within the part's axial ends"] {
         assert!(e.contains(want), "{want:?} not in {e}");
     }
     assert!(held.holds(arc, 2.0, [16.5]).is_ok(), "the free high end still lets the half circle's reach");
     // A stated stock past the end reads as held first; a window first of all.
     assert_eq!(Reach::stated((-16.0, 16.0), (-16.0, 16.0), Some((-30.0, 16.0)), (true, false)).lo.1, End::Held);
     assert_eq!(Reach::stated((-16.0, 16.0), (-10.0, 16.0), None, (true, false)).lo.1, End::Window);
+}
+
+/// A ball R 2 on a shank R 3 (flute 10, shank 20) in a holder R 10, 30
+/// long: its widest radius is 10, its top 60 mm over the tip.
+fn stack_tool() -> crate::tools::Tool {
+    let mut t = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0600-4FL").map(|(_, t)| t).expect("catalog tool");
+    (t.diameter, t.shank_d, t.holder_d, t.flute_len, t.shank_len, t.holder_len) = (4.0, 6.0, 20.0, 10.0, 20.0, 30.0);
+    t
+}
+
+/// Round 4 (S3): the steel window's every term, pinned by a chuck and a
+/// plate just inside and just outside it. Hop R 14, plunge from R 20,
+/// model -16..16 along X: axially `0.5 * 14 + 10 = 17` past the end, out
+/// from the axis `hypot(20 + 60, 10) = 80.623`; with the spindle housing
+/// (R 40, its top 120 over the tip) `7 + 40 = 47` and `hypot(140, 40)`;
+/// a 5 mm shift stands the body `hypot(80, 15)` out.
+#[test]
+fn the_steel_window_is_half_the_hop_plus_the_widest_band_along_and_the_whole_stack_out() {
+    let ax = Axis { origin: Point3::new(0.0, 0.0, 0.0), dir: Point3::new(1.0, 0.0, 0.0) };
+    let t = stack_tool();
+    let ends = |steel: &[(Point3, Point3)], stack: Option<(f64, f64)>, shift: f64| steel_ends(&ax, steel, (-16.0, 16.0), (14.0, 20.0), &t, (stack, shift)).0;
+    let chuck = |face: f64| [(Point3::new(-200.0, -14.0, -14.0), Point3::new(face, 14.0, 14.0))];
+    let plate = |top: f64| [(Point3::new(-20.0, -50.0, -400.0), Point3::new(-16.5, 50.0, top))];
+    // Along the axis: half the hop plus the widest radius (MW, MA).
+    assert!(ends(&chuck(-16.0 - 17.0 + 0.01), None, 0.0), "a chuck 0.01 inside the axial window");
+    assert!(!ends(&chuck(-16.0 - 17.0 - 0.01), None, 0.0), "a chuck 0.01 beyond it");
+    // Out from the axis: the plunge cylinder plus the whole tool (MR).
+    let out = 80.0_f64.hypot(10.0);
+    assert!(ends(&plate(-out + 0.01), None, 0.0), "a plate 0.01 inside the radial window");
+    assert!(!ends(&plate(-out - 0.01), None, 0.0), "a plate 0.01 beyond it");
+    // The lateral shift stands the body farther out.
+    let shifted = 80.0_f64.hypot(15.0);
+    assert!(ends(&plate(-shifted + 0.01), None, 5.0) && !ends(&plate(-shifted - 0.01), None, 5.0), "the shift's window");
+    // Round 4 (B1): the spindle housing the gate sweeps widens both terms.
+    let housing = Some((40.0, 120.0));
+    assert!(ends(&chuck(-16.0 - 47.0 + 0.01), housing, 0.0), "a chuck 0.01 inside the housing's axial reach");
+    assert!(!ends(&chuck(-16.0 - 47.0 - 0.01), housing, 0.0), "a chuck 0.01 beyond it");
+    let tall = 140.0_f64.hypot(40.0);
+    assert!(ends(&plate(-tall + 0.01), housing, 0.0) && !ends(&plate(-tall - 0.01), housing, 0.0), "the housing's radial reach");
+    // A stack narrower and shorter than the tool reads the tool.
+    assert!(ends(&chuck(-16.0 - 17.0 + 0.01), Some((1.0, 1.0)), 0.0) && ends(&plate(-out + 0.01), Some((1.0, 1.0)), 0.0));
+}
+
+/// Round 4 (S3, MS): the gap from the axis to a box is read at its least
+/// over the window, not only at the window's ends. Along the diagonal
+/// axis the box's nearest station is mid-span: 5 mm off there, 5.59 at
+/// either end of its span.
+#[test]
+fn the_steel_gap_is_read_at_its_least_inside_the_window() {
+    let h = 0.5_f64.sqrt();
+    let ax = Axis { origin: Point3::new(0.0, 0.0, 0.0), dir: Point3::new(h, 0.0, h) };
+    let plate = [(Point3::new(5.0, 5.0, 0.0), Point3::new(15.0, 6.0, 20.0))];
+    assert!(steel_past(&ax, &plate, 0.0, 1.0, (40.0, 5.3)), "5 mm off at station 14.1");
+    assert!(!steel_past(&ax, &plate, 0.0, 1.0, (40.0, 4.9)), "never nearer than 5 mm");
+}
+
+/// Round 4 (S2): under a lean a lead's body may stand past a strict end
+/// no farther than lead-off's body does; within the end, anywhere; a
+/// free end is read by `holds` alone; the half circle is not read.
+#[test]
+fn a_leaned_lead_s_body_past_a_strict_end_stays_within_lead_off_s() {
+    let reach = Reach::model((0.0, 40.0));
+    let line = RotaryLead::TangentLine { length: 6.0 };
+    // Lead-off's body reaches stations -9 to 41: 9 mm past the low end, 1 past the high.
+    let off = (-9.0, 41.0);
+    let e = reach.body_holds(line, [(1.5, 11.0, 3.0)], off).unwrap_err();
+    for want in ["the 6.000 mm tangent line lead's tool body reaches 9.500 mm past the model's end at 0.000 mm", "0.500 mm farther than lead-off's body"] {
+        assert!(e.contains(want), "{want:?} not in {e}");
+    }
+    assert!(reach.body_holds(line, [(2.0, 11.0, 3.0), (20.0, 11.0, 3.0), (38.0, 1.0, 3.0)], off).is_ok(), "as far as lead-off's");
+    let e = reach.body_holds(line, [(38.5, 1.0, 3.0)], off).unwrap_err();
+    assert!(e.contains("1.500 mm past the model's end at 40.000 mm, 0.500 mm farther"), "{e}");
+    // Lead-off's body within the end: the lead's may reach the end, no farther.
+    assert!(reach.body_holds(line, [(39.0, 0.5, 1.0)], (1.0, 39.0)).is_ok(), "within the high end");
+    assert!(reach.body_holds(line, [(39.5, 0.5, 1.0)], (1.0, 39.0)).unwrap_err().contains("0.500 mm past the model's end at 40.000 mm"));
+    let free = Reach::stated((0.0, 40.0), (0.0, 40.0), None, (false, false));
+    assert!(free.body_holds(line, [(-1.0, 11.0, 3.0)], off).is_ok(), "a free end is the half circle's law");
+    assert!(reach.body_holds(RotaryLead::Tangential { radius: 1.0 }, [(-1.0, 11.0, 3.0)], off).is_ok());
+    assert!(reach.body_holds(line, [(f64::NAN, 1.0, 1.0)], off).is_err(), "a reach that does not read is refused");
+}
+
+/// Round 4 (S2): how far the body stands along the axis past its ball
+/// centre - upright, its widest rim; leaned 10 degrees, the holder's rim
+/// at the end of the holder the lean swings that way.
+#[test]
+fn the_body_stands_ahead_of_its_centre_by_its_rims_at_their_ends() {
+    let body = super::super::Body::of(&stack_tool());
+    let d = Point3::new(1.0, 0.0, 0.0);
+    let back = Point3::new(-1.0, 0.0, 0.0);
+    assert!((body.ahead(2.0, [0.0, 0.0, 1.0], d) - 10.0).abs() < 1e-12, "upright: the holder's R 10");
+    let (s, c) = (10.0_f64.to_radians().sin(), 10.0_f64.to_radians().cos());
+    let u = [-s, 0.0, c];
+    assert!((body.ahead(2.0, u, d) - (28.0 * -s + 10.0 * c)).abs() < 1e-12, "toward the lean: the holder's foot");
+    assert!((body.ahead(2.0, u, back) - (58.0 * s + 10.0 * c)).abs() < 1e-12, "away: the holder's top");
+    assert!((body.ahead(2.0, [1.0, 0.0, 0.0], d) - 58.0).abs() < 1e-12, "along the axis: the top over the centre");
 }

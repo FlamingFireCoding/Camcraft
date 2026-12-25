@@ -238,3 +238,58 @@ fn a_tangent_arc_past_the_groove_s_end_keeps_the_lift_and_names_the_model_s_end(
     // The leads away from the ends are written.
     assert!(on.notes.iter().any(|n| n.contains("tangent arc leads of 1.000 mm radius") && !n.contains("- 0 lead-ins")), "{:?}", on.notes);
 }
+
+/// The tool body's farthest reach past the low and the high end of
+/// `lo..hi` along world Z, at each move's pose: the ball, then the rim of
+/// each band of `ball(2.0)` (flute and shank R 1 to 60 mm, holder R 10 to
+/// 80 mm over the tip) at its two ends.
+fn body_past(path: &Toolpath, (lo, hi): (f64, f64)) -> (f64, f64) {
+    let bands = [(0.0, 30.0, 1.0), (30.0, 60.0, 1.0), (60.0, 80.0, 10.0)];
+    let mut out = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for m in &path.moves {
+        let (Some(c), Some(u)) = (center_of(m, BALL_R), m.axis) else { continue };
+        let s = (1.0 - u[2] * u[2]).max(0.0).sqrt();
+        out = (out.0.max(lo - (c.z - BALL_R)), out.1.max(c.z + BALL_R - hi));
+        for (a, b, w) in bands {
+            for t in [a, b] {
+                let z = c.z + (t - BALL_R) * u[2];
+                out = (out.0.max(lo - (z - w * s)), out.1.max(z + w * s - hi));
+            }
+        }
+    }
+    out
+}
+
+/// #8079 round 4 (the pre-review's S2): leaned 10 degrees on a 5-axis
+/// machine, the tool's body stands along the axis past its ball centre by
+/// more than its radius, so the 6 and 10 mm tangent lines off the groove,
+/// whose centres keep within its ends, carried the body 0.149 and 0.179
+/// mm farther past the low end than lead-off's body. A lead whose tilted
+/// body would stand past a strict end farther than lead-off's does is not
+/// written, by name; the rest are.
+#[test]
+fn a_leaned_tangent_line_whose_body_would_reach_past_the_groove_s_end_farther_than_lead_off_keeps_the_plunge() {
+    let (facets, chains) = (groove(N_CIRC, TURNS, 0.0), root_pair(N_CIRC, TURNS, 0.0));
+    let span = facets.iter().flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
+    let tool = ball(2.0);
+    let lean = AxisControl { lead_deg: 10.0, lag_deg: 0.0, max_tilt_deg: None };
+    let run = |lead| {
+        let mut q = params(&tool, Some(0.9));
+        (q.pass_lead, q.clearance, q.retract, q.lean_about_axis) = (lead, 14.0, None, false);
+        rotary_flow(&chains, &facets, &stated_axis(), &q, &lean).unwrap()
+    };
+    let off = body_past(&run(RotaryLead::None), span);
+    let mut named = 0;
+    for length in [6.0, 10.0] {
+        let on = run(RotaryLead::TangentLine { length });
+        no_gouge(&on, &facets, BALL_R);
+        let got = body_past(&on, span);
+        assert!(got.0 <= off.0 + 1e-9 && got.1 <= off.1.max(0.0) + 1e-9, "line {length}: body past the ends {got:?}, lead-off {off:?}");
+        named += on.notes.iter().filter(|n| n.contains("tangent line lead's tool body reaches") && n.contains("farther than lead-off's body")).count();
+    }
+    assert!(named > 0, "the leads the body law stands down are named");
+    // A 1 mm line's body stays within lead-off's: its leads are written as before.
+    let one = run(RotaryLead::TangentLine { length: 1.0 });
+    assert!(!one.notes.iter().any(|n| n.contains("tool body reaches")), "{:?}", one.notes);
+    assert!(one.notes.iter().any(|n| n.contains("tangent line leads of 1.000 mm length - 4 lead-ins and 4 lead-outs written")), "{:?}", one.notes);
+}

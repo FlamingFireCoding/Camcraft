@@ -34,6 +34,17 @@ pub(super) struct Ctx<'a> {
     /// The "Do not touch" items (#7407), in the generation frame.
     pub avoid: Option<&'a crate::verify::AvoidSpec>,
     pub work: &'a super::rotary_traverse::Work<'a>,
+    /// The widest radius and the top over the tip of the steel stack the
+    /// post gate sweeps against `work`'s workholding ([`stack_of`]).
+    pub steel_stack: Option<(f64, f64)>,
+}
+
+/// #8079 round 4 (B1): the widest radius and the top over the tip of the
+/// band stack the post gate's workholding laws sweep (`verify::steel_stack`:
+/// shank, holder, the spindle housing the setup's machine states, flute),
+/// so that the kernel's steel read is an upper bound of the gate's.
+pub(super) fn stack_of(bands: &[crate::verify::SteelBand]) -> Option<(f64, f64)> {
+    (!bands.is_empty()).then(|| bands.iter().fold((0.0_f64, 0.0_f64), |(w, t), b| (w.max(b.r), t.max(b.hi))))
 }
 
 /// The guided seed (#6462): Rotary Flow's pace and heights - a ball
@@ -145,6 +156,7 @@ pub(super) fn generate(params: &OpParams, chains: Vec<Vec<Point3>>, cx: &Ctx<'_>
         window: axial_window.map(|w| kernel_window(w, &ax, cx.wcs_origin)),
         stock: cx.stock,
         steel: &steel,
+        steel_stack: cx.steel_stack,
         min_lead: None,
         agree_deg: None,
         max_passes: None,

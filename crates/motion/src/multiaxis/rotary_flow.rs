@@ -286,7 +286,7 @@ pub(super) fn flow_core(
         .filter(|s| !s.is_empty())
         .map(|s| rotary_flow_unwrap::mesh_radius(ax, s).max(rho_mesh));
     let mut emit = Emitter::new(ax, &basis, c, r, p.clearance, p.feed, p.plunge_feed).with_stock(stock_rho).leaning_about(p.lean_about_axis);
-    let mut ld = Leads::new(p.pass_lead, (facets, &boxes), hop, tol_chord, "Rotary Flow").with_column(Body::of(p.tool).leaving(leave)); // #7985
+    let mut ld = Leads::new(p.pass_lead, (facets, &boxes), hop, tol_chord, "Rotary Flow").with_column(Body::of(p.tool).leaving(leave)).against(ax, r, super::rotary_lead_drive::flow_lead_off(chains, facets, stock, ax, p, c, air, (memo, leave)).as_ref()); // #7985, #8079 round 4: a leaned lead's body
     let air = air.map(|s| Air::new(ax, &basis, s, c));
     let mut cur = Cursor { opened: false, prev_last: None };
     let mut prev_dir: Option<(f64, f64)> = None;

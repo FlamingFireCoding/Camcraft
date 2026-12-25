@@ -3117,6 +3117,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 retract: hl.retract,
                 avoid: avoid_spec.as_ref(),
                 work: &work,
+                steel_stack: super::rotary_guided_arm::stack_of(&verify::steel_stack(&steel_geom, &holder, spindle)),
             };
             (region, super::rotary_guided_arm::generate(&params, chains, &cx)?)
         }

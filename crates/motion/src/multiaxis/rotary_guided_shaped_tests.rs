@@ -53,6 +53,7 @@ fn params(t: &Tool, stepover: f64) -> RotaryGuidedParams<'_> {
         window: None,
         stock: None,
         steel: &[],
+        steel_stack: None,
         min_lead: None,
         agree_deg: None,
         max_passes: None,

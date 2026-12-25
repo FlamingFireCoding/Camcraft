@@ -71,6 +71,10 @@ pub(in crate::multiaxis) struct LeadRead<'m> {
     /// The axial span a tangent arc or line stays within (#8079); the
     /// driver states it before the first such lead is planned.
     pub reach: Option<Reach>,
+    /// #8079 round 4 (S2): the lowest and the highest station the body
+    /// of the same program with the lead off reaches along the axis, when
+    /// leaning (`Leads::against`); `None` reads lead-off's body at the join.
+    pub off: Option<(f64, f64)>,
 }
 
 impl Emitter<'_> {
@@ -98,6 +102,7 @@ impl Emitter<'_> {
         let across = self.across_to(l.lead, c0, top, pts.first().copied(), cyl)?;
         let path: Vec<Point3> = across.iter().chain(&pts).copied().collect();
         self.within(l, c0, &path, &path)?;
+        self.body_within(l, c0, &path, &[pose])?; // #8079 round 4
         let mut chain = Vec::with_capacity(pts.len() + across.len() + 3);
         chain.push((top, air));
         // #7342: leaning, the tool turns at `top`, in the air (`lead`).
@@ -161,6 +166,7 @@ impl Emitter<'_> {
         }
         let path: Vec<Point3> = std::iter::once(last).chain(pts.iter().copied()).collect();
         self.within(l, last, &pts, &path)?;
+        self.body_within(l, last, &pts, &[pose, top_pose])?; // #8079 round 4
         let mut chain = Vec::with_capacity(pts.len() + 2);
         chain.push((last, pose));
         chain.extend(pts.iter().map(|&q| (q, pose)));
@@ -234,6 +240,25 @@ impl Emitter<'_> {
         }
         let low = path.windows(2).map(|w| self.off_axis(w[0], w[1]));
         floor(l.lead, self.off_axis(join, join), low)
+    }
+
+    /// #8079 round 4 (S2): leaning, the body of a tangent arc or line at
+    /// `pts`, held at each of `poses` (a lead-out's last move blends into
+    /// the retract's pose), stands past a strict end no farther than the
+    /// body of the program with the lead off does (`l.off`), or, unread,
+    /// than lead-off's body at the `join` under the same poses
+    /// ([`Reach::body_holds`]). Not leaning, nothing is read here: the
+    /// body stands about the centre as it does on the pass.
+    fn body_within(&self, l: LeadRead<'_>, join: Point3, pts: &[Point3], poses: &[[f64; 3]]) -> Result<(), String> {
+        let Some(reach) = l.reach.filter(|_| self.tilted()) else {
+            return Ok(());
+        };
+        let d = self.ax.dir;
+        let ahead = |u: [f64; 3], s: f64| l.column.map_or(self.r, |b| b.ahead(self.r, u, scale(d, s)));
+        let ks: Vec<(f64, f64)> = poses.iter().map(|&u| (ahead(u, -1.0), ahead(u, 1.0))).collect();
+        let v = |q: Point3| cyl_of(self.ax, self.basis, q).0;
+        let off = l.off.unwrap_or_else(|| ks.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &(lo, hi)| (a.min(v(join) - lo), b.max(v(join) + hi))));
+        reach.body_holds(l.lead, pts.iter().flat_map(|&q| ks.iter().map(move |&(lo, hi)| (v(q), lo, hi))), off)
     }
 
     /// The least distance from the axis line of the straight move `a`

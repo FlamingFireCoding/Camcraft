@@ -26,7 +26,7 @@ use crate::common::twisted_bar::{self, guided, hand_change};
 /// The bar's low end, mm along X.
 const END: f64 = -16.0;
 /// The note's words for an end held by steel.
-const STEEL: &str = "past the model's end, where tagged workholding stands within a lead's reach past it at -16.000 mm";
+const STEEL: &str = "past the model's end, where workholding (a tagged fixture or the machine table) stands within a lead's reach past it at -16.000 mm";
 
 fn with_lead(lead: RotaryLead) -> OpParams {
     let mut p = guided(0.0, None);

@@ -62,13 +62,32 @@
   workholding - the chuck, a fixture, the boxes the post gate's steel laws
   read, turning and fixed - standing within a lead's reach past a model
   end holds that end though no stock is stated there
-  (`rotary_lead_reach::steel_past`). The reach is read generously: along
-  the axis, half the hop (a lead's ball centre reaches less) plus the
-  tool's widest radius; out from the axis, the hop plus the tool's whole
-  length. So a chuck tagged 3.5 mm past a flush bar's end refuses the
-  tangent leads at that end by name, the passes keep their plunge and
-  lift there, and the op posts where lead-off posts; before, the leads
-  were planned into the chuck and the post gate refused the whole op.
+  (`rotary_lead_reach::steel_past`). The window is an upper bound of what
+  the gate sweeps there (round 4's blocker: it left out the spindle
+  housing). It reads the gate's own band stack (`verify::steel_stack`:
+  shank, holder, the spindle housing the setup's machine states, flute),
+  or the tool where that is wider or taller: along the axis, half the hop
+  (a lead's ball centre reaches less) plus the stack's widest radius; out
+  from the axis, the plunge cylinder plus the stack's top over the tip,
+  beside the radial by its widest radius and the lateral shift
+  (`hypot(clear + top, wide + |shift|)`). So a chuck tagged 3.5 mm past a
+  flush bar's end refuses the tangent leads at that end by name, the
+  passes keep their plunge and lift there, and the op posts where
+  lead-off posts; before, the leads were planned into the chuck and the
+  post gate refused the whole op. On a machine that states its spindle
+  body (80 x 60 mm), a block 40.7 mm past the bar's end - out of the
+  tool's reach, inside the housing's - holds that end the same way;
+  before, the housing struck it (129 / 53 problems) and the op was
+  refused. The gate's smoothing growth of the boxes is within the
+  window's slack (half the join's radius along the axis, the ball radius
+  out from it). The steel set is every box the gate reads, the machine
+  table included (the note says "a tagged fixture or the machine table"),
+  and it is read about the axis as if it turned: a fixed block under the
+  whole bar holds both ends, so on such a setup every tangent lead stands
+  down to lead-off's program (safe, never a strike; a finer read of fixed
+  steel is left for later). The op's stamp does not carry the steel or the
+  housing, as for every kind (the M2.3 law: the post gate re-reads them
+  live), so a cached program is never posted past a moved fixture.
   Rejected: the post gate as the only guard (a whole-op refusal where the
   lead-off fallback is at hand). The floor, the swept-ball proof, the tool column, the keep-out
   and the hop fit read the lead past the end as everywhere else. Chosen
@@ -81,9 +100,22 @@
   one station, so its leads cannot reach an end; a helical pass (a
   groove) also runs along the axis, so its leads at the first and last
   turns can, and they are bounded the same way (a 1 mm tangent arc off
-  the groove's pass 1 is refused, 0.164 mm past the model's end). The
-  half circle is not read by this law: its reach is bounded by the hop
-  fit, and its program stays main's, bit for bit.
+  the groove's pass 1 is refused, 0.164 mm past the model's end). Under
+  a lean the ball centre is not the whole tool: the tilted body stands
+  along the axis past its centre by more than its radius, so a lead whose
+  centres keep within an end can still carry the body past it (round 4:
+  leaned 10 degrees on 5 axes, the groove's 6 and 10 mm lines reached
+  0.149 / 0.179 mm farther past the low end than lead-off's body). So
+  leaning, a tangent arc or line's body - the ball and each band's rim at
+  the lead's pose - may stand past a strict end no farther than the body
+  of the same program with the lead off does (read once from that
+  program, `rotary_lead_drive::flow_lead_off`); a lead that would is not
+  written, by name (`Reach::body_holds`). Rejected: lead-off's body at
+  the join alone as the bound (it stood down every 1 mm line on the
+  leaned groove though the program's own body reaches farther); a body
+  read with no lean (the body stands about the centre as on the pass).
+  The half circle is not read by this law: its reach is bounded by the
+  hop fit, and its program stays main's, bit for bit.
 - **No tangent arc or line dives under its join** (the round 2
   pre-review's blocker). Inside the part, a pass that starts or ends on
   the rounded edge of an air gap has a tangent that points in toward the

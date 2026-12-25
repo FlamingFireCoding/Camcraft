@@ -272,6 +272,20 @@ impl Body {
         Body { cutter: Cutter { corner_r: r, ..Cutter::flat(&g) }, leave: 0.0 }
     }
 
+    /// #8079 round 4: how far the body stands past its ball centre (ball
+    /// radius `r`) along the unit `d` while the tool's axis is the unit
+    /// `u`: the ball, then each band's rim (flute, shank, holder) at its
+    /// two ends, a band of radius `w` from `a` to `b` over the tip standing
+    /// `(t - r) u.d + w |d x u|` along `d` at height `t`.
+    pub(in crate::multiaxis) fn ahead(&self, r: f64, u: [f64; 3], d: Point3) -> f64 {
+        let c = &self.cutter;
+        let a = u[0] * d.x + u[1] * d.y + u[2] * d.z;
+        let s = (1.0 - a * a).max(0.0).sqrt();
+        let (fl, sh) = (c.flute_len, c.flute_len + c.shank_len);
+        let bands = [(0.0, fl, c.radius), (fl, sh, c.shank_radius), (sh, sh + c.holder_len, c.holder_radius)];
+        bands.iter().flat_map(|&(lo, hi, w)| [lo, hi].map(|t| (t - r) * a + w * s)).fold(r, f64::max)
+    }
+
     /// The column read of one lead (`rotary_lead_column`): `chain` the
     /// ball centres of radius `r` in the order the tool runs them with
     /// the pose held at each, `hop` the link cylinder's radius (a chain

@@ -72,8 +72,9 @@ pub(in crate::multiaxis) enum End {
     /// Rotary Guided's model end with no stock stated past it: a lead
     /// may reach past it as far as the half circle at its join does.
     Free,
-    /// The model's end, no stock stated past it, but tagged workholding
-    /// (a chuck, a fixture) standing within a lead's reach past it
+    /// The model's end, no stock stated past it, but workholding (a
+    /// tagged chuck or fixture, or the machine table) standing within a
+    /// lead's reach past it
     /// ([`steel_past`]): strict, as a held end.
     Steel,
 }
@@ -85,7 +86,7 @@ impl End {
             End::Held => "the model's end, where the stock is held past it",
             End::Window => "the stated axial window's end",
             End::Free => "the model's free end",
-            End::Steel => "the model's end, where tagged workholding stands within a lead's reach past it",
+            End::Steel => "the model's end, where workholding (a tagged fixture or the machine table) stands within a lead's reach past it",
         }
     }
 }
@@ -160,6 +161,48 @@ impl Reach {
             what.words()
         ))
     }
+
+    /// #8079 round 4 (S2): under a lean the tool's body stands along the
+    /// axis past its ball centre by more than its radius, so a lead whose
+    /// centres keep within a strict end can still carry the body past it.
+    /// Each read is `(v, lo, hi)`: a ball centre's station, and how far
+    /// the body stands past it toward the low and the high end at its
+    /// pose (`Body::ahead`). Past a strict end the lead's body may stand
+    /// no farther than lead-off's body does - `off`, the lowest and the
+    /// highest station it reaches; within the end it may stand anywhere.
+    /// A free end is read by [`Self::holds`] alone. The reason names the
+    /// end and both reaches.
+    pub(in crate::multiaxis) fn body_holds(&self, lead: RotaryLead, reads: impl IntoIterator<Item = (f64, f64, f64)>, off: (f64, f64)) -> Result<(), String> {
+        if !matches!(lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
+            return Ok(());
+        }
+        // A reach that does not read poisons its end (`f64::max` would drop it).
+        let top = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) };
+        let got = reads
+            .into_iter()
+            .map(|(v, lo, hi)| (self.lo.0 - (v - lo), v + hi - self.hi.0))
+            .fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(a, b), (l, h)| (top(a, l), top(b, h)));
+        let was = (self.lo.0 - off.0, off.1 - self.hi.0);
+        for (g, w, (e, what)) in [(got.0, was.0, self.lo), (got.1, was.1, self.hi)] {
+            if what == End::Free {
+                continue;
+            }
+            if g.is_nan() || w.is_nan() {
+                return Err(format!("the {} lead's tilted body does not read an axial reach", lead.name()));
+            }
+            if g > w.max(0.0) + EPS {
+                return Err(format!(
+                    "under the lean the {:.3} mm {} lead's tool body reaches {g:.3} mm past {} at {e:.3} mm, \
+                     {:.3} mm farther than lead-off's body - a lead's body stays within lead-off's reach past a strict end",
+                    lead.size().unwrap_or(0.0),
+                    lead.name(),
+                    what.words(),
+                    g - w.max(0.0)
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// #8079 (round 2's blocker): every move of a tangent arc or line lead,
@@ -197,20 +240,44 @@ fn depth(d: f64) -> String {
 
 /// #8079 round 3 (B1): whether tagged workholding `steel` stands within
 /// a lead's reach past the low and the high model end of `model` - its
-/// span along `ax` - for a lead under the hop cylinder `hop` cut with
-/// `tool`. A lead's ball centre reaches past a free end less than half
-/// the hop (`0.5 * (hop - rho)`, `rho > 0`), and the tool's body stands
-/// its widest radius further along the axis; the body runs out from the
-/// axis no farther than the hop plus the tool's whole length. Steel
-/// inside that reach holds the end.
-pub(in crate::multiaxis) fn steel_ends(ax: &Axis, steel: &[(Point3, Point3)], model: (f64, f64), hop: f64, tool: &crate::tools::Tool) -> (bool, bool) {
+/// span along `ax` - for a lead under the hop cylinder `hop`, plunging
+/// from no farther out than `clear`, cut with `tool`. Round 4 (B1): the
+/// whole steel stack the post gate sweeps - tool, holder and the spindle
+/// housing the machine states - stands in for the tool where it is wider
+/// or taller: `stack` is its widest radius and its top over the tip
+/// (`None` reads the tool alone), and `shift` the lateral tool shift.
+///
+/// A lead's ball centre reaches past a free end less than half the hop
+/// (`0.5 * (hop - rho)`, `rho > 0`), and the stack stands at most its
+/// widest radius further along the axis (the Guided tool is never
+/// tilted). Out from the axis the stack stands no farther than its top
+/// over a centre at `clear`, beside the radial by its widest radius plus
+/// the shift: `hypot(clear + top, wide + |shift|)`. Steel inside that
+/// window holds the end, so the window is an upper bound of all the
+/// gate reads there.
+pub(in crate::multiaxis) fn steel_ends(
+    ax: &Axis,
+    steel: &[(Point3, Point3)],
+    model: (f64, f64),
+    (hop, clear): (f64, f64),
+    tool: &crate::tools::Tool,
+    (stack, shift): (Option<(f64, f64)>, f64),
+) -> (bool, bool) {
     if steel.is_empty() {
         return (false, false);
     }
-    let g = tool.geom();
-    let wide = g.radius.max(g.shank_radius).max(g.holder_radius);
-    let reach = (0.5 * hop.max(0.0) + wide, hop.max(0.0) + g.flute_len + g.shank_len + g.holder_len);
+    let reach = steel_window(hop, clear, tool, stack, shift);
     (steel_past(ax, steel, model.0, -1.0, reach), steel_past(ax, steel, model.1, 1.0, reach))
+}
+
+/// The window of [`steel_ends`]: `(axial, radial)` mm.
+pub(in crate::multiaxis) fn steel_window(hop: f64, clear: f64, tool: &crate::tools::Tool, stack: Option<(f64, f64)>, shift: f64) -> (f64, f64) {
+    let g = tool.geom();
+    let (sw, st) = stack.unwrap_or((0.0, 0.0));
+    let wide = g.radius.max(g.shank_radius).max(g.holder_radius).max(sw);
+    let top = (g.flute_len + g.shank_len + g.holder_len).max(st);
+    let out = hop.max(clear).max(0.0) + top;
+    (0.5 * hop.max(0.0) + wide, out.hypot(wide + shift.abs()))
 }
 
 /// #8079 round 3 (B1): whether any of the tagged workholding boxes

@@ -19,7 +19,13 @@ use crate::machining2d::GenError;
 
 use super::rotary_flow_emit::{Emitter, LeadRead, Rise};
 use super::rotary_lead::reach::Reach;
-use super::rotary_lead::{Body, RotaryLead};
+use super::rotary_lead::{Body, RotaryLead, add, scale};
+use super::axis::Axis;
+use super::rotary_flow::RotaryFlowParams;
+use super::rotary_flow_plan::PatternMemo;
+use super::rotary_ladder::AirSpec;
+use super::tilt::AxisControl;
+use crate::cl::Toolpath;
 
 /// One program's lead state: the read every lead plans against, the
 /// pass the tool is on, and the notes of the leads not written.
@@ -44,7 +50,7 @@ impl<'m> Leads<'m> {
         tol: f64,
         kind: &'static str,
     ) -> Self {
-        let read = lead.size().map(|_| LeadRead { lead, hop, model, tol, column: None, reach: None });
+        let read = lead.size().map(|_| LeadRead { lead, hop, model, tol, column: None, reach: None, off: None });
         Leads { read, kind, band: None, pass: 0, tail: None, written: (0, 0), notes: Vec::new() }
     }
 
@@ -69,6 +75,22 @@ impl<'m> Leads<'m> {
     pub(super) fn within(mut self, reach: Option<Reach>) -> Self {
         if let Some(read) = self.read.as_mut() {
             read.reach = reach;
+        }
+        self
+    }
+
+    /// #8079 round 4 (S2): the same driver, a leaned tangent arc or line's
+    /// body read against the body of `off` - the program with the lead off
+    /// ([`flow_lead_off`]) - about `ax`, ball radius `r`: the lowest and
+    /// the highest station that body reaches along the axis.
+    pub(super) fn against(mut self, ax: &Axis, r: f64, off: Option<&Toolpath>) -> Self {
+        if let (Some(read), Some(off)) = (self.read.as_mut(), off) {
+            let ahead = |u: [f64; 3], s: f64| read.column.map_or(r, |b| b.ahead(r, u, scale(ax.dir, s)));
+            let span = off.moves.iter().filter_map(|m| Some((m.to, m.axis?))).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (to, u)| {
+                let v = (add(to, scale(Point3::new(u[0], u[1], u[2]), r)) - ax.origin).dot(ax.dir);
+                (a.min(v - ahead(u, -1.0)), b.max(v + ahead(u, 1.0)))
+            });
+            read.off = (span.0.is_finite() && span.1.is_finite()).then_some(span);
         }
         self
     }
@@ -214,6 +236,28 @@ impl<'m> Leads<'m> {
         }
         notes
     }
+}
+
+/// #8079 round 4 (S2): Rotary Flow's program with the lead off, to read
+/// its body's axial reach ([`Leads::against`]), when a tangent arc or
+/// line is planned under a lean; else, or where it is refused, nothing.
+#[allow(clippy::too_many_arguments)] // `flow_core`'s own reads
+pub(super) fn flow_lead_off(
+    chains: &[Vec<Point3>],
+    facets: &[Triangle],
+    stock: Option<&[Triangle]>,
+    ax: &Axis,
+    p: &RotaryFlowParams<'_>,
+    c: &AxisControl,
+    air: Option<AirSpec<'_>>,
+    (memo, leave): (Option<&PatternMemo>, f64),
+) -> Option<Toolpath> {
+    let tangent = matches!(p.pass_lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. });
+    if !tangent || (c.lead_deg == 0.0 && c.lag_deg == 0.0) {
+        return None;
+    }
+    let q = RotaryFlowParams { pass_lead: RotaryLead::None, ..*p };
+    super::rotary_flow::flow_core(chains, facets, stock, ax, &q, c, air, (memo, leave)).ok().flatten()
 }
 
 fn first_of(centres: &[Point3], kind: &str) -> Result<Point3, GenError> {

@@ -106,6 +106,10 @@ pub struct RotaryGuidedParams<'a> {
     /// The setup's tagged workholding boxes `(min, max)`, facets' frame:
     /// a model end with steel past it is held for the leads (#8079).
     pub steel: &'a [(Point3, Point3)],
+    /// The widest radius and the top over the tip of the steel stack the
+    /// post gate sweeps with `steel` (tool, holder, the stated spindle
+    /// housing); `None` reads the tool alone (#8079 round 4).
+    pub steel_stack: Option<(f64, f64)>,
     /// The shortest guide lead allowed, mm per turn. `None`: the lead
     /// of an 80-degree helix at the largest ball-centre radius.
     pub min_lead: Option<f64>,
@@ -315,7 +319,7 @@ pub(super) fn planned(
         climb: p.climb,
         hop,
         lead: (p.pass_lead, super::rotary_lead::Body::of(p.tool).leaving(leave)),
-        reach: Some(Reach::stated((m_lo, m_hi), (lo, hi), p.stock.and_then(|s| span(ax, s)), steel_ends(ax, p.steel, (m_lo, m_hi), hop, p.tool))), // #8079
+        reach: Some(Reach::stated((m_lo, m_hi), (lo, hi), p.stock.and_then(|s| span(ax, s)), steel_ends(ax, p.steel, (m_lo, m_hi), (hop, p.clearance), p.tool, (p.steel_stack, p.lateral_shift)))), // #8079
         tol,
         band: &band,
         keep,
