@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use super::budget_tests::params;
-use super::planes::{CANCEL_ON_READ, SHADOW_FAULT};
+use super::planes::{CANCEL_ON_READ, CANCEL_SET_AT, SHADOW_FAULT};
 use super::{Ladder, ladder, ladder_picked};
-use crate::cancel::{Scope, inner_points_reached};
+use crate::cancel::{Scope, inner_points_reached, points_reached};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::{GenError, Side, contour_on_part, contour_whole_bodies};
@@ -157,9 +157,14 @@ fn a_cancel_inside_the_ladder_ends_the_public_contour_as_cancelled() {
     let whole = || contour_whole_bodies(&pocket, &facets, &[], &p).map(|_| ());
     for (name, run) in [("on_part", &on_part as &dyn Fn() -> Result<(), GenError>), ("whole", &whole)] {
         assert_eq!(run(), Ok(()), "{name}: the fixture contours without a cancel");
+        CANCEL_SET_AT.with(|c| c.set(None));
         let (got, fired) = cancel_during((3.0, 6.99), run);
+        let after = points_reached().wrapping_add(inner_points_reached());
         assert!(fired, "{name}: the cancel lands at a plane read");
         assert_eq!(got, Err(GenError::Cancelled), "{name}: the contour ends as a cancel");
+        // A swallowed cancel would still end as one at a later cancel point of the generator.
+        let set_at = CANCEL_SET_AT.with(std::cell::Cell::get).expect("the hook set the flag");
+        assert_eq!(after.wrapping_sub(set_at), 1, "{name}: the first cancel point after the read ends the contour");
     }
 }
 

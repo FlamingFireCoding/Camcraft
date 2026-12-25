@@ -134,6 +134,8 @@ thread_local! {
     /// Fault injection (#8556): a fresh reading of a plane strictly inside this Z range sets
     /// the thread's cancel flag, as a user's cancel during that read would.
     pub(super) static CANCEL_ON_READ: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+    /// Cancel points (outer and inner) this thread had reached when that hook first set the flag.
+    pub(super) static CANCEL_SET_AT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
@@ -142,6 +144,8 @@ fn cancel_on_read(z: f64) {
         && let Some(flag) = crate::cancel::current_flag()
     {
         flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        let reached = crate::cancel::points_reached().wrapping_add(crate::cancel::inner_points_reached());
+        CANCEL_SET_AT.with(|c| c.set(c.get().or(Some(reached))));
     }
 }
 
