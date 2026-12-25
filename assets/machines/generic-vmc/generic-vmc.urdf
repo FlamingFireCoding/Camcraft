@@ -24,35 +24,40 @@
      The X and Y slides are modeled mid-stroke at machine zero (the
      program band is -L..L each way). The Z slide is at the top of its
      stroke at machine zero: a setup whose work origin sits below machine
-     Z0 states the distance as the joint entry's "zero" in the .mch. -->
+     Z0 states the distance as the joint entry's "zero" in the .mch.
+
+     Detail parts (way rails, servo housings, pendant, ballscrew nut
+     housing, spindle flange and nose) only touch their carrier body at
+     machine zero; every mesh is a closed solid. -->
 <robot name="generic_vmc">
   <link name="bed">
-    <collision>
-      <geometry><mesh filename="base.stl" scale="0.001 0.001 0.001"/></geometry>
-    </collision>
-    <collision>
-      <geometry><mesh filename="column.stl" scale="0.001 0.001 0.001"/></geometry>
-    </collision>
+    <collision><geometry><mesh filename="base.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="column.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="yrail_left.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="yrail_right.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="zrail_left.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="zrail_right.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="column_motor.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="pendant_arm.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="pendant.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <link name="saddle">
-    <collision>
-      <geometry><mesh filename="saddle.stl" scale="0.001 0.001 0.001"/></geometry>
-    </collision>
+    <collision><geometry><mesh filename="saddle.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="xrail_a.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="xrail_b.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="nut_housing.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <link name="table">
-    <collision>
-      <geometry><mesh filename="table.stl" scale="0.001 0.001 0.001"/></geometry>
-    </collision>
+    <collision><geometry><mesh filename="table.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <link name="head">
-    <collision>
-      <geometry><mesh filename="head.stl" scale="0.001 0.001 0.001"/></geometry>
-    </collision>
+    <collision><geometry><mesh filename="head.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="head_motor.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <link name="spindle">
-    <collision>
-      <geometry><mesh filename="spindle.stl" scale="0.001 0.001 0.001"/></geometry>
-    </collision>
+    <collision><geometry><mesh filename="spindle.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="spindle_flange.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><geometry><mesh filename="spindle_nose.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <joint name="y_saddle" type="prismatic">
     <parent link="bed"/>

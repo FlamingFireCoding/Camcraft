@@ -24,9 +24,10 @@
   existing staging. Only the `.mch` text is compiled in (`embedded()`),
   which is the existing law: the URDF and meshes are read from disk
   beside the `.mch`.
-- `preview.png` in the asset folder is NOT committed: no code reads a
-  machine preview image, the folder README's layout list omits it, and
-  a 566 KB unread PNG is repo bloat. It stays local with the author.
+- `preview.png` ships in the folder: it is the rendered preview of the
+  model, refreshed with the detailed second pass (below). Nothing reads
+  it in code yet; it documents the model for the PR and future machine
+  previews.
 
 **Why.**
 
@@ -39,6 +40,15 @@
   machine fact.
 - The registration itself is one `MACHINES` line plus one `embedded()`
   line, per `assets/machines/AGENTS.md` "Registering a library machine".
+- The model went through a second, detailed pass before the PR: the six
+  first-pass bodies gained way rails (Y and Z rails on the bed, X rails
+  on the saddle), servo motor housings (column, X nut housing, head), a
+  pendant arm and pendant, a spindle flange and nose, and a table with
+  six T-slots cut in - 19 meshes over the four links (bed, saddle,
+  table, head/spindle). The kinematics, frames, travels and the `.mch`
+  `urdf` block are unchanged, and the detail parts only touch their
+  carrier body at machine zero, so no clearance reading moved (0
+  overlaps; the sim checks pass as before).
 
 **What was considered and dropped.**
 
@@ -46,7 +56,9 @@
   dropped, it would tie the machine file to one set-up.
 - A `body` per part (#2591) instead of a URDF: dropped, the URDF block
   (#3638) is the newer law and `urdf` and per-part `body` refuse together.
-- Committing `preview.png`: dropped, see above.
+- Shipping the first-pass six-body model: dropped in favour of the
+  detailed second pass (T-slots, way rails, servo housings, pendant);
+  same kinematics and frames, so the `.mch` and the pins did not move.
 
 **What it would cost to change later.**
 

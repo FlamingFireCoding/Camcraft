@@ -23,12 +23,17 @@ round metric numbers, not any maker's spec.
 ## Layout
 
 - `generic-vmc.urdf` — kinematic tree (SI units; meshes scale 0.001)
-- `base.stl`, `column.stl` — bed link (mm, world coordinates at machine
-  zero)
-- `saddle.stl` — saddle (Y slide)
-- `table.stl` — table (X slide)
-- `head.stl`, `spindle.stl` — head link (Z slide) and spindle link
+- Bed link: `base.stl`, `column.stl`, `yrail_left/right.stl` (saddle
+  ways), `zrail_left/right.stl` (head ways), `column_motor.stl` (Z
+  servo), `pendant_arm.stl` + `pendant.stl` (control station)
+- Saddle link: `saddle.stl`, `xrail_a/b.stl` (table ways),
+  `nut_housing.stl` (X ballscrew nut)
+- Table link: `table.stl` — six T-slots, 18 mm wide, cut the full length
+- Head link: `head.stl`, `head_motor.stl` (Z-axis servo cap)
+- Spindle link: `spindle.stl` (cartridge), `spindle_flange.stl`,
+  `spindle_nose.stl`
 - `generic-vmc.sc` — editable parametric CAD source of all the above
+  (user parameters `TravelX`, `TravelY`, `TravelZ`)
 
 Use with `camcraft-sim check --machine ../generic-vmc.mch` (the `.mch`
 sits one folder up and points here through its `urdf.file`).
@@ -45,6 +50,9 @@ states that distance as the Z joint entry's `"zero"` in the `.mch`
 580 mm below machine zero).
 
 Collision facts (computed, at the modeled extreme poses): the saddle
-sweeps its full 508 mm stroke with 42 mm of clearance to the column face
-and 42 mm to the bed edge; the spindle nose at Z -635 reaches 55 mm
-below the table top and is XY-clear of the table by 235 mm.
+sweeps its full 508 mm stroke with 12 mm of clearance to the column
+way-rails and 32 mm to the bed edge, staying on its ways at both ends;
+the table keeps at least 380 mm of rail engagement at the ends of its
+1270 mm stroke; the spindle nose at Z -635 reaches 170 mm below the
+table top (775 mm) and is XY-clear of the table by 395 mm; the head
+bottom at Z -635 stays 90 mm above the table top.
