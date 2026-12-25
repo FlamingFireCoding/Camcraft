@@ -15,7 +15,7 @@ work as they do for 2D Pocket (#7793), so the two kinds of V2 agree.
 - **An outline that the stock fills or splits is refused by name**, with its
   number in a job of several outlines (#7800). The move is made for each
   outline alone, so it cannot drop a small pocket without a word. Dropped:
-  the old planner's way, which leaves such a pocket uncut with a note.
+  a move of all outlines at one time, which can.
 - **The load is read over the true walls**: the stock to leave is stock, and
   a tool that came into it would read it. Dropped: reading it over the moved
   walls, which hides that stock. The two readings accept and refuse the same
@@ -29,8 +29,9 @@ work as they do for 2D Pocket (#7793), so the two kinds of V2 agree.
   backstop of the raise: a ladder that does not start at the stock top is
   refused, never planned through the stock.
 - The old planner keeps a level at Top of Part under raised stock; V2 steps
-  from the stock top by the stepdown, as 2D Pocket does. Neither takes more
-  than one stepdown at a time.
+  from the stock top by the stepdown, as 2D Pocket does. So the first level
+  of the old planner takes all the stock over Top of Part in one cut
+  (`cut_levels_under`), and no level of V2 takes more than one stepdown.
 
 **Still refused by name, under #7801.**
 
