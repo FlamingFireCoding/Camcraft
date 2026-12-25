@@ -14,9 +14,9 @@
 //!   writes; undo restores the stored pick, "never picked" included.
 //! - **Nothing else moves.** The stock entity, the part alignment and the
 //!   work offset are untouched; the setup's operations read Stale
-//!   (the pick rides their stamp). One exception (#8281): an origin that
-//!   followed the own block goes back to the same point of the block that
-//!   the carried stock is cut from (`WcsFollow::onto_carried`).
+//!   (the pick rides their stamp). One exception (#8281): an origin
+//!   anchored on a stock point goes to the same point of the stock that the
+//!   setup reads from now (`wcs_follow_stock`).
 
 use flecs_ecs::core::EntityViewGet; // try_get is not re-exported in prelude (0.2.2)
 use flecs_ecs::prelude::World;
@@ -31,8 +31,7 @@ pub struct SetSetupStockSource {
     setup: String,
     prev: Option<StockSource>,
     next: StockSource,
-    /// #8281: an origin that went with the own block, back on the block
-    /// that the carried stock is cut from.
+    /// #8281: an anchored origin, on the stock that the setup reads now.
     follow: super::wcs_follow_stock::WcsFollow,
 }
 
@@ -61,7 +60,7 @@ impl SetSetupStockSource {
             )));
         }
         let rehold = crate::setup_rehold::Rehold { picked: Some((name, source)), ..Default::default() };
-        let follow = super::wcs_follow_stock::WcsFollow::rehold(world, &rehold)?;
+        let follow = super::wcs_follow_stock::WcsFollow::after(world, &rehold)?;
         Ok(SetSetupStockSource { setup: name.to_string(), prev, next: source, follow })
     }
 

@@ -1,18 +1,17 @@
 //! #8281, the review of `a5ca811feb`: the #317 rule. A turn, a link or a
 //! deleted setup changes which stock a setup reads, and an anchor counts on
-//! the setup as the command leaves it. An origin that had gone with a block
-//! that its setup then stops reading goes to the same point of the block
-//! that the carried stock is cut from.
+//! the setup as the command leaves it. The step that changes the stock puts
+//! the origin on the same point of the stock that the setup reads from now.
 //! Provenance: our own fixtures over our own WCS, setup and stock commands.
 //!
 //! Gate map (#8281): covers app::setup_rehold (Rehold), app::wcs_stock_anchor
-//! (counts), app::commands::wcs_follow_stock (WcsFollow::onto_carried),
+//! (counts), app::commands::wcs_follow_stock (goes_to),
 //! app::commands::setup_align, setup_relative, setup_stock, setup_delete
 //! (the origins they carry), app::wcs_origin_watch (moved, stayed).
 //! Lane shape (M4.4): all tests here run in seconds.
 
 use camcraft_app::commands::{
-    ActivateSetup, AlignPartToSetup, CreateSetup, DeleteSetup, History, ImportModel, SetSetupRelative, SetSetupStockSource, SetStock,
+    ActivateSetup, AlignPartToSetup, CreateSetup, DeleteSetup, History, ImportModel, MoveModel, SetSetupRelative, SetSetupStockSource, SetStock,
     SetWcsOrigin,
 };
 use camcraft_app::geometry::{IDENTITY_Q, Point3, cube};
@@ -56,16 +55,35 @@ fn turn(w: &World, h: &mut History, name: &str, deg: [f64; 3]) {
     h.execute(w, AlignPartToSetup::angles(w, name, deg).expect("a turn"));
 }
 
+/// The top corner of the block that B's carried stock is cut from.
+fn carried(w: &World) -> [f64; 3] {
+    let (_, block, _) = setup_stock::carried_origin_stock(w, Some("B")).expect("A's block as B holds it");
+    wcs_stock_anchor::point(&block, [0, 0, 2])
+}
+
+/// The turn makes B take what A leaves: its origin goes to the same point of
+/// that stock, and with each later turn of B. Two quarter turns that bring
+/// the block back bring the origin back. A change of B's own block, which it
+/// does not read, moves nothing and says nothing.
 #[test]
-fn a_turn_that_makes_a_setup_take_the_carried_stock_leaves_its_origin() {
+fn a_turned_setup_stands_on_the_carried_stock_through_each_turn() {
     let (w, mut h) = world();
-    let before = origin(&w, "B");
-    let watch = OriginWatch::take(&w);
-    turn(&w, &mut h, "B", [90.0, 0.0, 0.0]);
-    assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::FromPrevious), "another hold");
-    assert!(!near(corner(&w, "B"), before), "B's own block moved: {:?}", corner(&w, "B"));
-    assert!(near(origin(&w, "B"), before), "but B does not read it: {:?}", origin(&w, "B"));
-    assert_eq!(watch.notes(&w), Vec::<String>::new(), "no origin went off a point that counts");
+    let start = origin(&w, "B");
+    for deg in [[90.0, 0.0, 0.0], [90.0, 0.0, 90.0], [0.0, 90.0, 0.0]] {
+        let watch = OriginWatch::take(&w);
+        turn(&w, &mut h, "B", deg);
+        assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::FromPrevious), "another hold");
+        assert!(near(origin(&w, "B"), carried(&w)) && !near(carried(&w), start), "{deg:?}: {:?} {:?}", origin(&w, "B"), carried(&w));
+        assert_eq!(watch.moved_words(&w).len(), 1, "{deg:?}: named: {:?}", watch.notes(&w));
+        let (before, watch) = (origin(&w, "B"), OriginWatch::take(&w));
+        let at = Location { pos: Point3::new(50.0, 30.0, 0.0), ..Location::default() };
+        h.execute(&w, SetStock::new(&w, StockShape::Box { dx: 120.0, dy: 130.0, dz: 140.0 + deg[1] }, at).expect("own block"));
+        assert!(near(origin(&w, "B"), before), "{deg:?}: B does not read its own block: {:?}", origin(&w, "B"));
+        assert_eq!(watch.notes(&w), Vec::<String>::new(), "no origin went off a point that counts");
+    }
+    h.execute(&w, SetSetupRelative::link(&w, "B", "A", [0.0; 3]).expect("back into A's hold, linked"));
+    assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::FromPrevious), "linked");
+    assert!(near(origin(&w, "B"), start), "the material stands as at the start: {:?}", origin(&w, "B"));
 }
 
 #[test]
@@ -79,41 +97,6 @@ fn a_turn_of_a_setup_with_its_own_stock_picked_carries_its_origin() {
     assert!(!near(origin(&w, "B"), before) && near(origin(&w, "B"), corner(&w, "B")), "{:?} {:?}", origin(&w, "B"), corner(&w, "B"));
 }
 
-/// The turn back into A's hold gives B its own block again: the origin
-/// anchored there while it did not count goes with that block.
-#[test]
-fn a_turn_back_onto_the_own_stock_carries_the_origin() {
-    let (w, mut h) = world();
-    turn(&w, &mut h, "B", [90.0, 0.0, 0.0]);
-    h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::Own).expect("own"));
-    h.execute(&w, SetWcsOrigin::on_stock_point(&w, Some("B"), [0, 0, 2], IDENTITY_Q).expect("corner"));
-    assert!(h.undo(&w) && h.undo(&w), "back to the rule");
-    assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::FromPrevious));
-    // The origin on the turned block's corner, anchored, unread.
-    let e = setup::wcs_entity(&w, Some("B")).expect("WCS");
-    let [x, y, z] = corner(&w, "B");
-    model::set_transform(&w, &e, Location { pos: Point3::new(x, y, z), ..Location::default() });
-    turn(&w, &mut h, "B", [0.0; 3]);
-    assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::Own));
-    assert!(near(origin(&w, "B"), corner(&w, "B")), "{:?} {:?}", origin(&w, "B"), corner(&w, "B"));
-}
-
-/// A link lands with its turn: B stands in A's hold after it, but a
-/// linked setup takes what the one before it leaves.
-#[test]
-fn a_link_that_turns_the_part_leaves_the_origin_of_the_linked_setup() {
-    let (w, mut h) = world();
-    turn(&w, &mut h, "B", [90.0, 0.0, 0.0]);
-    let e = setup::wcs_entity(&w, Some("B")).expect("WCS");
-    let [x, y, z] = corner(&w, "B");
-    model::set_transform(&w, &e, Location { pos: Point3::new(x, y, z), ..Location::default() });
-    let before = origin(&w, "B");
-    h.execute(&w, SetSetupRelative::link(&w, "B", "A", [0.0; 3]).expect("link"));
-    assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::FromPrevious), "linked");
-    assert!(!near(corner(&w, "B"), before), "B's block turned back");
-    assert!(near(origin(&w, "B"), before), "and B does not read it: {:?}", origin(&w, "B"));
-}
-
 /// B's own block grown to 30 mm: its origin goes to that corner.
 fn grown() -> (World, History) {
     let (w, mut h) = world();
@@ -123,38 +106,40 @@ fn grown() -> (World, History) {
     (w, h)
 }
 
-/// B is carried now; its origin is on the top corner of A's block as B
-/// holds it, the watch names it, and one undo puts it back at Z30.
-fn on_a_s_block(w: &World, h: &mut History, watch: &OriginWatch, how: &str) {
-    assert_eq!(setup_stock::effective(w, "B"), Some(StockSource::FromPrevious), "{how}");
-    let (_, block, _) = setup_stock::carried_origin_stock(w, Some("B")).expect("A's block in B's frame");
-    assert!(near(origin(w, "B"), wcs_stock_anchor::point(&block, [0, 0, 2])), "{how}: {:?} on {block:?}", origin(w, "B"));
-    assert!(watch.moved_words(w).len() == 1 && watch.notes(w)[0].contains("moved with the stock from X0.000 Y0.000 Z30.000"), "{how}: {:?}", watch.notes(w));
-    assert!(h.undo(w) && near(origin(w, "B"), [0.0, 0.0, 30.0]), "{how}: undo: {:?}", origin(w, "B"));
-}
-
-/// Each command that makes B take the carried stock, after B's origin
-/// went with its own block: a turn of B, a turn of A, a link alone and a
-/// link that turns.
+/// Each command that makes B take the carried stock, after B's origin went
+/// with its own block: the origin goes onto A's block as B holds it now, the
+/// watch names it, and one undo puts it back at Z30.
 #[test]
 fn a_turn_or_a_link_brings_a_drifted_origin_onto_the_carried_block() {
     let quarter = [90.0, 0.0, 0.0];
-    for how in ["turn B", "link", "link and turn"] {
+    for how in ["turn B", "turn A", "link", "link and turn"] {
         let (w, mut h) = grown();
         let watch = OriginWatch::take(&w);
         match how {
             "turn B" => turn(&w, &mut h, "B", quarter),
+            "turn A" => turn(&w, &mut h, "A", quarter),
             "link" => h.execute(&w, SetSetupRelative::link(&w, "B", "A", [0.0; 3]).expect("link")),
             _ => h.execute(&w, SetSetupRelative::link(&w, "B", "A", quarter).expect("link")),
         }
-        on_a_s_block(&w, &mut h, &watch, how);
+        assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::FromPrevious), "{how}");
+        assert!(near(origin(&w, "B"), carried(&w)), "{how}: {:?} {:?}", origin(&w, "B"), carried(&w));
+        assert_eq!(near(carried(&w), [0.0, 0.0, 20.0]), !["turn B", "link and turn"].contains(&how), "{how}: {:?}", carried(&w));
+        let said = "moved with the stock from X0.000 Y0.000 Z30.000";
+        assert!(watch.notes(&w).iter().any(|n| n.contains(said)), "{how}: {:?}", watch.notes(&w));
+        assert!(h.undo(&w) && near(origin(&w, "B"), [0.0, 0.0, 30.0]), "{how}: undo: {:?}", origin(&w, "B"));
     }
-    // A turned under B: the material stands in B as it did.
-    let (w, mut h) = grown();
-    turn(&w, &mut h, "A", quarter);
-    assert_eq!(setup_stock::effective(&w, "B"), Some(StockSource::FromPrevious));
-    assert!(near(origin(&w, "B"), [0.0, 0.0, 20.0]), "{:?}", origin(&w, "B"));
-    assert!(h.undo(&w) && near(origin(&w, "B"), [0.0, 0.0, 30.0]), "undo");
+}
+
+/// A turn of a setup on the carried stock leaves an origin that is not on
+/// that stock's point.
+#[test]
+fn a_turn_on_the_carried_stock_leaves_an_origin_off_its_point() {
+    let (w, mut h) = world();
+    turn(&w, &mut h, "B", [90.0, 0.0, 0.0]);
+    let e = setup::wcs_entity(&w, Some("B")).expect("WCS");
+    model::set_transform(&w, &e, Location { pos: Point3::new(3.0, 4.0, 5.0), ..Location::default() });
+    turn(&w, &mut h, "B", [0.0, 90.0, 0.0]);
+    assert!(near(origin(&w, "B"), [3.0, 4.0, 5.0]), "{:?}", origin(&w, "B"));
 }
 
 /// The setup between goes: B stood in its hold on its own stock, and now
@@ -207,6 +192,80 @@ fn an_origin_off_its_point_stays_when_the_stock_source_changes() {
     model::set_transform(&w, &e, Location { pos: Point3::new(3.0, 4.0, 5.0), ..Location::default() });
     h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::FromPrevious).expect("carried"));
     assert!(near(origin(&w, "B"), [3.0, 4.0, 5.0]), "{:?}", origin(&w, "B"));
+}
+
+/// B takes what A leaves, so a change of A's block takes B's origin along,
+/// a move of the part too; one undo brings it back. An origin that is off
+/// that block's point stays.
+#[test]
+fn a_change_of_the_carried_block_carries_the_origin() {
+    for off in [false, true] {
+        for deg in [[0.0; 3], [180.0, 0.0, 0.0]] {
+            let (w, mut h) = world();
+            h.execute(&w, SetSetupRelative::link(&w, "B", "A", deg).expect("link"));
+            if off {
+                let e = setup::wcs_entity(&w, Some("B")).expect("WCS");
+                model::set_transform(&w, &e, Location { pos: Point3::new(3.0, 4.0, 5.0), ..Location::default() });
+            }
+            h.execute(&w, ActivateSetup::new(&w, Some("A")).expect("A"));
+            let before = origin(&w, "B");
+            let at = Location { pos: Point3::new(50.0, 30.0, -4.0), ..Location::default() };
+            let shape = StockShape::Box { dx: 120.0, dy: 60.0, dz: 30.0 };
+            let watch = OriginWatch::take(&w);
+            h.execute(&w, SetStock::new(&w, shape, at).expect("grow A"));
+            assert_eq!(watch.moved_words(&w).len(), if off { 1 } else { 2 }, "{off} {deg:?}: A's, and B's: {:?}", watch.notes(&w));
+            let want = if off { before } else { carried(&w) };
+            assert!(near(origin(&w, "B"), want), "{off} {deg:?}: {:?} {want:?}", origin(&w, "B"));
+            assert_eq!(near(want, before), off, "{off} {deg:?}: the point moved");
+            assert!(h.undo(&w) && near(origin(&w, "B"), before), "{off} {deg:?}: undo");
+            h.execute(&w, MoveModel::new(&w, "part", Location { pos: Point3::new(7.0, 3.0, 2.0), ..Location::default() }).expect("move"));
+            let want = if off { before } else { carried(&w) };
+            assert!(near(origin(&w, "B"), want) && near(want, before) == off, "{off} {deg:?}: part move: {:?} {want:?}", origin(&w, "B"));
+        }
+    }
+}
+
+/// B, linked to A with its own stock picked, turns with A and its block is
+/// re-fitted: its origin goes with that block.
+#[test]
+fn a_linked_setup_on_its_own_stock_goes_with_its_block_when_the_parent_turns() {
+    let (w, mut h) = world();
+    h.execute(&w, SetSetupRelative::link(&w, "B", "A", [0.0; 3]).expect("link"));
+    h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::Own).expect("own"));
+    let before = origin(&w, "B");
+    turn(&w, &mut h, "A", [90.0, 0.0, 0.0]);
+    assert!(near(origin(&w, "B"), corner(&w, "B")) && !near(origin(&w, "B"), before), "{:?} {:?}", origin(&w, "B"), corner(&w, "B"));
+}
+
+/// A link that turns B back into A's hold leaves it on the carried stock:
+/// the origin stays on A's lower block, and does not go back to B's own.
+#[test]
+fn a_link_with_a_turn_into_the_hold_keeps_the_carried_stock() {
+    let (w, mut h) = world();
+    h.execute(&w, ActivateSetup::new(&w, Some("A")).expect("A"));
+    let at = Location { pos: Point3::new(50.0, 30.0, 0.0), ..Location::default() };
+    h.execute(&w, SetStock::new(&w, StockShape::Box { dx: 100.0, dy: 60.0, dz: 18.0 }, at).expect("A's block"));
+    turn(&w, &mut h, "B", [90.0, 0.0, 0.0]);
+    h.execute(&w, SetSetupRelative::link(&w, "B", "A", [0.0; 3]).expect("link"));
+    assert!(near(origin(&w, "B"), [0.0, 0.0, 18.0]), "{:?}", origin(&w, "B"));
+}
+
+/// B and C take the carried stock in two holds and share a WCS: no one
+/// place is right for both, so a change of A's block leaves it.
+#[test]
+fn a_shared_wcs_on_the_carried_stock_stays() {
+    let (w, mut h) = world();
+    h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::FromPrevious).expect("carried"));
+    h.execute(&w, CreateSetup::new(&w, Some("C"), None).expect("C"));
+    turn(&w, &mut h, "C", [90.0, 0.0, 0.0]);
+    let mut def = setup::def_of(&w, "C").expect("a setup");
+    def.wcs = setup::wcs_entity_name(&w, Some("B"));
+    model::find_by_name(&w, "C").expect("C").entity_view(&w).set(def);
+    let before = origin(&w, "B");
+    h.execute(&w, ActivateSetup::new(&w, Some("A")).expect("A"));
+    let at = Location { pos: Point3::new(50.0, 30.0, 0.0), ..Location::default() };
+    h.execute(&w, SetStock::new(&w, StockShape::Box { dx: 100.0, dy: 60.0, dz: 30.0 }, at).expect("grow A"));
+    assert!(near(origin(&w, "B"), before), "{:?}", origin(&w, "B"));
 }
 
 /// Two setups on one WCS: it follows a block only when both read it.

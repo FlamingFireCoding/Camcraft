@@ -80,6 +80,8 @@ mod f0_wcs_stock_anchor_carried;
 mod f0_wcs_stock_anchor_holds;
 #[path = "../wcs_stock_anchor_paths.rs"]
 mod f0_wcs_stock_anchor_paths;
+#[path = "../wcs_stock_anchor_returns.rs"]
+mod f0_wcs_stock_anchor_returns;
 #[path = "../wcs_stock_anchor_script.rs"]
 mod f0_wcs_stock_anchor_script;
 #[path = "../wcs_stock_anchor_writers.rs"]

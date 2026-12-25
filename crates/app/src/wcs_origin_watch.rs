@@ -131,14 +131,19 @@ impl OriginWatch {
     }
 
     /// (seen, origin now, stock box now) of each origin whose stock box
-    /// changed, or whose setup reads another stock than before.
+    /// changed, whose setup reads another stock than before, or that a turn
+    /// carried with a carried stock (any placement there drops the anchor).
     fn changed<'a>(&'a self, world: &'a World) -> impl Iterator<Item = (&'a Seen, Option<Point3>, Option<Aabb>)> + 'a {
         let same_document = self.1 == world_id(world);
         self.0.iter().filter(move |_| same_document).filter_map(move |seen| {
             let new = model::stock_world_aabb_named(world, &seen.anchor.stock);
             let still = model::find_by_name(world, &seen.wcs).and_then(|e| crate::wcs_stock_anchor::of_entity(world, &e));
-            let turned = || still.is_some_and(|a| a == seen.anchor && counts(world, &seen.wcs, &a, &Rehold::default()) != seen.counted);
-            (!same_box(seen.stock_box, new) || turned()).then(|| (seen, origin(world, &seen.wcs), new))
+            let now = origin(world, &seen.wcs);
+            let other = || {
+                let gone = !seen.counted && now.is_some_and(|p| dist(seen.at, p) > SAME_MM);
+                still.is_some_and(|a| a.same_point(&seen.anchor) && (gone || counts(world, &seen.wcs, &a, &Rehold::default()) != seen.counted))
+            };
+            (!same_box(seen.stock_box, new) || other()).then_some((seen, now, new))
         })
     }
 }

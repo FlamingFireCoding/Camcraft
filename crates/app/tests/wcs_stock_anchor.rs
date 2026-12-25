@@ -243,16 +243,13 @@ fn a_carried_stock_corner_is_placed_on_the_material_and_not_anchored() {
 
 /// #8281 (the review of `9de7720758`): the carried follow law on the
 /// align path. A setup linked relative to another (#316) is carried by
-/// its parent's alignment change, and its own stock re-fits with it. With
-/// its own stock picked, an origin anchored on that stock moves to the same
-/// point of the re-fitted box, in the same undo step. The test fails when
-/// the carried setups leave the follow scope of `AlignPartToSetup`: the
-/// origin stays. A linked setup with no pick takes what its parent leaves
-/// (#317), so its origin does stay (the review of `a5ca811feb`).
+/// its parent's alignment change, and its own stock re-fits with it. An
+/// origin anchored on that stock moves to the same point of the re-fitted
+/// box, in the same undo step. The test fails when the carried setups
+/// leave the follow scope of `AlignPartToSetup`: the origin stays.
 #[test]
 fn a_linked_setup_s_anchored_origin_follows_the_re_fitted_stock_of_a_turn() {
-    use camcraft_app::commands::{AlignPartToSetup, CreateSetup, ImportModel, SetSetupRelative, SetSetupStockSource};
-    use camcraft_app::setup_stock::StockSource;
+    use camcraft_app::commands::{AlignPartToSetup, CreateSetup, ImportModel, SetSetupRelative};
     use camcraft_app::geometry::cube;
     let world = new_world();
     let mut h = History::default();
@@ -276,12 +273,7 @@ fn a_linked_setup_s_anchored_origin_follows_the_re_fitted_stock_of_a_turn() {
         [loc.pos.x, loc.pos.y, loc.pos.z]
     };
     let before = origin(&world);
-    let turn = |w: &World| AlignPartToSetup::angles(w, "Setup1", [90.0, 0.0, 90.0]).expect("part turn");
-    h.execute(&world, turn(&world));
-    assert!(near(origin(&world), before), "a linked setup does not read its own block: {:?}", origin(&world));
-    assert!(h.undo(&world), "undo the turn");
-    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("its own stock"));
-    h.execute(&world, turn(&world));
+    h.execute(&world, AlignPartToSetup::angles(&world, "Setup1", [90.0, 0.0, 90.0]).expect("part turn"));
     let after = origin(&world);
     assert!(!near(before, after), "the linked setup's anchored origin follows the re-fitted stock: {before:?} vs {after:?}");
     assert!(h.undo(&world), "undo the turn");

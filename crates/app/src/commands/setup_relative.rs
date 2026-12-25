@@ -72,7 +72,7 @@ impl SetSetupRelative {
         }
         let follow = if align.is_none() {
             let rehold = crate::setup_rehold::Rehold { linked: Some((name, parent)), ..Default::default() };
-            super::wcs_follow_stock::WcsFollow::rehold(world, &rehold)?
+            super::wcs_follow_stock::WcsFollow::after(world, &rehold)?
         } else {
             Default::default()
         };

@@ -67,31 +67,40 @@ position match); before any cell placed the origin no cell is bracketed. The pro
 the anchor as an optional `stock_anchor` key on the WCS row; a file
 without the key opens with a fixed origin.
 
-An anchor counts only while the setup of its WCS reads the stock it
-names (`wcs_stock_anchor::counts`). A setup that takes what an earlier
+An anchored origin goes with the stock that its setup reads
+(`wcs_follow_stock`, `goes_to`). That is the setup's own block
+(`wcs_stock_anchor::counts`), or, for a setup that takes what an earlier
 setup leaves (`from_previous`, picked, or by the #317 rule after a turn or
-a link) does not read its own block, so a change of that block leaves its
-origin where it is, with no line about it, and the Origin page measures
-its cells on the material. The stored anchor stays: once the setup reads
-its own stock again, and the origin is still on that block's point, it
-follows again. The question is asked when the stock changes, on the setup
-as the command leaves it (`setup_rehold::Rehold`), because the source
-changes in many ways: the pick, an undo, a file, the setup order, a turn
-of either setup, a link.
+a link), the uncut block which that stock is cut from, as the setup holds
+it. So:
 
-The step that makes a setup stop reading its own block looks once more at
-the origin (`WcsFollow::onto_carried`, held by `SetSetupStockSource`,
-`AlignPartToSetup`, `SetSetupRelative` and `DeleteSetup`). When the origin
-had followed the own block away from the block that the carried stock is
-cut from, it goes to the same point of that block, in the same undo step,
-and is named like any other carried origin. Without this, a B block grown
-to 30 mm and then given up for the carried 20 mm stock left the origin at
-Z30, and the post cut 10 mm too deep. When the two blocks agree (a datum
-copy) the origin stays, a turn included. A WCS that two setups place counts only when both
-read that block. A datum copy of a setup whose anchor does not count is a
-fixed origin. A setup with its own stock in the same hold still follows
-it: a stock stated for a setup is the user's word (#320), and it is the
-box the page and MCP measure its corners on.
+- A change of a block that the setup does not read leaves its origin where
+  it is, with no line about it, and the Origin page measures its cells on
+  the material.
+- A step that makes the setup take the carried stock puts the origin on the
+  same point of that stock's block. Without this, a B block grown to 30 mm
+  and then given up for the carried 20 mm stock left the origin at Z30, and
+  the post cut 10 mm too deep.
+- While it takes the carried stock, a change of the earlier setup's block,
+  a move of the part and a turn carry the origin with that block.
+- Back on its own stock in another hold, that stock is a new block (#320)
+  and the origin goes onto it. Back in the hold of the setup before it, the
+  origin goes back to where it stood before it first went with the carried
+  stock (`WcsStockAnchor::left`, an optional `left` key of `stock_anchor` in
+  the file); if it never moved, it stays.
+
+Each of these is in the undo step of the command that causes it, and is
+named like any other carried origin. An origin that is not on the point of
+the stock its setup reads stays. The question is asked on the setup as the
+command leaves it (`setup_rehold::Rehold`), because the source changes in
+many ways: the pick, an undo, a file, the setup order, a turn of either
+setup, a link, a deleted setup.
+
+A WCS that two setups place follows only a block that both read. A datum
+copy of a setup whose anchor does not count is a fixed origin. A setup with
+its own stock in the same hold still follows it: a stock stated for a setup
+is the user's word (#320), and it is the box the page and MCP measure its
+corners on.
 
 `face_to_size` with a new stock is another exception: its Z values are
 program Z, measured from the origin as it stands, and it places the new
@@ -168,6 +177,16 @@ the program true without a new question for the user.
   carried stock would keep it, and a return to the own stock would not
   follow.
 
+- Leaving the origin alone in a turn that ends on the carried stock. With
+  both blocks grown before the turn it was 10 mm further off the turned
+  material than the origin that never followed.
+- Fixing the origin after it went onto the carried stock. A later change of
+  the earlier setup's block then left it further off than the origin that
+  never followed, in some cases.
+- Working out the place in the same hold from the two blocks alone. A block
+  of the earlier setup that got lower and an own block that got higher while
+  it was not read give the same two boxes, and want different places. The
+  anchor remembers the place instead.
 - Putting the origin back to where the user first placed it when the own
   block is given up. After a part move that carried part, stock and origin
   that place is wrong, and the origin had been right.
@@ -179,9 +198,10 @@ the cylinder's bounds" (edge-finding on the bounds gives that point).
 A setup that takes over an earlier setup's stock reads its corners from
 the material that is left (#8438); an origin placed on such a corner is
 placed there and stays fixed, because that material is no stock box an
-anchor could follow. So a part move or a turn of the part leaves the
-origin of such a setup in place, as before this change; the Issues row of
-#8438 names a zero that is off the material.
+anchor could follow. The Issues row of #8438 names a zero that is off the
+material. A setup that goes back to its own stock in the same hold, after
+that block changed while it was not read, keeps its origin off that block's
+point, as before this change.
 
 **Cost to change later.** Small: the anchor is one optional component and
 one optional file key; removing it returns every origin to a fixed point.

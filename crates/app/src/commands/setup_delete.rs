@@ -80,7 +80,7 @@ impl DeleteSetup {
         };
         let rehold = crate::setup_rehold::Rehold { removed: Some(name), ..Default::default() };
         Ok(DeleteSetup {
-            follow: super::wcs_follow_stock::WcsFollow::rehold(world, &rehold)?,
+            follow: super::wcs_follow_stock::WcsFollow::after(world, &rehold)?,
             name: name.to_string(),
             def,
             stock,

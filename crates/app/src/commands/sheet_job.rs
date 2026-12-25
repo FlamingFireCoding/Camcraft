@@ -64,7 +64,7 @@ impl SetSheetJob {
         let stock = SetStock::new(world, shape, stock_at)?;
         // #8281: the zero is a point of the new stock box - store it, so a
         // later stock change carries the origin (and names it).
-        let anchor = WcsStockAnchor { stock: crate::setup::stock_entity_name(world, Some(&setup)), cell: sheet_job::zero_cell(&job) };
+        let anchor = WcsStockAnchor::on(crate::setup::stock_entity_name(world, Some(&setup)), sheet_job::zero_cell(&job));
         let wcs = SetWcsOrigin::for_setup(world, Some(&setup), origin)?.anchored(anchor);
         Ok(Self { setup, steps: vec![Box::new(stock), Box::new(wcs)], prev, next: Some(job) })
     }

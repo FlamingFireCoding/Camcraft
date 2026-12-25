@@ -197,7 +197,7 @@ impl SetStock {
             }
             None => None,
         };
-        let follow = super::wcs_follow_stock::WcsFollow::of(world, [(stock_name.as_str(), model::placed_facets_aabb(&facets, location))])?;
+        let follow = super::wcs_follow_stock::WcsFollow::of(world, [(stock_name.as_str(), &facets[..], location)])?;
         Ok(SetStock {
             follow,
             marks: super::stock_source_only::MarkDrops::of_stock(world, &stock_name),

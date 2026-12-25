@@ -11,8 +11,9 @@
 
 use flecs_ecs::prelude::World;
 
-use crate::geometry::Aabb;
+use crate::geometry::{Aabb, Triangle};
 use crate::schema::Location;
+use crate::model::placed_facets_aabb;
 use crate::setup_align::{compose, inverse, stored};
 use crate::setup_stock::StockSource;
 
@@ -28,6 +29,9 @@ pub struct Rehold<'a> {
     pub picked: Option<(&'a str, StockSource)>,
     /// The setup the command deletes.
     pub removed: Option<&'a str>,
+    /// (entity name, facets, placement) of each stock the command writes,
+    /// in the frame its setup holds after the command.
+    pub stocks: Vec<(&'a str, &'a [Triangle], Location)>,
 }
 
 impl Rehold<'_> {
@@ -61,8 +65,15 @@ impl Rehold<'_> {
             return Some(picked);
         }
         let linked = self.parent(world, setup).as_deref() == Some(prev.as_str());
-        let same_hold = crate::setup_relative::same(self.alignment(world, &prev), self.alignment(world, setup));
-        Some(if linked || !same_hold { StockSource::FromPrevious } else { StockSource::Own })
+        Some(if linked || self.new_hold(world, setup) { StockSource::FromPrevious } else { StockSource::Own })
+    }
+
+    /// Whether `setup` holds the part another way than the setup before it:
+    /// its own stock is then a new block, not a clip of what stands (#320).
+    #[must_use]
+    pub fn new_hold(&self, world: &World, setup: &str) -> bool {
+        self.previous(world, setup)
+            .is_some_and(|prev| !crate::setup_relative::same(self.alignment(world, &prev), self.alignment(world, setup)))
     }
 
     /// Whether `setup` starts from its own stock block.
@@ -71,26 +82,32 @@ impl Rehold<'_> {
         self.source(world, setup) != Some(StockSource::FromPrevious)
     }
 
-    /// The uncut block that `setup` stands on once it takes what the setups
-    /// before it leave: the block of the first of them that starts from its
-    /// own stock. (Where it stands in the frame `setup` holds now, and in
-    /// the frame `setup` holds after the command.) `None` when `setup` reads
-    /// its own stock, or that block cannot be placed.
+    /// The box of the stock entity `stock` placed by `by`.
+    fn stock_box(&self, world: &World, stock: &str, by: Location) -> Option<Aabb> {
+        if let Some((_, tris, at)) = self.stocks.iter().find(|(n, ..)| *n == stock) {
+            return placed_facets_aabb(tris, compose(by, *at));
+        }
+        let entity = crate::model::find_by_name(world, stock).filter(|e| crate::model::is_stock(world, e))?;
+        placed_facets_aabb(&crate::model::world_facets(world, &entity)?, by)
+    }
+
+    /// The box of the stock entity `stock` in the frame of its own setup.
     #[must_use]
-    pub fn carried_block(&self, world: &World, setup: &str) -> Option<(Aabb, Aabb)> {
-        let mut from = setup.to_owned();
-        for _ in crate::setup::names(world) {
-            if self.reads_own(world, &from) {
-                break;
-            }
+    pub fn own_block(&self, world: &World, stock: &str) -> Option<Aabb> {
+        self.stock_box(world, stock, Location::default())
+    }
+
+    /// The uncut block that the setups before `setup` leave it: the block of
+    /// the nearest of them that starts from its own stock, where `setup`
+    /// holds it after the command. `None` when there is no such block.
+    #[must_use]
+    pub fn standing_block(&self, world: &World, setup: &str) -> Option<Aabb> {
+        let mut from = self.previous(world, setup)?;
+        while !self.reads_own(world, &from) {
             from = self.previous(world, &from)?;
         }
-        if from == setup || !self.reads_own(world, &from) {
-            return None;
-        }
-        let tris = crate::model::world_facets(world, &crate::setup::stock_entity(world, Some(&from))?)?;
-        let out = inverse(stored(world, &from).unwrap_or_default());
-        let seen = |held: Option<Location>| crate::model::placed_facets_aabb(&tris, compose(held.unwrap_or_default(), out));
-        Some((seen(stored(world, setup))?, seen(self.alignment(world, setup))?))
+        let out = inverse(self.alignment(world, &from).unwrap_or_default());
+        let by = compose(self.alignment(world, setup).unwrap_or_default(), out);
+        self.stock_box(world, &crate::setup::stock_entity_name(world, Some(&from)), by)
     }
 }

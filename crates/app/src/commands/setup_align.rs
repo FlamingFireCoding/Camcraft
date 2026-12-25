@@ -151,10 +151,10 @@ impl AlignPartToSetup {
         let rehold = crate::setup_rehold::Rehold {
             turned: steps().map(|s| (s.setup.as_str(), s.next)).collect(),
             linked: parent.map(|p| (setup, p)),
+            stocks: steps().filter_map(|s| s.stock.as_ref()).map(|(n, _, (_, at, tris))| (n.as_str(), &tris[..], *at)).collect(),
             ..Default::default()
         };
-        let after = steps().filter_map(|s| s.stock.as_ref()).map(|(n, _, (_, at, tris))| (n.as_str(), model::placed_facets_aabb(tris, *at)));
-        let follow = super::wcs_follow_stock::WcsFollow::after(world, after, &rehold)?;
+        let follow = super::wcs_follow_stock::WcsFollow::after(world, &rehold)?;
         Ok(AlignPartToSetup { main, carried, follow })
     }
 

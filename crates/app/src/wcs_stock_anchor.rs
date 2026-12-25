@@ -20,10 +20,29 @@ use crate::setup_rehold::Rehold;
 /// `Location`; a stock change moves an anchored origin to the same point
 /// of the new box. Absent is a fixed origin (typed, picked, every older
 /// file).
-#[derive(Component, Debug, Clone, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct WcsStockAnchor {
     pub stock: String,
     pub cell: [u8; 3],
+    /// Where the origin stood before it first went with the stock that an
+    /// earlier setup leaves: back on its own stock in the same hold, it goes
+    /// there again (`commands::wcs_follow_stock`). `None` while it stands on
+    /// its own stock, or has not moved since.
+    pub left: Option<[f64; 3]>,
+}
+
+impl WcsStockAnchor {
+    /// The point `cell` of `stock`, for an origin that is placed on it.
+    #[must_use]
+    pub fn on(stock: String, cell: [u8; 3]) -> Self {
+        Self { stock, cell, left: None }
+    }
+
+    /// Whether both name the same point of the same stock.
+    #[must_use]
+    pub fn same_point(&self, other: &Self) -> bool {
+        self.stock == other.stock && self.cell == other.cell
+    }
 }
 
 /// How far apart, in mm, an origin and an anchor point can be and still

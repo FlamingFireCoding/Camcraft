@@ -240,7 +240,7 @@ impl MoveModel {
         })?;
         let mut command = MoveModel { places, name: name.to_string(), prev, next, stock, warning: None, follow: Default::default() };
         let moved = command.moved_stock(world);
-        let boxes = moved.iter().map(|(n, tris)| (n.as_str(), model::placed_facets_aabb(tris, Location::default())));
+        let boxes = moved.iter().map(|(n, tris)| (n.as_str(), tris.as_slice(), Location::default()));
         command.follow = Box::new(super::wcs_follow_stock::WcsFollow::of(world, boxes)?);
         if check {
             command.warning = crate::fixture_clash::after_part_move(world, name, next, &command.moved_stock(world));

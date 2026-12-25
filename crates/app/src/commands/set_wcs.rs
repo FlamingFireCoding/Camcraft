@@ -88,7 +88,7 @@ impl SetWcsOrigin {
             && crate::wcs_stock_anchor::reads_own_stock(world, Some(setup))
         {
             let stock = crate::setup::stock_entity_name(world, Some(setup));
-            cmd.anchor = Some(WcsStockAnchor { stock, cell: point.cell() });
+            cmd.anchor = Some(WcsStockAnchor::on(stock, point.cell()));
         }
         if held == Some(location) && (cmd.anchor.is_none() || cmd.anchor == cmd.prev_anchor) {
             return Err(CommandError::Needs(format!("setup '{setup}' already holds that origin")));
@@ -146,7 +146,7 @@ impl SetWcsOrigin {
         let b = crate::stock_corner::measure(world, setup.as_deref(), no_stock).map_err(CommandError::Invalid)?;
         let [x, y, z] = crate::wcs_stock_anchor::point(&b, cell);
         let mut cmd = Self::for_setup(world, setup.as_deref(), Location { pos: Point3::new(x, y, z), rot })?;
-        cmd.anchor = crate::wcs_stock_anchor::reads_own_stock(world, setup.as_deref()).then_some(WcsStockAnchor { stock, cell });
+        cmd.anchor = crate::wcs_stock_anchor::reads_own_stock(world, setup.as_deref()).then_some(WcsStockAnchor::on(stock, cell));
         Ok(cmd)
     }
 
