@@ -154,12 +154,12 @@ pub(super) struct Said {
     /// the graze refusal: a later tabbed level can still graze).
     helixed: bool,
     tabbed: bool,
-    /// #8647: a level of the path took the bore side's Ramp arm
-    /// by its zig-zag (or the fed stand-in) where `contour_bore_over::over_core`
-    /// stands over the level link's plane, so no chord cut the core away.
-    /// Set whether or not that level's own traverse had to rise (a ring
-    /// after another one already crossed over the core): a tabbed level
-    /// of the path below rises over the core before its dive.
+    /// #8647: a level of the path took the bore side's Ramp arm by its
+    /// zig-zag (or the fed stand-in), so no chord cut the core away. Set
+    /// whatever plane that level crossed at (the first engagement comes
+    /// down from clearance; a ring after another one already crossed over
+    /// the core): a tabbed level of the path below rises over the core
+    /// before its dive, where its own plane stands under it.
     zigged: bool,
 }
 

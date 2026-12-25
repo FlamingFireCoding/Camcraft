@@ -32,15 +32,15 @@ const CELL: f64 = 0.25;
 /// Half of the grid: the 40 mm pocket and a margin.
 const HALF: f64 = 25.0;
 const EPS: f64 = 1e-6;
-const LEAD: Lead = Lead::Arc { radius: 2.0 };
+pub(super) const LEAD: Lead = Lead::Arc { radius: 2.0 };
 const ENTRIES: [Entry3D; 4] = [Entry3D::Ramp, Entry3D::Plunge, Entry3D::Helix, Entry3D::Arc];
 
-fn square(h: f64) -> Region {
+pub(super) fn square(h: f64) -> Region {
     let points = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(x, y)| Point2::new(x, y));
     Region::new(vec![Loop::new(points.to_vec()).unwrap()]).unwrap()
 }
 
-fn params(entry: Entry3D, lead: Lead, level: Link) -> ContourParams {
+pub(super) fn params(entry: Entry3D, lead: Lead, level: Link) -> ContourParams {
     let mut links = Links { level, ..Links::PLANAR };
     links.approach.center_cutting = true;
     links.approach.plunge_height = 1.0;
@@ -102,7 +102,7 @@ fn item(x: f64, y: f64, top: f64) -> AvoidSpec {
 }
 
 /// The issue's box: X-8 to X-4, Y-13 to Y-9, top at Z-5.
-fn issue_item() -> AvoidSpec {
+pub(super) fn issue_item() -> AvoidSpec {
     item(-8.0, -13.0, -5.0)
 }
 

@@ -42,8 +42,8 @@ pub(super) struct BoreStep {
     /// The plane the tool traverses at.
     pub tz: f64,
     /// The level link's plane: `tz`, except where a ring after another
-    /// one crossed the core higher (#8647). The tabbed levels below read
-    /// a zig-zag over the core against it.
+    /// one crossed the core higher (#8647). The arm falls back to it
+    /// (`contour_bore_over::bore_entry_over`).
     pub link_tz: f64,
     /// Is this the path's first engagement (its descent starts over the
     /// top of the cut)?
@@ -213,9 +213,10 @@ pub(super) fn bore_entry(
             let fit = if lower { lifted_or_fed_over(b, leg, tz, hop, from, ramp_zf, prev_z, pf, go) } else { go(b, leg, ramp_zf).map(|(_, r)| r) };
             match fit {
                 Some((link, zig)) => {
-                    // A tabbed level below dives at its lead-in's start
-                    // over the same core (`contour_step::engage_level`).
-                    *zigged |= zig && hop > s.link_tz;
+                    // A tabbed level below dives at its lead-in's start over
+                    // the same core (`contour_step::engage_level`), also
+                    // below the first engagement, down from clearance.
+                    *zigged |= zig;
                     link
                 }
                 None => sub(b, "the lead-in and ring are too short to ramp at the angle"),

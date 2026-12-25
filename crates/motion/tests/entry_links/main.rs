@@ -13,6 +13,7 @@ mod contour_lead_out_depth;
 mod contour_avoid_open_depth;
 mod contour_avoid_ring_depth;
 mod contour_avoid_ring_start;
+mod contour_avoid_carried_core;
 mod contour_tab_beside_avoid;
 mod contour_tab_blend_depth;
 mod contour_tab_blend_ramp;

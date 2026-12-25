@@ -56,6 +56,10 @@ pub(super) fn write(op: &Operation, salt_5678: bool, salt_5998: bool, salt_8063:
     if matches!(op.params, OpParams::Contour { .. }) && !a.do_not_touch.is_empty() && !skip_8529() {
         h.write(b"camcraft-contour-do-not-touch-ring-start-8529");
     }
+    // #8647: on the bore side, the traverse to that new place rises over the core.
+    if !a.do_not_touch.is_empty() {
+        super::super::stamp_8647::write_beside_an_item(&op.params, h);
+    }
 }
 
 /// #8472: a "Do not touch" item that trims a tabbed 2D Contour no longer
@@ -115,6 +119,10 @@ mod contour_open_items_8499_tests;
 #[cfg(test)]
 #[path = "stamp_8529_tests.rs"]
 mod contour_ring_start_8529_tests;
+
+#[cfg(test)]
+#[path = "stamp_8647_item_tests.rs"]
+mod contour_item_core_8647_tests;
 
 #[cfg(test)]
 mod tests {
