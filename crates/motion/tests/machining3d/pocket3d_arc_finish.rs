@@ -116,6 +116,12 @@ fn ring_arcs_at_stock_to_leave_zero_stay_off_the_finish_surface() {
             assert_eq!(check(&facets, &region, &path, leave), Vec::new(), "{strategy:?} leave {leave}");
             let n = arcs(&path);
             assert!(n >= want_arcs, "{strategy:?} leave {leave}: only {n} arcs left");
+            if leave > 0.0 {
+                // The leave is room the arc may spend: no level counts a held arc.
+                for note in path.notes.iter().filter(|n| n.contains("could not be proved inside")) {
+                    assert!(note.contains(", 0 could not be proved inside"), "{strategy:?} leave {leave}: {note}");
+                }
+            }
         }
     }
 }

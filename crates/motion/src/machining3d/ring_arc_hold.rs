@@ -32,45 +32,71 @@ pub(super) const ARC_AREA_SLACK: f64 = 1e-3;
 /// to every reading.
 const TRACE_SAG: f64 = 1e-5;
 
-/// Most samples one arc is read at: a guard on pathological input. An
-/// arc that needs more reads as leaving the area and stays chords.
+/// Most even samples one arc is read at. A longer arc (a half turn past
+/// about r 136 mm) is read coarser and its larger bow between samples is
+/// added to its reading instead: 0.00004 mm for a half turn at r 500 mm.
 const TRACE_MAX: usize = 4096;
 
 /// `segs` (the fit of `pass`) with every arc that leaves `center` by more
 /// than [`ARC_AREA_SLACK`] plus `leave` (the radial stock to leave, a
 /// negative one counted 0) put back as the lines of its own vertex run,
 /// each counted in `held`. Every arc ends on a pass vertex, so the lines
-/// chain exactly.
+/// chain exactly. Segments that do not map back onto the pass (never
+/// expected) hold every arc: the pass posts as its own vertices.
 pub(super) fn hold_in_area(center: &Region, leave: f64, pass: &[Point2], segs: Vec<Seg>, held: &mut usize) -> Vec<Seg> {
     let slack = ARC_AREA_SLACK + if leave.is_finite() { leave.max(0.0) } else { 0.0 };
+    let arcs = segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
+    match judge(center, slack, pass, segs) {
+        Some((out, n)) => {
+            *held += n;
+            out
+        }
+        None => {
+            *held += arcs;
+            vec![Seg::Line(pass.get(1..).unwrap_or(&[]).to_vec())]
+        }
+    }
+}
+
+/// [`hold_in_area`]'s walk of `segs` along `pass`: the segments and how
+/// many arcs it held, or None when a segment does not map back onto the
+/// pass (an arc ends off it, a line leaves it, or the walk stops short).
+fn judge(center: &Region, slack: f64, pass: &[Point2], segs: Vec<Seg>) -> Option<(Vec<Seg>, usize)> {
     let mut out = Vec::with_capacity(segs.len());
-    let mut at = 0usize;
+    let (mut at, mut held) = (0usize, 0usize);
     for seg in segs {
-        if let Seg::Arc { center: c, ccw, to } = &seg {
-            let end = pass.iter().skip(at + 1).position(|q| q == to).map(|k| at + 1 + k);
-            if let (Some(e), Some(&from)) = (end, pass.get(at)) {
-                let run = pass.get(at + 1..=e).map(<[Point2]>::to_vec);
+        match &seg {
+            Seg::Arc { center: c, ccw, to } => {
+                let from = *pass.get(at)?;
+                let e = (at + 1..pass.len()).find(|&k| pass[k] == *to)?;
+                let run = &pass[at + 1..=e];
                 at = e;
                 // A reading that is not a number holds the arc too.
                 let keeps = |gap: f64| gap <= slack;
-                if let Some(run) = run.filter(|_| !keeps(outside(center, from, *c, *ccw, *to, slack))) {
-                    *held += 1;
-                    out.push(Seg::Line(run));
+                if !keeps(outside(center, from, *c, *ccw, *to, slack)) {
+                    held += 1;
+                    out.push(Seg::Line(run.to_vec()));
                     continue;
                 }
             }
-        } else if let Seg::Line(qs) = &seg {
-            at += qs.len();
+            Seg::Line(qs) => {
+                if pass.get(at + 1..=at + qs.len())? != qs.as_slice() {
+                    return None;
+                }
+                at += qs.len();
+            }
         }
         out.push(seg);
     }
-    out
+    (at + 1 >= pass.len()).then_some((out, held))
 }
 
 /// How far the arc from `from` to `to` about `c` (counter-clockwise when
-/// `ccw`) stands outside `center` at most, in mm (0 inside), exact up to
-/// `limit`: a reading over `limit` only says it is over. Infinity when the
-/// arc cannot be read.
+/// `ccw`) stands outside `center` at most, in mm (0 inside): read at even
+/// samples and where each of the area's own corners near the arc faces
+/// it, so a corner that pokes over the arc between two samples is read
+/// too. A reading over `limit` only says it is over. Infinity when the arc
+/// cannot be read.
 pub(super) fn outside(center: &Region, from: Point2, c: Point2, ccw: bool, to: Point2, limit: f64) -> f64 {
     let r = (from.x - c.x).hypot(from.y - c.y);
     let (t0, t1) = ((from.y - c.y).atan2(from.x - c.x), (to.y - c.y).atan2(to.x - c.x));
@@ -78,26 +104,29 @@ pub(super) fn outside(center: &Region, from: Point2, c: Point2, ccw: bool, to: P
     if !(r.is_finite() && r > TRACE_SAG && sweep.is_finite() && limit.is_finite()) {
         return f64::INFINITY;
     }
-    let step = 2.0 * (1.0 - TRACE_SAG / r).acos();
-    let n = (sweep / step).ceil();
-    if !(n.is_finite() && n <= TRACE_MAX as f64) {
+    let n = (sweep / (2.0 * (1.0 - TRACE_SAG / r).acos())).ceil();
+    if n.is_nan() {
         return f64::INFINITY;
     }
-    let n = (n as usize).max(1);
+    let n = n.clamp(1.0, TRACE_MAX as f64) as usize;
+    let step = sweep / n as f64;
+    // The bow between two samples: TRACE_SAG, or more on an arc read coarser.
+    let sag = (2.0 * r * (step * 0.25).sin().powi(2)).max(TRACE_SAG);
     let dir = if ccw { 1.0 } else { -1.0 };
-    let samples: Vec<Point2> = (1..n)
-        .map(|k| {
-            let t = t0 + dir * sweep * k as f64 / n as f64;
-            Point2::new(c.x + r * t.cos(), c.y + r * t.sin())
-        })
-        .collect();
-    // Only the area's edges within `reach` of the arc's box can stand
-    // within `reach` of a sample: a sample nearer none of them is either
-    // inside, or out by more than `reach`, which is over the limit.
-    let reach = 2.0 * (limit + TRACE_SAG) + r * step;
+    let on = |turn: f64| {
+        let t = t0 + dir * turn;
+        Point2::new(c.x + r * t.cos(), c.y + r * t.sin())
+    };
+    let mut samples: Vec<Point2> = (1..n).map(|k| on(sweep * k as f64 / n as f64)).collect();
+    // Only the area's edges within `reach` of the arc's box and of its
+    // circle can stand within `reach` of a sample: a sample nearer none of
+    // them is either inside, or out by more than `reach`, which is over
+    // the limit.
+    let reach = 2.0 * (limit + sag) + r * step;
     let Some((lo, hi)) = bbox(&samples, reach) else {
         return 0.0;
     };
+    let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
     let near: Vec<(Point2, Point2)> = center
         .loops()
         .iter()
@@ -106,18 +135,22 @@ pub(super) fn outside(center: &Region, from: Point2, c: Point2, ccw: bool, to: P
             (0..pts.len()).map(move |i| (pts[i], pts[(i + 1) % pts.len()]))
         })
         .filter(|(a, b)| a.x.max(b.x) >= lo.x && a.x.min(b.x) <= hi.x && a.y.max(b.y) >= lo.y && a.y.min(b.y) <= hi.y)
+        .filter(|&(a, b)| off(a).max(off(b)) >= r - reach && seg_dist(c, a, b) <= r + reach)
         .collect();
     if near.is_empty() {
         // No edge near the arc: it never meets the area's edge, and its
         // ends are pass vertices in the area.
         return 0.0;
     }
+    let corners = near.iter().flat_map(|&(a, b)| [a, b]).filter(|&p| (off(p) - r).abs() <= reach);
+    let turns = corners.map(|p| (dir * ((p.y - c.y).atan2(p.x - c.x) - t0)).rem_euclid(std::f64::consts::TAU));
+    samples.extend(turns.filter(|&turn| turn < sweep).map(on));
     let worst = samples
         .iter()
         .filter(|&&p| !center.contains(p))
         .map(|&p| near.iter().map(|&(a, b)| seg_dist(p, a, b)).fold(f64::INFINITY, f64::min))
         .fold(0.0, f64::max);
-    worst + TRACE_SAG
+    worst + sag
 }
 
 /// The box of `pts` grown by `m`; None when `pts` is empty.
