@@ -47,8 +47,10 @@ pub(crate) fn place_cell(state: &mut State, k: usize, pos: [f64; 3]) {
     [w.x, w.y, w.z] = pos;
     let (roll_deg, pitch_deg, yaw_deg) = (w.roll_deg, w.pitch_deg, w.yaw_deg);
     // #8281: a cell on the stock box anchors the origin there, so a later
-    // stock change moves it with the box; on the model bounds it is fixed.
-    let on_stock = interact::anchor_reference(state).is_some_and(|(_, what)| what == STOCK_BOX);
+    // stock change moves it with the box; on the model bounds, or on a
+    // carried stock's material (#8438), it is fixed.
+    let on_stock = interact::anchor_reference(state).is_some_and(|(_, what)| what == STOCK_BOX)
+        && camcraft_app::wcs_stock_anchor::reads_own_stock(&state.world, None);
     let source = state.wcs_ui.anchor_source.min(1);
     state.wcs_ui.cell_place = Some(CellPlace { cell: k, source, setup: setup::active(&state.world), pos, on_stock });
     state.pending.push_back(if on_stock {

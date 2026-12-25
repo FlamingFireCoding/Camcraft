@@ -106,6 +106,17 @@ pub fn holds(world: &World, anchor: &WcsStockAnchor, at: [f64; 3]) -> bool {
     crate::model::stock_world_aabb_named(world, &anchor.stock).is_some_and(|b| is_on(&b, anchor.cell, at))
 }
 
+/// #8438: whether `setup` (`None`: the active one) reads its corners from
+/// its own stock box. A setup that takes what an earlier setup leaves
+/// reads the carried material (`crate::stock_corner::read`), which is
+/// no stock box an anchor can follow, so an origin placed on its corner
+/// is a fixed origin.
+#[must_use]
+pub fn reads_own_stock(world: &World, setup: Option<&str>) -> bool {
+    crate::setup::effective(world, setup)
+        .is_none_or(|name| crate::setup_stock::effective(world, &name) != Some(crate::setup_stock::StockSource::FromPrevious))
+}
+
 /// The word the post writes for the WCS entity `wcs` (`G57`, or a
 /// declared setup's own offset), for the status line; the entity name
 /// when no setup places that WCS.

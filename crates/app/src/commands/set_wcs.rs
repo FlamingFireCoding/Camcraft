@@ -84,7 +84,9 @@ impl SetWcsOrigin {
         let location = place_setup_origin(world, setup, at)?;
         let held = crate::setup::wcs_entity(world, Some(setup)).and_then(|e| model::transform_of(world, &e));
         let mut cmd = Self::for_setup(world, Some(setup), location)?;
-        if let OriginAt::StockBox(point) = at {
+        if let OriginAt::StockBox(point) = at
+            && crate::wcs_stock_anchor::reads_own_stock(world, Some(setup))
+        {
             let stock = crate::setup::stock_entity_name(world, Some(setup));
             cmd.anchor = Some(WcsStockAnchor { stock, cell: point.cell() });
         }
@@ -127,7 +129,8 @@ impl SetWcsOrigin {
 
     /// #8281: place a setup's WCS (`None`: the active setup) on point
     /// `cell` of its stock box with rotation `rot`, and remember the point,
-    /// so a later `SetStock` moves the origin with it. Refused by name when
+    /// so a later `SetStock` moves the origin with it (#8438: a carried
+    /// stock's point is placed, not remembered). Refused by name when
     /// the setup has no stock box.
     pub fn on_stock_point(
         world: &World,
@@ -137,12 +140,13 @@ impl SetWcsOrigin {
     ) -> Result<Self, CommandError> {
         let setup = setup.map(str::to_owned).or_else(|| crate::setup::active(world));
         let stock = crate::setup::stock_entity_name(world, setup.as_deref());
-        let b = model::stock_world_aabb_named(world, &stock).ok_or_else(|| {
-            CommandError::Invalid("the setup has no stock to place the origin on - set the stock first".into())
-        })?;
+        // #8438: a carried stock's point is on the material that is left;
+        // it is placed there, but not anchored (`reads_own_stock`).
+        let no_stock = "the setup has no stock to place the origin on - set the stock first";
+        let b = crate::stock_corner::measure(world, setup.as_deref(), no_stock).map_err(CommandError::Invalid)?;
         let [x, y, z] = crate::wcs_stock_anchor::point(&b, cell);
         let mut cmd = Self::for_setup(world, setup.as_deref(), Location { pos: Point3::new(x, y, z), rot })?;
-        cmd.anchor = Some(WcsStockAnchor { stock, cell });
+        cmd.anchor = crate::wcs_stock_anchor::reads_own_stock(world, setup.as_deref()).then_some(WcsStockAnchor { stock, cell });
         Ok(cmd)
     }
 

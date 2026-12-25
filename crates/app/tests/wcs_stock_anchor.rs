@@ -205,3 +205,37 @@ fn an_origin_moved_off_its_point_does_not_follow() {
     h.execute(&world, SetStock::new(&world, boxed(120.0, 64.0, 50.0), at(30.0, 30.0, -2.0)).expect("grow"));
     assert!(near(g54(&world), [3.0, 4.0, 5.0]), "the moved origin stays: {:?}", g54(&world));
 }
+
+/// #8438: a setup that takes over an earlier setup's stock reads its
+/// corners from the carried material (corrected here to 18 mm while its
+/// own copied block is still 20 mm). An origin placed on such a corner,
+/// by cell or by the Setups page's "From stock box", lands on the
+/// material and is not anchored; a setup on its own stock still anchors.
+#[test]
+fn a_carried_stock_corner_is_placed_on_the_material_and_not_anchored() {
+    use camcraft_app::commands::{ActivateSetup, BoxPoint, CreateSetup, OriginAt, SetSetupStockSource};
+    let xyz = |p: Point3| [p.x, p.y, p.z];
+    let world = new_world();
+    let mut h = History::default();
+    let at = Location { pos: Point3::new(50.0, 30.0, 0.0), ..Location::default() };
+    let block = |dz| StockShape::Box { dx: 100.0, dy: 60.0, dz };
+    h.execute(&world, SetStock::new(&world, block(20.0), at).expect("stock 20"));
+    h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+    let carry = camcraft_app::setup_stock::StockSource::FromPrevious;
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", carry).expect("from previous"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("Setup1"));
+    h.execute(&world, SetStock::new(&world, block(18.0), at).expect("stock 18"));
+
+    let top = SetWcsOrigin::on_stock_point(&world, Some("Setup2"), [0, 0, 2], IDENTITY_Q).expect("top corner");
+    assert!(near(xyz(top.location().pos), [0.0, 0.0, 18.0]), "the carried top, not the copied 20 mm: {:?}", top.location());
+    h.execute(&world, top);
+    assert_eq!(wcs_stock_anchor::of_setup(&world, Some("Setup2")), None, "a carried corner is a fixed origin");
+    let page = SetWcsOrigin::moved_for_setup(&world, "Setup2", &OriginAt::StockBox(BoxPoint::Centre)).expect("centre");
+    assert!(near(xyz(page.location().pos), [50.0, 30.0, 9.0]), "the carried centre: {:?}", page.location());
+    h.execute(&world, page);
+    assert_eq!(wcs_stock_anchor::of_setup(&world, Some("Setup2")), None, "the page's carried point is fixed too");
+
+    h.execute(&world, SetWcsOrigin::on_stock_point(&world, Some("Setup1"), [0, 0, 2], IDENTITY_Q).expect("own corner"));
+    assert_eq!(wcs_stock_anchor::of_setup(&world, Some("Setup1")).map(|a| a.cell), Some([0, 0, 2]), "own stock anchors");
+}
