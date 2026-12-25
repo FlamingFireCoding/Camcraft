@@ -124,16 +124,16 @@ pub(in crate::operation::generate) fn plan_job(
         return Err(GenError::Invalid(crate::operation::POCKET_ADAPTIVE_RETIRED.into()));
     }
     let (mut top, bottom) = (req_z(job.hl.top, "Top of Part Z")?, req_z(job.hl.bottom, "Bottom of Part Z")?);
-    if matches!(params, OpParams::Pocket { .. } | OpParams::Offset2D { .. }) {
-        // #7793, #4884: the ladder of the rings starts at the true stock top where
-        // the stock stands over Top of Part; `validate` refuses a clearance
-        // or retract plane under that top by name. #7957 audit: the authored
-        // window is checked before the raise, as the old planner checks it.
-        if top < bottom {
-            return Err(GenError::Invalid("cut top below cut bottom".into()));
-        }
-        top = job.links.approach.stock_top.map_or(top, |s| s.max(top));
+    // #7793, #4884, #7801: the ladder starts at the true stock top where the
+    // stock stands over Top of Part; `validate` refuses a clearance or retract
+    // plane under that top by name. #7957 audit: the authored window is
+    // checked before the raise, as the old planner checks it.
+    // The stock top is the highest stock of the job: where the stock over the
+    // pocket is lower, the first level cuts less, never more than one stepdown.
+    if top < bottom {
+        return Err(GenError::Invalid("cut top below cut bottom".into()));
     }
+    top = job.links.approach.stock_top.map_or(top, |s| s.max(top));
     let heights = (job.hl.clearance, job.hl.retract, top, bottom);
     let own = of_params(params, job.d, job.links, heights)?;
     let extras = Extras {
@@ -190,8 +190,8 @@ fn check(i: &Inputs<'_>) -> Result<(), GenError> {
     if e.picks {
         return refuse("does not plan start or exit picks yet");
     }
-    // Stock over the first level is material that the ladder does not plan:
-    // it is never assumed cleared (2D Adaptive; the rings start there).
+    // Stock over the first level is never assumed cleared: `plan_job` starts
+    // the ladder at the stock top, and a job that does not is refused here.
     if e.stock_top.is_some_and(|s| s > i.params.top_z + 1e-6) {
         return refuse("does not plan stock above Top of Part yet: raise Top of Part to the stock top");
     }
