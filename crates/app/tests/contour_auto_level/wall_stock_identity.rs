@@ -16,6 +16,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use camcraft_app::geometry::Point3;
 use camcraft_app::geometry::source_faces::{FaceName, SourceFaces};
 
 use super::wall_stock_deep::{cut, params};
@@ -153,4 +154,22 @@ fn a_picked_patch_names_its_facets_only_with_a_record() {
             (r, _) => panic!("faced {faced}: {:?}", r.map(|_| "generated")),
         }
     }
+}
+
+#[test]
+fn an_edge_on_a_t_junction_still_names_its_wall() {
+    // A block whose top is fanned to a point on its east edge (0, 0, 10), a
+    // T-junction: each edge there borders one facet. The east wall's own
+    // top edge still names it, and with the record the undersize cuts it.
+    let mut f = Vec::new();
+    walls(&A, 0.0, 10.0, true, &mut f);
+    cap(&A, None, 0.0, false, &mut f);
+    let t = |p: P2, q: P2, r: P2| Triangle::new(Point3::new(p.0, p.1, 10.0), Point3::new(q.0, q.1, 10.0), Point3::new(r.0, r.1, 10.0));
+    let m = (0.0, 0.0);
+    f.extend([t(A[0], A[1], m), t(A[0], m, A[3]), t(m, A[2], A[3])]);
+    assert!(f[f.len() - 3..].iter().all(|t| t.normal().z > 0.99));
+    let (world, mut h) = world_of(f, vec![], true);
+    let src = SrcRef::Selection(east(&world));
+    let (_, w) = cut(&world, &mut h, TOOL, src, params(-0.05, 2.5, None)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(gouges(&w), 0, "{w:?}");
 }

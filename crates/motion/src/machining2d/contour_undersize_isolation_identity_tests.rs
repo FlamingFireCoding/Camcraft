@@ -54,18 +54,20 @@ fn not_picked(r: Result<(), GenError>, tag: &str) -> GenError {
 fn a_facet_that_meets_the_picks_wall_at_one_point_is_another_wall() {
     // The pre-check's V rows: A Z 0.8 to 10; under it, a triangle on A's
     // east line (x 0, y -20 to 20, apex at (0, 0, 0.8)) that meets A's wall
-    // only at that point. Even claimed as A's east face it is reached along
-    // no edge: another wall.
+    // only at that point (mid-edge, or at A's corner vertex). Even claimed
+    // as A's east face it is reached along no edge: another wall.
     let a = ring(&rect(-20.0, -20.0, 0.0, 20.0));
     let east = vec![Point2::new(0.0, -20.0), Point2::new(0.0, 20.0)];
-    let mut f = Vec::new();
-    walls(&rect(-20.0, -20.0, 0.0, 20.0), 0.8, 10.0, &mut f);
-    f.push(Triangle::new(Point3::new(0.0, -20.0, 0.0), Point3::new(0.0, 20.0, 0.0), Point3::new(0.0, 0.0, 0.8)));
-    assert!(f[8].normal().x > 0.99);
-    let faces: Vec<_> = (0..4).map(|i| (2 * i..2 * i + 2, 0, i as u32)).chain([(8..9, 0, 1)]).collect();
-    for (id, tag) in [(ident(9, 0..8, &[]), "soup"), (ident(9, 0..8, &faces), "one face")] {
-        not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&f], &id, -0.3), &format!("ring, {tag}"));
-        not_picked(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&f], &id, -0.05), &format!("edge, {tag}"));
+    for apex in [0.0, -20.0] {
+        let mut f = Vec::new();
+        walls(&rect(-20.0, -20.0, 0.0, 20.0), 0.8, 10.0, &mut f);
+        f.push(Triangle::new(Point3::new(0.0, -20.0, 0.0), Point3::new(0.0, 20.0, 0.0), Point3::new(0.0, apex, 0.8)));
+        assert!(f[8].normal().x > 0.99);
+        let faces: Vec<_> = (0..4).map(|i| (2 * i..2 * i + 2, 0, i as u32)).chain([(8..9, 0, 1)]).collect();
+        for (id, tag) in [(ident(9, 0..8, &[]), "soup"), (ident(9, 0..8, &faces), "one face")] {
+            not_picked(undersize_wall_isolation(&at(0.0), std::slice::from_ref(&a), &[], &[&f], &id, -0.3), &format!("ring, {tag}, apex {apex}"));
+            not_picked(undersize_wall_isolation(&at(0.0), &[], std::slice::from_ref(&east), &[&f], &id, -0.05), &format!("edge, {tag}, apex {apex}"));
+        }
     }
     // The same face sharing A's bottom edge (Z 0 to 0.8, a full band) is
     // reached along it: the pick's own.

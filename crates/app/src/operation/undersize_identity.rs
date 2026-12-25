@@ -16,7 +16,6 @@ use std::sync::Arc;
 use flecs_ecs::prelude::{Entity, World};
 
 use crate::geometry::feature::{Features, TopEdge};
-use crate::geometry::{Point3, Triangle};
 use crate::machining2d::PickIdentity;
 use crate::model;
 
@@ -48,10 +47,9 @@ pub(in crate::operation) fn pick_identity(world: &World, src: &SrcRef, params: &
         let Some(end) = start.checked_add(n).filter(|&end| end <= total) else { return PickIdentity::default() };
         let faces = faces_of(world, &e, n, seen.len() - 1, &mut solids);
         id.face[start..end].iter_mut().zip(&faces).for_each(|(d, s)| *d = *s);
-        let tris = model::facets_of(world, &e).filter(|t| t.len() == n);
-        if let (Some(features), Some(tris)) = (model::features_of(world, &e).filter(|f| f.facet_face.len() == n), tris) {
+        if let Some(features) = model::features_of(world, &e).filter(|f| f.facet_face.len() == n) {
             for p in items.iter().filter(|p| p.entity == g.entity) {
-                for k in named(world, &e, (&features, &tris[..]), &p.feature, &faces).into_iter().filter(|&k| k < n) {
+                for k in named(world, &e, &features, &p.feature, &faces).into_iter().filter(|&k| k < n) {
                     id.picked[start + k] = true;
                 }
             }
@@ -76,42 +74,21 @@ fn faces_of(world: &World, e: &Entity, n: usize, model: usize, solids: &mut Hash
         .collect()
 }
 
-/// The facets on both sides of a feature edge: its own two; or its one
-/// facet and the one other facet that holds it along an edge (a T-junction,
-/// where a cap is fanned to points on a wall's edge). None past two.
-fn two(t: &TopEdge, features: &Features, tris: &[Triangle]) -> Vec<usize> {
-    let f = t.facets[0] as usize;
+/// The facets on both sides of a feature edge (one at a boundary or a
+/// T-junction, where it names its own facet only). None past two.
+fn two(t: &TopEdge) -> Vec<usize> {
     match t.n_facets {
-        2 => vec![f, t.facets[1] as usize],
-        1 => {
-            let (Some(a), Some(b)) = (features.verts.get(t.a as usize), features.verts.get(t.b as usize)) else { return Vec::new() };
-            let (a, b) = (Point3::new(a[0], a[1], a[2]), Point3::new(b[0], b[1], b[2]));
-            let edges = |k: usize| [(tris[k].a, tris[k].b), (tris[k].b, tris[k].c), (tris[k].c, tris[k].a)];
-            let holds: Vec<usize> = (0..tris.len()).filter(|&k| k != f && edges(k).iter().any(|&(p, q)| on(a, p, q) && on(b, p, q))).take(2).collect();
-            if holds.len() == 1 { vec![f, holds[0]] } else { vec![f] }
-        }
+        1 => vec![t.facets[0] as usize],
+        2 => vec![t.facets[0] as usize, t.facets[1] as usize],
         _ => Vec::new(),
     }
-}
-
-/// Does `x` lie on the segment `p`-`q` (within 1 um)?
-fn on(x: Point3, p: Point3, q: Point3) -> bool {
-    let (d, w) = (q - p, x - p);
-    let l2 = d.dot(d);
-    if l2 <= 0.0 {
-        return false;
-    }
-    let t = (w.dot(d) / l2).clamp(0.0, 1.0);
-    let off = Point3::new(w.x - d.x * t, w.y - d.y * t, w.z - d.z * t);
-    off.dot(off) <= 1e-6 // 1 um, squared
 }
 
 /// The facets of one model that the pick `f` names: the facets on both
 /// sides of each edge of a chain ([`two`]), the facet across each boundary
 /// edge of a face, and a patch's own facets (only where all carry a record of
 /// one solid). A vertex or a sketch pick names none.
-fn named(world: &World, e: &Entity, (features, tris): (&Arc<Features>, &[Triangle]), f: &FeatureSel, faces: &[Face]) -> Vec<usize> {
-    let two = |t: &TopEdge| two(t, features, tris);
+fn named(world: &World, e: &Entity, features: &Arc<Features>, f: &FeatureSel, faces: &[Face]) -> Vec<usize> {
     match f {
         FeatureSel::Chain(cid) => crate::pick::resolve_chain_of(world, e, features, *cid)
             .map(|c| c.edges.iter().filter_map(|&i| features.edges.get(i as usize)).flat_map(two).collect())
