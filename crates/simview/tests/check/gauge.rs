@@ -109,7 +109,7 @@ fn ends(body: &str, origin: bool) -> Vec<(usize, f64, f64)> {
     let wcs = if origin { BTreeMap::from([(1, [0.0, 0.0, -500.0])]) } else { BTreeMap::new() };
     let mut p = nc::read(&text, Dialect::fanuc(), &wcs, None).expect("the program parses");
     let tools = BTreeMap::from([(1, spec(20.0, 50.0)), (2, spec(20.0, 80.0))]);
-    gauge::settle(&mut p, &text, &tools);
+    gauge::settle(&mut p, &tools);
     p.sections.iter().flat_map(|s| s.lines.iter().zip(&s.moves).map(|(l, m)| (*l, m.from.z, m.to.z))).filter(|(l, ..)| *l > 5).collect()
 }
 
@@ -169,4 +169,59 @@ fn the_picture_has_the_nose_one_length_over_the_tip() {
     // After the last move the tool of the last move stands there.
     let p = playback("gauge-picture-end.nc", "T1=10:flute=20:holder=40x50:center-cut");
     assert!(p.machine_at(999, 0.0).is_ok());
+}
+
+/// The checks of `body` after a tool change, with no move before it and no
+/// `--start`: the way that a post starts a program.
+fn bare(name: &str, body: &str, extra: &[&str]) -> String {
+    let m = Mill::new(name);
+    let text_of = format!("%\nO0100 (TEST)\nG21\nG90 G17 G94 G54 G40 G49 G80\n{body}M5\nM30\n%\n");
+    let (nc, post, mch) = (tmp(&format!("gauge-{name}.nc"), &text_of), at("assets/posts/fanuc.cps"), m.path("mill.mch"));
+    let mut args = vec![nc.as_str(), "--post", &post, "--machine", &mch, "--stock", DEEP, "--tools", "T1=10:flute=20:holder=40x50:center-cut", "--wcs", "G54=0,0,-20"];
+    args.extend(extra);
+    let out = text(&check(&args));
+    assert!(out.contains("result: "), "the run judges:\n{out}");
+    out
+}
+
+#[test]
+fn a_program_that_starts_with_a_z_reference_move_starts_at_the_gauge_line() {
+    // The Haas post writes `G53 G0 Z0.` before the first move of a tool.
+    let body = |z: &str| format!("T1 M6\nG43 H1\nS8000 M3\nG53 G0 Z{z}\nG0 X-30. Y0.\nG0 Z10.\n");
+    let out = bare("first-g53", &body("400."), &[]);
+    assert!(out.contains("PASS        mechanical limits: "), "{out}");
+    let out = bare("first-g53-past", &body("401."), &[]);
+    assert!(out.contains("FAIL        mechanical limits: line 8: axis Z (URDF joint z_ram): the joint value 401 mm is past"), "{out}");
+}
+
+#[test]
+fn a_reference_move_before_the_first_tool_needs_no_tool_length() {
+    let out = bare("no-tool", "G91 G28 Z0.\nG90\nT1 M6\nG43 H1\nS8000 M3\nG0 X-30. Y0. Z10.\n", &[]);
+    assert!(out.contains("PASS        mechanical limits: ") && out.contains("PASS        machine model: "), "{out}");
+    // A move of the tip with no tool is still named, with its own reason.
+    let out = bare("no-tool-tip", "G0 X-30. Y0. Z30.\nT1 M6\nG43 H1\nS8000 M3\nG0 Z10.\n", &[]);
+    assert!(out.contains("NOT JUDGED  mechanical limits: lines 5-5: no tool is called before these lines (no T word)"), "{out}");
+}
+
+#[test]
+fn a_subprogram_after_the_end_of_the_main_program_keeps_the_mode_of_its_call() {
+    // The text ends the main program in G91; line 17 runs in G90, so its Z is a tip again.
+    let body = "T1 M6\nG43 H1\nS8000 M3\nG0 X-30. Y0. Z10.\nG53 G0 Z300.\nM98 P200\nG91 G28 Z0.\nM5\nM30\nO0200\nG0 X0. Y0.\nG0 Z360.\nM99\n";
+    let m = Mill::new("subprogram");
+    let nc = tmp("gauge-subprogram.nc", &format!("%\nO0100 (TEST)\nG21\nG90 G17 G94 G54 G40 G49 G80\n{body}%\n"));
+    let out = text(&check(&[&nc, "--post", &at("assets/posts/fanuc.cps"), "--machine", &m.path("mill.mch"), "--stock", DEEP, "--tools", "T1=10:flute=20:holder=40x50:center-cut", "--wcs", "G54=0,0,-20", "--start", "-30,0,20"]));
+    assert!(out.contains("FAIL        mechanical limits: line 16: axis Z (URDF joint z_ram): the joint value 410 mm is past"), "{out}");
+}
+
+#[test]
+fn a_computed_z_of_a_reference_move_is_the_gauge_line() {
+    let out = run("computed", &program("#500=400\nG53 G0 Z#500\n"), "T1=10:flute=20:holder=40x50:center-cut", "-20");
+    assert!(out.contains("PASS        mechanical limits: "), "{out}");
+}
+
+#[test]
+fn a_section_at_an_a_index_is_named_and_not_judged_on_the_stops() {
+    let out = bare("index", "T1 M6\nG43 H1\nS8000 M3\nG0 X-30. Y0. Z30.\nG0 A10.\nG53 G0 Z400.\n", &["--indexed-a", "+X"]);
+    assert!(!out.contains("FAIL        mechanical limits") && !out.contains("PASS        mechanical limits"), "{out}");
+    assert!(out.contains("NOT JUDGED  mechanical limits: lines 10-10: the moves at A10 are not judged"), "{out}");
 }
