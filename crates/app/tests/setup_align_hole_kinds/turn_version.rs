@@ -52,22 +52,53 @@ fn the_note_of_a_new_version_stays_in_the_file() {
     assert!(notes(&again, "Cut").is_empty(), "the file keeps the review");
 }
 
-/// The same shape again, a folder with one copy, and a new version of a
-/// fixture ask nothing, as after a turn.
+/// The same shape again and a folder with one copy ask nothing, as after a
+/// turn.
 #[test]
 fn a_new_version_that_moves_no_member_asks_nothing() {
-    use camcraft_app::commands::TagFixture;
     let (world, mut h, _) = patterned(2);
     update(&world, &mut h, "part", target());
     assert!(notes(&world, "Cut").is_empty(), "the same shape");
     let (world, mut h, _) = patterned(1);
     update(&world, &mut h, "part", turned(90.0));
     assert!(notes(&world, "Cut").is_empty(), "one copy is the member itself");
+}
+
+/// A new version of a fixture asks as its turn does (#8605, `Changes::model`):
+/// a tagged body can be the part, so it asks; a plate that CamCraft made asks
+/// only when an operation cuts it.
+#[test]
+fn a_new_version_of_a_fixture_asks_as_its_turn_does() {
+    use camcraft_app::commands::{InsertPlate, PlatePlacement, TagFixture, UntagFixture};
     let (world, mut h, _) = patterned(2);
-    h.execute(&world, ImportModel::from_mesh("vise", Mesh::from_facets(target())));
+    h.execute(&world, TagFixture::new(&world, "part", None).expect("the part is a fixture now"));
+    update(&world, &mut h, "part", turned(180.0));
+    h.execute(&world, UntagFixture::new(&world, "part").expect("a part again"));
+    assert_held(&world, &mut h, "a new version turned by 180 while the part was a fixture");
+
+    let (world, mut h, _) = patterned(2);
+    h.execute(&world, ImportModel::from_mesh("vise", Mesh::from_facets(moved(target(), Point3::new(200.0, 0.0, 0.0), [0.0, 0.0, 0.0, 1.0]))));
     h.execute(&world, TagFixture::new(&world, "vise", None).expect("a fixture"));
     update(&world, &mut h, "vise", turned(90.0));
-    assert!(notes(&world, "Cut").is_empty(), "a fixture is not a part");
+    assert_eq!(notes(&world, "Cut"), [DIRECTION], "an imported body can be a part: once too many here, as after its turn");
+
+    for cut in [false, true] {
+        let (world, mut h, _) = patterned(2);
+        let p = camcraft_app::plate::preset("300 x 300 mm").expect("preset").params();
+        let at = Location { pos: Point3::new(-150.0, -150.0, -50.0), ..Default::default() };
+        let cmd = InsertPlate::new(&world, &p, None, PlatePlacement::At(at)).expect("plate");
+        let plate = cmd.name().to_owned();
+        h.execute(&world, cmd);
+        if cut {
+            // No command makes an operation on a plate: a file can hold one.
+            let e = model::find_by_name(&world, "Cut").expect("op");
+            let op = model::operation_of(&world, &e).expect("params");
+            e.entity_view(&world).set(camcraft_app::schema::Operation { src: SrcRef::Entity(plate.clone()), ..op });
+        }
+        update(&world, &mut h, &plate, turned(90.0));
+        let want: &[&str] = if cut { &[DIRECTION] } else { &[] };
+        assert_eq!(notes(&world, "Cut"), want, "a plate that an operation cuts={cut}");
+    }
 }
 
 /// A new shape of a part asks for each folder, as a turn of a part does: the

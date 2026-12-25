@@ -15,7 +15,7 @@ use crate::{model, setup, sketch};
 
 mod bodies;
 pub use bodies::LOOSE;
-pub(crate) use bodies::BodyMoves;
+pub(crate) use bodies::{BodyMoves, is_workholding};
 use bodies::Part;
 mod holes;
 pub use holes::{CHECK, REPICK};
