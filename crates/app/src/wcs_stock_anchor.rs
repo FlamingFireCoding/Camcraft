@@ -113,8 +113,8 @@ pub fn holds(world: &World, anchor: &WcsStockAnchor, at: [f64; 3]) -> bool {
 /// is a fixed origin.
 #[must_use]
 pub fn reads_own_stock(world: &World, setup: Option<&str>) -> bool {
-    crate::setup::effective(world, setup)
-        .is_none_or(|name| crate::setup_stock::effective(world, &name) != Some(crate::setup_stock::StockSource::FromPrevious))
+    let name = setup.map(str::to_owned).or_else(|| crate::setup::active(world));
+    name.is_none_or(|n| crate::setup_stock::effective(world, &n) != Some(crate::setup_stock::StockSource::FromPrevious))
 }
 
 /// The word the post writes for the WCS entity `wcs` (`G57`, or a
