@@ -106,7 +106,9 @@ fn controls(ui: &mut Ui, playback: &mut Playback, scene: &mut Scene) {
             scene.camera = None;
         }
         if playback.machine().is_ok() {
-            if ui.add_enabled(!scene.no_machine, egui::Button::new("Fit machine")).clicked() {
+            // A machine that has no pose here has no box to fit; the pane says why.
+            let posed = !scene.no_machine && playback.machine_at(playback.transport.at(), playback.transport.frac()).is_ok();
+            if ui.add_enabled(posed, egui::Button::new("Fit machine")).clicked() {
                 scene.fit_machine = true;
             }
             let mut shown = !scene.no_machine;

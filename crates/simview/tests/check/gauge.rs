@@ -167,6 +167,19 @@ fn the_picture_has_the_nose_one_length_over_the_tip() {
     assert!((from - (tool.tip.z + 20.0)).abs() < 1e-9 && (to - (tool.tip.z + 70.0)).abs() < 1e-9, "the holder is at {from}..{to}");
     let wide = faces.iter().filter(|f| f.side == Side::Tool).flat_map(|f| f.corners).map(|p| (p.x - tool.tip.x).hypot(p.y - tool.tip.y)).fold(0.0, f64::max);
     assert!((wide - 20.0).abs() < 1e-9, "a holder of 40 mm: {wide}");
+    // With a shank there are two bands with no gap, up to the nose.
+    let p = playback("gauge-picture-shank.nc", "T1=10:flute=20:shank=12x15:holder=40x50:center-cut");
+    let (tip, faces) = (p.tool_at(3, 0.5).expect("a tool").tip, p.machine_at(3, 0.5).expect("poses"));
+    let mut bands: Vec<(usize, [f64; 2])> = Vec::new();
+    for f in faces.iter().filter(|f| f.side == Side::Tool) {
+        for z in f.corners.map(|c| ((c.z - tip.z) * 1e6).round() / 1e6) {
+            match bands.iter_mut().find(|b| b.0 == f.body) {
+                Some((_, [lo, hi])) => (*lo, *hi) = (lo.min(z), hi.max(z)),
+                None => bands.push((f.body, [z, z])),
+            }
+        }
+    }
+    assert_eq!(bands.iter().map(|b| b.1).collect::<Vec<_>>(), [[20.0, 35.0], [35.0, 85.0]]);
     // With no length the stock and the tool play on, and the machine says why.
     let p = playback("gauge-picture-none.nc", "T1=10");
     assert!(p.machine().is_ok() && p.tool_at(3, 0.5).is_some_and(|t| t.nose().is_none()));

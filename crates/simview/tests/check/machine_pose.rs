@@ -249,32 +249,3 @@ fn the_machine_is_posed_once_while_the_playhead_stands_still() {
     }
     assert_eq!(none.machine_poses(), 1);
 }
-
-#[test]
-fn a_line_that_passes_the_eye_is_cut_and_not_dropped() {
-    // "Fit view" fits the stock, so a long edge of the machine often has one
-    // end behind the eye. Dropped, the machine would lose lines as the eye
-    // turns; cut, the line ends in front of the eye.
-    use camcraft_simview::playback::Camera;
-    let camera = Camera::fit(Point3::new(-50.0, -50.0, -50.0), Point3::new(50.0, 50.0, 50.0), 4.0 / 3.0);
-    let eye = camera.preview().expect("the eye looks at the stock");
-    let before = |d: f64| Point3::new(eye.eye.x + eye.fwd.x * d, eye.eye.y + eye.fwd.y * d, eye.eye.z + eye.fwd.z * d);
-    let (w, h) = (640.0, 480.0);
-    // A line in space with both ends off the axis of the eye, so that it
-    // crosses the picture: from one side and behind the eye to the other.
-    let point = |d: f64, r: f64, u: f64| {
-        Point3::new(eye.eye.x + eye.fwd.x * d + eye.right.x * r + eye.up.x * u, eye.eye.y + eye.fwd.y * d + eye.right.y * r + eye.up.y * u, eye.eye.z + eye.fwd.z * d + eye.right.z * r + eye.up.z * u)
-    };
-    let (near_end, far_end) = (point(50.0, -20.0, 10.0), point(200.0, 80.0, -40.0));
-    let whole = camera.project(far_end, w, h).expect("in front");
-    let both = camera.project_line([near_end, far_end], w, h).expect("both ends are in front");
-    assert_eq!(both, [camera.project(near_end, w, h).expect("in front"), whole], "a line in front is drawn as it is");
-    // The same line, started behind the eye.
-    let behind = point(-100.0, 40.0, -20.0);
-    assert!(camera.project(behind, w, h).is_none(), "the start is behind the eye");
-    let cut = camera.project_line([behind, far_end], w, h).expect("one end is behind: the line is cut, not dropped");
-    assert_eq!(cut[1], whole, "the end in front is where it was");
-    let len = |a: (f64, f64), b: (f64, f64)| ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
-    assert!(len(cut[0], cut[1]) > len(both[0], both[1]) + 1.0, "the cut line is longer than the part between the two points in front: {cut:?} {both:?}");
-    assert!(camera.project_line([before(-200.0), before(-100.0)], w, h).is_none(), "a line all behind the eye is not drawn");
-}

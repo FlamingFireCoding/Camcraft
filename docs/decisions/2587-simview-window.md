@@ -111,12 +111,13 @@ and virtual scroll area.
 - **The tool** is an outline at its radius, flat or ball, seen by the eye
   that traced the picture and placed where that picture is cut to. It is
   drawn over the stock, so it does not show where the stock hides it. It
-  shows no length, taper, corner radius, shank or holder.
+  shows no length, taper or corner radius. The shank and the holder are drawn
+  with the machine (#9061).
 - **Material, not a verdict.** With no part model the march has no target
   and classes every pixel "not judged", so the picture is grey with no
   deviation colours. A rapid removes material like a feed: the finding,
   not the picture, says it is wrong. Fixtures are not drawn; the machine
-  is drawn as edges (below).
+  is drawn as solid faces (below).
 - **A refused program** (a move the play seed cannot place, or an indexed A
   section) keeps its findings and result; the pane gives the refusal in
   full. The seed reads the program inside the same before-and-after read as
@@ -170,9 +171,9 @@ and pinhole projection) over the sim crate's playback and preview.
   not a finding; the check's finding is.
 - **A switch** turns the machine off and on. It is on at the start. No
   state is saved.
-- **Later parts.** "Fit view" fits the stock only; a fit to the machine,
-  and the machine hidden by the stock, come later.
+- **Two views.** "Fit view" fits the stock. "Fit machine" fits the machine
+  and the stock; it is off where the machine has no pose.
 
 Provenance: our own mapping over `check::model` and the machine model of
-`camcraft_sim`; the feature edges are the textbook crease test.
+`camcraft_sim`; the faces are drawn with the textbook z-buffer.
 

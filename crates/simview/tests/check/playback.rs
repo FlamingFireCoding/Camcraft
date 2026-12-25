@@ -379,6 +379,41 @@ fn the_banded_picture_is_the_picture_of_one_march() {
 }
 
 #[test]
+fn a_machine_face_is_a_veil_before_the_real_stock_and_hidden_behind_it() {
+    use camcraft_sim::play::FieldPlay;
+    use camcraft_simview::playback::{trace, Face, Shot, Side};
+
+    let p = slot("play-depth.nc");
+    let (lo, hi) = p.bounds();
+    let camera = Camera::fit(lo, hi, 4.0 / 3.0);
+    let eye = camera.preview().expect("a camera");
+    let mut play = FieldPlay::from_seed(p.inputs().clone()).expect("builds");
+    play.seek(5).expect("cuts");
+    let stock = std::sync::Arc::new(play.view());
+    // A face over the left half of the picture, square to the eye, `d` in front of it.
+    let half = |d: f64| {
+        let at = |r: f64, u: f64| {
+            let k = |e: f64, f: f64, a: f64, b: f64| e + f * d + a * r * d + b * u * d;
+            Point3::new(k(eye.eye.x, eye.fwd.x, eye.right.x, eye.up.x), k(eye.eye.y, eye.fwd.y, eye.right.y, eye.up.y), k(eye.eye.z, eye.fwd.z, eye.right.z, eye.up.z))
+        };
+        let [a, b, c, e] = [at(-9.0, -9.0), at(0.0, -9.0), at(0.0, 9.0), at(-9.0, 9.0)];
+        [[a, b, c], [a, c, e]].map(|corners| Face { corners, side: Side::Head, body: 0 })
+    };
+    let seen = |d: f64| {
+        let machine = Some(half(d).to_vec().into());
+        let p = trace(&Shot { stock: stock.clone(), camera, w: 160, h: 120, at: 5, frac: 0.0, machine }).expect("traced");
+        let all = p.machine.expect("asked for");
+        (0..all.len()).filter(|i| i % 160 < 79).map(|i| (p.shade[i] > 0, all[i].map(|s| s.before_stock))).collect::<Vec<_>>()
+    };
+    // Before the stock: seen at each pixel, and a veil at those that show the stock.
+    let near = seen(0.2 * camera.distance);
+    assert!(near.iter().all(|(stock, face)| *face == Some(*stock)));
+    assert!(near.iter().any(|(stock, _)| *stock) && near.iter().any(|(stock, _)| !stock), "the stock fills a part of the half");
+    // Behind the stock: only where no stock is seen.
+    assert!(seen(3.0 * camera.distance).iter().all(|(stock, face)| *face == (!stock).then_some(false)));
+}
+
+#[test]
 fn the_tool_outline_has_its_radius_and_a_round_end_for_a_ball() {
     use camcraft_simview::playback::Tool;
 

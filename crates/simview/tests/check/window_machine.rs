@@ -120,3 +120,17 @@ fn a_machine_with_no_work_position_is_named_and_not_drawn() {
     assert!(!frame(&ctx, &mut window, Vec::new()).iter().any(|(t, _)| t == "Machine" || t == "Fit machine"), "no switch for a machine that is not drawn");
     assert_eq!(steel(&window), [0; 4]);
 }
+
+#[test]
+fn a_tool_with_no_stated_length_has_no_machine_to_fit() {
+    let (nc, post, mch) = (tmp("machine-no-length.nc", &program("")), at("assets/posts/fanuc.cps"), tree_mch());
+    let raw: Vec<String> = [nc.as_str(), "--post", &post, "--machine", &mch, "--stock", STOCK, "--tools", "T1=10", "--wcs", "G54=0,0,50"].iter().map(|s| (*s).to_owned()).collect();
+    let Ok(Parsed::Run(a)) = parse(&raw) else { panic!("the arguments parse") };
+    let (ctx, mut window) = open(load(&a).expect("the inputs are good"));
+    drawn(&ctx, &mut window, 0);
+    let eye = window.camera();
+    button(&ctx, &mut window, "Fit machine");
+    assert_eq!(window.camera(), eye, "the button is off");
+    let painted = words(&ctx, &mut window);
+    assert!(painted.contains("The machine does not pose here: the whole length of this tool is not stated"), "{painted}");
+}
