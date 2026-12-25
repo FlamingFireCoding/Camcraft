@@ -48,12 +48,29 @@
   #8652 (2026-12-24): on Rotary Guided tangent leads extend past the
   part's free ends, the way the half circle already reaches past a free
   end; they stay out of the chuck and fixture side.** So a free end - the
-  model's own end with no stock stated past it - lets a lead reach past
-  it as far as the half circle that fits at its join does: half the room
-  between the join and the hop (`0.5 * (hop - R_join)`; 4.995 mm for the 4 mm
-  ball on the R 10 bar under a R 22 hop). A held end (the stated stock
-  goes on past it, toward the chuck) and a stated window's end stay
-  strict. The floor, the swept-ball proof, the tool column, the keep-out
+  model's own end with no stock stated past it and no tagged workholding
+  within a lead's reach past it - lets a lead reach past it as far as the
+  half circle that fits at its join does: half the room between the join
+  and the hop (`0.5 * (hop - R_join)`; 4.995 mm for the 4 mm ball on the
+  R 10 bar under a R 22 hop). `R_join` is the join's radius as `cyl_of`
+  reads it: with a lateral shift, the height along the shifted radial, a
+  hair under the true distance `hypot(R_join, shift)`, so read against
+  the true distance the reach can run up to about 0.005 mm further (a 1 mm
+  shift, ball 4, hop 18). A held end (the stated stock goes on past it,
+  toward the chuck), a stated window's end and a steel end stay strict.
+  **A steel end** (the round 3 pre-review's blocker): the setup's tagged
+  workholding - the chuck, a fixture, the boxes the post gate's steel laws
+  read, turning and fixed - standing within a lead's reach past a model
+  end holds that end though no stock is stated there
+  (`rotary_lead_reach::steel_past`). The reach is read generously: along
+  the axis, half the hop (a lead's ball centre reaches less) plus the
+  tool's widest radius; out from the axis, the hop plus the tool's whole
+  length. So a chuck tagged 3.5 mm past a flush bar's end refuses the
+  tangent leads at that end by name, the passes keep their plunge and
+  lift there, and the op posts where lead-off posts; before, the leads
+  were planned into the chuck and the post gate refused the whole op.
+  Rejected: the post gate as the only guard (a whole-op refusal where the
+  lead-off fallback is at hand). The floor, the swept-ball proof, the tool column, the keep-out
   and the hop fit read the lead past the end as everywhere else. Chosen
   over an unbounded reach because past a free end nothing is modelled
   either, and the half circle's reach is the one main already writes
@@ -80,9 +97,16 @@
   and the depth (`rotary_lead_reach::floor`). Each straight move is read
   at its own nearest point, not only at its ends: on a groove cut with a
   lateral shift a 20 mm line whose ends both stood over the join passed
-  2.8 mm under it in between. A lead along a ring, a groove or a bar's
+  2.8 mm under it in between. A lead along a radial ring, groove or bar
   face is level (a line stands at `hypot(R, s) >= R`, an arc's circle on
-  the tool's side of the pass), so the floor never fires there. It reads
+  the tool's side of the pass), so the floor does not fire there. It does
+  fire where the pass is not level at its end: the groove's passes 2 and
+  5, and a faceted ring cut with a lateral shift, where the lead runs
+  along the flat's offset plane toward the flat's foot (a 12-flat ring
+  with a 1 mm shift: 54 of 120 tangent leads, every lead-in of an arc of
+  1 mm or more and of every line, by 0.001 to 0.097 mm). Those passes keep
+  their plunge, the lead-off program there, and the note names the
+  depth. It reads
   the tangent arc too: the arc rides the half circle's circle, but it is
   written at radii the half circle does not fit (it rises `r`, not `2r`),
   and on the shifted groove a 3 mm arc dipped deeper than any lead main
@@ -128,8 +152,8 @@ rotary lead plane, from general machining practice.
 - The 2D Contour lead labels (Linear -> Tangent line, Arc -> Tangent arc,
   Tangential -> Half circle, issue rule 6) are left for a separate change:
   they touch a different page, its tests and evidence, and this PR is
-  already wide (motion, app, project file, UI). A follow-up; whether to
-  file it is the user's call, so it is not filed from this PR.
+  already wide (motion, app, project file, UI). The follow-up is filed
+  as #8812.
 - Rotary Parallel, Rotary Contour and Rotary Offset get the new shapes with
   #7479.
 

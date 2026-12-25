@@ -20,6 +20,8 @@
 //! rotary_guided_arm, the guide grouping of side_chains),
 //! app::rotary_stated, app::posting, camcraft-motion (rotary_guided).
 
+#[path = "rotary_guided/chuck_past_end.rs"]
+mod chuck_past_end;
 #[path = "rotary_guided/golden.rs"]
 mod golden;
 #[path = "rotary_guided/grbl.rs"]

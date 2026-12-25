@@ -11,11 +11,18 @@
 //! or its lift and the note names the pass, the end and the reach.
 //!
 //! One end is let further (the user's ruling on #8652): at a FREE end of
-//! Rotary Guided - the model's own end, no stock stated past it, so not
-//! the chuck's side - a lead may reach past the end as far as the half
-//! circle that fits at its join already does, half the room between the
-//! join and the hop. A window's end and a held end stay strict, and
-//! Rotary Flow states no free end (`Reach::model`).
+//! Rotary Guided - the model's own end, with no stock stated past it and
+//! no tagged workholding within a lead's reach past it, so not the
+//! chuck's or a fixture's side - a lead may reach past the end as far as
+//! the half circle that fits at its join already does, half the room
+//! between the join and the hop: `0.5 * (hop - rho)`, where `rho` is the
+//! join's radius as `cyl_of` reads it. With a lateral shift that is the
+//! height along the shifted radial, a hair under the join's true
+//! distance from the axis `hypot(rho, shift)`, so the reach read against
+//! the true distance can run up to about 0.005 mm further (a 1 mm shift
+//! at ball 4 and hop 18). A window's end, a held end and a steel end
+//! ([`steel_past`]) stay strict, and Rotary Flow states no free end
+//! (`Reach::model`).
 //!
 //! The half circle is not read here: its program is the one it posted
 //! before #8079, bounded by the hop fit to about half the hop over the
@@ -29,13 +36,21 @@
 //! radius. So no move of a tangent arc or line may come nearer the axis
 //! than its join with the pass ([`floor`]), read over each move, not only
 //! at its ends: a straight move between two points that stand over the
-//! join can still pass under it. Along a ring, a groove or a bar's face
+//! join can still pass under it. Along a radial ring, groove or bar face
 //! the tangent is level and every move of either shape stands at or over
-//! the join, so the floor never fires there.
+//! the join. With a lateral shift it is not: the lead runs along the
+//! flat's offset plane toward the flat's foot and comes under its join
+//! (on a 12-flat ring with a 1 mm shift, 54 of 120 tangent leads, by
+//! 0.001 to 0.097 mm), and a pass that slopes at its end (the groove's
+//! passes 2 and 5) dives too. Those leads are refused by name and the
+//! pass keeps its plunge or lift: lead-off's program there.
 //!
 //! Provenance: our own code (#8079); no vendor material consulted.
 
+use crate::geometry::Point3;
+
 use super::RotaryLead;
+use crate::multiaxis::axis::Axis;
 
 #[cfg(test)]
 #[path = "rotary_lead_reach_tests.rs"]
@@ -57,6 +72,10 @@ pub(in crate::multiaxis) enum End {
     /// Rotary Guided's model end with no stock stated past it: a lead
     /// may reach past it as far as the half circle at its join does.
     Free,
+    /// The model's end, no stock stated past it, but tagged workholding
+    /// (a chuck, a fixture) standing within a lead's reach past it
+    /// ([`steel_past`]): strict, as a held end.
+    Steel,
 }
 
 impl End {
@@ -66,6 +85,7 @@ impl End {
             End::Held => "the model's end, where the stock is held past it",
             End::Window => "the stated axial window's end",
             End::Free => "the model's free end",
+            End::Steel => "the model's end, where tagged workholding stands within a lead's reach past it",
         }
     }
 }
@@ -85,19 +105,26 @@ impl Reach {
     }
 
     /// The cut's span `cut` (the model's span `model` clipped by the
-    /// stated window), and the stated stock's span, if any.
-    pub(in crate::multiaxis) fn stated(model: (f64, f64), cut: (f64, f64), stock: Option<(f64, f64)>) -> Reach {
-        let end = |at: f64, m: f64, past: bool| {
+    /// stated window), the stated stock's span, if any, and whether
+    /// tagged workholding stands within a lead's reach past the low and
+    /// the high model end (`steel`, [`steel_past`]).
+    pub(in crate::multiaxis) fn stated(model: (f64, f64), cut: (f64, f64), stock: Option<(f64, f64)>, steel: (bool, bool)) -> Reach {
+        let end = |at: f64, m: f64, past: bool, steel: bool| {
             if at != m {
                 End::Window
             } else if past {
                 End::Held
+            } else if steel {
+                End::Steel
             } else {
                 End::Free
             }
         };
         let (s_lo, s_hi) = stock.unwrap_or((model.0, model.1));
-        Reach { lo: (cut.0, end(cut.0, model.0, s_lo < model.0 - EPS)), hi: (cut.1, end(cut.1, model.1, s_hi > model.1 + EPS)) }
+        Reach {
+            lo: (cut.0, end(cut.0, model.0, s_lo < model.0 - EPS, steel.0)),
+            hi: (cut.1, end(cut.1, model.1, s_hi > model.1 + EPS, steel.1)),
+        }
     }
 
     /// Every station `vs` of a tangent arc or tangent line lead within
@@ -154,10 +181,70 @@ pub(in crate::multiaxis) fn floor(lead: RotaryLead, join: f64, rs: impl IntoIter
         return Ok(());
     }
     Err(format!(
-        "the {:.3} mm {} lead dives to R {low:.3} mm, {:.3} mm nearer the axis than its join with the pass at R {join:.3} mm - \
+        "the {:.3} mm {} lead dives to R {low:.3} mm, {} nearer the axis than its join with the pass at R {join:.3} mm - \
          a lead stays at or over its join's radius, as stock no proof reads may stand under it",
         lead.size().unwrap_or(0.0),
         lead.name(),
-        join - low
+        depth(join - low)
     ))
+}
+
+/// A dive's depth for the note: three decimals, or "less than 0.001 mm"
+/// for a dive the three decimals would print as nothing (round 3's N2).
+fn depth(d: f64) -> String {
+    if d < 0.0005 { "less than 0.001 mm".to_string() } else { format!("{d:.3} mm") }
+}
+
+/// #8079 round 3 (B1): whether tagged workholding `steel` stands within
+/// a lead's reach past the low and the high model end of `model` - its
+/// span along `ax` - for a lead under the hop cylinder `hop` cut with
+/// `tool`. A lead's ball centre reaches past a free end less than half
+/// the hop (`0.5 * (hop - rho)`, `rho > 0`), and the tool's body stands
+/// its widest radius further along the axis; the body runs out from the
+/// axis no farther than the hop plus the tool's whole length. Steel
+/// inside that reach holds the end.
+pub(in crate::multiaxis) fn steel_ends(ax: &Axis, steel: &[(Point3, Point3)], model: (f64, f64), hop: f64, tool: &crate::tools::Tool) -> (bool, bool) {
+    if steel.is_empty() {
+        return (false, false);
+    }
+    let g = tool.geom();
+    let wide = g.radius.max(g.shank_radius).max(g.holder_radius);
+    let reach = (0.5 * hop.max(0.0) + wide, hop.max(0.0) + g.flute_len + g.shank_len + g.holder_len);
+    (steel_past(ax, steel, model.0, -1.0, reach), steel_past(ax, steel, model.1, 1.0, reach))
+}
+
+/// #8079 round 3 (B1): whether any of the tagged workholding boxes
+/// `steel` (each `(min, max)`, world corners, in the frame of `ax`)
+/// stands within a lead's reach past the model end at axial station
+/// `end` on the side `side` (-1 the low end, +1 the high end): its
+/// axial span meets the `axial` mm past the end, and it comes within
+/// `radial` mm of the axis there. Such an end is the chuck's or a
+/// fixture's side, so it is read strict ([`End::Steel`]) even when no
+/// stock is stated past it. The box is the fixture's whole world AABB,
+/// never smaller than its steel, so the read errs toward "held".
+pub(in crate::multiaxis) fn steel_past(ax: &Axis, steel: &[(Point3, Point3)], end: f64, side: f64, (axial, radial): (f64, f64)) -> bool {
+    let (w0, w1) = if side < 0.0 { (end - axial, end) } else { (end, end + axial) };
+    steel.iter().any(|&(lo, hi)| {
+        let corner = |i: u8| Point3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
+        let (b0, b1) = (0..8u8).map(|i| (corner(i) - ax.origin).dot(ax.dir)).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+        let (t0, t1) = (b0.max(w0), b1.min(w1));
+        if t0.is_nan() || t1.is_nan() || t0 > t1 + EPS {
+            return false;
+        }
+        // The distance from the axis point at station `t` to the box:
+        // convex in `t`, so a golden-section search finds its least.
+        let gap = |t: f64| {
+            let q = Point3::new(ax.origin.x + ax.dir.x * t, ax.origin.y + ax.dir.y * t, ax.origin.z + ax.dir.z * t);
+            let d = |v: f64, a: f64, b: f64| if v < a { a - v } else if v > b { v - b } else { 0.0 };
+            let (dx, dy, dz) = (d(q.x, lo.x, hi.x), d(q.y, lo.y, hi.y), d(q.z, lo.z, hi.z));
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        };
+        let (mut a, mut b) = (t0, t1.max(t0));
+        let g = 0.5 * (5.0_f64.sqrt() - 1.0);
+        for _ in 0..80 {
+            let (c, d) = (b - g * (b - a), a + g * (b - a));
+            if gap(c) <= gap(d) { b = d } else { a = c }
+        }
+        gap(0.5 * (a + b)).min(gap(t0)).min(gap(t1.max(t0))) <= radial
+    })
 }

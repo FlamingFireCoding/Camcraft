@@ -110,6 +110,7 @@ pub fn rotary_parallel_wrap_avoiding(
         lateral_shift: 0.0,
         window: None,
         stock,
+        steel: &[],
         min_lead: None,
         agree_deg: None,
         max_passes: None,

@@ -128,6 +128,10 @@ pub(super) fn generate(params: &OpParams, chains: Vec<Vec<Point3>>, cx: &Ctx<'_>
         None => crate::multiaxis::axis::fit(cx.facets)?,
     };
     let axis = crate::multiaxis::AxisControl { lead_deg: *lead_deg, lag_deg: *lag_deg, max_tilt_deg: Some(*max_tilt_deg) };
+    // #8079 round 3: the setup's workholding, turning and fixed - the
+    // boxes the post gate's steel laws read - so that an end with a chuck
+    // or a fixture past it is held for the tangent leads, not free.
+    let steel: Vec<(Point3, Point3)> = cx.work.turning.iter().chain(cx.work.fixed).map(|b| (b.min, b.max)).collect();
     let gp = crate::multiaxis::RotaryGuidedParams {
         tool,
         stepover: *stepover,
@@ -140,6 +144,7 @@ pub(super) fn generate(params: &OpParams, chains: Vec<Vec<Point3>>, cx: &Ctx<'_>
         lateral_shift: *lateral_shift,
         window: axial_window.map(|w| kernel_window(w, &ax, cx.wcs_origin)),
         stock: cx.stock,
+        steel: &steel,
         min_lead: None,
         agree_deg: None,
         max_passes: None,

@@ -20,11 +20,17 @@
 //! - The tool column under the move across (round 2's SF2): from the
 //!   program's opening the tool moves across the clearance cylinder, over
 //!   the hop. A plate under that move, off its side, stands outside the
-//!   ball but inside the flute: the column refuses the lead. The column
-//!   of the lead itself runs on up to the cylinder the tool came down
-//!   from, so it covers the same sheet as the move across; a read that
-//!   left the move across out of the column (the pre-review's M9) would
-//!   refuse this lead all the same, and no part can tell the two apart.
+//!   ball but inside the flute: the column refuses the lead. That plate
+//!   alone does not tell the whole read from one that leaves the move
+//!   across out of the column (the pre-review's M9): the lead's own
+//!   column covers the same sheet there.
+//! - The column OVER the move across (round 3's S2): a plate 3.5 mm over
+//!   the clearance on the radial of the last point across stands in the
+//!   tool's shank as it moves across. The whole read refuses the lead;
+//!   M9's read, a straight step from the top to the lead's start, reaches
+//!   only `hop - R_start + r` over that step and writes it.
+//! - Each move of a lead-out from its join is read by the floor (round
+//!   3's S1, the mirror of the lead-in's pin below).
 
 use crate::geometry::{Point3, Triangle};
 use crate::multiaxis::RotaryLead;
@@ -230,4 +236,39 @@ fn a_tangent_line_whose_ends_stand_over_the_join_but_whose_middle_dips_under_it_
     assert!(why.contains("the 3.000 mm tangent line lead dives to R 8.955 mm") && why.contains("at R 9.000 mm"), "{why}");
     let start = Point3::new(0.0, 9.0 - 3.0 * t.y, -3.0 * t.z);
     assert!(rho(start) > 9.19, "the line's start stands over the join: R {}", rho(start));
+}
+
+/// Round 3's S2: a plate 3.5 mm over the clearance on the radial of the
+/// last point of the opening's move across, inside the shank. The ball
+/// clears it; the tool column of the move across does not. A read that
+/// left the move across out of the column (M9) would write this lead.
+#[test]
+fn a_plate_over_the_move_across_in_the_shank_is_read_by_the_column_of_the_move_across() {
+    let free = open_in(&[]).expect("the lead stands with no part");
+    let last = *free.across.last().expect("a move across");
+    let over = (CLEAR + 3.5) / rho(last);
+    let model = plate(Point3::new(last.x, last.y * over, last.z * over));
+    let why = open_in(&model).err().expect("the column of the move across reads the plate");
+    assert!(why.contains("a face overhangs the lead") && !why.contains("would gouge"), "the ball clears the plate; the column does not: {why}");
+}
+
+/// Round 3's S1, the mirror of the pin above on the lead-out: a pass
+/// whose last chord dives toward the axis at 0.1 rad onto R 9. The 3 mm
+/// line on along it ends at R 9.198, over the join, but passes R 8.955
+/// on its way out. The floor reads the lead-out's first move, from the
+/// join, so the lead is not written.
+#[test]
+fn a_tangent_line_out_whose_end_stands_over_the_join_but_whose_middle_dips_under_it_is_refused() {
+    let ax = axis();
+    let b = basis(&ax).unwrap();
+    let c = AxisControl::default();
+    let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: None };
+    let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0);
+    let t = Point3::new(0.0, -0.1_f64.sin(), 0.1_f64.cos());
+    let at = |k: f64| Point3::new(0.0, 9.0 + 0.5 * k * t.y, 0.5 * k * t.z);
+    e.held = Some([0.0, 1.0, 0.0]);
+    let why = e.plan_out(read, at(-1.0), at(0.0), Rise::Hop(HOP)).err().expect("the line dips under its join");
+    assert!(why.contains("the 3.000 mm tangent line lead dives to R 8.955 mm") && why.contains("at R 9.000 mm"), "{why}");
+    let end = Point3::new(0.0, 9.0 + 3.0 * t.y, 3.0 * t.z);
+    assert!(rho(end) > 9.19, "the line's end stands over the join: R {}", rho(end));
 }
