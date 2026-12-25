@@ -17,10 +17,12 @@ work as they do for 2D Pocket (#7793), so the two kinds of V2 agree.
   outline alone, so it cannot drop a small pocket without a word. Dropped:
   the old planner's way, which leaves such a pocket uncut with a note.
 - **The load is read over the true walls**: the stock to leave is stock, and
-  a tool that came into it would read it. The step, the levels and the laps
-  are those of the moved walls with no stock to leave (pinned move for move).
-  Dropped: reading the load over the moved walls. It planned the same paths
-  in the probe, and it hides the stock on the wall from the reading.
+  a tool that came into it would read it. Dropped: reading it over the moved
+  walls, which hides that stock. The two readings accept and refuse the same
+  jobs in the probe; the measuring grid lies otherwise, so 2 of 75 paths get
+  another spiral step. No law tells the two readings apart.
+- The recipe gets the moved walls with no stock to leave, so the levels and
+  the finish laps are those of that job (one job is pinned move for move).
 - The authored cut window (Top of Part over Bottom of Part) is checked before
   the ladder is raised, as #7957 decided for 2D Pocket.
 - The refusal of stock above Top of Part stays in `v2/pocket.rs` as the
