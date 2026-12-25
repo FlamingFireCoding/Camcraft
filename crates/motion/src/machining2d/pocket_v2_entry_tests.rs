@@ -113,10 +113,12 @@ fn each_helix_descends_by_the_pitch_that_the_old_planner_reads() {
     assert_eq!(plan(Links { helix_pitch: 0.8, ..base }).expect("plans"), plain);
 }
 
-/// The helix of each descending run of arcs: (its start Z, its end Z, its
-/// turns).
-fn helices(path: &Toolpath) -> Vec<(f64, f64, f64)> {
-    let (mut out, mut run): (Vec<(f64, f64, f64)>, Option<(f64, f64, f64)>) = (Vec::new(), None);
+/// One helix: its start Z, its end Z, its turns.
+type Helix = (f64, f64, f64);
+
+/// The helix of each descending run of arcs.
+fn helices(path: &Toolpath) -> Vec<Helix> {
+    let (mut out, mut run): (Vec<Helix>, Option<Helix>) = (Vec::new(), None);
     for m in &path.moves {
         if m.arc.is_some() && m.from.z > m.to.z + 1e-9 {
             let (top, _, turns) = run.unwrap_or((m.from.z, 0.0, 0.0));
