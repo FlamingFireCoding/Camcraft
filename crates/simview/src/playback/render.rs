@@ -46,7 +46,8 @@ pub struct Picture {
     /// For each pixel, row 0 on top: 0 where no material is seen, else
     /// the light on it, 1 to 255.
     pub shade: Vec<u8>,
-    /// Pixels that the march could not answer. They are left blank.
+    /// Pixels that the march could not answer. No stock is drawn there, so a machine that stands
+    /// behind the stock can show in one.
     pub unresolved: usize,
     /// The machine at each pixel, where it was asked for.
     pub machine: Option<Vec<Option<Steel>>>,
