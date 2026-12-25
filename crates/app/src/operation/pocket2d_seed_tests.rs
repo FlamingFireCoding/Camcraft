@@ -101,3 +101,24 @@ fn only_the_2d_pocket_moves_and_a_degenerate_tool_leaves_the_seed() {
         assert!(stepover_of(&p) == 3.0 || check(&t, &p).is_ok(), "diameter {d}: {}", stepover_of(&p));
     }
 }
+
+/// A stepover the check takes at its start is kept: only the first
+/// candidate (the seed held to the diameter) does that for a strategy whose
+/// limit is looser than the row limit. An Adaptive pocket on a 3 mm ball-nose
+/// (row limit under the 3.0 mm start) is never refused, so it keeps 3.0 mm;
+/// without the first candidate the row-limit cap would shrink it for no reason.
+#[test]
+fn a_start_the_check_accepts_is_kept_even_where_the_row_limit_is_under_it() {
+    let mut tool = tool_named("BB-0600-R1");
+    tool.diameter = 3.0;
+    tool.corner_r = 1.5;
+    assert!(limit(&tool) * 2.0 < 3.0, "the fixture's row limit is under the start: {}", limit(&tool) * 2.0);
+    let how = crate::machining2d::PocketStrategy::Adaptive;
+    let mut p = seed_params(OpType::Pocket.ordinal());
+    if let OpParams::Pocket { strategy, .. } = &mut p {
+        *strategy = how;
+    }
+    assert!(check(&tool, &p).is_ok(), "{how:?} at 3.0 mm is accepted");
+    seed_pocket2d_stepover_for_tool(&mut p, &tool);
+    assert_eq!(stepover_of(&p), 3.0, "{how:?} keeps the start");
+}

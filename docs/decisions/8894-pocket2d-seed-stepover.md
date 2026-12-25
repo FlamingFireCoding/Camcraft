@@ -24,11 +24,13 @@ stamp is added, because the seed only runs where an operation is made for a
 tool. #8540's refusal text and limits are untouched. Set stepovers plan as
 before (`a_set_stepover_plans_as_it_did`).
 
-**Relation to #8860.** That PR clamps the 3D Pocket, Rotary Offset and
-Multi-Axis Rough seed in `waterline_reach.rs` and returns early for the 2D
-Pocket. This one covers the 2D Pocket only, in its own file, and shares
-only `limit` (now `pub(super)`) and the call line in `seed_for_tool`.
-Either can merge first; the second keeps both calls.
+**Relation to #8860.** #8860 is merged. It clamps the 3D Pocket, Rotary
+Offset and Multi-Axis Rough seed in `waterline_reach.rs` and returns early
+for the 2D Pocket. This one covers the 2D Pocket only, in its own file, and
+shares only `limit` (now `pub(super)`) and the call line in `seed_for_tool`.
+At refresh, the `seed.rs` conflict keeps both calls (#8860's first, then
+this one); since #8860 returns early for a 2D Pocket, there is no double
+clamp.
 
 **Considered and dropped.** Clamping to a fixed number per tool (drifts from
 the check); changing `seed_params` to a smaller start for every tool (moves

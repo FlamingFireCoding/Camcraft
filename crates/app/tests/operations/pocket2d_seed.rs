@@ -12,7 +12,7 @@
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::machining2d::PocketStrategy;
-use camcraft_app::operation::{Height, OpParams, OpType, SrcRef, seed_for_tool, seed_params};
+use camcraft_app::operation::{Height, KindInfo, OpParams, OpType, SrcRef, seed_for_tool, seed_params};
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
@@ -98,4 +98,24 @@ fn a_set_stepover_plans_as_it_did() {
         assert!(matches!(kept, Some(OpParams::Pocket { stepover, .. }) if stepover == step), "{tool} {how:?} {step}");
         assert_eq!(outcome(&world, &mut h), want, "{tool} {how:?} {step}");
     }
+}
+
+/// The law, through the planner and not only `check`: for every catalog tool
+/// the 2D Pocket accepts, a new seeded Auto pocket generates a path (#8894,
+/// the pre-review's N1; `check` passed `EM-0200-2FL` at 3.0 mm where the
+/// planner refused, so `check` alone is not the law).
+#[test]
+fn a_new_pocket2d_generates_for_every_catalog_tool_the_kind_accepts() {
+    let kinds = KindInfo::ALL[OpType::Pocket.ordinal()].tool_kinds;
+    let mut seen = 0;
+    for (name, tool) in catalog() {
+        if !kinds.contains(&tool.kind) {
+            continue;
+        }
+        seen += 1;
+        let (w, mut h) = job(name, params(PocketStrategy::Auto, None), true);
+        let o = outcome(&w, &mut h);
+        assert!(o.starts_with("path "), "{name}: a new seeded 2D Pocket must generate: {o}");
+    }
+    assert!(seen > 10, "the catalog holds the tools the kind takes ({seen})");
 }
