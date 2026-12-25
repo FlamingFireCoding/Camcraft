@@ -177,8 +177,9 @@ fn a_cancel_inside_the_ladder_ends_the_public_contour_as_cancelled() {
 #[test]
 fn a_cancel_during_the_last_plane_read_still_cancels_the_ladder() {
     for picked in [false, true] {
-        // The floor at Z 4 is the last candidate: its read is followed by no loop check.
-        let (got, fired) = cancel_during((3.9, 4.1), || run(picked, &mut Vec::new()));
+        // The floor at Z 4 is the last candidate (the one above it is Z 4.05): its read
+        // is followed by no loop check.
+        let (got, fired) = cancel_during((3.99, 4.01), || run(picked, &mut Vec::new()));
         assert!(fired, "picked {picked}: the cancel lands at the floor read");
         assert_eq!(got.map(|l| l.per_ring), Err(GenError::Cancelled), "picked {picked}: a late cancel is a cancel");
     }
