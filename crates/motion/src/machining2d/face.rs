@@ -188,7 +188,7 @@ impl FaceParams {
 /// left standing. With `p.blend_turns` each row-end
 /// step becomes a tangent semicircle with the same endpoints, bulging into
 /// the overrun, where `blend.rs`'s law proves it; every refusal keeps its
-/// sharp corner and rides the path's notes. Rows never change.
+/// sharp corner and rides the path's notes. No turn moves a row.
 pub fn face(region: &Region, p: &FaceParams) -> Result<Toolpath, GenError> {
     face_led(region, p, 0.0)
 }
@@ -243,7 +243,7 @@ pub fn face_over_kept(
 
 /// [`face_over_kept`] under the user's start and exit picks (#3326), in
 /// the region's frame: `face_raster` orders the same rows from the start
-/// corner and refuses an exit the row count cannot reach. No pick: unchanged.
+/// corner, with one more row where the exit needs it (#8124). No pick: unchanged.
 pub fn face_picked(
     region: &Region,
     p: &FaceParams,
@@ -267,11 +267,11 @@ pub fn face_picked(
     let (x_in, x_out) = (lo.x - r, hi.x + r);
     let zs = levels(p)?;
 
+    // #3326: the picks order the rows; #8124: an exit can take one more row.
+    let raster = face_raster::reach(picks, (lo, hi), &mut ys, p)?;
     // Rows are the same at every level, so the reversal plan is too:
     // decided once, its refusals stated once.
     let (mut turns, blend_notes) = plan_reversals(&ys, r, p.blend_turns, p.blend_radius);
-    // #3326: the picks order the rows; the rows themselves never change.
-    let raster = face_raster::plan(picks, (lo, hi), ys.len(), p.climb, p.cut_z)?;
     raster.order(&mut ys, &mut turns);
     // The rows' extents and their pieces around the bridged holes,
     // decided once like the reversals: a hole-free region keeps every
@@ -305,7 +305,7 @@ pub fn face_picked(
     // call is a G00 there - never a feed from wherever the tool change
     // left the spindle. Facing starts the cursor where the others do.
     let mut b = PathBuilder::approached(Point3::new(0.0, 0.0, p.clearance_z));
-    for n in blend_notes.into_iter().chain(raster.note.clone()) {
+    for n in blend_notes.into_iter().chain(raster.notes.iter().cloned()) {
         b.note(n);
     }
     if let Some(n) = hole_note {

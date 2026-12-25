@@ -1,8 +1,8 @@
 //! #3326: the Face raster reads the start and exit picks - the start pick's
 //! nearest corner sets the first row and the step direction, the exit pick
-//! names the side where the last row ends (refused by name when the row
-//! count cannot reach it), the rows themselves never change, and no pick
-//! is `face_over_kept` to the byte.
+//! names the side where the last row ends, and no pick is `face_over_kept`
+//! to the byte. #8124 (`face_exit_stepover`): an exit that the row count
+//! cannot reach takes one more row.
 //!
 //! Gate map (#3326): covers camcraft_motion::machining2d (face, face_raster).
 
@@ -170,17 +170,6 @@ fn an_exit_on_the_side_the_last_row_reaches_is_taken() {
     assert_eq!(six.moves, run(&plate(), &p(3.0), &picks(start, None)).expect("start only").moves);
     let five = run(&plate(), &p(3.5), &picks(start, Some((19.0, 9.5)))).expect("five rows end at high X");
     assert_eq!(leave(&five), (23.0, 7.0));
-}
-
-#[test]
-fn an_exit_the_row_count_cannot_reach_is_refused_by_name() {
-    let start = Some((-19.0, -9.5));
-    for (stepover, exit, rows) in [(3.0, (19.0, 9.5), "6 rows"), (3.5, (-19.0, 9.5), "5 rows")] {
-        let why = refusal(run(&plate(), &p(stepover), &picks(start, Some(exit))));
-        assert!(why.contains("exit point"), "names the pick: {why}");
-        assert!(why.contains(rows), "names the row count: {why}");
-        assert!(why.contains("start"), "names the start corner as the cause: {why}");
-    }
 }
 
 #[test]

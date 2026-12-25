@@ -96,6 +96,19 @@ pub(super) fn turn_refusal(e: GenError, a: f64) -> GenError {
         .map_ghost(|t| turn_path(t.clone(), a).unwrap_or_default())
 }
 
+/// The user's start and exit picks (#3326) turned from the part's frame into
+/// the laid one.
+pub(super) fn laid_picks(picks: &crate::path_picks::PathPicks, turn: f64) -> crate::path_picks::PathPicks {
+    let mut laid = picks.clone();
+    if turn != 0.0 {
+        let (s, c) = exact_sin_cos(turn);
+        for k in laid.start.iter_mut().chain(&mut laid.exit) {
+            k.xy = Point2::new(c * k.xy.x - s * k.xy.y, s * k.xy.x + c * k.xy.y);
+        }
+    }
+    laid
+}
+
 /// Face laid in the turned frame and turned back to the part's: the path
 /// by [`turn_path`], a refusal by [`turn_refusal`]. The user's start and
 /// exit picks (#3326) arrive in the part's frame and are turned into the
@@ -109,14 +122,7 @@ pub(super) fn face_over_back(
     keep: Option<&machining2d::FaceKeep<'_>>,
     picks: &crate::path_picks::PathPicks,
 ) -> Result<Toolpath, GenError> {
-    let mut laid_picks = picks.clone();
-    if turn != 0.0 {
-        let (s, c) = exact_sin_cos(turn);
-        for k in laid_picks.start.iter_mut().chain(&mut laid_picks.exit) {
-            k.xy = Point2::new(c * k.xy.x - s * k.xy.y, s * k.xy.x + c * k.xy.y);
-        }
-    }
-    let path = machining2d::face_picked(laid, p, lead, solid, keep, &laid_picks).map_err(|e| turn_refusal(e, -turn))?;
+    let path = machining2d::face_picked(laid, p, lead, solid, keep, &laid_picks(picks, turn)).map_err(|e| turn_refusal(e, -turn))?;
     turn_path(path, -turn)
 }
 

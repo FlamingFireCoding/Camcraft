@@ -1,9 +1,10 @@
 //! The Face raster's order under the user's start and exit picks (#3326,
 //! design #1448): which edge row is cut first, which way the first row
 //! runs, and so where the last row ends. The rows themselves are the
-//! facer's own band and never change - a pick only orders them. An exit
-//! that the row count cannot reach from the start corner is refused by
-//! name; a pick is never moved without a note. A pick is judged again on
+//! facer's own band - a pick only orders them. An exit that the row count
+//! cannot reach from the start corner takes one more row at a smaller
+//! stepover (`reach`, #8124) and says so; where one more row cannot help it
+//! is refused by name. A pick is never moved without a note. A pick is judged again on
 //! the rows that are cut (`held`): a hole or a keep-out that takes its
 //! row is refused by name, never answered at a different corner.
 //!
@@ -16,7 +17,8 @@ use crate::geometry::Point3;
 use crate::path_picks::{PathPicks, PickRole};
 
 use super::blend::Turn;
-use super::face_rows::band;
+use super::face::FaceParams;
+use super::face_rows::{band, one_more_row};
 use super::gen_error::GenError;
 
 /// The start and exit of the automatic raster (no picks): low Y first, the
@@ -53,8 +55,9 @@ pub(super) struct Raster {
     up: bool,
     /// The first row runs from low X to high X.
     first_forward: bool,
-    /// What the plan must say on the path (an exit met on its side only).
-    pub note: Option<String>,
+    /// What the plan must say on the path (an exit met on its side only, a
+    /// stepover other than the typed one).
+    pub notes: Vec<String>,
     /// The footprint's low and high X: the sides a pick names.
     xs: (f64, f64),
     /// The start pick and its X side (`true` is low X), for `held`.
@@ -71,7 +74,7 @@ pub(super) struct Raster {
 /// pick the last row is also the edge row nearest the exit, so the tool
 /// leaves at the exit's own corner. A pick at equal distance from two
 /// sides takes the low one.
-pub(super) fn plan(
+fn plan(
     picks: &PathPicks,
     (lo, hi): (Point2, Point2),
     rows: usize,
@@ -93,7 +96,7 @@ pub(super) fn plan(
         // The last row runs toward the exit's side, on the exit's edge.
         (None, Some(e)) => (!low_y(e), low_x(e) != odd),
     };
-    let mut note = None;
+    let mut notes = Vec::new();
     if let (Some(_), Some(e)) = (start, exit) {
         let ends_low_x = first_forward != odd;
         if low_x(e) != ends_low_x {
@@ -107,13 +110,47 @@ pub(super) fn plan(
             ));
         }
         if rows > 1 && low_y(e) == up {
-            note = Some(
+            notes.push(
                 "the exit point is nearest the first row: the raster ends on the exit point's side, at the last row".to_owned(),
             );
         }
     }
     let side = |p: Option<Point2>| p.map(|p| (p, low_x(p)));
-    Ok(Raster { up, first_forward, note, xs: (lo.x, hi.x), start: side(start), exit: side(exit) })
+    Ok(Raster { up, first_forward, notes, xs: (lo.x, hi.x), start: side(start), exit: side(exit) })
+}
+
+/// The lead of the note that states a stepover other than the typed one.
+pub const EXIT_STEPOVER_NOTE: &str = "stepover for the exit point: ";
+
+/// The raster of the rows `ys` (ascending) under the picks. Where only the
+/// row count keeps the last row off the exit's side (#8124), `ys` takes one
+/// more row at an even, smaller stepover (`one_more_row`), and a note gives
+/// the typed stepover, the used one and the reason. Where one more row
+/// cannot help (a face of one row, a stepover under the posting lattice, a
+/// pick no planner can read), the refusal of the typed rows stands.
+pub(super) fn reach(
+    picks: &PathPicks,
+    bounds: (Point2, Point2),
+    ys: &mut Vec<f64>,
+    p: &FaceParams,
+) -> Result<Raster, GenError> {
+    let refused = match plan(picks, bounds, ys.len(), p.climb, p.cut_z) {
+        Ok(raster) => return Ok(raster),
+        Err(e) => e,
+    };
+    let Some((more, used)) = one_more_row(ys) else { return Err(refused) };
+    let Ok(mut raster) = plan(picks, bounds, more.len(), p.climb, p.cut_z) else { return Err(refused) };
+    raster.notes.insert(
+        0,
+        format!(
+            "{EXIT_STEPOVER_NOTE}typed {:.3} mm, used {used:.3} mm - {} rows end on the other side, {} rows end on the exit point's side",
+            p.stepover,
+            ys.len(),
+            more.len()
+        ),
+    );
+    *ys = more;
+    Ok(raster)
 }
 
 impl Raster {

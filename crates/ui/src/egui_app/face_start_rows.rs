@@ -6,10 +6,14 @@
 use egui::Ui;
 
 use camcraft_app::geo2d::Point2;
+use camcraft_app::machining2d::EXIT_STEPOVER_NOTE;
+use camcraft_app::model;
+use camcraft_app::operation::OpParams;
 use camcraft_app::path_picks::PathPicks;
 use camcraft_app::units::Unit;
 
 use crate::start_exit_pick::StartExitRole;
+use crate::state::State;
 
 use super::start_exit_rows::{EXIT_GROUP, START_GROUP, PickGroup, typed_group};
 
@@ -20,6 +24,21 @@ pub(super) struct FaceAuto {
     pub hi: Point2,
     pub start: Point2,
     pub exit: Point2,
+}
+
+/// #8124: the note of the current path that its rows stand at a smaller
+/// stepover than the typed one, to reach the exit point. `None` while the
+/// page has edits or the path is not current: the number is of that path.
+pub(super) fn used_stepover(state: &State) -> Option<String> {
+    use crate::operation_state::{OperationState, Word};
+    let OpParams::Face { .. } = &state.op_ui.params else { return None };
+    let e = model::find_by_name(&state.world, &state.op_ui.name)?;
+    let note = model::with_toolpath(&state.world, &e, |t| {
+        t.path.notes.iter().find(|n| n.starts_with(EXIT_STEPOVER_NOTE)).cloned()
+    })??;
+    let same = model::operation_of(&state.world, &e)?.params == state.op_ui.params;
+    let old = matches!(OperationState::read(state, &e).word, Word::Never | Word::Stale | Word::Failed);
+    (same && !old).then_some(note)
 }
 
 fn x_side(x: f64, lo: f64, hi: f64) -> &'static str {
@@ -80,7 +99,7 @@ pub(super) fn raster_groups(ui: &mut Ui, u: Unit, picks: &mut PathPicks, auto: O
         EXIT_GROUP,
         exit,
         PickGroup {
-            says: "the last row ends on the side nearest this point; a side that the row count cannot reach from the start corner is refused by name",
+            says: "the last row ends on the side nearest this point; a side that the row count cannot reach from the start corner takes one more row at a smaller stepover, stated on Passes after Generate; a face of one row is refused by name",
             seed: exit_seed,
             automatic: Some(&exit_line),
         },
