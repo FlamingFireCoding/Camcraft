@@ -35,6 +35,7 @@ mod app_bar_doc;
 mod app_bar_row;
 mod cmd;
 mod gates;
+mod key_owner;
 mod menu_bar;
 mod menu_rows;
 mod mode_tabs;
@@ -98,6 +99,8 @@ pub(super) use section_drop::drop_of;
 #[cfg(test)]
 pub(super) use run::toggle_pin;
 #[cfg(test)]
+pub(super) use key_owner::HOLDERS;
+#[cfg(test)]
 pub(super) use workflow::{CREATE, tab_plan};
 #[cfg(test)]
 pub(super) use mode_tabs::{MODE_NAME, OVERFLOW_NAME, select as select_tab};
@@ -118,13 +121,16 @@ pub(crate) const TYPES: [&str; camcraft_app::operation::KIND_COUNT] =
 /// keys only while no text field owns focus (imgui's io.WantTextInput
 /// guard - a dialog must never spawn mid-type). The keys are declared once,
 /// in the command table (#4484), and fire the menu bar's path, the same
-/// `crate::actions` entry the ribbon uses.
+/// `crate::actions` entry the ribbon uses. #8476: a window or prompt on top
+/// holds the scene keys; the File menu's keys still fire (`key_owner`).
 pub fn shortcuts(ui: &mut Ui, state: &mut State) {
     let typing = ui.memory(|m| m.focused().is_some());
+    let held = ui.input(|i| key_owner::holds_scene_keys(i, state, typing));
     let fired: Vec<Cmd> = ui.input(|i| {
         table::TABLE
             .iter()
             .filter(|r| r.key.is_some_and(|k| k.fires(i, typing)))
+            .filter(|r| !(held && key_owner::is_scene_key(r)))
             .map(|r| r.cmd)
             .collect()
     });
