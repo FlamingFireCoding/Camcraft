@@ -205,7 +205,7 @@ fn a_model_with_more_faces_than_the_cap_is_named_and_not_drawn() {
         m.write("models/spindle.stl", &super::urdf_mill::binary_stl(&dense(n)));
         seed(&args_with(&format!("{name}.nc"), &m.path("mill.mch"), &["--wcs", "G54=0,0,50"])).expect("the slot program seeds").machine
     };
-    let why = rig("pose-cap", 92).err().expect("101568 faces and more are over the cap");
+    let Err(why) = rig("pose-cap", 92) else { panic!("101568 faces and more are over the cap") };
     assert!(why.contains("the model has") && why.contains("faces, more than the") && why.contains(&MAX_FACES.to_string()), "{why}");
     assert!(rig("pose-under-cap", 20).is_ok(), "under the cap the same machine is drawn");
 }

@@ -15,8 +15,6 @@ mod findings;
 mod program;
 mod scene;
 
-/// The colours of the machine's edges: the spindle side, the work side.
-
 pub struct Window {
     path: String,
     job: Job,
