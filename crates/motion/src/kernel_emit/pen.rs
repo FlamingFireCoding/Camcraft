@@ -209,10 +209,11 @@ impl<'a> Pen<'a> {
 
     /// An entry: a rapid at the clearance height over the first point, a
     /// rapid down to the feed height where the caller proved the column
-    /// free (#8782, [`FreeColumns`]), the move down to it, the approach (at
-    /// or above the stock top), then the exact arcs of the entry when it has them (#7438), else the proved
-    /// descent (at the ramp feed for a helix or a ramp, else at the plunge
-    /// feed) and the lead at the cut feed.
+    /// free (#8782, [`FreeColumns`]; never under the first point nor under
+    /// the stock top), the move down to it, the approach (at or above the
+    /// stock top), then the exact arcs of the entry when it has them
+    /// (#7438), else the proved descent (at the ramp feed for a helix or a
+    /// ramp, else at the plunge feed) and the lead at the cut feed.
     pub(super) fn entry(&mut self, e: &Entry) -> Result<(), EmitRefusal> {
         if self.state != State::Clear {
             return Err(EmitRefusal::new(ENTRY_NOT_CLEAR));
@@ -230,7 +231,7 @@ impl<'a> Pen<'a> {
         let at_z = self.at().map_or(clear, |a| a.z).max(clear);
         let over = Point3::new(first.x, first.y, at_z);
         self.builder(first).push(MoveKind::Rapid, over, None);
-        if let Some(z) = self.columns.and_then(|c| c.rapid_stop(over, first)) {
+        if let Some(z) = self.columns.and_then(|c| c.rapid_stop(over, first, self.h.top_z())) {
             self.builder(first).push(MoveKind::Rapid, Point3::new(first.x, first.y, z), None);
         }
         for p in &approach {

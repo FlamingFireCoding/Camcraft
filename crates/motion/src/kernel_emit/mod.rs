@@ -11,9 +11,10 @@
 //!   the tool axis goes only up (the retract of a lift or an exit), except
 //!   the descent of an entry to its feed height: straight down over the
 //!   entry's first point, to the gap above the floor of the column that the
-//!   caller proved free of stock, jaws and clamps ([`FreeColumns`], #8782),
-//!   never under that first point. Without the proof the descent is fed
-//!   from the clearance height.
+//!   caller proved free of stock, jaws and clamps under the whole tool
+//!   ([`FreeColumns`], #8782), never under that first point nor under the
+//!   stock top. Without the proof the descent is fed from the clearance
+//!   height.
 //! - Below the stock top only the moves of a step that the plan proved: a
 //!   cut, a stay-down link, the descent and lead of an entry, the lead-out
 //!   of an exit. Each step must start where the tool stands.
@@ -43,6 +44,8 @@ mod entry_arcs;
 mod entry_tests;
 mod feed_height;
 #[cfg(test)]
+mod feed_height_edge_tests;
+#[cfg(test)]
 mod feed_height_tests;
 #[cfg(test)]
 mod finish_tests;
@@ -56,7 +59,7 @@ use crate::cl::Toolpath;
 use camcraft_pathkernel::WorkPlane;
 use camcraft_pathkernel::plan::{Plan, Step};
 
-pub use feed_height::{BAD_FEED_GAP, FreeColumns};
+pub use feed_height::{BAD_FEED_GAP, BAD_FOOTPRINT, FreeColumns};
 use pen::Pen;
 
 /// Refusal reason: heights that are not finite, or a clearance under the stock top.

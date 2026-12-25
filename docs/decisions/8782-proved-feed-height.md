@@ -6,15 +6,24 @@ of the columns under the entries, `FreeColumns`, through a new entry point
 `emit_levels_proved`. `emit_levels` and `emit_plan` are unchanged and pass
 no proof.
 
-- The proof is a function `floor_at(xy) -> Option<f64>` and a gap. The
-  floor is the lowest setup Z that the tool tip may reach on the straight
-  way down over `xy` with no part of the tool assembly (cutter, shank,
-  holder) touching the stock that is left after the earlier operations, a
-  jaw or a clamp. `None` means "not proved".
+- The proof is a function `floor_at(xy, r) -> Option<f64>`, the cutter
+  radius `r` and a gap. The floor is the lowest setup Z that the tool tip
+  may reach on the straight way down over `xy` with no part of the tool
+  assembly touching the stock that is left after the earlier operations, a
+  jaw or a clamp. It is read over the whole tool, never at the point alone:
+  the highest obstacle under the cutter disc of radius `r` round `xy`, and
+  under the shank's and the holder's own discs, each lowered by its height
+  above the tip. The converter passes `r` to `floor_at` so that a recipe
+  cannot read the floor at the point by accident; a cutter radius that is
+  not a positive finite number is refused by name (`BAD_FOOTPRINT`). `None`
+  means "not proved".
 - With the proof, an entry goes from the clearance height straight down in
   rapid over its first point, to `floor + gap`, but never under that first
-  point (the approach of the entry, which the entry stage keeps at or above
-  the stock top). The rest of the way is fed, as before.
+  point and never under the stock top. The first point is the first
+  approach point (at or above the stock top) or, for an entry with no
+  approach (`Entry::led` allows one), its first descent point, which may be
+  deep; the stock top bound keeps that rapid out of the stock too. The rest
+  of the way is fed, as before.
 - Without the proof, with `None`, with a floor that is not a finite number,
   or when `floor + gap` is not under the clearance height, the descent is
   fed from the clearance height as before. A gap that is not a positive
@@ -41,6 +50,14 @@ moves in this PR (no app output change, no stamp salt).
 - A rapid under the entry's first point (down to the floor plus the gap
   when that is under the approach): the approach is the proved air of the
   entry stage, and the moves under it belong to the entry. Dropped.
+- A rapid under the stock top for an entry with no approach, into a column
+  the caller proved: the module's rule keeps only proved steps under the
+  stock top, and the rapid would then rest on the caller's floor alone.
+  Dropped; it stops at the stock top and the descent is fed.
+- A point floor `floor_at(xy)` with the footprint left to the doc: a recipe
+  that reads the stock at the point puts the rapid inside the stock beside
+  it (4 mm in the pre-review's case on a step). Dropped for the radius
+  argument.
 
 **Not done here (follow-ups).** No recipe passes a proof yet, so no
 operation gets faster with this PR alone. V2 Pocket and V2 Adaptive can

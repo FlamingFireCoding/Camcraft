@@ -50,12 +50,12 @@ fn to_rect(q: Point2, r: [f64; 4]) -> f64 {
 }
 
 /// The caller's proof in this test: the highest top of each box that the
-/// disc of radius `R` round `q` meets, the jaw included. Off the table (no
+/// disc of radius `r` round `q` meets, the jaw included. Off the table (no
 /// box under the disc) it proves nothing.
-fn floor_at(q: Point2) -> Option<f64> {
+fn floor_at(q: Point2, r: f64) -> Option<f64> {
     let j = jaw();
     let boxes = STOCK.iter().copied().chain(std::iter::once(([j.min.x, j.min.y, j.max.x, j.max.y], j.max.z)));
-    boxes.filter(|(r, _)| to_rect(q, *r) < R).map(|(_, top)| top).reduce(f64::max)
+    boxes.filter(|(b, _)| to_rect(q, *b) < r).map(|(_, top)| top).reduce(f64::max)
 }
 
 /// The independent reading of the material under the disc of `R` round
@@ -103,8 +103,8 @@ fn feeds() -> EmitFeeds {
     EmitFeeds::new(1000.0, 300.0, 500.0).unwrap()
 }
 
-fn emit_with(plan: &Plan, level: f64, floor: &dyn Fn(Point2) -> Option<f64>) -> Vec<Move> {
-    let cols = FreeColumns::new(floor, GAP).unwrap();
+fn emit_with(plan: &Plan, level: f64, floor: &dyn Fn(Point2, f64) -> Option<f64>) -> Vec<Move> {
+    let cols = FreeColumns::new(floor, R, GAP).unwrap();
     let lv = [LevelPlan { plan, plane: WorkPlane::setup_xy(level).unwrap() }];
     emit_levels_proved(&lv, heights(), feeds(), &cols).unwrap().path.moves
 }
@@ -167,9 +167,9 @@ fn the_feed_height_is_the_gap_above_the_highest_thing_under_the_tool() {
 /// down from the clearance height, the same moves as before #8782.
 #[test]
 fn without_the_proof_the_descent_is_fed_from_the_clearance_height() {
-    let none = |_: Point2| None;
-    let nan = |_: Point2| Some(f64::NAN);
-    let high = |_: Point2| Some(CLEAR - GAP + 0.5);
+    let none = |_: Point2, _: f64| None;
+    let nan = |_: Point2, _: f64| Some(f64::NAN);
+    let high = |_: Point2, _: f64| Some(CLEAR - GAP + 0.5);
     let off_table = (130.0, 30.0, -1.0);
     for (x, y, level) in ENTRIES.into_iter().chain([off_table]) {
         let plan = plan_at(x, y, level);
@@ -177,7 +177,7 @@ fn without_the_proof_the_descent_is_fed_from_the_clearance_height() {
         assert!(down_rapids(&before).is_empty(), "no rapid down without the proof");
         let first_down = before.iter().find(|m| m.to.z < m.from.z).unwrap();
         assert_eq!((first_down.kind, first_down.from.z), (MoveKind::Plunge, CLEAR), "fed from the clearance height");
-        let floors: [&dyn Fn(Point2) -> Option<f64>; 3] = [&none, &nan, &high];
+        let floors: [&dyn Fn(Point2, f64) -> Option<f64>; 3] = [&none, &nan, &high];
         for floor in floors {
             assert_eq!(emit_with(&plan, level, floor), before, "({x}, {y}): an unproved column is fed as before");
         }
@@ -190,7 +190,7 @@ fn without_the_proof_the_descent_is_fed_from_the_clearance_height() {
 /// point, never under it.
 #[test]
 fn the_rapid_never_goes_under_the_first_point_of_the_entry() {
-    let deep = |_: Point2| Some(-100.0);
+    let deep = |_: Point2, _: f64| Some(-100.0);
     let moves = emit_with(&plan_at(25.0, 30.0, -10.0), -10.0, &deep);
     assert!((down_rapids(&moves)[0].to.z - APPROACH_Z).abs() < 1e-9);
     assert!(moves.iter().all(|m| m.kind != MoveKind::Rapid || m.to.z >= APPROACH_Z - 1e-9));
@@ -200,7 +200,7 @@ fn the_rapid_never_goes_under_the_first_point_of_the_entry() {
 #[test]
 fn a_bad_gap_is_refused_by_name() {
     for gap in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        let r = FreeColumns::new(&floor_at, gap).err().map(|e| e.reason());
+        let r = FreeColumns::new(&floor_at, R, gap).err().map(|e| e.reason());
         assert_eq!(r, Some(BAD_FEED_GAP), "gap {gap}");
     }
 }
