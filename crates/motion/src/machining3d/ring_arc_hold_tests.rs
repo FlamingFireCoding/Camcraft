@@ -72,7 +72,7 @@ fn an_arc_past_the_footprint_is_held() {
     let foot = footprint();
     let (pass, c) = bow([4.5, 5.0, 5.5], 10.0 - R, 0.0125);
     let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
-    let out = finish(&post(), &foot, 0.0, 0.0).hold(&area(0.0), &[pass.clone()], vec![run], 2.0, &mut 0);
+    let out = finish(&post(), &foot, 0.0, 0.0).hold(&area(0.0), std::slice::from_ref(&pass), vec![run], 2.0, &mut 0);
     assert_eq!(out, vec![vec![Seg::Line(pass[1..].to_vec())]]);
 }
 
@@ -86,7 +86,7 @@ fn a_ball_is_read_by_its_own_tip() {
     let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
     for (corner, kept) in [(R, true), (0.0, false)] {
         let mut held = 0;
-        finish(&step, &foot, 0.0, corner).hold(&area(0.0), &[pass.clone()], vec![run.clone()], 2.0, &mut held);
+        finish(&step, &foot, 0.0, corner).hold(&area(0.0), std::slice::from_ref(&pass), vec![run.clone()], 2.0, &mut held);
         assert_eq!(held == 0, kept, "corner {corner}");
     }
 }
