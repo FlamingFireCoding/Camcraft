@@ -132,7 +132,7 @@ fn linear_world(comp: Compensation, lead: Lead, lead_out: Option<Lead>) -> (Worl
 
 #[test]
 fn a_linear_lead_in_or_out_under_control_or_wear_is_refused_and_posts_nothing() {
-    // #3891: a Linear lead's start (and the mirrored lead-out's end)
+    // #3891: a Tangent line lead's start (and the mirrored lead-out's end)
     // ride the ring's own offset line, so the Plunge's dive there - and
     // the Arc entry's chord, tangent to the lead - post under G40 one
     // nominal radius off the finished wall: a register over the nominal
@@ -146,7 +146,7 @@ fn a_linear_lead_in_or_out_under_control_or_wear_is_refused_and_posts_nothing() 
             (Lead::Perpendicular { length: 6.0 }, Some(Lead::Linear { length: 6.0 }), "lead-out"),
         ] {
             let (world, made) = linear_world(comp, lead, lead_out);
-            let why = made.expect_err("a Linear lead under compensation must refuse");
+            let why = made.expect_err("a Tangent line lead under compensation must refuse");
             let want = format!("{} compensation does not ride a Linear {end}", comp.label());
             assert!(why.contains(&want), "{comp:?} {end}: {why}");
             assert!(why.contains("pick the Perpendicular"), "{comp:?} {end}: {why}");
@@ -170,7 +170,7 @@ fn a_linear_lead_in_or_out_under_control_or_wear_is_refused_and_posts_nothing() 
             Lead::Linear { length: 6.0 },
             Some(Lead::Linear { length: 6.0 }),
         );
-        made.expect("computer takes the Linear lead");
+        made.expect("computer takes the Tangent line lead");
         let e = model::find_by_name(&world, "Contour1").expect("op");
         let cache = model::toolpath_of(&world, &e).expect("cache");
         assert!(cache.path.comps.is_empty(), "computer records no span");
