@@ -16,7 +16,7 @@
 
 - 256 more MCP jobs (leaves 0, 0.005, 0.015 and 0.02): 135 identical, 83 post with fewer arcs, 6 that main held now post clean, 32 refused alike.
 - 1512 3D Pocket jobs (9 shapes, 3 tools, open and closed footprints, 7 leaves, 2 stepdowns): 1218 identical, 280 differ, 14 refused alike.
-- 168 **Multi-Axis Rough** jobs: 130 identical, 38 differ, all at leave 0. The tool's tilt changes there too, not only the arcs: the poses are read from the base path, and an arc that bowed off an edge gave another reading than the edge's own vertices. A 32-sided frustum with Offset rings and a 10 degree lead goes from 26 leaned moves to 0; a 64-sided cylinder without a lead goes from 54 to 93. The pose code did not change.
+- 168 **Multi-Axis Rough** jobs: 130 identical, 38 differ, all at leave 0. In 24 of them the tool's tilt changes too, not only the arcs: the poses are read from the base path, and an arc that bowed off an edge gave another reading than the edge's own vertices. A 32-sided frustum with Offset rings and a 10 degree lead (3.175 mm tool) goes from 26 leaned moves to 0; a 64-sided cylinder goes from 83 to 93 with Offset rings and from 81 to 52 with Waterline. The pose code did not change, and the points of the rapids and plunges are the same.
 - 180 **Rotary Offset** jobs: 108 identical, 72 refused alike. No path carries an arc on either build.
 
 **What it costs: a round wall at leave 0 is cut in facets.** The wall ring of a round pocket or a round island runs along the mesh's chords, so an arc through its vertices always bows out of the area by the ring's own sagitta. Past 0.001 mm that ring posts as the mesh's vertices. Main posted these arcs with a clean verify. With a 6 mm tool, Offset rings, one level set of 2.5 mm:
