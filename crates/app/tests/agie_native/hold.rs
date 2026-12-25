@@ -107,6 +107,131 @@ fn a_missing_setup_refuses_an_agie_job_with_its_finding() {
     assert!(gone["message"].as_str().is_some_and(|m| m.starts_with(why)), "{gone}");
 }
 
+/// #8829, first job of the table: two punches, only Setup1 has the
+/// AGIECUT machine, and one punch names a setup that is gone. The
+/// one-mount law refuses first in words that do not name the cause, and
+/// the client gets no data line. The missing setup is named before it.
+#[test]
+fn a_two_punch_job_with_a_gone_setup_names_it_before_the_one_mount_law() {
+    use serde_json::{json, Value};
+    let script = r#"cam.call("add_setup", {name: "Setup1"});
+cam.call("load_machine", {builtin: "AGIECUT Classic 2S (template)", setup: "Setup1"});
+cam.call("edit_machine", {setup: "Setup1", patch: {edm: {conditions: [{
+  id: "AGIE_QN2", role: "rough", gap: 0.005, wire_diameter: 0.25
+}]}}});
+cam.call("add_tool", {catalog: "EDM-W025"});
+cam.import("examples/agie/pair-left.obj", "left");
+cam.import("examples/agie/pair-right.obj", "right");
+cam.call("set_stock", {box: {dx: 80, dy: 60, dz: 20}});
+cam.call("set_wcs", {origin: [0, 0, 20]});
+cam.call("add_operation", {
+  kind: "Wire Contour", name: "Punch1", source: "left", tool: "EDM-W025",
+  params: {
+    top_z: 20, bottom_z: 0, side: "punch", condition: "AGIE_QN2",
+    start: [-30, 0], capture: true
+  }
+});
+cam.call("add_operation", {
+  kind: "Wire Contour", name: "Punch2", source: "right", tool: "EDM-W025",
+  params: {
+    top_z: 20, bottom_z: 0, side: "punch", condition: "AGIE_QN2",
+    start: [1, 0], capture: true
+  }
+});
+cam.generate();
+cam.save("pairgone.camproj");
+"#;
+    let assets: &[(&str, &str)] = &[
+        ("pair-left.obj", include_str!("../../../../examples/agie/pair-left.obj")),
+        ("pair-right.obj", include_str!("../../../../examples/agie/pair-right.obj")),
+    ];
+    let temp = tempfile::tempdir().expect("temp dir");
+    let out = super::quality::run(temp.path(), "pairgone.camscript", script, assets);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let mut doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(temp.path().join("pairgone.camproj")).expect("saved"),
+    )
+    .expect("JSON");
+    let rows = doc["entities"].as_array_mut().expect("entities");
+    rows.iter_mut()
+        .find(|e| e["name"] == "Punch2")
+        .expect("the second operation")["operation"]["setup"] = json!("Gone");
+    std::fs::write(temp.path().join("pairgone.camproj"), doc.to_string()).expect("write");
+
+    let post = "cam.load(\"pairgone.camproj\");\ncam.post({to: \"PAIRG40\", cps: \"Agie Wire EDM (AgieVision)\", options: {separationLengthMm: 1.0}});\n";
+    let out = super::quality::run(temp.path(), "post-pairgone.camscript", post, &[]);
+    assert_eq!(out.status.code(), Some(1), "refused: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(!temp.path().join("PAIRG40").exists(), "nothing written");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let got: Value = serde_json::from_str(text.lines().last().expect("the JSON line")).expect("JSON line");
+    let why = "Punch2: its setup \"Gone\" is not in this document";
+    assert!(got["reason"].as_str().is_some_and(|r| r.contains(why)), "{got}");
+    let gone = got["findings"].as_array().expect("findings").iter().find(|f| f["gate_kind"] == "missing_setup");
+    let gone = gone.unwrap_or_else(|| panic!("{got}"));
+    assert_eq!((&gone["kind"], &gone["blocks_post"]), (&json!("post_gate"), &json!(true)), "{gone}");
+    assert!(gone["message"].as_str().is_some_and(|m| m.starts_with(why)), "{gone}");
+}
+
+/// #8829, second job of the table: one punch whose setup is gone, and
+/// only Setup1 has the AGIECUT machine. The machine check refuses first
+/// in words that do not name the cause, and the client gets no data
+/// line. The missing setup is named before it.
+#[test]
+fn a_gone_setup_is_named_before_the_machine_check() {
+    use serde_json::{json, Value};
+    let script = r#"cam.call("add_setup", {name: "Setup1"});
+cam.call("load_machine", {builtin: "AGIECUT Classic 2S (template)", setup: "Setup1"});
+cam.call("edit_machine", {setup: "Setup1", patch: {edm: {conditions: [{
+  id: "AGIE_QN2", role: "rough", gap: 0.005, wire_diameter: 0.25
+}]}}});
+cam.call("add_tool", {catalog: "EDM-W025"});
+cam.import("examples/agie/punch.obj", "punch");
+cam.call("set_stock", {box: {dx: 80, dy: 60, dz: 20}});
+cam.call("set_wcs", {origin: [0, 0, 20]});
+cam.call("add_operation", {
+  kind: "Wire Contour", name: "Punch1", source: "punch", tool: "EDM-W025",
+  params: {
+    top_z: 20, bottom_z: 0, side: "punch", condition: "AGIE_QN2",
+    start: [-30, 0], capture: true
+  }
+});
+cam.generate();
+cam.save("gone.camproj");
+"#;
+    let temp = tempfile::tempdir().expect("temp dir");
+    let out = super::quality::run(
+        temp.path(),
+        "punch-gone.camscript",
+        script,
+        &[("punch.obj", include_str!("../../../../examples/agie/punch.obj"))],
+    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let mut doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(temp.path().join("gone.camproj")).expect("saved"),
+    )
+    .expect("JSON");
+    let rows = doc["entities"].as_array_mut().expect("entities");
+    rows.iter_mut()
+        .find(|e| e["name"] == "Punch1")
+        .expect("the operation")["operation"]["setup"] = json!("Gone");
+    std::fs::write(temp.path().join("gone.camproj"), doc.to_string()).expect("write");
+
+    let post = "cam.load(\"gone.camproj\");\ncam.post({to: \"GONE41\", cps: \"Agie Wire EDM (AgieVision)\", options: {separationLengthMm: 1.0}});\n";
+    let out = super::quality::run(temp.path(), "post-gone41.camscript", post, &[]);
+    assert_eq!(out.status.code(), Some(1), "refused: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(!temp.path().join("GONE41").exists(), "nothing written");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let got: Value = serde_json::from_str(text.lines().last().expect("the JSON line")).expect("JSON line");
+    let why = "Punch1: its setup \"Gone\" is not in this document";
+    assert!(got["reason"].as_str().is_some_and(|r| r.contains(why)), "{got}");
+    let gone = got["findings"].as_array().expect("findings").iter().find(|f| f["gate_kind"] == "missing_setup");
+    let gone = gone.unwrap_or_else(|| panic!("{got}"));
+    assert_eq!((&gone["kind"], &gone["blocks_post"]), (&json!("post_gate"), &json!(true)), "{gone}");
+    assert!(gone["message"].as_str().is_some_and(|m| m.starts_with(why)), "{gone}");
+}
+
 /// #5859: a warning that holds the job is data for the clients. The reason
 /// says more than the warning, so the window has no finding to group.
 #[test]

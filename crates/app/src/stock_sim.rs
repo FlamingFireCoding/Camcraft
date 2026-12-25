@@ -27,6 +27,9 @@ pub use lathe::{LathePlan, LATHE_HELIX_REFUSAL, LATHE_THREAD_REFUSAL, LATHE_VERD
 // next setup's frame through the transform between the two.
 #[path = "stock_sim_carry.rs"]
 pub mod carry;
+// The setups that the stock passes on its way into a setup (#8770).
+#[path = "stock_sim_route.rs"]
+pub(crate) mod route;
 // The stock as the walk holds it, and the engine that carries it (#637).
 #[path = "stock_sim_held.rs"]
 pub mod held;
@@ -136,7 +139,7 @@ fn simulate_program(
     // earlier setups left, carried through the transform between them
     // (`carry`); two setups holding it alike keep the M3.2 A clip. The
     // verdict is read in the frame of the setup the program ends in.
-    let mut walked = carry::walk(world, &planned, None, for_post)?;
+    let mut walked = carry::walk(world, &planned, Vec::new(), None, for_post)?;
     let model_facets = if walked.spanned {
         crate::setup_align::parts_facets_in(world, walked.frame.as_deref())
     } else {

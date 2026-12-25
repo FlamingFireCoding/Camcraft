@@ -11,7 +11,8 @@
 use flecs_ecs::prelude::World;
 use serde_json::Value;
 
-use super::{default_machine_finding, member, program_mounts};
+use super::{machine_problems, member, posted_machine_for, program_mounts};
+use crate::machine::Machine;
 use crate::posting::{
     GateProblemKind as K, GateReport, agie, per_op, prepare_streams, program, program_info, program_options_for_script, program_ops, script_of, serves, setup_change, verification_report,
     wcs_slot,
@@ -109,4 +110,15 @@ fn problems(world: &World) -> Vec<(K, String)> {
 fn past_the_last_number(world: &World, indexes: impl IntoIterator<Item = usize>) -> Option<(K, String)> {
     let info = program_info(world);
     indexes.into_iter().find_map(|i| program::program_id(&info, i).err()).map(|why| (K::ProgramPlan, why))
+}
+
+/// The default machine finding for a mount that names no machine (#8766):
+/// the post's refusal by the file's name (#2319), or `None` where the
+/// gate's machine clause already words the same cause (#2321), so that
+/// `verify` says one cause once.
+fn default_machine_finding(world: &World, machine: &(String, Option<Machine>)) -> Option<String> {
+    posted_machine_for(machine).err().filter(|why| {
+        let raw = why.strip_prefix("post blocked - ").unwrap_or(why.as_str());
+        !machine_problems(world).iter().any(|p| p.ends_with(raw))
+    })
 }

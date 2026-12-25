@@ -196,17 +196,6 @@ pub(super) fn machine_problems(world: &World) -> Vec<String> {
     out
 }
 
-/// The default machine finding for a mount that names no machine (#8766):
-/// the post's refusal by the file's name (#2319), or `None` where the
-/// gate's machine clause already words the same cause (#2321), so that
-/// `verify` says one cause once.
-pub(super) fn default_machine_finding(world: &World, machine: &(String, Option<Machine>)) -> Option<String> {
-    posted_machine_for(machine).err().filter(|why| {
-        let raw = why.strip_prefix("post blocked - ").unwrap_or(why.as_str());
-        !machine_problems(world).iter().any(|p| p.ends_with(raw))
-    })
-}
-
 /// Post the program as one file per mount, through each mount's own
 /// post. A one-mount program writes `out_path` exactly as
 /// [`super::post_setup`] does; several mounts write
@@ -271,6 +260,12 @@ pub(super) fn post_mounts_with(
         Some((None, _)) => false,
         None => mounts.iter().any(|mount| super::agie::is_native(&mount.post)),
     } {
+        // #8829: the same ask before the one-mount law: the issue's two-punch
+        // job (the machine on one setup, a punch on a gone one) names the
+        // gone setup with the walk's finding instead of the law's text.
+        if let Some(why) = super::agie::missing_setup(world) {
+            return Err(Refusal::of_walk(world, why));
+        }
         return Err(doors::AGIE_ONE_MOUNT.into());
     }
     if mounts.len() <= 1 {

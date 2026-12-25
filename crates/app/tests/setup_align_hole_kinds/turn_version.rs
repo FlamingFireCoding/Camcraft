@@ -3,9 +3,9 @@
 //! the part (#8412), so the folder asks for a review of the direction. A turn
 //! cannot be read safely from a new mesh, so each new shape asks.
 //! Provenance: the steps of the issue, over the plate of the parent suite.
-use super::turn_pattern::{assert_held, notes, patterned};
+use super::turn_pattern::{DIRECTION, assert_held, notes, patterned};
 use super::*;
-use camcraft_app::commands::turn_places::DIRECTION;
+use camcraft_app::commands::turn_places::SHAPE;
 use camcraft_app::commands::{MarkOperationReviewed, UpdateModel};
 use camcraft_app::project::{open, save_text};
 
@@ -132,9 +132,9 @@ fn an_operation_that_is_pasted_into_the_folder_after_the_new_version_is_held() {
     let mut carried = Vec::new();
     places.place(&world, "Pasted", &mut op, &mut carried).expect("the places of the copy");
     h.execute(&world, PasteOperation::new(&world, "Pasted", op, carried).expect("paste"));
-    assert!(notes(&world, "Pasted").is_empty(), "not in the folder yet");
+    assert_eq!(notes(&world, "Pasted"), [SHAPE], "not in the folder yet");
     regroup(&world, &mut h, &folder, &["Pasted"]);
-    assert_eq!(notes(&world, "Pasted"), [DIRECTION]);
+    assert_eq!(notes(&world, "Pasted"), [SHAPE, DIRECTION]);
 }
 
 /// A Drill on the hole at X-20 of a `FromModel` stock copy of the part, in a

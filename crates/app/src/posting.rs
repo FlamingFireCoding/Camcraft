@@ -561,7 +561,7 @@ pub use per_op::{
     file_stem, leftover_files, post_per_op, post_per_op_for_post_with_options, post_per_op_script,
     post_per_op_script_with_options, post_per_op_with_script_options, PostedFile, post_hold, post_hold_in, AGIE_NOT_RUN, job,
 };
-pub use sim_clause_impl::{sim_clause, SimClause, NOT_JUDGED};
+pub use sim_clause_impl::{sim_clause, SimClause, NOT_JUDGED, NO_PART};
 
 // #5859 I2: the kinds of the gate's problems and of a post's warnings, next to the gate's report.
 #[path = "posting_gate_kind.rs"] mod gate_kind;
@@ -1013,7 +1013,7 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     // #321: a carried setup's fixtures against the body it is entered
     // with - workholding modelled into material the program carries in.
     gate.add(K::CarriedFixture, crate::fixture_carried::carried_fixture_problems(world));
-
+    gate.add(K::FixtureStack, crate::fixture_stack::stack_problems(world)); // #8329: a fixture modelled over a gap
     // The in-process measurement ask (M5.3 D): a Part op's probe
     // budget is a claim about the FINISHED part, and the finished
     // part is the program's blades composed - so it is judged here,
