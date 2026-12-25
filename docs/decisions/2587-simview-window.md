@@ -9,7 +9,7 @@ parts: the program and the findings first, then the 3D playback (below).
   The default build, its dependencies, `camcraft-sim` and the release
   packages do not change. The window binary is not shipped.
 - **Command line.** The arguments of `camcraft-sim check`, parsed by the
-  same code. No file dialog and no reload.
+  same code. The setup page (below) fills them in the window.
 - **Model and view.** `viewer` (always built, no UI) holds the lines, the
   findings, the line marks and the selection, so the normal gate tests
   them. `window` (feature) draws it. The view tests run only with
@@ -209,3 +209,38 @@ Provenance: our own mapping over `check::model` and the machine model of
 - **Not read yet:** A words beside other axes, and B and C words (#2224).
 
 Provenance: RS-274 / ISO 841 for the A axis; the textbook rotation about X.
+
+## The setup page
+
+- **The same arguments.** The page makes the words of `camcraft-sim check`,
+  and `check::args::parse` reads them. So the window and the command line
+  cannot judge one setup in two ways. The page itself only names a field that
+  is empty or is not a number. Dropped: a page that fills `Args` itself, which
+  is a second set of rules.
+- **When it opens.** With no arguments, or with a G-code file alone. Any other
+  command line must be a whole one, as before, and starts its check at once;
+  the page then holds its values.
+- **By hand, or from a CamCraft project.** From a project, the stock, the
+  tools, the fixtures and the work offset are those of `--job`, read again for
+  each check. The page can show them but not edit them. Dropped: a copy into
+  the typed fields. A drill point, a corner radius, a holder in segments and a
+  fixture mesh have no field, so the copy would judge another setup than the
+  project's, with no word about it.
+- **No size is guessed.** "Add the tools of the program" adds a row for each T
+  number. The sizes in the comments of a program are free text, and are not
+  read.
+- **Millimetres only**, as on the command line. The page says so.
+- **One check at a time.** A check cannot be stopped, so "Check" waits for the
+  one that runs.
+- **An old result is named.** When the setup is changed after its check, the
+  window says so, and the exit code is 3 until the setup is checked or is the
+  same again.
+- **File dialogs** are those of `rfd`, which `camcraft-ui` has already. It is
+  an optional dependency of the feature `window`, so `camcraft-sim` does not
+  link it. #2587 asks for the dialogs.
+- **Later parts.** A list of the shipped machines (it is in `camcraft-app`,
+  which this crate must not use, #2574), a machine typed in the window, tool
+  libraries (#4465), and a saved setup file.
+
+Provenance: our own form over egui's documented widgets; rfd's builder API
+from its public documentation.

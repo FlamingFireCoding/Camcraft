@@ -120,6 +120,21 @@ pub(super) fn g_words(line: &str) -> Vec<f64> {
     out
 }
 
+/// The tool numbers that `text` names with a T word, comments removed, each
+/// one time and in rising order.
+#[must_use]
+pub fn tool_numbers(text: &str) -> Vec<u32> {
+    let mut out = std::collections::BTreeSet::new();
+    for line in text.lines().map(code) {
+        for tail in line.split('T').skip(1) {
+            let tail = tail.trim_start();
+            let end = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
+            out.extend(tail[..end].parse::<u32>());
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// [`read_with`] with no passive M codes.
 ///
 /// # Errors

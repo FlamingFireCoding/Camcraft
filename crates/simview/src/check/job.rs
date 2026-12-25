@@ -203,6 +203,25 @@ impl Job {
         r.note("the job's part model and planned toolpaths are NOT compared: no result here says that the program matches the plan or spares the part");
     }
 
+    /// What the job gives, one line each, for a page that shows it before a check.
+    #[must_use]
+    pub fn describe(&self) -> Vec<String> {
+        let mut r = Report::default();
+        self.notes(&mut r);
+        let mut out: Vec<String> = r.findings().iter().map(|f| f.message.clone()).collect();
+        if let Err(why) = &self.stock {
+            out.push(why.clone());
+        }
+        out.extend(self.tools.iter().map(|(n, t)| {
+            let flute = t.flute.map_or_else(|| "no flute length".to_owned(), |f| format!("flute {f} mm"));
+            let holder = t.holder.map_or_else(|| "no holder".to_owned(), |(d, l)| format!("holder {d} x {l} mm"));
+            format!("T{n}: diameter {} mm, {flute}, {holder}", t.diameter)
+        }));
+        out.push(format!("fixtures: {}", self.boxes.len() + self.meshes.len()));
+        out.extend(self.gaps.iter().map(|why| format!("fixtures not whole: {why}")));
+        out
+    }
+
     /// The stock and fixture checks of the job.
     pub(super) fn check(&self, program: &Program, cell: Option<f64>, r: &mut Report) {
         match &self.stock {

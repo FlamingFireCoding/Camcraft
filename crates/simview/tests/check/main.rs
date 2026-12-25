@@ -22,6 +22,10 @@ mod urdf;
 mod urdf_mill;
 // #2587: what the window shows, and (feature `window`) the window itself.
 mod viewer;
+// #2587: the setup page, with no UI and in the window.
+mod setup;
+#[cfg(feature = "window")]
+mod window_setup;
 // #2587: the 3D playback, with no UI and in the window.
 mod playback;
 // #2587: the sections cut at an A index.
