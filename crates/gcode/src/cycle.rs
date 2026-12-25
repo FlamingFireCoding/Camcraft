@@ -293,6 +293,7 @@ impl<'a> Interpreter<'a> {
                 self.sync_section();
             }
         }
+        self.current.hold_axis();
         let before = self.current.move_lines.len();
         let budget = self.max_moves.map(|limit| (self.move_work(), limit));
         let expanded = execute_cycle_block(
@@ -311,6 +312,7 @@ impl<'a> Interpreter<'a> {
         }
         let estimated_moves = expanded?;
         self.current.log_cycle(self.active_cycle.filter(|a| a.machine_z).map(|a| a.initial_z));
+        self.current.angles_of_cycle();
         if budget.is_some() {
             // Charge the estimate even when the builder elides positioning moves.
             let emitted = self.current.move_lines.len() - before;

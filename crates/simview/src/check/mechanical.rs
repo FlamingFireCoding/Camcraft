@@ -3,8 +3,7 @@
 //! (work position + origin, with the gauge line one tool length over the
 //! tip, #9060) and each driven joint must stay inside its
 //! URDF `<limit>`. A move past a stop fails with its NC line; nothing is
-//! clamped. With no known tool length Z is not judged, and a section at an
-//! A index is not judged. Each joint is driven by one program axis (its
+//! clamped. With no known tool length Z is not judged. Each joint is driven by one program axis (its
 //! value is the joint zero plus the sign times the axis), so along a move
 //! it is extreme at an end or, on an arc, at a quarter point that the sweep
 //! passes: those points are judged, exactly. The `.mch` travel stays the
@@ -43,12 +42,6 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
             report.not_judged(CHECK, &format!("lines {first}-{last}: no machine position is given for G{} (--wcs)", 53 + s.offset));
             continue;
         };
-        // The moves at an A index are in the part frame, not at machine places.
-        if let Some(a) = s.index_a {
-            left_out = true;
-            report.not_judged(CHECK, &format!("lines {first}-{last}: the moves at A{a} are not judged"));
-            continue;
-        }
         // #9060: the Z slide carries the gauge line.
         let lift = s.lift();
         let o = [o[0], o[1], o[2] + lift.unwrap_or(0.0)];
@@ -56,16 +49,18 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
             left_out = true;
             report.not_judged(CHECK, &format!("lines {first}-{last}: {}; Z is not judged", gauge::unknown(s.tool)));
         }
-        for ((mv, line), skip) in s.moves.iter().zip(&s.lines).zip(&s.skip) {
+        for (k, ((mv, line), skip)) in s.moves.iter().zip(&s.lines).zip(&s.skip).enumerate() {
             if *skip {
                 continue;
             }
+            // A move on a turned part is in the part frame; the slides go to its program words.
+            let Some(words) = s.line_at_words(k, mv) else { continue };
             judged += 1;
             // The worst finding of the move: the extreme point farthest
             // past a stop. A chord stops short of an arc's bulge, so the
             // quarter points are read, not samples along the chords.
             let mut worst: Option<(LimitFinding, [f64; 3])> = None;
-            for p in move_extremes(mv) {
+            for p in move_extremes(&words) {
                 let at = [p.x + o[0], p.y + o[1], p.z + o[2]];
                 let values: Vec<(&str, f64)> = u
                     .letters

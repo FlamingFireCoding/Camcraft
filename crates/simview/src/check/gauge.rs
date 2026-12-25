@@ -49,12 +49,14 @@ pub fn length(tool: Option<u32>, tools: &BTreeMap<u32, ToolSpec>) -> Option<f64>
 /// Give each section of `program` the length of its tool, and put the tip
 /// one length under each Z that states the gauge line. The G-code reader
 /// marks these ends (`Section::gauge`). A section with no known length, no
-/// known origin or an A index keeps its moves as they are.
+/// known origin keeps its moves as they are, and so does a move on a turned
+/// part: `Section::at_words` lowers it, where Z is the Z of the slide.
 pub fn settle(program: &mut Program, tools: &BTreeMap<u32, ToolSpec>) {
     for s in &mut program.sections {
         s.length = length(s.tool, tools);
-        let Some(down) = s.length.filter(|_| s.origin.is_some() && s.index_a.is_none()) else { continue };
-        for (mv, [from, to]) in s.moves.iter_mut().zip(&s.gauge) {
+        let Some(down) = s.length.filter(|_| s.origin.is_some()) else { continue };
+        let turned: Vec<bool> = (0..s.moves.len()).map(|k| s.on_part(k).is_some()).collect();
+        for ((mv, [from, to]), _) in s.moves.iter_mut().zip(&s.gauge).zip(turned).filter(|(_, turned)| !turned) {
             if *from {
                 mv.from.z -= down;
             }

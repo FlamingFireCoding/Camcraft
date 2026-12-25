@@ -12,15 +12,18 @@ use std::thread::{Builder, JoinHandle, available_parallelism};
 
 use camcraft_sim::field_view::FieldView;
 use camcraft_sim::geometry::Point3;
-use camcraft_sim::stock_sim::preview::PreviewCamera;
+use camcraft_sim::stock_sim::preview::{LIGHT, PreviewCamera};
 
 use super::solid::{Face, Scan, Steel};
-use super::Camera;
+use super::{Camera, Turn};
 
 /// One picture to trace.
 #[derive(Clone, Debug)]
 pub struct Shot {
     pub stock: Arc<FieldView>,
+    /// How the part stands: the stock is in the part frame, the camera in
+    /// the work frame.
+    pub turn: Turn,
     pub camera: Camera,
     pub w: u32,
     pub h: u32,
@@ -69,7 +72,9 @@ fn band(camera: PreviewCamera, from: u32, to: u32, h: u32) -> PreviewCamera {
 /// A camera that is not finite, an empty frame, or the refusal of the
 /// preview march.
 pub fn trace(shot: &Shot) -> Result<Picture, String> {
-    let camera = shot.camera.preview().ok_or("the camera is not finite")?;
+    let camera = shot.turn.camera(shot.camera.preview().ok_or("the camera is not finite")?);
+    // The lamp stands still over the machine, as the eye does.
+    let light = shot.turn.to_part(LIGHT);
     let (w, h) = (shot.w, shot.h);
     if w == 0 || h == 0 {
         return Err("the picture has no pixel".to_owned());
@@ -87,7 +92,7 @@ pub fn trace(shot: &Shot) -> Result<Picture, String> {
                 return done;
             }
             let eye = band(camera, row(i), row(i + 1), h);
-            let seen = shot.stock.stock.preview(None, &eye, w, row(i + 1) - row(i), shot.stock.tol);
+            let seen = shot.stock.stock.preview_lit(None, &eye, light, w, row(i + 1) - row(i), shot.stock.tol);
             let seen = seen.map_err(|e| e.to_string()).map(|rows| {
                 let steel = scan.as_ref().map(|s| s.rows(row(i), row(i + 1), &rows.depth));
                 (rows, steel)

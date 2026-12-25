@@ -226,8 +226,11 @@ fn a_computed_z_of_a_reference_move_is_the_gauge_line() {
 }
 
 #[test]
-fn a_section_at_an_a_index_is_named_and_not_judged_on_the_stops() {
-    let out = bare("index", "T1 M6\nG43 H1\nS8000 M3\nG0 X-30. Y0. Z30.\nG0 A10.\nG53 G0 Z400.\n", &["--indexed-a", "+X"]);
-    assert!(!out.contains("FAIL        mechanical limits") && !out.contains("PASS        mechanical limits"), "{out}");
-    assert!(out.contains("NOT JUDGED  mechanical limits: lines 10-10: the moves at A10 are not judged"), "{out}");
+fn a_reference_move_with_the_part_turned_is_judged_at_the_slide() {
+    // At A10 the moves are in the part frame; the slide goes to the place that G53 states.
+    let body = |z: &str| format!("T1 M6\nG43 H1\nS8000 M3\nG0 X-30. Y0. Z30.\nG0 A10.\nG53 G0 Z{z}\nG0 X-20.\n");
+    let out = bare("index", &body("400."), &["--indexed-a", "+X"]);
+    assert!(out.contains("PASS        mechanical limits: "), "{out}");
+    let out = bare("index-past", &body("401."), &["--indexed-a", "+X"]);
+    assert!(out.contains("FAIL        mechanical limits: line 10: axis Z (URDF joint z_ram): the joint value 401 mm is past"), "{out}");
 }
