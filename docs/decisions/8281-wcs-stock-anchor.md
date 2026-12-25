@@ -138,6 +138,10 @@ the program true without a new question for the user.
 not stored. A corner anchor on a cylinder goes to the corner of its
 bounding box, which lies in the air; the status line says "the corner of
 the cylinder's bounds" (edge-finding on the bounds gives that point).
+A setup that takes over an earlier setup's stock reads its corners from
+the material that is left (#8438); an origin placed on such a corner is
+placed there and stays fixed, because that material is no stock box an
+anchor could follow.
 
 **Cost to change later.** Small: the anchor is one optional component and
 one optional file key; removing it returns every origin to a fixed point.
