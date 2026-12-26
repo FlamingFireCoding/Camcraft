@@ -132,8 +132,7 @@ fn law_before_8911() -> bool {
 
 /// The digest of the program ahead, when a cut ahead stands in the stock of
 /// `setup` behind a clip; `None` when the rest chain reads the same stock.
-/// #8908 adds nothing to it: a path from before it keeps its stamp, and the post
-/// judges the way that it really goes (`commands::setup_probe::way`).
+/// #8908 adds nothing to it: a path from before it keeps its stamp.
 pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<u64> {
     let mut h = std::hash::DefaultHasher::new();
     h.write(b"camcraft-standing-v1");
@@ -168,26 +167,6 @@ pub struct Standing {
     pub round_top: Option<f64>,
 }
 
-/// The way of the probe at its clearance (#8908): down where the tool is when its
-/// block starts, then straight across to its point, `radius` wide to each side.
-/// One way for each part of its body: the stylus, the shank, the holder.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Way {
-    pub from: [f64; 2],
-    pub to: [f64; 2],
-    pub radius: f64,
-}
-
-impl Way {
-    /// Whether the body of the probe goes over (x, y).
-    fn reaches(&self, x: f64, y: f64) -> bool {
-        let (dx, dy) = (self.to[0] - self.from[0], self.to[1] - self.from[1]);
-        let len2 = dx * dx + dy * dy;
-        let t = if len2 > 0.0 { (((x - self.from[0]) * dx + (y - self.from[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
-        (x - self.from[0] - t * dx).hypot(y - self.from[1] - t * dy) <= self.radius
-    }
-}
-
 /// A column that reads its uncut top to this, mm, is not cut.
 const UNCUT: f64 = 2e-3;
 
@@ -202,12 +181,12 @@ fn uncut_over(faces: &[[Point3; 3]], x: f64, y: f64) -> Option<f64> {
     faces.iter().filter_map(over).reduce(f64::max)
 }
 
-/// The ridge of the uncut block `faces`, where the stock of `cols` still has it and
-/// `on` says that it counts. A grid reads each column at its middle, so it reads a
+/// The ridge of the uncut block `faces`, where the stock of `cols` still has it.
+/// A grid reads each column at its middle, so it reads a
 /// ridge (an edge or a corner at the top) too low. A cut can have taken the ridge:
 /// it stands only where the column beside it with the highest uncut top is not cut.
 /// A level top that stands is read as it is by the grid too.
-fn standing_ridge(faces: &[[Point3; 3]], cols: &Columns, on: &dyn Fn(f64, f64) -> bool) -> Option<f64> {
+fn standing_ridge(faces: &[[Point3; 3]], cols: &Columns) -> Option<f64> {
     let top = top_of(faces)?;
     let mut ends: Vec<Point3> = Vec::new();
     for p in faces.iter().flatten().filter(|p| top - p.z <= 1e-6) {
@@ -227,46 +206,31 @@ fn standing_ridge(faces: &[[Point3; 3]], cols: &Columns, on: &dyn Fn(f64, f64) -
         let uncut = beside.filter_map(|(i, j)| uncut_over(faces, cols.center(i, j).x, cols.center(i, j).y).map(|z| (z, i, j)));
         uncut.reduce(|a, b| if b.0 > a.0 { b } else { a }).is_some_and(|(z, i, j)| cols.top_at(i, j) >= z - UNCUT)
     };
-    at.into_iter().any(|p| on(p.0, p.1) && stands(p)).then_some(top)
+    at.into_iter().any(stands).then_some(top)
 }
 
 impl Standing {
-    /// The highest stock under `way`, or in all the setup with no way: `grid`, which
-    /// is this one or the one of the stock from `origin`, with each ridge that it
-    /// reads too low. With no way, also the block round a model: it is in no
-    /// simulation, so it is not proved to stand, and it is no reason to hold a post.
+    /// The highest stock in all the setup: `grid`, which is this one or the one of
+    /// the stock from `origin`, with each ridge that it reads too low, and the block
+    /// round a model. That block is in no simulation, so it is not proved to stand:
+    /// it raises a clearance where there is room, and it holds no program.
     ///
     /// # Errors
     /// A turn between two setups that can not be read.
-    pub fn highest(&self, world: &World, setup: Option<&str>, grid: Option<(&Dexel, Option<&str>)>, way: Option<&Way>) -> Result<Option<f64>, String> {
-        let round = self.round_top.filter(|_| way.is_none());
+    pub fn highest(&self, world: &World, setup: Option<&str>, grid: Option<(&Dexel, Option<&str>)>) -> Result<Option<f64>, String> {
+        let round = self.round_top;
         let Some((grid, origin)) = grid else { return Ok(round) };
         let cols = Columns::of_grid(grid);
-        // A column counts where the body goes over its middle: no hold for a column
-        // that the body only goes beside.
-        let on = |x: f64, y: f64| way.is_none_or(|w| w.reaches(x, y));
-        let all = (0..cols.ny()).flat_map(|iy| (0..cols.nx()).map(move |ix| (ix, iy)));
-        let tops = all.filter(|&(ix, iy)| on(cols.center(ix, iy).x, cols.center(ix, iy).y)).map(|(ix, iy)| cols.top_at(ix, iy));
+        let tops = (0..cols.ny()).flat_map(|iy| (0..cols.nx()).map(move |ix| (ix, iy))).map(|(ix, iy)| cols.top_at(ix, iy));
         let mut top = tops.filter(|z| z.is_finite()).reduce(f64::max);
         let origin = [origin.map(str::to_owned)];
         let blocks = if self.grid.is_some() { &self.blocks[..] } else { &origin[..] };
         for from in blocks {
-            let ridge = standing_ridge(&block_faces(world, from.as_deref(), setup)?, &cols, &on);
+            let ridge = standing_ridge(&block_faces(world, from.as_deref(), setup)?, &cols);
             top = ridge.map_or(top, |r| Some(top.map_or(r, |t| t.max(r))));
         }
         Ok(round.map_or(top, |r| Some(top.map_or(r, |t| t.max(r)))))
     }
-}
-
-/// The highest of the uncut blocks that the stock of the program sim is made of,
-/// with no simulation: that stock is nowhere over it. `None` when the rest chain
-/// reads the same stock.
-///
-/// # Errors
-/// A cut that a refused carry takes, or a turn that can not be read.
-pub fn uncut_top(world: &World, name: &str, setup: Option<&str>) -> Result<Option<f64>, String> {
-    let Some(segments) = cuts_behind_a_clip(world, name, setup)?.segments else { return Ok(None) };
-    highest_block(world, segments.iter().map(|s| &s.setup), setup)
 }
 
 /// What stands in `setup` before `name`. The walk starts on the block of the

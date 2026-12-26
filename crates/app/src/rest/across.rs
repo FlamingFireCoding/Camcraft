@@ -28,7 +28,7 @@
 
 #[path = "standing.rs"]
 mod standing;
-pub use standing::{Standing, Way, clipped_digest, standing_stock, uncut_top};
+pub use standing::{Standing, clipped_digest, standing_stock};
 #[path = "upright.rs"]
 mod upright;
 pub use upright::entered_upright_body;

@@ -6,7 +6,7 @@ use flecs_ecs::prelude::World;
 
 use super::super::carried_stock::Incoming;
 use super::{GenError, OpParams};
-use crate::commands::setup_probe::{OVER_STOCK, way};
+use crate::commands::setup_probe::{OVER_STOCK, room};
 use crate::geo2d::Point2;
 use crate::stock_sim::{Columns, Dexel};
 
@@ -17,10 +17,10 @@ fn is_setup_probe(world: &World, op_name: &str) -> bool {
 
 /// The clearance of the probe over all the stock of `grid` (#8908): `asked` where
 /// that is over the stock, else over the stock when the Z stroke has room
-/// (`way::clear_of`). `low` is what the probe can go down to.
+/// (`room::clear_of`). `low` is what the probe can go down to.
 fn over_the_stock(world: &World, op_name: &str, setup: Option<&str>, stands: &crate::rest::Standing, grid: Option<(&Dexel, Option<&str>)>, low: f64, asked: f64) -> Result<f64, String> {
-    let beside = stands.highest(world, setup, grid, None)?;
-    Ok(way::clear_of(asked, beside, way::room(world, op_name, setup, low), way::with_no_room()))
+    let beside = stands.highest(world, setup, grid)?;
+    Ok(room::clear_of(asked, beside, room::room(world, op_name, setup, low)))
 }
 
 /// Give the setup probe its target, and a clearance over the stock: at least 25 over

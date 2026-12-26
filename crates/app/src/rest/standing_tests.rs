@@ -93,17 +93,6 @@ fn a_height_from_before_the_empty_setup_was_read_is_stale_and_does_not_post() {
     assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
 }
 
-/// #8908: the way of the probe is as wide as its body, and no wider.
-#[test]
-fn a_way_reaches_what_the_body_of_the_probe_goes_over() {
-    let way = Way { from: [-20.0, 0.0], to: [30.0, 0.0], radius: 2.0 };
-    for ((x, y), on) in [((0.0, 2.0), true), ((0.0, -2.0), true), ((0.0, 2.01), false), ((-22.0, 0.0), true), ((-22.01, 0.0), false), ((32.0, 0.0), true), ((32.01, 0.0), false), ((31.0, 1.7), true), ((31.5, 1.7), false)] {
-        assert_eq!(way.reaches(x, y), on, "({x}, {y})");
-    }
-    let still = Way { from: [5.0, 5.0], to: [5.0, 5.0], radius: 2.0 };
-    assert!(still.reaches(5.0, 7.0) && !still.reaches(5.0, 7.01), "a way of no length is the point");
-}
-
 /// #8908: the uncut top of a block over a point, for a tilted face.
 #[test]
 fn the_uncut_top_is_the_one_of_the_face_over_the_point() {
@@ -136,18 +125,19 @@ fn only_the_probe_of_a_setup_states_the_start_of_its_path() {
     assert!(asked < 999.0);
 }
 
-/// #8908: a block round a model is in no simulation. It counts when the path is
-/// made, with no way. On the way of a posted probe it is no stock.
+/// #8908: a block round a model is in no simulation. It counts for the clearance
+/// when the path is made.
 #[test]
-fn the_block_round_a_model_is_no_stock_on_a_way() {
+fn the_block_round_a_model_counts_over_the_stock_of_the_simulation() {
     let (world, _h) = job();
     let mut stands = standing_stock(&world, "ProbeWCS1", Some("Setup4")).expect("stands");
     let grid = stands.grid.clone().expect("the stock of the simulation");
-    let all = stands.highest(&world, Some("Setup4"), Some((&grid, None)), None).expect("reads").expect("stock");
+    let all = stands.highest(&world, Some("Setup4"), Some((&grid, None))).expect("reads").expect("stock");
     stands.round_top = Some(all + 100.0);
-    let way = Way { from: [-100.0, 0.0], to: [100.0, 0.0], radius: 100.0 };
-    assert_eq!(stands.highest(&world, Some("Setup4"), Some((&grid, None)), Some(&way)), Ok(Some(all)));
-    assert_eq!(stands.highest(&world, Some("Setup4"), Some((&grid, None)), None), Ok(Some(all + 100.0)));
+    assert_eq!(stands.highest(&world, Some("Setup4"), Some((&grid, None))), Ok(Some(all + 100.0)));
+    stands.round_top = Some(all - 1.0);
+    assert_eq!(stands.highest(&world, Some("Setup4"), Some((&grid, None))), Ok(Some(all)));
+    assert_eq!(stands.highest(&world, Some("Setup4"), None), Ok(Some(all - 1.0)), "with no grid, the block alone");
 }
 
 /// #8908: a setup that the stock is carried into has no block of its own on the

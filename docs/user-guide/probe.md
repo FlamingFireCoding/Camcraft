@@ -35,3 +35,32 @@ two.
   not change a work offset or a tool offset.
 - A slot or a rectangle that is measured on one axis only has one deviation
   and one diameter error: on a Y slot they are `#190` and `#191`.
+
+## "Probe work offset" of a setup: its clearance
+
+A setup with **Probe work offset** on has a Probe operation as its first
+operation. It touches the top of the stock of the setup and sets the work
+offset. Its clearance is 25 mm over the stock that it touches, or the
+clearance that you set when that is higher.
+
+Stock of a setup before it can stand higher beside the block of this setup.
+An example is a small block of its own in the same hold as a higher block.
+
+- When the clearance is in that stock, or on it, CamCraft raises it to 25 mm
+  over that stock when the path is generated. A clearance that is over all
+  the stock stays as you set it.
+- You see the raised height in the path, in the `CLR` column of the setup
+  sheet, and in the first rapid of the program. The heights page of the
+  operation still shows the clearance that you set.
+- The clearance is raised only when the Z travel and the Z stroke of the
+  machine have room for it. With no room it stays as you set it. A program
+  whose probe starts under the stock that stands is then refused when you
+  post, and the message names the height of that stock. Set a clearance
+  between that stock and the end of the stroke, and generate the probe
+  again.
+- When you change the machine after the path was generated, the raised
+  clearance can be past the Z stroke of the new machine. The post is then
+  refused. The message names the probe, the height of the stock and the end
+  of the stroke, and says to set a clearance between the two.
+- The touch point, and so the height that the work offset gets, does not
+  change.

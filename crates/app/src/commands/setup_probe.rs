@@ -98,25 +98,29 @@ pub(crate) fn stock_surface_target(
     Ok(([cx, cy, hit], stock_box.max.z))
 }
 
-#[path = "setup_probe_way.rs"]
-pub(crate) mod way;
+#[path = "setup_probe_room.rs"]
+pub(crate) mod room;
 
 /// The margin of the setup probe over the stock that it touches, mm.
 pub(crate) const OVER_STOCK: f64 = 25.0;
 
 /// Why the setup probe `op` is over the Z stroke, for the operator (#8908): `None`
 /// when the stock did not raise it. A path goes over the stock only where the
-/// stroke of its machine has room, so this one was made for another stroke.
+/// stroke of its machine has room, so this one was made for another stroke. A new
+/// path has no room for the margin on this one, so the advice is a clearance of
+/// the user between that stock and the end of the stroke, where there is one.
 /// `origin_z` is the zero of its work offset, and `hi` the end of the stroke, as
 /// the program states Z.
 pub(crate) fn raised_past_the_stroke(world: &World, entity: &Entity, op: &Operation, path: &Toolpath, origin_z: f64, hi: f64) -> Option<String> {
     let asked = resolve_params(world, op.setup.as_deref(), Some(&op.src), &op.params).ok()?.clearance;
     let goes = posted_heights(world, entity, op, path).ok()?.clearance;
     let own = setup_stock::effective_stock_aabb(world, op.setup.as_deref())?.max.z;
-    if goes <= asked.max(own + OVER_STOCK) + way::TOUCHES || goes - origin_z <= hi {
+    if goes <= asked.max(own + OVER_STOCK) + room::TOUCHES || goes - origin_z <= hi {
         return None;
     }
-    Some(format!("its clearance went {OVER_STOCK:.0} over the stock beside its block, to Z{:.3}, and the Z stroke of this machine ends at {hi:.3} - generate it again", goes - origin_z))
+    let (goes, top) = (goes - origin_z, goes - OVER_STOCK - origin_z);
+    let advice = if hi > top + room::TOUCHES { "set its clearance over that stock and in the stroke, and generate it again" } else { "this machine has no stroke over that stock" };
+    Some(format!("its clearance went {OVER_STOCK:.0} over the stock beside its block, which stands to Z{top:.3}: to Z{goes:.3}, and the Z stroke of this machine ends at {hi:.3} - {advice}"))
 }
 
 /// The heights that the post states for `op`. The setup probe starts over all the

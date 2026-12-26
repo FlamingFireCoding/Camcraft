@@ -1,14 +1,14 @@
 //! #8908: the clearance that the user set for the setup probe. Where it is over the
 //! stock beside the block of the setup, the program goes to it as before. Where it
-//! is in that stock, the probe goes 25 over the stock, or the program is held.
+//! is in that stock, the probe goes 25 over the stock where the stroke has room.
 //! Gate map: covers app::operation::job, app::rest::standing_stock and app::setup_sheet.
 //! Provenance: our own blocks, our own numbers.
 
 use super::*;
 use camcraft_app::commands::{EditOperationParams, LoadMachine};
 
-#[path = "probe_clearance_way.rs"]
-mod way;
+#[path = "probe_clearance_each_post.rs"]
+mod each_post;
 
 /// Its Z slide goes 336.55 to each side.
 const LOW_CEILING: &str = "Tormach 770M";
@@ -77,35 +77,52 @@ fn a_clearance_over_the_faced_stock_is_kept() {
 }
 
 /// The clearance is in the stock of 316, and 25 over that stock is not in the
-/// stroke. The setup before the probe is in another hold, so the program does not
-/// state where the probe starts: nothing proves a strike, and the program is the
-/// one of before #8908. A clearance over the stock is kept as it is.
+/// stroke: the path keeps the clearance that the user set, and the post judges its
+/// first rapid. A clearance over the stock is kept as it is, and it posts.
 #[test]
-fn a_probe_with_no_stroke_over_the_stock_and_no_known_start_posts_as_before() {
+fn a_probe_with_no_stroke_over_the_stock_keeps_the_clearance_of_the_user() {
     let (world, mut h) = round_the_block(316.0, 100.0, true);
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 100.0)));
-    assert_eq!(posted_way(&world), ["G00 G43 H01 Z100.", "G00 X0. Y0. Z100."]);
     clearance(&world, &mut h, 330.0);
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 330.0)));
     assert_eq!(posted_way(&world), ["G00 G43 H01 Z330.", "G00 X0. Y0. Z330."]);
 }
 
-/// The path was made with no machine, 25 over the stock of 316. On a machine whose
-/// stroke ends under it, the operator reads why, before the numbers of the stroke.
-#[test]
-fn a_path_over_the_stock_that_is_past_a_new_stroke_is_held_by_name() {
-    let (world, mut h) = round_the_block(316.0, 100.0, false);
-    assert_eq!(path_of(&world, &mut h), Ok((15.0, 341.0)));
+fn low_ceiling(world: &World, h: &mut History) {
     let text = camcraft_app::posting::builtin_machine_text(LOW_CEILING).expect("the machine");
     let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
     m.spindle_max = None;
-    h.execute(&world, LoadMachine::new(&world, "low.mch".into(), Some(m)).expect("mounts"));
+    h.execute(world, LoadMachine::new(world, "low.mch".into(), Some(m)).expect("mounts"));
+}
+
+/// The path was made with no machine, 25 over the stock of 316. On a machine whose
+/// stroke ends under it, the operator reads why, before the numbers of the stroke.
+/// A new path has no room for 25 either, so the advice is a clearance between the
+/// stock and the end of the stroke: with one, the program posts.
+#[test]
+fn a_path_over_the_stock_that_is_past_a_new_stroke_is_held_with_advice_that_works() {
+    let (world, mut h) = round_the_block(316.0, 100.0, false);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 341.0)));
+    low_ceiling(&world, &mut h);
     let why = post_of(&world).expect_err("341 is past the stroke");
-    let reason = "ProbeWCS1: its clearance went 25 over the stock beside its block, to Z341.000, and the Z stroke of this machine ends at 336.550 - generate it again";
+    let reason = "ProbeWCS1: its clearance went 25 over the stock beside its block, which stands to Z316.000: to Z341.000, and the Z stroke of this machine ends at 336.550 - set its clearance over that stock and in the stroke, and generate it again";
     let (at, numbers) = (why.find(reason), why.find("reaches 341.000 in Z"));
     assert!(at.is_some() && numbers.is_some() && at < numbers, "{why}");
-    assert_eq!(path_of(&world, &mut h), Ok((15.0, 100.0)), "generated again: the clearance of before");
-    assert_eq!(posted_way(&world)[0], "G00 G43 H01 Z100.");
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 100.0)), "generated again with no room: the clearance of the user");
+    clearance(&world, &mut h, 330.0);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 330.0)));
+    assert_eq!(posted_way(&world), ["G00 G43 H01 Z330.", "G00 X0. Y0. Z330."]);
+}
+
+/// The stroke of the new machine ends under the stock itself: no clearance of the
+/// user helps, and the message says so.
+#[test]
+fn a_path_over_stock_that_is_past_a_new_stroke_says_that_there_is_no_stroke() {
+    let (world, mut h) = round_the_block(340.0, 100.0, false);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 365.0)));
+    low_ceiling(&world, &mut h);
+    let why = post_of(&world).expect_err("365 is past the stroke");
+    assert!(why.contains("which stands to Z340.000: to Z365.000, and the Z stroke of this machine ends at 336.550 - this machine has no stroke over that stock"), "{why}");
 }
 
 /// A clearance that the user set past the stroke is not one that the stock raised:
