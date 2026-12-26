@@ -231,3 +231,7 @@ fn the_posted_way_is_over_a_low_clearance_of_the_user() {
     assert_eq!(path_of(&world, &mut h), Ok((19.5, 19.5 + OVER)));
     assert_eq!(posted_way(&world), ["G00 G43 H01 Z44.5", "G00 X0. Y0. Z44.5"]);
 }
+
+// The clearance that the user set.
+#[path = "probe_clearance_user.rs"]
+mod user;

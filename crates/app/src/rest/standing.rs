@@ -19,7 +19,8 @@ use super::{Entry, Segment, all_ahead, carry, passed};
 use crate::geometry::transform_point;
 use crate::rest::ahead::digest_of;
 use crate::stock_sim::route::{blocks_differ, stands_round_a_model};
-use crate::stock_sim::{Dexel, plan_ops, refuse_unjudged};
+use crate::operation::OpParams;
+use crate::stock_sim::{Columns, Dexel, plan_ops, refuse_unjudged};
 
 /// What the stock of a setup is made of, as the program ahead left it.
 struct Behind {
@@ -80,25 +81,33 @@ fn cuts_behind_a_clip(world: &World, name: &str, setup: Option<&str>) -> Result<
     }
 }
 
+/// The top of an uncut block.
+struct BlockTop {
+    z: f64,
+    /// A level face is at the top, not only an edge or a point.
+    level: bool,
+}
+
 /// The highest point of the own block of `from`, in the frame of `setup`;
 /// `None` when it has no stock.
-fn block_top(world: &World, from: Option<&str>, setup: Option<&str>) -> Result<Option<f64>, String> {
+fn block_top(world: &World, from: Option<&str>, setup: Option<&str>) -> Result<Option<BlockTop>, String> {
     let to = crate::setup::effective(world, setup);
     let turn = match (from, to.as_deref()) {
         (Some(from), Some(to)) => crate::setup_relative::transform_between(world, from, to)?,
         _ => Default::default(),
     };
     let facets = crate::setup::stock_entity(world, from).and_then(|e| crate::model::world_facets(world, &e));
-    let tops = facets.into_iter().flatten().flat_map(|t| [t.a, t.b, t.c]).map(|p| transform_point(p, turn.pos, turn.rot).z);
-    Ok(tops.filter(|z| z.is_finite()).reduce(f64::max))
+    let faces: Vec<[f64; 3]> = facets.into_iter().flatten().map(|t| [t.a, t.b, t.c].map(|p| transform_point(p, turn.pos, turn.rot).z)).collect();
+    let top = faces.iter().flatten().copied().filter(|z| z.is_finite()).reduce(f64::max);
+    Ok(top.map(|z| BlockTop { z, level: faces.iter().any(|f| f.iter().all(|v| z - v <= 1e-6)) }))
 }
 
 /// The highest of the blocks `from`, in the frame of `setup`.
 fn highest_block<'a>(world: &World, from: impl Iterator<Item = &'a Option<String>>, setup: Option<&str>) -> Result<Option<f64>, String> {
     let mut highest = None;
     for s in from {
-        if let Some(top) = block_top(world, s.as_deref(), setup)? {
-            highest = Some(highest.map_or(top, |h: f64| h.max(top)));
+        if let Some(BlockTop { z, .. }) = block_top(world, s.as_deref(), setup)? {
+            highest = Some(highest.map_or(z, |h: f64| h.max(z)));
         }
     }
     Ok(highest)
@@ -141,7 +150,7 @@ fn law_before_8908() -> bool {
 /// The digest of the program ahead, when a cut ahead stands in the stock of
 /// `setup` behind a clip, or when the clearance of the probe can be over higher
 /// stock (#8908); `None` when the rest chain reads the same stock.
-pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<u64> {
+pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>, params: &OpParams) -> Option<u64> {
     let mut h = std::hash::DefaultHasher::new();
     h.write(b"camcraft-standing-v1");
     let Behind { segments, round } = cuts_behind_a_clip(world, name, setup).unwrap_or_else(|why| {
@@ -149,7 +158,7 @@ pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<
         Behind { segments: Some(Vec::new()), round: Vec::new() }
     });
     // #8908: a path made before it can have its clearance in this stock.
-    let rises = !law_before_8908() && clearance_can_rise(world, name, setup, segments.as_deref(), &round);
+    let rises = !law_before_8908() && clearance_can_rise(world, name, setup, params, segments.as_deref(), &round);
     if segments.is_none() && !rises {
         return None;
     }
@@ -178,18 +187,27 @@ pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<
     Some(h.finish())
 }
 
-/// Whether stock can stand over the clearance that the probe had before #8908,
-/// read with no simulation: a block on the way that is higher than the own one of
-/// `setup`, or a carried stock with a cut or a clip in it, whose middle can be
-/// lower than its rim.
-fn clearance_can_rise(world: &World, name: &str, setup: Option<&str>, segments: Option<&[Segment]>, round: &[Option<String>]) -> bool {
-    let read = segments.is_some() || !round.is_empty();
-    if crate::setup_stock::uses_carried_stock(world, setup) {
-        return read || super::cuts_ahead(world, name, setup);
+/// The grid of a tilted stock can read this much over the uncut block, mm.
+const GRID_OVER_THE_BLOCK: f64 = 1.0;
+
+/// Whether the probe can have another clearance than it had before #8908, read with
+/// no simulation: an uncut block on the way is not under that clearance. On a
+/// carried stock with a cut in it, only the clearance of the user is known here.
+fn clearance_can_rise(world: &World, name: &str, setup: Option<&str>, params: &OpParams, segments: Option<&[Segment]>, round: &[Option<String>]) -> bool {
+    use crate::commands::setup_probe::{OVER_STOCK, user_clearance};
+    // A carry that refuses gives no path, before #8908 and now.
+    let Ok(incoming) = super::carried_stock_block(world, name, setup) else { return false };
+    let origin = incoming.map(|(origin, _)| Some(origin)).filter(|_| segments.is_some() || super::cuts_ahead(world, name, setup));
+    let mut before = user_clearance(world, name, setup, params).unwrap_or(f64::NEG_INFINITY);
+    if origin.is_none() {
+        let own = crate::setup_stock::effective_stock_aabb(world, setup).map(|b| b.max.z);
+        before = before.max(own.map_or(f64::NEG_INFINITY, |own| own + OVER_STOCK));
     }
-    let blocks = segments.unwrap_or_default().iter().map(|s| &s.setup).chain(round);
-    let own = crate::setup_stock::effective_stock_aabb(world, setup).map(|b| b.max.z);
-    read && !matches!((highest_block(world, blocks, setup), own), (Ok(Some(high)), Some(own)) if high <= own + 1e-6)
+    let blocks = segments.unwrap_or_default().iter().map(|s| &s.setup).chain(round).chain(&origin);
+    match highest_block(world, blocks, setup) {
+        Ok(high) => high.is_some_and(|high| before <= high + GRID_OVER_THE_BLOCK),
+        Err(_) => true,
+    }
 }
 
 /// The stock that a setup is entered with, for its setup probe.
@@ -197,9 +215,37 @@ pub struct Standing {
     /// The stock of the program sim, where a cut or another block stands behind
     /// a clip; `None` when the rest chain reads the same stock.
     pub grid: Option<Dexel>,
+    /// The setups whose blocks the grid is made of.
+    blocks: Vec<Option<String>>,
     /// The highest block that stands round a model and is not in the grid
     /// (#8908). It is uncut here, which is the safe side for a clearance.
     pub round_top: Option<f64>,
+}
+
+/// A grid reads its tops at the middle of each column, so it can read a ridge too
+/// low. Within this many cells the ridge of the uncut block is taken.
+const RIDGE_CELLS: f64 = 4.0;
+
+impl Standing {
+    /// The highest stock beside the point that the probe touches: `grid`, which is
+    /// this one or the one of the stock from `origin`, and the block round a model.
+    ///
+    /// # Errors
+    /// A turn between two setups that can not be read.
+    pub fn highest(&self, world: &World, setup: Option<&str>, grid: Option<(&Dexel, Option<&str>)>) -> Result<Option<f64>, String> {
+        let Some((grid, origin)) = grid else { return Ok(self.round_top) };
+        let cols = Columns::of_grid(grid);
+        let tops = (0..cols.ny()).flat_map(|iy| (0..cols.nx()).map(move |ix| (ix, iy))).map(|(ix, iy)| cols.top_at(ix, iy));
+        let mut top = tops.filter(|z| z.is_finite()).fold(f64::NEG_INFINITY, f64::max);
+        let origin = [origin.map(str::to_owned)];
+        let blocks = if self.grid.is_some() { &self.blocks[..] } else { &origin[..] };
+        for from in blocks {
+            if let Some(block) = block_top(world, from.as_deref(), setup)?.filter(|b| !b.level && b.z - top <= RIDGE_CELLS * cols.cell()) {
+                top = top.max(block.z);
+            }
+        }
+        Ok(Some(self.round_top.map_or(top, |round| round.max(top))))
+    }
 }
 
 /// What stands in `setup` before `name`. The walk starts on the block of the
@@ -210,8 +256,9 @@ pub struct Standing {
 pub fn standing_stock(world: &World, name: &str, setup: Option<&str>) -> Result<Standing, String> {
     let Behind { segments, round } = cuts_behind_a_clip(world, name, setup)?;
     let round_top = highest_block(world, round.iter(), setup)?;
+    let blocks = segments.iter().flatten().map(|s| s.setup.clone()).collect();
     let grid = segments.map(|segments| simulated(world, segments)).transpose()?;
-    Ok(Standing { grid, round_top })
+    Ok(Standing { grid, blocks, round_top })
 }
 
 /// The stock that the program sim enters the last of `segments` with.
