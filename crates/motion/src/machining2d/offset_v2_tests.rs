@@ -54,10 +54,10 @@ fn the_offset_cuts_the_rings_of_the_pocket_and_keeps_off_the_wall() {
 
 #[test]
 fn each_refusal_names_2d_offset_and_never_the_pocket() {
-    let island = Region::new(vec![circle(15.0), circle(4.0)]).expect("region");
+    let island = Region::new(vec![circle(15.0), circle(10.0)]).expect("region");
     let relief = CornerRelief::default();
     let cases = [
-        (offset_v2(&params(), &island, &relief), "islands"),
+        (offset_v2(&params(), &island, &relief), "does not plan a"),
         (offset_v2(&PocketParams { climb: false, ..params() }, &round(), &relief), "conventional"),
         (offset_v2(&PocketParams { entry: Entry3D::Plunge, ..params() }, &round(), &relief), "by a helix only"),
         (offset_v2(&PocketParams { blend_turns: true, ..params() }, &round(), &relief), "blends"),

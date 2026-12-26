@@ -133,6 +133,7 @@ mod tools;
 mod wcs_circle;
 mod measure_tools;
 mod vise_tools;
+mod stack_tools;
 mod accessory_tools;
 mod plate_tools;
 mod modvise_tools;

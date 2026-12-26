@@ -38,7 +38,8 @@ pub fn offset_v2_settings(p: &PocketParams, corner_relief: &CornerRelief) -> boo
     pocket_v2_settings(&on_rings(p), corner_relief)
 }
 
-/// The V2 path of a 2D Offset of `walls` (one outline with no island), or
+/// The V2 path of a 2D Offset of `walls` (each outline with the
+/// islands inside it, as `pocket_v2`), or
 /// the refusal by name. The caller checks the stock above Top of Part.
 pub fn offset_v2(p: &PocketParams, walls: &Region, corner_relief: &CornerRelief) -> Result<Toolpath, GenError> {
     pocket_v2(&on_rings(p), walls, corner_relief).map_err(renamed)

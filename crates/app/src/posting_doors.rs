@@ -9,10 +9,12 @@
 //! Provenance: our own post laws (#196, #1190, #1232).
 
 use flecs_ecs::prelude::World;
+use serde_json::Value;
 
-use super::{member, posted_machine_for, program_mounts};
+use super::{machine_problems, member, posted_machine_for, program_mounts};
+use crate::machine::Machine;
 use crate::posting::{
-    GateProblemKind as K, GateReport, agie, per_op, prepare_streams, preview, program, program_info, program_options_for_script, program_ops, script_of, serves, setup_change, verification_report,
+    GateProblemKind as K, GateReport, agie, per_op, prepare_streams, program, program_info, program_options_for_script, program_ops, script_of, serves, setup_change, verification_report,
     wcs_slot,
 };
 
@@ -80,13 +82,25 @@ fn problems(world: &World) -> Vec<(K, String)> {
             Ok(why) => out.extend(why.map(|w| (K::PostServes, w))),
             Err(why) => out.push((K::ProgramPlan, why)),
         }
-        // A stored option that the script no longer declares, and the default
-        // machine file of a mount that names no machine.
+        // A stored option that the script no longer declares. #8766: the
+        // options of the script are read once per mount; the trunnion
+        // index check below reads the same options, and the script is
+        // parsed once for both.
         let setup = m.setups.first().map(String::as_str);
-        let options = program_options_for_script(world, &cps, Some(&m.post), setup, None).map(drop);
-        out.extend([options, posted_machine_for(&m.machine).map(drop)].into_iter().filter_map(Result::err).map(|w| (K::ProgramPlan, w)));
+        let options = program_options_for_script(world, &cps, Some(&m.post), setup, None);
+        if let Err(why) = &options {
+            out.push((K::ProgramPlan, why.clone()));
+        }
+        // The default machine file of a mount that names no machine: one
+        // cause, one finding (#8766). The gate's machine clause names an
+        // unreadable file when it judges the mount's ops (#2321), and the
+        // post refuses by the file's name at the post (#2319); this door
+        // words it only where the gate is silent.
+        if let Some(why) = default_machine_finding(world, &m.machine) {
+            out.push((K::ProgramPlan, why));
+        }
         // Over several files a post does not read the option (`post_each`).
-        let indexed = one && preview::indexes(world, &cps, &m.post, setup, None);
+        let indexed = one && options.as_ref().is_ok_and(|o| o.get("trunnionSetups").and_then(Value::as_str) == Some("index"));
         out.extend(wcs_slot::shared_word_problems_in(world, Some(&m.setups), indexed).into_iter().map(|w| (K::SharedOffsetWord, w)));
     }
     out
@@ -96,4 +110,15 @@ fn problems(world: &World) -> Vec<(K, String)> {
 fn past_the_last_number(world: &World, indexes: impl IntoIterator<Item = usize>) -> Option<(K, String)> {
     let info = program_info(world);
     indexes.into_iter().find_map(|i| program::program_id(&info, i).err()).map(|why| (K::ProgramPlan, why))
+}
+
+/// The default machine finding for a mount that names no machine (#8766):
+/// the post's refusal by the file's name (#2319), or `None` where the
+/// gate's machine clause already words the same cause (#2321), so that
+/// `verify` says one cause once.
+fn default_machine_finding(world: &World, machine: &(String, Option<Machine>)) -> Option<String> {
+    posted_machine_for(machine).err().filter(|why| {
+        let raw = why.strip_prefix("post blocked - ").unwrap_or(why.as_str());
+        !machine_problems(world).iter().any(|p| p.ends_with(raw))
+    })
 }

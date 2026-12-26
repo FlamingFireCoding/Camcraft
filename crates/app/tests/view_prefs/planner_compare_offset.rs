@@ -99,9 +99,6 @@ fn v2_offset_refuses_each_feature_it_does_not_plan_by_name() {
         assert!(e.contains("V2 2D Offset") && e.contains(want) && !e.contains("V2 pocket"), "{want}: {e}");
         assert!(!planned(&world), "{want}: the stamp does not wait for a V2 path");
     }
-    let (world, mut h) = offset_job(4.0, TOP, |_| {});
-    let e = v2(&world, &mut h).expect_err("an island");
-    assert!(e.contains("V2 2D Offset does not plan islands yet"), "{e}");
 }
 
 #[test]

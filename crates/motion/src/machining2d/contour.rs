@@ -176,12 +176,14 @@ pub(super) fn emit_band(
             let link_leads: Vec<Vec<Point2>> = std::mem::replace(&mut last_leads, here.clone()).into_iter().chain(here).collect();
             let lf = ap.lead_feed(p.feed);
             // The vertical lead-in's top (M11.3 C): a dive at the lead's
-            // start stops this high and the lead descends along itself.
-            let lead_top = if ap.lead_height > 0.0 && !lead.is_empty() { z + ap.lead_height } else { z };
-            if let (Some(s), Some(&zp)) = (stay_in, rzi.checked_sub(1).and_then(|i| rz.get(i))) {
-                // Stayed down: the tool stands on the seam at the level
-                // above (back from its lead-out); descend on the ring.
-                push_stay(b, s, &poly, &walk, zp, z, p, &legal, lead_notes);
+            // start stops this high and the lead descends along itself -
+            // not above a level that lands on its cut plane (#8367).
+            let lead_top = super::contour_step::lead_top(p, &lead, z, rz.get(rzi + 1), is_tabbed, inside, lead_notes);
+            // Stayed down: the tool stands on the seam at the level
+            // above (back from its lead-out); descend on the ring.
+            if let (Some(s), Some(&zp)) = (stay_in, rzi.checked_sub(1).and_then(|i| rz.get(i)))
+                && push_stay(b, s, &poly, &walk, zp, z, p, &legal, lead_notes)
+            {
                 first_entry = false;
                 push_segs(b, &walk, z, p.feed);
                 push_lead_out(b, poly.last().copied(), &lead_off, z, p.feed, stay_out);
@@ -251,7 +253,7 @@ pub(super) fn emit_band(
                 // when the descent one level up was the same arm.
                 let arm = ring_in.as_ref().map_or(arm, |r| r.arm);
                 let opened = super::contour_step::column_opened(rzi, arm, p.entry);
-                let step = Step { arm, e2, z, prev_z, first: first_entry, opened, inside, tabbed, lead_top, uncut: uncut_floor(p, rz, rzi), rzi, traverse: ring_in.as_ref().map(|r| r.plane) };
+                let step = Step { arm, e2, z, prev_z, first: first_entry, opened, inside, tabbed, lead_top, uncut: uncut_floor(p, rz, rzi), rzi, shallow: false, traverse: ring_in.as_ref().map(|r| r.plane) };
                 if let Some(d) = engage_level(b, &eng, &step, &lead, &walk, said, &mut last_arc[li]) {
                     if dives.0.to_bits() != z.to_bits() {
                         dives = (z, Vec::new());

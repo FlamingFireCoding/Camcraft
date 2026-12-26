@@ -81,8 +81,10 @@ impl GroupTransform {
             });
             commands.push(command);
         }
+        MoveModel::join(&mut commands)?;
         MoveModel::carry_origins(world, &mut commands)?;
-        let batch = BatchCommand::new(label, commands.into_iter().map(|c| Box::new(c) as Box<dyn Command>).collect());
+        let commands = commands.into_iter().map(|c| Box::new(c) as Box<dyn Command>).collect();
+        let batch = BatchCommand::new(label, commands);
         Ok(Self {
             plan,
             batch,
