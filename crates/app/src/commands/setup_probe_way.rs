@@ -152,14 +152,12 @@ pub(crate) fn body(diameter: f64, flute: f64, shank: (f64, f64), holder: f64) ->
 }
 
 /// The way of the setup probe `name` to the point (x, y), for each part of its body
-/// ([`body`]), when the program states where it starts: the operation before it in
-/// the program ended in the same hold on the same machine, so the tool is still
-/// over that point of the part.
-pub(crate) fn way_of(world: &World, name: &str, to: [f64; 2]) -> Option<(Vec<(Way, f64)>, String)> {
-    let program = crate::active_program::membership(world).active;
-    let at = program.iter().position(|(n, _)| n == name)?;
-    let (before, e) = program.get(at.checked_sub(1)?)?;
-    let probe = model::operation_of(world, &program[at].1)?;
+/// ([`body`]), when the program states where it starts: `before`, the operation
+/// before it in the same file, ended in the same hold on the same machine, so the
+/// tool is still over that point of the part.
+pub(crate) fn way_of(world: &World, before: &str, name: &str, to: [f64; 2]) -> Option<Vec<(Way, f64)>> {
+    let e = &model::find_by_name(world, before)?;
+    let probe = model::find_by_name(world, name).and_then(|p| model::operation_of(world, &p))?;
     let (from, into) = (crate::setup::effective(world, model::operation_of(world, e)?.setup.as_deref())?, crate::setup::effective(world, probe.setup.as_deref())?);
     if from != into && (!crate::setup_stock::same_hold(world, &from, &into) || crate::stock_sim::carry::one_machine(world, &from, &into).is_err()) {
         return None;
@@ -170,12 +168,12 @@ pub(crate) fn way_of(world: &World, name: &str, to: [f64; 2]) -> Option<(Vec<(Wa
     let tool = model::find_by_name(world, &probe.tool).and_then(|t| model::tool_of(world, &t))?;
     let parts = body(tool.diameter.max(tool.tip_diameter), tool.flute_len, (tool.shank_d, tool.shank_len), tool.holder_d);
     let ways = parts.into_iter().map(|(radius, up)| (Way { from: [end.x, end.y], to, radius }, up)).collect::<Vec<_>>();
-    (end.x.is_finite() && end.y.is_finite() && ways.iter().all(|(w, _)| w.radius.is_finite())).then(|| (ways, before.clone()))
+    (end.x.is_finite() && end.y.is_finite() && ways.iter().all(|(w, _)| w.radius.is_finite())).then_some(ways)
 }
 
-/// Why the post script `cps` holds the program: one of the operations `names` is a
-/// setup probe whose body, on its way at its clearance, is in the simulated stock
-/// or on it. Only a way that the program states is judged, on a post that goes it,
+/// Why the post script `cps` holds the file of the operations `names`, in their
+/// order: one of them is a setup probe whose body, on its way at its clearance, is
+/// in the simulated stock or on it. Only a way that the program states is judged, on a post that goes it,
 /// against stock that the simulation gives.
 ///
 /// # Errors
@@ -184,11 +182,12 @@ pub(crate) fn held(world: &World, cps: &str, names: &[&str]) -> Result<(), Strin
     if !crosses_at_the_clearance(cps) || with_no_room() == NoRoom::BlockAsBefore {
         return Ok(());
     }
-    for name in names {
+    // The first operation of a file starts where the program does not state.
+    for (before, name) in names.iter().zip(names.iter().skip(1)) {
         let Some(e) = model::find_by_name(world, name).filter(|e| is_setup_probe(world, e)) else { continue };
         let Some(cache) = model::toolpath_of(world, &e) else { continue };
         let Some(start) = cache.path.start() else { continue };
-        let Some((ways, before)) = way_of(world, name, [start.x, start.y]) else { continue };
+        let Some(ways) = way_of(world, before, name, [start.x, start.y]) else { continue };
         let setup = model::operation_of(world, &e).and_then(|op| op.setup);
         let setup = setup.as_deref();
         // No stock of the simulation is over its uncut blocks: no simulation then.
