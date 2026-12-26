@@ -9,7 +9,10 @@ stepped part in that stock. The rules for the part are those of #9097 and
 the top face of the same stock carved the same finished land with no warning,
 and it posted.
 
-**How the picked area is read.** For each part that the carve can reach:
+**How the picked area is read.** For each part that the carve can reach. With
+picks, that is a part whose box in XY meets the box of the picked area, also
+when the part stands beside the stock: one pick can be on the stock and one on
+that part.
 
 - the area covers land of the part at Top: an engraved or a stepped part is
   refused, and a part with no engraving is carved, as in #9170;
@@ -17,10 +20,12 @@ and it posted.
   the message says to set Bottom to that floor. The carve would go through a
   finished face: the floor of a pocket, the floor of the engraving itself, or
   the ground round raised letters;
-- a sloped or a round face in the area is refused, but not when the whole area
-  lies in a hole of the land at Top and the face is steeper than 30 degrees
-  from flat. Such a face is a wall of the engraving: 30 degrees is the flank of
-  a V-bit of 120 degrees. A flatter face there is a finished floor.
+- a sloped or a round face in the area is refused. One case passes: the area
+  covers no land of that part at Top, the face is in a hole of that land, and
+  the face is steeper than 30 degrees from flat. Such a face is a wall of the
+  engraving: 30 degrees is the flank of a V-bit of 120 degrees. A flatter face
+  there is a finished floor. Each part is read with its own holes, so one carve
+  can hold the picked engravings of two parts.
 
 So the edges of the engraving, and the ground round raised letters, carve.
 
@@ -56,9 +61,10 @@ face can still be cut. The pick on the part stays with #9123.
   #9170.
 - A letter cut through the part leaves a part with no engraving, and its top
   is carved, as in #9097.
-- An engraving with its flat floor wound inwards is found when the area covers
-  that floor. When the picks leave it out as an island, it is not: that is the
-  shared rule of #9097, and #9200 has the fault.
+- An engraving with its flat floor wound inwards is found only when the area
+  covers that floor and Bottom is under it. With Bottom at that floor, or when
+  the picks leave it out as an island, it is not: that is the shared rule of
+  #9097, and #9200 has the fault.
 
 **Dropped.** A judgement of the cut path against the solid part: it is the
 work of the check at the post, and a V-Carve is credited there down to its
