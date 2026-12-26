@@ -131,6 +131,9 @@ mod morph;
 mod pencil;
 mod flow;
 mod march;
+// #8118: the chord to the end of a run.
+#[cfg(test)]
+mod march_end_tests;
 mod params;
 mod polar;
 mod raster;
@@ -159,7 +162,7 @@ mod swarf;
 mod validate;
 
 pub use params::{
-    chord_budget, line_spacing, scallop_stepdown, scallop_stepover, Finish3DParams, FinishPattern, GapLink,
+    chord_budget, line_spacing, march_chord_budget, MARCH_CHORD_CAP, scallop_stepdown, scallop_stepover, Finish3DParams, FinishPattern, GapLink,
     SpacingSource, spacing_accepted, WATERLINES_OFF_NOTE,
 };
 pub(crate) use params::scallop_ceiling;

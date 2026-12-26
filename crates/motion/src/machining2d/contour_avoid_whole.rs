@@ -19,6 +19,7 @@ use super::contour_params::{ContourParams, Side};
 use super::contour_start;
 use super::contour_whole::{SAME_LEVEL, check_unread, first_split, match_pick, stopped, trim_ladder};
 use super::contour_whole_fence::{Planned, room};
+use super::contour_part_gap::say_part_gaps;
 use super::contour_whole_gap::say_gap;
 use super::contour_whole_reach::{plan_band, reach_up};
 use super::contour_whole_say::{
@@ -35,8 +36,11 @@ fn flush_avoid(
     sink: &mut AvoidSink,
 ) -> Result<(), GenError> {
     let rooms = (0..planned.len()).map(|i| room(planned, i, false)).collect::<Result<Vec<_>, _>>()?;
-    for (mut pl, rm) in planned.drain(..).zip(rooms) {
+    for (pl, rm) in planned.iter_mut().zip(rooms) {
         pl.band.room = rm;
+    }
+    super::tab_band::line_up(planned, p); // #8995: as `contour_whole_fence::flush`
+    for pl in planned.drain(..) {
         emit_band_avoid(b, &pl.band, p, &pl.lad, pl.pick, pl.exit, avoid, sink)?;
     }
     Ok(())
@@ -174,6 +178,7 @@ pub fn contour_whole_bodies_with_avoid(
         return Err(stopped(band_limit(ceiling, p.bottom_z, z), b));
     }
     say_gap(&mut sink.lead_notes, &walked, &planned, p)?;
+    say_part_gaps(&mut sink.lead_notes, &walked, p);
     flush_avoid(&mut b, &mut planned, p, avoid, &mut sink)?;
     let cur = b.at();
     b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, p.clearance_z), None);

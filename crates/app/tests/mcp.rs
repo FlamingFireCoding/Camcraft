@@ -20,6 +20,8 @@
 //! app::sheet_report, app::mcp::sheet_report_tools, app::tool_list (#4590).
 //! #2220 covers app::mcp::nc_sim_tools and app::nc_sim.
 //! #7284 covers app::mcp::nest_sheet_tools.
+//! #8206 covers app::program_entry, app::posting_pattern, app::sketch,
+//! app::posting (review) and app::commands::operation (generate).
 
 mod common;
 #[path = "mcp/tips.rs"]
@@ -27,6 +29,8 @@ mod tips;
 // #985 / #6876: the external thread over the tools, and its recorded refusal.
 #[path = "mcp/thread_external.rs"]
 mod thread_external;
+#[path = "mcp/thread_shallow.rs"] mod thread_shallow; // #9122: a thread with no turn below its top
+#[path = "mcp/thread_exit.rs"] mod thread_exit; // #9142: a through thread is cut to its exit
 // #1511: stock soft-jaw presets, by command, MCP and script.
 #[path = "mcp/soft_jaw_presets.rs"]
 mod soft_jaw_presets;

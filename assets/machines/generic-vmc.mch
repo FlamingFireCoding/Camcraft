@@ -25,9 +25,10 @@
     ],
     "urdf": {
       "file": "generic-vmc/generic-vmc.urdf",
+      "root_frame": { "rpy": [0, 0, 180] },
       "joints": {
-        "X": { "joint": "x_table", "sign": -1, "zero": 635.0 },
-        "Y": { "joint": "y_saddle", "sign": -1, "zero": 254.0 },
+        "X": { "joint": "x_table", "sign": 1, "zero": 635.0 },
+        "Y": { "joint": "y_saddle", "sign": 1, "zero": 254.0 },
         "Z": "z_head"
       },
       "tool_link": "spindle",

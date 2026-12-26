@@ -6,7 +6,7 @@
 //! does not delete, activation is inert, and moving an operation keeps
 //! its stamp and lets the staleness machinery answer.
 //!
-//! Gate map (M4.4): covers app::commands, app::geometry, app::model, app::operation, app::posting, app::rest, app::schema, app::setup, geometry::geometry::stock, tools::tools, app::world.
+//! Gate map (M4.4): covers app::commands, app::geometry, app::model, app::operation, app::posting, app::project, app::rest, app::schema, app::setup, geometry::geometry::stock, tools::tools, app::world.
 
 #[path = "setups/guided.rs"]
 mod guided;
@@ -16,9 +16,25 @@ mod trunnion_mount;
 // #5455: a setup's WCS origin from its rotary pivot.
 #[path = "setups/wcs_from_pivot.rs"]
 mod wcs_from_pivot;
+// #6645: setup "Probe work offset" choice adds/removes a leading Probe op.
+#[path = "setups/probe_work_offset.rs"] mod probe_work_offset;
+#[path = "setups/probe_work_offset_turn.rs"] mod probe_work_offset_turn; // #8684
+#[path = "setups/probe_stock_surface.rs"]
+mod probe_stock_surface;
+// #8618: the setup probe on carried stock - target, clearance, refusals.
+#[path = "setups/probe_carried_stock.rs"]
+mod probe_carried_stock;
+#[path = "setups/own_block_path.rs"] mod own_block_path; // #9175
+#[path = "setups/own_block_way.rs"] mod own_block_way; // #9175
+#[path = "setups/own_block_copies.rs"] mod own_block_copies; // #9210
 // #6884: the finite and range laws live in the command constructors.
 #[path = "setups/finite_placement.rs"]
 mod finite_placement;
+// #9164: the stock that stands round a setup's own block, and the first traverse.
+#[path = "setups/own_block_in_standing_stock.rs"]
+mod own_block_in_standing_stock;
+#[path = "setups/standing_stock_gaps.rs"] mod standing_stock_gaps; // #9164
+#[path = "setups/standing_stock_kinds.rs"] mod standing_stock_kinds; // #9164
 
 use flecs_ecs::prelude::World;
 

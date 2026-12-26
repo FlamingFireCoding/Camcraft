@@ -86,6 +86,8 @@ mod arc_tests;
 #[cfg(test)]
 mod depth_tests;
 #[cfg(test)]
+mod hold_split_tests;
+#[cfg(test)]
 mod hold_tests;
 #[cfg(test)]
 mod taper_tests;
@@ -99,7 +101,7 @@ use crate::geo2d::{Point2, Region};
 
 pub use arcs::ARC_SAG;
 pub use finding::{slugs_said, WireFinding, WireUnder};
-pub use slug::Slug;
+pub use slug::{cut_stock, PriorCut, Slug};
 
 use kerf::{polyline, Wire};
 use passes::Pass;

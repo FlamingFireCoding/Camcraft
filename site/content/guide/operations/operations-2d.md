@@ -182,10 +182,16 @@ its diameter. A bull-nose clears its flat, the diameter less two corner
 radii: a 10 mm bull-nose with a 1 mm corner radius takes at most 8 mm. An
 indexable face mill clears its cutting diameter at the tip (DC) less two
 nose radii, not the wider diameter at the top of its cut: a 45 degree mill
-with DC 50 and a 0.8 mm nose takes at most 48.4 mm. Beside a wall, such a
-mill leaves a band that it cannot reach, and the operation says so. A
+with DC 50 and a 0.8 mm nose takes at most 48.4 mm. A
 new Face starts at 3 mm for each tool, so set a smaller stepover for a
 2 mm end mill. A face that takes only one row reads no stepover.
+
+**What the flat does not reach.** A bull-nose or a mill with a lead angle
+leaves material above Cut Z where its flat does not reach: along a wall,
+along the edges of a face wider than the flat that takes one row, and
+beside a bridged hole. The operation then reads incomplete, and its note
+gives the size: the width of a band, the height and the width of a corner
+ridge, or the area beside the holes. A flat end mill leaves no such ridge.
 
 **Common refusals:** "stepover ... mm leaves bands the tool cannot reach
 (at most ... mm for this tool)";
@@ -242,7 +248,7 @@ passes remove on top of **Stock to leave** `S`), **Finishing passes** (`N`)
   `0.10` mm larger (`0.40, 0.25, 0.10, 0.10`) and `0.10` mm of stock to
   leave remains; the finishing allowance `A` is the material between the
   rough band and `S`, not the final stock.
-- **Finish feed:** **Override finish feed** (Tool and cutting data group)
+- **Finish feed:** **Override finish feed** (Tool group)
   copies the current **Feed** into **Finish feed** when enabled, and then
   holds it independent of later **Feed** edits; clearing it makes the
   finishing and spring passes inherit **Feed** again. The override stays
@@ -1282,6 +1288,15 @@ T-slot or keyseat cutter, the tip corner of a dovetail, the equator of a
 lollipop. The first pass runs on the centre line. Each pair of passes
 after it widens the undercut by the stepover.
 
+**The widest stepover.** Slot Undercut refuses a stepover that leaves a
+strip between two passes. A T-slot or keyseat cutter clears the flat at
+its floor: its head diameter less two corner radii, so a 10 mm cutter
+with a 1 mm corner radius takes at most 8 mm. A dovetail clears the
+narrow end of its head: a 20 mm, 60 degree dovetail with a 5 mm high
+head takes at most 14.226 mm. A lollipop takes at most its ball
+diameter; the ball leaves ridges on the floor, and a note names them
+when they are high. A slot too narrow for a strip takes any stepover.
+
 The entry run-in is the distance from A, back along the slot's line, to
 the point where the cutter goes down and comes up. Put that point outside
 the stock, or in a pocket that an earlier operation cut.
@@ -1298,6 +1313,8 @@ narrow neck slot gives; the head or the neck inside the part.
 
 **Common refusals:** "entry slot ... mm is too narrow for the ... mm cutter
 neck"; "undercut width ... mm is narrower than the ... mm cutter head";
+"stepover ... mm leaves bands the tool cannot reach (at most ... mm for
+this tool, ...)";
 "Slot Undercut cuts with a T-slot, keyseat, dovetail or lollipop cutter".
 
 **Simulation:** the stock view removes the true head and neck shape, so
@@ -1434,6 +1451,32 @@ flute must cover the deepest cut.
 
 **Picks:** closed outlines. The V-bit cuts inside them.
 
+With a whole model as the source, the V-bit cuts inside the outline that the
+model has at Top Z. Use a model of only the letters for this, with each hole
+of a letter (as in an O) open to the bottom of the model. A part that has
+the letters engraved in it, or that has a lower flat face beside the outline,
+is refused: the carve would cut its finished top face. Pick the edges of the
+engraving instead.
+
+With the stock as the source, the V-bit cuts inside the outline of the stock.
+A stock that holds such a part is refused too, when the carve goes deep enough
+to reach the part. The same is true for a part with a sloped or a round face
+above Bottom. The message names the part. To carve only the stock above the
+part, set Bottom above the part.
+
+A pick on the stock, for example its top face, follows the same rule when the
+picked area covers the top face of such a part, also of a picked part beside
+the stock. The edges of the engraving, and
+the ground round raised letters, are carved. Set Bottom to the floor of the
+engraving, or to the ground: a deeper Bottom is refused. The V-bit must also
+follow the walls of the engraving. When a wall is flatter than the flank of the
+V-bit, or when a steep face stands in the picked recess, the V-Carve is refused
+and the message gives the depth of the cut. A V-bit with a wider angle can
+follow a flatter wall. Where two walls meet at a corner of the part that points
+into the engraving, they must be steeper than the flank. Set Top to the height
+of the part beside the picked outline: when the part is higher than Top there, the flank of the V-bit cuts it,
+and the V-Carve is refused.
+
 | Tab | Setting | Default |
 |---|---|---|
 | Heights | Top Z | the model top (the start depth) |
@@ -1457,7 +1500,10 @@ them when they are high.
 chamfer mill (V-bit)"; "the cone of ... has ... mm of flute, short of the
 ... mm maximum depth of this V-Carve"; "floor stepover ... mm leaves bands
 the tool cannot reach (at most ... mm for this carving: ...)"; "V-Carve needs Top of Part Z: set
-the height".
+the height"; "this model has a flat floor ... mm under Top beside that
+outline"; "this model closes a hole of that outline under Top"; "the picked
+recess has a steep finished face that the V-bit cannot follow"; "this part
+stands over Top of Part Z beside the picked area".
 
 ## 2D Chamfer
 
@@ -1708,6 +1754,14 @@ thread's floor ("thread milling cuts only a bore it can see"); a thread
 that reaches into the step, where the narrow bore is less than one pitch
 deep above the thread's floor; and a step that stands inside the thread's
 major diameter, where the mill's teeth would cut it.
+
+**A through hole** is threaded to its exit. The mill runs past the exit by
+the **Break-through** (Heights tab). The default is one pitch, or a quarter
+of the lead for a thread with more than 4 starts, because the lead-in arc
+climbs a quarter of the lead before the thread starts. If you state a shorter
+break-through than that climb, the operation has a note that says how much of
+the hole at its exit has no thread. The mill needs that much free space below
+the part.
 
 **Common refusals:** "thread milling needs at least one hole"; "a thread mill
 needs a positive pitch to time its helix against"; "infeed must sit between

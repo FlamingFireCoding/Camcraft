@@ -77,6 +77,11 @@ mod pick_kinds;
 pub use pick_kinds::*;
 mod seed;
 pub use seed::{free_name, free_name_avoiding, seed_condition, seed_face_plane, seed_for_tool, seed_params, seed_source};
+// #6888: the seed behind every Auto row, one home for the pages and MCP.
+mod auto_seed;
+mod auto_seed_field;
+pub use auto_seed::{AutoSeedError, Seed, SeedInputs, auto_seed};
+pub use auto_seed_field::AutoField;
 pub mod tool_law;
 pub mod tool_gate;
 mod indexable_gate;
@@ -94,17 +99,16 @@ pub use trochoid_op::TROCHOIDAL_SLOT_NO_PASS_ORDER;
 mod failure;
 pub use failure::{GenFailure, failure_of, lost_of, skipped_of};
 mod stamp;
+mod stamp_modules;
+use stamp_modules::*;
 mod stamp_air_stock;
 mod finish_links;
-mod stamp_6124;
-mod stamp_6168; mod stamp_7026;
-mod stamp_6548;
-mod stamp_7117; mod stamp_7342; mod stamp_7346; mod stamp_7442; mod stamp_7498; mod stamp_6594; mod stamp_8127; mod stamp_8136; mod stamp_8137; mod stamp_8134; mod waterline_reach; mod stamp_8279;
+mod waterline_reach;
 mod stamp_deburr;
 mod stamp_tool;
-mod stamp_deburr_holder; mod stamp_8267;
+mod stamp_deburr_holder;
 pub use stamp::*;
-mod stamp_stock; mod stamp_8208;
+mod stamp_stock;
 pub use stamp_stock::reads_setup_stock;
 pub(crate) use stamp_stock::write_setup_stock;
 mod material;
@@ -265,10 +269,12 @@ mod boundary;
 pub use boundary::AreaCtx;
 use boundary::AreaApplied;
 mod boundary_include;
-pub use boundary_include::INCLUDE_ADDS_NOTHING;
+pub use boundary_include::{FINISH_INCLUDE_NOTE, INCLUDE_ADDS_NOTHING, finish_include_note};
 mod boundary_reach;
 mod boundary_turn;
 mod face_beside;
+mod face_job;
+pub(crate) use face_job::planned_tool;
 use camcraft_geometry::boundary_chains;
 fn boundary_chain_error(error: boundary_chains::BoundaryError) -> GenError {
     match error {
@@ -338,7 +344,9 @@ pub use bore_reach::DetectedHoles;
 pub use break_through::BELOW_STOCK_NOTE;
 mod drill_prior; mod deep_start_note; // #4095: the note of a deepened start with no pilot hole
 mod carried_stock;
-pub use carried_stock::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, carried_problems};
+pub(crate) mod standing_path; // #9175: a path in the stock beside the own block
+mod standing_way;
+pub use carried_stock::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, DECLARED_GAPS_NOTED, DECLARED_OVER_NOTED, carried_problems};
 pub(crate) use drill_prior::reads_prior;
 mod plunge_solid;
 mod predrilled_typed;
@@ -361,7 +369,7 @@ mod rotary_leave_tests;
 mod rotary_stepdown_tests;
 mod rotary_window;
 pub(crate) mod spindle_law;
-pub use spindle_law::{spindle_reading, SpindleReading, SPINDLE_TOL};
+pub use spindle_law::{spindle_reading, SpindleReading, SPINDLE_TOL}; mod spindle_zero; pub use spindle_zero::spindle_zero;
 mod rotary_gate;
 mod rotary_guided_arm; // #6462: the Rotary Guided generate arm.
 mod rotary_flow_lean; // #7342: Rotary Flow's lean or shift, one or the other.
@@ -386,19 +394,26 @@ mod clearance_stock; mod exact_loop; pub mod exact_ride; mod exact_words; // #65
 mod prior_reread;
 mod first_traverse;
 mod first_traverse_entry;
-mod first_traverse_live;
+mod first_traverse_live; mod standing_top; pub(crate) use standing_top::StandingCorners; // #9164
+mod first_traverse_script_cache;
+// #7469: the words a post refusal gives.
+mod plunge_text;
 mod post_hold;
+pub use plunge_text::plunge_named;
 pub use post_hold::{hold_inputs, post_hold, status_word, HoldInputs, PostHold};
-pub use first_traverse_live::{effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings, post_warning, finding_of};
+pub use first_traverse_live::{cache_revision as display_revision, effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings, post_warning, finding_of};
+pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
 pub(crate) use first_traverse_posed::turns_work;
 mod first_traverse_table;
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;
-mod top_stock; mod contour_exit; mod contour_travel;
+mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
 // #5611: a contour tab's height counts from the stock's bottom under a through cut.
 mod tab_stock;
 mod stock_top_law;
+// #9001: the shank and the holder on a lateral rapid.
+mod rapid_stack;
 // #266: a tap judged at its thread's core.
 mod tap_core;
 pub mod tap_pair;
@@ -428,7 +443,7 @@ pub(crate) use turning_pick_verdict::fixture_pick_links;
 mod turning_pick_steel;
 pub(crate) use turning_pick_steel::{lathe_footprint_steel_hits, picked_tool_steel_hits};
 mod turning_stock;
-pub use air_law::{AIR_NOTE, FACE_AIR_LEAD, FACE_AIR_NOTE};
+pub use air_law::{AIR_NOTE, CUTS_AIR_TAIL, FACE_AIR_LEAD, FACE_AIR_NOTE, is_air_note};
 pub use generate::*;
 // #5680: the program ahead (`crate::rest`) reads each operation's leave.
 pub(crate) use generate::stock_to_leave_of;
