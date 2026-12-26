@@ -22,10 +22,15 @@ unknown X/Y at the clearance height, so all of that stock is in its way.
 - A setup before the first cut that only probes, or that only an undercut tool
   runs in, has no cut that the rest counts. Its uncut block is read too. A setup
   that the program does not run in is not read: the program starts on the block
-  after it, as the sim says.
+  after it, as the sim says. When the setup of the first cut takes the block of a
+  setup before it, the sim starts on that block, so its uncut top is not read as
+  well.
 - A next block that is as wide takes the block before it down (#8911), so that
   block is then not read. "As wide" is proved for a box and for a model of a box.
-  Each other shape reads as not covered, which is the safe side.
+  Each other shape reads as not covered, which is the safe side. A model is one of
+  a box only when each facet is on a side of the box round it, the surface is
+  closed, and the volume is the one of that box. The volume alone is no proof: a
+  body inside another body counts two times and can stand for a gap.
 - In a 3+2 plane the corners of the cells are read along the tool axis, the
   lower ends too, because an axis past 90 degrees points down. This can be too
   high by one cell of the grid.

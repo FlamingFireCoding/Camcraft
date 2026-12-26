@@ -53,9 +53,13 @@ pub(super) fn corners(world: &World, op_name: &str, setup: Option<&str>) -> Vec<
             cut
         }
     };
-    // The walk of the sim starts at the first cut. A block before it is not in it.
+    // The walk of the sim starts at the first cut, on the block that this setup
+    // stands on: its own, or the one it takes from a setup before it. A block
+    // before that one is not in the walk.
     let order = crate::setup::names(world);
-    let first = crate::rest::first_cut_setup(world, op_name).map_or(0, |s| crate::setup::rank(&order, Some(&s)));
+    let first = crate::rest::first_cut_setup(world, op_name)
+        .map(|s| setup_stock::effective_stock_setup(world, Some(&s)).unwrap_or(s))
+        .map_or(0, |s| crate::setup::rank(&order, Some(&s)));
     let mut out = points(&|b| b.clipped && b.rank < first);
     out.extend(cut.iter().copied());
     out
@@ -176,7 +180,7 @@ fn upright_box(world: &World, setup: &str) -> Option<Aabb> {
     let volume = match crate::model::stock_def_of(world, &e)? {
         StockShape::Box { dx, dy, dz } => dx * dy * dz,
         StockShape::Cylinder { .. } => return None,
-        StockShape::FromModel { .. } => crate::model::facets_of(world, &e)?.iter().map(signed_volume).sum::<f64>().abs(),
+        StockShape::FromModel { .. } => filled_box(&crate::model::facets_of(world, &e)?)?,
     };
     let b = crate::model::stock_world_aabb_for(world, Some(setup))?;
     // A turned box has a larger box round it.
@@ -184,8 +188,48 @@ fn upright_box(world: &World, setup: &str) -> Option<Aabb> {
     (round <= volume * (1.0 + 1e-6)).then_some(b)
 }
 
-/// The volume between a facet and the origin.
-fn signed_volume(t: &Triangle) -> f64 {
-    let (a, b, c) = (t.a, t.b, t.c);
+/// The volume of the box round `facets` when they are the surface of that box and
+/// nothing more. Each facet is on one side of the box and the surface is closed,
+/// so it goes round the box a whole number of times; the volume says one time.
+/// The volume alone is no proof: a body inside another one counts two times, and
+/// can stand for a gap (#9164).
+fn filled_box(facets: &[Triangle]) -> Option<f64> {
+    const ON: f64 = 1e-6;
+    let axes = |p: Point3| [p.x, p.y, p.z];
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in facets.iter().flat_map(|t| [t.a, t.b, t.c]).map(axes) {
+        for i in 0..3 {
+            min[i] = min[i].min(p[i]);
+            max[i] = max[i].max(p[i]);
+        }
+    }
+    let on_a_side = |t: &Triangle| {
+        let points = [t.a, t.b, t.c].map(axes);
+        (0..3).any(|i| [min[i], max[i]].iter().any(|side| points.iter().all(|p| (p[i] - side).abs() <= ON)))
+    };
+    let volume = (max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]);
+    let origin = Point3::new(min[0], min[1], min[2]);
+    let once = (facets.iter().map(|t| signed_volume(t, origin)).sum::<f64>().abs() - volume).abs() <= 1e-6 * volume;
+    (volume > 0.0 && once && facets.iter().all(on_a_side) && closed(facets)).then_some(volume)
+}
+
+/// Whether each edge is used as often in one direction as in the other.
+fn closed(facets: &[Triangle]) -> bool {
+    // Adding 0.0 makes one key of 0.0 and -0.0.
+    let key = |p: Point3| [p.x, p.y, p.z].map(|v| (v + 0.0).to_bits());
+    let mut open = std::collections::HashMap::<_, i64>::new();
+    for t in facets {
+        for (a, b) in [(t.a, t.b), (t.b, t.c), (t.c, t.a)] {
+            let (a, b) = (key(a), key(b));
+            let (edge, way) = if a <= b { ((a, b), 1) } else { ((b, a), -1) };
+            *open.entry(edge).or_default() += way;
+        }
+    }
+    open.values().all(|n| *n == 0)
+}
+
+/// The volume between a facet and `o`.
+fn signed_volume(t: &Triangle, o: Point3) -> f64 {
+    let [a, b, c] = [t.a, t.b, t.c].map(|p| Point3::new(p.x - o.x, p.y - o.y, p.z - o.z));
     (a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) + a.z * (b.x * c.y - b.y * c.x)) / 6.0
 }

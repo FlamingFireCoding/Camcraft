@@ -5,8 +5,8 @@
 
 use super::own_block_in_standing_stock::{ISSUE, Job, drill, face, generate, held_at, low_tops};
 use super::{CreateOperation, CreateSetup, Height, History, OpParams, SrcRef, add_tool, box_stock, new_world};
-use camcraft_app::commands::{ActivateSetup, ImportModel, LoadMachine, SetSetupMachine, SetSetupProbeWorkOffset, SetSetupStockSource, SetSetupWorkOffset, SetStock};
-use camcraft_app::geometry::{Point3, cube};
+use camcraft_app::commands::{ActivateSetup, ImportModel, LoadMachine, SetSetupMachine, SetSetupProbeWorkOffset, SetSetupStockSource, SetSetupWorkOffset, SetStock, SetStockSourceOnly};
+use camcraft_app::geometry::{Mesh, Point3, cube};
 use camcraft_app::operation::Tilt;
 use camcraft_app::setup_stock::{StockSource, effective, incoming};
 use camcraft_app::stock::StockShape;
@@ -192,5 +192,55 @@ fn a_table_that_turns_the_work_reads_the_standing_stock_at_each_angle() {
         let tops = low_tops(&world, "Face2");
         assert_eq!(!tops.is_empty(), held, "clearance {clearance}: {tops:?}");
         assert!(tops.iter().all(|t| (65.2..66.5).contains(t)), "clearance {clearance}: {tops:?}");
+    }
+}
+
+/// The own stock is a model of these boxes, each from its low to its high corner.
+fn model_stock(world: &World, h: &mut History, boxes: &[[f64; 6]]) {
+    let facets = boxes.iter().flat_map(|[x0, y0, z0, x1, y1, z1]| cube(Point3::new(*x0, *y0, *z0), Point3::new(*x1, *y1, *z1)).facets.to_vec()).collect();
+    h.execute(world, ImportModel::from_mesh("blank", Mesh::from_facets(facets)));
+    h.execute(world, SetStock::new(world, StockShape::FromModel { source: "blank".into() }, Default::default()).expect("a model as stock"));
+    h.execute(world, SetStockSourceOnly::new(world, true).expect("raw stock only"));
+}
+
+/// A model with a gap from X5 to X27: the rim of Setup1 stands there. A body
+/// inside another one counts two times in the volume, so the sum of the volumes
+/// is not under the box round the model. It is still no model of a box.
+#[test]
+fn a_body_inside_a_body_does_not_fill_the_gap_of_a_model() {
+    const WIDE: [f64; 6] = [-30.0, -30.0, 0.0, 5.0, 30.0, 12.9];
+    const END: [f64; 6] = [27.0, -30.0, 0.0, 30.0, 30.0, 15.0];
+    const INSIDE: [f64; 6] = [-29.5, -29.5, 0.2, 4.5, 29.5, 12.7];
+    for probed in [false, true] {
+        for boxes in [&[WIDE, END][..], &[WIDE, END, INSIDE]] {
+            let (world, mut h) = if probed { no_cut(60.0, true) } else { ISSUE.setups() };
+            if probed {
+                generate(&world, &mut h, "ProbeWCS1");
+            }
+            model_stock(&world, &mut h, boxes);
+            drill_in(&world, &mut h, "Drill2", 10.0);
+            let what = format!("probed {probed}, {} bodies", boxes.len());
+            assert_eq!(low_tops(&world, "Drill2"), vec![60.0], "{what}");
+            held_at(&world, "Drill2", 60.0).unwrap_or_else(|why| panic!("{what}: {why}"));
+        }
+    }
+}
+
+/// Setup2 takes the uncut block of Setup1 (100 high) and faces all of it to 58.
+/// The simulation starts on that block, so its uncut top is not read as well.
+#[test]
+fn a_block_that_the_first_cut_takes_over_is_read_as_it_is_cut() {
+    for probed in [false, true] {
+        for (over, held) in [(55.0, false), (10.0, true)] {
+            let (world, mut h) = no_cut(100.0, probed);
+            h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::FromPrevious).expect("from the setup before"));
+            h.execute(&world, CreateOperation::new(&world, "Face2", "EM-0400-2FL", SrcRef::Stock, face(Height::fixed(110.0), 58.0)).expect("face"));
+            generate(&world, &mut h, "Face2");
+            next(&world, &mut h, "Setup2", "Setup3", StockSource::Own);
+            box_stock(&world, &mut h, 40.0, 40.0, 15.0);
+            drill_in(&world, &mut h, "Drill3", over);
+            let expected = if held { vec![58.0] } else { Vec::new() };
+            assert_eq!(low_tops(&world, "Drill3"), expected, "probed {probed}, clearance {}", 15.0 + over);
+        }
     }
 }
