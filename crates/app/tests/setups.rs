@@ -31,6 +31,7 @@ mod finite_placement;
 #[path = "setups/own_block_in_standing_stock.rs"]
 mod own_block_in_standing_stock;
 #[path = "setups/standing_stock_gaps.rs"] mod standing_stock_gaps; // #9164
+#[path = "setups/standing_stock_kinds.rs"] mod standing_stock_kinds; // #9164
 
 use flecs_ecs::prelude::World;
 

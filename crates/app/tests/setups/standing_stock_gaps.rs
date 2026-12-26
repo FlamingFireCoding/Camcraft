@@ -48,7 +48,7 @@ fn a_plane_past_ninety_degrees_reads_the_lower_end_of_the_stock() {
 }
 
 /// A new setup after `before`, active, with this source.
-fn next(world: &World, h: &mut History, before: &str, name: &str, source: StockSource) {
+pub(super) fn next(world: &World, h: &mut History, before: &str, name: &str, source: StockSource) {
     h.execute(world, CreateSetup::new(world, None, Some(before)).expect("a setup"));
     if effective(world, name) != Some(source) {
         h.execute(world, SetSetupStockSource::new(world, name, source).expect("the source"));
@@ -56,7 +56,7 @@ fn next(world: &World, h: &mut History, before: &str, name: &str, source: StockS
     h.execute(world, ActivateSetup::new(world, Some(name)).expect("activate"));
 }
 
-fn drill_in(world: &World, h: &mut History, name: &str, over: f64) {
+pub(super) fn drill_in(world: &World, h: &mut History, name: &str, over: f64) {
     h.execute(world, CreateOperation::new(world, name, "DR-0400", SrcRef::Stock, drill(over, 15.0)).expect("drill"));
     generate(world, h, name);
 }
