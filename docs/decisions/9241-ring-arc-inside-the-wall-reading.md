@@ -79,6 +79,12 @@ keep their stamp. The scope is wider than the change in two cases, because
 the stamp cannot see them: an operation of the new planner (which does not
 use this fit), and a 2D Adaptive whose rings fallback is not taken.
 
+The salt reaches 7 saved operations in 5 example projects (`first-router-part`,
+and the catalog cases `2d/first-part`, `2d/adaptive-pocket`, `2d/qa-q01-plate`
+and `multiaxis/indexed`). Each regenerates at this change to the moves that
+main generates, so only their stamps are renewed; the saved moves and the
+posted programs of the examples do not change.
+
 **Refresh note.** `stamp_modules.rs` gets one line at its end, and `stamp.rs`
 one call after the `stamp_9043` call. Other pull requests add lines at the
 same places (`stamp_9073` and `stamp_9213` are on `main` since this branch
