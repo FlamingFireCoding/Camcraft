@@ -71,6 +71,10 @@ fn pit(outline: &[(f64, f64)], floor: f64) -> Vec<Triangle> {
     t
 }
 
+/// The corner radius of the closed slot, 3.14 mm: a little under its half
+/// width. Written as a quotient, since the lint reads the number as pi.
+const CORNER: f64 = 314.0 / 100.0;
+
 /// A rounded slot outline: half width `hw`, half length `hl`, corner radius
 /// `r`, turned `deg` degrees.
 fn stadium(hw: f64, hl: f64, r: f64, deg: f64) -> Vec<(f64, f64)> {
@@ -225,10 +229,10 @@ fn names(part: &[Triangle], j: Job, z: f64, least: f64) -> (Point3, f64) {
 #[test]
 fn a_slot_that_the_pass_stays_out_of_is_named_on_its_floor() {
     // A closed slot 6.3 wide, 6 deep, straight and turned 40 degrees.
-    let closed = pit(&stadium(3.15, 9.0, 3.14, 0.0), 8.0);
+    let closed = pit(&stadium(3.15, 9.0, CORNER, 0.0), 8.0);
     let (at, _) = names(&closed, job(Parallel, 0.3), 8.0, 6.5);
     assert!(at.y.abs() < 3.15 && at.x.abs() < 9.0, "inside the slot: {at:?}");
-    names(&pit(&stadium(3.15, 9.0, 3.14, 40.0), 8.0), job(Parallel, 0.3), 8.0, 6.5);
+    names(&pit(&stadium(3.15, 9.0, CORNER, 40.0), 8.0), job(Parallel, 0.3), 8.0, 6.5);
     // A bore of 6.5, 7 deep.
     names(&pit(&stadium(3.25, 3.25, 3.249, 0.0), 7.0), job(Radial, 0.3), 7.0, 7.0);
     // An open slot, by a pattern with no wall rings: the floor is shallow ground.
@@ -252,7 +256,7 @@ fn two_slots_under_a_large_allowance_are_named_by_each_pattern() {
 /// note. Nor does a slot that takes the ball with its allowance.
 #[test]
 fn no_allowance_and_a_wide_slot_give_no_note() {
-    let closed = pit(&stadium(3.15, 9.0, 3.14, 0.0), 8.0);
+    let closed = pit(&stadium(3.15, 9.0, CORNER, 0.0), 8.0);
     for leave in [0.0, -0.0, 1e-9] {
         assert_eq!(narrow(&generate(&closed, job(Parallel, leave), whole)), None, "{leave}");
     }
@@ -282,7 +286,7 @@ fn the_text_of_the_note() {
 fn the_note_prints_the_place_and_the_amount_in_the_documents_unit() {
     // The slot lies along Y: the place has |x| under 3.15, and it is the one
     // read first, at the end of the slot with the least y.
-    let closed = pit(&stadium(3.15, 9.0, 3.14, 90.0), 8.0);
+    let closed = pit(&stadium(3.15, 9.0, CORNER, 90.0), 8.0);
     let mm = generate(&closed, job(Parallel, 0.3), whole);
     let note = narrow(&mm).expect("a note");
     let (at, amount) = said(note);
@@ -326,7 +330,7 @@ fn a_slot_outside_the_picks_or_under_a_lid_is_not_named() {
     assert!(reach(-1.0) && reach(1.0), "the pass cuts both outer pads, so the slot lies between its ends");
     assert_eq!(narrow(&picked), None, "the tool centre may not stand in the slot: {:?}", picked.notes);
     // A closed slot under a lid: the pass and the reading see the lid.
-    let closed = pit(&stadium(3.15, 9.0, 3.14, 0.0), 8.0);
+    let closed = pit(&stadium(3.15, 9.0, CORNER, 0.0), 8.0);
     let lidded = generate(&closed, Job { fill: Some(8.0), ..job(Parallel, 0.3) }, whole);
     assert!(lidded.notes.iter().any(|n| n.contains("opening")), "the slot is filled: {:?}", lidded.notes);
     assert_eq!(narrow(&lidded), None, "{:?}", lidded.notes);
