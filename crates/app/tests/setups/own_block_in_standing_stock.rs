@@ -18,21 +18,21 @@ use flecs_ecs::prelude::World;
 /// of its own (`own`), and one operation with its clearance `over` above the
 /// top of that block.
 #[derive(Clone, Copy)]
-struct Job {
-    first: [f64; 3],
-    face: f64,
-    own: [f64; 3],
-    over: f64,
+pub(super) struct Job {
+    pub(super) first: [f64; 3],
+    pub(super) face: f64,
+    pub(super) own: [f64; 3],
+    pub(super) over: f64,
 }
 
 /// The job of the issue.
-const ISSUE: Job = Job { first: [60.0, 60.0, 60.0], face: 58.0, own: [40.0, 40.0, 15.0], over: 10.0 };
+pub(super) const ISSUE: Job = Job { first: [60.0, 60.0, 60.0], face: 58.0, own: [40.0, 40.0, 15.0], over: 10.0 };
 
-fn above(dz: f64) -> Height {
+pub(super) fn above(dz: f64) -> Height {
     Height::of(HeightReference::TopOfStock, dz)
 }
 
-fn face(clearance: Height, cut_z: f64) -> OpParams {
+pub(super) fn face(clearance: Height, cut_z: f64) -> OpParams {
     OpParams::Face {
         floor_stock: 0.0, holes: Default::default(), blend_turns: false, blend_radius: None, tilt: None, stepover: 3.0,
         clearance_z: clearance, cut_z: Height::fixed(cut_z), top_z: None, stepdown: None,
@@ -40,7 +40,7 @@ fn face(clearance: Height, cut_z: f64) -> OpParams {
     }
 }
 
-fn drill(over: f64, top: f64) -> OpParams {
+pub(super) fn drill(over: f64, top: f64) -> OpParams {
     let hole = Hole { xy: Point2::new(-15.0, 0.0), radius: 2.0, entry_z: top, floor_z: top - 2.0, through: false, stepped: false };
     OpParams::Drill {
         break_through: None, break_through_from: Default::default(), clearance_z: above(over), retract_z: Some(above(4.0)),
@@ -49,13 +49,13 @@ fn drill(over: f64, top: f64) -> OpParams {
     }
 }
 
-fn generate(world: &World, h: &mut History, name: &str) {
+pub(super) fn generate(world: &World, h: &mut History, name: &str) {
     h.execute(world, GenerateOperation::new(world, name).unwrap_or_else(|e| panic!("{name}: {e}")));
 }
 
 impl Job {
     /// The two setups, with Face1 generated and Setup2 active.
-    fn setups(&self) -> (World, History) {
+    pub(super) fn setups(&self) -> (World, History) {
         let (world, mut h) = (new_world(), History::default());
         add_tool(&world, &mut h, "EM-0400-2FL");
         add_tool(&world, &mut h, "DR-0400");
@@ -75,7 +75,7 @@ impl Job {
     }
 
     /// The setups, and the drill of the issue in Setup2.
-    fn drilled(&self) -> (World, History) {
+    pub(super) fn drilled(&self) -> (World, History) {
         let (world, mut h) = self.setups();
         h.execute(&world, CreateOperation::new(&world, "Drill2", "DR-0400", SrcRef::Stock, drill(self.over, self.own[2])).expect("drill"));
         generate(&world, &mut h, "Drill2");
@@ -93,7 +93,7 @@ fn post(world: &World) -> Result<String, String> {
 }
 
 /// The post is held for `op`, and the text has the height that stands.
-fn held_at(world: &World, op: &str, top: f64) -> Result<(), String> {
+pub(super) fn held_at(world: &World, op: &str, top: f64) -> Result<(), String> {
     match post(world) {
         Ok(text) => Err(format!("{op} posts under stock at {top}:\n{text}")),
         Err(why) if why.contains(op) && why.contains(&format!("{top:.2}")) => Ok(()),
@@ -184,14 +184,12 @@ fn a_change_of_the_cut_before_it_is_read_with_no_new_path() {
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 70.0 }, Default::default()).expect("a higher block"));
     h.execute(&world, EditOperationParams::new(&world, "Face1", face(above(25.0), 68.0)).expect("a higher face"));
     generate(&world, &mut h, "Face1");
-    if status(&world, "Drill2") != OpStatus::Ok {
-        generate(&world, &mut h, "Drill2");
-    }
+    assert_eq!(status(&world, "Drill2"), OpStatus::Ok, "the path stays");
     held_at(&world, "Drill2", 68.0).unwrap_or_else(|why| panic!("{why}"));
 }
 
 /// The stock tops of the live first-traverse findings of `op`.
-fn low_tops(world: &World, op: &str) -> Vec<f64> {
+pub(super) fn low_tops(world: &World, op: &str) -> Vec<f64> {
     let e = model::find_by_name(world, op).expect("the operation");
     let found = camcraft_app::operation::first_traverse_entity_warnings(world, &e);
     found

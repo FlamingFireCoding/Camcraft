@@ -29,6 +29,7 @@
 #[path = "standing.rs"]
 mod standing;
 pub use standing::{clipped_digest, standing_stock};
+pub(crate) use standing::first_cut_setup;
 #[path = "upright.rs"]
 mod upright;
 pub use upright::entered_upright_body;

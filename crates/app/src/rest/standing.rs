@@ -85,6 +85,14 @@ fn law_before_8911() -> bool {
     before
 }
 
+/// The setup of the first cut of the program ahead of `name` that the rest
+/// counts (#9164): a walk of [`standing_stock`] has no setup with only a probe or
+/// an undercut before it.
+pub(crate) fn first_cut_setup(world: &World, name: &str) -> Option<String> {
+    let in_program = |n: &str| crate::model::find_by_name(world, n).is_some_and(|e| !crate::active_program::is_suppressed(world, &e));
+    all_ahead(world, name, false).into_iter().find(|a| a.cut && in_program(&a.name)).and_then(|a| a.setup)
+}
+
 /// The digest of the program ahead, when a cut ahead stands in the stock of
 /// `setup` behind a clip; `None` when the rest chain reads the same stock.
 pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<u64> {
