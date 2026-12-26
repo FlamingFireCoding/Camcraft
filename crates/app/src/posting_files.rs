@@ -236,8 +236,8 @@ pub const MACHINES: &[(&str, AssetFile)] = &[
     // simulator (#3638); travels X 1270, Y 508, Z 635 mm, all figures the author's
     // own choice (sources in assets/machines/generic-vmc/README.md).
     ("Generic VMC 3-axis (URDF model)", AssetFile("generic-vmc.mch")),
-    // #9134: the same clean-room VMC with a right-side A trunnion on the
-    // table (axis [-1,0,0], the microarc4-right convention), travel ±360 deg,
+    // #9134: the same clean-room VMC with an A unit on the left end of the
+    // table (axis [1,0,0], as the microarc4), travel ±360 deg,
     // nose_to_axis 310 mm, axis_to_table 155 mm - all the author's own choice
     // (sources in assets/machines/generic-vmc/README.md).
     ("Generic VMC 4-axis A (URDF model)", AssetFile("generic-vmc-4axis.mch")),

@@ -1,10 +1,9 @@
 <?xml version="1.0"?>
 <!-- Generic 4-axis vertical machining centre (clean-room model).
 
-     Same machine as generic-vmc.urdf with a left-side A trunnion bolted
-     to the table's -X end: the rotary unit body is part of the table
-     link, and the platter (disc + hub) is its own link on a revolute
-     joint about X, axis (1 0 0) per the left-side sign convention.
+     Same machine as generic-vmc.urdf with an A unit bolted to the left
+     end of the table: the unit body is part of the table link, and the
+     platter (disc and hub) is its own link on a revolute joint about X.
 
      Provenance: original geometry authored from scratch for CamCraft in
      a parametric CAD model (generic-vmc.sc in this folder). No vendor
@@ -13,24 +12,30 @@
      ISO 841 axis-lettering and axis-direction convention, and the
      moving-table architecture common to vertical machining centres.
 
-     Frames: the bed link frame is the machine world origin; the modeled
-     pose is X0 Y0 Z0 A0. Lengths are metres; the STL meshes are
-     millimetres, hence scale 0.001. Rotary angles are radians in URDF
-     law. No link or joint has an origin tag.
+     Frames: as in generic-vmc.urdf. The modeled pose has each joint at 0,
+     lengths are metres, and the STL meshes are millimetres (scale 0.001).
+     The column is on the -Y side of the bed frame, and the .mch turns the
+     bed by 180 degrees about Z ("root_frame"), so that in the machine
+     frame the column is at +Y and the operator at -Y. X, Y and Z are the
+     same as in generic-vmc.urdf.
 
-     Axis sense: identical to generic-vmc.urdf for X, Y and Z
-     (single-direction strokes from the home end; the .mch joint "zero"
-     values place machine X0/Y0 mid-stroke, machine Z0 at the top of
-     travel). The A joint turns the WORK: a positive joint value rotates
-     the platter about +X. The rotary centerline sits 155 mm above the
-     table face (axis_to_table) and 310 mm below the spindle nose at
-     machine Z0 (nose_to_axis); the unit is low-profile (its top is the
-     centerline height) so the spindle envelope beside it stays clear,
-     the 200 mm platter is cantilevered on the unit's inner face, and
-     the platter face is 380 mm from the table's -X end. The platter
-     sweep clears the table face by 55 mm. Deep cuts close to the
-     platter face can still meet the disc or the unit, exactly as on a
-     real trunnion; the sim judges those moves against these meshes. -->
+     The rotary unit: its three meshes were made at the end of the table
+     that is on the right after that turn. The origin of each <collision>
+     turns them by 180 degrees about the middle of the table (X -0.8,
+     Y -0.058), so the unit is on the left and the platter faces +X.
+
+     The A joint: it turns about the line through its own origin, so the
+     origin is on the centerline of the platter (Y -0.058, Z 0.930), and
+     the platter meshes state the opposite offset. Its axis is +X of the
+     bed, which is -X of the machine: a positive A turns the WORK about
+     -X. The .mch states "axis" [1, 0, 0] for the tool relative to the
+     work, which is the same turn. Rotary angles are radians in URDF.
+
+     Sizes: the centerline is 155 mm above the table (axis_to_table) and
+     310 mm below the spindle nose at machine Z0 (nose_to_axis). The top
+     of the unit is as high as the centerline. The platter has a diameter
+     of 200 mm and clears the table by 55 mm; its face is 410 mm from the
+     left end of the table, and the hub is 20 mm in front of the face. -->
 <robot name="generic_vmc_4axis">
   <link name="bed">
     <collision><geometry><mesh filename="base.stl" scale="0.001 0.001 0.001"/></geometry></collision>
@@ -51,11 +56,11 @@
   </link>
   <link name="table">
     <collision><geometry><mesh filename="table.stl" scale="0.001 0.001 0.001"/></geometry></collision>
-    <collision><geometry><mesh filename="rotary_base.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><origin xyz="-1.6 -0.116 0" rpy="0 0 3.141592653589793"/><geometry><mesh filename="rotary_base.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <link name="platter">
-    <collision><geometry><mesh filename="rotary_platter.stl" scale="0.001 0.001 0.001"/></geometry></collision>
-    <collision><geometry><mesh filename="rotary_hub.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><origin xyz="-1.6 -0.058 -0.930" rpy="0 0 3.141592653589793"/><geometry><mesh filename="rotary_platter.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+    <collision><origin xyz="-1.6 -0.058 -0.930" rpy="0 0 3.141592653589793"/><geometry><mesh filename="rotary_hub.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <link name="head">
     <collision><geometry><mesh filename="head.stl" scale="0.001 0.001 0.001"/></geometry></collision>
@@ -81,6 +86,7 @@
   <joint name="a_rotary" type="revolute">
     <parent link="table"/>
     <child link="platter"/>
+    <origin xyz="0 -0.058 0.930"/>
     <axis xyz="1 0 0"/>
     <limit lower="-6.2832" upper="6.2832" effort="1" velocity="1"/>
   </joint>

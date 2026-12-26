@@ -104,11 +104,9 @@ fn the_shipped_urdf_files_are_the_generic_vmc_pair() {
                     "the driven axes and their joints"
                 );
             }
-            if name == "generic-vmc.mch" {
-                // The meshes have the column at -Y: the turn puts it at +Y, behind the work.
-                assert_eq!(s.root_frame, Some(UrdfRootFrame { offset: [0.0; 3], rpy: [0.0, 0.0, 180.0] }));
-                assert_eq!(s.joints.iter().filter(|j| j.axis != "A").map(|j| (j.sign, j.zero)).collect::<Vec<_>>(), vec![(1.0, 635.0), (1.0, 254.0), (1.0, 0.0)]);
-            }
+            // The meshes have the column at -Y: the turn puts it at +Y, behind the work.
+            assert_eq!(s.root_frame, Some(UrdfRootFrame { offset: [0.0; 3], rpy: [0.0, 0.0, 180.0] }));
+            assert_eq!(s.joints.iter().filter(|j| j.axis != "A").map(|j| (j.sign, j.zero)).collect::<Vec<_>>(), vec![(1.0, 635.0), (1.0, 254.0), (1.0, 0.0)]);
             assert_eq!((s.tool_link.as_deref(), s.table_link.as_deref()), (Some("spindle"), Some("table")));
             stating += 1;
         }

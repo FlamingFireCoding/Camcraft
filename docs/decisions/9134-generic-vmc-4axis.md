@@ -1,6 +1,6 @@
 # Register the clean-room generic 4-axis VMC (generic-vmc-4axis)
 
-## #9134 - generic-vmc-4axis: a right-side A trunnion on the generic VMC
+## #9134 - generic-vmc-4axis: an A unit on the left of the generic VMC
 
 **What was decided.** `generic-vmc-4axis.mch` registers in the built-in
 machine library (`MACHINES` + `embedded()` in `crates/app/src/posting_files.rs`)
@@ -9,18 +9,24 @@ moving-table VMC with a rotary nested in the table branch
 (`table` root, `Y` saddle, `X` slide, `A` rotary; the `Z` head beside
 them).
 
-- **Left-side A convention.** The rotary states `axis [1.0, 0.0, 0.0]`,
-  the left-side direction sense, following the repository's own shipped
-  precedent `tormach-770mx-microarc4.mch` (the right-side file of the
-  pair, #5666, states `[-1, 0, 0]`). The URDF `a_rotary` revolute joint
-  carries the same `1 0 0` axis, so the `.mch` and the model agree.
-  Both sides are legal; one file must pick one. The first draft of this
-  PR put the unit on the table's +X end with the right-side `[-1, 0, 0]`
-  vector; the maintainer asked for the other side, and the redesign
-  moved the unit to the table's -X end (the platter and hub ride its
-  +X face) and flipped the vector to the left-side `[1, 0, 0]`. The
-  machine name, travels, strokes and both measured lengths are
-  unchanged, so no pin content changes.
+- **The unit is on the left, and +A turns the work about -X.** The `.mch`
+  states `axis` `[1.0, 0.0, 0.0]`, as `tormach-770mx-microarc4.mch` does: a
+  positive A turns the TOOL about +X relative to the work
+  (`assets/machines/AGENTS.md`), so the platter turns about -X. The vector of
+  the `.mch` is for the tool and the axis of a URDF joint is for the work, so
+  in one frame the two are opposite. The joint has `1 0 0` in the frame of
+  the bed; the `.mch` turns the bed by 180 degrees about Z (#9069), so that
+  is -X of the machine. A test poses A90 and compares the turn of the platter
+  with the `.mch`.
+- **The A joint is on the centerline.** A revolute joint turns about the line
+  through its own origin. The joint has the origin Y -58, Z 930 mm, and the
+  platter meshes state the opposite offset. With no origin (the first two
+  drafts) the platter turned about the floor of the machine and was off the
+  table at A90; no check found it, as the check poses A at 0.
+- **The meshes of the unit do not change.** They were made at the end of the
+  table that is on the right after the turn of the bed. The `<collision>`
+  origins turn them to the other end. A new export was the other choice; the
+  origins keep one source for the shape.
 - **A separate URDF.** `generic-vmc-4axis.urdf` is a new file, not a
   joint added to `generic-vmc.urdf`. A 3-axis `.mch` whose `urdf.joints`
   maps X/Y/Z but points at a URDF that also has an `a_rotary` joint
@@ -60,27 +66,19 @@ shipped, provenance-clean 4th-axis example that the indexed-A path of
   loader refusal above; also the 3-axis PR's pin
   `the_only_shipped_urdf_file_is_the_generic_vmc` exists precisely to
   force a conscious decision here - this PR renames it to pin the pair).
-- A right-side A (`[-1, 0, 0]`, the first draft of this PR: the unit
-  bolted to the table's +X end; dropped at the maintainer's request for
-  the other side. A right-side variant can ship later as its own file
-  if a need is shown, as the microarc4 pair does).
+- A unit on the right end of the table (the first draft): dropped at the
+  request of the maintainer. A right-side file can come later, as for the
+  microarc4 pair.
 - Reusing the 3-axis `preview.png` under a new name (dropped: the first
   draft shipped a byte-identical copy; the redesign renders a real
   new 4-axis preview, `preview-4axis.png`).
 
-**What it would cost to change later.** The A sign convention is one
-vector in the `.mch` plus the URDF joint axis and the STL mirror (this
-PR itself flipped it once, from right to left, at the maintainer's
-word); the measured numbers are two fields. The separate-URDF decision
-is the expensive one to reverse: merging the two URDFs back into one
-needs the loader to accept unmapped extra joints, which is a rule
-change in `crates/post`'s reader, not an asset edit.
+**What it would cost to change later.** The other side of the table is the
+`<collision>` origins of the three meshes and the X of the work offset in the
+README. The A sign is `axis` in the `.mch` with the joint axis in the URDF, and
+the test holds the two together. One URDF for the two machines needs a loader
+that accepts a joint with no letter, which is a rule change in the reader.
 
-Validation (on this branch, left-side redesign head): the app machine
-suites (`files_m`, `files_n_to_p`) green with unchanged pin content -
-the machine name, travels and strokes did not move; the post-engine
-pins (machine_sides, machine_urdf, shipped_strokes) green;
-`camcraft-sim check` PASS on an indexed-A program at the left-side
-pose (`--wcs G54=-585,104,-310 --indexed-a +X`: stock, holder law,
-machine limits, mechanical limits, machine model) and the 3-axis
-machine of #9069 still loads.
+**What the check judges.** `camcraft-sim check` judges the machine limits and
+the mechanical limits of an indexed-A program on this machine. The machine
+model is judged at A0 only: each move at another A is NOT JUDGED on it.

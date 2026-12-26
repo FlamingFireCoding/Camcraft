@@ -75,22 +75,28 @@ JUDGED", not "FAIL" and not a pass.
 
 ## 4th axis (generic-vmc-4axis.mch)
 
-The same machine with a left-side A trunnion on the table, axis along
-X (`axis [1, 0, 0]`, the left-side convention, same as the shipped
-microarc4 precedent): a low-profile unit bolted to the table's -X end
-(top at the rotary centerline), a 200 mm platter cantilevered on its
-inner face, and a hub — `rotary_base.stl` rides the table link,
-`rotary_platter.stl` + `rotary_hub.stl` are the revolving `platter`
-link on the `a_rotary` revolute joint (±360°). `nose_to_axis` 310 mm,
-`axis_to_table` 155 mm, both measured from this geometry.
-`generic-vmc-4axis.urdf` is a separate URDF (a 3-axis `.mch` must not
-point at a URDF with an unmapped joint). Validation example: work
-bolted to the platter face (which faces +X), `--wcs G54=-585,104,-310`,
-`--indexed-a +X`, cuts at the work's far end from the face clear the
-spindle stack.
+The same machine with an A unit on the left end of the table. The platter
+has a diameter of 200 mm, faces +X, and has a hub of 20 mm.
+`rotary_base.stl` is on the table link; `rotary_platter.stl` and
+`rotary_hub.stl` are the link `platter`, which turns on the joint
+`a_rotary` (±360 degrees) about the centerline of the platter.
+`nose_to_axis` 310 mm and `axis_to_table` 155 mm are measured on this
+geometry.
 
-Collision facts (computed, at the modeled pose): the platter sweep
-clears the table face by 55 mm; the unit's low profile keeps the
-spindle envelope clear beside it; deep cuts close to the platter face
-can meet the disc or unit, as on a real trunnion — the sim judges those
-moves against these meshes.
+The `.mch` states `axis` `[1, 0, 0]`: a positive A turns the tool about +X
+relative to the work (RS-274), so the platter turns about -X. The shipped
+`tormach-770mx-microarc4.mch` has the same sign. The meshes of the unit were
+made at the other end of the table; the URDF turns them into place (its
+header has the numbers).
+
+`generic-vmc-4axis.urdf` is a separate URDF: a 3-axis `.mch` cannot point at
+a URDF with a joint that it does not map.
+
+To check a program with the work on the hub face, and program zero on the
+face and on the centerline: `--wcs G54=-205,-104,-310 --indexed-a +X`. The
+check judges the machine limits at each A index. It does not judge the
+machine model there: each move at an A other than 0 is NOT JUDGED on it.
+
+At the modeled pose the platter clears the table by 55 mm. The top of the
+unit is as high as the centerline, so a deep cut near the platter can meet
+the platter or the unit.

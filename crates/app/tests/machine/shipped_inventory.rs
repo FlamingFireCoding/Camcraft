@@ -96,7 +96,7 @@ fn every_shipped_machine_mounts_and_speaks_its_declaration() {
         ("Horizontal 5-axis A/B (G550-style, MMS2)", Kind::Mill),
         // #9069: the clean-room generic VMC with the URDF machine model.
         ("Generic VMC 3-axis (URDF model)", Kind::Mill),
-        // #9134: the same VMC with a right-side A trunnion - an A about X leans
+        // #9134: the same VMC with an A unit on the left - an A about X leans
         // the tool, so it is a mill, never a mill-turn.
         ("Generic VMC 4-axis A (URDF model)", Kind::Mill),
     ];
