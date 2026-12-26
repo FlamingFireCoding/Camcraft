@@ -53,7 +53,9 @@ machine checks. The tip after `G53 G0 Z0` is now where it is on the machine.
   gauge line only. It is judged.
 - The moves at an A index are in the part frame. The mechanical limits name
   them as not judged. Before, they were judged as machine places, which is
-  wrong.
+  wrong. `gauge::settle` does not lower a reference move there. So the stock
+  check and the playback, which plays these moves since #8871, have the tip of
+  a `G53`, `G28` or `G30` at an A index one tool length too high, as before.
 - `machine limits` compares `travel` with program coordinates, as before. But
   the end of a reference move is now one tool length lower there. So a
   reference move that is past the stated Z travel by less than the length of
