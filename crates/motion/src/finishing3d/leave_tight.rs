@@ -10,11 +10,17 @@
 //! it cuts, deepest first. Where it comes to rest it touches the model. Such
 //! a touch point is named when all of these hold:
 //! - the tool can come down to that stand, inside the area and the bottom;
+//! - the point is no higher than the top of the operation;
 //! - the pattern cuts ground of that slope ([`cuts`]), so a pass that leaves
 //!   nothing goes there;
-//! - the ball grown by the allowance, set down on the same point, comes to
-//!   rest farther off than the gate below, or finds no rest;
-//! - the finished path keeps more than `s` there, past the gate.
+//! - the ball grown by the allowance, set down on the same point from
+//!   several sides and aimed at it again from each rest, comes to rest
+//!   farther off than the gate below, or finds no rest;
+//! - the finished path keeps more than `s` there, past the gate. The pass
+//!   need not stand over the place: a slot that it stays out of is the case.
+//!
+//! The place that keeps the most is the one named. What it keeps is the
+//! distance to the nearest ball of this pass, read exactly.
 //!
 //! So ground that is too tight for the tool itself is not named: no pass of
 //! this tool cleans it, with an allowance or without.
@@ -24,13 +30,23 @@
 //! `s^2 / (r + s)` more at any part. That and the tolerance are not named.
 //!
 //! The model is read on a lattice of columns, seen from above, so a spot is
-//! a place that was read, not the proof that it is the only one.
+//! a place that was read, not the proof that it is the only one or the
+//! worst one. A pocket under an overhang is not read.
+//!
+//! The ball also slides down from where it stands ([`Ground::settled`]),
+//! and the points that it touches at the end are read too. So the wedge
+//! point between leaning walls is found wherever the lattice falls.
+//!
+//! Between two walls that lean a little, pushes out of one facet at a time
+//! take thousands of steps. So a push also solves the last three facets
+//! together ([`out_of`]), which is one step for a wedge.
 //!
 //! Provenance: our own composition over this module's support questions; the
 //! push-out search is the textbook alternating projection onto offset
-//! half-spaces. No vendor material consulted.
+//! half-spaces, and the step out of several at once is the textbook
+//! least-norm solution of their active set. No vendor material consulted.
 
-use crate::cl::{MoveKind, Toolpath};
+use crate::cl::Toolpath;
 use crate::geo2d::{Point2, Region};
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::GenError;
@@ -40,14 +56,29 @@ use super::leave::Leave;
 use super::params::{Finish3DParams, FinishPattern, SPLIT_MZ, TOUCH_EPS};
 use super::support::{build_sups, closest_pt_tri, column_clear, Sup};
 
-/// Most columns of the lattice; past it the lattice gets coarser.
-const MAX_COLUMNS: f64 = 250_000.0;
+#[path = "leave_tight_pass.rs"]
+mod pass;
+use pass::{columns, dist, Pass};
+
 /// Most pushes of one search: a ball that is not clear by then has no stand.
 const MAX_PUSHES: usize = 96;
 /// The pushes aim this far (mm) past touching, so a stand they reach is clear.
 const AIM: f64 = 2.0e-6;
 /// A ball this near (mm) to the model touches it.
 const TOUCH: f64 = 1.0e-4;
+/// Most steps of a slide down, and the least drop (mm) that is a step.
+const SLIDES: usize = 40;
+const SLID: f64 = 1.0e-3;
+/// A ball sits on ground that it touches this straight under its centre.
+const SITS: f64 = 0.9999;
+/// How often the grown ball is aimed again at the point from where it rests.
+const AIMS: usize = 8;
+/// Two places that keep the same within this (mm) keep alike: the amount is
+/// printed to 0.001. Places nearer than `APART` (mm) are one place.
+const ALIKE: f64 = 5.0e-4;
+const APART: f64 = 0.01;
+/// The same amount, but for the noise of its arithmetic (mm).
+const TIE: f64 = 1.0e-9;
 
 /// One place that keeps more than the allowance: the model point that the
 /// tool touches, and the stock between it and the nearest ball of the pass.
@@ -55,37 +86,34 @@ const TOUCH: f64 = 1.0e-4;
 pub struct TightSpot {
     pub at: Point3,
     pub kept: f64,
-}
-
-impl TightSpot {
-    /// The operation note.
-    #[must_use]
-    pub fn note(&self, leave: f64) -> String {
-        let Point3 { x, y, z } = self.at;
-        format!(
-            "3D Finish: narrow ground keeps more than the {leave:.3} mm stock to leave - the tool fits at X{x:.2} Y{y:.2} Z{z:.2}, but not with that stock around it: {:.3} mm stays there",
-            self.kept
-        )
-    }
+    /// Another place that was read keeps as much.
+    pub alike: bool,
 }
 
 /// Whether the operation cuts the whole of the ground that is shallow (or
 /// steep). The patterns that cut chosen ground only (floors, creases, the
 /// outline) cut neither as a whole: what they leave is not the allowance's
-/// doing.
+/// doing. Geodesic rings go down walls and do not read `waterlines`.
 fn cuts(fp: &Finish3DParams, shallow: bool) -> bool {
-    use FinishPattern::{Corner, Flat, Morph, Pencil, Project, Waterline};
+    use FinishPattern::{Corner, Flat, Geodesic, Morph, Pencil, Project, Waterline};
     match fp.pattern {
         Flat | Pencil | Corner | Project => false,
         Waterline | Morph => !shallow,
+        Geodesic => true,
         _ => shallow || fp.waterlines,
     }
 }
 
-/// The worst such place of the finished `path` (upright, at its posted
-/// heights), or `None`. `fp` is the operation as stated: the real ball and
-/// heights. `area` is the region that holds the tool centre, if one does.
+/// The place of the finished `path` (upright, at its posted heights) that
+/// keeps the most of those read, or `None`. `fp` is the operation as stated:
+/// the real ball and heights. `area` is the region that holds the tool
+/// centre, if one does.
 pub fn tight_spot(facets: &[Triangle], path: &Toolpath, fp: &Finish3DParams, leave: Leave, area: Option<&Region>) -> Result<Option<TightSpot>, GenError> {
+    read(facets, path, fp, leave, area, &crate::cancel::check_inner)
+}
+
+/// [`tight_spot`]; `tick` is asked before each column and ends the reading.
+fn read(facets: &[Triangle], path: &Toolpath, fp: &Finish3DParams, leave: Leave, area: Option<&Region>, tick: &(dyn Fn() -> Result<(), GenError> + Sync)) -> Result<Option<TightSpot>, GenError> {
     let (r, s) = (fp.tool_diameter * 0.5, leave.mm());
     if s <= 0.0 || !(cuts(fp, true) || cuts(fp, false)) {
         return Ok(None);
@@ -95,33 +123,68 @@ pub fn tight_spot(facets: &[Triangle], path: &Toolpath, fp: &Finish3DParams, lea
     let top = facets.iter().flat_map(|t| [t.a.z, t.b.z, t.c.z]).fold(f64::NEG_INFINITY, f64::max);
     let ground = Ground { sups: build_sups(facets, r + s), top: top + r + s, bottom: fp.bottom_z + r, area };
     let columns = columns(facets, &pass, r);
-    let rows: Vec<&[(Point3, Point3)]> = columns.chunks(512).collect();
-    let worst = crate::parallel::map_parts(&rows, |row| {
-        crate::cancel::check()?;
-        let mut worst: Option<TightSpot> = None;
-        for &(q, n) in row.iter().filter(|(q, _)| q.z <= fp.top_z) {
-            if pass.kept(q, r, enough).is_none() {
+    let rows: Vec<&[(Point3, Point3)]> = columns.chunks(256).collect();
+    let found = crate::parallel::map_parts(&rows, |row| {
+        let mut found = Found::default();
+        for &(q, n) in *row {
+            tick()?;
+            if pass.kept(q, r, enough, enough) <= enough {
                 continue;
             }
             let Some(c) = ground.stand(q, n, r) else { continue };
-            for at in ground.touched(c, r, |shallow| cuts(fp, shallow)) {
-                if ground.gap(at, c, r + s) <= enough - s {
-                    continue; // the grown ball gets there too: the pattern's own miss
+            // Where it stands, and where it comes to rest when it slides down.
+            let low = ground.settled(c, r);
+            let spots = |c: Point3| ground.touched(c, r, |shallow| cuts(fp, shallow)).into_iter().map(move |at| (at, c));
+            for (at, c) in spots(c).chain(spots(low).filter(|_| low != c)) {
+                let kept = pass.kept(at, r, enough, f64::INFINITY);
+                if at.z > fp.top_z + TOUCH || kept <= enough || !found.asks(at, kept) {
+                    continue;
                 }
-                if let Some(kept) = pass.kept(at, r, enough) {
-                    worst = worse(worst, TightSpot { at, kept });
+                if ground.gap(at, c, r + s, enough - s) > enough - s {
+                    found.take(at, kept); // else the grown ball gets there too: the pattern's own miss
                 }
             }
         }
-        Ok(worst)
+        Ok(found)
     })?;
-    let worst = worst.into_iter().flatten().fold(None, worse);
-    Ok(worst.map(|t| TightSpot { kept: pass.nearest(t.at, r), ..t }))
+    let all = found.into_iter().fold(Found::default(), |mut all, part| {
+        all.next = all.next.max(part.next);
+        if let Some(t) = part.worst {
+            all.take(t.at, t.kept);
+        }
+        all
+    });
+    Ok(all.spot())
 }
 
-/// The spot that keeps more; a tie keeps the first.
-fn worse(a: Option<TightSpot>, b: TightSpot) -> Option<TightSpot> {
-    a.filter(|a| a.kept >= b.kept).or(Some(b))
+/// The place that keeps the most so far, and the most that another keeps.
+/// A tie keeps the first.
+#[derive(Default)]
+struct Found {
+    worst: Option<TightSpot>,
+    next: f64,
+}
+
+impl Found {
+    /// Whether a place that keeps `kept` can change the answer: it keeps
+    /// more, or it is the first other place that keeps as much.
+    fn asks(&self, at: Point3, kept: f64) -> bool {
+        self.worst.is_none_or(|w| kept > w.kept + TIE || (kept >= w.kept - ALIKE && self.next < w.kept - ALIKE && dist(at, w.at) > APART))
+    }
+
+    /// The answer: the place, and whether another keeps as much.
+    fn spot(&self) -> Option<TightSpot> {
+        self.worst.map(|t| TightSpot { alike: self.next >= t.kept - ALIKE, ..t })
+    }
+
+    fn take(&mut self, at: Point3, kept: f64) {
+        match self.worst {
+            Some(w) if kept > w.kept + TIE => (self.worst, self.next) = (Some(TightSpot { at, kept, alike: false }), self.next.max(w.kept)),
+            Some(w) if dist(at, w.at) > APART => self.next = self.next.max(kept),
+            Some(_) => {}
+            None => self.worst = Some(TightSpot { at, kept, alike: false }),
+        }
+    }
 }
 
 /// The model, and what holds a ball besides it.
@@ -134,27 +197,38 @@ struct Ground<'a> {
     area: Option<&'a Region>,
 }
 
+/// A half-space that holds a ball centre `x`: `n . x >= b`, `n` of length 1.
+type Side = (Point3, f64);
+
 impl Ground<'_> {
-    /// The nearest point to `c` of each facet that a ball there can meet.
-    fn nearby(&self, c: Point3) -> impl Iterator<Item = Point3> + '_ {
-        let meets = move |f: &&Sup| c.x >= f.xmin && c.x <= f.xmax && c.y >= f.ymin && c.y <= f.ymax;
-        self.sups.near(c.x, c.y).filter(meets).map(move |f| closest_pt_tri(c, &f.tri))
+    /// The facets that a ball at `c` can meet.
+    fn near(&self, c: Point3) -> impl Iterator<Item = &Sup> + '_ {
+        self.sups.near(c.x, c.y).filter(move |f| c.x >= f.xmin && c.x <= f.xmax && c.y >= f.ymin && c.y <= f.ymax)
     }
 
-    /// Where a ball of radius `rho` that starts on `q` comes to rest: pushed
-    /// out of the facets it cuts, deepest first. `None` when it finds no rest
-    /// there, or one that the tool cannot come down to.
+    /// Where a ball of radius `rho` that starts on `q` comes to rest.
     fn stand(&self, q: Point3, n: Point3, rho: f64) -> Option<Point3> {
-        let mut c = Point3::new(q.x + n.x * rho, q.y + n.y * rho, q.z + n.z * rho);
+        self.rest(along(q, n, rho), rho)
+    }
+
+    /// Where a ball of radius `rho` with its centre at `c` comes to rest:
+    /// pushed out of the facets it cuts, deepest first, and out of the two
+    /// before it with the same step where that is the shorter way. `None`
+    /// when it finds no rest, or one that the tool cannot come down to.
+    fn rest(&self, mut c: Point3, rho: f64) -> Option<Point3> {
+        let mut held: [Option<Side>; 2] = [None; 2];
         for _ in 0..MAX_PUSHES {
             c.z = c.z.max(self.bottom);
-            let near = self.nearby(c).map(|p| (dist(c, p), p)).min_by(|a, b| a.0.total_cmp(&b.0));
+            let near = self.near(c).map(|f| closest_pt_tri(c, &f.tri)).map(|p| (dist(c, p), p)).min_by(|a, b| a.0.total_cmp(&b.0));
             match near {
                 Some((d, p)) if d < rho - TOUCH_EPS => {
                     if d <= TOUCH_EPS {
                         return None; // the centre stands in the facet: no side to push to
                     }
-                    c = toward(p, c, (rho + AIM) / d);
+                    let n = Point3::new((c.x - p.x) / d, (c.y - p.y) / d, (c.z - p.z) / d);
+                    let side = (n, dot(n, p) + rho + AIM);
+                    c = out_of(c, side, held);
+                    held = [Some(side), held[0]];
                 }
                 _ => {
                     let open = self.area.is_none_or(|a| a.contains(Point2::new(c.x, c.y)));
@@ -165,11 +239,38 @@ impl Ground<'_> {
         None
     }
 
+    /// Where the ball that rests at `c` ends when it slides down the model:
+    /// it is lowered by a step and comes to rest again, with smaller steps
+    /// when it gets no lower. Between leaning walls that is the wedge point,
+    /// which no column of the lattice need stand under.
+    ///
+    /// Only a ball that leans on steep ground slides, and not one that has
+    /// ground straight under it: a ball on a floor or on a gentle slope
+    /// stays, and the lattice reads such ground closely enough.
+    fn settled(&self, mut c: Point3, rho: f64) -> Point3 {
+        let rise = |p: Point3| (c.z - p.z) / dist(c, p);
+        let (mut leans, mut sits) = (false, false);
+        for p in self.near(c).map(|f| closest_pt_tri(c, &f.tri)).filter(|p| dist(c, *p) <= rho + TOUCH) {
+            (leans, sits) = (leans || rise(p) < SPLIT_MZ, sits || rise(p) > SITS);
+        }
+        let mut step = if leans && !sits { rho * 0.5 } else { 0.0 };
+        for _ in 0..SLIDES {
+            if step < SLID {
+                break;
+            }
+            match self.rest(Point3::new(c.x, c.y, c.z - step), rho).filter(|low| low.z < c.z - SLID) {
+                Some(low) => c = low,
+                None => step *= 0.25,
+            }
+        }
+        c
+    }
+
     /// The points that the ball of radius `r` at `c` touches, on ground that
     /// `cut` takes (asked: is it shallow).
     fn touched(&self, c: Point3, r: f64, cut: impl Fn(bool) -> bool) -> Vec<Point3> {
         let mut out: Vec<Point3> = Vec::new();
-        for p in self.nearby(c) {
+        for p in self.near(c).map(|f| closest_pt_tri(c, &f.tri)) {
             let d = dist(c, p);
             if d <= r + TOUCH && cut((c.z - p.z) / d >= SPLIT_MZ) && !out.iter().any(|o| dist(*o, p) < TOUCH) {
                 out.push(p);
@@ -179,186 +280,87 @@ impl Ground<'_> {
     }
 
     /// How near a ball of radius `rho` comes to the point `p` that a smaller
-    /// one at `c` touches; endless when it finds no rest there.
-    fn gap(&self, p: Point3, c: Point3, rho: f64) -> f64 {
+    /// one at `c` touches; endless when it finds no rest there. One search
+    /// finds the rest nearest to its start, not to `p`. So the ball starts
+    /// on `p` toward `c`, straight up, and along each facet of `p`, and from
+    /// each rest it is set on `p` again toward that rest, while that brings
+    /// it nearer. A gap of `fits` or less ends the search.
+    fn gap(&self, p: Point3, c: Point3, rho: f64, fits: f64) -> f64 {
         let l = dist(c, p);
-        let n = Point3::new((c.x - p.x) / l, (c.y - p.y) / l, (c.z - p.z) / l);
-        self.stand(p, n, rho).map_or(f64::INFINITY, |g| dist(g, p) - rho)
-    }
-}
-
-/// The point `k` times as far from `p` as `c` is, on the same ray.
-fn toward(p: Point3, c: Point3, k: f64) -> Point3 {
-    Point3::new(p.x + (c.x - p.x) * k, p.y + (c.y - p.y) * k, p.z + (c.z - p.z) * k)
-}
-
-/// The cutting moves of the pass as ball-centre pieces, binned by XY.
-struct Pass {
-    cells: Bins,
-    pieces: Vec<(Point3, Point3)>,
-}
-
-impl Pass {
-    /// Binned so that `kept` sees every piece within `reach` of its point.
-    /// `None` for a path that cuts nothing or has a point that is no number.
-    fn of(path: &Toolpath, r: f64, reach: f64) -> Option<Self> {
-        let up = |p: Point3| Point3::new(p.x, p.y, p.z + r);
-        let mut pieces = Vec::new();
-        for m in path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
-            for (a, b) in m.segments3(1.0e-3) {
-                let (a, b) = (up(a), up(b));
-                let n = ((b.x - a.x).hypot(b.y - a.y) / r).ceil().max(1.0);
-                if !n.is_finite() {
-                    return None;
+        let mut starts = vec![Point3::new((c.x - p.x) / l, (c.y - p.y) / l, (c.z - p.z) / l), Point3::new(0.0, 0.0, 1.0)];
+        starts.extend(self.near(p).filter(|f| f.m.is_finite() && dist(closest_pt_tri(p, &f.tri), p) < TOUCH).map(|f| f.m));
+        let mut best = f64::INFINITY;
+        for (k, &start) in starts.iter().enumerate() {
+            if starts.iter().take(k).any(|o| dot(*o, start) > 1.0 - 1.0e-9) {
+                continue;
+            }
+            let (mut n, mut last) = (start, f64::INFINITY);
+            for _ in 0..AIMS {
+                let Some(g) = self.rest(along(p, n, rho), rho) else { break };
+                let d = dist(g, p);
+                best = best.min(d - rho);
+                if best <= fits {
+                    return best;
                 }
-                let at = |k: f64| Point3::new(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n, a.z + (b.z - a.z) * k / n);
-                pieces.extend((0..n as usize).map(|k| (at(k as f64), at(k as f64 + 1.0))));
-            }
-        }
-        let cells = Bins::of(&pieces, reach)?;
-        Some(Self { cells, pieces })
-    }
-
-    /// What the pass keeps on `q`; `None` when it keeps `enough` or less, or
-    /// when no ball of it stands over `q`.
-    fn kept(&self, q: Point3, r: f64, enough: f64) -> Option<f64> {
-        let (mut best, mut over) = (f64::INFINITY, false);
-        for i in self.cells.near(q) {
-            let Some(&(a, b)) = self.pieces.get(i as usize) else { continue };
-            let p = nearest_on(q, a, b);
-            over |= (p.x - q.x).hypot(p.y - q.y) <= r;
-            best = best.min(dist(p, q) - r);
-            if best <= enough {
-                return None;
-            }
-        }
-        over.then_some(best)
-    }
-
-    /// The same distance read from every piece.
-    fn nearest(&self, q: Point3, r: f64) -> f64 {
-        self.pieces.iter().map(|&(a, b)| dist(nearest_on(q, a, b), q) - r).fold(f64::INFINITY, f64::min)
-    }
-}
-
-/// A uniform XY grid over pieces no longer than its cell.
-struct Bins {
-    x0: f64,
-    y0: f64,
-    x1: f64,
-    y1: f64,
-    cell: f64,
-    nx: usize,
-    lists: Vec<Vec<u32>>,
-}
-
-impl Bins {
-    fn of(pieces: &[(Point3, Point3)], cell: f64) -> Option<Self> {
-        let (x0, y0, x1, y1) = extent(pieces.iter().flat_map(|(a, b)| [a, b]))?;
-        // A wide part under a tiny ball gets bigger cells, never too many.
-        let cell = cell.max((x1 - x0).max(y1 - y0) / 1024.0);
-        let count = |w: f64| (w / cell).floor() as usize + 1;
-        let (nx, ny) = (count(x1 - x0), count(y1 - y0));
-        let mut bins = Self { x0, y0, x1, y1, cell, nx, lists: vec![Vec::new(); nx * ny] };
-        for (i, (a, b)) in pieces.iter().enumerate() {
-            let k = bins.index(Point3::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 0.0));
-            if let (Some(list), Ok(i)) = (bins.lists.get_mut(k), u32::try_from(i)) {
-                list.push(i);
-            }
-        }
-        Some(bins)
-    }
-
-    fn at(&self, p: Point3) -> (usize, usize) {
-        let k = |v: f64| (v / self.cell).floor().max(0.0) as usize;
-        (k(p.x - self.x0), k(p.y - self.y0))
-    }
-
-    fn index(&self, p: Point3) -> usize {
-        let (i, j) = self.at(p);
-        j * self.nx + i
-    }
-
-    /// The pieces whose middle lies within two cells of the cell of `p`: a
-    /// piece that comes within one cell of `p` has its middle no farther
-    /// than one and a half from it.
-    fn near(&self, p: Point3) -> impl Iterator<Item = u32> + '_ {
-        let (i, j) = self.at(p);
-        (j.saturating_sub(2)..=j + 2)
-            .flat_map(move |j| (i.saturating_sub(2)..=(i + 2).min(self.nx - 1)).map(move |i| j * self.nx + i))
-            .filter_map(|k| self.lists.get(k))
-            .flatten()
-            .copied()
-    }
-}
-
-/// The model's upper surface under the pass, on a lattice of columns: each
-/// column's highest point with the sky normal of its facet.
-fn columns(facets: &[Triangle], pass: &Pass, r: f64) -> Vec<(Point3, Point3)> {
-    let b = &pass.cells;
-    let Some((mx0, my0, mx1, my1)) = extent(facets.iter().flat_map(|t| [&t.a, &t.b, &t.c])) else { return Vec::new() };
-    let (x0, y0, x1, y1) = (mx0.max(b.x0 - r), my0.max(b.y0 - r), mx1.min(b.x1 + r), my1.min(b.y1 + r));
-    if !(x0 < x1 && y0 < y1) {
-        return Vec::new();
-    }
-    let h = (r * 0.25).max(((x1 - x0) * (y1 - y0) / MAX_COLUMNS).sqrt());
-    let (nx, ny) = (((x1 - x0) / h).ceil() as usize, ((y1 - y0) / h).ceil() as usize);
-    let mut out: Vec<Option<(Point3, Point3)>> = vec![None; nx * ny];
-    // The columns stand in the middle of their cells.
-    let span = |lo: f64, hi: f64, o: f64, n: usize| (((lo - o) / h - 0.5).ceil().max(0.0) as usize, (((hi - o) / h - 0.5).floor() + 1.0).clamp(0.0, n as f64) as usize);
-    for t in facets {
-        let n = t.normal();
-        let n = if n.z < 0.0 { Point3::new(-n.x, -n.y, -n.z) } else { n };
-        if !(n.is_finite() && n.z > 1.0e-6) {
-            continue; // a wall has no column of its own
-        }
-        let edges = [(t.a, t.b), (t.b, t.c), (t.c, t.a)];
-        let turn = if (t.b.x - t.a.x) * (t.c.y - t.a.y) >= (t.b.y - t.a.y) * (t.c.x - t.a.x) { 1.0 } else { -1.0 };
-        let (i0, i1) = span(t.a.x.min(t.b.x).min(t.c.x), t.a.x.max(t.b.x).max(t.c.x), x0, nx);
-        let (j0, j1) = span(t.a.y.min(t.b.y).min(t.c.y), t.a.y.max(t.b.y).max(t.c.y), y0, ny);
-        for j in j0..j1 {
-            for i in i0..i1 {
-                let (x, y) = (x0 + (i as f64 + 0.5) * h, y0 + (j as f64 + 0.5) * h);
-                if edges.iter().any(|(p, q)| turn * ((q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x)) < 0.0) {
-                    continue;
+                if d - rho > last - 1.0e-6 || d <= 0.0 {
+                    break;
                 }
-                let z = t.a.z - (n.x * (x - t.a.x) + n.y * (y - t.a.y)) / n.z;
-                if let Some(slot) = out.get_mut(j * nx + i)
-                    && slot.is_none_or(|(p, _)| z > p.z)
-                {
-                    *slot = Some((Point3::new(x, y, z), n));
-                }
+                (n, last) = (Point3::new((g.x - p.x) / d, (g.y - p.y) / d, (g.z - p.z) / d), d - rho);
             }
         }
+        best
     }
-    out.into_iter().flatten().collect()
 }
 
-/// The XY box of the points; `None` for no point, or one that is no number.
-fn extent<'a>(points: impl Iterator<Item = &'a Point3>) -> Option<(f64, f64, f64, f64)> {
-    let mut b = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for p in points {
-        if !p.is_finite() {
+/// The centre `c` moved out of `side`, and with the same step out of the
+/// sides `held` from the pushes before: the shortest move that puts it on
+/// all of them, where each one pushes (no side pulls the ball back). The
+/// largest such set is taken; `side` alone always is one.
+fn out_of(c: Point3, side: Side, held: [Option<Side>; 2]) -> Point3 {
+    let sets: [&[Option<Side>]; 4] = [&[Some(side), held[0], held[1]], &[Some(side), held[0]], &[Some(side), held[1]], &[Some(side)]];
+    for set in sets {
+        let Some(set) = set.iter().copied().collect::<Option<Vec<Side>>>() else { continue };
+        // The Gram matrix of the normals, and how far each side is off.
+        let mut m: Vec<Vec<f64>> = set.iter().map(|(a, b)| set.iter().map(|(o, _)| dot(*a, *o)).chain([b - dot(*a, c)]).collect()).collect();
+        if let Some(push) = solve(&mut m).filter(|push| push.iter().all(|l| *l >= 0.0)) {
+            return set.iter().zip(push).fold(c, |c, ((n, _), l)| along(c, *n, l));
+        }
+    }
+    along(c, side.0, side.1 - dot(side.0, c))
+}
+
+/// The answer of the linear system `m` (each row: the factors, then the
+/// right side), by elimination; `None` when its sides are not independent.
+fn solve(m: &mut [Vec<f64>]) -> Option<Vec<f64>> {
+    let n = m.len();
+    for k in 0..n {
+        let pivot = (k..n).max_by(|a, b| m[*a][k].abs().total_cmp(&m[*b][k].abs()))?;
+        m.swap(k, pivot);
+        if m[k][k].abs() < 1.0e-9 {
             return None;
         }
-        b = (b.0.min(p.x), b.1.min(p.y), b.2.max(p.x), b.3.max(p.y));
+        for i in (0..n).filter(|i| *i != k) {
+            let f = m[i][k] / m[k][k];
+            for j in k..=n {
+                m[i][j] -= f * m[k][j];
+            }
+        }
     }
-    (b.0 <= b.2).then_some(b)
+    Some((0..n).map(|k| m[k][n] / m[k][k]).collect())
 }
 
-fn dist(a: Point3, b: Point3) -> f64 {
-    let (x, y, z) = (a.x - b.x, a.y - b.y, a.z - b.z);
-    (x * x + y * y + z * z).sqrt()
+fn dot(a: Point3, b: Point3) -> f64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
 }
 
-/// The point of the segment `a`-`b` nearest to `q`.
-fn nearest_on(q: Point3, a: Point3, b: Point3) -> Point3 {
-    let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z - a.z);
-    let l2 = dx * dx + dy * dy + dz * dz;
-    let t = if l2 > 0.0 { (((q.x - a.x) * dx + (q.y - a.y) * dy + (q.z - a.z) * dz) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    Point3::new(a.x + dx * t, a.y + dy * t, a.z + dz * t)
+/// The point `l` from `p` along `n`.
+fn along(p: Point3, n: Point3, l: f64) -> Point3 {
+    Point3::new(p.x + n.x * l, p.y + n.y * l, p.z + n.z * l)
 }
 
 #[cfg(test)]
 #[path = "leave_tight_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "leave_tight_pins.rs"]
+mod pins;
