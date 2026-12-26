@@ -244,7 +244,8 @@ impl Standing {
         let round = self.round_top.filter(|_| way.is_none());
         let Some((grid, origin)) = grid else { return Ok(round) };
         let cols = Columns::of_grid(grid);
-        let on = |x: f64, y: f64| way.is_none_or(|w| w.reaches(x, y, cols.cell()));
+        // A column stands on all of its square: half a diagonal round its middle.
+        let on = |x: f64, y: f64| way.is_none_or(|w| w.reaches(x, y, cols.cell() * std::f64::consts::FRAC_1_SQRT_2));
         let all = (0..cols.ny()).flat_map(|iy| (0..cols.nx()).map(move |ix| (ix, iy)));
         let tops = all.filter(|&(ix, iy)| on(cols.center(ix, iy).x, cols.center(ix, iy).y)).map(|(ix, iy)| cols.top_at(ix, iy));
         let mut top = tops.filter(|z| z.is_finite()).reduce(f64::max);

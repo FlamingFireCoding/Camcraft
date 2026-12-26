@@ -93,7 +93,7 @@ fn a_height_from_before_the_empty_setup_was_read_is_stale_and_does_not_post() {
     assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
 }
 
-/// #8908: the way of the probe is as wide as its body, and a cell more.
+/// #8908: the way of the probe is as wide as its body, and the slack more.
 #[test]
 fn a_way_reaches_what_the_body_of_the_probe_goes_over() {
     let way = Way { from: [-20.0, 0.0], to: [30.0, 0.0], radius: 2.0 };
