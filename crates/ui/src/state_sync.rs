@@ -20,6 +20,7 @@ impl State {
         self.boundary_view.shown = false;
         crate::start_exit_pick::disarm(self);
         crate::hole_pick::disarm(self);
+        crate::contour_tab_pick::disarm(self); // #7882
         self.op_ui.picks = Default::default();
         self.rename_draft = None;
         self.close_model_group_editors();

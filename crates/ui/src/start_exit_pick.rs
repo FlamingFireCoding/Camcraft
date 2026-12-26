@@ -163,6 +163,14 @@ pub fn take(state: &mut State, found: &FeaturePick) {
         return;
     }
     let pick = camcraft_app::path_picks::PathPick::xy(at);
+    // #7882: the kernel takes no start point beside stated tab positions.
+    if role == StartExitRole::Start && !picks.tabs.is_empty() {
+        let next = camcraft_app::path_picks::PathPicks { start: vec![pick], ..picks.clone() };
+        if let Some(why) = crate::contour_tab_pick::start_beside(&next) {
+            *state.status = format!("{kind}: {why}");
+            return;
+        }
+    }
     let list = match role {
         StartExitRole::Start => &mut picks.start,
         StartExitRole::Exit => &mut picks.exit,

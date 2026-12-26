@@ -363,9 +363,16 @@ each closed ring. To put each tab where the job needs it, open **Passes**
 on the Contour page, press **Pick tabs** and click the wall in the viewport
 where each tab must stand. The **Tab positions** group lists each one with
 its model X and Y, to type or to remove; **Add tab position** adds one
-without a click, and **Clear tab positions** spaces the tabs evenly again.
-The **Tab count** is then the number of positions, and **Apply** or
-**Generate** commits them. On MCP, `edit_operation` with
+without a click, and **Clear tab positions** drops them all.
+While positions are stated, the **Tab count** is their number. The first
+position replaces the evenly spaced tabs. When you remove the last one or
+clear the list, the Tab count goes back to what it was before (4 stays 4, 0
+stays 0), and the status line says the number. CamCraft remembers that count
+only until you close the project, and only if the page showed the contour
+without positions. If it does not know the count, **Clear tab positions**
+keeps the number of positions as the Tab count, and removing the last
+position leaves 1. **Apply** or
+**Generate** commits the edits. On MCP, `edit_operation` with
 `"params": { "tab_count": 2, "picks": { "tabs": [[10, -20], [30, 5]] } }`
 states the same (the count must be the number of positions); the project
 file keeps them under `picks.tabs`, and such a file is saved as version 104
@@ -386,7 +393,8 @@ and nothing is cut: off every ring, two tabs that overlap or grow into one,
 a tab longer than its ring, a ring not cut under the tab top, a tab another
 cut cuts into. A start point beside stated positions, a tilted (3+2)
 contour, a DXF sketch source, open runs and **Do not touch** items refuse
-stated positions for now.
+stated positions for now. **Finish in this operation** takes no tabs at all.
+The page names each of these before you generate, except an open run.
 
 **Side Auto on a picked ring** reads the part at the ring's own level. It
 looks just under the top and just over the bottom of the picks' height

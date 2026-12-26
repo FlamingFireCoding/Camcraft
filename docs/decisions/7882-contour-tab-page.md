@@ -11,22 +11,38 @@
   list. The Tab count row is a read-out while positions are stated.
 - The first position replaces the evenly spaced tabs, and the status line
   says how many.
-- Removing the last position leaves a tab count of 1, not 0. **Clear tab
-  positions** keeps the count. An emptied list thus never cuts the part free
-  without a word; the user can still type a count of 0.
+- When the list is empty again (the last Remove, or **Clear tab positions**),
+  the tab count from before the first position comes back: 4 gives 4, 0 gives
+  0. The status line says the number, and for 0 that no tab holds the part.
+  So a contour with the finish sequence and a count of 0, which generated
+  before, generates again.
+- That count is view state of the session (`OpGroups::even_tabs`, by operation
+  name), noted each time the page draws the contour without positions. It is
+  not in the project file, so no saved project changes. For positions that
+  came from a file or MCP before the page was open, the count is not known:
+  Clear then keeps the number of positions, the last Remove leaves 1 (the
+  part stays held), and the status line says which.
 - The click's own point is stored, not the nearest point of a wall. The
   kernel already projects it onto the nearest closed ring within its reach
   and refuses a point that is too far, so there is one law, not two.
 - The pick refuses only what the kernel's door refuses whatever the geometry:
   a start point beside stated tabs, a tilted contour, more than 64 positions,
-  a coordinate out of range. It then changes nothing.
+  a coordinate out of range; and the finish sequence, which `generate.rs`
+  refuses with any tab. It then changes nothing. **Add tab position** has the
+  same refusals and the same status line.
+- The start pick refuses a click while positions are stated, and the Lead in /
+  Lead out group names a typed start point. An exit point is taken.
+- The Tab positions group names a DXF sketch source and 'Do not touch' items
+  beside stated positions; it does not stop the edit. An open run is known
+  only when the contour is planned, so only Generate names it.
 
 **Why a draft, not one command for each click.** The sheet profiles' Pick
 tabs (#5319) stores each click as a command and refuses while the page has
 edits. On the Contour page the start and exit picks already ride the draft;
 a second rule on the same page would surprise. One Apply is one undo step.
 
-**Dropped.** A click on a position to remove it: the rows have a button, and
+**Dropped.** A count of 1 after each emptied list (the first form of this
+slice): it turned 4 tabs into 1, and 0 into 1, without a word. A click on a position to remove it: the rows have a button, and
 two tabs can stand close together. Numbers beside the viewport marks.
 
 **Not in this slice.** DXF sketch sources, open runs, 'Do not touch' and a
