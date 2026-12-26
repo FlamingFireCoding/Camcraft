@@ -227,10 +227,9 @@ fn stamp_full(
     if super::area_sketch::lost_picked_geometry(world, src, params) {
         h.write(b"picked-layer-lost-loop-5609");
     }
-    // #5680: a 3D Pocket that keeps less stock than an operation ahead of
-    // it feeds its links through the skin that operation left, and verify
-    // judges its rapids against that skin. Only those caches read Stale
-    // once; a 3D Pocket with no thicker leave ahead keeps its stamp.
+    // #5680: a 3D Pocket that keeps less stock than an operation ahead of it feeds its links
+    // through the skin that operation left, and verify judges its rapids against that skin. Only
+    // those caches read Stale once; a 3D Pocket with no thicker leave ahead keeps its stamp.
     if !skin_salt.is_empty() && crate::rest::thicker_leave_ahead(world, op_name, params) {
         h.write(skin_salt);
     }
@@ -278,7 +277,8 @@ fn stamp_full(
     super::stamp_8488::write(src, params, &mut h); // #8488: 3D paths on picked faces - the face map of another facet order
     super::stamp_8137::write(params, &mut h); // #8137: every Trochoidal Slot - the cusp law reads the channel width too
     super::stamp_8835::write(params, &mut h); // #8835: a Contour's Helix transition into a new column
-    // #3406: turning the part changes generation and verification (the axial Drill law too): a mode edit invalidates the cache.
+    // #3406: turning the part changes generation and verification,
+    // including the axial Drill law. A mode edit invalidates the cache.
     if crate::part_in_spindle::of(world, setup).is_some() {
         h.write(crate::part_in_spindle::work_kind(world, setup).word().as_bytes());
     }
