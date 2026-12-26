@@ -52,10 +52,11 @@ pub const RING_ARC_REACH: f64 = 2.0 * ARC_FIT_TOL;
 type Read<'p> = (usize, usize, &'p [Point2]);
 
 /// The bow off its own chords up to which an arc is not read, in mm. The
-/// chords stand at most 0.005 mm past the finish surface (the area's
-/// round joins), so with this much more the arc still keeps 0.001 mm of
-/// the verifier's allowance. The arcs of a finely meshed wall end here,
-/// and a level of them costs no verdict.
+/// chords stand about 0.005 mm past the finish surface at most (the
+/// area's round joins; 0.00506 mm is the worst measured), so with this
+/// much more the arc still keeps about 0.001 mm of the verifier's
+/// allowance. The arcs of a finely meshed wall end here, and a level of
+/// them costs no verdict.
 const CLEAR_BOW: f64 = 0.4 * ARC_FIT_TOL;
 
 /// What the verifier reads a level's arcs against.
