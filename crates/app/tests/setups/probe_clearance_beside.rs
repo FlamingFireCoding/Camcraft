@@ -186,7 +186,9 @@ fn with_no_higher_stock_the_clearance_stays() {
 
 /// Each pair of blocks in Setup2 and Setup3, with and without a Setup4 after them:
 /// the clearance is over the highest stock of the simulation, and it is the one
-/// that it was when nothing is higher than the stock that is touched.
+/// that it was when nothing is higher than the stock that is touched. In 3 rows
+/// the clearance of before, 25 over the own block of 25, is on the block of 50
+/// beside it: it stays, as the post does not refuse it (#9272).
 #[test]
 fn the_clearance_is_over_the_stock_of_the_simulation_for_each_pair_of_blocks() {
     let sizes = [[60.0, 60.0, 15.0], B20, [80.0, 80.0, 50.0], [40.0, 40.0, 25.0]];
@@ -206,17 +208,18 @@ fn the_clearance_is_over_the_stock_of_the_simulation_for_each_pair_of_blocks() {
             let highest = if second[0] > own[0] { second[2] } else { real };
             // The heights of the operation start from the block of Setup3.
             let declared = own[2];
+            let goes = if declared + OVER < highest { highest + OVER } else { declared + OVER };
             let got = path_of(&world, &mut h);
             let sim = incoming(&world, last).map(|b| b.max[2]);
             rows += 1;
-            raised += usize::from(highest > declared);
-            if got != Ok((real, highest.max(declared) + OVER)) || !sim.as_ref().is_ok_and(|top| (top - highest).abs() < 1e-6) {
+            raised += usize::from(goes > declared + OVER);
+            if got != Ok((real, goes)) || !sim.as_ref().is_ok_and(|top| (top - highest).abs() < 1e-6) {
                 bad.push(format!("Setup2 {second:?}, Setup3 {own:?}, Setup4 {after:?}: {got:?}, simulation {sim:?}"));
             }
         }
     }
     assert!(bad.is_empty(), "{} of {rows} rows\n{}", bad.len(), bad.join("\n"));
-    assert_eq!((rows, raised), (48, 9), "the rows, and those with higher stock beside the block");
+    assert_eq!((rows, raised), (48, 6), "the rows, and those that the stock beside the block raised");
 }
 
 /// A clearance that the user set in the stock. The path was raised out of it, and

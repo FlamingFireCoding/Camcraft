@@ -43,12 +43,16 @@ operation. It touches the top of the stock of the setup and sets the work
 offset. Its clearance is 25 mm over the stock that it touches, or the
 clearance that you set when that is higher.
 
-Stock of a setup before it can stand higher beside the block of this setup.
-An example is a small block of its own in the same hold as a higher block.
+Stock that a setup before it cut can stand higher beside the block of this
+setup. An example is a small block of its own in the same hold as a higher
+block that an operation before the probe cut.
 
-- When the clearance is in that stock, or on it, CamCraft raises it to 25 mm
-  over that stock when the path is generated. A clearance that is over all
-  the stock stays as you set it.
+- When the clearance is under the top of that stock, CamCraft raises it to
+  25 mm over that stock when the path is generated. A clearance that is over
+  all the stock, or at the height of its top, stays as you set it.
+- A block of a setup before it counts only when an operation cuts before
+  the probe in the program. With no cut before the probe, CamCraft does not
+  know that block: set a clearance over it yourself.
 - You see the raised height in the path, in the `CLR` column of the setup
   sheet, and in the first rapid of the program. The heights page of the
   operation still shows the clearance that you set.
@@ -58,6 +62,13 @@ An example is a small block of its own in the same hold as a higher block.
   post, and the message names the height of that stock. Set a clearance
   between that stock and the end of the stroke, and generate the probe
   again.
+- The room is counted with the paths that the setup has when the probe is
+  generated. The probe is the first operation of its setup, so at the first
+  generation the operations after it have no path yet. When one of them goes
+  much lower, the Z slide can be too short for both. The post is then
+  refused for the length of the slide, and a second line names the probe,
+  the height of the stock and the height that the probe went to. Generate
+  the probe again: it then keeps the clearance that you set.
 - When you change the machine after the path was generated, the raised
   clearance can be past the Z stroke of the new machine. The post is then
   refused. The message names the probe, the height of the stock and the end

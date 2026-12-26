@@ -1,6 +1,6 @@
 //! #8908: the clearance that the user set for the setup probe. Where it is over the
 //! stock beside the block of the setup, the program goes to it as before. Where it
-//! is in that stock, the probe goes 25 over the stock where the stroke has room.
+//! is under that stock, the probe goes 25 over the stock where the stroke has room.
 //! Gate map: covers app::operation::job, app::rest::standing_stock and app::setup_sheet.
 //! Provenance: our own blocks, our own numbers.
 
@@ -9,6 +9,9 @@ use camcraft_app::commands::{EditOperationParams, LoadMachine};
 
 #[path = "probe_clearance_each_post.rs"]
 mod each_post;
+
+#[path = "probe_clearance_room.rs"]
+mod room;
 
 /// Its Z slide goes 336.55 to each side.
 const LOW_CEILING: &str = "Tormach 770M";
@@ -50,12 +53,13 @@ fn a_clearance_over_the_stock_beside_is_kept() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// The boundary. A program states 0.001 mm or 0.0001 in, so a clearance that is
-/// 1e-6 over the stock is on it.
+/// The boundary. A clearance under the stock goes 25 over it. One that is on the
+/// stock, to 0.002 under it, is one that the post does not refuse: it stays, as
+/// one over the stock does (#9272).
 #[test]
-fn a_clearance_in_the_stock_beside_or_on_it_is_raised() {
+fn a_clearance_under_the_stock_beside_is_raised_and_one_on_it_is_kept() {
     let mut bad = Vec::new();
-    for (z, high) in [(5.0, 75.0), (49.0, 75.0), (50.0 - 1e-6, 75.0), (50.0, 75.0), (50.0 + 1e-6, 75.0), (50.001, 75.0), (50.01, 50.01), (75.0, 75.0), (75.01, 75.01)] {
+    for (z, high) in [(5.0, 75.0), (49.0, 75.0), (49.99, 75.0), (49.997, 75.0), (49.9985, 49.9985), (50.0 - 1e-6, 50.0 - 1e-6), (50.0, 50.0), (50.0 + 1e-6, 50.0 + 1e-6), (50.001, 50.001), (50.01, 50.01), (75.0, 75.0), (75.01, 75.01)] {
         let (world, mut h) = round_the_block(50.0, z, false);
         let got = path_of(&world, &mut h);
         if got != Ok((15.0, high)) {

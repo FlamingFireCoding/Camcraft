@@ -104,6 +104,15 @@ pub(crate) mod room;
 /// The margin of the setup probe over the stock that it touches, mm.
 pub(crate) const OVER_STOCK: f64 = 25.0;
 
+/// The height that the setup probe `op` goes to and the stock that raised it
+/// there (#8908); `None` when no stock beside its block raised it.
+fn raised_over(world: &World, entity: &Entity, op: &Operation, path: &Toolpath) -> Option<(f64, f64)> {
+    let asked = resolve_params(world, op.setup.as_deref(), Some(&op.src), &op.params).ok()?.clearance;
+    let goes = posted_heights(world, entity, op, path).ok()?.clearance;
+    let own = setup_stock::effective_stock_aabb(world, op.setup.as_deref())?.max.z;
+    (goes > asked.max(own + OVER_STOCK) + room::TOUCHES).then_some((goes, goes - OVER_STOCK))
+}
+
 /// Why the setup probe `op` is over the Z stroke, for the operator (#8908): `None`
 /// when the stock did not raise it. A path goes over the stock only where the
 /// stroke of its machine has room, so this one was made for another stroke. A new
@@ -112,15 +121,21 @@ pub(crate) const OVER_STOCK: f64 = 25.0;
 /// `origin_z` is the zero of its work offset, and `hi` the end of the stroke, as
 /// the program states Z.
 pub(crate) fn raised_past_the_stroke(world: &World, entity: &Entity, op: &Operation, path: &Toolpath, origin_z: f64, hi: f64) -> Option<String> {
-    let asked = resolve_params(world, op.setup.as_deref(), Some(&op.src), &op.params).ok()?.clearance;
-    let goes = posted_heights(world, entity, op, path).ok()?.clearance;
-    let own = setup_stock::effective_stock_aabb(world, op.setup.as_deref())?.max.z;
-    if goes <= asked.max(own + OVER_STOCK) + room::TOUCHES || goes - origin_z <= hi {
+    let (goes, top) = raised_over(world, entity, op, path).map(|(goes, top)| (goes - origin_z, top - origin_z))?;
+    if goes <= hi {
         return None;
     }
-    let (goes, top) = (goes - origin_z, goes - OVER_STOCK - origin_z);
     let advice = if hi > top + room::TOUCHES { "set its clearance over that stock and in the stroke, and generate it again" } else { "this machine has no stroke over that stock" };
     Some(format!("its clearance went {OVER_STOCK:.0} over the stock beside its block, which stands to Z{top:.3}: to Z{goes:.3}, and the Z stroke of this machine ends at {hi:.3} - {advice}"))
+}
+
+/// What the setup probe `op` adds to a refusal of the Z slide for its setup
+/// (#8908), when the stock raised it: the room was read from the paths that were
+/// made then, and another path of the setup is lower now. A new path of the probe
+/// is made for the paths of today. `origin_z` is the zero of its work offset.
+pub(crate) fn raised_in_the_span(world: &World, entity: &Entity, op: &Operation, path: &Toolpath, origin_z: f64) -> Option<String> {
+    let (goes, top) = raised_over(world, entity, op, path).map(|(goes, top)| (goes - origin_z, top - origin_z))?;
+    Some(format!("its clearance went {OVER_STOCK:.0} over the stock beside its block, which stands to Z{top:.3}: to Z{goes:.3}, which is part of the Z span of its setup - generate it again"))
 }
 
 /// The heights that the post states for `op`. The setup probe starts over all the
