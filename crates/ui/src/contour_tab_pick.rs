@@ -3,7 +3,7 @@
 //! stock face, edge or corner adds one position, the click's model
 //! `(x, y)`, to the page draft (`picks.tabs`). The tab count is the number
 //! of stated positions, so every edit here keeps the two equal. The count
-//! that the list replaced is kept beside the draft (`OpGroups::even_tabs`) and
+//! that the document last held without a position (`OpGroups::even_tabs`)
 //! comes back when the list is empty again. Apply /
 //! Generate commit the draft through `EditOperationParams`, undoable like
 //! any parameter edit, as the start and exit points of the same page do.
@@ -11,8 +11,8 @@
 //! What a position means stays the kernel's law
 //! (`machining2d::contour_tab_at`): the operation is refused by name at
 //! Generate when a position cannot hold a tab. The pick itself refuses only
-//! what is refused whatever the geometry (a start point or the finish
-//! sequence beside stated tabs, a tilted contour, more than 64 positions, a
+//! what is refused whatever the geometry (a start point, an exit point or the
+//! finish sequence beside stated tabs, a tilted contour, more than 64 positions, a
 //! coordinate out of range), and then changes nothing.
 //!
 //! Provenance: our own viewport pick over general CAM practice (tabs hold a
@@ -21,7 +21,7 @@
 use camcraft_app::geo2d::Point2;
 use camcraft_app::model;
 use camcraft_app::operation::{self, OpParams};
-use camcraft_app::path_picks::{PathPick, PathPicks};
+use camcraft_app::path_picks::{PathPick, PathPicks, PickRole};
 use camcraft_app::pick::FeaturePick;
 use camcraft_app::units;
 
@@ -71,7 +71,7 @@ pub fn collecting(state: &State) -> bool {
 
 /// Each draw of an operation page: a pick whose button is not drawn (the
 /// group folded, another kind) is stopped, never left armed out of sight.
-/// A page without a stated position notes its tab count.
+/// An operation without a stated position has its tab count noted.
 pub(crate) fn settle(state: &mut State) {
     note_even(state);
     if !(matches!(state.op_ui.params, OpParams::Contour { .. }) && state.section_shown(SEC_PASSES)) {
@@ -79,15 +79,27 @@ pub(crate) fn settle(state: &mut State) {
     }
 }
 
-/// Keep the tab count of a contour draft that states no position, for
-/// [`emptied`]: view state of this session, never in the project.
+/// Keep the tab count of the shown contour while the document states no
+/// position for it, for [`emptied`]: view state of this session, never in
+/// the project. The document's count, not the draft's: a draft can be
+/// dropped, and "is back to" must name a count that the operation had.
 fn note_even(state: &mut State) {
-    if let OpParams::Contour { picks, tab_count, .. } = &state.op_ui.params
-        && picks.tabs.is_empty()
-        && state.op_groups.even_tabs.get(&state.op_ui.name) != Some(tab_count)
-    {
-        state.op_groups.even_tabs.insert(state.op_ui.name.clone(), *tab_count);
+    if !matches!(state.op_ui.params, OpParams::Contour { .. }) {
+        return;
     }
+    if let Some(e) = model::find_by_name(&state.world, &state.op_ui.name)
+        && let Some(op) = model::operation_of(&state.world, &e)
+        && let OpParams::Contour { picks, tab_count, .. } = &op.params
+        && picks.tabs.is_empty()
+    {
+        state.op_groups.even_tabs.insert(e, *tab_count);
+    }
+}
+
+/// The count that [`note_even`] kept for the shown operation.
+fn even_of(state: &State) -> Option<u32> {
+    let e = model::find_by_name(&state.world, &state.op_ui.name)?;
+    state.op_groups.even_tabs.get(&e).copied()
 }
 
 /// Why the draft's stated positions are refused whatever the geometry, in
@@ -107,14 +119,22 @@ pub fn refusal(params: &OpParams) -> Option<String> {
     if finish.is_some() {
         return Some("the finish sequence takes no tabs - turn 'Finish in this operation' off, or clear the tab positions and set the Tab count to 0".into());
     }
-    picks.refusal().or_else(|| camcraft_app::machining2d::tab_positions_refusal(*tab_count, picks))
+    picks
+        .refusal()
+        .or_else(|| camcraft_app::machining2d::tab_positions_refusal(*tab_count, picks))
+        .or_else(|| point_beside(picks, PickRole::Exit))
 }
 
-/// Why the start point of `picks` is refused beside its stated tab
-/// positions, in the kernel's words.
+/// Why the start or the exit point of `picks` is refused beside its stated
+/// tab positions; `None` without such a point or without a position.
 #[must_use]
-pub(crate) fn start_beside(picks: &PathPicks) -> Option<String> {
-    camcraft_app::machining2d::tab_positions_refusal(count_of(picks), picks)
+pub(crate) fn point_beside(picks: &PathPicks, role: PickRole) -> Option<String> {
+    if role == PickRole::Start {
+        return camcraft_app::machining2d::tab_positions_refusal(count_of(picks), picks);
+    }
+    // The kernel's `pick_exit` refuses it on any tab count over 0.
+    (!picks.tabs.is_empty() && !picks.exit.is_empty())
+        .then(|| "an exit point is not taken with tabs yet - clear the exit point, or clear the tab positions and set the Tab count to 0".into())
 }
 
 /// What is refused beside stated positions but is not in the parameters:
@@ -152,7 +172,7 @@ pub fn add(params: &mut OpParams, at: Point2) -> Result<Option<u32>, String> {
 }
 
 /// Remove position `k` (0-based); the tab count follows. Removing the last
-/// one brings back `even`, the count before the first position; where it is
+/// one brings back `even`, the last stored count without a position; where it is
 /// not known the count stays 1, so that the part is still held.
 pub fn remove(params: &mut OpParams, k: usize, even: Option<u32>) {
     if let OpParams::Contour { picks, tab_count, .. } = params
@@ -163,7 +183,7 @@ pub fn remove(params: &mut OpParams, k: usize, even: Option<u32>) {
     }
 }
 
-/// Drop every position and bring back `even`, the count before the first
+/// Drop every position and bring back `even`, the last stored count without
 /// one; where it is not known the same number is spaced evenly.
 pub fn clear(params: &mut OpParams, even: Option<u32>) {
     if let OpParams::Contour { picks, tab_count, .. } = params {
@@ -175,7 +195,6 @@ pub fn clear(params: &mut OpParams, even: Option<u32>) {
 /// Add `at` to the draft and say it: a click names what it was `on`, the
 /// page's typed add has none.
 fn add_said(state: &mut State, at: Point2, on: Option<&str>) {
-    note_even(state);
     let label = state.op_ui.params.kind().info().label;
     let replaced = match add(&mut state.op_ui.params, at) {
         Ok(replaced) => replaced,
@@ -202,7 +221,7 @@ pub(crate) fn add_typed(state: &mut State) {
 
 /// The page's **Remove tab position**: position `k` (0-based), said.
 pub(crate) fn remove_said(state: &mut State, k: usize) {
-    let even = state.op_groups.even_tabs.get(&state.op_ui.name).copied();
+    let even = even_of(state);
     remove(&mut state.op_ui.params, k, even);
     let left = state.op_ui.params.path_picks().tabs.len();
     if left == 0 {
@@ -214,21 +233,22 @@ pub(crate) fn remove_said(state: &mut State, k: usize) {
 
 /// The page's **Clear tab positions**, said.
 pub(crate) fn clear_said(state: &mut State) {
-    let even = state.op_groups.even_tabs.get(&state.op_ui.name).copied();
+    let even = even_of(state);
     clear(&mut state.op_ui.params, even);
     emptied(state, even);
 }
 
 /// Say the tab count that an emptied list leaves.
 fn emptied(state: &mut State, even: Option<u32>) {
-    let OpParams::Contour { tab_count, finish, .. } = &state.op_ui.params else {
+    let OpParams::Contour { picks, tab_count, finish, .. } = &state.op_ui.params else {
         return;
     };
     let verb = if even.is_some() { "is back to" } else { "is" };
     let what = match (*tab_count, finish.is_some()) {
         (0, _) => "no tab holds the part",
         (_, true) => "but the finish sequence takes no tabs: set it to 0, or turn 'Finish in this operation' off",
-        (_, false) => "spaced evenly",
+        _ if !picks.exit.is_empty() => "but an exit point takes no tabs: set it to 0, or clear the exit point",
+        _ => "spaced evenly",
     };
     let label = state.op_ui.params.kind().info().label;
     *state.status = format!("{label}: no tab position is stated, the Tab count {verb} {tab_count}, {what} - Apply or Generate to commit");

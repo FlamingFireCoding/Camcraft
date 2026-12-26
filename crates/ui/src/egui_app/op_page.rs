@@ -24,7 +24,7 @@ use crate::state::{CommandKind, State};
 use super::colorvision::text_inks;
 mod actions;
 mod band;
-mod contour_tabs; // #7882
+pub(super) mod contour_tabs; // #7882
 mod groups;
 mod header;
 mod menu;

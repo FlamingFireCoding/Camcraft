@@ -38,6 +38,15 @@ fn set_count(st: &mut State, n: u32) {
     }
 }
 
+/// Store the count `n` in the document, as Apply does, and draw the page.
+fn store_count(st: &mut State, n: u32) {
+    set_count(st, n);
+    let params = st.op_ui.params.clone();
+    st.run(crate::state::CommandKind::EditOperationParams { name: "Contour1".into(), params });
+    st.sync_ops_ui();
+    settle(st);
+}
+
 #[test]
 fn each_click_adds_one_position_and_the_count_follows() {
     let mut st = passes();
@@ -76,7 +85,7 @@ fn an_emptied_list_brings_the_count_before_it_back_and_says_so() {
     for (count, said) in [(4, "the Tab count is back to 4, spaced evenly"), (0, "the Tab count is back to 0, no tab holds the part")] {
         for by_clear in [false, true] {
             let mut st = passes();
-            set_count(&mut st, count);
+            store_count(&mut st, count);
             add_typed(&mut st);
             assert_eq!(st.status.contains("in place of the 4 evenly spaced"), count == 4, "Add says it as the pick does: {}", *st.status);
             add_typed(&mut st);
@@ -105,8 +114,7 @@ fn a_position_that_the_page_did_not_see_added_leaves_a_count_that_is_named() {
 #[test]
 fn a_drawn_page_knows_the_count_before_positions_from_elsewhere() {
     let mut st = passes();
-    set_count(&mut st, 4);
-    settle(&mut st);
+    store_count(&mut st, 4);
     // As a redo or an MCP edit brings them: not through the page.
     add(&mut st.op_ui.params, Point2::new(1.0, 0.0)).expect("taken");
     settle(&mut st);
@@ -117,7 +125,7 @@ fn a_drawn_page_knows_the_count_before_positions_from_elsewhere() {
 #[test]
 fn the_finish_sequence_is_named_and_a_count_beside_it_too() {
     let mut st = passes();
-    set_count(&mut st, 4);
+    store_count(&mut st, 4);
     add_typed(&mut st);
     if let OpParams::Contour { finish, .. } = &mut st.op_ui.params {
         *finish = Some(camcraft_app::machining2d::ContourFinish::DEFAULT);

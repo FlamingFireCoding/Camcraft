@@ -10,6 +10,9 @@ use egui::accesskit::Role;
 use super::*;
 use crate::egui_app::op_tabs::{SEC_LEADS, SEC_PASSES};
 
+#[path = "contour_tab_counts.rs"]
+mod contour_tab_counts;
+
 const TAB_WIDTH: f64 = 6.0;
 
 fn stated(p: &OpParams) -> (u32, Vec<Point2>) {
@@ -108,6 +111,7 @@ fn the_page_lists_edits_removes_and_clears_the_positions() {
         *tab_count = 4;
     }
     h.run_steps(2);
+    commit(&mut h, "Apply");
     let before = draft(&h).0;
     assert!(h.query_by_label("Clear tab positions").is_none(), "nothing to clear yet");
     assert!(h.query_by_label_contains("spaced evenly round each closed ring").is_some());
@@ -220,6 +224,8 @@ fn a_finish_sequence_takes_no_position_and_an_emptied_list_cuts_again() {
     if let OpParams::Contour { tab_count, .. } = &mut h.state_mut().state.op_ui.params {
         *tab_count = 0;
     }
+    h.run_steps(2);
+    commit(&mut h, "Apply");
     set(&mut h, true);
     assert!(h.query_by_label_contains("the Tab count is 0: no tab holds the part").is_some());
     let why = "the finish sequence takes no tabs - turn 'Finish in this operation' off";
@@ -323,9 +329,6 @@ fn a_start_point_is_refused_beside_stated_tabs_by_click_and_named_when_typed() {
     click_viewport(&mut h, px);
     assert_eq!(points_of(&h.state().state.op_ui.params).0, None, "the click is refused");
     assert!(h.state().state.status.contains(why), "{}", *h.state().state.status);
-    press(&mut h, "Pick exit");
-    click_viewport(&mut h, px);
-    assert!(points_of(&h.state().state.op_ui.params).1.is_some(), "an exit point is taken");
     *h.state_mut().state.status = String::new();
     if let OpParams::Contour { picks, .. } = &mut h.state_mut().state.op_ui.params {
         picks.start = vec![camcraft_app::path_picks::PathPick::xy(Point2::new(60.0, 18.0))];

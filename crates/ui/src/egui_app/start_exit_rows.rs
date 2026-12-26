@@ -112,10 +112,9 @@ pub(super) fn trochoidal_end_groups(ui: &mut Ui, u: Unit, a: Point2, b: Point2, 
 /// Both groups, for the closed 2D contour's lead tab.
 pub(super) fn start_exit_groups(ui: &mut Ui, u: Unit, picks: &mut PathPicks) {
     pick_list_group(ui, u, &START, &mut picks.start, Point2::default());
-    if let Some(why) = crate::contour_tab_pick::start_beside(picks) {
-        consequence(ui, &why); // #7882
-    }
+    super::op_page::contour_tabs::beside(ui, picks, PickRole::Start); // #7882
     pick_list_group(ui, u, &EXIT, &mut picks.exit, Point2::default());
+    super::op_page::contour_tabs::beside(ui, picks, PickRole::Exit);
 }
 
 fn pick_list_group(ui: &mut Ui, u: Unit, rows: &PointRows, list: &mut Vec<PathPick>, seed: Point2) {

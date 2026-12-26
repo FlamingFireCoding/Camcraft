@@ -28,10 +28,11 @@ pub fn plan_b(kind: OpType) -> bool {
 pub struct OpGroups {
     open: Vec<(OpType, usize)>,
     seen: Option<(OpType, usize)>,
-    /// #7882: the tab count that each contour, by name, had when its page
-    /// last showed no stated tab position; an emptied list brings it back
-    /// (`contour_tab_pick`). View state too: a re-read draft does not lose it.
-    pub(crate) even_tabs: std::collections::BTreeMap<String, u32>,
+    /// #7882: the tab count that the document last held for each contour
+    /// while it stated no tab position, as its page saw it; an emptied list
+    /// brings it back (`contour_tab_pick`). View state too. Kept by entity,
+    /// not by name: a new operation can take the name of a deleted one.
+    pub(crate) even_tabs: std::collections::BTreeMap<camcraft_app::world::Entity, u32>,
 }
 
 impl Default for OpGroups {

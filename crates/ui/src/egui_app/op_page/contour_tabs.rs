@@ -9,6 +9,7 @@
 //! part in its stock); no vendor material or text.
 
 use camcraft_app::operation::OpParams;
+use camcraft_app::path_picks::{PathPicks, PickRole};
 use egui::Ui;
 
 use crate::contour_tab_pick as pick;
@@ -27,6 +28,14 @@ pub(crate) const CLEAR: &str = "Clear tab positions";
 pub(crate) const EVEN: &str = "none stated: the Tab count tabs are spaced evenly round each closed ring";
 /// The same with a Tab count of 0: nothing is spaced.
 pub(crate) const NONE: &str = "none stated, and the Tab count is 0: no tab holds the part";
+
+/// Under the Start point or the Exit point group: why that point is refused
+/// beside the stated positions.
+pub(in crate::egui_app) fn beside(ui: &mut Ui, picks: &PathPicks, role: PickRole) {
+    if let Some(why) = pick::point_beside(picks, role) {
+        consequence(ui, &why);
+    }
+}
 
 /// Draw the group for a Contour draft; other kinds draw nothing.
 pub(super) fn rows(ui: &mut Ui, state: &mut State) {
@@ -62,7 +71,7 @@ pub(super) fn rows(ui: &mut Ui, state: &mut State) {
             consequence(ui, if none { NONE } else { EVEN });
             return;
         }
-        if small_button(ui, CLEAR).on_hover_text("drop every position: the Tab count is what it was before the first one").clicked() {
+        if small_button(ui, CLEAR).on_hover_text("drop every position: the Tab count goes back to the last one applied without a position").clicked() {
             pick::clear_said(state);
             return;
         }

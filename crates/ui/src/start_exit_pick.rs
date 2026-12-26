@@ -12,6 +12,7 @@
 use camcraft_app::geo2d::Point2;
 use camcraft_app::model;
 use camcraft_app::operation::{self, OpParams};
+use camcraft_app::path_picks::PickRole;
 use camcraft_app::pick::FeaturePick;
 use camcraft_app::units;
 
@@ -163,23 +164,22 @@ pub fn take(state: &mut State, found: &FeaturePick) {
         return;
     }
     let pick = camcraft_app::path_picks::PathPick::xy(at);
-    // #7882: the kernel takes no start point beside stated tab positions.
-    if role == StartExitRole::Start && !picks.tabs.is_empty() {
-        let next = camcraft_app::path_picks::PathPicks { start: vec![pick], ..picks.clone() };
-        if let Some(why) = crate::contour_tab_pick::start_beside(&next) {
-            *state.status = format!("{kind}: {why}");
-            return;
-        }
-    }
-    let list = match role {
-        StartExitRole::Start => &mut picks.start,
-        StartExitRole::Exit => &mut picks.exit,
+    let mut next = picks.clone();
+    let (list, beside) = match role {
+        StartExitRole::Start => (&mut next.start, PickRole::Start),
+        StartExitRole::Exit => (&mut next.exit, PickRole::Exit),
     };
     if let Some(first) = list.first_mut() {
         *first = pick;
     } else {
         list.push(pick);
     }
+    // #7882: the kernel takes neither point beside stated tab positions.
+    if let Some(why) = crate::contour_tab_pick::point_beside(&next, beside) {
+        *state.status = format!("{kind}: {why}");
+        return;
+    }
+    *picks = next;
     let u = state.units();
     *state.status = format!(
         "{kind} {}: ({} {}, {} {}) on '{}' - Apply or Generate to commit",

@@ -366,12 +366,13 @@ its model X and Y, to type or to remove; **Add tab position** adds one
 without a click, and **Clear tab positions** drops them all.
 While positions are stated, the **Tab count** is their number. The first
 position replaces the evenly spaced tabs. When you remove the last one or
-clear the list, the Tab count goes back to what it was before (4 stays 4, 0
-stays 0), and the status line says the number. CamCraft remembers that count
-only until you close the project, and only if the page showed the contour
-without positions. If it does not know the count, **Clear tab positions**
-keeps the number of positions as the Tab count, and removing the last
-position leaves 1. **Apply** or
+clear the list, the Tab count goes back to the last one that you applied
+without a position (4 stays 4, 0 stays 0), and the status line says the
+number. A count that you typed but did not apply does not come back. CamCraft
+remembers the applied count only until you close the project, and only if the
+page showed the contour without positions. If it does not know the count,
+**Clear tab positions** keeps the number of positions as the Tab count, and
+removing the last position leaves 1. **Apply** or
 **Generate** commits the edits. On MCP, `edit_operation` with
 `"params": { "tab_count": 2, "picks": { "tabs": [[10, -20], [30, 5]] } }`
 states the same (the count must be the number of positions); the project
@@ -393,8 +394,9 @@ and nothing is cut: off every ring, two tabs that overlap or grow into one,
 a tab longer than its ring, a ring not cut under the tab top, a tab another
 cut cuts into. A start point beside stated positions, a tilted (3+2)
 contour, a DXF sketch source, open runs and **Do not touch** items refuse
-stated positions for now. **Finish in this operation** takes no tabs at all.
-The page names each of these before you generate, except an open run.
+stated positions for now. **Finish in this operation** and an exit point take
+no tabs at all: beside them the Tab count must be 0. While positions are
+stated, the page names each of these before you generate, except an open run.
 
 **Side Auto on a picked ring** reads the part at the ring's own level. It
 looks just under the top and just over the bottom of the picks' height
