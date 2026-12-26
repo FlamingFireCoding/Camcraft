@@ -20,7 +20,14 @@
 
 use crate::geo2d::{Point2, Region};
 
+use super::arc_proof::ProofTally;
 use super::arcs::{Seg, fit_arcs, fit_arcs_sided};
+
+// #9241: the proof of a sided arc against the wall.
+#[path = "arc_wall_bow.rs"]
+mod arc_wall_bow;
+pub use arc_wall_bow::RING_BOW_LEAVE;
+use arc_wall_bow::proved;
 
 /// The side of a ring walk `w` on which the cutter-centre area `center`
 /// lies (#5440, shared with the 2D rings by #7126): `Some(true)` when the
@@ -49,7 +56,18 @@ pub(crate) fn area_left(center: &Region, w: &[Point2]) -> Option<bool> {
 /// across, and run along another wall with the area on its right. A run
 /// with the area on both sides (an inner ring) keeps its two-sided arc.
 /// Every arc ends on a pass vertex, so the runs chain exactly.
-pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region) -> Vec<Seg> {
+/// #9241: `(diameter, leave)` are the tool's diameter and the radial stock
+/// to leave of the area. Under a leave of less than `RING_BOW_LEAVE`, a
+/// sided arc that is not proved inside the verifier's reading of the wall
+/// goes back to the lines of its vertices (`arc_wall_bow`) and is counted
+/// in `tally` as refused. So does each arc of a run whose chords do not
+/// all have the area on the side that the fit read from the first of
+/// them: that fit can pass a vertex toward the wall by its whole
+/// tolerance.
+pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region, (diameter, leave): (f64, f64), tally: &mut ProofTally) -> Vec<Seg> {
+    let read = leave.is_nan() || leave < RING_BOW_LEAVE;
+    // A closed pass runs on past its seam.
+    let closed = pass.len() > 2 && pass.first() == pass.last();
     let mut out = Vec::new();
     let mut at = 0usize;
     for seg in fit_arcs(pass, tol) {
@@ -58,9 +76,22 @@ pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region) -> Vec<Seg> {
             Seg::Arc { to, .. } => {
                 let end = pass.iter().skip(at + 1).position(|q| q == to).map(|k| at + 1 + k);
                 if let Some(run) = end.and_then(|e| pass.get(at..=e)) {
-                    at += run.len() - 1;
+                    let (from, e) = (at, at + run.len() - 1);
+                    at = e;
                     if let Some(side) = run.windows(2).find_map(|w| area_left(center, w)) {
-                        out.extend(fit_arcs_sided(run, tol, Some(side)));
+                        let sided = fit_arcs_sided(run, tol, Some(side));
+                        if read && run.windows(2).filter_map(|w| area_left(center, w)).any(|other| other != side) {
+                            // The area is not on one side of the whole run:
+                            // the fit's side is not proved for its arcs.
+                            tally.refused += sided.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
+                            out.extend(run.iter().skip(1).map(|q| Seg::Line(vec![*q])));
+                        } else if read {
+                            let before = if from > 0 { pass.get(from - 1) } else { pass.get(pass.len().wrapping_sub(2)).filter(|_| closed) };
+                            let after = pass.get(e + 1).or_else(|| pass.get(1).filter(|_| closed));
+                            out.extend(proved(run, sided, (side, 0.5 * diameter + leave), (before.copied(), after.copied()), &mut tally.refused));
+                        } else {
+                            out.extend(sided);
+                        }
                         continue;
                     }
                 }

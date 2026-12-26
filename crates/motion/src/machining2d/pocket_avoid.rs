@@ -238,7 +238,7 @@ pub(super) fn pocket_avoid_over(
                         return Vec::new();
                     };
                     let walk = match fit {
-                        Some(tol) => ring_fit(pass, tol, &level_center),
+                        Some(tol) => ring_fit(pass, tol, &level_center, (p.tool_diameter, p.stock_to_leave), &mut ProofTally::default()),
                         None => vec![Seg::Line(rest.to_vec())],
                     };
                     let (walk, t) = fillet_corners(&walk, *first, rho, ARC_FIT_TOL, &legal);
@@ -252,7 +252,7 @@ pub(super) fn pocket_avoid_over(
                 passes
                     .iter()
                     .map(|ps| {
-                        let segs = ring_fit(ps, tol, &level_center);
+                        let segs = ring_fit(ps, tol, &level_center, (p.tool_diameter, p.stock_to_leave), &mut proof);
                         proof.arcs += segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
                         segs
                     })

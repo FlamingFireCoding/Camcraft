@@ -105,7 +105,7 @@ pub(super) fn emit_pocket_passes(
         if strategy == PocketStrategy::Adaptive {
             fit_proved(pass, tol, center, &mut proof)
         } else {
-            let segs = ring_fit(pass, tol, center);
+            let segs = ring_fit(pass, tol, center, (p.tool_diameter, p.stock_to_leave), &mut proof);
             proof.arcs += segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
             segs
         }
