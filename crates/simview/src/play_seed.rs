@@ -12,6 +12,9 @@
 //! about another line than the stock's Y0 Z0. The moves on a turned part
 //! are in the part frame, each with its tool axis: the field cuts them as
 //! they are.
+//! A turn of A before the first move of X, Y or Z has no known tool
+//! position (#2224). It is left out and not refused: it cuts nothing, the
+//! next move states its own angle, and the check names its line.
 //! With no part model the seed plays material, not a verdict.
 //!
 //! Provenance: our own mapping over the `check` read path and the

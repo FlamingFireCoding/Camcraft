@@ -490,7 +490,9 @@ alone is a motion too, so the check reads what the tool meets while the part
 turns. The X, Y and Z travel is judged at the program words. The feed and the A
 travel of a turning line are named as not judged, and so are the fixtures and
 the machine model on each move that is not at A0. So a program that turns A
-does not exit 0. A program with many turns takes minutes. An arc, a canned cycle or cutter compensation at an angle
+does not exit 0. A is a straight count of degrees: `A350` to `A10` turns back by
+340 degrees. So a machine file whose A axis states `rollover: true` is refused
+with this option. A program with many turns takes minutes. An arc, a canned cycle or cutter compensation at an angle
 other than 0, and any B or C word, is refused by line.
 
 **A URDF machine model.** `--machine <file.mch>` reads the machine file. When

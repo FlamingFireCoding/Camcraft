@@ -238,3 +238,76 @@ fn a_turn_with_the_tool_still_takes_its_time_in_the_playback() {
     p.transport.advance(1e-4);
     assert_eq!(p.transport.at(), first, "the playhead does not jump over the turn");
 }
+
+#[test]
+fn a_machine_whose_a_rolls_over_is_refused_for_a_continuous_a_only() {
+    let with = |rollover: bool| {
+        let y = r#"{ "id": "y", "name": "Y", "type": "linear", "travel": { "min": -200.0, "max": 200.0 } }"#;
+        let a = format!(r#", {{ "id": "a", "name": "A", "type": "rotary", "axis": [1, 0, 0], "rollover": {rollover} }}"#);
+        let text = std::fs::read_to_string(tree_mch()).expect("the fixture");
+        assert!(text.contains(y), "the Y part of the fixture");
+        tmp(&format!("rollover-{rollover}.mch"), &text.replace(y, &format!("{y}{a}")))
+    };
+    let nc = tmp("rollover.nc", &bar("G1 X20. F600.\n"));
+    let run = |mch: &str, flag: &str| text(&check(&[&nc, "--dialect", "fanuc", "--machine", mch, "--stock", BAR, "--tools", TOOLS, flag, "+X"]));
+    let out = run(&with(true), "--continuous-a");
+    assert!(out.contains("states that its A axis rolls over at 360 degrees") && !out.contains("result:"), "{out}");
+    for (mch, flag) in [(with(false), "--continuous-a"), (with(true), "--indexed-a"), (tree_mch(), "--continuous-a")] {
+        let out = run(&mch, flag);
+        assert!(out.contains("result:") && !out.contains("rolls over"), "{flag}:\n{out}");
+    }
+}
+
+#[test]
+fn a360_stays_a_turned_part_until_a0_is_stated() {
+    // Line 9 goes through the fixture at A360, line 12 at A0.
+    let nc = bar("G0 X-60. Y40. Z-5. A360.\nG0 X25.\nG0 X-60.\nG0 A0.\nG0 X25.\n");
+    let (code, out) = run_with("a360.nc", &nc, &["--continuous-a", "+X", "--start", "0,0,100", "--fixture", "20,35,-20,30,45,0"]);
+    assert_eq!(code, Some(2), "{out}");
+    let hits: Vec<&str> = out.lines().filter(|l| l.starts_with("FAIL") && l.contains("fixture")).collect();
+    assert!(!hits.is_empty() && hits.iter().all(|l| l.contains("line 12") || l.contains("line 13")), "{out}");
+    assert!(out.contains("continuous A: lines 9-10: 2 lines with A held at an angle other than 0"), "{out}");
+}
+
+#[test]
+fn two_turns_past_a_stroke_are_one_finding_in_each_sense() {
+    for sense in ["+X", "-X"] {
+        for a in ["720", "-720"] {
+            let (_, out) = run("wound.nc", &format!("G0 Y250. Z60. A{a}.\nG0 Y0. A0.\n"), sense);
+            assert_eq!((count(&out, "machine limits: line 8:"), count(&out, "machine limits: line 9:")), (1, 1), "{sense} A{a}:\n{out}");
+            let (_, out) = run("wound-inside.nc", &format!("G0 Y150. Z60. A{a}.\nG0 Y0. A0.\n"), sense);
+            assert_eq!(count(&out, "FAIL        machine limits"), 0, "{sense} A{a}:\n{out}");
+        }
+    }
+}
+
+#[test]
+fn an_unknown_position_stays_unknown_across_a_tool_and_an_offset() {
+    let run = |name: &str, between: &str| {
+        let nc = tmp(name, &bar(&format!("G28 G91 Z0.\nG90\n{between}\nG0 A50.\nG0 X0. Y0. Z30. A90.\nG0 A0.\n")));
+        let tools = "T1=10:flute=20:holder=40x50:center-cut,T2=10:flute=20:holder=40x50:center-cut";
+        text(&check(&[&nc, "--dialect", "fanuc", "--stock", BAR, "--tools", tools, "--continuous-a", "+X", "--start", "0,0,100"]))
+    };
+    for (name, between) in [("lost-tool.nc", "T2 M6"), ("lost-offset.nc", "G55")] {
+        let out = run(name, between);
+        assert!(out.contains("reference moves: lines 8, 11, 12:"), "{between}:\n{out}");
+        assert_eq!(count(&out, "FAIL"), 0, "{between}:\n{out}");
+    }
+}
+
+#[test]
+fn an_offset_with_another_y_is_not_judged_at_a_held_angle() {
+    let nc = bar("G0 A90.\nG55\nG0 X0. Y0. Z30.\nG1 X20. F600.\n");
+    let (_, out) = run_with("held-g55.nc", &nc, &["--continuous-a", "+X", "--start", "0,0,100", "--wcs", "G55=0,1,50"]);
+    assert!(out.lines().any(|l| l.starts_with("NOT JUDGED  stock: lines 10-") && l.contains("(G55): cut at A90")), "{out}");
+}
+
+#[test]
+fn the_playback_leaves_out_a_turn_before_the_first_known_position() {
+    let body = bar("").replace("G0 X0. Y0. Z30.\n", "G0 A90.\nG0 X0. Y0. Z30.\nG1 X20. F600.\n");
+    let mut a = window_args("unplaced-seed.nc", "", false);
+    a.program = tmp("unplaced-seed.nc", &body);
+    let s = seed(&a).expect("it plays");
+    assert!(!s.lines.contains(&7) && s.lines.contains(&9), "{:?}", s.lines);
+    assert!(s.index_a.iter().all(|a| *a == 90.0), "the part stands at A90 from the first move: {:?}", s.index_a);
+}

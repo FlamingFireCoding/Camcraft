@@ -87,6 +87,12 @@ pub fn read_inputs(a: &Args) -> Result<Inputs, String> {
     {
         return Err(format!("post {} does not serve the {:?} machine {} (its serves: {:?})", p.name, m.kind, m.name, p.serves));
     }
+    // #2224: the reader counts A in straight degrees, and a wrapped A can turn the short way.
+    if let (true, Some(m)) = (a.continuous_a, &machine)
+        && m.machine.axes.iter().any(|x| x.name.eq_ignore_ascii_case("A") && x.rollover == Some(true))
+    {
+        return Err(format!("--continuous-a: machine {} states that its A axis rolls over at 360 degrees, and A is read as a straight count of degrees", m.name));
+    }
     let dialect = inputs::choose_dialect(a.dialect.as_deref(), post.as_ref())?;
     let dialect_name = dialect.name.clone();
     let job = a.job.as_deref().map(|j| job::load(j, a.setup.as_deref())).transpose()?.map(Arc::new);

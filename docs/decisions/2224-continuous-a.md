@@ -16,7 +16,15 @@ Law"). The maintainer can overturn each point below.
 - **How short.** The tool point stays within 0.005 mm of its true path, and one
   line turns at most 1 degree. The second limit is for the tool, not for its
   point: the axis is held through a line, and a wide tool leans with it. A
-  block of more than 100 000 lines (277 turns) is refused.
+  block of more than 100 000 lines is refused. That is 277 turns up to 131 mm
+  from the A axis. Farther out the lines are shorter, so it is fewer turns.
+- **A is a straight count of degrees.** There is no rollover: `A350` to `A10`
+  turns back by 340 degrees. A control whose A rolls over at 360 can turn by 20
+  degrees there, so the check refuses `--continuous-a` with a machine file that
+  states `rollover: true` for A, as `linuxcnc.cps` refuses such a machine.
+  Dropped: the short way for such a machine. Controls do not agree on it.
+- **`G28` and `G30` with no axis word** at an A angle other than 0 are refused
+  by line. They send each axis home, A also, and that turn has no path here.
 - **An A block is a motion, not an index.** On this axis a turn with the tool
   in the part cuts. So `G1 A720.` is a ring, and it starts no section.
 - **All axes start and end together**, as RS-274 states for `G1`. The same is
@@ -24,8 +32,9 @@ Law"). The maintainer can overturn each point below.
   not know it, as it does not know it for three axes.
 - **The feed.** Under `G93` a move states its speed on the part: the length of
   the block times its F. Under `G94` it states the F word as it stands,
-  because controls do not agree on what F means when A turns. A caller must not
-  read that one as a speed on the part.
+  because controls do not agree on what F means when A turns. In an inch
+  program that is the word times 25.4. A caller must not read it as a speed on
+  the part.
 - **Refused by line, as before:** an arc or a canned cycle at an A angle other
   than 0, cutter compensation while A turns, and all of these under `G93`; `G53
   G1` under `G93`; B and C words; `G43.4`.
@@ -64,7 +73,9 @@ point below.
   stated one time.
 - **No guessed start.** A turn before the first move of X, Y or Z has no known
   tool position. It is named, and it cuts nothing. When the first move turns A
-  also, only its end is judged, and `--start` cannot start it.
+  also, only its end is judged, and `--start` cannot start it. The playback
+  leaves the turn out and does not refuse the program: it cuts nothing, the part
+  stands at its angle for the next move, and the list names the line.
 - **It is slow on many turns.** One short move costs about 15 ms (a release
   build, a bar of 80 x 20 x 20 mm, cells of 0.6 mm), so ten turns take about
   one minute. Almost all of it is the cut of a tilted tool in the stock engine.

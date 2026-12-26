@@ -210,7 +210,9 @@ fn g93_states_the_time_of_its_own_block() {
     assert!((moves_of(&p, 3)[0].0.feed.expect("a feed") - 50.8).abs() < 1e-9);
     // A turn with the tool on the A axis moves no point of the part: no speed, and no refusal.
     let p = ok("G21 G90\nG0 X0 Y0 Z0\nG93 G1 A90. F2.\n");
-    assert!(moves_of(&p, 3).iter().all(|(m, _)| m.feed.is_none()));
+    let still = moves_of(&p, 3);
+    assert_eq!(still.len(), 90, "one short line for each degree");
+    assert!(still.iter().all(|(m, _)| m.feed.is_none()));
 }
 
 #[test]
@@ -279,5 +281,30 @@ fn the_option_opens_only_what_it_names() {
     for (a, b) in a.sections.iter().zip(&b.sections) {
         assert_eq!((&a.toolpath.moves, &a.move_lines), (&b.toolpath.moves, &b.move_lines));
         assert_eq!(a.a_angles.len(), a.toolpath.moves.len());
+    }
+}
+
+#[test]
+fn a_is_a_straight_count_of_degrees_with_no_rollover() {
+    let turn = moves_of(&ok("G21 G90\nG0 X0 Y0 Z20.\nG0 A350.\nG1 A10. F200.\n"), 4);
+    assert_eq!((turn.len(), turn[0].1.from_deg, turn[339].1.to_deg), (340, 350.0, 10.0));
+    assert!(turn.iter().all(|(_, a)| a.to_deg < a.from_deg), "it turns back all the way");
+}
+
+#[test]
+fn a_home_with_no_axis_word_is_refused_while_a_is_turned() {
+    let home = Some(Point3::ZERO);
+    let mut o = turning(false);
+    (o.references.g28, o.references.g30) = (home, home);
+    for continuous_a in [true, false] {
+        let o = ParseOptions { continuous_a, ..o.clone() };
+        for code in ["G28", "G30"] {
+            let read = |body: &str| parse_in_time(&format!("G21 G90 G0 X0 Y0 Z20.\n{body}\n"), &o);
+            let e = read(&format!("G0 A5.\n{code}")).expect_err("A turns home too");
+            assert!(e.line() == 3 && format!("{e}").contains("turns A back from A5"), "{code}: {e}");
+            for good in [format!("G0 A5.\n{code} Z20."), format!("G0 A5.\nG0 A0.\n{code}"), code.to_owned()] {
+                read(&good).unwrap_or_else(|e| panic!("{good:?}: {e}"));
+            }
+        }
     }
 }
