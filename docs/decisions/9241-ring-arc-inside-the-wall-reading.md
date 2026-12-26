@@ -33,9 +33,25 @@ rule is in `machining2d/arc_wall_bow.rs`:
 - Under a radial stock to leave of **0.02 mm** or more no arc is read: the
   leave holds the bow, and the fit is the one of `main`.
 
+- With blended turns (`blend_turns`) the corners of the walk are rounded
+  after the fit. A vertex of an arc that went back to lines is no corner
+  where the walk as fitted had none: a vertex between two lines of one such
+  arc, and an end of it where the arc ran on into its neighbour by less
+  than the corner angle of the rounding (0.5 degrees). Those vertices stay
+  sharp and are not counted as corners (`fillet_corners_except`, the
+  `inner` vertices; `ring_fit_held` names them). A corner arc there would
+  leave stock that the fitted arc did not leave: before this rule was added,
+  up to 0.054 mm more than `main` at a wall point. An end of such an arc
+  that was a corner as fitted is judged by the rounding as before.
+
 The path's arc note counts a held arc with the arcs that "could not be proved
-inside the cutter-centre area". The verifier, its allowance and the fit
-tolerance do not change.
+inside the cutter-centre area", in the keep-out emitter too (an operation
+with "Do not touch" picks, blended or not). The verifier, its allowance and
+the fit tolerance do not change.
+
+A program in which arcs go back to lines has more moves: one line for each
+chord of the arc. Where the wall is meshed finely and many arcs are held, the
+program can be several times as long (the largest seen: 6.4 times).
 
 **Why.** The sided fit bounds the bow of an arc off its chords at the fit
 tolerance, 0.01 mm. That is the whole allowance of the verifier, which then
@@ -101,9 +117,9 @@ twin).
 - An arc round a boss, an arc with a chord past its circle, and an arc
   with chords on both sides that it stands off keep the decision of `main`.
   Where `verify` holds such an arc, the job is held as before.
-- The two calls of the keep-out emitter (`pocket_avoid`: an operation with
-  "Do not touch" picks, and the 2D rest plan) pass the same arguments as the
-  plain emitter, but no pin drives such a job to a held arc.
+- Lines in place of an arc leave up to the fit tolerance (0.01 mm) more
+  stock at a wall point than the arc did: the arc stood that far past its
+  chords, toward the wall.
 - A wall whose mesh stands off the true model by more than the importer
   promised leaves less than 0.010 mm (`model_excess`); such a job can be held
   as on `main`.
@@ -113,6 +129,17 @@ rings in `machining3d/ring_arc_hold.rs`, with the walls and the verifier
 itself. One shared helper for both, with the part's section passed to the 2D
 fit, would replace the bound of this change by a measurement and would cover
 the arcs that this change leaves to `main`.
+
+Two more, each with its own comparison against `main` (not filed):
+
+- The limit "an arc with a chord that lies past its circle stays" is on the
+  safe side and may not be needed: a chord past the circle has both ends
+  past it, and the last limit reads those. Without it more of the jobs that
+  stay held would post. It changes which jobs post, so it is not part of
+  this change.
+- The leave from which nothing is read (0.02 mm) is wider than needed: a
+  budget of 0.007 mm plus the leave would keep arcs that are clear of the
+  wall at a small leave.
 
 **Cost to change later.** Low. The rule is one module of the motion crate
 with its pins, two arguments of `ring_fit`, and one scoped salt. A change of
