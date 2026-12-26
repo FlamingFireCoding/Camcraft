@@ -291,7 +291,7 @@ pub fn adaptive_v2(
             let (plan, said) = match spiral_recipe(&recipe) {
                 // An incomplete plan and each refusal of its steps name the level.
                 Ok(v) => done(v).and_then(|(plan, said)| Ok((steps(&plan, heights, &choice, tool)?, said))).map_err(|e| placed(e, z, &of))?,
-                Err(e) => return Err(refuse(&format!("is refused: at Z{z:.3}{of}, {}", e.text()))),
+                Err(e) => return Err(refuse(&format!("is refused: at Z{z:.3}{of}, {}", told(&e, p.stock_to_leave)))),
             };
             notes.extend(said.into_iter().filter(|n| !notes.contains(n)).collect::<Vec<_>>());
             levels.push((plan, plane));
@@ -375,7 +375,7 @@ fn hold_load<T>(
 
 #[path = "adaptive_v2_outlines.rs"]
 mod outlines;
-use outlines::{outline_of, outlines};
+use outlines::{outline_of, outlines, told};
 
 #[cfg(test)]
 #[path = "adaptive_v2_tests.rs"]

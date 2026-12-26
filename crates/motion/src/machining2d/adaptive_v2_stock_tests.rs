@@ -68,13 +68,42 @@ fn the_stock_to_leave_stays_on_the_wall_of_each_outline() {
 }
 
 /// The stock to leave is the job of the walls moved in by it: the same
-/// moves and the same notes (the load of either is held on its own walls).
+/// moves and the same notes (the load of either is held on its own walls),
+/// for a small stock to leave too.
 #[test]
 fn the_stock_to_leave_is_the_job_of_the_walls_moved_in_by_it() {
-    let moved = Region::new(vec![circle(0.0, 12.0)]).expect("region").offset(-0.5).expect("moved in");
-    let left = plan(0.5, vec![circle(0.0, 12.0)]).expect("planned");
-    let same = plan(0.0, moved.loops().to_vec()).expect("planned");
-    assert_eq!((left.moves, left.notes), (same.moves, same.notes));
+    for leave in [0.5, 0.05] {
+        let moved = Region::new(vec![circle(0.0, 12.0)]).expect("region").offset(-leave).expect("moved in");
+        let left = plan(leave, vec![circle(0.0, 12.0)]).expect("planned");
+        let same = plan(0.0, moved.loops().to_vec()).expect("planned");
+        assert!((left.moves, left.notes) == (same.moves, same.notes), "a stock to leave of {leave}");
+    }
+}
+
+/// The load is read over the true walls, the stricter of the two readings
+/// (`docs/decisions/7801-v2-adaptive-stock.md`). On this small tool that
+/// refuses a job which the reading over the moved walls plans. The overload
+/// is the grid of the measuring stock, not stock in the wall: on a grid of
+/// half the cell the same path reads under the bound over the true walls. The
+/// pin holds the stricter behaviour; a finer grid may lift it, with its proof.
+#[test]
+fn the_load_is_read_over_the_true_walls_where_that_is_stricter() {
+    let (leave, walls) = (0.05, Region::new(vec![circle(0.0, 1.875)]).expect("region"));
+    let mut p = PocketParams { tool_diameter: 1.5, helix_radius: 0.675, optimal_load: 0.25, bottom_z: -0.5, stepdown: 0.5, ..params(leave) };
+    p.links.ramp_angle = 3.0;
+    let run = |p: &PocketParams, w: &Region| adaptive_v2(p, AdaptiveMethod::Spiral, w, &CornerRelief::default()).map_err(|e| e.to_string());
+    let e = run(&p, &walls).expect_err("over the true walls");
+    assert!(e.contains("the moves load the tool to 27.7 %") && e.contains("above the optimal load 25.0 %"), "{e}");
+    p.stock_to_leave = 0.0;
+    let path = run(&p, &walls.offset(-leave).expect("moved in")).expect("over the moved walls");
+    let read = |cells: f64| {
+        let mut spec = crate::quality::QualitySpec::new(p.tool_diameter);
+        spec.cell = p.tool_diameter / cells;
+        let mut stock = crate::quality::stock_for(&walls, p.top_z, p.bottom_z, p.tool_diameter, &spec).expect("stock");
+        crate::quality::measure(&path, &mut stock, &spec).expect("measure").max_load()
+    };
+    let (coarse, fine, bound) = (read(80.0), read(160.0), p.optimal_load * (1.0 + V2_LOAD_TOLERANCE));
+    assert!(coarse > bound && fine < bound, "the grid of the planner {coarse}, half its cell {fine}, bound {bound}");
 }
 
 /// Two round rooms joined by a waist 3 mm wide.
@@ -98,6 +127,11 @@ fn the_stock_to_leave_hides_no_pocket() {
     assert!(e.contains("V2 adaptive does not plan a pocket that the stock to leave splits: lower the stock to leave"), "{e}");
     let e = plan(2.0, vec![circle(-40.0, 11.0), waist()]).expect_err("the second one is split");
     assert!(e.contains("splits (outline 2 of 2): lower the stock to leave"), "{e}");
+    // Room for the outline, not for the tool: the stock to leave is named.
+    let e = plan(6.0, vec![circle(0.0, 9.0)]).expect_err("no room for the tool");
+    assert!(e.contains("use a smaller tool or a larger selection, or lower the stock to leave) (turn"), "{e}");
+    let e = plan(0.0, vec![circle(0.0, 2.9)]).expect_err("no room with no stock to leave");
+    assert!(e.contains("use a smaller tool or a larger selection) (turn"), "{e}");
     // An island stays refused as an island, whatever stock is left.
     let e = plan(0.5, vec![circle(0.0, 15.0), circle(0.0, 4.0)]).expect_err("an island");
     assert!(e.contains("does not plan islands yet"), "{e}");

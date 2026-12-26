@@ -6,6 +6,8 @@
 
 use super::{GenError, geometry, refuse};
 use crate::geo2d::Region;
+use camcraft_pathkernel::recipe_spiral::RecipeRefusal;
+use camcraft_pathkernel::region::EMPTY_CENTER;
 
 /// The outlines of `walls`, each as its own area, in the order of the
 /// loops (#7800), moved in by `leave`, the stock to leave (#7801): the recipe
@@ -25,8 +27,9 @@ pub(super) fn outlines(walls: &Region, leave: f64) -> Result<Vec<Region>, GenErr
     walls.loops().iter().enumerate().map(|(k, l)| moved_in(geometry(Region::new(vec![l.clone()]))?, leave, k, of)).collect()
 }
 
-/// Outline `k` of `of` moved in by `leave`. The move may neither drop the
-/// outline nor split it: no part of the pocket is lost without a word.
+/// Outline `k` of `of` moved in by `leave`. A move that drops the outline or
+/// splits it is refused by name. A dead-end arm that the move closes leaves
+/// one outline and is not named: the tool cannot cut it and leave the stock.
 fn moved_in(outline: Region, leave: f64, k: usize, of: usize) -> Result<Region, GenError> {
     if leave <= 0.0 {
         return Ok(outline);
@@ -37,6 +40,16 @@ fn moved_in(outline: Region, leave: f64, k: usize, of: usize) -> Result<Region, 
         0 => Err(refuse(&format!("leaves no room to cut: the stock to leave fills the pocket{place}"))),
         1 => Ok(left),
         _ => Err(refuse(&format!("does not plan a pocket that the stock to leave splits{place}: lower the stock to leave"))),
+    }
+}
+
+/// The text of a refusal of the recipe. Where the tool does not fit in an
+/// outline that `leave` moved in, a lower stock to leave is a remedy too.
+pub(super) fn told(e: &RecipeRefusal, leave: f64) -> String {
+    let fits_less = leave > 0.0 && e.reason() == EMPTY_CENTER;
+    match e.text().strip_suffix(')') {
+        Some(fix) if fits_less => format!("{fix}, or lower the stock to leave)"),
+        _ => e.text().to_string(),
     }
 }
 

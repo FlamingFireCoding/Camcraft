@@ -10,7 +10,7 @@ use camcraft_app::commands::{GenerateOperation, History, SetStock};
 use camcraft_app::geometry::Point3;
 use camcraft_app::model;
 use camcraft_app::operation::planner_choice::{planner_env_override, set_planner_choice};
-use camcraft_app::operation::{self, Height, HeightReference, OpParams, OpStatus};
+use camcraft_app::operation::{self, Height, HeightReference, OpParams, OpStatus, TOP_STOCK_WARNING};
 use camcraft_app::posting::verification_gate;
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
@@ -109,8 +109,20 @@ fn v2_adaptive_plans_its_levels_from_the_true_stock_top() {
     let most = load(&path, stock_top);
     assert!(most > 0.0 && most <= LOAD * 1.1, "load {most} above the optimal load {LOAD}");
     held_only_as_experimental(&world);
+    // No approach rapid enters the stock, so no note says that one may.
+    assert!(path.notes.iter().all(|n| !n.starts_with(TOP_STOCK_WARNING)), "{:?}", path.notes);
     let old = v1(&world, &mut h);
     assert!(levels(&old).last().is_some_and(|z| *z < stock_top), "the old planner plans it: {:?}", levels(&old));
+}
+
+/// Stock that stands under Top of Part does not lower the ladder: the levels
+/// step from Top of Part, as the operation sets them.
+#[test]
+fn v2_adaptive_keeps_its_levels_from_top_of_part_over_lower_stock() {
+    assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
+    let (world, mut h) = job(0.0, TOP - 1.0, |_| {});
+    let zs = levels(&v2(&world, &mut h).expect("V2 plans lower stock"));
+    assert!(zs.len() == 2 && (zs[0] - FLOOR).abs() < 1e-9 && (zs[1] - (TOP - 2.5)).abs() < 1e-9, "{zs:?}");
 }
 
 /// A cut window that is upside down stays refused under raised stock, and a

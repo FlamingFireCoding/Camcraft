@@ -133,7 +133,7 @@ pub(in crate::operation::generate) fn plan_job(
     if top < bottom {
         return Err(GenError::Invalid("cut top below cut bottom".into()));
     }
-    top = job.links.approach.stock_top.map_or(top, |s| s.max(top));
+    top = ladder_top(top, job.links.approach.stock_top);
     let heights = (job.hl.clearance, job.hl.retract, top, bottom);
     let own = of_params(params, job.d, job.links, heights)?;
     let extras = Extras {
@@ -190,8 +190,10 @@ fn check(i: &Inputs<'_>) -> Result<(), GenError> {
     if e.picks {
         return refuse("does not plan start or exit picks yet");
     }
-    // Stock over the first level is never assumed cleared: `plan_job` starts
-    // the ladder at the stock top, and a job that does not is refused here.
+    // A backstop: stock over the first level is never assumed cleared.
+    // `plan_job` starts the ladder at the stock top (`ladder_top`), so no job
+    // comes here with stock over it today; a change that loses the raise is
+    // refused here, not planned through the stock.
     if e.stock_top.is_some_and(|s| s > i.params.top_z + 1e-6) {
         return refuse("does not plan stock above Top of Part yet: raise Top of Part to the stock top");
     }
@@ -208,4 +210,19 @@ fn plan(i: &Inputs<'_>, walls: &Region) -> Result<Toolpath, GenError> {
     };
     path.notes.push(format!("{V2_EXPERIMENTAL} the path kernel planned this {kind}; it can be shown and simulated, and it cannot be posted"));
     Ok(path)
+}
+
+/// The top that the V2 ladder starts from: Top of Part, or the stock top of
+/// the job where that stands over it. A lower stock top does not lower it.
+/// The Top below stock note reads it too (#7801): no approach rapid of this
+/// ladder comes under the stock top, so the note would not be true.
+fn ladder_top(top: f64, stock_top: Option<f64>) -> f64 {
+    stock_top.map_or(top, |s| s.max(top))
+}
+
+/// The top that the path of `params` was planned from, for that note: the
+/// [`ladder_top`] of the kinds of this module under V2 (`v2`), else `top`.
+pub(in crate::operation::generate) fn noted_top(params: &OpParams, v2: bool, top: Option<f64>, stock_top: Option<f64>) -> Option<f64> {
+    let here = v2 && matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. });
+    if here { top.map(|t| ladder_top(t, stock_top)) } else { top }
 }
