@@ -2,66 +2,91 @@
 
 **What was decided.**
 
-- The machine model poses X and Y at mid-stroke: the table sits centred
-  on the saddle and the saddle mid-stroke on the bed. The `.mch` keeps
-  the travel law of `assets/machines/AGENTS.md`: the full stroke each
-  way (`-L..L`), so a program is judged over the whole stroke and the
-  modeled pose is only the URDF joint zero, never the limit band.
-- Machine Z0 is the top of travel (`safe_retract: 0.0`, as every shipped
-  Tormach file and `vmc.mch`). The work origin sits below machine Z0 on
-  a real set-up, so the Z joint entry's `"zero"` in the `.mch` `urdf`
-  block is the work-origin knob: a set-up states its distance below
-  machine zero there (the check run for this PR uses `--wcs G54=0,400,-580`
-  with the Z joint zero at 0; a `.mch` that bakes in one work origin
-  would refuse every other set-up, so the shipped file states `zero: 0`
-  and the WCS comes from the check's `--wcs`).
+- The machine model (v3) poses the slides at their END-STOP homes, the
+  Haas-VF4-style convention: the saddle sits snug against the column
+  rails (joint 0, y -298..202) and the table at its -X end (joint 0,
+  x -1600..0). The URDF joint bands are single-direction from home
+  (`y_saddle` 0..0.508 m, `x_table` 0..1.27 m, `z_head` -0.635..0).
+- Machine X0/Y0 stay MID-STROKE in program coordinates, so the full
+  `-L..L` program band of the `.mch` travel law stays realizable: the
+  `.mch` `urdf.joints` entries state `sign: -1` (a positive program
+  word slides the member against the joint axis) and `zero: L/2`
+  (X 635.0, Y 254.0 - the joint value at program zero). Z keeps
+  `sign: 1`, `zero: 0`.
+- The spindle stack sits in the front third of the head, its axis at
+  y 92 - about 440 mm of overhang from the column face, a realistic
+  VMC proportion. The tool covers 350 of the table's 400 mm of Y
+  width over the X travel; the uncovered strip is the column-side
+  dead space a real VMC has too.
+- Machine Z0 is the top of travel (`safe_retract: 0.0`, as every
+  shipped Tormach file and `vmc.mch`). The spindle nose bottom is at
+  z 1240 at machine Z0; the work origin is a set-up fact stated
+  through the check's `--wcs` (the validation run puts G54 on the
+  table top 775 mm: `--wcs G54=0,0,-465`) or, in a `.mch` that bakes
+  one in, through the Z joint entry's `"zero"`.
 - The library entry is named "Generic VMC 3-axis (URDF model)" so the
   picker shows both what it is and what makes it different from
   "VMC 3-axis" (the plain default, no URDF).
 - The URDF folder ships inside `assets/machines/generic-vmc/` and needs
   no packaging change: `xtask/src/release_pack.rs` copies
-  `assets/machines` whole (`ASSET_DIRS`), so the URDF and STLs ride the
-  existing staging. Only the `.mch` text is compiled in (`embedded()`),
-  which is the existing law: the URDF and meshes are read from disk
-  beside the `.mch`.
-- `preview.png` ships in the folder: it is the rendered preview of the
-  model, refreshed with the detailed second pass (below). Nothing reads
-  it in code yet; it documents the model for the PR and future machine
-  previews.
+  `assets/machines` whole (`ASSET_DIRS`), so the URDF and meshes ride
+  the existing staging. Only the `.mch` text is compiled in
+  (`embedded()`), which is the existing law: the URDF and meshes are
+  read from disk beside the `.mch`.
+- The collision meshes are exported with a 1.5 mm chord for the
+  cylinders (spindle, flange, nose: about 1.1k triangles instead of
+  ~74k, so the sim's per-move collision checks stay cheap); boxes
+  stay at a fine export since they tessellate exactly.
+- The head box was extended forward to carry the shifted spindle mount
+  (560 mm deep, front face at y 250; the flange sits 18 mm inside it),
+  so the cartridge and flange no longer overhang the head's front face.
+- `preview.png` ships in the folder: the rendered preview of the
+  model. Nothing reads it in code yet; it documents the model for the
+  PR and future machine previews.
 
 **Why.**
 
-- Mid-stroke X/Y gives the collision sweep its worst-case reach in both
-  directions with one pose, and matches the `.mch` travel law (a
-  machine-frame band like `-500..0` refuses legal programs, #457).
+- v2 posed X and Y mid-stroke at machine zero. That home put the
+  spindle (hung near the column face) in front of the table's edge,
+  so at the modeled pose the spindle missed the table, and 40% of the
+  table's Y width could never reach the spindle - a real layout flaw,
+  not a convention choice. v3 moves the homes to the end stops and
+  the spindle stack forward to the head's front third, which covers
+  350/400 mm of table Y and matches how a moving-table VMC is
+  actually laid out.
+- Machine program zero stays mid-stroke because the `.mch` travel law
+  is `-L..L` (a machine-frame band like `-500..0` refuses legal
+  programs, #457); the end-stop homes live in the URDF joints, and
+  the `sign`/`zero` entries are the one bridge between the two
+  conventions.
 - Z0 at top of travel follows the shipped `safe_retract: 0.0` law and
-  keeps the model honest about what the file can know: the file cannot
-  know the work offset, so the work origin is a set-up fact, not a
-  machine fact.
+  keeps the model honest about what the file can know: the file
+  cannot know the work offset, so the work origin is a set-up fact,
+  not a machine fact.
 - The registration itself is one `MACHINES` line plus one `embedded()`
-  line, per `assets/machines/AGENTS.md` "Registering a library machine".
-- The model went through a second, detailed pass before the PR: the six
-  first-pass bodies gained way rails (Y and Z rails on the bed, X rails
-  on the saddle), servo motor housings (column, X nut housing, head), a
-  pendant arm and pendant, a spindle flange and nose, and a table with
-  six T-slots cut in - 19 meshes over the four links (bed, saddle,
-  table, head/spindle). The kinematics, frames, travels and the `.mch`
-  `urdf` block are unchanged, and the detail parts only touch their
-  carrier body at machine zero, so no clearance reading moved (0
-  overlaps; the sim checks pass as before).
+  line, per `assets/machines/AGENTS.md` "Registering a library
+  machine".
+- The model's detail pass (v2) added way rails, servo housings, a
+  pendant, a spindle flange and nose, and a table with six T-slots -
+  19 meshes over the four links. v3 re-exported all of them on the
+  end-stop frames. The detail parts only touch their carrier body at
+  machine zero, so no clearance reading moved (0 overlaps; the sim
+  checks pass as before).
 
 **What was considered and dropped.**
 
 - Baking the G54 work origin into the `.mch` as a `zero` offset:
   dropped, it would tie the machine file to one set-up.
 - A `body` per part (#2591) instead of a URDF: dropped, the URDF block
-  (#3638) is the newer law and `urdf` and per-part `body` refuse together.
+  (#3638) is the newer law and `urdf` and per-part `body` refuse
+  together.
 - Shipping the first-pass six-body model: dropped in favour of the
-  detailed second pass (T-slots, way rails, servo housings, pendant);
-  same kinematics and frames, so the `.mch` and the pins did not move.
+  detailed second pass (T-slots, way rails, servo housings, pendant).
+- v2's mid-stroke homes: dropped for v3's end-stop homes - see Why.
 
 **What it would cost to change later.**
 
-- Re-posing X/Y away from mid-stroke changes the URDF joint zeros only;
-  the `.mch` travel bands do not move. A different Z0 convention changes
-  every stated `zero` and the README's pose section.
+- Re-posing the homes moves every mesh re-export and the joint `zero`
+  values; the `.mch` travel bands and the program-zero convention do
+  not move. A different Z0 convention changes every stated `zero` and
+  the README's pose section.

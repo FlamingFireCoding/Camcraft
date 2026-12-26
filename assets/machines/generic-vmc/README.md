@@ -40,19 +40,23 @@ sits one folder up and points here through its `urdf.file`).
 
 ## Poses and limits
 
-Machine zero (X0 Y0 Z0) is the modeled pose: table centred on the
-saddle, saddle mid-stroke on the bed, head at the top of the Z stroke
-(machine Z0 = top of travel, `safe_retract 0.0`). Program X and Y bands
-are the full stroke each way (`-L..L`, per the `.mch` travel law). Z0 is
-the top of travel: a setup whose work origin sits below machine Z0
-states that distance as the Z joint entry's `"zero"` in the `.mch`
-(e.g. `"Z": { "joint": "z_head", "zero": -580.0 }` for a work origin
-580 mm below machine zero).
+The modeled pose (all joints 0) is the machine's home end: saddle snug
+against the column way-rails, table at the -X end of its slide, head at
+the top of the Z stroke (machine Z0 = top of travel, `safe_retract 0.0`).
+At home the spindle axis (x 0, y 92) sits over the table with a ~440 mm
+overhang from the column face, as on a real VMC. Every stroke is
+single-direction from its home end; the `.mch` joint `zero` values place
+machine X0/Y0 at mid-stroke (635 mm / 254 mm), so the default work origin
+sits mid-slide and the whole `-L..L` program band is realizable. Setups
+that move the work origin change the `zero` values (or the WCS), and the
+sim refuses physically-unreachable moves as mechanical limits, like a
+real machine.
 
 Collision facts (computed, at the modeled extreme poses): the saddle
-sweeps its full 508 mm stroke with 12 mm of clearance to the column
-way-rails and 32 mm to the bed edge, staying on its ways at both ends;
-the table keeps at least 380 mm of rail engagement at the ends of its
-1270 mm stroke; the spindle nose at Z -635 reaches 170 mm below the
-table top (775 mm) and is XY-clear of the table by 395 mm; the head
-bottom at Z -635 stays 90 mm above the table top.
+sweeps its full 508 mm stroke clear of the column rails by 12 mm and
+stays on its ways; the table keeps at least 850 mm of rail engagement
+through its 1270 mm stroke; the spindle nose at Z -635 reaches 170 mm
+below the table top (775 mm); the head bottom at Z -635 stays 90 mm
+above the table top. Tool coverage: the spindle axis sweeps the table
+over 350 of its 400 mm Y width and 1270 of its 1600 mm X length — the
+rest is overhang space for clamps and fixtures, as on real machines.
