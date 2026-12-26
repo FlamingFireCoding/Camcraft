@@ -15,6 +15,8 @@
 //! never to rapid into uncut stock. No vendor material.
 
 mod common;
+#[path = "carried_stock_entry/main_links.rs"]
+mod main_links;
 #[path = "carried_stock_entry/pass_links.rs"]
 mod pass_links;
 

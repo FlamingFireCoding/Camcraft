@@ -87,10 +87,9 @@ fn run(world: &World, h: &mut History, p: OpParams) -> (f64, Vec<String>) {
         .map(|m| m.from.z.min(m.to.z))
         .fold(f64::INFINITY, f64::min);
     let carried = tp.path.notes.iter().any(|n| n.starts_with(CARRIED_STOCK_NOTE));
-    // A path that lifts only to clearance has no link to raise.
-    if low < CLEARANCE {
-        assert_eq!(carried, low >= STOCK, "the carried top is said where the links rise over it: {:?}", tp.path.notes);
-    }
+    // Where the entry reads the carried top, the links are over it. Where only
+    // a link crossed under the stock, the entry is as before and nothing is said.
+    assert!(!carried || low >= STOCK, "the carried top is said and a link is under it: {:?}", tp.path.notes);
     (low, wrong)
 }
 

@@ -68,13 +68,18 @@ impl Motion {
 
 /// Post the entry arm of a pass start inside a level, from the pass link's
 /// `plane` (`arm(b, from, plane)` plans it from the height `from`). Over
-/// carried stock the plane is raised (#8946), and an arm that fits from the
-/// retract plane may not fit from there. Then, where the arm from the retract
-/// plane stands down less and its start is over a column this path already
-/// cut (`plunge_law`: its core by one cut, or its full disc by several), the
-/// tool feeds down that open column and flies that arm. Where the column is not cut, the
-/// raised arm's own stand-in or refusal stands: never a rapid, and never an
-/// unasked dive, into the carried stock.
+/// carried stock the plane is raised (#8946), and an arm planned from there
+/// is not the arm of the retract plane: it can stand down where that one
+/// fits, now or at a later link. So the raised link never stands down more
+/// than the link of the retract plane did:
+/// - where the arm from the retract plane stands down no more, and its start
+///   is over a column this path already cut (`plunge_law`: its core by one
+///   cut, or its full disc by several), the tool crosses over the stock,
+///   feeds down that open column and flies that arm;
+/// - where that column is not cut, the raised arm stands, through the stock;
+/// - where the raised arm stands down more, the link is the one of before,
+///   move for move: down the column the tool came up, over at the retract
+///   plane. Never a new stand-in, dive or refusal.
 pub(super) fn push_restart(
     b: &mut PathBuilder,
     l: &Lvl,
@@ -88,23 +93,82 @@ pub(super) fn push_restart(
     let from = over.min(plane);
     let d = arm(b, from, plane);
     let low = over.min(m.low_hop);
-    if plane == m.hop_z && low < from && stand_down(&d) != StandDown::None {
+    if m.links.pass != crate::links::Link::Clearance && plane == m.hop_z && m.low_hop < plane {
         let d0 = arm(b, low, m.low_hop);
-        let s = super::descent::start(&d0, l, leg, m);
-        let open = !plunge_law::into_solid(b, s, low, l.mat_top, m.tool_r()) || plunge_law::disc_cleared(b.moves(), s, low, m.tool_r());
-        if open && stand_down(&d0) < stand_down(&d) {
-            let n0 = b.moves_len();
-            let mut fed = b.clone();
-            fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, plane), None);
-            fed.push(MoveKind::Plunge, Point3::new(s.x, s.y, low), Some(m.links.approach.plunge(m.plunge_feed)));
-            let cuts = super::descent::push(&mut fed, &d0, l, z, low, m);
-            if !rapids_under(&fed, n0, from) && !crosses_prior(&fed, n0, b) {
-                *b = fed;
-                return cuts;
+        if stand_down(&d0) <= stand_down(&d) {
+            let s = super::descent::start(&d0, l, leg, m);
+            if !plunge_law::into_solid(b, s, low, l.mat_top, m.tool_r()) || plunge_law::disc_cleared(b.moves(), s, low, m.tool_r()) {
+                let n0 = b.moves_len();
+                let mut fed = b.clone();
+                fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, plane), None);
+                fed.push(MoveKind::Plunge, Point3::new(s.x, s.y, low), Some(m.links.approach.plunge(m.plunge_feed)));
+                let cuts = super::descent::push(&mut fed, &d0, l, z, low, m);
+                if !rapids_under(&fed, n0, from) && !crosses_prior(&fed, n0, b) {
+                    *b = fed;
+                    return cuts;
+                }
+            }
+            if stand_down(&d0) < stand_down(&d) {
+                b.push(MoveKind::Rapid, Point3::new(leg.x, leg.y, m.low_hop), None);
+                return super::descent::push(b, &d0, l, z, m.low_hop, m);
             }
         }
     }
     super::descent::push(b, &d, l, z, plane, m)
+}
+
+/// What a level link's descent posted: its cuts, how far the arm stood
+/// down, and the XY where it starts.
+pub(super) type Posted = (Cuts, StandDown, Point2);
+
+/// Post the descent of a level link after a lift to `tz` (`post(b, plane)`
+/// plans and posts it from a plane). `low` is the retract plane where the
+/// lift went to a plane raised over carried stock (#8946). As for a pass
+/// start ([`push_restart`]), the raised link never stands down more than the
+/// link of the retract plane did (a named stand-in, a dive into the stock, a
+/// refusal). Where the descent from the retract plane stands down no more and
+/// starts over a column this path already cut, it is that descent: the tool
+/// crosses over the stock and comes down the column, by a rapid under the
+/// full disc of earlier cuts, else at the plunge feed. Where the column is
+/// not cut, the raised descent stands; where that one stands down more, the
+/// link is the one of before, move for move.
+pub(super) fn main_level_link(b: &mut PathBuilder, leg: Point2, tz: f64, low: Option<f64>, m: &Motion, post: impl Fn(&mut PathBuilder, f64) -> Posted) -> Cuts {
+    let mut raised = b.clone();
+    let (cuts, sd, _) = post(&mut raised, tz);
+    let Some(low) = low else {
+        *b = raised;
+        return cuts;
+    };
+    let mut main = b.clone();
+    main.push(MoveKind::Rapid, Point3::new(leg.x, leg.y, low), None);
+    let (main_cuts, main_sd, s) = post(&mut main, low);
+    if main_sd > sd {
+        *b = raised;
+        return cuts;
+    }
+    let disc = plunge_law::disc_cleared(b.moves(), s, low, m.tool_r());
+    if disc || !plunge_law::into_solid(b, s, low, f64::INFINITY, m.tool_r()) {
+        let n0 = b.moves_len();
+        let mut fed = b.clone();
+        fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, tz), None);
+        if disc {
+            fed.push(MoveKind::Rapid, Point3::new(s.x, s.y, low), None);
+        } else {
+            fed.push(MoveKind::Plunge, Point3::new(s.x, s.y, low), Some(m.links.approach.plunge(m.plunge_feed)));
+        }
+        let (fed_cuts, fed_sd, _) = post(&mut fed, low);
+        let sideways = |mv: &crate::cl::Move| mv.kind == MoveKind::Rapid && (mv.to.x != mv.from.x || mv.to.y != mv.from.y) && mv.to.z < tz;
+        if fed_sd == main_sd && !fed.moves().get(n0..).is_some_and(|new| new.iter().any(sideways)) {
+            *b = fed;
+            return fed_cuts;
+        }
+    }
+    if main_sd < sd {
+        *b = main;
+        return main_cuts;
+    }
+    *b = raised;
+    cuts
 }
 
 /// Do the moves posted on `t` after `n0` cross a move of `prior`?

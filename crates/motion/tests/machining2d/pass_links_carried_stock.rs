@@ -365,11 +365,13 @@ fn a_ramp_is_kept_over_a_column_that_several_cuts_opened() {
     assert!(!path.notes.iter().any(|n| n.contains("helix entry instead")), "the asked ramp stands: {:?}", path.notes);
 }
 
-/// Where the column is not open, the ramp that starts under the stock is
-/// not made: to get there the tool would dive into the stock, which nobody
-/// asked for. The op is refused by name, as with the plane set by hand.
+/// Where the column is not open and the entry from the raised plane does
+/// not fit, the link is the one of the retract plane, move for move: the
+/// operation is not refused where it was made before. That link is the old
+/// one, with its rapid under the stock, and the rapid law judges it as
+/// before; no link gets a rapid in the stock that had none.
 #[test]
-fn a_ramp_that_only_fits_from_inside_the_stock_is_refused() {
+fn a_ramp_that_only_fits_from_the_retract_plane_keeps_the_old_link() {
     let part = area(&[&[
         (-7.871, -8.796), (7.871, -8.796), (7.871, 8.796), (1.944, 8.796),
         (1.944, 3.089), (-3.722, 3.089), (-3.722, 8.796), (-7.871, 8.796),
@@ -377,12 +379,10 @@ fn a_ramp_that_only_fits_from_inside_the_stock_is_refused() {
     let mut p = params(PocketStrategy::Zigzag, Entry3D::Ramp, Link::KeepDown, Some(34.8));
     (p.links.level, p.links.transition) = (Link::Clearance, Some(Entry3D::Ramp));
     (p.stepover, p.stepdown) = (1.688, 10.0);
-    let by_hand = PocketParams { retract_z: Some(CLEARANCE), ..p };
-    let (got, want) = (pocket(&part, &p).expect_err("refused"), pocket(&part, &by_hand).expect_err("refused by hand"));
-    assert!(got.to_string().contains("no ramp at the default ramp angle"), "{got}");
-    assert_eq!(got.to_string(), want.to_string());
-    p.links.approach.material_top = None;
-    pocket(&part, &p).expect("with no carried stock the ramp fits");
+    let path = pocket(&part, &p).expect("made, as with the links on the retract plane");
+    assert!(!path.notes.iter().any(|n| n.contains("axial dive") || n.contains("did not fit")), "{:?}", path.notes);
+    let r = rapids(&path, 34.8);
+    assert_eq!((r.n, r.lowest), (2, RETRACT), "two links stay on the retract plane, the deepest {:.3} mm in the stock", r.deepest);
 }
 
 /// Stock at or under the retract plane, or none stated: the links stay on

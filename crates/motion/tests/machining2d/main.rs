@@ -25,6 +25,7 @@ mod generation_cancel_2d;
 mod golden_undercut;
 mod headless_bin;
 mod machining2d;
+mod main_links_carried_stock;
 mod narrow_piece;
 mod overhang_2d;
 mod pass_links_carried_stock;
