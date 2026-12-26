@@ -75,9 +75,11 @@ pub(super) struct Case {
     /// The work zero's X, and what is changed on the machine file.
     pub zero_x: f64,
     pub adjust: fn(&mut camcraft_app::machine::Machine),
+    /// What changes in the document once the program is made.
+    pub after: fn(&flecs_ecs::prelude::World),
 }
 
-pub(super) const FLOW: Case = Case { name: "", kind: Kind::Flow, stub: 40.0, machine: MICROARC, body: false, lean: (0.0, 0.0), shift: 0.0, tip: 0.0, steel: &[], solid: false, heights: (130.0, 15.0), straight: false, zero_x: 0.0, adjust: |_| () };
+pub(super) const FLOW: Case = Case { name: "", kind: Kind::Flow, stub: 40.0, machine: MICROARC, body: false, lean: (0.0, 0.0), shift: 0.0, tip: 0.0, steel: &[], solid: false, heights: (130.0, 15.0), straight: false, zero_x: 0.0, adjust: |_| (), after: |_| () };
 
 /// The twisted bar about X, or Z (`axis` 2), with a closed 24-sided R 3
 /// stub past each end.
@@ -211,6 +213,7 @@ pub(super) fn run(c: &Case, lead: RotaryLead, one: bool) -> Got {
         }
     }
     h.execute(&world, GenerateOperation::new(&world, "OP").unwrap_or_else(|e| panic!("{} {lead:?}: {e}", c.name)));
+    (c.after)(&world);
     let e = model::find_by_name(&world, "OP").expect("op");
     let path = model::toolpath_of(&world, &e).unwrap_or_else(|| panic!("{} {lead:?}: generated", c.name)).path;
     let struck = posting::verification_report(&world).problems.iter().map(ToString::to_string).filter(|p| p.contains("fixture")).count();

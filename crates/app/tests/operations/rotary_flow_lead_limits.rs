@@ -11,11 +11,18 @@
 //! - beside a chuck: no program comes nearer than the clearance warning
 //!   threshold where lead-off does not.
 //!
+//! That holds for the document the program is made in. A threshold raised
+//! later leaves the program as it is: it posts, and the report warns.
+//!
 //! Provenance: our own fixtures over our own commands and machine files;
-//! the jobs are the round 7 pre-review's.
+//! the jobs are the pre-reviews' of rounds 7 and 8.
 
+use camcraft_app::commands::History;
+use camcraft_app::fixture_clearance::SetFixtureClearanceThreshold;
 use camcraft_app::machine::Machine;
+use camcraft_app::model;
 use camcraft_app::multiaxis::RotaryLead;
+use camcraft_app::operation::{OpStatus, status_of};
 
 use super::rotary_flow_lead_beside::{ARC, ARC3, Case, FLOW, GRBL, Got, LINE, LINE6, MILLTURN, TILT, run};
 use crate::common::rotary_bar::Kind;
@@ -103,7 +110,10 @@ fn no_lead_comes_under_the_clearance_threshold_where_lead_off_does_not() {
     };
     let grbl = Case { name: "Flow on Grbl", stub: 10.0, machine: GRBL, heights: (60.0, 12.0), steel: &[([-86.0, -22.296, -22.296], [-22.691, 22.296, 22.296], false)], ..FLOW };
     let arc3 = Case { name: "a 3 mm arc", solid: true, steel: &[([-76.0, -19.868, -19.868], [-22.024, 19.868, 19.868], false)], ..GUIDED };
-    for (c, leads) in [(shank, &[ARC, LINE][..]), (grbl, &[ARC3]), (arc3, &[ARC3])] {
+    // The round 8 pre-review's: the housing alone comes to 0.042 mm of a
+    // fixed block that lead-off's stays 0.700 mm off.
+    let housing = Case { name: "the housing at a fixed block", body: true, heights: (130.0, 22.0), steel: &[([56.7, -200.0, 60.0], [300.0, 200.0, 105.0], true)], ..GUIDED };
+    for (c, leads) in [(shank, &[ARC, LINE][..]), (grbl, &[ARC3]), (arc3, &[ARC3]), (housing, &[RotaryLead::TangentArc { radius: 0.7 }])] {
         for (lead, on) in leads.iter().zip(beside(&c, leads).1) {
             assert!(noted(&on, "under the 0.500 mm clearance threshold") > 0, "{} {lead:?}: {:#?}", c.name, on.notes);
         }
@@ -112,4 +122,29 @@ fn no_lead_comes_under_the_clearance_threshold_where_lead_off_does_not() {
     let far = Case { name: "a chuck 14 mm off", steel: &[([-76.0, -26.16, -26.16], [-34.0, 26.16, 26.16], false)], ..shank };
     let on = &beside(&far, &[ARC]).1[0];
     assert!(noted(on, "the workholding") == 0 && on.written() > 0, "{:#?}", on.notes);
+}
+
+/// The threshold goes from 0.5 mm to 3 mm once the program is made.
+fn raised(world: &flecs_ecs::prelude::World) {
+    History::default().execute(world, SetFixtureClearanceThreshold::new(world, None, Some(3.0)).expect("threshold"));
+    let op = model::find_by_name(world, "OP").expect("op");
+    assert_eq!(status_of(world, &op), OpStatus::Ok, "the op does not read as stale");
+}
+
+/// A lead that only comes nearer than a threshold raised later is not
+/// refused: the program posts as it was made and the report warns, where
+/// lead-off's (3.4 mm off) has no warning. Generated again it is held.
+#[test]
+fn a_threshold_raised_after_the_program_is_made_warns_and_does_not_refuse() {
+    let made = Case { name: "a chuck past the end", solid: true, heights: (60.0, 22.0), steel: &[([23.4, -26.0, -26.0], [83.4, 26.0, 26.0], false)], ..GUIDED };
+    let line = RotaryLead::TangentLine { length: 3.0 };
+    let fresh = &beside(&made, &[line]).1[0];
+    assert!(fresh.near.is_empty() && fresh.written() > 0, "clear at 0.5 mm: {:#?}", fresh.near);
+    let stale = Case { after: raised, ..made };
+    let off = run(&stale, RotaryLead::None, false);
+    assert!(off.posted.is_ok() && off.near.is_empty(), "lead-off: {:?} {:#?}", off.posted, off.near);
+    let on = run(&stale, line, false);
+    on.posted.as_ref().unwrap_or_else(|e| panic!("it posts: {e}"));
+    assert_eq!((on.struck, &on.moves), (0, &fresh.moves), "the program it was");
+    assert!(on.near.len() == 1 && on.near[0].contains("0.87"), "and the report warns: {:#?}", on.near);
 }

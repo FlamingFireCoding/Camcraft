@@ -47,10 +47,11 @@ pub(in crate::operation) struct LeadLaw {
 
 /// Whether a lead that comes within `lead` mm of a fixture is too near to
 /// it, where lead-off comes within `off` there (`None`: not known), under
-/// the clearance warning `threshold`: a lead brings the tool under the
-/// threshold only where lead-off is under it already, and no nearer.
-/// This one function is the user's ruling of 2026-12-26 on #8652: no new
-/// clearance warning; nearer than lead-off over the threshold is no fault.
+/// the clearance warning `threshold`. The user's ruling of 2026-12-26 on
+/// #8652: no new clearance warning; nearer than lead-off over the threshold
+/// is no fault. The rest is our reading, not the ruling: where lead-off is
+/// under the threshold already, a lead may stand as near as it, not nearer.
+/// This one function is the whole rule.
 fn too_near(lead: f64, off: Option<f64>, threshold: f64) -> bool {
     /// Float dust between two reads of one distance, mm.
     const SAME: f64 = 1e-6;

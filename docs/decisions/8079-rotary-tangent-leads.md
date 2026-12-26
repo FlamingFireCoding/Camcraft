@@ -131,6 +131,8 @@
   **The user's ruling on #8652, 2026-12-26**: a lead is kept only if it
   raises no clearance warning that lead-off does not raise, by the 0.5 mm
   threshold; "never nearer than lead-off" was considered and is not wanted.
+  Our reading, not the ruling: where lead-off is under the threshold there
+  already, a lead may stand as near as lead-off does, and not nearer.
   **The machine's travel** (round 8). A lead whose moves leave the travel of
   a linear axis is not written; the moves are read by the machine check's
   own function (`machine::OpLimits`, `judge_path`), which on a lathe is its
@@ -165,11 +167,15 @@
   is written where the gate's law finds it clear of the chuck.
   Not covered here, as the world changes after the program is made: the
   op's stamp does not carry the workholding, as for every kind (the M2.3
-  law), so a clamp moved later, or a clearance threshold raised later, is
-  the live gate's to judge; and a later operation of the same setup that
-  widens the setup's reach to within a few mm of a slide's full length can
-  hold a program whose leads were judged before it. The gate then refuses by
-  name, and generating the op again clears it. (A posed program cannot be
+  law), so after a clamp is moved or the clearance threshold is raised the
+  op does not read as stale. A lead that then strikes, or leaves the travel
+  or the slide, is refused by name. **A lead that only comes nearer than the
+  threshold posts, and the clearance report shows a warning**, until the op
+  is generated again (a chuck 3.400 mm off lead-off, the threshold raised
+  from 0.5 to 3 mm: a 3 mm line posts at 0.875 mm, with a warning; a test
+  pins it). A later operation of the same setup that widens the setup's
+  reach to within a few mm of a slide's full length can also hold a program
+  whose leads were judged before it. Generating the op again clears each. (A posed program cannot be
   patterned, so there are no copies to judge.) The gate also grows its boxes
   by the smoothing deviation a kind asks for (#5773); these two kinds ask
   for none, which a
@@ -223,9 +229,11 @@
   "Lead in/out" drop-down: None, Tangent arc, Tangent line, Half circle,
   in that order (issue rule 3: the tangent arc is offered first after
   None). A shape picked after another keeps the size set.
-- **Flat end mill and bull nose.** Both kinds already refuse any pass lead
-  with a flat or bull-nose tool by name (the shaped seats); the new shapes
-  are refused the same way, with no new code.
+- **Inputs that take no lead.** Both kinds refuse any pass lead with a flat
+  end mill or a bull nose (the shaped seats) and on a stepdown; Rotary Flow
+  also with a stock to leave. The half circle is refused there by name, as
+  before. With a tangent arc or line the net (above) gives lead-off's
+  program, with a note that carries that reason.
 - **Rotary Parallel and Rotary Contour.** Their posed lead
   (`rotary_lead_posed`, #7479 slice A) plans the half circle only, so the
   new shapes are refused at their door by name ("pick Half circle"),

@@ -200,6 +200,18 @@ fn each_part_of_the_tool_is_measured_to_each_fixture_beside_lead_off_s_own_move(
         assert!(read(0.5, 2.801, 1.0).is_some_and(|w| w.contains("within 0.499 mm")), "0.499 mm");
         assert_eq!(read(0.5, 2.799, 1.0), None, "0.501 mm, though lead-off keeps 2.3 mm");
     }
+    // The holder and the spindle housing, each alone beside a block 0.3 mm
+    // past its own radius at the lead's far end.
+    let band = &holder.bands[0];
+    for (r, above, housing) in [(band.r, band.above, None), (40.0, holder.top, Some((40.0, 100.0)))] {
+        let block = [FixtureBox { min: p3(3.3 + r, -10.0, 15.0 + above), max: p3(20.0 + r, 10.0, 20.0 + above) }];
+        for steel in [(&block[..], &[][..]), (&[][..], &block[..])] {
+            let law = law(0.5);
+            let g = LeadGate { spindle: housing, law: Some(&law), ..gate((&geom, &holder), steel, x) };
+            assert!(g.strikes(&to(3.0), &to(1.0)).is_some_and(|w| w.contains("within 0.300 mm")), "R {r}: {:?}", g.strikes(&to(3.0), &to(1.0)));
+            assert_eq!(g.strikes(&to(2.0), &to(1.0)), None, "R {r}: 1.3 mm left");
+        }
+    }
     // On the spindle's C the clearance report measures no fixed steel: the
     // gate's own check reads it, grown by the threshold.
     let line = Axis { origin: p3(0.0, 0.0, 0.0), dir: p3(0.0, 0.0, 1.0) };

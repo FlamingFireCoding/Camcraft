@@ -181,20 +181,23 @@ fn a_leaned_or_shifted_pass_takes_leads_that_keep_the_join_pose() {
 /// #6762 part 1b x #7470 / #7409: a lead is not yet proved on a
 /// stepdown level (its start and arc are read against the part, not the
 /// level's stock or floor) nor, end to end through the operation, with a
-/// stock to leave, so each combination is refused by name, never written
-/// unproved and never dropped in silence (#7839 lifts it); the same op
-/// with the lead off generates. Since the port onto #8018's reader the
+/// stock to leave, so it is never written unproved and never dropped in
+/// silence (#7839 lifts it): the half circle is refused by name, and a
+/// tangent arc or line (#8079) gives lead-off's program, move for move,
+/// with a note that carries the same reason. The same op with the lead off
+/// generates. Since the port onto #8018's reader the
 /// refusal stands in the operation (`generate/flow_lead.rs`), not in the
 /// kernel, whose own pins drive a lead with a leave and a stepdown.
 #[test]
-fn the_lead_with_a_stepdown_or_a_stock_to_leave_is_refused_by_name() {
+fn the_lead_with_a_stepdown_or_a_stock_to_leave_is_refused_or_left_off_by_name() {
     let cases = [
         (0.0, Some(1.0), "is not proved on a stepdown level"),
         (0.3, Some(1.0), "is not proved on a stepdown level"),
         (0.3, None, "is not proved with a stock to leave"),
     ];
     for (s, step, why) in cases {
-        for lead in [RotaryLead::Tangential { radius: 0.5 }, RotaryLead::None] {
+        let mut off = Vec::new();
+        for lead in [RotaryLead::None, RotaryLead::Tangential { radius: 0.5 }, RotaryLead::TangentArc { radius: 0.5 }, RotaryLead::TangentLine { length: 0.5 }] {
             let world = world_with(lead);
             let e = model::find_by_name(&world, "OP").expect("op");
             let mut op: Operation = model::operation_of(&world, &e).expect("operation");
@@ -206,9 +209,42 @@ fn the_lead_with_a_stepdown_or_a_stock_to_leave_is_refused_by_name() {
                     let e = e.to_string();
                     assert!(e.contains("Rotary Flow: the tangential lead") && e.contains(why), "s {s} step {step:?}: {e}");
                 }
-                (Ok(_), RotaryLead::None) => {}
+                (Ok((path, _)), RotaryLead::None) => off = path.moves,
+                (Ok((path, _)), RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) => left_off(&path, &off, lead, why),
                 (got, _) => panic!("s {s} step {step:?} lead {lead:?}: {:?}", got.map(|(p, _)| p.notes)),
             }
+        }
+    }
+}
+
+/// `path` is lead-off's program, its moves `off`, and one note says that no
+/// lead is written, and `why`.
+fn left_off(path: &Toolpath, off: &[Move], lead: RotaryLead, why: &str) {
+    assert!(!off.is_empty() && path.moves == off, "{lead:?}: lead-off's moves");
+    let no = format!("no {} lead is written, the program is the one with the lead off", lead.name());
+    assert_eq!(path.notes.iter().filter(|n| n.contains(&no) && n.contains(why)).count(), 1, "{lead:?}: {:#?}", path.notes);
+}
+
+/// #8079 x #7523: a flat end mill or a bull nose takes no pass lead. The
+/// half circle is refused by name; a tangent arc or line gives lead-off's
+/// program, with a note that carries the same reason.
+#[test]
+fn a_flat_or_bull_nose_tool_refuses_the_half_circle_and_leaves_a_tangent_lead_off() {
+    const WHY: &str = "is not proved for a flat or bull-nose tool yet";
+    for tool in ["EM-0600-4FL", "BB-0600-R1"] {
+        let made = |lead| {
+            let world = world_with(lead);
+            let t = catalog().into_iter().find(|(n, _)| *n == tool).map(|(_, t)| t).expect("catalog tool");
+            History::default().execute(&world, AddTool::new(&world, tool, t).expect("tool"));
+            let mut op: Operation = model::operation_of(&world, &model::find_by_name(&world, "OP").expect("op")).expect("operation");
+            op.tool = tool.into();
+            camcraft_app::operation::generate(&world, &op, "OP").map(|(p, _)| p).map_err(|e| e.to_string())
+        };
+        let off = made(RotaryLead::None).unwrap_or_else(|e| panic!("{tool}: lead-off generates: {e}"));
+        let e = made(RotaryLead::Tangential { radius: 0.5 }).expect_err("the half circle is refused");
+        assert!(e.contains(WHY), "{tool}: {e}");
+        for lead in [RotaryLead::TangentArc { radius: 0.5 }, RotaryLead::TangentLine { length: 0.5 }] {
+            left_off(&made(lead).unwrap_or_else(|e| panic!("{tool} {lead:?}: {e}")), &off.moves, lead, WHY);
         }
     }
 }

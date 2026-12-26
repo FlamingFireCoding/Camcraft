@@ -1,12 +1,14 @@
-//! The Rotary Flow operation's refusal of a tangential lead together with
-//! a stepdown or a stock to leave (#6762 part 1b, until #7839).
+//! The Rotary Flow operation's refusal of a pass lead together with a
+//! stepdown or a stock to leave (#6762 part 1b, until #7839). It refuses
+//! the op with a half circle; with a tangent arc or line the net
+//! (`lead_net`, #8079) gives lead-off's program and a note with the reason.
 //!
 //! Provenance: our own composition; no vendor material consulted.
 
 use crate::machining2d::GenError;
 use crate::multiaxis::RotaryLead;
 
-/// Refuses, by name, a tangential `lead` on a stepdown level (`stepped`)
+/// Refuses, by name, a `lead` of any shape on a stepdown level (`stepped`)
 /// or with a stock to leave `s` above 0. The lead's tool column reads
 /// the whole tool along it, grown by the leave (#8018), but neither
 /// combination is proved end to end through this operation: a level's
