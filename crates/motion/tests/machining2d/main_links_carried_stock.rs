@@ -171,3 +171,72 @@ fn programs_that_were_made_from_the_retract_plane_are_made_over_the_stock() {
         assert_kept(what, &area(outline), ask, *center_cutting);
     }
 }
+
+/// The moves straight down that end under the carried top, by kind.
+fn downs(path: &Toolpath, carried: f64, kind: MoveKind) -> usize {
+    path.moves.iter().filter(|m| m.kind == kind && m.from.x == m.to.x && m.from.y == m.to.y && m.to.z < m.from.z && m.to.z < carried).count()
+}
+
+/// A level link comes down by a rapid only where the path has cut the whole
+/// disc of the tool. Where it has cut the core of the column and not all
+/// of the disc, the tool feeds down from over the stock: here one link of
+/// the three. Without the core the link would stay on the raised plane and
+/// lose the entry of the retract plane.
+#[test]
+fn a_level_link_feeds_down_a_column_that_is_not_cut_to_the_full_disc() {
+    let part = area(&[(-3.699, -13.859), (14.342, 0.258), (3.699, 13.859), (-14.342, -0.258)]);
+    let ask = Ask { tool: 3.0, stepover: 1.053, stepdown: 3.0, height: 5.0, links: (Link::KeepDown, Link::Clearance), entry: (Entry3D::Ramp, Some(Entry3D::Arc)), carried: 34.8, frame: (25.0, 15.0, 25.2, 35.0), blend: false };
+    let path = assert_kept("a column cut in part", &part, &ask, true);
+    let fed = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge && m.from.z == 35.0 && m.to.z == 25.2).count();
+    assert_eq!(fed, 1, "one link feeds down from the clearance plane to the retract plane");
+    assert_eq!((downs(&path, 34.8, MoveKind::Rapid), downs(&path, 34.8, MoveKind::Plunge), path.moves.len()), (4, 3, 201));
+}
+
+/// A pass link of Offset rings round an island, with a Helix entry: the
+/// helix of the retract plane fits where the ring ahead has cut its start,
+/// so the tool crosses over the stock, feeds down that column to the
+/// retract plane and takes that helix. Without the open column the entry
+/// is planned from the raised plane and the path is another one.
+#[test]
+fn a_pass_link_takes_the_helix_of_the_retract_plane_over_an_open_column() {
+    let ring = |p: &[(f64, f64)]| Loop::new(p.iter().map(|&(x, y)| Point2::new(x, y)).collect()).expect("ring");
+    let part = Region::new(vec![ring(&[(-18.0, -15.0), (18.0, -15.0), (18.0, 15.0), (-18.0, 15.0)]), ring(&[(-5.0, -5.0), (-5.0, 5.0), (5.0, 5.0), (5.0, -5.0)])]).expect("area");
+    let ask = Ask { tool: 4.0, stepover: 2.0, stepdown: 5.0, height: 0.5, links: (Link::Clearance, Link::Retract), entry: (Entry3D::Helix, None), carried: 32.0, frame: (25.0, 15.0, 27.0, 35.0), blend: false };
+    let path = assert_kept("rings round an island", &part, &ask, true);
+    let fed: Vec<_> = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge && m.from.z == 32.5 && m.to.z == 27.0).map(|m| (m.to.x, m.to.y)).collect();
+    assert_eq!(fed, [(15.7, -9.0)], "the link feeds down the cut column to the retract plane");
+    assert_eq!((downs(&path, 32.0, MoveKind::Rapid), downs(&path, 32.0, MoveKind::Plunge), path.moves.len()), (1, 4, 226));
+}
+
+/// A pass link Clearance is planned from the clearance plane, as it was:
+/// with stock so high that the raised plane is the clearance plane, no link
+/// of a Zigzag pocket takes the entry of the retract plane.
+#[test]
+fn a_clearance_pass_link_is_planned_from_the_clearance_plane() {
+    let part = area(&[(-20.0, -15.0), (20.0, -15.0), (20.0, 15.0), (2.0, 15.0), (2.0, -9.0), (-15.0, -9.0), (-15.0, 15.0), (-20.0, 15.0)]);
+    let ask = Ask { tool: 4.0, stepover: 2.0, stepdown: 5.0, height: 0.5, links: (Link::Clearance, Link::Clearance), entry: (Entry3D::Helix, None), carried: 34.8, frame: (25.0, 15.0, 27.0, 35.0), blend: false };
+    let mut p = params(&ask, true);
+    p.strategy = PocketStrategy::Zigzag;
+    let path = pocket(&part, &p).expect("made");
+    let fed = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge && m.from.z == 35.0 && m.to.z == 27.0).count();
+    assert_eq!((fed, rapids(&path, 34.8, 4.0).0), (0, 0), "a link feeds down to the retract plane, or a rapid is in the stock");
+}
+
+/// A pass link round a clamp ("Do not touch"), with a tool that is not
+/// centre-cutting: the start of the helix of the retract plane stands where
+/// several cuts opened the whole disc of the tool, and no single one its
+/// core. That column is open too: the tool feeds down it and takes that
+/// helix, one time at the first level.
+#[test]
+fn a_pass_link_reads_a_column_that_several_cuts_opened() {
+    use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter, ToolGeom};
+    let part = area(&[(13.456, 0.0), (10.249, 8.6), (2.708, 15.357), (-8.476, 14.682), (-18.223, 6.633), (-8.521, -3.101), (-9.709, -16.816), (2.108, -11.956), (8.239, -6.913)]);
+    let ask = Ask { tool: 3.0, stepover: 1.674, stepdown: 5.0, height: 0.3, links: (Link::Retract, Link::KeepDown), entry: (Entry3D::Plunge, None), carried: 32.0, frame: (25.0, 15.0, 26.0, 35.0), blend: false };
+    let tool = ToolGeom { radius: 1.5, nose_radius: 0.0, flute_len: 30.0, shank_radius: 1.5, shank_len: 20.0, holder_radius: 1.5, holder_len: 20.0 };
+    let clamp = AvoidItem { label: "clamp".into(), tris: vec![], edges: vec![([4.0, 5.0, 10.0], [4.0, 9.0, 21.0])] };
+    let spec = AvoidSpec { items: vec![clamp], cutter: Cutter::flat(&tool), clearance: 0.5 };
+    let path = camcraft_motion::machining2d::pocket_avoid(&part, &params(&ask, false), &spec).expect("made");
+    let fed = path.moves.iter().filter(|m| m.kind == MoveKind::Plunge && m.from.z == 32.3 && m.to.z == 26.0).count();
+    assert_eq!((fed, rapids(&path, 32.0, 3.0).0), (1, 0), "the links that feed down to the retract plane, and the rapids in the stock");
+    assert_eq!((downs(&path, 32.0, MoveKind::Rapid), downs(&path, 32.0, MoveKind::Plunge), path.moves.len()), (2, 3, 274));
+}

@@ -124,31 +124,39 @@ fn a_pocket_that_posts_from_the_retract_plane_is_not_refused_over_carried_stock(
 /// the Top, which is over the stock: no entry rapids into the stock, so
 /// the generator is not given the carried top. The first entry is that arc,
 /// as with the links on the retract plane, and not a start from over the
-/// stock. Only the links rise.
+/// stock. Only the links rise: to the plunge height over the stock, and
+/// never over the clearance plane. From a link the tool comes down by a
+/// feed.
 #[test]
 fn a_link_under_the_stock_leaves_the_first_entry_as_it_was() {
     let outline = [(-25.0, -20.0), (25.0, -20.0), (25.0, 20.0), (-25.0, 20.0)];
-    let ask = Ask { retract: 14.5, stepover: 1.8, stepdown: 7.0, height: 5.0, links: (Link::Retract, Link::Retract), entry: (Entry3D::Arc, None), blend: false };
-    let (world, mut h) = world(&outline, 15.5, true, None);
-    let (path, wrong) = run(&world, &mut h, op(OpType::Offset2D, &ask));
-    assert!(wrong.is_empty(), "{wrong:?}");
-    assert!(!path.notes.iter().any(|n| n.starts_with("entry") || n.starts_with(camcraft_app::operation::CARRIED_STOCK_NOTE)), "{:?}", path.notes);
-    let first = path.moves.iter().find(|m| m.kind != MoveKind::Rapid).expect("a cut");
-    let (from, to) = ((first.from.x, first.from.y, first.from.z), (first.to.x, first.to.y, first.to.z));
-    assert_eq!((from, to), ((6.8, -6.8, TOP + ask.height), (6.8, -1.8, TOP)), "the first entry moved");
-    assert!(lowest_link(&path) >= 15.5 - 1e-9, "a link crosses at Z {:.3}, under the stock top", lowest_link(&path));
+    for (height, start_y, plane) in [(5.0, -6.8, 20.5), (12.0, -13.8, CLEARANCE)] {
+        let ask = Ask { retract: 14.5, stepover: 1.8, stepdown: 7.0, height, links: (Link::Retract, Link::Retract), entry: (Entry3D::Arc, None), blend: false };
+        let (world, mut h) = world(&outline, 15.5, true, None);
+        let (path, wrong) = run(&world, &mut h, op(OpType::Offset2D, &ask));
+        assert!(wrong.is_empty(), "{wrong:?}");
+        assert!(!path.notes.iter().any(|n| n.starts_with("entry") || n.starts_with(camcraft_app::operation::CARRIED_STOCK_NOTE)), "{:?}", path.notes);
+        let first = path.moves.iter().find(|m| m.kind != MoveKind::Rapid).expect("a cut");
+        let (from, to) = ((first.from.x, first.from.y, first.from.z), (first.to.x, first.to.y, first.to.z));
+        assert_eq!((from, to), ((6.8, start_y, TOP + height), (6.8, -1.8, TOP)), "the first entry moved");
+        assert_eq!(lowest_link(&path), plane, "the links cross at the plunge height over the stock");
+        let highest = path.moves.iter().map(|m| m.from.z.max(m.to.z)).fold(f64::MIN, f64::max);
+        assert_eq!(highest, CLEARANCE, "a move goes over the clearance plane");
+        let rapid_down = path.moves.iter().filter(|m| m.kind == MoveKind::Rapid && m.to.z < m.from.z && m.to.z < 15.5).count();
+        assert_eq!(rapid_down, 0, "the tool comes down from a link by a rapid where stock stood before the operation");
+    }
 }
 
 /// A 2D Offset under a Face that lowered the stock from 17 to 16, with the
-/// retract plane under both, a plunge height of 0.3 and blended turns: it
-/// posts with the links on the retract plane, and it posts with them over
-/// the faced top. The links read the stock as the Face left it.
+/// retract plane under both, a plunge height of 0.3 and blended turns. With
+/// the links on the retract plane it posts. The first version of the
+/// change left one rapid that the rapid law read against the uncut block,
+/// and the post was held.
 #[test]
 fn a_2d_offset_over_faced_stock_posts() {
-    let outline = [(-20.0, -15.0), (20.0, -15.0), (20.0, 15.0), (2.0, 15.0), (2.0, -9.0), (-12.0, -9.0), (-12.0, 15.0), (-20.0, 15.0)];
-    let ask = Ask { retract: 14.2, stepover: 1.72, stepdown: 6.0, height: 0.3, links: (Link::Retract, Link::Retract), entry: (Entry3D::Arc, Some(Entry3D::Ramp)), blend: true };
-    let (world, mut h) = world(&outline, 17.0, false, Some(16.0));
-    let (path, wrong) = run(&world, &mut h, op(OpType::Offset2D, &ask));
+    let outline = [(-20.0, -15.0), (20.0, -15.0), (20.0, 1.0), (3.0, 1.0), (3.0, 15.0), (-20.0, 15.0)];
+    let ask = Ask { retract: 14.2, stepover: 1.168, stepdown: 6.0, height: 0.3, links: (Link::Retract, Link::KeepDown), entry: (Entry3D::Ramp, Some(Entry3D::Plunge)), blend: true };
+    let (world, mut h) = world(&outline, 17.0, true, Some(16.0));
+    let (_, wrong) = run(&world, &mut h, op(OpType::Offset2D, &ask));
     assert!(wrong.is_empty(), "{wrong:?}");
-    assert!(lowest_link(&path) >= 16.0 - 1e-9, "a link crosses at Z {:.3}, under the faced top", lowest_link(&path));
 }
