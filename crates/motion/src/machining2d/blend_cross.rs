@@ -46,11 +46,17 @@ type Corner = (usize, u64, u64);
 pub(super) struct Bans {
     corners: HashSet<Corner>,
     all: bool,
+    /// #9241: the vertices inside an arc that went back to its lines.
+    /// No corners: kept sharp, and not counted.
+    inner: HashSet<Corner>,
 }
 
 impl Bans {
     pub(super) fn ban(&mut self, pass: usize, at: Point2) {
         self.corners.insert((pass, at.x.to_bits(), at.y.to_bits()));
+    }
+    pub(super) fn hold(&mut self, pass: usize, at: Point2) {
+        self.inner.insert((pass, at.x.to_bits(), at.y.to_bits()));
     }
 }
 
@@ -79,7 +85,8 @@ pub(super) fn round_walks(passes: &[Vec<Point2>], base: &[Vec<Seg>], blend: &Ble
             continue;
         };
         let banned = |v: Point2| bans.all || bans.corners.contains(&(i, v.x.to_bits(), v.y.to_bits()));
-        let (walk, t, trace) = fillet_corners_except(walk, *first, blend.rho, ARC_FIT_TOL, &blend.legal, &banned);
+        let inner = |v: Point2| bans.inner.contains(&(i, v.x.to_bits(), v.y.to_bits()));
+        let (walk, t, trace) = fillet_corners_except(walk, *first, blend.rho, ARC_FIT_TOL, &blend.legal, &banned, &inner);
         out.tally.add(t);
         out.trace.extend(trace.into_iter().map(|t| (i, t)));
         out.runs.push(walk);

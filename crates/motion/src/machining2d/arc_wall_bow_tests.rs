@@ -60,7 +60,7 @@ const LARGE: f64 = 6.0;
 /// and no chord with a side of its own; and the count of held arcs.
 fn read(run: &[Point2], segs: Vec<Seg>, (side, rho): (bool, f64), ends: (Option<Point2>, Option<Point2>)) -> (Vec<Seg>, usize) {
     let mut held = 0;
-    let out = proved(&Walk { run, side, sides: &[], rho, ends }, segs, &mut held);
+    let out = proved(&Walk { run, side, sides: &[], rho, ends }, segs, &mut held, &mut |_, _| {});
     (out, held)
 }
 
@@ -124,7 +124,7 @@ fn a_chord_on_the_other_side_keeps_the_arc() {
     let (run, ends) = hollow(3, 0.5, 0.0091);
     let walk = |side: bool, sides: &[Option<bool>]| {
         let mut held = 0;
-        proved(&Walk { run: &run, side, sides, rho: SMALL, ends }, arc_over(&run), &mut held);
+        proved(&Walk { run: &run, side, sides, rho: SMALL, ends }, arc_over(&run), &mut held, &mut |_, _| {});
         held == 0
     };
     assert!(!walk(true, &[]), "control: the fit's side for each chord");
@@ -230,7 +230,7 @@ fn an_arc_with_a_chord_past_its_circle_stays() {
         let g = ((2.0 * r * bow).sqrt() / r).asin();
         let run = [on(r, -2.0 * g), on(r, 0.0), on(r, 2.0 * h), on(r, 4.0 * h)];
         let (walk, mut held) = (Walk { run: &run, side: true, sides: &[Some(false)], rho: SMALL, ends: (None, None) }, 0);
-        proved(&walk, arc_over(&run), &mut held);
+        proved(&walk, arc_over(&run), &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "an arc {bow} mm off a chord on the other side");
     }
 }

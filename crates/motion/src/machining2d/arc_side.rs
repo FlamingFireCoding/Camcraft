@@ -21,7 +21,9 @@
 use crate::geo2d::{Point2, Region};
 
 use super::arc_proof::ProofTally;
-use super::arcs::{Seg, fit_arcs, fit_arcs_sided};
+use super::arcs::{ARC_FIT_TOL, Seg, fit_arcs, fit_arcs_sided};
+use super::fillet::{Legal, fillet_corners_except, straight_joints};
+use super::fillet_tally::FilletTally;
 
 // #9241: the proof of a sided arc against the wall.
 #[path = "arc_wall_bow.rs"]
@@ -62,11 +64,30 @@ pub(crate) fn area_left(center: &Region, w: &[Point2]) -> Option<bool> {
 /// to the lines of its vertices (`arc_wall_bow`) and is counted in
 /// `tally` as refused. Each chord is read with its own side of the area,
 /// which need not be the one that the fit read on the first.
-pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region, (diameter, leave): (f64, f64), tally: &mut ProofTally) -> Vec<Seg> {
+pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region, dl: (f64, f64), tally: &mut ProofTally) -> Vec<Seg> {
+    ring_fit_held(pass, tol, center, dl, tally, &mut |_| {})
+}
+
+/// [`ring_fit`], with each vertex of an arc that went back to lines
+/// handed to `inner` where the walk as fitted has no corner: a vertex
+/// between two lines of one such arc, and an end of it where the arc ran
+/// on straight into its neighbour. A caller that rounds the walk's
+/// corners keeps those sharp (`fillet_corners_except`), so that the
+/// rounding leaves no stock there that the arc did not.
+pub(crate) fn ring_fit_held(
+    pass: &[Point2],
+    tol: f64,
+    center: &Region,
+    (diameter, leave): (f64, f64),
+    tally: &mut ProofTally,
+    inner: &mut dyn FnMut(Point2),
+) -> Vec<Seg> {
     // A closed pass runs on past its seam.
     let closed = pass.len() > 2 && pass.first() == pass.last();
     let read = leave.is_nan() || leave < RING_BOW_LEAVE;
     let mut out = Vec::new();
+    // The walk before any arc went back to lines, and the ends of those.
+    let (mut fit, mut ends) = (Vec::new(), Vec::new());
     let mut at = 0usize;
     for seg in fit_arcs(pass, tol) {
         match &seg {
@@ -79,11 +100,12 @@ pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region, (diameter, le
                     if let Some(side) = run.windows(2).find_map(|w| area_left(center, w)) {
                         let sided = fit_arcs_sided(run, tol, Some(side));
                         if read {
+                            fit.extend(sided.iter().cloned());
                             let sides: Vec<Option<bool>> = run.windows(2).map(|w| area_left(center, w)).collect();
                             let before = if from > 0 { pass.get(from - 1) } else { pass.get(pass.len().wrapping_sub(2)).filter(|_| closed) };
                             let after = pass.get(e + 1).or_else(|| pass.get(1).filter(|_| closed));
                             let walk = Walk { run, side, sides: &sides, rho: 0.5 * diameter + leave, ends: (before.copied(), after.copied()) };
-                            out.extend(proved(&walk, sided, &mut tally.refused));
+                            out.extend(proved(&walk, sided, &mut tally.refused, &mut |v, end| if end { ends.push(v) } else { inner(v) }));
                         } else {
                             out.extend(sided);
                         }
@@ -92,9 +114,34 @@ pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region, (diameter, le
                 }
             }
         }
+        if read {
+            fit.push(seg.clone());
+        }
         out.push(seg);
     }
+    if let (false, Some(first)) = (ends.is_empty(), pass.first()) {
+        let straight = straight_joints(&fit, *first);
+        ends.iter().filter(|v| straight.contains(v)).for_each(|v| inner(*v));
+    }
     out
+}
+
+/// #9241: [`ring_fit`] of `pass` in `legal.region`, then its corners
+/// rounded at `rho` (`blend_turns` where the walk is posted as rounded:
+/// the keep-out pocket). The fitted arcs are counted in `tally` as on
+/// the walk that is not rounded, so the arc note names a held arc here
+/// too; the vertices of a held arc where the fit has no corner stay sharp
+/// and are not counted.
+pub(crate) fn ring_fit_rounded(pass: &[Point2], tol: f64, dl: (f64, f64), (rho, legal): (f64, &Legal), tally: &mut ProofTally) -> (Vec<Seg>, FilletTally) {
+    let Some(first) = pass.first() else {
+        return (Vec::new(), FilletTally::default());
+    };
+    let mut held = std::collections::HashSet::new();
+    let segs = ring_fit_held(pass, tol, legal.region, dl, tally, &mut |v| _ = held.insert((v.x.to_bits(), v.y.to_bits())));
+    tally.arcs += segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
+    let inner = |v: Point2| held.contains(&(v.x.to_bits(), v.y.to_bits()));
+    let (walk, t, _) = fillet_corners_except(&segs, *first, rho, ARC_FIT_TOL, legal, &|_| false, &inner);
+    (walk, t)
 }
 
 /// How far a vertex may stand on the part side of a fitted arc before

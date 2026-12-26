@@ -13,7 +13,7 @@ use super::adaptive::Return;
 use super::arc_cross::post_crossing_free;
 use super::blend_cross::{Bans, Blend, post_blended_crossing_free, round_walks};
 use super::arc_proof::{ProofTally, fit_proved};
-use super::arc_side::ring_fit;
+use super::arc_side::ring_fit_held;
 use super::arcs::{ARC_FIT_TOL, Seg};
 use super::corner_relief::ResolvedRelief;
 use super::corner_relief_spur::inject_relief_spurs;
@@ -100,12 +100,12 @@ pub(super) fn emit_pocket_passes(
         PocketStrategy::Waterline | PocketStrategy::OffsetRings => Some(ARC_FIT_TOL),
         PocketStrategy::Adaptive => Some(ARC_FIT_TOL * 0.25),
     };
-    let mut proof = ProofTally::default();
-    let mut fit_pass = |pass: &[Point2], tol: f64| -> Vec<Seg> {
+    let (mut proof, mut seed_bans) = (ProofTally::default(), Bans::default());
+    let mut fit_pass = |pi: usize, pass: &[Point2], tol: f64| -> Vec<Seg> {
         if strategy == PocketStrategy::Adaptive {
             fit_proved(pass, tol, center, &mut proof)
         } else {
-            let segs = ring_fit(pass, tol, center, (p.tool_diameter, p.stock_to_leave), &mut proof);
+            let segs = ring_fit_held(pass, tol, center, (p.tool_diameter, p.stock_to_leave), &mut proof, &mut |v| seed_bans.hold(pi, v));
             proof.arcs += segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
             segs
         }
@@ -126,13 +126,13 @@ pub(super) fn emit_pocket_passes(
         .with_air(air)
         .with_stock_footprint(stock_footprint);
     // #2032: the cleared approach stays a line, so the ring's arc fit cannot bow across the ring.
-    let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().map(|pass| {
+    let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().enumerate().map(|(pi, pass)| {
         if entry_area.is_some() && pass.len() > 2 {
-            let mut segs = fit_pass(&pass[1..], tol);
+            let mut segs = fit_pass(pi, &pass[1..], tol);
             segs.insert(0, Seg::Line(vec![pass[1]]));
             segs
         } else {
-            fit_pass(pass, tol)
+            fit_pass(pi, pass, tol)
         }
     }).collect());
     // #1733: the corner arcs asked for. They round the walks as fitted (a pass with no fit: its own chords).
@@ -176,7 +176,6 @@ pub(super) fn emit_pocket_passes(
             strategy,
             PocketStrategy::Adaptive | PocketStrategy::OffsetRings | PocketStrategy::Waterline
         );
-    let mut seed_bans = Bans::default();
     if blend.is_some() && !corner_reliefs.is_empty() {
         for (pi, pass) in passes.iter().enumerate() {
             for r in corner_reliefs {

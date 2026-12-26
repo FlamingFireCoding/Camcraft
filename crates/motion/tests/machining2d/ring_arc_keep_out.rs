@@ -1,0 +1,122 @@
+//! #9241 in the keep-out pocket ("Do not touch"): a ring arc that bows
+//! past the verifier's reading of the wall goes back to the lines of its
+//! vertices there too, with the turns blended or not, and the path's arc
+//! note counts it.
+//! Gate map: covers motion::machining2d::pocket_avoid (the two ring fits
+//! of `pocket_avoid_over`), motion::machining2d::arc_side (`ring_fit`,
+//! `ring_fit_rounded`) and motion::machining2d::fillet (the vertices of a
+//! held arc stay sharp).
+//! Provenance: our own fixture, after the job of the #9276 pre-review (a
+//! round pocket wall of 104 chords with one protected item). No vendor
+//! material consulted.
+
+use camcraft_motion::cl::Toolpath;
+use camcraft_motion::entry::Entry3D;
+use camcraft_motion::geo2d::{Loop, Point2, Region};
+use camcraft_motion::geometry::{Point3, Triangle};
+use camcraft_motion::links::Links;
+use camcraft_motion::machining2d::{pocket, pocket_avoid, PocketParams, PocketStrategy};
+use camcraft_motion::tools::ToolGeom;
+use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter};
+
+/// The radius of the pocket's wall and its count of chords.
+const WALL: (f64, usize) = (19.5, 104);
+
+fn round_pocket() -> Region {
+    let (r, n) = WALL;
+    let pts = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|t| Point2::new(r * t.cos(), r * t.sin())).collect();
+    Region::new(vec![Loop::new(pts).expect("loop")]).expect("region")
+}
+
+/// A pin of 2 mm at the middle of the floor, the protected item.
+fn pin() -> AvoidSpec {
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let (a, b) = (-1.0, 1.0);
+    let mut tris = Vec::new();
+    let (z0, z1) = (-3.0, 0.0);
+    for (u, v) in [((a, a), (b, a)), ((b, a), (b, b)), ((b, b), (a, b)), ((a, b), (a, a))] {
+        tris.push(Triangle::new(p(u.0, u.1, z0), p(v.0, v.1, z0), p(v.0, v.1, z1)));
+        tris.push(Triangle::new(p(u.0, u.1, z0), p(v.0, v.1, z1), p(u.0, u.1, z1)));
+    }
+    tris.push(Triangle::new(p(a, a, z1), p(b, a, z1), p(b, b, z1)));
+    tris.push(Triangle::new(p(a, a, z1), p(b, b, z1), p(a, b, z1)));
+    let cutter = Cutter::flat(&ToolGeom { radius: 1.5, nose_radius: 0.0, flute_len: 22.0, shank_radius: 1.5, shank_len: 40.0, holder_radius: 10.0, holder_len: 25.0 });
+    AvoidSpec { items: vec![AvoidItem { label: "pin".into(), tris, edges: vec![] }], cutter, clearance: 0.05 }
+}
+
+fn params(leave: f64, blend: bool) -> PocketParams {
+    PocketParams {
+        tool_diameter: 3.0,
+        stepover: 1.2,
+        stock_to_leave: leave,
+        clearance_z: 10.0,
+        top_z: 0.0,
+        bottom_z: -3.0,
+        stepdown: 3.0,
+        feed: 600.0,
+        plunge_feed: 150.0,
+        climb: true,
+        strategy: PocketStrategy::OffsetRings,
+        retract_z: Some(2.0),
+        entry: Entry3D::Plunge,
+        helix_radius: 1.0,
+        optimal_load: 0.4,
+        blend_turns: blend,
+        blend_radius: None,
+        links: Links::PLANAR,
+    }
+}
+
+fn arcs(path: &Toolpath) -> usize {
+    path.moves.iter().filter(|m| m.arc.is_some()).count()
+}
+
+fn arc_note(path: &Toolpath) -> Option<&String> {
+    path.notes.iter().find(|n| n.starts_with("arc output:"))
+}
+
+fn has(path: &Toolpath, word: &str) -> bool {
+    path.notes.iter().any(|n| n.contains(word))
+}
+
+const HELD: &str = "of 49 fitted arcs, 3 could not be proved inside the cutter-centre area";
+
+// The ring beside the wall bows 0.0082 mm off its 104 chords, over the
+// budget of 0.007 mm: its 3 arcs are walked, and the note says so. The
+// rings farther in and the ring round the pin keep their 46 arcs. From a
+// leave of 0.02 mm nothing is read and all 49 are arcs, as on main.
+#[test]
+fn a_keep_out_pocket_walks_the_arcs_that_bow_past_the_wall() {
+    for leave in [0.0, 0.019] {
+        let path = pocket_avoid(&round_pocket(), &params(leave, false), &pin()).expect("pocket_avoid");
+        assert_eq!(arcs(&path), 46, "leave {leave}: {:?}", path.notes);
+        assert!(has(&path, HELD), "leave {leave}: {:?}", path.notes);
+    }
+    let path = pocket_avoid(&round_pocket(), &params(0.02, false), &pin()).expect("pocket_avoid");
+    assert_eq!((arcs(&path), arc_note(&path)), (49, None), "{:?}", path.notes);
+    // The plain pocket of the same wall holds the same three.
+    let plain = pocket(&round_pocket(), &params(0.0, false)).expect("pocket");
+    assert!(has(&plain, "of 45 fitted arcs, 3 could not be proved"), "{:?}", plain.notes);
+}
+
+// With the turns blended the same 3 arcs are walked and named. The
+// vertices of the walked arcs are no corners: the 30 corners of the plan
+// are rounded, as at a leave that keeps every arc, and each corner arc
+// is one more move than the walk that is not blended has. (Before this
+// was pinned, each of the wall ring's vertices got a corner arc, which
+// left stock that the fitted arc did not.)
+#[test]
+fn a_blended_keep_out_pocket_walks_them_too_and_rounds_no_vertex_of_theirs() {
+    let sharp = pocket_avoid(&round_pocket(), &params(0.0, false), &pin()).expect("pocket_avoid");
+    for leave in [0.0, 0.019] {
+        let path = pocket_avoid(&round_pocket(), &params(leave, true), &pin()).expect("pocket_avoid");
+        assert!(has(&path, HELD), "leave {leave}: {:?}", path.notes);
+        assert!(has(&path, "turn blends: 30 of 30 pass corner(s) rounded"), "leave {leave}: {:?}", path.notes);
+        assert_eq!(arcs(&path), 46 + 30, "leave {leave}: the kept arcs and the corner arcs");
+        assert_eq!(path.moves.len(), sharp.moves.len() + 30, "leave {leave}: one move more for each corner arc");
+    }
+    let path = pocket_avoid(&round_pocket(), &params(0.02, true), &pin()).expect("pocket_avoid");
+    assert_eq!(arc_note(&path), None, "{:?}", path.notes);
+    assert!(has(&path, " of 30 pass corner(s) "), "the same 30 corners: {:?}", path.notes);
+    assert_eq!(arcs(&path), 49 + 29, "{:?}", path.notes);
+}

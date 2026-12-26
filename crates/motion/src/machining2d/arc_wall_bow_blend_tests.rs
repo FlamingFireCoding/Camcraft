@@ -1,0 +1,198 @@
+//! Pins of #9241 where the walk is rounded (`blend_turns`): a vertex of
+//! an arc that went back to lines is no corner where the fit had none,
+//! so no corner arc stands there; and the pocket emitter hands the tool's
+//! diameter and the held arcs on.
+
+use std::cell::RefCell;
+
+use super::super::{arcs, out, p, ring};
+use crate::cl::{PathBuilder, Toolpath};
+use crate::entry::Entry3D;
+use crate::geo2d::{Loop, Point2, Region};
+use crate::geometry::Point3;
+use crate::links::Links;
+use crate::machining2d::arc_proof::ProofTally;
+use crate::machining2d::arc_side::{ring_fit, ring_fit_held, ring_fit_rounded};
+use crate::machining2d::arcs::Seg;
+use crate::machining2d::fillet::Legal;
+use crate::machining2d::pocket::{PocketParams, PocketStrategy};
+use crate::machining2d::pocket_emit::{PocketWalks, emit_pocket_passes};
+use crate::machining3d::LevelSeam;
+
+/// The vertices that `ring_fit_held` names as no corners, and the walk.
+fn held(pass: &[Point2], area: &Region, leave: f64) -> (Vec<Point2>, Vec<Seg>) {
+    let inner = RefCell::new(Vec::new());
+    let segs = ring_fit_held(pass, 0.01, area, (3.0, leave), &mut ProofTally::default(), &mut |v| inner.borrow_mut().push(v));
+    (inner.into_inner(), segs)
+}
+
+// Each arc of the coarse round ring goes back to lines. The ring had no
+// corner as fitted, so every vertex of it is named: those inside an arc,
+// those where one arc ran on into the next, and the seam.
+#[test]
+fn every_vertex_of_a_round_ring_that_is_walked_is_no_corner() {
+    let (pass, area) = ring(99);
+    let (inner, segs) = held(&pass, &area, 0.0);
+    assert_eq!(arcs(&segs), 0, "control: each arc is held");
+    for (k, v) in pass.iter().enumerate() {
+        assert!(inner.contains(v), "vertex {k} of 99");
+    }
+    assert!(held(&pass, &area, 0.02).0.is_empty(), "nothing is held at a leave that holds the bow");
+}
+
+// Where the fit had a corner, the corner stays one: the coarse ring cut
+// by a chord has two corners of about 90 degrees, each an end of an arc
+// that is walked. Those two are not named; every other vertex is.
+#[test]
+fn an_end_of_a_walked_arc_that_was_a_corner_stays_a_corner() {
+    let (round, _) = ring(99);
+    // The quarter from +X to +Y, then straight back along the chord.
+    let mut pass: Vec<Point2> = round[..=25].to_vec();
+    pass.push(pass[0]);
+    let Ok(l) = Loop::new(pass[..26].to_vec()) else { panic!("loop") };
+    let Ok(area) = Region::new(vec![l]) else { panic!("region") };
+    let (inner, segs) = held(&pass, &area, 0.0);
+    assert_eq!(arcs(&segs), 0, "control: each arc is held: {segs:?}");
+    assert!(!inner.contains(&pass[0]) && !inner.contains(&pass[25]), "the two corners");
+    for (k, v) in pass.iter().enumerate().take(25).skip(1) {
+        assert!(inner.contains(v), "vertex {k}");
+    }
+}
+
+fn params(diameter: f64, leave: f64, blend: bool) -> PocketParams {
+    PocketParams {
+        tool_diameter: diameter,
+        stepover: 1.0,
+        stock_to_leave: leave,
+        clearance_z: 25.0,
+        retract_z: None,
+        top_z: 20.0,
+        bottom_z: 18.0,
+        stepdown: 2.0,
+        feed: 2400.0,
+        plunge_feed: 500.0,
+        climb: true,
+        strategy: PocketStrategy::OffsetRings,
+        entry: Entry3D::Plunge,
+        helix_radius: 1.0,
+        optimal_load: 0.25,
+        blend_turns: blend,
+        blend_radius: None,
+        links: Links::PLANAR,
+    }
+}
+
+/// `pass` posted by the pocket emitter as an Offset ring in `area`, after
+/// a first pass of one short line in the middle of it.
+fn emit(pass: &[Point2], area: &Region, pp: &PocketParams) -> Toolpath {
+    let first = vec![p(4.0, 4.0), p(5.0, 4.0)];
+    let walks = PocketWalks {
+        center: area,
+        entry_area: None,
+        links_center: area,
+        strategy: PocketStrategy::OffsetRings,
+        passes: vec![first, pass.to_vec()],
+        room: None,
+        joins: Vec::new(),
+        feed_scales: Vec::new(),
+        hold_crossings: false,
+        holes: &[],
+        corner_reliefs: &[],
+        cleared_links: false,
+        ring_links: None,
+        air: None,
+        seam: LevelSeam::default(),
+        stock_footprint: None,
+    };
+    let Ok(path) = emit_pocket_passes(PathBuilder::approached(Point3::new(4.0, 4.0, pp.clearance_z)), pp, walks) else {
+        panic!("emit_pocket_passes")
+    };
+    path
+}
+
+fn arc_moves(path: &Toolpath) -> usize {
+    path.moves.iter().filter(|m| m.arc.is_some()).count()
+}
+
+fn note<'a>(path: &'a Toolpath, word: &str) -> Option<&'a String> {
+    path.notes.iter().find(|n| n.contains(word))
+}
+
+// The pocket emitter with blended turns: the coarse round ring is walked
+// vertex by vertex, as with the turns not blended. Its chords turn by
+// 3.6 degrees, which is a corner to the rounding (from 0.5 degrees), and
+// a corner arc at each would leave the stock of 99 fillets where the
+// fitted arcs left none. No corner is counted either: the ring had none.
+#[test]
+fn a_blended_ring_keeps_the_vertices_of_its_walked_arcs() {
+    let (pass, area) = ring(99);
+    let sharp = emit(&pass, &area, &params(3.0, 0.0, false));
+    let blended = emit(&pass, &area, &params(3.0, 0.0, true));
+    assert_eq!((arc_moves(&sharp), arc_moves(&blended)), (0, 0), "no arc: {:?}", blended.notes);
+    assert_eq!(blended.moves, sharp.moves, "the same walk with the turns blended");
+    for path in [&sharp, &blended] {
+        let n = note(path, "could not be proved inside the cutter-centre area");
+        assert!(n.is_some_and(|n| n.contains(" fitted arcs, ") && !n.contains(", 0 could not")), "{:?}", path.notes);
+    }
+    assert_eq!(note(&blended, "turn blends"), None, "no corner of the ring is counted");
+    // A leave that holds the bow: arcs all round, blended or not.
+    let kept = emit(&pass, &area, &params(3.0, 0.02, true));
+    assert!(arc_moves(&kept) >= 2 && note(&kept, "could not be proved").is_none(), "{:?}", kept.notes);
+}
+
+// A corner of a walked arc that the fit had as a corner is still one to
+// the rounding: the quarter ring closed by its two radii has three
+// corners. The two on the ring are ends of walked arcs, and the third is
+// the seam. With the turns blended the three are judged and counted as
+// before (here the fillet law keeps them sharp, as on the walk of an
+// arc that is not held); no other vertex of the ring is counted.
+#[test]
+fn a_blended_walk_still_judges_the_true_corners_of_a_walked_arc() {
+    let (round, _) = ring(99);
+    let mut pass = vec![p(0.0, 0.0)];
+    pass.extend_from_slice(&round[..=25]);
+    pass.push(p(0.0, 0.0));
+    let Ok(l) = Loop::new(pass[..27].to_vec()) else { panic!("loop") };
+    let Ok(area) = Region::new(vec![l]) else { panic!("region") };
+    let blended = emit(&pass, &area, &params(3.0, 0.0, true));
+    assert!(note(&blended, ", 1 could not be proved inside the cutter-centre area").is_some(), "{:?}", blended.notes);
+    let counted: Vec<&String> = blended.notes.iter().filter(|n| n.starts_with("turn blends")).collect();
+    assert!(!counted.is_empty() && counted.iter().all(|n| n.contains(" of 3 pass corner(s) ")), "three corners: {counted:?}");
+    // The same walk at a leave that holds the bow has the same three.
+    let kept = emit(&pass, &area, &params(3.0, 0.02, true));
+    let counted: Vec<&String> = kept.notes.iter().filter(|n| n.starts_with("turn blends")).collect();
+    assert!(!counted.is_empty() && counted.iter().all(|n| n.contains(" of 3 pass corner(s) ")), "as with the arc: {counted:?}");
+}
+
+// The keep-out pocket rounds its walk at once (`ring_fit_rounded`): the
+// same vertices stay sharp there, and the held arcs are counted with the
+// fitted ones, so that its path has the arc note too.
+#[test]
+fn the_keep_out_walk_keeps_the_same_vertices_and_counts_its_arcs() {
+    let (pass, area) = ring(99);
+    let legal = Legal { region: &area, inside: true, air_left: None };
+    let fitted = arcs(&ring_fit(&pass, 0.01, &area, (3.0, 0.3), &mut ProofTally::default()));
+    let mut tally = ProofTally::default();
+    let (walk, t) = ring_fit_rounded(&pass, 0.01, (3.0, 0.0), (1.5, &legal), &mut tally);
+    assert_eq!((arcs(&walk), tally.refused, tally.arcs), (0, fitted, 0), "each arc is walked and counted");
+    assert_eq!((t.corners, t.rounded), (0, 0), "no corner of the ring is counted");
+    let mut tally = ProofTally::default();
+    let (walk, _) = ring_fit_rounded(&pass, 0.01, (3.0, 0.02), (1.5, &legal), &mut tally);
+    assert_eq!((arcs(&walk), tally.refused, tally.arcs), (fitted, 0, fitted), "a leave that holds the bow");
+}
+
+// The emitter hands on the tool's diameter, not its radius: the notched
+// ring of `the_join_radius_is_the_tool_radius_plus_the_leave` holds the
+// arc on each side of its notch at a 38 mm tool (join radius 19), and
+// none at a 36 mm tool. At half of 38 mm the chords would read as edges.
+#[test]
+fn the_pocket_emitter_reads_the_join_at_the_tool_radius() {
+    let (mut pass, _) = ring(120);
+    pass[60] = out(pass[60], 0.06);
+    let Ok(l) = Loop::new(pass[..120].to_vec()) else { panic!("loop") };
+    let Ok(area) = Region::new(vec![l]) else { panic!("region") };
+    let wide = emit(&pass, &area, &params(38.0, 0.0, false));
+    assert!(note(&wide, ", 2 could not be proved inside the cutter-centre area").is_some(), "{:?}", wide.notes);
+    let narrow = emit(&pass, &area, &params(36.0, 0.0, false));
+    assert_eq!(note(&narrow, "could not be proved"), None, "{:?}", narrow.notes);
+}

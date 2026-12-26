@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
 use super::GenError;
 use super::arc_proof::ProofTally;
-use super::{arc_side::ring_fit, arcs::{ARC_FIT_TOL, Seg}};
+use super::{arc_side::{ring_fit, ring_fit_rounded}, arcs::{ARC_FIT_TOL, Seg}};
 use crate::machining3d::LevelSeam;
 use super::corner_relief::{CornerRelief, ResolvedRelief, plan_corner_reliefs};
 use super::corner_relief_spur::inject_relief_spurs;
@@ -237,11 +237,10 @@ pub(super) fn pocket_avoid_over(
                     let Some((first, rest)) = pass.split_first() else {
                         return Vec::new();
                     };
-                    let walk = match fit {
-                        Some(tol) => ring_fit(pass, tol, &level_center, (p.tool_diameter, p.stock_to_leave), &mut ProofTally::default()),
-                        None => vec![Seg::Line(rest.to_vec())],
+                    let (walk, t) = match fit {
+                        Some(tol) => ring_fit_rounded(pass, tol, (p.tool_diameter, p.stock_to_leave), (rho, &legal), &mut proof),
+                        None => fillet_corners(&[Seg::Line(rest.to_vec())], *first, rho, ARC_FIT_TOL, &legal),
                     };
-                    let (walk, t) = fillet_corners(&walk, *first, rho, ARC_FIT_TOL, &legal);
                     tally.add(t);
                     walk
                 })
