@@ -87,14 +87,17 @@ impl SetStock {
     pub fn new(world: &World, shape: StockShape, location: Location) -> Result<Self, CommandError> {
         let active = crate::setup::active(world);
         let stock_name = crate::setup::stock_entity_name(world, active.as_deref());
-        Self::prepare(world, stock_name, active.as_deref(), shape, location)
+        Self::prepare(world, stock_name, active.as_deref(), shape, location, false)
     }
 
-    /// The stock of the setup that `declared` names, not of the active one.
+    /// The stock of the setup that `declared` names, not of the active one,
+    /// for a proposal that follows the parts. #8281: a proposal always goes to
+    /// the parts, so where the WCS refuses to go along (a rotary pivot pushed
+    /// out of range) the origins stay, and the window says so.
     pub(crate) fn for_declared(world: &World, declared: Option<&str>, shape: StockShape, location: Location) -> Result<Self, CommandError> {
         let setup = crate::setup::effective(world, declared);
         let stock_name = crate::setup::stock_entity_name(world, declared);
-        Self::prepare(world, stock_name, setup.as_deref(), shape, location)
+        Self::prepare(world, stock_name, setup.as_deref(), shape, location, true)
     }
 
     /// Prepare block stock for a setup that has not been created yet.
@@ -110,6 +113,7 @@ impl SetStock {
             None,
             StockShape::Box { dx, dy, dz },
             location,
+            false,
         )
     }
 
@@ -119,6 +123,7 @@ impl SetStock {
         setup: Option<&str>,
         shape: StockShape,
         location: Location,
+        goes_to_parts: bool,
     ) -> Result<Self, CommandError> {
         if model::find_by_name(world, &stock_name).is_none()
             && !model::name_is_free(world, &stock_name)
@@ -216,7 +221,12 @@ impl SetStock {
             }
             None => None,
         };
-        let follow = super::wcs_follow_stock::WcsFollow::of(world, [(stock_name.as_str(), &facets[..], location)])?;
+        let changed = [(stock_name.as_str(), &facets[..], location)];
+        let follow = if goes_to_parts {
+            super::wcs_follow_stock::WcsFollow::with_part(world, changed).unwrap_or_default()
+        } else {
+            super::wcs_follow_stock::WcsFollow::of(world, changed)?
+        };
         Ok(SetStock {
             follow,
             marks: super::stock_source_only::MarkDrops::of_stock(world, &stock_name),

@@ -142,6 +142,9 @@ impl State {
     /// so no path moves an anchored origin without a word. The same words
     /// go to the origin notice, a toast that stays until it is closed.
     pub(crate) fn tell_moved_origins(&mut self, watch: &OriginWatch) {
+        // A stock that is only proposed goes to the parts after the command,
+        // and its origins with it: one word for both, from before to after.
+        self.follow_with_proposed_stock();
         let notes = watch.notes(&self.world);
         if notes.is_empty() {
             return;

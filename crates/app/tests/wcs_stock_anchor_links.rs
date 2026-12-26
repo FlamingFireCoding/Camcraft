@@ -1,8 +1,8 @@
 //! #8281, the pre-read of `b55a3d6068`: the end of a link changes which
 //! stock a setup reads just as the link does, and the place an origin goes
 //! back to goes with its own block when the part takes that block along.
-//! The last tests hold the class: every command that writes what the choice
-//! of the stock is read from.
+//! The last test holds the class: every command that writes what the choice
+//! of the stock is read from (`wcs_stock_anchor_sources` lists them).
 //! Provenance: our own fixtures over our own WCS, setup and stock commands.
 //!
 //! Gate map (#8281): covers app::commands::setup_relative (link, unlink),
@@ -12,7 +12,7 @@
 //! app::commands::setup_order (no change of the stock read).
 //! Lane shape (M4.4): all tests here run in seconds.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use camcraft_app::commands::{
     ActivateSetup, AlignPartToSetup, Command, CreateModelGroup, CreateSetup, DeleteSetup, History, ImportModel, MoveModel, MoveModelGroup,
@@ -355,41 +355,4 @@ fn each_command_that_changes_the_stock_read_leaves_the_origin_on_it() {
         }
         assert!(near(j.origin("B"), at), "undo {what}: {:?} {at:?}", j.origin("B"));
     }
-}
-
-/// The writers of the four `SetupDef` fields that the choice of the stock is
-/// read from. A new one must ask `WcsFollow` where the origins go (or show
-/// that it changes no stock, as the setup order does), then join this list.
-#[test]
-fn the_writers_of_the_stock_choice_are_known() {
-    fn files(dir: &Path, out: &mut Vec<PathBuf>) {
-        for e in std::fs::read_dir(dir).expect("a source folder").flatten() {
-            let p = e.path();
-            if p.is_dir() { files(&p, out) } else if p.extension().is_some_and(|x| x == "rs") { out.push(p) }
-        }
-    }
-    let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    let mut found = Vec::new();
-    for krate in ["app", "ui"] {
-        let root = crates.join(krate).join("src");
-        let mut all = Vec::new();
-        files(&root, &mut all);
-        for p in all.iter().filter(|p| !p.display().to_string().contains("test")) {
-            let text = std::fs::read_to_string(p).expect("a source file");
-            for field in ["part_alignment", "relative_to", "stock_source", "order"] {
-                if text.contains(&format!("def.{field} = ")) {
-                    let name = p.strip_prefix(&root).expect("under src").display().to_string().replace('\\', "/");
-                    found.push(format!("{krate}/{name}: {field}"));
-                }
-            }
-        }
-    }
-    found.sort();
-    let known = [
-        "app/commands/operation/setup_order.rs: order",
-        "app/commands/setup_align.rs: part_alignment",
-        "app/commands/setup_relative.rs: relative_to",
-        "app/commands/setup_stock.rs: stock_source",
-    ];
-    assert_eq!(found, known);
 }

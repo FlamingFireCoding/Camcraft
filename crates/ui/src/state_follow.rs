@@ -35,10 +35,11 @@ struct Caret {
 
 impl State {
     pub(crate) fn follow_the_document(&mut self) {
+        // First: it can move a work zero (#8281), which the next line reads.
+        self.follow_with_proposed_stock_and_tell();
         self.note_moved_zero();
         self.say_applied_edits();
         self.start_waiting_mode();
-        self.follow_with_proposed_stock();
     }
 }
 

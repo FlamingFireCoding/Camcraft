@@ -114,6 +114,17 @@ its own stock in the same hold still follows it: a stock stated for a setup
 is the user's word (#320), and it is the box the page and MCP measure its
 corners on.
 
+A stock that is only proposed (`stock_proposal`) goes to the parts with no
+click, and an origin anchored on it goes along, to the place where a click on
+that cell puts it. That is no undo step, as the proposal is none: it is a
+function of the parts, so the undo that puts a part back puts the block and
+its origin back. Nothing generates or posts from a proposal; "Use this stock"
+states the block with the origin on it. Where the WCS refuses the move (a
+rotary pivot pushed out of range), the block still goes to the parts, the
+origin stays, and the status line says so. The words about an origin
+(`State::tell_moved_origins`) look at the proposal first, so that a click that
+moves a part, and then the proposal, names one move.
+
 `face_to_size` with a new stock is another exception: its Z values are
 program Z, measured from the origin as it stands, and it places the new
 box from them. An anchored origin that the new box would move along Z
@@ -209,6 +220,13 @@ the program true without a new question for the user.
   since. After a part move, and then a block stated anew where the first one
   was, that point was on neither block (72 of 7980 sequences were worse than
   `main`).
+- Leaving an anchored origin where it is while only the proposal changes, as
+  `main` does. The user clicked a corner of the block that the page shows, and
+  "Use this stock" would then state a block with the origin off that corner.
+- Watching each queued command (merge of `main` 78503845ff, whose queue calls
+  the window's one `run`). The Stock page's Fit was named twice, the second
+  time from the draft's corner. The drain watches its whole batch, and its
+  queue calls `run_queued`, which does not watch.
 - One question for each member of a model group that moves. The answer for
   the stock of one member wrote over the answer for another; the group asks
   once, for all of its stocks.
