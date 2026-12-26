@@ -276,7 +276,7 @@ pub fn check_unused_words(
     if !allow_p && b.p.is_some() {
         return Err(GcodeError::InvalidModal {
             line,
-            message: "word 'P' is only valid with G4, G64, or canned cycles".to_string(),
+            message: "word 'P' is only valid with G4, G64, canned cycles, or an extended work offset (G154 P1 on a Haas, G54.1 P1 on a FANUC)".to_string(),
         });
     }
     if !allow_q && b.q.is_some() {

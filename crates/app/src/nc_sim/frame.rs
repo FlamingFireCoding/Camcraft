@@ -74,11 +74,13 @@ fn station_refusal(world: &World, setup: Option<&str>, index: usize, offset: &st
 /// Returns the refusal text.
 pub fn frame_for(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, index: usize) -> Result<NcFrame, String> {
     let word = WorkOffset::ALL.get(index).map_or_else(|| format!("work offset {}", index.saturating_add(1)), ToString::to_string);
-    named_frame(world, opts, machine, index, &word)
+    named_frame(world, opts, machine, index, WorkOffset::ALL.get(index).copied(), &word)
 }
 
-/// [`frame_for`] with the program's own `word` for the offset (`G154 P3`, #9044).
-fn named_frame(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, index: usize, word: &str) -> Result<NcFrame, String> {
+/// [`frame_for`] with the program's own `offset` and its `word` (`G154 P3`, #9044). An offset
+/// after `G59` is the setup's only when the post of the setup writes the same word: posts do not
+/// count these offsets alike.
+fn named_frame(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, index: usize, offset: Option<WorkOffset>, word: &str) -> Result<NcFrame, String> {
     let setup = opts.setup.as_deref();
     let caller = opts.wcs_origins.get(index).copied().flatten();
     if let Some(why) = station_refusal(world, setup, index, word, caller.is_some()) {
@@ -88,13 +90,16 @@ fn named_frame(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, in
         Some(o) => o,
         None => {
             let slot = crate::setup::wcs_slot(world, setup);
-            if slot != index {
-                return Err(format!(
-                    "the program uses {}, the setup states {} - give an origin for {} to simulate it",
-                    word,
-                    crate::setup::wcs_name(world, setup),
-                    word
-                ));
+            let name = crate::setup::wcs_name(world, setup);
+            let extended = index >= WorkOffset::ALL.len();
+            let same = match offset {
+                Some(o) if extended => WorkOffset::from_word(&name) == Some(o),
+                _ => slot == index,
+            };
+            if !same {
+                // `wcs_origins` has a place for `G54` to `G59` only.
+                let hint = if extended { "simulate it under the setup that posts at it".to_owned() } else { format!("give an origin for {word} to simulate it") };
+                return Err(format!("the program uses {word}, the setup states {name} - {hint}"));
             }
             if let Some(loc) = crate::setup::wcs_entity(world, setup).and_then(|e| crate::model::transform_of(world, &e))
                 && !crate::setup_align::is_identity_rot(loc.rot)
@@ -132,7 +137,7 @@ fn named_frame(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, in
 /// The refusals of [`frame_for`], and the refusal of an unknown origin change.
 pub(super) fn section_frame(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, program: &ParsedProgram, src: &ParsedSection) -> Result<NcFrame, String> {
     let word = src.work_offset.to_string();
-    let mut frame = named_frame(world, opts, machine, src.work_offset.index(), &word)?;
+    let mut frame = named_frame(world, opts, machine, src.work_offset.index(), Some(src.work_offset), &word)?;
     let first = program.sections.iter().find(|s| s.work_offset == src.work_offset && !s.toolpath.moves.is_empty());
     match (first.and_then(|s| s.work_origin), src.work_origin) {
         (Some(a), Some(b)) => {

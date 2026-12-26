@@ -5,6 +5,7 @@
 //!
 //! Provenance: our own fixtures.
 
+use super::job::{job, Job};
 use super::{check, text, tmp, STOCK, TOOLS};
 
 /// The slot of the shared fixture in two halves: X-30 to X0 in `first`, X0 to X30 in `second`.
@@ -72,4 +73,19 @@ fn a_post_with_fewer_offsets_fails_by_the_word() {
     let o = check(&[nc.as_str(), "--post", post, "--stock", STOCK, "--tools", TOOLS]);
     let out = text(&o);
     assert!(out.contains("the program uses G54.1 P3, and ") && out.contains("posts work offsets 1..6 only"), "{out}");
+}
+
+#[test]
+fn a_sim_job_at_an_extended_offset_takes_a_program_in_that_offset_only() {
+    let dir = Job { offsets: vec!["G154 P3"], ..job() }.write();
+    let run = |name: &str, dialect: &str, a: &str| {
+        let nc = tmp(name, &two_offsets(a, a));
+        text(&check(&[&nc, "--dialect", dialect, "--job", &dir, "--start", "-30,0,100"]))
+    };
+    let out = run("ext-job.nc", "haas", "G154 P3");
+    assert!(out.contains("(G154 P3 at setup X100.000") && out.contains("PASS        stock: "), "{out}");
+    let out = run("ext-job-other.nc", "haas", "G154 P4");
+    assert!(out.contains("the program uses G154 P4, and the job states G154 P3 only"), "{out}");
+    let out = run("ext-job-fanuc.nc", "fanuc", "G54.1 P3");
+    assert!(out.contains("the program uses G54.1 P3, and the job states G154 P3 only"), "{out}");
 }

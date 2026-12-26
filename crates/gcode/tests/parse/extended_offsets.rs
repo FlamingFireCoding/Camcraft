@@ -141,3 +141,20 @@ fn an_origin_out_of_range_is_refused_by_the_name_of_its_offset() {
     let e = read(Dialect::haas(), &[(WorkOffset::G154(4), Point3::new(f64::NAN, 0.0, 0.0))], "G21\n");
     assert!(matches!(&e, Err(GcodeError::InvalidOptions { field, .. }) if field.contains("G154 P4")), "{e:?}");
 }
+
+#[test]
+fn the_p_of_an_offset_does_not_change_the_dwell_of_an_active_cycle() {
+    let origins = [(WorkOffset::G54, Point3::ZERO), (WorkOffset::G154(2), Point3::ZERO)];
+    let nc = "G21 G90 G54 G0 X0 Y0 Z5.\nG82 X1. Y0 Z-1. R1. P500 F100.\nG154 P2 X10.\nG154 P2\nG80\nM30\n";
+    let p = ok(Dialect::haas(), &origins, nc);
+    let holes: Vec<_> = p.sections.iter().flat_map(|s| &s.toolpath.cycles).map(|c| (c.xy.x, c.dwell)).collect();
+    assert_eq!(holes, [(1.0, 0.5), (10.0, 0.5)], "the offset alone drills no hole");
+}
+
+#[test]
+fn an_offset_change_is_refused_while_a_compensation_holds() {
+    let origins = [(WorkOffset::G54, Point3::ZERO), (WorkOffset::G154(2), Point3::ZERO)];
+    let body = |w: &str| format!("G21 G90 G54 G0 X0 Y0 Z5.\nG41 D1\n{w}\nM30\n");
+    let (a, b) = (read(Dialect::haas(), &origins, &body("G55")), read(Dialect::haas(), &origins, &body("G154 P2")));
+    assert!(a.is_err() && b.is_err(), "{a:?} {b:?}");
+}

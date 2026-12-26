@@ -32,7 +32,9 @@ reader does not guess offset 1.
   as not judged.
 - A sim job (`--job`) can state an extended offset.
 - The MCP tool `simulate_gcode` reads the offset of the setup in the words of
-  the dialect: offset 7 is `G154 P1` for `haas`.
+  the dialect: offset 7 is `G154 P1` for `haas`. After `G59` it compares the
+  words, not the numbers, as posts do not count alike: offset 16 is `G154 P10`
+  from `haas.cps` and `G54.1 P16` from `tormach.cps`.
 
 ## Not read
 
