@@ -2,7 +2,7 @@
 //! Waterline) posts as lines an arc that the verifier convicts as cut past
 //! the finish surface. A fitted arc stands at most about 0.015 mm off its
 //! chords (the fit's vertex share and chord bow), so only a leave under
-//! [`LEAVE_REACH`] can move a path. A cache made before with such a leave
+//! [`RING_ARC_REACH`] can move a path. A cache made before with such a leave
 //! reads Stale once; every other strategy, leave and kind keeps its stamp.
 //! Rotary Offset and Multi-Axis Rough share the ladder, but state no tool
 //! to it, so it holds none of their arcs.
@@ -13,10 +13,7 @@ use std::hash::Hasher;
 
 use super::OpParams;
 use crate::machining2d::PocketStrategy;
-
-/// The radial leave under which a ring arc can bow past the finish
-/// surface: twice the arc fit's tolerance (`ARC_FIT_TOL`, 0.01 mm).
-const LEAVE_REACH: f64 = 0.02;
+use crate::machining3d::RING_ARC_REACH;
 
 /// Whether an older build could post a ring arc that this one posts as
 /// lines.
@@ -24,7 +21,7 @@ pub(super) fn applies(params: &OpParams) -> bool {
     let OpParams::Pocket3D { strategy, stock_to_leave, .. } = params else {
         return false;
     };
-    matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline) && (stock_to_leave.is_nan() || *stock_to_leave < LEAVE_REACH)
+    matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline) && (stock_to_leave.is_nan() || *stock_to_leave < RING_ARC_REACH)
 }
 
 /// Write the #8881 salt into `h` where [`applies`] holds.
@@ -60,10 +57,13 @@ mod tests {
         let empty = std::hash::DefaultHasher::new().finish();
         let kind = OpType::Pocket3D;
         for how in [PocketStrategy::OffsetRings, PocketStrategy::Waterline] {
-            for leave in [0.0, 0.01, -0.1] {
+            for leave in [0.0, 0.01, 0.019, -0.1, f64::NAN] {
                 assert_ne!(digest(&rough(kind, how, leave)), empty, "{how:?} leave {leave}: an old arc reads stale");
             }
-            assert_eq!(digest(&rough(kind, how, 0.3)), empty, "{how:?}: a leave of 0.3 keeps its arcs");
+            // The bound itself is out: the generator holds no arc there.
+            for leave in [0.02, 0.3] {
+                assert_eq!(digest(&rough(kind, how, leave)), empty, "{how:?}: a leave of {leave} keeps its arcs");
+            }
             for posed in [OpType::RotaryOffset, OpType::MultiAxisRough] {
                 assert_eq!(digest(&rough(posed, how, 0.0)), empty, "{posed:?} {how:?}: no arc of its is held");
             }
