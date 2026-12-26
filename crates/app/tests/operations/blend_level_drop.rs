@@ -14,7 +14,7 @@ use camcraft_app::cl::{MoveKind, TiltedFrame, Toolpath};
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel};
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::links::{Link, Links};
-use camcraft_app::machining2d::PocketStrategy;
+use camcraft_app::machining2d::{PocketStrategy, TILTED_BLEND_HOLD};
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
 use camcraft_app::operation::{Height, OpParams, OpType, SrcRef, Tilt, seed_params};
@@ -64,13 +64,17 @@ fn params(tilt_to: Option<Tilt>, load: f64, start: Entry3D) -> OpParams {
 
 /// The path in the coordinates of its own plane, with its warnings.
 fn cut(tilt: Option<Tilt>, load: f64, entry: Entry3D) -> Result<(Toolpath, Vec<String>), String> {
+    cut_with(tilt, load, entry, false)
+}
+
+fn cut_with(tilt: Option<Tilt>, load: f64, entry: Entry3D, centre: bool) -> Result<(Toolpath, Vec<String>), String> {
     // The B 90 plane maps local (x, y, z) to world (z, x, y).
     let turn = |p: Point3| if tilt.is_some() { Point3::new(p.z, p.x, p.y) } else { p };
     let facets = frame().iter().map(|t| Triangle::new(turn(t.a), turn(t.b), turn(t.c))).collect();
     let (world, mut h) = (new_world(), History::default());
     h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(facets)));
     let t = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
-    h.execute(&world, AddTool::new(&world, TOOL, Tool { center_cutting: false, ..t }).expect("tool"));
+    h.execute(&world, AddTool::new(&world, TOOL, Tool { center_cutting: centre, ..t }).expect("tool"));
     let made = CreateOperation::new(&world, "Op", TOOL, SrcRef::Entity("part".into()), params(tilt, load, entry));
     h.execute(&world, made.expect("create"));
     h.execute(&world, GenerateOperation::new(&world, "Op").map_err(|e| e.to_string())?);
@@ -112,4 +116,21 @@ fn a_tool_that_is_not_centre_cutting_never_feeds_through_the_blend_corner() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Centre-cutting, load 0.2: upright still feeds the blend corner. On B 90
+/// that straight feed is refused, so nothing is posted.
+#[test]
+fn a_tilted_plane_refuses_a_centre_cutting_blend_drop() {
+    let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
+    for entry in [Entry3D::Plunge, Entry3D::Helix] {
+        let (path, _) = cut_with(None, 0.2, entry, true).unwrap_or_else(|e| panic!("upright {entry:?}: {e}"));
+        let fed = deepest_feed(&path);
+        assert!(fed > STEP + PLUNGE_HEIGHT + 1e-6, "upright {entry:?}: straight feed {fed:.3} mm");
+        let err = match cut_with(Some(b90), 0.2, entry, true) {
+            Ok(_) => panic!("B90 {entry:?} posted"),
+            Err(e) => e,
+        };
+        assert!(err.contains(TILTED_BLEND_HOLD), "B90 {entry:?}: {err}");
+    }
 }

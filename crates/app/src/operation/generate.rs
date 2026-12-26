@@ -1264,6 +1264,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lk = pp.links;
                 path = pocket(&pp)?;
             }
+            // #9219: a tilt hides the plunge law, so this feed is refused.
+            machining2d::tilted_blend_hold(frame.is_some(), &path, pp.stepdown, pp.links.approach.plunge_height)?;
             super::predrilled_typed::say(&mut path, hole_notes, &pp.links.approach, yaw_now);
             // #1449: a typed hole that ends above the deepest cut.
             super::predrilled_typed::deep_enough(&pp.links.approach, &path).map_err(GenError::Invalid)?;

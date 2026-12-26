@@ -1,6 +1,9 @@
 //! #9219: offset-ring fillets leave corner rest. A level-change rapid must
 //! stop at the plunge height over that rest, not over the previous floor
-//! as if the sharp corner had been cut.
+//! as if the sharp corner had been cut. On a tilted plane a centre-cutting
+//! straight feed through that rest, longer than one stepdown plus the
+//! plunge height, is refused: the verifier's plunge law reads world-Z only,
+//! so it cannot hold the post there.
 //!
 //! The column reading matches the verifier (`verify` rest chords): a flat
 //! cut clears its disc down to its Z; a sloped cut clears its span only
@@ -10,8 +13,10 @@
 //! Provenance: the rapid-to-R-plane convention, applied to stock the
 //! fillet did not remove. No vendor material consulted.
 
-use crate::cl::{Move, MoveKind, PathBuilder};
+use crate::cl::{Move, MoveKind, PathBuilder, Toolpath};
 use crate::entry::Entry3D;
+
+use super::gen_error::GenError;
 use crate::geo2d::Point2;
 
 use super::descent::{Descent, Lvl, plan, start};
@@ -171,4 +176,28 @@ fn dist2(p: Point2, a: Point2, b: Point2) -> f64 {
     };
     let (ex, ey) = (p.x - a.x - t * dx, p.y - a.y - t * dy);
     ex * ex + ey * ey
+}
+
+/// Sentence of [`tilted_blend_hold`]. The app pin matches this text.
+pub const TILTED_BLEND_HOLD: &str = "a tilted plane holds the blend level drop: a straight feed through the corner rest is longer than one stepdown plus the plunge height, so this job is refused and nothing is posted";
+
+/// #9219: on a tilted plane the verifier's plunge law is silent (world-Z
+/// only), so a straight tool-axis feed longer than one stepdown plus the
+/// plunge height is refused and nothing is posted. An upright plane keeps
+/// the feed. A helix or a ramp has XY motion and is not this feed.
+pub fn tilted_blend_hold(tilted: bool, path: &Toolpath, stepdown: f64, plunge_height: f64) -> Result<(), GenError> {
+    if !tilted {
+        return Ok(());
+    }
+    let limit = stepdown + plunge_height;
+    let deep = path.moves.iter().any(|m| {
+        m.kind != MoveKind::Rapid
+            && (m.from.x - m.to.x).hypot(m.from.y - m.to.y) < 1e-6
+            && m.from.z - m.to.z > limit + 1e-6
+    });
+    if deep {
+        Err(GenError::Invalid(TILTED_BLEND_HOLD.into()))
+    } else {
+        Ok(())
+    }
 }

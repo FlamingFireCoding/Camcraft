@@ -10,10 +10,15 @@ reads the stock at the start point and does this:
   that stock.
 - A feed goes straight down only when the tool is centre-cutting. That
   bite can be deeper than the stepdown: 9 mm at a stepdown of 3 mm in the
-  job of the issue. The verifier names it (`PlungeTooDeep`, a warning)
-  on an upright plane.
+  job of the issue. On an upright plane the verifier names it
+  (`PlungeTooDeep`, a warning) and the job still posts.
+- On a tilted plane that same straight feed is longer than one stepdown
+  plus the plunge height. The verifier's plunge law is silent there (it
+  reads world-Z only), and a feed is not a rapid, so `RapidInStock` does
+  not hold the post. The generator refuses the job by name and posts
+  nothing.
 - A tool that is not centre-cutting gets the helix or the ramp from over
-  the stock top, or the operation is refused by name.
+  the stock top, or the operation is refused by name, on either plane.
 
 A pocket with a "Do not touch" item reads the same stock.
 
@@ -21,8 +26,9 @@ A pocket with a "Do not touch" item reads the same stock.
 fillet point. The corner there still stood to the top, and the verifier
 named the rapid. A feed in its place is a new cut, so the centre-cutting
 law must see it. The verifier asks that law on an upright plane only
-(#9159), so the generator asks it: then the frame of the plane does not
-matter.
+(#9159). On an upright plane the generator keeps the feed and the
+warning. On a tilted plane the generator refuses the long straight feed,
+so the post stays held the way main held it with `RapidInStock`.
 
 **Dropped.**
 - To raise every blend plunge to the stock top. A usual load with
@@ -34,6 +40,14 @@ matter.
   away the fed plan and keeps the rapid.
 - To cut the deep bite in steps of the stepdown. The bite is one column,
   and the warning names it.
+- To leave the tilted drop as a rapid so `RapidInStock` fires. That
+  names a feed as a rapid.
+- To make `PlungeTooDeep` block the post. It does not hold a post, and
+  blocking it would also hold the upright job.
+- To reuse `CenterCutPlunge` for this feed. That says the tool is not
+  centre-cutting.
+- A tilt field on `PocketParams`. The application already knows the
+  frame when the path is done.
 
 **Not covered.** The corner that the fillet leaves is not cut: the cut
 area is not the area with Blend turns off. Rest machining passes read no
@@ -41,6 +55,8 @@ blend stock. A plunge of one level with only the rim of a tool that is not
 centre-cutting over stock is the same with Blend turns off; the verifier
 holds it on an upright plane only (#9159).
 
-**Cost to change later.** Low: `machining2d/blend_rest.rs`, its calls in
-`ladder_links.rs` and `descent_dive.rs`, and the pins
-`machining2d::pocket_blend_level` and `operations::blend_level_drop`.
+**Cost to change later.** Low: `machining2d/blend_rest.rs`
+(`tilted_blend_hold` and the rest reading), its calls in
+`ladder_links.rs`, `descent_dive.rs` and the 2D Pocket arm of
+`operation/generate.rs`, and the pins `machining2d::pocket_blend_level`
+and `operations::blend_level_drop`.
