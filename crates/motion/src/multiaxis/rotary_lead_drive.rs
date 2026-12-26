@@ -17,13 +17,14 @@
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::GenError;
 
-use super::rotary_flow_emit::{Emitter, LeadRead, Rise};
+use super::rotary_flow_emit::{Emitter, LeadPlan, LeadRead, Rise};
 use super::rotary_lead::reach::Reach;
-use super::rotary_lead::steel::{Near, Stance, steel_near};
+use super::rotary_lead::judge::LeadSteel;
 use super::rotary_lead::{Body, RotaryLead, add, scale};
 use super::axis::Axis;
 use super::rotary_flow::RotaryFlowParams;
 use super::rotary_flow_plan::PatternMemo;
+use super::rotary_leave::lay_down;
 use super::rotary_ladder::AirSpec;
 use super::tilt::AxisControl;
 use crate::cl::Toolpath;
@@ -39,8 +40,10 @@ pub(super) struct Leads<'m> {
     tail: Option<(Point3, Point3)>,
     written: (usize, usize),
     notes: Vec<String>,
-    /// The workholding past Rotary Flow's model ends (#8079).
-    near: Option<Near>,
+    /// The workholding law a tangent arc or line is judged by (#8079),
+    /// the stock to leave its tips are laid down by, and how many it held.
+    judge: (Option<&'m dyn LeadSteel>, f64),
+    held: usize,
 }
 
 impl<'m> Leads<'m> {
@@ -54,7 +57,7 @@ impl<'m> Leads<'m> {
         kind: &'static str,
     ) -> Self {
         let read = lead.size().map(|_| LeadRead { lead, hop, model, tol, column: None, reach: None, off: None });
-        Leads { read, kind, band: None, pass: 0, tail: None, written: (0, 0), notes: Vec::new(), near: None }
+        Leads { read, kind, band: None, pass: 0, tail: None, written: (0, 0), notes: Vec::new(), judge: (None, 0.0), held: 0 }
     }
 
     /// Band `k` (1-based) begins: the notes count its passes from 1.
@@ -82,6 +85,38 @@ impl<'m> Leads<'m> {
         self
     }
 
+    /// #8079: the same driver, each tangent arc or line lead judged by the
+    /// caller's workholding law before it is written ([`LeadSteel`]);
+    /// `leave` is the stock to leave the planned ball is grown by, which
+    /// the finished program's tips are laid down by (`rotary_leave`).
+    pub(super) fn judged(mut self, judge: (Option<&'m dyn LeadSteel>, f64)) -> Self {
+        self.judge = judge;
+        self
+    }
+
+    /// Whether the moves `run` writes from where the tool stands are clear
+    /// of the workholding, or the reason a lead of them is not written.
+    fn clear(&mut self, emit: &Emitter<'_>, run: impl FnOnce(&mut Emitter<'_>) -> Result<(), GenError>) -> Result<(), String> {
+        let tangent = self.read.is_some_and(|r| matches!(r.lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }));
+        let (Some(steel), leave) = self.judge else { return Ok(()) };
+        if !tangent {
+            return Ok(());
+        }
+        let judged = emit.trial(run).and_then(|mut path| {
+            if leave != 0.0 {
+                lay_down(self.kind, &mut path, leave)?;
+            }
+            Ok(steel.strikes(&path))
+        });
+        let why = match judged {
+            Ok(None) => return Ok(()),
+            Ok(Some(why)) => why,
+            Err(e) => format!("its moves could not be judged ({e})"),
+        };
+        self.held += 1;
+        Err(why)
+    }
+
     /// #8079 round 4 (S2): the same driver, a leaned tangent arc or line's
     /// body read against the body of `off` - the program with the lead off
     /// ([`flow_lead_off`]) - about `ax`, ball radius `r`: the lowest and
@@ -103,7 +138,7 @@ impl<'m> Leads<'m> {
     fn bound(&mut self, emit: &Emitter<'_>) -> Option<LeadRead<'m>> {
         let read = self.read.as_mut()?;
         if read.reach.is_none() && matches!(read.lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
-            read.reach = emit.span_of(read.model.0).map(|s| self.near.map_or(Reach::model(s), |n| Reach::model(s).beside(n)));
+            read.reach = emit.span_of(read.model.0).map(Reach::model);
         }
         Some(*read)
     }
@@ -132,8 +167,8 @@ impl<'m> Leads<'m> {
         match emit.plan_in(read, centres, emit.clearance()) {
             Ok(plan) => {
                 emit.open_above(first)?;
-                self.written.0 += 1;
-                emit.lead(&plan)
+                let from = emit.clearance();
+                self.lead_in(emit, &plan, centres, from)
             }
             Err(why) => {
                 self.refused(self.pass + 1, "in", "plunge", &why);
@@ -153,12 +188,31 @@ impl<'m> Leads<'m> {
         match emit.plan_in(read, centres, cyl) {
             Ok(plan) => {
                 emit.index(last, first, cyl)?;
-                self.written.0 += 1;
-                emit.lead(&plan)
+                self.lead_in(emit, &plan, centres, cyl)
             }
             Err(why) => {
                 self.refused(self.pass + 1, "in", "plunge", &why);
                 emit.link(last, first, cyl)
+            }
+        }
+    }
+
+    /// The planned lead-in onto `centres`, the tool standing over its
+    /// start on the `cyl` cylinder: judged with the pass's first chord,
+    /// and where it strikes, lead-off's plunge from there.
+    fn lead_in(&mut self, emit: &mut Emitter<'_>, plan: &LeadPlan, centres: &[Point3], cyl: f64) -> Result<(), GenError> {
+        let judged = self.clear(emit, |e| {
+            e.lead(plan)?;
+            e.chords(&centres[..centres.len().min(2)])
+        });
+        match judged {
+            Ok(()) => {
+                self.written.0 += 1;
+                emit.lead(plan)
+            }
+            Err(why) => {
+                self.refused(self.pass + 1, "in", "plunge", &why);
+                emit.plunge_from(cyl, first_of(centres, self.kind)?)
             }
         }
     }
@@ -179,7 +233,17 @@ impl<'m> Leads<'m> {
         let (Some(read), Some((prev, last))) = (self.bound(emit), self.tail) else {
             return Ok(());
         };
-        match emit.plan_out(read, prev, last, rise) {
+        let planned = emit.plan_out(read, prev, last, rise).and_then(|plan| {
+            self.clear(emit, |e| {
+                e.lead(&plan)?;
+                match rise {
+                    Rise::Hop(cyl) => e.retract(last, cyl),
+                    Rise::Exit => e.exit(last),
+                }
+            })?;
+            Ok(plan)
+        });
+        match planned {
             Ok(plan) => {
                 self.written.1 += 1;
                 emit.lead(&plan)
@@ -232,6 +296,14 @@ impl<'m> Leads<'m> {
                 RotaryLead::TangentLine { .. } => ("tangent line", "length"),
                 lead => (lead.name(), "radius"),
             };
+            if self.held > 0 {
+                notes.push(format!(
+                    "{}: {} {} lead(s) held, as they would strike the workholding or the machine cannot hold them - those passes keep lead-off's plunge or lift",
+                    self.kind,
+                    self.held,
+                    read.lead.name()
+                ));
+            }
             notes.push(format!(
                 "{}: {shape} leads of {size:.3} mm {unit} - {} lead-ins and {} lead-outs written",
                 self.kind, self.written.0, self.written.1
@@ -242,8 +314,7 @@ impl<'m> Leads<'m> {
 }
 
 /// Rotary Flow's lead driver: the tool column (#7985), and for a tangent
-/// arc or line (#8079) the workholding `p.steel` beside the model's ends
-/// ([`steel_near`]) and, under a lean, the body of the same program with
+/// arc or line (#8079) the workholding law `p.steel` and, under a lean, the body of the same program with
 /// the lead off ([`flow_lead_off`]). `(r, hop, tol)`: the ball's radius,
 /// the link cylinder and the chord budget.
 #[allow(clippy::too_many_arguments)] // `flow_core`'s own reads
@@ -252,22 +323,15 @@ pub(super) fn flow_leads<'m>(
     (facets, boxes): (&'m [Triangle], &'m [[f64; 6]]),
     stock: Option<&[Triangle]>,
     ax: &Axis,
-    p: &RotaryFlowParams<'_>,
+    p: &RotaryFlowParams<'m>,
     c: &AxisControl,
     air: Option<AirSpec<'_>>,
     (memo, leave): (Option<&PatternMemo>, f64),
     (r, hop, tol): (f64, f64, f64),
 ) -> Leads<'m> {
-    let mut ld = Leads::new(p.pass_lead, (facets, boxes), hop, tol, "Rotary Flow").with_column(Body::of(p.tool).leaving(leave));
+    let ld = Leads::new(p.pass_lead, (facets, boxes), hop, tol, "Rotary Flow").with_column(Body::of(p.tool).leaving(leave)).judged((p.steel, leave));
     if !matches!(p.pass_lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
         return ld;
-    }
-    let (steel, stack) = p.steel;
-    if !steel.is_empty() {
-        let v = |q: Point3| (q - ax.origin).dot(ax.dir);
-        let span = facets.iter().flat_map(|f| [f.a, f.b, f.c]).map(v).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), s| (l.min(s), h.max(s)));
-        let at = Stance { stack, shift: p.lateral_shift, lead: p.pass_lead.size().unwrap_or(0.0), tilt_deg: c.lead_deg.abs() + c.lag_deg.abs() };
-        ld.near = Some(steel_near(ax, steel, span, (hop, p.clearance), p.tool, at));
     }
     // A refused lead-off program is `None`: the leads are then held to
     // lead-off's body at their own join, the stricter read.
@@ -302,3 +366,7 @@ fn first_of(centres: &[Point3], kind: &str) -> Result<Point3, GenError> {
         .copied()
         .ok_or_else(|| GenError::Invalid(format!("{kind}: a pass holds no station")))
 }
+
+#[cfg(test)]
+#[path = "rotary_lead_drive_tests.rs"]
+mod tests;

@@ -34,7 +34,7 @@ mod tangent_lead;
 mod tangent_shapes;
 // #7985: the tool column over the lead, end to end.
 mod lead_column;
-mod parts;
+pub mod parts;
 mod refusals;
 mod screw;
 mod spacing;

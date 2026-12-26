@@ -1,5 +1,5 @@
-//! #8079 (the round 4 pre-review's blocker): the steel read of a model
-//! end reads the spindle housing the post gate sweeps. On the twisted
+//! #8079 (the round 4 pre-review's blocker): a tangent lead is judged
+//! with the spindle housing the post gate sweeps. On the twisted
 //! hexagonal bar (d12.4 stock flush, the BN-0600 ball, X -16..16) on a
 //! copy of the Tormach 770MX + microARC 4 that states its spindle body
 //! (80 mm across, 60 mm long), clearance Z130, a fixed block X 56.7..300,
@@ -7,8 +7,8 @@
 //! the hop plus the tool's widest radius, but within the housing's reach.
 //! Before, the 1 mm tangent arc and line were written past that end, the
 //! housing struck the block (129 / 53 problems) and the post gate refused
-//! the whole op where lead-off posts; now that end reads as a steel end,
-//! each lead there is refused by name, and the op posts. On the machine
+//! the whole op where lead-off posts; now each lead that would strike is
+//! refused by name, and the op posts. On the machine
 //! with no stated body the gate sweeps no housing, the block stands out
 //! of the tool's reach, and the leads run past the free end.
 //!
@@ -27,8 +27,8 @@ use crate::common::twisted_bar::{self, guided, hand_change};
 
 /// The bar's high end, mm along X.
 const END: f64 = 16.0;
-/// The note's words for the high end held by steel.
-const STEEL: &str = "past the model's end, where workholding (a tagged fixture or the machine table) stands within a lead's reach past it at 16.000 mm";
+/// The note's words for a lead held beside workholding.
+const STEEL: &str = "by the post gate's own check";
 
 fn with_lead(lead: RotaryLead) -> OpParams {
     let mut p = guided(0.0, None);

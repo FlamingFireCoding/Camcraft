@@ -40,8 +40,7 @@ use crate::verify::{AvoidItem, AvoidSpec, Cutter};
 use super::super::super::axis::Axis;
 use super::super::super::rotary_flow_unwrap::basis;
 use super::super::super::rotary_keepout::Keepout;
-use super::super::super::rotary_lead::steel::Near;
-use super::super::super::rotary_lead::{reach::Reach, Body};
+use super::super::super::rotary_lead::Body;
 use super::super::super::tilt::AxisControl;
 use super::super::Emitter;
 use super::column_tests::stub;
@@ -274,27 +273,25 @@ fn a_tangent_line_out_whose_end_stands_over_the_join_but_whose_middle_dips_under
     assert!(rho(end) > 9.19, "the line's end stands over the join: R {}", rho(end));
 }
 
-/// Round 6 (mkinney's pre-read): beside workholding a leaned lead's stack
-/// is read against its OWN join, not the whole program's farthest reach.
-/// A straight pass from X 3 at R 9, leaned 10 degrees, whose program with
-/// the lead off reaches far past both ends (`off`) at some other pass: a
-/// 2 mm line toward the low end is written with no workholding there and
-/// refused by name with some.
+/// Round 7: a leaned lead-in's body is read against a strict end as a
+/// lead-out's is. A straight pass from X 3 at R 9: the 3 mm line starts on
+/// the end at X 0, its R 1 body 1 mm past it. Leaned, that is written only
+/// where the program with the lead off reaches as far; upright it is not read.
 #[test]
-fn a_leaned_lead_beside_steel_is_held_to_its_own_join_not_the_program_s_farthest_reach() {
+fn a_leaned_lead_in_s_body_past_a_strict_end_is_held_to_lead_off_s_reach() {
+    use super::super::super::rotary_lead::reach::Reach;
     let ax = axis();
     let b = basis(&ax).unwrap();
-    let c = AxisControl { lead_deg: 10.0, ..AxisControl::default() };
     let pass: Vec<Point3> = (0..8).map(|k| Point3::new(3.0 + f64::from(k), 0.0, 9.0)).collect();
-    let plan = |ends: (bool, bool)| {
-        let reach = Reach::model((0.0, 40.0)).beside(Near { ends, stack: (20.0, 120.0) });
-        let read = LeadRead { lead: RotaryLead::TangentLine { length: 2.0 }, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: Some(reach), off: Some((-200.0, 240.0)) };
+    let plan = |lean: f64, off: (f64, f64)| {
+        let c = AxisControl { lead_deg: lean, ..AxisControl::default() };
+        let read = LeadRead { lead: LINE, hop: HOP, model: (&[], &[]), tol: 0.01, column: None, reach: Some(Reach::model((0.0, 40.0))), off: Some(off) };
         let mut e = Emitter::new(&ax, &b, &c, R, HOP, 500.0, 200.0);
         e.aim(&pass).map_err(|e| e.to_string())?;
-        e.plan_in(read, &pass, HOP)
+        e.plan_in(read, &pass, HOP).map(|_| ())
     };
-    assert!(plan((false, false)).is_ok(), "no workholding: {:?}", plan((false, false)).err());
-    assert!(plan((false, true)).is_ok(), "workholding past the far end only");
-    let why = plan((true, false)).err().expect("the stack comes nearer the workholding than at the join");
-    assert!(why.contains("steel stack reaches") && why.contains("2.000 mm farther than at its join with the pass"), "{why}");
+    let why = plan(10.0, (2.0, 11.0)).unwrap_err();
+    assert!(why.contains("tool body reaches 1.000 mm past") && why.contains("farther than lead-off's body"), "{why}");
+    assert_eq!(plan(10.0, (-1.5, 11.0)), Ok(()), "lead-off reaches farther");
+    assert_eq!(plan(0.0, (2.0, 11.0)), Ok(()), "upright");
 }

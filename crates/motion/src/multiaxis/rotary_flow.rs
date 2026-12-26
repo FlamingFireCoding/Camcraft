@@ -68,7 +68,7 @@ use super::rotary_flow_spiral::{EdgeRings, band_is_full, spiral_range};
 use super::rotary_flow_unwrap::{self, TAU, Unwrapped};
 use super::rotary_flow_wind::{emit_lap_wind, emit_wind};
 use super::rotary_ladder::{Air, AirSpec};
-use super::rotary_lead::{steel::SteelBox, RotaryLead};
+use super::rotary_lead::RotaryLead;
 pub use super::rotary_flow_style::RotaryLinkStyle;
 use super::tilt::AxisControl;
 
@@ -136,9 +136,9 @@ pub struct RotaryFlowParams<'a> {
     pub pass_lead: RotaryLead,
     /// One rotary (#7342): the lead turns the tool about the part axis only; a lag is refused.
     pub lean_about_axis: bool,
-    /// The setup's workholding boxes `(min, max, fixed)` and the widest radius and top of the stack the post
-    /// gate sweeps them with, as [`super::RotaryGuidedParams`]' `steel` and `steel_stack`: a lead stands down beside them (#8079).
-    pub steel: (&'a [SteelBox], Option<(f64, f64)>),
+    /// The post gate's workholding law over the setup's steel (#8079): a tangent arc or
+    /// line lead it finds striking is not written. `None`: no workholding.
+    pub steel: Option<&'a dyn super::rotary_lead::judge::LeadSteel>,
 }
 
 /// The Rotary Flow program: the picked guide chains of the work's

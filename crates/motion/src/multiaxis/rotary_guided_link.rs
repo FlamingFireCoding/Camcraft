@@ -116,6 +116,9 @@ pub(super) struct Loop<'a> {
     pub lead: (RotaryLead, Body),
     /// The axial span a tangent arc or line lead stays within (#8079).
     pub reach: Option<Reach>,
+    /// The workholding law such a lead is judged by, and the stock to
+    /// leave the planned ball is grown by (#8079).
+    pub judge: (Option<&'a dyn super::rotary_lead::judge::LeadSteel>, f64),
     pub tol: f64,
     /// The containment (#6466): each walked pass is clipped to its
     /// radial band before it is linked.
@@ -150,7 +153,7 @@ pub(super) fn link_passes<'m>(
     tally: &mut Tally,
 ) -> Result<Linked<'m>, GenError> {
     let f = lp.field;
-    let leads = Leads::new(lp.lead.0, lp.model, lp.hop, lp.tol, KIND).with_column(lp.lead.1).within(lp.reach);
+    let leads = Leads::new(lp.lead.0, lp.model, lp.hop, lp.tol, KIND).with_column(lp.lead.1).within(lp.reach).judged(lp.judge);
     let mut out =
         Linked { last: None, capped: false, lone: 0, splits: 0, top: 0.0, notes: Vec::new(), stops: Vec::new(), leads };
     // The pass and offset the last emitted centre belongs to.

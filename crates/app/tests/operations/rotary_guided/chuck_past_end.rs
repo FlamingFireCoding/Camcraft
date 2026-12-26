@@ -1,5 +1,5 @@
 //! #8079 (the round 3 pre-review's blocker): a chuck tagged as a fixture
-//! just past the bar's end holds that end for the tangent leads, though
+//! just past the bar's end holds the tangent leads there, though
 //! the stock is stated flush with the bar. On the twisted hexagonal bar
 //! (d12.4 stock flush, the BN-0600 ball, the Tormach 770MX + microARC 4
 //! through PathPilot) a chuck box from x -60 to -19.5 stands 3.5 mm past
@@ -25,8 +25,8 @@ use crate::common::twisted_bar::{self, guided, hand_change};
 
 /// The bar's low end, mm along X.
 const END: f64 = -16.0;
-/// The note's words for an end held by steel.
-const STEEL: &str = "past the model's end, where workholding (a tagged fixture or the machine table) stands within a lead's reach past it at -16.000 mm";
+/// The note's words for a lead held beside workholding.
+const STEEL: &str = "by the post gate's own check";
 
 fn with_lead(lead: RotaryLead) -> OpParams {
     let mut p = guided(0.0, None);

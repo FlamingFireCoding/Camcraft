@@ -11,18 +11,16 @@
 //! or its lift and the note names the pass, the end and the reach.
 //!
 //! One end is let further (the user's ruling on #8652): at a FREE end of
-//! Rotary Guided - the model's own end, with no stock stated past it and
-//! no tagged workholding within a lead's reach past it, so not the
-//! chuck's or a fixture's side - a lead may reach past the end as far as
-//! the half circle that fits at its join already does, half the room
+//! Rotary Guided - the model's own end, with no stock stated past it -
+//! a lead may reach past the end as far as the half circle that fits at its join already does, half the room
 //! between the join and the hop: `0.5 * (hop - rho)`, where `rho` is the
 //! join's radius as `cyl_of` reads it. With a lateral shift that is the
 //! height along the shifted radial, a hair under the join's true
 //! distance from the axis `hypot(rho, shift)`, so the reach read against
 //! the true distance can run up to about 0.005 mm further (a 1 mm shift
-//! at ball 4 and hop 18). A window's end, a held end and a steel end
-//! (`rotary_lead_steel`) stay strict, and Rotary Flow states no free end
-//! (`Reach::model`).
+//! at ball 4 and hop 18). A window's end and a held end stay strict, and
+//! Rotary Flow states no free end (`Reach::model`). Workholding is not
+//! read here: `rotary_lead_judge` hands each lead to the post gate's law.
 //!
 //! The half circle is not read here: its program is the one it posted
 //! before #8079, bounded by the hop fit to about half the hop over the
@@ -48,7 +46,6 @@
 //! Provenance: our own code (#8079); no vendor material consulted.
 
 use super::RotaryLead;
-use super::steel::Near;
 
 #[cfg(test)]
 #[path = "rotary_lead_reach_tests.rs"]
@@ -70,11 +67,6 @@ pub(in crate::multiaxis) enum End {
     /// Rotary Guided's model end with no stock stated past it: a lead
     /// may reach past it as far as the half circle at its join does.
     Free,
-    /// The model's end, no stock stated past it, but workholding (a
-    /// tagged chuck or fixture, or the machine table) standing within a
-    /// lead's reach past it
-    /// (`rotary_lead_steel`): strict, as a held end.
-    Steel,
 }
 
 impl End {
@@ -84,7 +76,6 @@ impl End {
             End::Held => "the model's end, where the stock is held past it",
             End::Window => "the stated axial window's end",
             End::Free => "the model's free end",
-            End::Steel => "the model's end, where workholding (a tagged fixture or the machine table) stands within a lead's reach past it",
         }
     }
 }
@@ -95,45 +86,31 @@ impl End {
 pub(in crate::multiaxis) struct Reach {
     pub lo: (f64, End),
     pub hi: (f64, End),
-    /// The workholding past the model's ends, where some stands within
-    /// a lead's reach ([`Self::beside`]).
-    pub near: Option<Near>,
 }
 
 impl Reach {
     /// The model's own span, no window or stock stated (Rotary Flow).
     pub(in crate::multiaxis) fn model((lo, hi): (f64, f64)) -> Reach {
-        Reach { lo: (lo, End::Model), hi: (hi, End::Model), near: None }
+        Reach { lo: (lo, End::Model), hi: (hi, End::Model) }
     }
 
     /// The cut's span `cut` (the model's span `model` clipped by the
-    /// stated window), the stated stock's span, if any, and whether
-    /// tagged workholding stands within a lead's reach past the low and
-    /// the high model end (`steel`, `steel_near`).
-    pub(in crate::multiaxis) fn stated(model: (f64, f64), cut: (f64, f64), stock: Option<(f64, f64)>, steel: (bool, bool)) -> Reach {
-        let end = |at: f64, m: f64, past: bool, steel: bool| {
+    /// stated window) and the stated stock's span, if any.
+    pub(in crate::multiaxis) fn stated(model: (f64, f64), cut: (f64, f64), stock: Option<(f64, f64)>) -> Reach {
+        let end = |at: f64, m: f64, past: bool| {
             if at != m {
                 End::Window
             } else if past {
                 End::Held
-            } else if steel {
-                End::Steel
             } else {
                 End::Free
             }
         };
         let (s_lo, s_hi) = stock.unwrap_or((model.0, model.1));
         Reach {
-            lo: (cut.0, end(cut.0, model.0, s_lo < model.0 - EPS, steel.0)),
-            hi: (cut.1, end(cut.1, model.1, s_hi > model.1 + EPS, steel.1)),
-            near: None,
+            lo: (cut.0, end(cut.0, model.0, s_lo < model.0 - EPS)),
+            hi: (cut.1, end(cut.1, model.1, s_hi > model.1 + EPS)),
         }
-    }
-
-    /// The same span beside the workholding `near`: past an end it stands
-    /// at, a lead's whole stack is read by [`Self::stack_holds`].
-    pub(in crate::multiaxis) fn beside(self, near: Near) -> Reach {
-        Reach { near: (near.ends.0 || near.ends.1).then_some(near), ..self }
     }
 
     /// Every station `vs` of a tangent arc or tangent line lead within
@@ -181,32 +158,6 @@ impl Reach {
     /// A free end is read by [`Self::holds`] alone. The reason names the
     /// end and both reaches.
     pub(in crate::multiaxis) fn body_holds(&self, lead: RotaryLead, reads: impl IntoIterator<Item = (f64, f64, f64)>, off: (f64, f64)) -> Result<(), String> {
-        let law = "a lead's body stays within lead-off's reach past a strict end";
-        self.no_farther(lead, reads, off, ("under the lean the", "tool body", "lead-off's body", law))
-    }
-
-    /// #8079 round 6 (mkinney's pre-read): past an end workholding stands
-    /// at ([`Near`]), the whole stack the gate sweeps - the spindle housing
-    /// included - may stand no farther than it does at the lead's own
-    /// `join`, where lead-off's tool stands too, under the same pose and at
-    /// the same radius; within the end it may stand anywhere. `reads` and
-    /// `join` are [`Self::body_holds`]' reads and span, of that stack.
-    pub(in crate::multiaxis) fn stack_holds(&self, lead: RotaryLead, reads: impl IntoIterator<Item = (f64, f64, f64)>, join: (f64, f64)) -> Result<(), String> {
-        let Some(near) = self.near else { return Ok(()) };
-        let off = (if near.ends.0 { join.0 } else { f64::NEG_INFINITY }, if near.ends.1 { join.1 } else { f64::INFINITY });
-        let law = "beside workholding (a tagged fixture or the machine table) a lead brings no steel nearer than lead-off's plunge or lift does";
-        self.no_farther(lead, reads, off, ("the", "steel stack", "at its join with the pass", law))
-    }
-
-    /// Each strict end's read of [`Self::body_holds`] and
-    /// [`Self::stack_holds`], in the words `(head, what, than, law)`.
-    fn no_farther(
-        &self,
-        lead: RotaryLead,
-        reads: impl IntoIterator<Item = (f64, f64, f64)>,
-        off: (f64, f64),
-        (head, steel, than, law): (&str, &str, &str, &str),
-    ) -> Result<(), String> {
         if !matches!(lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }) {
             return Ok(());
         }
@@ -222,11 +173,12 @@ impl Reach {
                 continue;
             }
             if g.is_nan() || w.is_nan() {
-                return Err(format!("the {} lead's {steel} does not read an axial reach", lead.name()));
+                return Err(format!("the {} lead's tool body does not read an axial reach", lead.name()));
             }
             if g > w.max(0.0) + EPS {
                 return Err(format!(
-                    "{head} {:.3} mm {} lead's {steel} reaches {g:.3} mm past {} at {e:.3} mm, {:.3} mm farther than {than} - {law}",
+                    "under the lean the {:.3} mm {} lead's tool body reaches {g:.3} mm past {} at {e:.3} mm, {:.3} mm farther than lead-off's body - \
+                     a lead's body stays within lead-off's reach past a strict end",
                     lead.size().unwrap_or(0.0),
                     lead.name(),
                     what.words(),

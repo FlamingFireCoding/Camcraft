@@ -183,32 +183,3 @@ fn the_door_refuses_a_tangent_arc_radius_or_line_length_by_name() {
         assert!(e.contains("Rotary Guided") && e.contains("tangent line lead length"), "{bad}: {e}");
     }
 }
-
-/// Round 6: a pass that starts inside the model beside workholding. The
-/// bar flares from R 10 at station 12 to R 13 at 0 and a radial band cuts
-/// only under R 12.6, so each pass starts part way up the flare; a chuck
-/// stands 3 mm past the low end. A 2 mm line toward it stays inside the
-/// model but carries the whole stack (R 20) nearer the chuck than
-/// lead-off's plunge: not written, by name. Without the chuck it is.
-#[test]
-fn beside_a_chuck_a_lead_from_inside_the_model_brings_the_stack_no_nearer_than_its_join() {
-    let flared = body(|v, _| 10.0 + 0.25 * (12.0 - v).max(0.0), 0.0, 40.0, 40, 64);
-    let chuck = [(p3(-30.0, -30.0, -60.0), p3(30.0, 30.0, -3.0), false)];
-    let tool = ball(2.0 * R);
-    let run = |lead, steel: &[(Point3, Point3, bool)]| {
-        let mut p = params(&tool, Some(3.0));
-        (p.pass_lead, p.clearance, p.radial_band, p.steel, p.steel_stack) = (lead, 22.0, Some((0.0, 12.6)), steel, Some((20.0, 120.0)));
-        let path = plan(&[curve(SKIN, |_| 0.0, 0.0, 40.0, 40)], &flared, &p).unwrap();
-        no_gouge(&path, &flared, R);
-        no_swept_gouge(&path, &flared, R);
-        path
-    };
-    let least = |p: &Toolpath| centres(p).iter().map(|c| c.z).fold(f64::INFINITY, f64::min);
-    let line = RotaryLead::TangentLine { length: 2.0 };
-    let (off, free, on) = (run(RotaryLead::None, &[]), run(line, &[]), run(line, &chuck));
-    assert!(least(&off) > 5.0, "the passes start inside the model: station {}", least(&off));
-    assert!(least(&free) < least(&off) - 1.0, "without the chuck the lead runs toward the end: {:?}", free.notes);
-    assert!(least(&on) >= least(&off) - 1e-9, "beside it no centre stands nearer than lead-off's: {} {}", least(&on), least(&off));
-    let named = on.notes.iter().filter(|n| n.contains("is not written") && n.contains("steel stack reaches") && n.contains("farther than at its join with the pass - beside workholding")).count();
-    assert!(named > 0, "{:?}", on.notes);
-}

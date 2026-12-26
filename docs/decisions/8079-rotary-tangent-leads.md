@@ -48,8 +48,7 @@
   #8652 (2026-12-24): on Rotary Guided tangent leads extend past the
   part's free ends, the way the half circle already reaches past a free
   end; they stay out of the chuck and fixture side.** So a free end - the
-  model's own end with no stock stated past it and no tagged workholding
-  within a lead's reach past it - lets a lead reach past it as far as the
+  model's own end with no stock stated past it - lets a lead reach past it as far as the
   half circle that fits at its join does: half the room between the join
   and the hop (`0.5 * (hop - R_join)`; 4.995 mm for the 4 mm ball on the
   R 10 bar under a R 22 hop). `R_join` is the join's radius as `cyl_of`
@@ -57,59 +56,8 @@
   hair under the true distance `hypot(R_join, shift)`, so read against
   the true distance the reach can run up to about 0.005 mm further (a 1 mm
   shift, ball 4, hop 18). A held end (the stated stock goes on past it,
-  toward the chuck), a stated window's end and a steel end stay strict.
-  **A steel end** (the round 3 pre-review's blocker): the setup's tagged
-  workholding - the chuck, a fixture, the boxes the post gate's steel laws
-  read, turning and fixed - standing within a lead's reach past a model
-  end holds that end though no stock is stated there
-  (`rotary_lead_steel::steel_past`). The window is an upper bound of what
-  the gate sweeps there (round 4's blocker: it left out the spindle
-  housing). It reads the gate's own band stack (`verify::steel_stack`:
-  shank, holder, the spindle housing the setup's machine states, flute),
-  or the tool where that is wider or taller: along the axis, half the hop
-  (a lead's ball centre reaches less) plus the stack's widest radius; out
-  from the axis, the plunge cylinder plus the stack's top over the tip,
-  beside the radial by its widest radius, the lateral shift and the
-  lead's own size (`hypot(clear + top, wide + |shift| + lead)`; round 6:
-  a pass that turns about the axis carries its tangent lead sideways). So a chuck tagged 3.5 mm past a
-  flush bar's end refuses the tangent leads at that end by name, the
-  passes keep their plunge and lift there, and the op posts where
-  lead-off posts; before, the leads were planned into the chuck and the
-  post gate refused the whole op. On a machine that states its spindle
-  body (80 x 60 mm), a block 40.7 mm past the bar's end - out of the
-  tool's reach, inside the housing's - holds that end the same way;
-  before, the housing struck it (129 / 53 problems) and the op was
-  refused. The gate's smoothing growth of the boxes is within the
-  window's slack (half the join's radius along the axis, the ball radius
-  out from it). The steel set is every box the gate reads, the machine
-  table included (the note says "a tagged fixture or the machine table").
-  A turning box is read about the axis. **A fixed box** (round 5's S1: the
-  table, read as if it turned, held both ends on the shipped Grbl,
-  FluidNC and LinuxCNC 4-axis templates, Z travel -100, so no lead was
-  ever written past a free end there) is read where the gate reads it:
-  in the machine frame, each pose turned about the axis onto machine +Z
-  (`posed_steel::upright_turn`). The Guided pose is radial, so the tool
-  stands over the axis on the spindle side; every band rises from the tip
-  (at least `r` under the axis) and stands at most its widest radius off
-  its line. So a fixed box holds an end only if it also comes higher than
-  `r + wide + lead + g` under the axis and within `wide + |shift| + lead
-  + g` of its vertical plane (`rotary_lead_steel::fixed_unreached`), `g`
-  the gate's growth of each capsule over one 0.5 mm interval: its travel,
-  plus the turn of a full interval, `0.5 / top` times the band's top and
-  its distance from the axis (a lead holds one pose, so the turn is slack).
-  Only where the gate states that frame: a stated
-  axis, one rotary, no spindle C, no tilted frame, a level axis; anywhere
-  else the box is read as turning, as before. On grbl-4axis the arc and
-  line are now written past both free ends (26/26, 17/18) with no fixture
-  problem, a fixed box under the bar at Z -40 frees both ends with no
-  problem, and a fixed block at the holder's height past the end still
-  holds it. Chosen over dropping the table outright (a table that rises
-  near the axis still holds) and over a bare "under `axis - r`" cut (the
-  gate's capsule growth reaches lower). The op's stamp does not carry the steel or the
-  housing, as for every kind (the M2.3 law: the post gate re-reads them
-  live), so a cached program is never posted past a moved fixture.
-  Rejected: the post gate as the only guard (a whole-op refusal where the
-  lead-off fallback is at hand). The floor, the swept-ball proof, the tool column, the keep-out
+  toward the chuck) and a stated window's end stay strict.
+  The floor, the swept-ball proof, the tool column, the keep-out
   and the hop fit read the lead past the end as everywhere else. Chosen
   over an unbounded reach because past a free end nothing is modelled
   either, and the half circle's reach is the one main already writes
@@ -137,26 +85,57 @@
   Planning that program doubles the time of a leaned tangent lead (the
   groove: 0.22 to 0.44 s, release build); a stepdown level is planned with
   its own pattern memo.
-  **Rotary Flow beside workholding** (round 6, mkinney's pre-read): that
-  bound is one span for the whole program. It leaves out the spindle
-  housing, and a lead may meet a clamp at its own radius or lean that the
-  farthest pass clears at another. So Rotary Flow is handed the setup's
-  workholding and the gate's stack as Rotary Guided is. Past an end where
-  some stands within reach (the same window, a lean adding `top *
-  sin(lean)` along the axis), the whole stack, read as one cylinder of its
-  widest radius, may stand no farther past the end than it does at the
-  lead's own join, under the same pose, where lead-off's plunge and lift
-  stand too; within the end, anywhere (`Reach::stack_holds`). It is read
-  upright as well as leaned, since a pass that ends short of the model's
-  end lets a lead run toward it, and on Rotary Guided too (a radial band's
-  re-entry). With no workholding in reach nothing is read there and the
-  span bound stands as it was. A fixed box is read upright only where the
-  lean turns about the machine's one rotary. Rejected: the housing added
-  to the program's span (two radii still pass it); lead-off's body at the
-  join everywhere (above). Not read: a clamp beside the part, not past its
-  end; the post gate judges it, as for every lead.
-  The half circle is not read by this law: its reach is bounded by the
+  The half circle is not read by this reach: its own is bounded by the
   hop fit, and its program stays main's, bit for bit.
+- **Workholding: every tangent lead is judged by the post gate's own
+  law** (round 7; Rotary Flow and Rotary Guided, lead-in and lead-out, arc
+  and line). Once a lead is planned, the kernel writes its moves on a trial
+  program that starts where the tool stands, in the pose it holds
+  (`Emitter::trial`): a lead-in from the plunge cylinder through the
+  pass's first chord, a lead-out through the retract or the exit that
+  follows it. Those are the moves the program would post, by the same
+  emitter, with the stock to leave laid down (`lay_down`), so the pass's
+  lean, its lateral shift and the turn about the axis are in them. The app
+  hands them (`operation::rotary_lead_gate`, `multiaxis::LeadSteel`) to
+  `fixture_struck::path_hits`, the check the post gate runs: the setup's
+  boxes, turning and fixed, the machine table with them, each in the frame
+  the gate reads it in; the whole band stack (flute, shank, holder, the
+  spindle housing the machine states); the closed meshes that acquit a box;
+  the C words where the spindle turns the part.
+  **What falls back.** Any strike, and the lead is not written: the pass
+  keeps lead-off's plunge or lift at that join, bit for bit, the note names
+  the pass and the part of the tool that would strike, and one more note
+  counts the leads held. So does a lead the spindle's C cannot hold (on a
+  mill-turn, along a helical pass, the lead's tips leave the tool's
+  radial): the C stamp would refuse the whole op, so that is read with no
+  workholding too. So does every tangent lead beside fixed steel on a
+  machine that stacks two rotaries under the work (an A-C trunnion),
+  where the gate judges fixed steel along the track of the whole program
+  (#1973), which one lead does not hold.
+  **Why it gives the wanted law.** Every other move of the program is
+  lead-off's, and a lead-out's retract and exit end over the pass end as
+  lead-off's do, so a tangent program has no more fixture problems than
+  lead-off, and no fixture problem of a lead refuses an op lead-off posts.
+  Rejected, all tried in rounds 3 to 6: windows past the part's ends (a
+  chuck or a fixture within a computed reach held the end; past it no part
+  of the stack might stand farther than at the lead's own join). They
+  needed a bound for each thing the gate sweeps (the housing, the lead's
+  size, the upright frame of fixed steel) and still read nothing inside the
+  model's length (a chuck on a spigot that is part of the model, a clamp
+  over the part) or beside the pass, so an op that lead-off posts was
+  refused; and they held leads that no steel was near. Also rejected: the
+  post gate as the only guard (a whole-op refusal where the lead-off
+  fallback is at hand), and a comparison of whole programs with and
+  without leads (it says that some lead strikes, not which).
+  A chuck near a free end no longer closes that end by itself: a lead there
+  is written where the gate's law finds it clear of the chuck.
+  Not covered here: the op's stamp does not carry the workholding, as for
+  every kind (the M2.3 law), so a clamp moved after the program was made is
+  the live gate's to judge; the machine's travel limits are the gate's too
+  (a lead may reach some mm past lead-off's moves); a pattern's copies are judged one by one at the
+  post, as every kind's are. The gate also grows its boxes by the smoothing
+  deviation a kind asks for (#5773); these two kinds ask for none, which a
+  test pins.
 - **No tangent arc or line dives under its join** (the round 2
   pre-review's blocker). Inside the part, a pass that starts or ends on
   the rounded edge of an air gap has a tangent that points in toward the
@@ -190,7 +169,7 @@
   pass starts or ends on a level face, as at a bar's free end (the ruling
   above).
 - **Proof.** Every new shape runs through the same reads as the half
-  circle, and the axial reach above: the hop-cylinder fit, the swept-ball proof
+  circle, and the axial reach and the workholding law above: the hop-cylinder fit, the swept-ball proof
   (`rotary_lead::prove`, the `rotary_flow_guard::prove_path` law), the
   tool column (`Body::read`), and the "Do not touch" keep-out. The move
   across and the rise are in the proven chain and the keep-out list. A

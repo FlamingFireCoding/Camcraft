@@ -1,5 +1,5 @@
-//! #8079 (the round 5 pre-review's S1): a FIXED box holds a model end
-//! for the tangent leads only where the upright tool can reach it. The
+//! #8079 (the round 5 pre-review's S1): a FIXED box holds a tangent lead
+//! only where the upright tool strikes it. The
 //! post gate judges fixed steel in the machine frame, each pose turned
 //! about A onto machine +Z, so on a table-rotary 4-axis machine the tool
 //! stays over the axis on the spindle side. On the shipped Grbl 4-axis
@@ -10,9 +10,9 @@
 //! free there and the 1 mm tangent arc and line run past them, with no
 //! fixture problem, and the op posts (the A travel widened to +-360, as
 //! `grbl` does for this bar). A fixed block past the high end at the
-//! holder's height (X 40..300, Z 60..105, clearance Z130) stands within
-//! the upright holder's reach (R 22, X 16 + 28): it still holds that end,
-//! by name, and the op posts. Lead-off's holder stops short of it.
+//! holder's height (X 38.7..300, Z 60..105, clearance Z130) stands in
+//! the way of the holder (R 22) of a lead past that end: those leads are
+//! held, by name, and the op posts. Lead-off's holder stops short of it.
 //!
 //! Provenance: our own fixtures over our own commands and machine files.
 
@@ -28,8 +28,8 @@ use crate::common::twisted_bar::{self, guided, hand_change};
 
 /// The bar's ends, mm along X.
 const END: f64 = 16.0;
-/// The note's words for an end held by steel (either end).
-const STEEL: &str = "past the model's end, where workholding (a tagged fixture or the machine table) stands within a lead's reach past it at";
+/// The note's words for a lead held beside workholding.
+const STEEL: &str = "by the post gate's own check";
 
 fn with_lead(lead: RotaryLead, block: bool) -> OpParams {
     let mut p = guided(0.0, None);
@@ -62,7 +62,7 @@ fn run(lead: RotaryLead, block: bool) -> (usize, f64, f64, usize, Result<(), Str
     h.execute(&world, SetSetupNoseToAxis::new(&world, "Setup1", Some(250.0)).expect("the setup's measurement"));
     h.execute(&world, SelectPost::new(&world, PostRef::Named("Grbl 1.1".into())).expect("post"));
     if block {
-        h.execute(&world, ImportModel::from_mesh("block", Mesh::from_facets(cube(Point3::new(40.0, -200.0, 60.0), Point3::new(300.0, 200.0, 105.0)))));
+        h.execute(&world, ImportModel::from_mesh("block", Mesh::from_facets(cube(Point3::new(38.7, -200.0, 60.0), Point3::new(300.0, 200.0, 105.0)))));
         h.execute(&world, TagFixture::new(&world, "block", None).expect("tag the block"));
         h.execute(&world, SetFixtureFixed::new(&world, "block", true).expect("the block stands still"));
     }
