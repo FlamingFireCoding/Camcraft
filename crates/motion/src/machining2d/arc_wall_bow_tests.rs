@@ -5,6 +5,8 @@ use super::super::ring_fit;
 use super::*;
 use crate::geo2d::{Loop, Region};
 use crate::machining2d::arc_proof::ProofTally;
+#[path = "arc_wall_bow_vertex_tests.rs"]
+mod vertex;
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y)
@@ -134,12 +136,6 @@ fn a_chord_on_the_other_side_keeps_the_arc() {
     }
     assert!(walk(false, &[]), "by the fit's side: round a boss");
     assert!(!walk(false, &[Some(true); 3]), "each chord by its own side: a hollow");
-    // A chord on the other side that the arc does not stand off (a
-    // repeated point) is no stop.
-    let twice = vec![run[0], run[0], run[1], run[2]];
-    let mut held = 0;
-    proved(&Walk { run: &twice, side: true, sides: &[Some(false), None, None], rho: SMALL, ends }, arc_over(&twice), &mut held);
-    assert_eq!(held, 1, "nothing to cut deeper on a chord of no length");
 }
 
 // A short chord with a turn toward the wall at an end may be a chord of
@@ -217,17 +213,25 @@ fn an_arc_stays_where_a_vertex_is_farther_past_its_circle_than_it_bows() {
 }
 
 // A chord that lies past the circle all along: the line is the deeper
-// one there, so the arc stays. Here a 0.1 mm chord with both ends
-// 0.0005 mm past the circle, between two chords that bow 0.009 mm; with
-// its ends on the circle the arc is held.
+// one there, so the arc stays. Here a short chord with both ends past
+// the circle, between two chords that bow 0.009 mm. Up to 1e-6 mm (the
+// lattice of a path coordinate) a chord is read as on the circle.
 #[test]
 fn an_arc_with_a_chord_past_its_circle_stays() {
     let (r, h) = circle(0.5, 0.0091);
-    let g = (0.05 / r).asin();
-    for (past, kept) in [(0.0, false), (0.0005, true)] {
+    for (half, past, kept) in [(0.05, 0.0, false), (0.05, 0.0005, true), (0.001, 5e-7, false), (0.001, 2e-6, true)] {
+        let g = (half / r).asin();
         let run = vec![on(r, 0.0), out(on(r, 2.0 * h), past), out(on(r, 2.0 * h + 2.0 * g), past), on(r, 4.0 * h + 2.0 * g)];
         let ends = (Some(on(r, -2.0 * h)), Some(on(r, 6.0 * h + 2.0 * g)));
-        assert_eq!(stays(&run, (true, SMALL), ends), kept, "the short chord {past} mm past the circle");
+        assert_eq!(stays(&run, (true, SMALL), ends), kept, "a {half} mm half chord {past} mm past the circle");
+    }
+    // And a chord on the other side keeps the arc from a bow of 1e-6 mm.
+    for (bow, kept) in [(5e-7, false), (2e-6, true)] {
+        let g = ((2.0 * r * bow).sqrt() / r).asin();
+        let run = [on(r, -2.0 * g), on(r, 0.0), on(r, 2.0 * h), on(r, 4.0 * h)];
+        let (walk, mut held) = (Walk { run: &run, side: true, sides: &[Some(false)], rho: SMALL, ends: (None, None) }, 0);
+        proved(&walk, arc_over(&run), &mut held);
+        assert_eq!(held == 0, kept, "an arc {bow} mm off a chord on the other side");
     }
 }
 
