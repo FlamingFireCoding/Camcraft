@@ -65,9 +65,15 @@ law (f).
 
 ## #8072 - the note on narrow ground
 
-**Decided.** A 3D Finish that leaves stock names the worst place found where
-the tool goes in and the tool with that stock around it does not. It is a
-note of the operation: it changes no move, no verdict and no posted line.
+**Decided.** A 3D Finish that leaves stock names one place where the tool
+goes in and the tool with that stock around it does not: of the places that
+it read, the one where the pass stays farthest off the model. It is a note
+of the operation: it changes no move, no verdict and no posted line.
+
+> 3D Finish: narrow ground keeps more than the 0.300 mm stock to leave - the
+> tool fits at X-8.62 Y-0.12 Z8.00 (mm, model coordinates; one of the places
+> that keep as much), but not with that stock around it: this pass stays
+> 6.983 mm off the model there
 
 **Why a note.** On such ground the pass keeps more than the allowance. That
 is not a gouge, and `verify` says nothing: the ball never came near it. The
@@ -78,16 +84,57 @@ would refuse a correct semi-finish.
   model there, the pattern cuts ground of that slope, the ball grown by the
   allowance cannot come as near, and the finished path does leave more. All
   four are read. Ground that is too narrow for the tool itself, or that the
-  area or the bottom keeps the tool from, is not named.
+  area, the top or the bottom keeps the tool from, is not named.
+- **The pass need not stand over the place.** A slot that the grown ball
+  cannot enter is the very case, and the pass stays out of it. The first
+  version asked for a ball of the pass over the place and so named a lesser
+  place on the slot's wall, or nothing.
 - **The gate is a square corner.** In a corner of three square faces the
   allowance `s` moves the touch points so that up to `s^2 / (r + s)` more
   stays, at any part. That much and the tolerance are not named, or each box
   would get the note.
+- **Walls with draft.** The ball is set down from each column and then slides
+  down the model to where it rests. Between leaning walls that is the wedge
+  point, wherever the lattice falls. A push out of one wall at a time needs
+  thousands of steps between walls that lean 1 or 2 degrees, so a push solves
+  the last three facets together.
+- **The grown ball is searched from several sides.** One search finds the
+  rest nearest to its start, not to the place. The grown ball starts toward
+  the real ball's centre, straight up and along each facet of the place, and
+  is aimed at the place again from each rest. A plain search of our own on a
+  rippled relief is the pin: no place is named where it comes within 0.03 mm.
+- **The amount is this pass's.** It is the distance from the place to the
+  nearest ball of this pass, read exactly. It stays only where no earlier
+  operation took more: a smaller tool before this pass can have cleaned the
+  place. So the text says how far this pass stays off the model.
+- **Places that keep the same.** In a straight slot each point of the floor
+  keeps the same. The first one read is named, and the note says "one of the
+  places that keep as much".
+- **Units and coordinates.** Each length is in the document's unit, and the
+  unit is named. The place is in model coordinates, those of the path before
+  the work offset is taken off at the post. An operation planned in a turned
+  frame (a tilted plane, a work offset rotated about Z) gives the place in
+  that frame, and the note says "the turned frame of this operation".
 - **Four patterns are silent.** Flat, Pencil, Corner and Project cut chosen
-  ground only.
-- **Read on a lattice.** Columns stand a quarter of the ball radius apart,
-  and wider on a part of more than 250,000 columns. The note gives a place
-  that was read. It does not say that no other place exists.
+  ground only. Waterline and Morph answer for steep ground only. Geodesic
+  answers for all ground: its rings go down walls and it does not read the
+  wall-ring switch.
+- **Read on a lattice, from above.** Columns stand a quarter of the ball
+  radius apart, and wider on a part of more than 250,000 columns, under the
+  extent of the pass plus the ball radius. The note gives a place that was
+  read. It does not say that no other place exists or that no place keeps
+  more, and a pocket under an overhang is not read.
+- **Saved projects.** The note is made when the operation is generated. A
+  project saved before this change shows it only after the operation is
+  generated again.
+- **Cancel.** The reading asks for a cancel before each column.
+
+**Cost.** The reading runs only with a stock to leave. It builds the
+facet grid of the grown ball once and reads each column of the lattice
+against the pass first, so most columns cost one look at the grid of the
+pass. Only a column that the pass stays off sets the ball down, and only a
+place that can change the answer asks for the grown ball. The times on
+large meshes are in the pull request.
 
 **Dropped.**
 - Naming what the allowance adds to a corner that the tool does not clean
@@ -95,11 +142,15 @@ would refuse a correct semi-finish.
   where a pass with no allowance leaves the same stock.
 - The claim that a pass with no allowance would clean the place. The raster
   itself can step over narrow ground that the ball fits (#8061). The note
-  says only that the tool fits, and what stays.
+  says only that the tool fits, and how far this pass stays off.
 - A new `verify` warning: it is a statement on the plan, not on safety, and
   each reader of warnings would have to know it.
 - Naming each point where the grown ball does not touch the model: each
   inside corner has such points.
+- The claim "the worst place". The lattice and the search from above can
+  miss a place that keeps more.
 
-**Cost to change later.** Low. `finishing3d/leave_tight.rs` holds the reading
-and its text, with one call in the 3D Finish generator.
+**Cost to change later.** Low. `finishing3d/leave_tight.rs` holds the
+reading, `leave_tight_pass.rs` the pass and the lattice, and
+`operation/finish3d_tool.rs` the text, with one call in the 3D Finish
+generator.
