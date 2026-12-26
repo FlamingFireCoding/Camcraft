@@ -193,6 +193,10 @@ fn the_fit_names_the_vertex_each_piece_ends_on() {
     }
     let fit = fit_arcs_ends(&pass, ARC_FIT_TOL, None);
     assert!(matches!(fit[0], (Seg::Arc { .. }, 7)), "the later copy: {fit:?}");
+    // More than half a turn is posted as two arcs, each with its own end.
+    let ring: Vec<_> = (0..=30).map(|i| (f64::from(i) * std::f64::consts::PI / 24.0).sin_cos()).map(|(y, x)| pt(3.0 * x, 3.0 * y)).collect();
+    let ends: Vec<usize> = fit_arcs_ends(&ring, ARC_FIT_TOL, None).iter().map(|&(_, end)| end).collect();
+    assert_eq!(ends, [15, 30]);
 }
 
 /// A post 0.4 wide, so that only the crown of an arc stands near it, and
