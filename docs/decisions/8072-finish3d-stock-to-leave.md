@@ -3,7 +3,7 @@
 **Decided.** 3D Finish takes `stock_to_leave` (mm, 0 by default). With a
 ball-nose the pass keeps that much on the model along the surface normal.
 This PR has the field, the path, the verdict and MCP. The row on the 3D
-Finish page is a later PR.
+Finish page is a later PR. The note on narrow ground is the last section.
 
 **Why.** A semi-finish leaves an even skin for the finish behind it, and a
 finish can leave stock to sand or polish away. Until now 3D Finish could
@@ -62,3 +62,44 @@ is not there.
 **Cost to change later.** Low. `finishing3d/leave.rs` holds the planning law
 and `finish_ball_leave` the verdict's. An advisory would be one branch in
 law (f).
+
+## #8072 - the note on narrow ground
+
+**Decided.** A 3D Finish that leaves stock names the worst place found where
+the tool goes in and the tool with that stock around it does not. It is a
+note of the operation: it changes no move, no verdict and no posted line.
+
+**Why a note.** On such ground the pass keeps more than the allowance. That
+is not a gouge, and `verify` says nothing: the ball never came near it. The
+next finish pass meets the full amount, so the user must know it. A hold
+would refuse a correct semi-finish.
+
+- **Where the tool itself fits.** A place is named when the tool touches the
+  model there, the pattern cuts ground of that slope, the ball grown by the
+  allowance cannot come as near, and the finished path does leave more. All
+  four are read. Ground that is too narrow for the tool itself, or that the
+  area or the bottom keeps the tool from, is not named.
+- **The gate is a square corner.** In a corner of three square faces the
+  allowance `s` moves the touch points so that up to `s^2 / (r + s)` more
+  stays, at any part. That much and the tolerance are not named, or each box
+  would get the note.
+- **Four patterns are silent.** Flat, Pencil, Corner and Project cut chosen
+  ground only.
+- **Read on a lattice.** Columns stand a quarter of the ball radius apart,
+  and wider on a part of more than 250,000 columns. The note gives a place
+  that was read. It does not say that no other place exists.
+
+**Dropped.**
+- Naming what the allowance adds to a corner that the tool does not clean
+  either. The first version did that. On a rippled relief it named a place
+  where a pass with no allowance leaves the same stock.
+- The claim that a pass with no allowance would clean the place. The raster
+  itself can step over narrow ground that the ball fits (#8061). The note
+  says only that the tool fits, and what stays.
+- A new `verify` warning: it is a statement on the plan, not on safety, and
+  each reader of warnings would have to know it.
+- Naming each point where the grown ball does not touch the model: each
+  inside corner has such points.
+
+**Cost to change later.** Low. `finishing3d/leave_tight.rs` holds the reading
+and its text, with one call in the 3D Finish generator.

@@ -316,6 +316,14 @@ model. It is separate from **Cusp height**, which controls the spacing of
 passes. The row is hidden for Pencil, Corner and Geodesic, which do not use
 this setting.
 
+With a stock to leave (`stock_to_leave`), a groove or a corner that takes
+the tool can be too narrow for the tool with that stock around it. The pass
+then keeps more there. A note on the operation gives a place and the amount:
+"narrow ground keeps more than the ... mm stock to leave". The note does not
+hold the post. Plan the next finish pass for that amount. The note does not
+come for a square corner, or for the Flat, Pencil, Corner and Project
+patterns, which cut chosen ground only.
+
 For patterns that add wall rings after the shallow passes, **Passes >
 Steep flanks** defaults to **Waterlines**. Select **Leave uncut**
 (`waterlines: false`) to skip the rings on flanks steeper than 45°.
