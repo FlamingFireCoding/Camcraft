@@ -103,6 +103,18 @@ fn a_position_that_the_page_did_not_see_added_leaves_a_count_that_is_named() {
 }
 
 #[test]
+fn a_drawn_page_knows_the_count_before_positions_from_elsewhere() {
+    let mut st = passes();
+    set_count(&mut st, 4);
+    settle(&mut st);
+    // As a redo or an MCP edit brings them: not through the page.
+    add(&mut st.op_ui.params, Point2::new(1.0, 0.0)).expect("taken");
+    settle(&mut st);
+    remove_said(&mut st, 0);
+    assert_eq!(tabs(&st.op_ui.params), (4, vec![]));
+}
+
+#[test]
 fn the_finish_sequence_is_named_and_a_count_beside_it_too() {
     let mut st = passes();
     set_count(&mut st, 4);
