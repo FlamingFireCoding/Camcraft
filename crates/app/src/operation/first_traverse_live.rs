@@ -82,7 +82,7 @@ fn live_warnings(
             tilted_stock_top(f, stock_aabb, own, is_stock && stock_facets.is_none(), &material.facets)
         }
         None => material.top.max(stock_aabb.map(|(_, b)| b.z).unwrap_or(f64::NEG_INFINITY)),
-    };
+    }.max(super::standing_top::of(world, op_name, setup, frame.as_ref(), &cache_of(world).standing)); // #9164
     let (names, fixtures): (Vec<String>, Vec<FixtureBox>) =
         crate::fixture::named_boxes_for(world, setup).into_iter().unzip();
     let workholding = crate::fixture::workholding_for(world, setup);
