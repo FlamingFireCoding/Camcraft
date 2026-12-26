@@ -226,3 +226,22 @@ pub(in crate::operation::generate) fn noted_top(params: &OpParams, v2: bool, top
     let here = v2 && matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. });
     if here { top.map(|t| ladder_top(t, stock_top)) } else { top }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::operation::{OpType, seed_params};
+
+    /// #7801: the note reads the raised top for the kinds of this module
+    /// under V2 only: the old planner and the other kinds keep their note.
+    #[test]
+    fn the_top_of_the_note_is_raised_only_where_this_ladder_is() {
+        let read = |kind: OpType, v2: bool, stock: f64| noted_top(&seed_params(kind.ordinal()), v2, Some(8.0), Some(stock));
+        for kind in [OpType::Pocket, OpType::Adaptive2D, OpType::Offset2D] {
+            assert_eq!(read(kind, true, 10.0), Some(10.0), "{kind:?} on V2");
+            assert_eq!(read(kind, true, 7.0), Some(8.0), "{kind:?} over lower stock");
+            assert_eq!(read(kind, false, 10.0), Some(8.0), "{kind:?} on the old planner");
+        }
+        assert_eq!(read(OpType::Contour, true, 10.0), Some(8.0), "another kind on V2");
+    }
+}

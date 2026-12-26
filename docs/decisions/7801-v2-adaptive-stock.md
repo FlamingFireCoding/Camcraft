@@ -87,6 +87,8 @@ reads Stale there one time (pinned). Under the old planner no stamp changes.
   `v2_adaptive_refuses_a_window_upside_down_and_a_plane_under_the_stock_top`,
   `v2_adaptive_refuses_a_stock_to_leave_that_fills_the_pocket`,
   `an_adaptive_with_stock_to_leave_reads_stale_under_the_other_planner`.
+- app `generate::v2::pocket::tests`:
+  `the_top_of_the_note_is_raised_only_where_this_ladder_is`.
 
 The mutations and the numbers of the probe are in the PR.
 

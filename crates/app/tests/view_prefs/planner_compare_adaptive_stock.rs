@@ -116,13 +116,19 @@ fn v2_adaptive_plans_its_levels_from_the_true_stock_top() {
 }
 
 /// Stock that stands under Top of Part does not lower the ladder: the levels
-/// step from Top of Part, as the operation sets them.
+/// step from Top of Part, as the operation sets them. The part reaches the
+/// stock top here, and Top of Part is 1 mm over both.
 #[test]
 fn v2_adaptive_keeps_its_levels_from_top_of_part_over_lower_stock() {
     assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
-    let (world, mut h) = job(0.0, TOP - 1.0, |_| {});
+    let (world, mut h) = job(0.0, TOP, |p| {
+        if let OpParams::Adaptive2D { top_z, .. } = p {
+            *top_z = Height::fixed(TOP + 1.0);
+        }
+    });
     let zs = levels(&v2(&world, &mut h).expect("V2 plans lower stock"));
-    assert!(zs.len() == 2 && (zs[0] - FLOOR).abs() < 1e-9 && (zs[1] - (TOP - 2.5)).abs() < 1e-9, "{zs:?}");
+    let want = [FLOOR, TOP - 4.0, TOP - 1.5];
+    assert!(zs.len() == 3 && zs.iter().zip(want).all(|(z, w)| (z - w).abs() < 1e-9), "{zs:?} against {want:?}");
 }
 
 /// A cut window that is upside down stays refused under raised stock, and a
