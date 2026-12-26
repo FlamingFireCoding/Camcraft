@@ -296,7 +296,8 @@ pub struct ParsedSection {
     ///
     /// Under `G94` the feed of a turning move is the F word as it stands. Controls do not agree on
     /// its meaning (a rate of X Y Z, of all four words, or degrees a minute): it is no speed on the
-    /// part. Under `G93` it is the speed of the tool point on the part.
+    /// part. In an inch program it is that word times 25.4, as if it were a length: a reader that
+    /// takes F as degrees must take that out. Under `G93` it is the speed of the tool point on the part.
     pub a_angles: Vec<AAngles>,
 }
 

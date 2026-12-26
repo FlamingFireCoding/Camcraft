@@ -114,6 +114,13 @@ impl<'a> Interpreter<'a> {
             );
             self.current.push_move(line, MoveKind::Rapid, final_pt, None);
             self.pos = final_pt;
+        } else if self.index_a != 0.0 {
+            // With no axis word every axis goes to the reference point, A also.
+            return Err(GcodeError::UnsupportedCode {
+                line,
+                code: code.to_string(),
+                reason: format!("with no axis word it also turns A back from A{}, and that turn is not read; name X, Y or Z, or turn to A0 first", self.index_a),
+            });
         } else {
             self.current.push_move(line, MoveKind::Rapid, ref_wcs, None);
             self.pos = ref_wcs;

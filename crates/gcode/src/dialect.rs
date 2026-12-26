@@ -266,6 +266,10 @@ pub struct ParseOptions {
     /// end together, also in a rapid. Each section then states its [`ParsedSection::a_angles`],
     /// and an A block is a motion, not an index.
     ///
+    /// A is a straight count of degrees with no rollover: `A350` to `A10` turns back by 340
+    /// degrees. A control whose A rolls over at 360 can take the short way, so a caller must not
+    /// set this for such a machine.
+    ///
     /// [`ParsedSection::a_angles`]: crate::types::ParsedSection::a_angles
     pub continuous_a: bool,
     /// Machine M codes that move no axis (a clamp, a door, a conveyor signal).
