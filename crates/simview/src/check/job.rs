@@ -214,10 +214,13 @@ impl Job {
         }
         out.extend(self.tools.iter().map(|(n, t)| {
             let flute = t.flute.map_or_else(|| "no flute length".to_owned(), |f| format!("flute {f} mm"));
-            let holder = t.holder.map_or_else(|| "no holder".to_owned(), |(d, l)| format!("holder {d} x {l} mm"));
-            format!("T{n}: diameter {} mm, {flute}, {holder}", t.diameter)
+            let shank = t.shank.map_or_else(String::new, |(d, l)| format!("shank {d} x {l} mm, "));
+            let why = || self.shapes.unstated.get(n).map_or("the job states no holder", String::as_str);
+            let holder = t.holder.map_or_else(|| format!("holder not judged: {}", why()), |(d, l)| format!("holder {d} x {l} mm"));
+            format!("T{n}: diameter {} mm, {flute}, {shank}{holder}", t.diameter)
         }));
-        out.push(format!("fixtures: {}", self.boxes.len() + self.meshes.len()));
+        // Each solid has a box, and a closed one its mesh too.
+        out.push(format!("fixtures: {}", self.boxes.len()));
         out.extend(self.gaps.iter().map(|why| format!("fixtures not whole: {why}")));
         out
     }

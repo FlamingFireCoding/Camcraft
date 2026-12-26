@@ -9,7 +9,7 @@ use camcraft_simview::check::args::{parse, Args, Parsed};
 use camcraft_simview::check::judge;
 use camcraft_simview::setup::{Rotary, Setup, ToolRow};
 
-use super::job::{job, Job};
+use super::job::{job, tool, Job};
 use super::{program, tmp, STOCK, TOOLS};
 
 fn parsed(words: &[&str]) -> Box<Args> {
@@ -40,7 +40,8 @@ fn a_page_made_from_arguments_makes_the_same_arguments() {
         "--wcs", "G54=-300,-200.5,-400", "--wcs", "G59=1,2,3", "--fixture", "0,0,0,1,1,1", "--fixture", "2,2,2,3,3,3.25",
         "--cell", "0.25", "--start", "0,0,100", "--passive-m", "10,M11", "--comp", "wear",
     ];
-    let job = ["a.nc", "--job", "part.camproj", "--setup", "Setup 1", "--dialect", "fanuc", "--comp", "radius", "--start", "1,2,3"];
+    let job = ["a.nc", "--job", "part.camproj", "--setup", "Setup 1", "--dialect", "fanuc", "--comp", "radius", "--start", "1,2,3",
+        "--machine", "m.mch", "--wcs", "G54=10,20,30", "--cell", "0.5", "--passive-m", "10,11"];
     let axis = |flag: &'static str, sense: &'static str| vec!["a.nc", "--stock", STOCK, "--tools", TOOLS, "--dialect", "fanuc", flag, sense];
     let cases = [whole.to_vec(), job.to_vec(), axis("--indexed-a", "+X"), axis("--indexed-a", "-X"), axis("--continuous-a", "+X"), axis("--continuous-a", "-X")];
     for words in cases {
@@ -156,9 +157,13 @@ fn a_project_is_read_to_show_what_it_gives() {
         }
     };
     let lines = read(&dir).expect("a job").join("\n");
-    for want in ["job stock: box X-40.000..40.000", "G54", "T1: diameter 10 mm"] {
+    for want in ["job stock: box X-40.000..40.000", "G54", "T1: diameter 10 mm, flute 20 mm, holder 40 x 50 mm", "fixtures: 1"] {
         assert!(lines.contains(want), "{want}\n--\n{lines}");
     }
+    // A holder that is not described in full gives its reason, and a shank its size.
+    let short = r#","stickout_mm":50,"shank_dia_mm":12,"holder_dia_mm":60,"holder":{"segments":[{"height_mm":50,"dia_lower_mm":40,"dia_upper_mm":40}]}"#;
+    let lines = read(&Job { tools: vec![tool("1", 10.0, 0.0, short)], ..job() }.write()).expect("a job").join("\n");
+    assert!(lines.contains("shank 12 x 30 mm, holder not judged: the holder segments of the job are smaller"), "{lines}");
     // What the job cannot state is shown, not left out.
     let mesh = Job { stock: r#""stock_source":"mesh","stock":{"file":"part.stl"}"#.to_owned(), solids: vec![], ..job() };
     let lines = read(&mesh.write()).expect("a job").join("\n");
@@ -166,4 +171,16 @@ fn a_project_is_read_to_show_what_it_gives() {
         assert!(lines.contains(want), "{want}\n--\n{lines}");
     }
     assert!(read("part.stl").expect_err("no project").contains("not a sim job directory"));
+}
+
+#[test]
+fn a_t_inside_a_word_and_t0_are_no_tools_of_the_program() {
+    let text = "N20T0012M06\nPART1\nREPEAT 2\nT0 M6\n";
+    let mut s = Setup { tools: Vec::new(), ..filled(&format!(" {} ", tmp("setup-words.nc", text))) };
+    assert_eq!(s.add_program_tools(), Ok(vec![12]), "the path has spaces around it");
+    // One T before the number, as on the command line.
+    s.tools = vec![ToolRow { diameter: "3".to_owned(), number: "T5".to_owned(), ..ToolRow::default() }];
+    assert!(s.args().expect("T5 is read").tools.contains_key(&5));
+    s.tools[0].number = "TT5".to_owned();
+    assert!(s.args().expect_err("two letters")[0].contains("the T number is not a whole number"));
 }

@@ -121,15 +121,19 @@ pub(super) fn g_words(line: &str) -> Vec<f64> {
 }
 
 /// The tool numbers that `text` names with a T word, comments removed, each
-/// one time and in rising order.
+/// one time and in rising order. A T after another letter is in a word
+/// (`REPEAT 2`), and `T0` is the empty spindle.
 #[must_use]
 pub fn tool_numbers(text: &str) -> Vec<u32> {
     let mut out = std::collections::BTreeSet::new();
     for line in text.lines().map(code) {
-        for tail in line.split('T').skip(1) {
-            let tail = tail.trim_start();
+        for (at, _) in line.match_indices('T') {
+            if line[..at].ends_with(|c: char| c.is_ascii_alphabetic()) {
+                continue;
+            }
+            let tail = line[at + 1..].trim_start();
             let end = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
-            out.extend(tail[..end].parse::<u32>());
+            out.extend(tail[..end].parse::<u32>().ok().filter(|n| *n > 0));
         }
     }
     out.into_iter().collect()

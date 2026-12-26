@@ -234,7 +234,12 @@ Provenance: RS-274 / ISO 841 for the A axis; the textbook rotation about X.
   one that runs.
 - **An old result is named.** When the setup is changed after its check, the
   window says so, and the exit code is 3 until the setup is checked or is the
-  same again.
+  same again. The same is true when the program, the machine file, the post, the
+  project or a file of a sim job directory is written again: the window compares
+  the size and the time of the last write. Not compared: a URDF model and its
+  meshes, which the machine file names, and the files that a project reads.
+- **The list of what stopped the check** is read again at each change of the
+  setup, so a corrected field leaves it.
 - **File dialogs** are those of `rfd`, which `camcraft-ui` has already. It is
   an optional dependency of the feature `window`, so `camcraft-sim` does not
   link it. #2587 asks for the dialogs.

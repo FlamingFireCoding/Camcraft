@@ -10,7 +10,9 @@ use camcraft_gcode::DReading;
 use crate::check::args::{parse, Args, Parsed, ToolSpec};
 use crate::check::job;
 
+mod files;
 mod project;
+pub use files::Files;
 pub use project::ProjectRead;
 
 /// The letters of three lengths in a row.
@@ -97,6 +99,12 @@ fn joined<S: AsRef<str>>(what: &str, names: &[&str], fields: &[S], sep: &str, pr
 const BOX: [&str; 6] = ["X from", "Y from", "Z from", "X to", "Y to", "Z to"];
 const BAND: [&str; 2] = ["diameter", "length"];
 
+/// The number of a T field: `3`, or `T3` as the command line reads it.
+fn t_number(field: &str) -> Option<u32> {
+    let field = field.trim();
+    field.strip_prefix(['T', 't']).unwrap_or(field).parse().ok()
+}
+
 impl ToolRow {
     /// A row with a T number and no size: the size is never guessed.
     #[must_use]
@@ -121,11 +129,10 @@ impl ToolRow {
 
     /// The item of the T map, such as `T3=8:flute=20`.
     fn item(&self, row: usize, problems: &mut Vec<String>) -> Option<String> {
-        let number = self.number.trim().trim_start_matches(['T', 't']);
-        if number.parse::<u32>().is_err() {
+        let Some(number) = t_number(&self.number) else {
             problems.push(format!("Tools, row {}: the T number is not a whole number: {:?}", row + 1, self.number));
             return None;
-        }
+        };
         let name = format!("Tool T{number}");
         let mut item = format!("T{number}={}", joined(&name, &["diameter"], &[&self.diameter], ",", problems)?);
         for (word, stated) in [
@@ -192,8 +199,9 @@ impl Setup {
     /// # Errors
     /// A program file that does not read.
     pub fn add_program_tools(&mut self) -> Result<Vec<u32>, String> {
-        let text = std::fs::read_to_string(&self.program).map_err(|e| format!("cannot read {}: {e}", self.program))?;
-        let have: Vec<u32> = self.tools.iter().filter_map(|t| t.number.trim().trim_start_matches(['T', 't']).parse().ok()).collect();
+        let path = self.program.trim();
+        let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+        let have: Vec<u32> = self.tools.iter().filter_map(|t| t_number(&t.number)).collect();
         let new: Vec<u32> = crate::check::program::tool_numbers(&text).into_iter().filter(|n| !have.contains(n)).collect();
         self.tools.extend(new.iter().map(|n| ToolRow::numbered(*n)));
         Ok(new)

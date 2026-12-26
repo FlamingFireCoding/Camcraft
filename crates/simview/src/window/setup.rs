@@ -73,7 +73,19 @@ fn hint(ui: &mut Ui, text: &str) {
 
 /// A field for one length, named for a screen reader by `name`.
 fn number(ui: &mut Ui, name: &str, value: &mut String) {
-    let response = ui.add(TextEdit::singleline(value).desired_width(NUMBER).min_size(egui::vec2(NUMBER, 0.0)));
+    named(ui, name, value, NUMBER);
+}
+
+/// A box to tick, named for a screen reader by `name`.
+fn tick(ui: &mut Ui, name: &str, value: &mut bool) {
+    let response = ui.checkbox(value, "");
+    let on = *value;
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CheckBox, true, on, name));
+}
+
+/// A field `width` wide, named for a screen reader by `name`.
+fn named(ui: &mut Ui, name: &str, value: &mut String, width: f32) {
+    let response = ui.add(TextEdit::singleline(value).desired_width(width).min_size(egui::vec2(width, 0.0)));
     let text = value.clone();
     response.widget_info(|| {
         let mut info = egui::WidgetInfo::text_edit(true, "", text.as_str(), "");
@@ -194,6 +206,7 @@ fn tools(ui: &mut Ui, setup: &mut Setup) {
     ui.add_space(6.0);
     ui.strong("Tools");
     let mut gone = None;
+    let numbers = |setup: &Setup| setup.tools.iter().map(|t| t.number.clone()).collect::<Vec<_>>();
     if !setup.tools.is_empty() {
         Grid::new("sim-tools").striped(true).show(ui, |ui| {
             for head in ["T", "Diameter", "Ball", "Probe", "Flute length", "Shank dia.", "length", "Holder dia.", "length", "Cuts at centre", ""] {
@@ -223,9 +236,12 @@ fn tools(ui: &mut Ui, setup: &mut Setup) {
                 Ok(new) => format!("Added {}: state their sizes.", new.iter().map(|n| format!("T{n}")).collect::<Vec<_>>().join(", ")),
                 Err(why) => why,
             };
-            ui.data_mut(|d| d.insert_temp(told, says));
+            ui.data_mut(|d| d.insert_temp(told, (says, setup.program.clone(), numbers(setup))));
         }
-        if let Some(says) = ui.data(|d| d.get_temp::<String>(told)) {
+        // It is said of this program and these rows only.
+        if let Some((says, program, rows)) = ui.data(|d| d.get_temp::<(String, String, Vec<String>)>(told))
+            && (program == setup.program && rows == numbers(setup))
+        {
             hint(ui, &says);
         }
     });
@@ -234,10 +250,10 @@ fn tools(ui: &mut Ui, setup: &mut Setup) {
 /// One row of the tools; whether it is to be removed.
 fn tool_row(ui: &mut Ui, i: usize, tool: &mut ToolRow) -> bool {
     let name = format!("Tool row {}", i + 1);
-    ui.add(TextEdit::singleline(&mut tool.number).desired_width(36.0));
+    named(ui, &format!("{name} T number"), &mut tool.number, 36.0);
     number(ui, &format!("{name} diameter"), &mut tool.diameter);
-    ui.checkbox(&mut tool.ball, "");
-    ui.checkbox(&mut tool.probe, "");
+    tick(ui, &format!("{name} ball"), &mut tool.ball);
+    tick(ui, &format!("{name} probe"), &mut tool.probe);
     number(ui, &format!("{name} flute length"), &mut tool.flute);
     for (what, band) in [("shank", &mut tool.shank), ("holder", &mut tool.holder)] {
         for (part, value) in ["diameter", "length"].iter().zip(band) {

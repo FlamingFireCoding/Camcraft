@@ -3,13 +3,14 @@
 //! Provenance: our own layout over egui's panels.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use egui::{Button, RichText, Ui};
 
 use super::{Window, ink, setup};
 use crate::EXIT_NOT_JUDGED;
 use crate::check::report::Kind;
-use crate::setup::{ProjectRead, Setup};
+use crate::setup::{Files, ProjectRead, Setup};
 use crate::viewer::{Job, load};
 
 /// What a file dialog is asked for.
@@ -45,9 +46,16 @@ enum Page {
     Result,
 }
 
-/// A check that was started: its window, and the setup it was started with.
+/// How often the window looks at the files of a checked setup while it draws.
+const LOOK: Duration = Duration::from_millis(500);
+
+/// A check that was started: its window, and the setup and the files it was
+/// started with.
 struct Checked {
     setup: Setup,
+    files: Files,
+    /// The last look at the files, and whether one was written again.
+    look: (Instant, bool),
     window: Window,
 }
 
@@ -80,18 +88,19 @@ impl Shell {
         self.checked.as_ref().map(|c| &c.window)
     }
 
-    /// Whether the setup is another one than the last check was started with.
+    /// Whether the setup, or a file it names, is another one than the last
+    /// check was started with.
     #[must_use]
     pub fn stale(&self) -> bool {
-        self.checked.as_ref().is_some_and(|c| c.setup != self.setup)
+        self.checked.as_ref().is_some_and(|c| c.setup != self.setup || Files::of(&c.setup) != c.files)
     }
 
     /// The exit code when the window closes: the check's, and "not judged"
-    /// with no check, or when the setup changed after it.
+    /// with no check, or when the setup or one of its files changed after it.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match &self.checked {
-            Some(c) if c.setup == self.setup => c.window.exit_code(),
+            Some(c) if !self.stale() => c.window.exit_code(),
             _ => EXIT_NOT_JUDGED,
         }
     }
@@ -102,8 +111,10 @@ impl Shell {
         match self.setup.args() {
             Ok(a) => {
                 self.problems.clear();
+                // Before the check reads them: a write during the check makes its result old.
+                let files = Files::of(&self.setup);
                 let window = Window::new(a.program.clone(), Job::spawn(move || load(&a)));
-                self.checked = Some(Checked { setup: self.setup.clone(), window });
+                self.checked = Some(Checked { setup: self.setup.clone(), files, look: (Instant::now(), false), window });
                 self.page = Page::Result;
             }
             Err(problems) => {
@@ -117,8 +128,28 @@ impl Shell {
         egui::Panel::top("sim-pages").show(ui, |ui| self.bar(ui));
         match (self.page, &mut self.checked) {
             (Page::Result, Some(checked)) => checked.window.draw(ui),
-            _ => setup::show(ui, &mut self.setup, &self.problems, &mut self.project, &mut self.picker),
+            _ => {
+                let before = (!self.problems.is_empty()).then(|| self.setup.clone());
+                setup::show(ui, &mut self.setup, &self.problems, &mut self.project, &mut self.picker);
+                // A corrected field leaves the list of what stopped the check.
+                if before.is_some_and(|b| b != self.setup) {
+                    self.problems = self.setup.args().err().unwrap_or_default();
+                    ui.ctx().request_repaint();
+                }
+            }
         }
+    }
+
+    /// Why the result on the page is an old one.
+    fn old(&mut self) -> Option<&'static str> {
+        let c = self.checked.as_mut()?;
+        if c.setup != self.setup {
+            return Some("The setup changed: the result is of the setup before. Press Check.");
+        }
+        if c.look.0.elapsed() >= LOOK {
+            c.look = (Instant::now(), Files::of(&c.setup) != c.files);
+        }
+        c.look.1.then_some("A file of the setup changed: the result is of the file before. Press Check.")
     }
 
     fn bar(&mut self, ui: &mut Ui) {
@@ -140,9 +171,9 @@ impl Shell {
                 ui.spinner();
                 ui.label("Checking");
             }
-            if self.stale() {
+            if let Some(why) = self.old() {
                 let colour = ink(ui.visuals(), Kind::NotJudged);
-                ui.label(RichText::new("The setup changed: the result is of the setup before. Press Check.").color(colour));
+                ui.label(RichText::new(why).color(colour));
             }
         });
     }

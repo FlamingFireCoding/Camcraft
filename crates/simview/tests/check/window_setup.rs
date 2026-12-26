@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use camcraft_simview::setup::{Setup, ToolRow};
 use camcraft_simview::window::{Pick, Shell};
-use camcraft_simview::EXIT_NOT_JUDGED;
+use camcraft_simview::{EXIT_BAD_INPUT, EXIT_NOT_JUDGED};
 use egui::{Event, PointerButton, Pos2, RawInput, Shape};
 
 use super::{program, tmp};
@@ -63,8 +63,8 @@ impl Drawn {
 
     /// Wait until the check has ended.
     fn ended(&mut self) {
-        while self.shell.window().is_none_or(|w| w.model().is_none()) {
-            self.frame(Vec::new());
+        // "Checking" stands beside the button until the check ends, also with an error.
+        while self.painted().contains("Checking") {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
@@ -189,4 +189,81 @@ fn the_page_shows_what_a_project_gives_and_forgets_it_for_another() {
     d.click("Choose...", 3);
     let painted = d.painted();
     assert!(!painted.contains("job stock"), "{painted}");
+}
+
+#[test]
+fn a_check_that_cannot_read_its_program_ends_with_bad_input() {
+    let mut d = Drawn::new(Setup { program: "/no/such/file.nc".to_owned(), ..filled("window-setup-none.nc") }, |_| None);
+    d.click("Check", 0);
+    d.ended();
+    assert!(d.painted().contains("ERROR - the program was not checked"));
+    assert_eq!(d.shell.exit_code(), EXIT_BAD_INPUT);
+}
+
+#[test]
+fn a_file_written_after_the_check_makes_the_result_old() {
+    let post = tmp("window-setup-files.cps", &std::fs::read_to_string(super::at("assets/posts/fanuc.cps")).expect("a post"));
+    let setup = Setup { post: post.clone(), ..filled("window-setup-files.nc") };
+    let nc = setup.program.clone();
+    let mut d = Drawn::new(setup, |_| None);
+    for file in [nc, post] {
+        d.click("Check", 0);
+        d.ended();
+        let code = d.shell.exit_code();
+        assert!(code != EXIT_BAD_INPUT && !d.shell.stale(), "{file}: {code}");
+        let text = std::fs::read_to_string(&file).expect("the file");
+        std::fs::write(&file, format!("{text}\n")).expect("written again");
+        assert!(d.shell.stale(), "{file}");
+        assert_eq!(d.shell.exit_code(), EXIT_NOT_JUDGED, "{file}");
+        std::thread::sleep(std::time::Duration::from_millis(520));
+        assert!(d.painted().contains("A file of the setup changed"), "{file}");
+    }
+    d.click("Check", 0);
+    d.ended();
+    assert!(!d.shell.stale() && !d.painted().contains("changed"), "checked again");
+}
+
+#[test]
+fn a_file_of_a_job_directory_written_after_the_check_makes_the_result_old() {
+    let dir = super::job::job().write();
+    let mesh = std::path::Path::new(&dir).join("workholding/00.stl");
+    let mut d = Drawn::new(Setup { from_project: true, project: dir, ..filled("window-setup-job.nc") }, |_| None);
+    d.click("Check", 0);
+    d.ended();
+    assert!(!d.shell.stale());
+    let mut bytes = std::fs::read(&mesh).expect("a mesh");
+    bytes.push(0);
+    std::fs::write(&mesh, bytes).expect("written again");
+    assert!(d.shell.stale());
+}
+
+#[test]
+fn a_corrected_field_leaves_the_list_and_the_hint() {
+    let mut setup = filled("window-setup-list.nc");
+    (setup.stock, setup.tools) = (Default::default(), Vec::new());
+    let mut d = Drawn::new(setup, |_| Some(PathBuf::from("other.nc")));
+    d.click("Check", 0);
+    let painted = d.painted();
+    assert!(painted.contains("Stock: no size is stated") && painted.contains("Tools: no tool is stated"), "{painted}");
+    d.click("Add the tools of the program", 0);
+    let painted = d.painted();
+    assert!(painted.contains("Stock: no size is stated") && !painted.contains("Tools: no tool is stated"), "{painted}");
+    assert!(painted.contains("Tool T1: diameter is empty") && painted.contains("Added T1"), "{painted}");
+    // Another program: the hint is not of it.
+    d.click("Choose...", 0);
+    assert!(!d.painted().contains("Added T1"));
+}
+
+#[test]
+fn each_field_of_a_tool_has_a_name_for_a_screen_reader() {
+    let mut d = Drawn::new(filled("window-setup-names.nc"), |_| None);
+    d.ctx.enable_accesskit();
+    let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1300.0, 1400.0))), ..Default::default() };
+    let shell = &mut d.shell;
+    let mut full = d.ctx.run_ui(input, |ui| shell.draw(ui));
+    full.textures_delta.clear();
+    let update = full.platform_output.accesskit_update.expect("the tree for a screen reader");
+    for want in ["Tool row 1 T number", "Tool row 1 diameter", "Tool row 1 ball", "Tool row 1 probe"] {
+        assert!(update.nodes.iter().any(|(_, n)| n.label() == Some(want)), "{want}");
+    }
 }
