@@ -53,6 +53,8 @@ pub(super) fn gate(
     crate::lathe_voice::at_post(world, prepared.names(), cps, label)?;
     // #1232: and a post writes only for a machine kind it serves.
     let names: Vec<&str> = prepared.names().collect();
+    // #8908: a setup probe whose way at its clearance is in stock, on THIS post.
+    crate::commands::setup_probe::way::held(world, cps, &names).map_err(|why| Refusal::of_walk(world, why))?;
     let unserved = serves::refusal(world, &mount.setups, &names, &mount.machine, cps, label)?;
     // The verification gate (M2.3 D): the same two program-level
     // judgments the Deviate cell shows, made binding. Evidence is

@@ -315,11 +315,11 @@ fn post_each(
     // #1232: and writes only for a machine kind it serves.
     let mut unserved = Vec::new();
     for (m, (label, cps)) in mounts.iter().zip(&scripts) {
-        let own: Vec<&str> = prepared
-            .names()
+        let own: Vec<&str> = prepared.names()
             .filter(|name| model::find_by_name(world, name).is_some_and(|e| member(world, &e, &m.setups)))
             .collect();
         crate::lathe_voice::at_post(world, own.iter().copied(), cps, label.as_deref())?;
+        crate::commands::setup_probe::way::held(world, cps, &own).map_err(|why| Refusal::of_walk(world, why))?; // #8908: on THIS post
         unserved.extend(super::serves::refusal(world, &m.setups, &own, &m.machine, cps, label.as_deref())?);
     }
     // #1174: an explicit script is the dialect every op posts through;

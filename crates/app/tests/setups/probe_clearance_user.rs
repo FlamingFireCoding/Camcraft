@@ -7,6 +7,9 @@
 use super::*;
 use camcraft_app::commands::{EditOperationParams, LoadMachine};
 
+#[path = "probe_clearance_way.rs"]
+mod way;
+
 /// Its Z slide goes 336.55 to each side.
 const LOW_CEILING: &str = "Tormach 770M";
 
@@ -74,17 +77,92 @@ fn a_clearance_over_the_faced_stock_is_kept() {
 }
 
 /// The clearance is in the stock of 316, and 25 over that stock is not in the
-/// stroke. The program is held, and the user reads the reason.
+/// stroke. The setup before the probe is in another hold, so the program does not
+/// state where the probe starts: nothing proves a strike, and the program is the
+/// one of before #8908. A clearance over the stock is kept as it is.
 #[test]
-fn a_probe_with_no_stroke_over_the_stock_is_held_by_name() {
+fn a_probe_with_no_stroke_over_the_stock_and_no_known_start_posts_as_before() {
     let (world, mut h) = round_the_block(316.0, 100.0, true);
-    assert_eq!(path_of(&world, &mut h), Ok((15.0, 341.0)));
-    let why = post_of(&world).expect_err("Z100 is in the stock");
-    let reason = "ProbeWCS1: the stock in its setup stands to Z316.000 and the probe goes 25 over it, but the Z stroke ends at 336.550 - set its clearance over that stock and in the stroke";
-    assert!(why.contains(reason) && why.contains("reaches 341.000 in Z"), "{why}");
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 100.0)));
+    assert_eq!(posted_way(&world), ["G00 G43 H01 Z100.", "G00 X0. Y0. Z100."]);
     clearance(&world, &mut h, 330.0);
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 330.0)));
     assert_eq!(posted_way(&world), ["G00 G43 H01 Z330.", "G00 X0. Y0. Z330."]);
+}
+
+/// The path was made with no machine, 25 over the stock of 316. On a machine whose
+/// stroke ends under it, the operator reads why, before the numbers of the stroke.
+#[test]
+fn a_path_over_the_stock_that_is_past_a_new_stroke_is_held_by_name() {
+    let (world, mut h) = round_the_block(316.0, 100.0, false);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 341.0)));
+    let text = camcraft_app::posting::builtin_machine_text(LOW_CEILING).expect("the machine");
+    let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
+    m.spindle_max = None;
+    h.execute(&world, LoadMachine::new(&world, "low.mch".into(), Some(m)).expect("mounts"));
+    let why = post_of(&world).expect_err("341 is past the stroke");
+    let reason = "ProbeWCS1: its clearance went 25 over the stock beside its block, to Z341.000, and the Z stroke of this machine ends at 336.550 - generate it again";
+    let (at, numbers) = (why.find(reason), why.find("reaches 341.000 in Z"));
+    assert!(at.is_some() && numbers.is_some() && at < numbers, "{why}");
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 100.0)), "generated again: the clearance of before");
+    assert_eq!(posted_way(&world)[0], "G00 G43 H01 Z100.");
+}
+
+/// A clearance that the user set past the stroke is not one that the stock raised:
+/// the operator reads the numbers of the stroke, and no reason of this change.
+#[test]
+fn a_clearance_of_the_user_past_the_stroke_has_no_reason_of_the_stock() {
+    let (world, mut h) = round_the_block(316.0, 340.0, true);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 340.0)));
+    let why = post_of(&world).expect_err("340 is past the stroke");
+    assert!(why.contains("reaches 340.000 in Z") && !why.contains("its clearance went"), "{why}");
+}
+
+/// A clearance of 5 is under the block of the probe: it gets the margin over that
+/// block, 15 + 25, as before. That is over the stock of 20 beside it, so it stays.
+#[test]
+fn a_low_clearance_of_the_user_has_the_margin_over_its_block() {
+    let (world, mut h) = same_hold([60.0, 60.0, 20.0], None, [40.0, 40.0, 15.0]);
+    clearance(&world, &mut h, 5.0);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 15.0 + OVER)));
+}
+
+/// The ridge of a tilted block, with a Face of 1 over all of it before the tilt.
+/// The ridge of the uncut block is gone: a clearance under it, and over what
+/// stands, is kept. A clearance in what stands goes 25 over that, not over the
+/// ridge that is gone.
+#[test]
+fn a_ridge_that_a_face_took_is_no_stock() {
+    let tilted = |cut: Option<f64>| {
+        let (world, mut h) = two(None, StockSource::FromPrevious);
+        off(&world, &mut h);
+        block(&world, &mut h, "Setup1", [60.0, 160.0, 20.0]);
+        match cut {
+            Some(z) => h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face(z, 45.0)).expect("face")),
+            None => {
+                add_tool(&world, &mut h, "DR-0400");
+                h.execute(&world, CreateOperation::new(&world, "Drill1", "DR-0400", SrcRef::Stock, hole_at_20()).expect("drill"));
+            }
+        }
+        h.execute(&world, GenerateOperation::new(&world, if cut.is_some() { "Face1" } else { "Drill1" }).expect("generates"));
+        h.execute(&world, ImportModel::from_mesh("part", small_model(5.0)));
+        h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [30.0, 0.0, 0.0]).expect("tilt"));
+        pick(&world, &mut h, "Setup2", StockSource::FromPrevious);
+        h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), true).expect("the probe"));
+        (world, h)
+    };
+    // The ridge of the uncut block, from the same job with a hole and no Face.
+    let (whole, mut h) = tilted(None);
+    clearance(&whole, &mut h, 5.0);
+    let ridge = path_of(&whole, &mut h).expect("the probe").1 - OVER;
+    // The Face took 1 square to the top, which is 0.866 in Z at 30 degrees.
+    let stands = ridge - 30.0_f64.to_radians().cos();
+    let (world, mut h) = tilted(Some(19.0));
+    for (z, high) in [(ridge - 0.02, ridge - 0.02), (stands + 0.3, stands + 0.3), (stands - 0.3, stands + OVER)] {
+        clearance(&world, &mut h, z);
+        let (_, top) = path_of(&world, &mut h).expect("the probe");
+        assert!((top - high).abs() < 0.15, "ridge {ridge}, stands to {stands}, clearance {z}: {top}, not {high}");
+    }
 }
 
 /// The block round a model goes with it when the part is turned: no operation cut
@@ -142,5 +220,8 @@ fn the_setup_sheet_prints_the_clearance_of_the_program() {
         assert_eq!(path_of(&world, &mut h), Ok((15.0, high)));
         assert_eq!(posted_way(&world)[0], format!("G00 G43 H01 Z{high}."));
         assert_eq!(cell(&world), high, "clearance {z}");
+        // A path that is stale is no program: the height of the operation again.
+        clearance(&world, &mut h, 6.0);
+        assert_eq!(cell(&world), 6.0, "clearance {z}, then 6 with a stale path");
     }
 }

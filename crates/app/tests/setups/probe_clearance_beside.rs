@@ -143,9 +143,10 @@ fn the_block_round_a_model_is_cleared() {
         if got != Ok((15.0, 50.0 + OVER)) {
             bad.push(format!("Setup4 {after:?}: {got:?}"));
         }
-        // That block is in the stamp too.
+        // That block is in no simulation, so it is not in the stamp: a path from
+        // before #8908 is not stale. The next path is over the block as it is then.
         block(&world, &mut h, "Setup2", [80.0, 80.0, 60.0]);
-        if status(&world, "ProbeWCS1") != OpStatus::Stale || path_of(&world, &mut h) != Ok((15.0, 60.0 + OVER)) {
+        if status(&world, "ProbeWCS1") != OpStatus::Ok || path_of(&world, &mut h) != Ok((15.0, 60.0 + OVER)) {
             bad.push(format!("Setup4 {after:?}: a higher block, {:?}", path_of(&world, &mut h)));
         }
     }

@@ -276,17 +276,18 @@ pub fn check_ops(world: &World, machine: &Machine, program: &[(String, flecs_ecs
         // meridian radius (`lathe_stroke`), not on the cache's world X.
         let lathe_judged = lathe_stroke::judge(&mut out, name, &op.params, &op.tool, &tool, &cache.path, machine, origin);
 
-        // #6981: only milling work on a mill's own slides is judged per axis.
-        out.check_path_on(
-            feeds_on_slides(world, &op), machine, Some(SourceLocation::Operation(name)), &cache.path,
-            origin, flip, !lathe_judged,
-        );
+        // #8908: the reason before the numbers of the stroke.
         if let Some(z) = machine.axis(2).filter(|z| z.direction.is_standard() && !flip[2])
             && let Some((_, hi)) = z.travel
             && let Some(why) = crate::commands::setup_probe::raised_past_the_stroke(world, e, &op, &cache.path, origin[2], hi)
         {
             say(&mut out, format!("{name}: {why}"));
         }
+        // #6981: only milling work on a mill's own slides is judged per axis.
+        out.check_path_on(
+            feeds_on_slides(world, &op), machine, Some(SourceLocation::Operation(name)), &cache.path,
+            origin, flip, !lathe_judged,
+        );
         if !lathe_judged {
             // Keyed by the effective setup: no setup and the materialized
             // first setup are one clamping (#5817).

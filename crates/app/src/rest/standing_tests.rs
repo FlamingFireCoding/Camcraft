@@ -63,27 +63,6 @@ fn job() -> (World, History) {
     (world, h)
 }
 
-/// The stamps of the version before #8908 and of this one.
-fn stamps(world: &World) -> [Option<crate::operation::GenStamp>; 2] {
-    let e = model::find_by_name(world, "ProbeWCS1").expect("the probe");
-    let op = model::operation_of(world, &e).expect("op");
-    [true, false].map(|before| {
-        BEFORE_8908.set(before);
-        let stamp = crate::operation::current_stamp(world, &op.tool, &op.src, &op.params, "ProbeWCS1", op.setup.as_deref());
-        BEFORE_8908.set(false);
-        assert!(stamp.is_some());
-        stamp
-    })
-}
-
-fn set_clearance(world: &World, h: &mut History, z: f64) {
-    let mut params = model::operation_of(world, &model::find_by_name(world, "ProbeWCS1").expect("the probe")).expect("op").params;
-    if let OpParams::Probe { clearance_z, .. } = &mut params {
-        *clearance_z = Height::fixed(z);
-    }
-    h.execute(world, crate::commands::EditOperationParams::new(world, "ProbeWCS1", params).expect("a clearance"));
-}
-
 /// The path touches at 20 and 15 is real: the block of Setup2 is lower, and the
 /// version before #8911 did not read it. Its file must not post that height.
 #[test]
@@ -114,113 +93,45 @@ fn a_height_from_before_the_empty_setup_was_read_is_stale_and_does_not_post() {
     assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
 }
 
-/// A probe path from before #8908 has its clearance at 45, in the block of 50 that
-/// stands round the block of its setup. It must not post.
+/// #8908: the way of the probe is as wide as its body, and a cell more.
 #[test]
-fn a_clearance_from_before_the_stock_beside_the_block_was_read_is_stale() {
-    let (world, mut h) = job();
-    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
-    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 80.0, dy: 80.0, dz: 50.0 }, Default::default()).expect("a high block"));
-    let e = model::find_by_name(&world, "ProbeWCS1").expect("the probe");
-    let stamp_before = |at_fault: bool| {
-        BEFORE_8908.set(at_fault);
-        let mut op = model::operation_of(&world, &e).expect("op");
-        op.stamp = crate::operation::current_stamp(&world, &op.tool, &op.src, &op.params, "ProbeWCS1", op.setup.as_deref());
-        e.entity_view(&world).set(op);
-        let status = status_of(&world, &e);
-        BEFORE_8908.set(false);
-        status
-    };
-    assert_eq!(stamp_before(true), OpStatus::Ok, "the version before #8908 takes its own path as current");
-    assert_eq!(status_of(&world, &e), OpStatus::Stale);
-    let why = crate::posting::post_setup_unwritten(&world).map(|_| ()).expect_err("the low clearance is not posted");
-    assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
+fn a_way_reaches_what_the_body_of_the_probe_goes_over() {
+    let way = Way { from: [-20.0, 0.0], to: [30.0, 0.0], radius: 2.0 };
+    for ((x, y), on) in [((0.0, 2.0), true), ((0.0, 2.2), true), ((0.0, 2.3), false), ((-22.2, 0.0), true), ((-22.3, 0.0), false), ((32.2, 0.0), true), ((32.3, 0.0), false), ((31.0, 2.0), true)] {
+        assert_eq!(way.reaches(x, y, 0.25), on, "({x}, {y})");
+    }
+    let still = Way { from: [5.0, 5.0], to: [5.0, 5.0], radius: 2.0 };
+    assert!(still.reaches(5.0, 7.25, 0.25) && !still.reaches(5.0, 7.3, 0.25), "a way of no length is the point");
 }
 
-/// The same for a stock that Setup2 takes with a cut in it: its middle can be lower
-/// than its rim. With no cut, and with no higher block, no stamp moves.
+/// #8908: the uncut top of a block over a point, for a tilted face.
 #[test]
-fn only_a_probe_whose_clearance_can_rise_moves_its_stamp() {
-    let (world, mut h) = job();
-    let [before, now] = stamps(&world);
-    assert_eq!(before, now, "blocks of one height");
-    h.execute(&world, SetSetupStockSource::new(&world, "Setup4", StockSource::FromPrevious).expect("takes the stock"));
-    let [before, now] = stamps(&world);
-    assert_eq!(before, now, "a carried stock with a cut in it, under the clearance");
-    set_clearance(&world, &mut h, 5.0);
-    let [before, now] = stamps(&world);
-    assert_ne!(before, now, "a carried stock with a cut in it, over the clearance");
-    for name in ["Drill1", "Drill3"] {
-        h.execute(&world, crate::commands::DeleteOperation::new(&world, name).expect("delete"));
+fn the_uncut_top_is_the_one_of_the_face_over_the_point() {
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    // A roof: the ridge is at x = 0, 10 high, and it falls to 0 at x = -10 and 10.
+    let roof = [[p(-10.0, 0.0, 0.0), p(0.0, 0.0, 10.0), p(0.0, 10.0, 10.0)], [p(-10.0, 0.0, 0.0), p(0.0, 10.0, 10.0), p(-10.0, 10.0, 0.0)], [p(10.0, 0.0, 0.0), p(0.0, 10.0, 10.0), p(0.0, 0.0, 10.0)], [p(10.0, 0.0, 0.0), p(10.0, 10.0, 0.0), p(0.0, 10.0, 10.0)]];
+    for (x, z) in [(-5.0, Some(5.0)), (0.0, Some(10.0)), (2.5, Some(7.5)), (10.5, None)] {
+        let got = uncut_over(&roof, x, 5.0);
+        assert!(match (got, z) { (Some(a), Some(b)) => (a - b).abs() < 1e-9, (None, None) => true, _ => false }, "x {x}: {got:?}, not {z:?}");
     }
-    let [before, now] = stamps(&world);
-    assert_eq!(before, now, "a carried stock with no cut");
+    assert_eq!(top_of(&roof), Some(10.0));
 }
 
-/// The clearance before #8908 is 45 here. A block that ends well under it moves no
-/// stamp; one that ends 4 over it, or at it, moves the stamp.
+/// #8908: only the probe of a setup states the start of its path as its clearance.
+/// A probe that the user made states the clearance of its operation, as it did.
 #[test]
-fn the_stamp_moves_when_the_block_beside_reaches_the_clearance() {
-    for (dz, moves) in [(20.0, false), (25.0, false), (41.0, false), (45.0, true), (49.0, true)] {
-        let (world, mut h) = job();
-        block(&world, &mut h, "Setup2", dz);
-        let [before, now] = stamps(&world);
-        assert_eq!(before != now, moves, "a block of {dz}");
-    }
-    // The clearance of the user counts too.
+fn only_the_probe_of_a_setup_states_the_start_of_its_path() {
+    use crate::commands::setup_probe::posted_heights;
     let (world, mut h) = job();
-    block(&world, &mut h, "Setup2", 49.0);
-    set_clearance(&world, &mut h, 53.0);
-    let [before, now] = stamps(&world);
-    assert_eq!(before, now, "4 over the block");
-}
-
-/// Setup1 has a cup (a floor of 20, a rim of 60) and a Drill, Setup2 takes it
-/// turned, and Setup3 has an own copy in the hold of Setup2. The probe reads the
-/// carried stock, also when its setup does not say so. Its path went to 45 before
-/// #8908, in the rim, and that path must not post.
-#[test]
-fn an_own_copy_on_a_carried_cup_is_stale() {
-    let (world, mut h) = (crate::world::new_world(), History::default());
-    for name in ["PRB-0400", "DR-0400"] {
-        let tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == name).map(|(_, t)| t).expect("catalog");
-        h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
-    }
-    h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
-    let wall = |x0: f64, y0: f64, x1: f64, y1: f64, z: f64| cube(Point3::new(x0, y0, 0.0), Point3::new(x1, y1, z)).facets;
-    let parts = [wall(-20.0, -20.0, 20.0, 20.0, 20.0), wall(-30.0, -30.0, 30.0, -20.0, 60.0), wall(-30.0, 20.0, 30.0, 30.0, 60.0), wall(-30.0, -20.0, -20.0, 20.0, 60.0), wall(20.0, -20.0, 30.0, 20.0, 60.0)];
-    h.execute(&world, ImportModel::from_mesh("cup", crate::geometry::Mesh::from_facets(parts.iter().flat_map(|m| m.iter().copied()).collect())));
-    h.execute(&world, SetStock::new(&world, StockShape::FromModel { source: "cup".into() }, Default::default()).expect("a cup"));
-    let mut hole = drill();
-    if let OpParams::Drill { holes, .. } = &mut hole {
-        (holes[0].entry_z, holes[0].floor_z) = (20.0, 18.0);
-    }
-    h.execute(&world, CreateOperation::new(&world, "Drill1", "DR-0400", SrcRef::Stock, hole).expect("drill"));
-    for (from, name, source) in [("Setup1", "Setup2", StockSource::FromPrevious), ("Setup2", "Setup3", StockSource::Own)] {
-        h.execute(&world, CreateSetup::new(&world, None, Some(from)).expect("the next setup"));
-        if name == "Setup2" {
-            h.execute(&world, AlignPartToSetup::angles(&world, name, [0.0, 0.0, 90.0]).expect("turn"));
-        }
-        if crate::setup_stock::effective(&world, name) != Some(source) {
-            h.execute(&world, SetSetupStockSource::new(&world, name, source).expect("the source"));
-        }
-    }
-    assert!(!crate::setup_stock::uses_carried_stock(&world, Some("Setup3")));
-    h.execute(&world, SetSetupWorkOffset::new(&world, "Setup3", Some(1)).expect("G55"));
-    h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup3"), true).expect("the probe"));
-    set_clearance(&world, &mut h, 1.0);
-    for name in ["Drill1", "ProbeWCS1"] {
-        h.execute(&world, GenerateOperation::new(&world, name).expect("generates"));
-    }
-    let e = model::find_by_name(&world, "ProbeWCS1").expect("the probe");
-    let start = model::toolpath_of(&world, &e).and_then(|t| t.path.start()).expect("a path").z;
-    assert!((start - 85.0).abs() < 1e-6, "25 over the rim: {start}");
-    let [before, now] = stamps(&world);
-    assert_ne!(before, now, "the path of 45 has another stamp");
-    let mut op = model::operation_of(&world, &e).expect("op");
-    op.stamp = before;
-    e.entity_view(&world).set(op);
-    assert_eq!(status_of(&world, &e), OpStatus::Stale);
-    let why = crate::posting::post_setup_unwritten(&world).map(|_| ()).expect_err("the low clearance is not posted");
-    assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
+    let probe = model::find_by_name(&world, "ProbeWCS1").expect("the probe");
+    let op = model::operation_of(&world, &probe).expect("its operation");
+    h.execute(&world, CreateOperation::new(&world, "Probe2", &op.tool, SrcRef::Stock, op.params.clone()).expect("a probe of the user"));
+    let own = model::find_by_name(&world, "Probe2").expect("the second probe");
+    let own_op = model::operation_of(&world, &own).expect("its operation");
+    let mut path = model::toolpath_of(&world, &probe).expect("a path").path.clone();
+    path.moves[0].from.z = 999.0;
+    let asked = crate::operation::resolve_params(&world, own_op.setup.as_deref(), Some(&own_op.src), &own_op.params).expect("heights").clearance;
+    assert_eq!(posted_heights(&world, &probe, &op, &path).expect("heights").clearance, 999.0);
+    assert_eq!(posted_heights(&world, &own, &own_op, &path).expect("heights").clearance, asked);
+    assert!(asked < 999.0);
 }

@@ -6,7 +6,7 @@ use flecs_ecs::prelude::World;
 
 use super::super::carried_stock::Incoming;
 use super::{GenError, OpParams};
-use crate::commands::setup_probe::OVER_STOCK;
+use crate::commands::setup_probe::{OVER_STOCK, way};
 use crate::geo2d::Point2;
 use crate::stock_sim::{Columns, Dexel};
 
@@ -15,25 +15,28 @@ fn is_setup_probe(world: &World, op_name: &str) -> bool {
     !op_name.is_empty() && crate::model::find_by_name(world, op_name).is_some_and(|e| crate::model::operation_meta_of(world, &e).setup_work_offset_probe)
 }
 
-/// A rapid that is less than this over a stock can post at the height of the stock,
-/// mm: a program in inches states 0.0001 in, so it is wrong by up to 0.00127 mm.
-const TOUCHES: f64 = 2e-3;
-
-/// `clearance` where it is over the stock beside the own block (#8908): the tool
-/// goes down to it where the setup before it ended, then across. In that stock,
-/// or on it, the margin of the probe over the stock. The user can have a reason for
-/// less than that margin, for example the end of the Z stroke.
-fn clear_of(clearance: f64, beside: Option<f64>) -> f64 {
-    beside.filter(|top| clearance <= top + TOUCHES).map_or(clearance, |top| top + OVER_STOCK)
+/// The clearance of the probe over the stock of `grid` beside its point `at`
+/// (#8908): `asked` where that is over the stock, else over the stock when the Z
+/// stroke has room (`way::clear_of`).
+/// `at` is that point, and `low` what the probe can go down to.
+fn over_the_stock(world: &World, op_name: &str, setup: Option<&str>, stands: &crate::rest::Standing, grid: Option<(&Dexel, Option<&str>)>, (at, low): ([f64; 2], f64), asked: f64) -> Result<f64, String> {
+    let beside = stands.highest(world, setup, grid, None)?;
+    let on_the_way = match way::way_of(world, op_name, at).filter(|_| grid.is_some()) {
+        Some((way, _)) => Some(stands.highest(world, setup, grid, Some(&way))?.unwrap_or(f64::NEG_INFINITY)),
+        None => None,
+    };
+    Ok(way::clear_of(asked, beside, on_the_way, way::room(world, op_name, setup, low), way::with_no_room()))
 }
 
 /// Give the setup probe its target, and a clearance over the stock: at least 25 over
-/// the stock that it touches, and over all that stands beside it ([`clear_of`]).
+/// the stock that it touches, and over what stands beside it ([`over_the_stock`]).
 /// Returns the highest top of the stock where cuts stand behind a clip: the
 /// probe is judged on that stock, not on the uncut block of its setup.
 /// `incoming` is the stock carried in, and whether its grid is not to be read.
 pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, distrust_prior): (Option<&Incoming>, bool), tool_r: f64, params: &mut OpParams, clearance: &mut f64) -> Result<Option<f64>, GenError> {
-    let OpParams::Probe { target, .. } = params else { return Ok(None) };
+    let OpParams::Probe { target, overtravel, depth, .. } = params else { return Ok(None) };
+    // Under the touch: the search of the probe, and a millimetre.
+    let under = overtravel.abs() + depth.abs() + 1.0;
     if !is_setup_probe(world, op_name) {
         return Ok(None);
     }
@@ -66,8 +69,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         let top_z = top_at(&grid, cx, cy, bmin.z)
             .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
         *target = [cx, cy, top_z];
-        let beside = stands.highest(world, setup, Some((&grid, incoming.origin.as_deref()))).map_err(refuse)?;
-        *clearance = clear_of(clearance.max(top_z + OVER_STOCK), beside);
+        *clearance = over_the_stock(world, op_name, setup, &stands, Some((&grid, incoming.origin.as_deref())), ([cx, cy], top_z - under), clearance.max(top_z + OVER_STOCK)).map_err(refuse)?;
         return Ok(judged);
     }
     let (mut at, stock_top) = crate::commands::setup_probe::stock_surface_target(world, setup).map_err(refuse)?;
@@ -81,7 +83,6 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         judged = Some(highest(grid).min(stock_top));
     }
     *target = at;
-    let beside = stands.highest(world, setup, standing.map(|grid| (grid, None))).map_err(refuse)?;
-    *clearance = clear_of(clearance.max(stock_top + OVER_STOCK), beside);
+    *clearance = over_the_stock(world, op_name, setup, &stands, standing.map(|grid| (grid, None)), ([at[0], at[1]], at[2] - under), clearance.max(stock_top + OVER_STOCK)).map_err(refuse)?;
     Ok(judged)
 }
