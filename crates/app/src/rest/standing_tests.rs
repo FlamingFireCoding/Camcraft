@@ -123,6 +123,10 @@ fn only_the_probe_of_a_setup_states_the_start_of_its_path() {
     assert_eq!(posted_heights(&world, &probe, &op, &path).expect("heights").clearance, 999.0);
     assert_eq!(posted_heights(&world, &own, &own_op, &path).expect("heights").clearance, asked);
     assert!(asked < 999.0);
+    // A start under the clearance of the operation states that clearance.
+    path.moves[0].from.z = -5.0;
+    let stated = crate::operation::resolve_params(&world, op.setup.as_deref(), Some(&op.src), &op.params).expect("heights").clearance;
+    assert_eq!(posted_heights(&world, &probe, &op, &path).expect("heights").clearance, stated);
 }
 
 /// #8908: a block round a model is in no simulation. It counts for the clearance
