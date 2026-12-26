@@ -1,7 +1,7 @@
 //! Extended work offsets (#9044): `G154 P<n>` on a Haas and `G54.1 P<n>` on a FANUC select an offset with its own origin.
 //! Provenance: the Haas mill G-code list (G154 P1 to P99), RS-274/NGC (NISTIR 6556) for the frame rule; programs made up, values by hand.
 
-use camcraft_gcode::{Dialect, ExtendedOffsets, GcodeError, ParseOptions, ParsedProgram, ReferencePositions, WorkOffset};
+use camcraft_gcode::{CutterRadii, Dialect, ExtendedOffsets, GcodeError, ParseOptions, ParsedProgram, ReferencePositions, WorkOffset};
 use camcraft_geometry::geometry::Point3;
 
 use crate::parse_in_time;
@@ -153,8 +153,26 @@ fn the_p_of_an_offset_does_not_change_the_dwell_of_an_active_cycle() {
 
 #[test]
 fn an_offset_change_is_refused_while_a_compensation_holds() {
-    let origins = [(WorkOffset::G54, Point3::ZERO), (WorkOffset::G154(2), Point3::ZERO)];
-    let body = |w: &str| format!("G21 G90 G54 G0 X0 Y0 Z5.\nG41 D1\n{w}\nM30\n");
-    let (a, b) = (read(Dialect::haas(), &origins, &body("G55")), read(Dialect::haas(), &origins, &body("G154 P2")));
-    assert!(a.is_err() && b.is_err(), "{a:?} {b:?}");
+    let mut references = ReferencePositions::default();
+    for offset in [WorkOffset::G54, WorkOffset::G55, WorkOffset::G154(2)] {
+        references.set_origin(offset, Point3::ZERO);
+    }
+    let cutter_radii = CutterRadii { d_registers: vec![(1, 2.0)], tool_radii: Vec::new() };
+    let options = ParseOptions { dialect: Dialect::haas(), references, cutter_radii, ..Default::default() };
+    for word in ["G55", "G154 P2"] {
+        // The move of line 3 is held for the span, so the change comes while compensation is active.
+        let nc = format!("G21 G90 G54 G0 X0 Y0 Z5.\nG41 D1\nG1 X10. F100.\n{word}\nM30\n");
+        let e = parse_in_time(&nc, &options).expect_err(word);
+        assert!(matches!(&e, GcodeError::CutterComp { line: 4, .. }) && e.to_string().contains("work offset change"), "{word}: {e:?}");
+    }
+}
+
+#[test]
+fn a_passive_m_code_can_own_the_p_word_too() {
+    let options = ParseOptions { dialect: Dialect::haas(), passive_m: vec![19], ..Default::default() };
+    for block in ["G154 M19 P90", "M19 G154 P2"] {
+        let e = parse_in_time(&format!("G21\n{block}\n"), &options);
+        assert!(matches!(&e, Err(GcodeError::InvalidModal { line: 2, message }) if message.contains("two meanings")), "{block}: {e:?}");
+    }
+    parse_in_time("G21\nM19\nG154 P2\n", &options).expect("each on its own block");
 }

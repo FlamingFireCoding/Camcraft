@@ -110,7 +110,7 @@ impl fmt::Display for WorkOffset {
 /// Give the extended offset of a decoded block its `P` word, and take that word off the block.
 ///
 /// `apply_g` writes the offset with number 0. `P` has one owner: a block with another code that
-/// reads `P` (a dwell, `G10`, `G64` or a canned cycle) is refused.
+/// reads `P` (a dwell, `G10`, `G64` or a canned cycle), or a passive M code, which can, is refused.
 pub fn take_extended_p(b: &mut DecodedBlock) -> Result<(), GcodeError> {
     let (control, code, last) = match b.work_offset {
         Some(WorkOffset::G154(_)) => (ExtendedOffsets::G154, "G154", 99),
@@ -120,11 +120,12 @@ pub fn take_extended_p(b: &mut DecodedBlock) -> Result<(), GcodeError> {
     let line = b.line;
     let other = matches!(b.non_modal, Some(NonModalG::Dwell | NonModalG::OffsetData))
         || b.path_control == Some(PathControlG::Continuous)
-        || matches!(b.group1, Some(Group1G::Cycle(_)));
+        || matches!(b.group1, Some(Group1G::Cycle(_)))
+        || !b.passive_m.is_empty();
     if other {
         return Err(GcodeError::InvalidModal {
             line,
-            message: format!("{code} cannot share a block with G4, G10, G64 or a canned cycle: the P word would have two meanings"),
+            message: format!("{code} cannot share a block with G4, G10, G64, a canned cycle or a passive M code: the P word would have two meanings"),
         });
     }
     let p = b.p.take().ok_or_else(|| GcodeError::InvalidModal {

@@ -36,10 +36,17 @@ pub struct NcFrame {
 /// (`post::table_station`). A translation and a sign cannot invert that.
 /// Any other word is a mismatch, named with the station words; a caller
 /// origin (`has_origin`) maps it as before.
-fn station_refusal(world: &World, setup: Option<&str>, index: usize, offset: &str, has_origin: bool) -> Option<String> {
+///
+/// A station after `G59` is the program's only when its word is the program's `offset` (#9044).
+fn station_refusal(world: &World, setup: Option<&str>, index: usize, offset: Option<WorkOffset>, uses: &str, has_origin: bool) -> Option<String> {
     let (name, stations) = crate::part_in_spindle::stations_in_use(world, setup)?;
     let word = |n: usize| crate::setup::offset_name(world, setup, u32::try_from(n).unwrap_or(u32::MAX));
-    if let Some(s) = stations.iter().find(|s| s.work_offset.checked_sub(1) == Some(index)) {
+    let extended = index >= WorkOffset::ALL.len();
+    let is_station = |n: usize| match offset {
+        Some(o) if extended => WorkOffset::from_word(&word(n)) == Some(o),
+        _ => n.checked_sub(1) == Some(index),
+    };
+    if let Some(s) = stations.iter().find(|s| is_station(s.work_offset)) {
         return Some(format!(
             "the program uses {}, the work offset of table tool {} in setup '{name}', which holds the part in the mill spindle (part-in-spindle mode) - the spindle moves the part and the tool stands on the table; the NC simulation maps a program that moves the tool only",
             word(s.work_offset),
@@ -55,9 +62,10 @@ fn station_refusal(world: &World, setup: Option<&str>, index: usize, offset: &st
         let words: Vec<String> = stations.iter().map(|s| word(s.work_offset)).collect();
         format!("the work offsets of its table stations ({})", words.join(", "))
     };
+    // `wcs_origins` has a place for `G54` to `G59` only.
+    let hint = if extended { String::new() } else { format!(" - give an origin for {uses} to simulate it") };
     Some(format!(
-        "the program uses {0}, setup '{name}' holds the part in the mill spindle (part-in-spindle mode) and posts at {stated}, never at its own work offset - give an origin for {0} to simulate it",
-        offset
+        "the program uses {uses}, setup '{name}' holds the part in the mill spindle (part-in-spindle mode) and posts at {stated}, never at its own work offset{hint}"
     ))
 }
 
@@ -83,7 +91,7 @@ pub fn frame_for(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, 
 fn named_frame(world: &World, opts: &NcSimOptions, machine: Option<&Machine>, index: usize, offset: Option<WorkOffset>, word: &str) -> Result<NcFrame, String> {
     let setup = opts.setup.as_deref();
     let caller = opts.wcs_origins.get(index).copied().flatten();
-    if let Some(why) = station_refusal(world, setup, index, word, caller.is_some()) {
+    if let Some(why) = station_refusal(world, setup, index, offset, word, caller.is_some()) {
         return Err(why);
     }
     let origin = match caller {

@@ -19,7 +19,8 @@ which option the machine has.
 ## The P word
 
 `P` has one owner on a block. A block with `G154` or `G54.1` and a dwell,
-`G10`, `G64` or a canned cycle is refused. A missing `P` is refused too: the
+`G10`, `G64` or a canned cycle is refused. So is a block with a passive M code
+(`--passive-m`): `P` can be a word of that code (`M19 P90`). A missing `P` is refused too: the
 reader does not guess offset 1.
 
 ## The origin
