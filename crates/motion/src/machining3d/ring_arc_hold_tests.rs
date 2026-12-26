@@ -325,11 +325,27 @@ fn no_arc_is_held_for_a_tool_that_is_not_stated() {
 fn an_arc_is_read_within_the_reach_of_an_edge() {
     assert_eq!(RING_ARC_REACH, 0.02);
     let area = Region::new(vec![rect(-10.0, -10.0, 10.0, 10.0)]).unwrap();
-    for (r, read) in [(10.0, true), (9.981, true), (9.979, false), (5.0, false), (14.0, true), (14.161, true), (14.163, false), (15.0, false)] {
-        assert_eq!(beside_edge(&area, pt(r, 0.0), pt(0.0, 0.0)), read, "r {r}");
+    let o = pt(0.0, 0.0);
+    // Half a circle about the middle, over the top and over the bottom.
+    let half = |r: f64, s: f64| [0.0f64, 0.25, 0.5, 0.75, 1.0].map(|t| (t * std::f64::consts::PI * s).sin_cos()).map(|(y, x)| pt(r * x, r * y));
+    for s in [1.0, -1.0] {
+        for (r, read) in [(10.0, true), (9.981, true), (9.979, false), (5.0, false), (14.0, true), (14.161, true), (14.163, false), (15.0, false)] {
+            let run = half(r, s);
+            assert_eq!(beside_edge(&area, run[0], &run[1..], o), read, "r {r} side {s}");
+        }
     }
     // About a corner: each edge there runs from far inside to far outside.
-    assert!(beside_edge(&area, pt(5.0, 10.0), pt(10.0, 10.0)));
+    let (c, run) = (pt(10.0, 10.0), [pt(5.0, 10.0), pt(10.0 - 12.5f64.sqrt(), 10.0 - 12.5f64.sqrt()), pt(10.0, 5.0)]);
+    assert!(beside_edge(&area, run[0], &run[1..], c));
+    // Only the arc itself, not the rest of its circle: this one is short
+    // and in the middle, and its circle runs through the area's side.
+    let run = [-0.1f64, 0.0, 0.1].map(|t| pt(9.0 - 9.0 * t.cos(), 9.0 * t.sin()));
+    assert!(!beside_edge(&area, run[0], &run[1..], pt(9.0, 0.0)));
+    // An arc that bows up to an edge its own vertices stand off.
+    for (y, read) in [(9.0, true), (8.9, false)] {
+        let run = [pt(-5.0, y), pt(5.0, y)];
+        assert_eq!(beside_edge(&area, run[0], &run[1..], pt(0.0, y - 12.0)), read, "y {y}");
+    }
 }
 
 /// An arc is read by its bow off its own chords, a vertex off the circle

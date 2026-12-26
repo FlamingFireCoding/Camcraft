@@ -121,7 +121,7 @@ impl<'a> Finish<'a> {
                     Seg::Line(qs) => at = qs.last().copied().unwrap_or(at),
                     Seg::Arc { center: c, ccw, to } => {
                         let lines = vertices(pass, fit, at, seg).filter(|v| bow(at, v, *c) > CLEAR_BOW);
-                        if let Some(lines) = lines.filter(|_| beside_edge(center, at, *c)) {
+                        if let Some(lines) = lines.filter(|v| beside_edge(center, at, v, *c)) {
                             let b = b.get_or_insert_with(|| PathBuilder::new(p3(at)));
                             b.push(MoveKind::Rapid, p3(at), None);
                             b.push_arc(MoveKind::Feed, p3(*to), Some(1.0), *c, *ccw);
@@ -155,12 +155,21 @@ impl<'a> Finish<'a> {
     }
 }
 
-/// Whether the circle about `c` through `on` runs within
-/// [`RING_ARC_REACH`] of an edge of `center`. A reading that is not a number is beside it.
-fn beside_edge(center: &Region, on: Point2, c: Point2) -> bool {
+/// Whether the arc about `c` from `from` over the vertices `to` may run
+/// within [`RING_ARC_REACH`] of an edge of `center`: an edge that near its
+/// circle, and that near the box about its vertices (grown by the most the
+/// arc stands off them too). A reading that is not a number is beside it.
+fn beside_edge(center: &Region, from: Point2, to: &[Point2], c: Point2) -> bool {
     let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
-    let r = off(on);
-    let clear = |a: Point2, b: Point2| off(a).max(off(b)) < r - RING_ARC_REACH || seg_dist(c, a, b) > r + RING_ARC_REACH;
+    let (r, grow) = (off(from), RING_ARC_REACH + bow(from, to, c));
+    let (lo, hi) = to.iter().fold((from, from), |(lo, hi), p| (Point2::new(lo.x.min(p.x), lo.y.min(p.y)), Point2::new(hi.x.max(p.x), hi.y.max(p.y))));
+    let apart = |a: f64, b: f64, lo: f64, hi: f64| a.max(b) < lo - grow || a.min(b) > hi + grow;
+    let clear = |a: Point2, b: Point2| {
+        apart(a.x, b.x, lo.x, hi.x)
+            || apart(a.y, b.y, lo.y, hi.y)
+            || off(a).max(off(b)) < r - RING_ARC_REACH
+            || seg_dist(c, a, b) > r + RING_ARC_REACH
+    };
     !r.is_finite()
         || center.loops().iter().any(|l| {
             let pts = l.points();
