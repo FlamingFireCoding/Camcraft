@@ -174,12 +174,18 @@ pub(super) struct Overhang {
 }
 
 impl Overhang {
-    /// The first feed move whose cutter (radius `r`, its body standing up
-    /// from the tip) may reach carried material outside the declared stock.
-    fn engaged_by(&self, path: &crate::cl::Toolpath, r: f64) -> Option<usize> {
+    /// A carried box `body` past the declared one, for the lead net's pins.
+    #[cfg(test)]
+    pub(super) fn boxes(declared: (Point3, Point3), body: (Point3, Point3)) -> Self {
+        Overhang { declared, body, grid: None, origin: "Setup1".into(), to: "Setup2".into() }
+    }
+
+    /// The feed moves whose cutter (radius `r`, its body standing up from
+    /// the tip) may reach carried material outside the declared stock.
+    pub(super) fn engaged_by<'a>(&'a self, path: &'a crate::cl::Toolpath, r: f64) -> impl Iterator<Item = usize> + 'a {
         let ((d0, d1), (b0, b1)) = (self.declared, self.body);
         let above = b1.z > d1.z + TOL;
-        path.moves.iter().enumerate().filter(|(_, m)| m.kind != crate::cl::MoveKind::Rapid).find_map(|(i, m)| {
+        path.moves.iter().enumerate().filter(|(_, m)| m.kind != crate::cl::MoveKind::Rapid).filter_map(move |(i, m)| {
             if m.from.z.min(m.to.z) >= b1.z - TOL {
                 return None; // the tip rides at or above the carried top
             }
@@ -243,7 +249,7 @@ impl Overhang {
         let above = (b1.z - d1.z).max(0.0);
         let (from, to) = (&self.origin, &self.to);
         let overhang = format!("from setup '{from}' into setup '{to}': up to {side:.2} mm beside it, {above:.2} mm above its top");
-        match self.engaged_by(path, r) {
+        match self.engaged_by(path, r).next() {
             Some(i) => format!(
                 "{CARRIED_OUTSIDE_DECLARED} ({overhang}; feed move {i} reaches it) - enlarge setup '{to}'s stock to cover what setup '{from}' leaves"
             ),

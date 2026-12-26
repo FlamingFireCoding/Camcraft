@@ -75,6 +75,8 @@ pub mod order;
 pub mod store;
 // #647: a lathe's slides judged on the posted meridian radius.
 mod lathe_stroke;
+mod op_limits;
+pub(crate) use op_limits::OpLimits;
 // #1567: the envelope the viewport draws.
 mod work_envelope;
 pub use work_envelope::work_envelope;
@@ -272,14 +274,9 @@ pub fn check_ops(world: &World, machine: &Machine, program: &[(String, flecs_ecs
         // #1445: a fine bore on a machine that says it cannot stop oriented.
         fine_bore_gate(&mut out, machine, name, &cache.path);
 
-        // #647: on a lathe the slides are judged on the POSTED path's
-        // meridian radius (`lathe_stroke`), not on the cache's world X.
-        let lathe_judged = lathe_stroke::judge(&mut out, name, &op.params, &op.tool, &tool, &cache.path, machine, origin);
-
-        // #6981: only milling work on a mill's own slides is judged per axis.
-        out.check_path_on(
-            feeds_on_slides(world, &op), machine, Some(SourceLocation::Operation(name)), &cache.path,
-            origin, flip, !lathe_judged,
+        // #647, #6981: the travel, the pose and the feeds (`judge_path`).
+        let lathe_judged = op_limits::judge_path(
+            &mut out, name, (&op.params, &op.tool, &tool), &cache.path, machine, (origin, flip), feeds_on_slides(world, &op),
         );
         if !lathe_judged {
             // Keyed by the effective setup: no setup and the materialized

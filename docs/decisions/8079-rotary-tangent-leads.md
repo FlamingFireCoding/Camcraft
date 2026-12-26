@@ -21,8 +21,12 @@
   the index chords that cylinder, under the join's pose) to the point of
   that cylinder that stands over the lead's start along the join's radial,
   and comes down along that radial. A lead-out that ends off the pass end
-  rises along the join's radial onto the retract's cylinder and moves back
-  across on it (feeds), and the retract's own move ends over the pass end.
+  rises along the join's radial onto the retract's cylinder at the feed and
+  goes back across on it at rapid, as an index does, to where lead-off's
+  lift ends, over the pass end. (Round 8: these were feeds. A mill-turn's C
+  rewinds only on a link that no feed starts on, so with the retract at the
+  clearance the feeds along that cylinder took the rewind away and refused
+  an op lead-off posts.)
   So every point of a lead, the air points included, stands at or under
   the cylinder the tool came down from: the hop for a link (issue rule 2),
   the clearance for the program's opening, where main's own opening
@@ -87,8 +91,8 @@
   its own pattern memo.
   The half circle is not read by this reach: its own is bounded by the
   hop fit, and its program stays main's, bit for bit.
-- **Workholding: every tangent lead is judged by the post gate's own
-  law** (round 7; Rotary Flow and Rotary Guided, lead-in and lead-out, arc
+- **Workholding and machine: every tangent lead is judged by the post
+  gate's own law** (rounds 7 and 8; Rotary Flow and Rotary Guided, lead-in and lead-out, arc
   and line). Once a lead is planned, the kernel writes its moves on a trial
   program that starts where the tool stands, in the pose it holds
   (`Emitter::trial`): a lead-in from the plunge cylinder through the
@@ -112,10 +116,40 @@
   machine that stacks two rotaries under the work (an A-C trunnion),
   where the gate judges fixed steel along the track of the whole program
   (#1973), which one lead does not hold.
-  **Why it gives the wanted law.** Every other move of the program is
-  lead-off's, and a lead-out's retract and exit end over the pass end as
-  lead-off's do, so a tangent program has no more fixture problems than
-  lead-off, and no fixture problem of a lead refuses an op lead-off posts.
+  **Not nearer than the clearance threshold** (round 8). The clearance
+  report warns where the tool comes nearer to a fixture than the threshold
+  in force (`fixture_clearance_threshold`, 0.5 mm unless stated). A lead is
+  not written where its least distance is under that threshold and nearer
+  than lead-off's own moves at that join: a program with leads gets no
+  clearance warning that its lead-off program does not get. A lead that
+  comes nearer with room left (14.03 to 13.12 mm) stands. The distance is
+  read by the report's own function, for each fixture and each part of the
+  tool (cutter, shank, holder, spindle), since one part's distance may hide
+  another's. Where the report measures nothing (fixed steel beside the
+  spindle's C) the strike check is read once more with the steel grown by
+  the threshold. The rule is one function, `rotary_lead_gate::too_near`.
+  **The user's ruling on #8652, 2026-12-26**: a lead is kept only if it
+  raises no clearance warning that lead-off does not raise, by the 0.5 mm
+  threshold; "never nearer than lead-off" was considered and is not wanted.
+  **The machine's travel** (round 8). A lead whose moves leave the travel of
+  a linear axis is not written; the moves are read by the machine check's
+  own function (`machine::OpLimits`, `judge_path`), which on a lathe is its
+  slide law.
+  **The net** (round 8, `operation/generate/lead_net.rs`). Some checks read
+  only the finished program: the spindle's C over all its links, the length
+  of a slide against the whole set-up's reach, the verify warnings, stock
+  carried from an earlier setup. So the finished program is read by the
+  checks the post holds for, and where one holds it, the same operation is
+  generated with the lead off. Only if lead-off passes that check does the
+  net act: first the program is generated again without the leads at the
+  moves the check named, and with the slides judged from lead-off's reach;
+  if that is still held, the program is lead-off's own, and a note says so
+  and why. An op whose leads all stand is generated once.
+  **What this gives.** For the world the program is generated in, an op with
+  a tangent lead is refused or held only where the same op with the lead off
+  is, and gets no clearance warning that lead-off does not get. (Round 7
+  claimed this for the workholding alone, and its text said more than that:
+  the travel, the slide and the C range could still refuse.)
   Rejected, all tried in rounds 3 to 6: windows past the part's ends (a
   chuck or a fixture within a computed reach held the end; past it no part
   of the stack might stand farther than at the lead's own join). They
@@ -129,12 +163,16 @@
   without leads (it says that some lead strikes, not which).
   A chuck near a free end no longer closes that end by itself: a lead there
   is written where the gate's law finds it clear of the chuck.
-  Not covered here: the op's stamp does not carry the workholding, as for
-  every kind (the M2.3 law), so a clamp moved after the program was made is
-  the live gate's to judge; the machine's travel limits are the gate's too
-  (a lead may reach some mm past lead-off's moves); a pattern's copies are judged one by one at the
-  post, as every kind's are. The gate also grows its boxes by the smoothing
-  deviation a kind asks for (#5773); these two kinds ask for none, which a
+  Not covered here, as the world changes after the program is made: the
+  op's stamp does not carry the workholding, as for every kind (the M2.3
+  law), so a clamp moved later, or a clearance threshold raised later, is
+  the live gate's to judge; and a later operation of the same setup that
+  widens the setup's reach to within a few mm of a slide's full length can
+  hold a program whose leads were judged before it. The gate then refuses by
+  name, and generating the op again clears it. (A posed program cannot be
+  patterned, so there are no copies to judge.) The gate also grows its boxes
+  by the smoothing deviation a kind asks for (#5773); these two kinds ask
+  for none, which a
   test pins.
 - **No tangent arc or line dives under its join** (the round 2
   pre-review's blocker). Inside the part, a pass that starts or ends on

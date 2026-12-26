@@ -10,7 +10,9 @@
 //! as the index chords it, to the point of that cylinder over the lead's
 //! start along the join's radial, and comes down along that radial; its
 //! lead-out rises along the join's radial onto the retract's cylinder and
-//! moves back across on it. So every point of a lead stands at or under
+//! rapids back across on it, to over the pass end, so that the link after
+//! it leaves that cylinder as lead-off's does (the spindle C rewinds only
+//! where no cut reaches). So every point of a lead stands at or under
 //! the cylinder the tool came down from, as the index's own moves do
 //! (`across`). No point of these shapes may stand past the part's axial
 //! ends, and no move of them nearer the axis than the join
@@ -55,6 +57,16 @@ pub(in crate::multiaxis) struct LeadPlan {
     pts: Vec<Point3>,
     pose: [f64; 3],
     into: bool,
+    /// A lead-out's rapid back across the cylinder it rose onto: how many
+    /// of `pts` it rides, then its end over the pass end and the pose there.
+    back: Option<(usize, Point3, [f64; 3])>,
+}
+
+impl LeadPlan {
+    /// Whether the lead-out ends risen, over the pass end already.
+    pub(in crate::multiaxis) fn risen(&self) -> bool {
+        self.back.is_some()
+    }
 }
 
 /// What a lead plan reads besides the pass: the lead's shape, the
@@ -124,7 +136,7 @@ impl Emitter<'_> {
             held.extend_from_slice(&pts);
             self.kept_posed(&held, pose).map_err(|e| e.to_string())?;
         }
-        Ok(LeadPlan { across, pts, pose, into: true })
+        Ok(LeadPlan { across, pts, pose, into: true, back: None })
     }
 
     /// The lead-out off a pass that ended `prev -> last`, before the
@@ -158,11 +170,14 @@ impl Emitter<'_> {
         // #8079: a lead that ends off the pass end rises along the join's
         // radial onto the retract's cylinder and moves back across on it;
         // the retract's own move ends over the pass end.
+        let mut back = None;
         if let Some(c) = cyl {
             // The move across from `top` ends over the lead's end: run
-            // back, it starts there (the rise's end) and stops one chord
-            // short of `top`.
-            pts.extend(self.across_to(l.lead, last, top, pts.last().copied(), c)?.into_iter().rev());
+            // back, it starts there (the feed's rise) and stops one chord
+            // short of `top`, where the last rapid ends.
+            let over = self.across_to(l.lead, last, top, pts.last().copied(), c)?;
+            back = over.len().checked_sub(1).map(|n| (n, top, top_pose));
+            pts.extend(over.into_iter().rev());
         }
         let path: Vec<Point3> = std::iter::once(last).chain(pts.iter().copied()).collect();
         self.within(l, last, &pts, &path)?;
@@ -183,7 +198,7 @@ impl Emitter<'_> {
             let end = pts.last().copied().unwrap_or(last);
             self.kept_posed(&[end, top], top_pose).map_err(|e| e.to_string())?;
         }
-        Ok(LeadPlan { across: Vec::new(), pts, pose, into: false })
+        Ok(LeadPlan { across: Vec::new(), pts, pose, into: false, back })
     }
 
     /// Post a planned lead: a lead-in's plunge at plunge feed, then the
@@ -204,15 +219,22 @@ impl Emitter<'_> {
             // #8079: across the plunge cylinder, over the lead's start.
             b.push(MoveKind::Rapid, tip_of(*q, Some(plan.pose), r), None);
         }
+        let cut = plan.pts.len() - plan.back.map_or(0, |b| b.0);
         for (i, q) in plan.pts.iter().enumerate() {
             let tip = tip_of(*q, Some(plan.pose), r);
             if plan.into && i == 0 {
                 b.push(MoveKind::Plunge, tip, Some(plunge));
+            } else if i >= cut {
+                b.push(MoveKind::Rapid, tip, None);
             } else {
                 b.push(MoveKind::Feed, tip, Some(feed));
             }
         }
-        self.held = Some(plan.pose);
+        if let Some((_, top, pose)) = plan.back {
+            b.set_axis(Some(pose));
+            b.push(MoveKind::Rapid, tip_of(top, Some(pose), r), None);
+        }
+        self.held = Some(plan.back.map_or(plan.pose, |b| b.2));
         Ok(())
     }
 

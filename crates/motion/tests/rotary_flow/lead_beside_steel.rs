@@ -15,7 +15,7 @@ use std::sync::Mutex;
 
 use camcraft_motion::cl::{Move, MoveKind, Toolpath};
 use camcraft_motion::geometry::Point3;
-use camcraft_motion::multiaxis::{rotary_flow, rotary_guided_leave, AxisControl, LeadSteel, RotaryLead};
+use camcraft_motion::multiaxis::{rotary_flow, rotary_flow_over, rotary_guided_leave, AxisControl, LeadSteel, RotaryLead};
 use camcraft_sim::fixture::FixtureBox;
 use camcraft_sim::verify::{self, RotaryAxis, Workholding};
 use camcraft_tools::holder_profile::HolderStack;
@@ -29,20 +29,21 @@ const LEADS: [RotaryLead; 2] = [RotaryLead::TangentLine { length: 1.0 }, RotaryL
 #[derive(Debug, Default)]
 struct Asked {
     nth: usize,
-    seen: Mutex<Vec<Toolpath>>,
+    seen: Mutex<Vec<(Toolpath, Toolpath)>>,
 }
 
 impl LeadSteel for Asked {
-    fn strikes(&self, path: &Toolpath) -> Option<String> {
+    fn strikes(&self, path: &Toolpath, off: &Toolpath) -> Option<String> {
         let mut seen = self.seen.lock().unwrap();
-        seen.push(path.clone());
+        seen.push((path.clone(), off.clone()));
         (self.nth > 0 && seen.len().is_multiple_of(self.nth)).then(|| "the test's law strikes it".to_string())
     }
 }
 
 type Run<'a> = Box<dyn Fn(RotaryLead, Option<&dyn LeadSteel>) -> Toolpath + 'a>;
 
-/// The programs: Rotary Flow upright and leaned on the helical groove,
+/// The programs: Rotary Flow upright and leaned on the helical groove, and
+/// in a stated stock (its exit rapids on from the stock to the clearance),
 /// Rotary Guided on a round bar with a stock to leave. (A stepdown takes
 /// no lead: refused by name.)
 fn programs() -> Vec<(&'static str, Run<'static>)> {
@@ -55,6 +56,13 @@ fn programs() -> Vec<(&'static str, Run<'static>)> {
             rotary_flow(&chains, &facets, &stated_axis(), &q, &AxisControl { lead_deg: deg, lag_deg: 0.0, max_tilt_deg: None }).unwrap()
         })
     };
+    let over: Run<'static> = Box::new(|lead, steel| {
+        let (facets, chains) = (groove(N_CIRC, TURNS, 0.0), root_pair(N_CIRC, TURNS, 0.0));
+        let tool = ball(2.0);
+        let mut q = params(&tool, Some(0.9));
+        (q.pass_lead, q.steel, q.clearance) = (lead, steel, 25.0);
+        rotary_flow_over(&chains, &facets, Some(&facets), &stated_axis(), &q, &AxisControl::default()).unwrap()
+    });
     let bar: Run<'static> = Box::new(|lead, steel| {
         let facets = guided::body(|_, _| 10.0, 0.0, 40.0, 40, 64);
         let tool = ball(4.0);
@@ -62,7 +70,7 @@ fn programs() -> Vec<(&'static str, Run<'static>)> {
         (p.pass_lead, p.steel, p.clearance) = (lead, steel, 22.0);
         rotary_guided_leave(&[guided::curve(10.0, |_| 0.0, 0.0, 40.0, 40)], &facets, &stated_axis(), &p, &AxisControl::default(), 0.4).unwrap()
     });
-    vec![("flow", flow(0.0)), ("leaned flow", flow(10.0)), ("guided, stock to leave", bar)]
+    vec![("flow", flow(0.0)), ("leaned flow", flow(10.0)), ("flow in its stock", over), ("guided, stock to leave", bar)]
 }
 
 fn same(a: &Move, b: &Move) -> bool {
@@ -84,7 +92,7 @@ fn the_law_reads_the_very_moves_the_program_posts_through_the_first_chord_and_th
             assert_eq!(on.moves, free.moves, "{name} {lead:?}: a law that clears every lead changes nothing");
             assert_eq!(on.notes, free.notes, "{name} {lead:?}: nor a word");
             let (mut into, mut out) = (0, 0);
-            for t in law.seen.lock().unwrap().iter() {
+            for (t, _) in law.seen.lock().unwrap().iter() {
                 assert!(t.moves[0].from == t.moves[0].to && t.moves[0].axis.is_some(), "{name} {lead:?}: opened on the held pose");
                 let run = &t.moves[1..];
                 let at = on.moves.windows(run.len()).position(|w| w.iter().zip(run).all(|(a, b)| same(a, b)));
@@ -108,6 +116,47 @@ fn the_law_reads_the_very_moves_the_program_posts_through_the_first_chord_and_th
     }
 }
 
+/// A lead-out rises, then goes back across the retract's cylinder at rapid,
+/// as an index does, so a spindle's C can rewind there as it can after
+/// lead-off's lift (round 8); it ends where lead-off's lift ends. A lead is
+/// read beside the moves lead-off makes in its place, to the same end.
+#[test]
+fn the_move_back_from_a_lead_out_is_a_rapid_that_ends_where_lead_off_s_lift_does() {
+    let mut chorded = 0;
+    for (name, run) in programs() {
+        let plain = run(RotaryLead::None, None);
+        for lead in LEADS.into_iter().chain([RotaryLead::TangentLine { length: 3.0 }]) {
+            let law = Asked::default();
+            run(lead, Some(&law));
+            let (mut outs, mut ins) = (0, 0);
+            for (on, off) in law.seen.lock().unwrap().iter() {
+                let there = plain.moves.windows(off.moves.len() - 1).any(|w| w.iter().zip(&off.moves[1..]).all(|(a, b)| same(a, b)));
+                assert!(there, "{name} {lead:?}: lead-off's program makes these moves: {:?}", off.moves);
+                assert!(same(&on.moves[0], &off.moves[0]), "{name} {lead:?}: from the same pose");
+                let (a, b) = (on.moves[on.moves.len() - 1].to, off.moves[off.moves.len() - 1].to);
+                assert!((a.x - b.x).hypot(a.y - b.y).hypot(a.z - b.z) < 1e-9, "{name} {lead:?}: ends at {a:?}, lead-off's moves at {b:?}");
+                if on.moves.iter().any(|m| m.kind == MoveKind::Plunge) {
+                    ins += 1;
+                    continue;
+                }
+                outs += 1;
+                let rise = on.moves.iter().rposition(|m| m.kind == MoveKind::Feed).expect("the lead feeds");
+                // The last feed is the rise itself: no feed runs back.
+                let (up, pose) = (&on.moves[rise], on.moves[..=rise].iter().rev().find_map(|m| m.axis).expect("a held pose"));
+                let v = [up.to.x - up.from.x, up.to.y - up.from.y, up.to.z - up.from.z];
+                let (along, long) = (v[0] * pose[0] + v[1] * pose[1] + v[2] * pose[2], v[0].hypot(v[1]).hypot(v[2]));
+                assert!(along > 0.7 * long, "{name} {lead:?}: the last feed rises, {along} of {long}: {up:?}");
+                let back = &on.moves[rise + 1..];
+                assert!(!back.is_empty(), "{name} {lead:?}: it goes back over the pass end");
+                assert!(back.iter().all(|m| m.kind == MoveKind::Rapid), "{name} {lead:?}: at rapid: {back:?}");
+                chorded += usize::from(back.len() > 1 && name != "flow in its stock");
+            }
+            assert!(outs > 0 && ins > 0, "{name} {lead:?}: {outs} out, {ins} in");
+        }
+    }
+    assert!(chorded > 0, "a long lead's move back is chorded on the cylinder");
+}
+
 #[test]
 fn a_struck_lead_leaves_lead_off_s_own_moves_and_is_named_and_counted() {
     for (name, run) in programs() {
@@ -123,7 +172,7 @@ fn a_struck_lead_leaves_lead_off_s_own_moves_and_is_named_and_counted() {
             let on = run(lead, Some(&law));
             assert_eq!(on.moves, off.moves, "{name} {lead:?}: every lead struck is lead-off's program, bit for bit");
             assert_eq!(count(&on, "is not written: the test's law strikes it"), law.seen.lock().unwrap().len(), "{name} {lead:?}: each is named");
-            let held = format!("{} {} lead(s) held, as they would strike the workholding", law.seen.lock().unwrap().len(), lead.name());
+            let held = format!("{} {} lead(s) held, as they would strike the workholding, come too near to it, or not fit the machine", law.seen.lock().unwrap().len(), lead.name());
             assert_eq!(count(&on, &held), 1, "{name} {lead:?}: and counted: {:?}", on.notes);
             // One in two: the others stand.
             let some = Asked { nth: 2, ..Asked::default() };
@@ -148,7 +197,7 @@ impl Chuck {
 }
 
 impl LeadSteel for Chuck {
-    fn strikes(&self, path: &Toolpath) -> Option<String> {
+    fn strikes(&self, path: &Toolpath, _: &Toolpath) -> Option<String> {
         (self.hits(path) > 0).then(|| "it strikes the chuck".to_string())
     }
 }

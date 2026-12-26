@@ -13,7 +13,7 @@ use crate::machining2d::GenError;
 
 use super::super::retip::tip_of;
 use super::super::rotary_flow_frame::{cyl_of, station};
-use super::Emitter;
+use super::{Emitter, Rise};
 
 impl Emitter<'_> {
     /// The stock radius the exit feeds past (#6323); non-finite reads
@@ -35,12 +35,15 @@ impl Emitter<'_> {
     /// stock radius plus a tool diameter (the ball, tilted flute disc
     /// too, clears it by a radius), then rapids to clearance. No stock
     /// stated: the feed runs all the way to clearance, never a rapid
-    /// guessed clear of material it cannot see.
-    pub(in crate::multiaxis) fn exit(&mut self, last: Point3) -> Result<(), GenError> {
+    /// guessed clear of material it cannot see. #8079: a lead-out that has
+    /// `risen` over `last` made the feed out along the radial already.
+    fn exit(&mut self, last: Point3, risen: bool) -> Result<(), GenError> {
         let out = self.exit_out();
         let (v, th, at) = cyl_of(self.ax, self.basis, last);
         if at.is_none_or(|rho| rho < out) {
-            self.retract(last, out)?;
+            if !risen {
+                self.retract(last, out)?;
+            }
             if out >= self.clear {
                 return Ok(());
             }
@@ -55,5 +58,15 @@ impl Emitter<'_> {
         }
         self.held = pose.or(self.held);
         Ok(())
+    }
+
+    /// The `rise` off the pass end `last`, or, where a lead-out has `risen`
+    /// onto that cylinder over `last` already, what is left of it (#8079).
+    pub(in crate::multiaxis) fn rise(&mut self, last: Point3, rise: Rise, risen: bool) -> Result<(), GenError> {
+        match rise {
+            Rise::Hop(_) if risen => Ok(()),
+            Rise::Hop(cyl) => self.retract(last, cyl),
+            Rise::Exit => self.exit(last, risen),
+        }
     }
 }

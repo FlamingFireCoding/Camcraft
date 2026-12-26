@@ -104,6 +104,20 @@ impl Extent {
         let (lo, hi) = (*self.min.get(k)?, *self.max.get(k)?);
         (lo <= hi).then_some(hi - lo)
     }
+
+    /// #8079: the linear axis whose stated stroke would not hold this
+    /// program once moves like `more` are added to it: what `more` reaches
+    /// past it at one end is counted at both ends, so that any number of
+    /// such additions, each judged alone, stay on the slide together. An
+    /// addition inside the program's own span changes nothing.
+    #[must_use]
+    pub fn outgrown_by<'m>(&self, more: &Extent, machine: &'m Machine) -> Option<&'m str> {
+        (0..3).find_map(|k| {
+            let ax = machine.axis(k)?;
+            let past = (self.min[k] - more.min[k]).max(more.max[k] - self.max[k]);
+            (past > 0.0 && self.span(k)? + 2.0 * past > ax.stroke?).then_some(ax.name.as_str())
+        })
+    }
 }
 
 impl MachineCheck {

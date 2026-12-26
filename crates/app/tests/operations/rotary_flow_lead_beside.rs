@@ -3,7 +3,9 @@
 //! its moves clear; else the pass keeps lead-off's plunge or lift.
 //!
 //! The law: wherever lead-off is clear of the workholding and posts, so
-//! does every tangent program. Each case below stands steel where
+//! does every tangent program (`rotary_flow_lead_limits` holds the same for
+//! the machine's travel, the spindle's C range and the clearance warning).
+//! Each case below stands steel where
 //! lead-off clears it and a lead nobody judged strikes it (rounds 3 to 6
 //! read windows past the part's ends and missed the first three):
 //!
@@ -21,7 +23,7 @@
 //!
 //! Provenance: our own fixtures over our own commands and machine files.
 
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetFixtureFixed, SetStock, TagFixture};
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel, LoadMachine, SelectPost, SetFixtureFixed, SetSetupNoseToAxis, SetStock, SetWcsOrigin, TagFixture};
 use camcraft_app::geometry::{Mesh, Point3, Triangle, quat_from_axis_angle};
 use camcraft_app::cl::Move;
 use camcraft_app::multiaxis::RotaryLead;
@@ -34,42 +36,53 @@ use camcraft_app::{model, posting};
 use crate::common::rotary_bar::{Kind, band_picks, laid_at, params};
 use crate::common::twisted_bar::{self, HALF_L, corner_picks, hand_change};
 
-const ARC: RotaryLead = RotaryLead::TangentArc { radius: 1.0 };
-const ARC3: RotaryLead = RotaryLead::TangentArc { radius: 3.0 };
-const LINE: RotaryLead = RotaryLead::TangentLine { length: 1.0 };
-const LINE6: RotaryLead = RotaryLead::TangentLine { length: 6.0 };
+pub(super) const ARC: RotaryLead = RotaryLead::TangentArc { radius: 1.0 };
+pub(super) const ARC3: RotaryLead = RotaryLead::TangentArc { radius: 3.0 };
+pub(super) const LINE: RotaryLead = RotaryLead::TangentLine { length: 1.0 };
+pub(super) const LINE6: RotaryLead = RotaryLead::TangentLine { length: 6.0 };
 const MICROARC: &str = "Tormach 770MX + microARC 4";
-const MILLTURN: &str = "Mill-turn";
+pub(super) const MILLTURN: &str = "Mill-turn";
+pub(super) const TILT: &str = "Tilt-head 5-axis";
+pub(super) const GRBL: &str = "Grbl 4-axis";
 const TRUNNION: &str = "AC trunnion 5-axis (Mach4, example)";
 
 /// A box of steel: its corners, and whether it stands still (else it is
 /// a chuck's jaws, which turn with the bar).
-type Steel = ([f64; 3], [f64; 3], bool);
+pub(super) type Steel = ([f64; 3], [f64; 3], bool);
 
 #[derive(Clone, Copy)]
-struct Case {
-    name: &'static str,
-    kind: Kind,
+pub(super) struct Case {
+    pub name: &'static str,
+    pub kind: Kind,
     /// The stubs' length past the twisted bar's ends, mm; negative: the
     /// round bar's neck band.
-    stub: f64,
+    pub stub: f64,
     /// Empty: no machine, and the axis fitted to the part, not stated.
-    machine: &'static str,
+    pub machine: &'static str,
     /// The machine states its spindle body, 80 x 60 mm.
-    body: bool,
-    lean: (f64, f64),
-    shift: f64,
+    pub body: bool,
+    pub lean: (f64, f64),
+    pub shift: f64,
     /// The stated X axis' own Y.
-    tip: f64,
-    steel: &'static [Steel],
+    pub tip: f64,
+    pub steel: &'static [Steel],
+    /// Turning steel is one solid block, not jaws bored for the bar.
+    pub solid: bool,
+    /// The clearance and the retract, as radii about the axis.
+    pub heights: (f64, f64),
+    /// The bar is straight: the guides run along the axis.
+    pub straight: bool,
+    /// The work zero's X, and what is changed on the machine file.
+    pub zero_x: f64,
+    pub adjust: fn(&mut camcraft_app::machine::Machine),
 }
 
-const FLOW: Case = Case { name: "", kind: Kind::Flow, stub: 40.0, machine: MICROARC, body: false, lean: (0.0, 0.0), shift: 0.0, tip: 0.0, steel: &[] };
+pub(super) const FLOW: Case = Case { name: "", kind: Kind::Flow, stub: 40.0, machine: MICROARC, body: false, lean: (0.0, 0.0), shift: 0.0, tip: 0.0, steel: &[], solid: false, heights: (130.0, 15.0), straight: false, zero_x: 0.0, adjust: |_| () };
 
 /// The twisted bar about X, or Z (`axis` 2), with a closed 24-sided R 3
 /// stub past each end.
-fn stubbed(axis: usize, stub: f64) -> Vec<Triangle> {
-    let mut f = twisted_bar::bar(axis, hand_change);
+fn stubbed(axis: usize, stub: f64, phi: fn(f64) -> f64) -> Vec<Triangle> {
+    let mut f = twisted_bar::bar(axis, phi);
     let on = |x: f64, y: f64, z: f64| if axis == 0 { Point3::new(x, y, z) } else { Point3::new(y, z, x) };
     if stub <= 0.0 {
         return f;
@@ -110,12 +123,14 @@ fn jaws(lo: [f64; 3], hi: [f64; 3]) -> Vec<Triangle> {
 }
 
 /// What one program came to.
-struct Got {
-    moves: Vec<Move>,
-    notes: Vec<String>,
+pub(super) struct Got {
+    pub moves: Vec<Move>,
+    pub notes: Vec<String>,
     /// The fixture problems the post gate reads.
-    struck: usize,
-    posted: Result<(), String>,
+    pub struck: usize,
+    pub posted: Result<(), String>,
+    /// The clearance report's warnings and collisions, a line each.
+    pub near: Vec<String>,
 }
 
 impl Got {
@@ -124,7 +139,7 @@ impl Got {
     }
 
     /// The lead-ins and lead-outs written.
-    fn written(&self) -> usize {
+    pub fn written(&self) -> usize {
         let n = self.notes.iter().find(|n| n.contains("lead-ins and")).unwrap_or_else(|| panic!("no count: {:#?}", self.notes));
         n.rsplit(" - ").next().unwrap().split_whitespace().filter_map(|w| w.parse::<usize>().ok()).sum()
     }
@@ -132,7 +147,7 @@ impl Got {
 
 /// `one`: every box of the case in one fixture (one closed mesh of
 /// separate bodies), else each its own.
-fn run(c: &Case, lead: RotaryLead, one: bool) -> Got {
+pub(super) fn run(c: &Case, lead: RotaryLead, one: bool) -> Got {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     let tool = catalog().into_iter().find(|(n, _)| *n == "BN-0600").map(|(_, t)| t).expect("catalog ball");
@@ -143,15 +158,17 @@ fn run(c: &Case, lead: RotaryLead, one: bool) -> Got {
         assert_eq!(c.body, stated != text, "the spindle body is stated");
         // The Grbl template's A stops at half a turn; the bar needs a whole one.
         let stated = stated.replace(r#""min": -180.0, "max": 180.0"#, r#""min": -360.0, "max": 360.0"#);
-        let m = camcraft_app::machine::parse_mch(&stated).expect("the machine parses");
+        let mut m = camcraft_app::machine::parse_mch(&stated).expect("the machine parses");
+        (c.adjust)(&mut m);
         h.execute(&world, LoadMachine::new(&world, "beside-8079.mch".into(), Some(m)).expect("machine"));
     }
     let long = HALF_L + c.stub.max(0.0);
+    let phi = if c.straight { |_| 0.0 } else { hand_change };
     let axis = if c.machine == MILLTURN { 2 } else { 0 };
     let loc = if axis == 0 { Location { pos: Point3::new(-long, 0.0, 0.0), rot: quat_from_axis_angle(1, std::f64::consts::FRAC_PI_2) } } else { Location { pos: Point3::new(0.0, 0.0, -long), ..Location::default() } };
     h.execute(&world, SetStock::new(&world, StockShape::Cylinder { diameter: 12.4, height: 2.0 * long }, loc).expect("stock"));
-    h.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(if c.stub < 0.0 { laid_at(72) } else { stubbed(axis, c.stub) })));
-    let picks = |k| corner_picks(&world, axis, hand_change, k);
+    h.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(if c.stub < 0.0 { laid_at(72) } else { stubbed(axis, c.stub, phi) })));
+    let picks = |k| corner_picks(&world, axis, phi, k);
     let src = match c.kind {
         _ if c.stub < 0.0 => band_picks(&world),
         Kind::Flow => SrcRef::Selection([picks(0), picks(1)].concat()),
@@ -161,17 +178,26 @@ fn run(c: &Case, lead: RotaryLead, one: bool) -> Got {
     if let OpParams::RotaryFlow { pass_lead, clearance_z, retract_z, lead_deg, lag_deg, lateral_shift, stated_axis, .. }
     | OpParams::RotaryGuided { pass_lead, clearance_z, retract_z, lead_deg, lag_deg, lateral_shift, stated_axis, .. } = &mut p
     {
-        (*pass_lead, *clearance_z, *retract_z) = (lead, Height::fixed(130.0), Some(Height::fixed(15.0)));
+        (*pass_lead, *clearance_z, *retract_z) = (lead, Height::fixed(c.heights.0), Some(Height::fixed(c.heights.1)));
         (*lead_deg, *lag_deg, *lateral_shift, *stated_axis) = (c.lean.0, c.lean.1, c.shift, (!c.machine.is_empty()).then_some(if axis == 0 { [1.0, c.tip, 0.0] } else { [0.0, 0.0, 1.0] }));
     }
     h.execute(&world, CreateOperation::new(&world, "OP", "BN-0600", src, p).unwrap_or_else(|e| panic!("{}: {e}", c.name)));
+    if c.zero_x != 0.0 {
+        h.execute(&world, SetWcsOrigin::new(&world, Location { pos: Point3::new(c.zero_x, 0.0, 0.0), ..Location::default() }).expect("work zero"));
+    }
     if axis == 0 && !c.machine.is_empty() && c.machine != TRUNNION {
         twisted_bar::state_pivot(&world);
+    }
+    if c.machine == TILT || c.machine == GRBL {
+        h.execute(&world, SetSetupNoseToAxis::new(&world, "Setup1", Some(250.0)).expect("nose to axis"));
+    }
+    if c.machine == MILLTURN {
+        h.execute(&world, SelectPost::new(&world, PostRef::Named("Fanuc Lathe".into())).expect("post"));
     }
     if c.machine == MICROARC {
         h.execute(&world, SelectPost::new(&world, PostRef::Named("Tormach PathPilot".into())).expect("post"));
     }
-    let mut fixtures: Vec<(Vec<Triangle>, bool)> = c.steel.iter().map(|&(lo, hi, fixed)| (if fixed { cube(lo, hi) } else { jaws(lo, hi) }, fixed)).collect();
+    let mut fixtures: Vec<(Vec<Triangle>, bool)> = c.steel.iter().map(|&(lo, hi, fixed)| (if fixed || c.solid { cube(lo, hi) } else { jaws(lo, hi) }, fixed)).collect();
     if one {
         let fixed = fixtures.iter().all(|f| f.1);
         fixtures = vec![(fixtures.into_iter().flat_map(|f| f.0).collect(), fixed)];
@@ -191,7 +217,10 @@ fn run(c: &Case, lead: RotaryLead, one: bool) -> Got {
     let out = std::env::temp_dir().join(format!("camcraft_beside_8079_{}_{:?}.nc", std::process::id(), std::thread::current().id()));
     let posted = posting::post_setup(&world, &out).map(|_| ()).map_err(|e| e.to_string());
     let _ = std::fs::remove_file(&out);
-    Got { moves: path.moves.clone(), notes: path.notes.clone(), struck, posted }
+    let report = camcraft_app::fixture_clearance::for_setup(&world, None);
+    let hit = report.operations.iter().flat_map(|o| &o.entries).filter(|e| e.collision).map(|e| format!("collision with {}", e.fixture));
+    let near = report.warnings.iter().map(|w| w.message.clone()).chain(hit).collect();
+    Got { moves: path.moves.clone(), notes: path.notes.clone(), struck, posted, near }
 }
 
 /// Lead-off clears the case's steel and posts; each of `leads` holds a
@@ -204,8 +233,10 @@ fn held_and_posted(c: &Case, leads: &[RotaryLead]) {
         let on = run(c, lead, false);
         assert_eq!(on.struck, 0, "{} {lead:?}: no lead strikes: {:#?}", c.name, on.notes);
         on.posted.as_ref().unwrap_or_else(|e| panic!("{} {lead:?}: the op posts where lead-off does: {e}", c.name));
+        // The threshold may hold more than the steel itself does.
+        let all = on.held() + on.notes.iter().filter(|n| n.contains("is not written") && n.contains("clearance threshold")).count();
         assert!(on.held() > 0, "{} {lead:?}: the leads that would strike are held by name: {:#?}", c.name, on.notes);
-        let said = format!("{} {} lead(s) held, as they would strike the workholding", on.held(), lead.name());
+        let said = format!("{} {} lead(s) held, as they would strike the workholding", all, lead.name());
         assert!(on.notes.iter().any(|n| n.contains(&said)), "{} {lead:?}: {said}: {:#?}", c.name, on.notes);
     }
 }
@@ -239,7 +270,7 @@ fn a_leaned_or_shifted_flow_lead_beside_steel_is_read_at_its_own_pose() {
     let leaned = Case { name: "leaned about the table's rotary", stub: -1.0, lean: (10.0, 0.0), steel: beside, ..FLOW };
     held_and_posted(&leaned, &[LINE6]);
     let spigot: &[Steel] = &[([-136.0, -14.0, -14.0], [-20.5, 14.0, 14.0], false)];
-    let head = Case { name: "leaned on a 5-axis head, a chuck", machine: "Tilt-head 5-axis", stub: 60.0, lean: (10.0, 0.0), steel: spigot, ..FLOW };
+    let head = Case { name: "leaned on a 5-axis head, a chuck", machine: TILT, stub: 60.0, lean: (10.0, 0.0), steel: spigot, ..FLOW };
     held_and_posted(&head, &[LINE6]);
     let block: &[Steel] = &[([-400.0, -200.0, 60.0], [-91.0, 200.0, 105.0], true)];
     held_and_posted(&Case { name: "leaned on a 5-axis head, a fixed block", stub: 10.0, steel: block, ..head }, &[LINE6]);
@@ -266,7 +297,7 @@ fn steel_the_post_gate_finds_clear_holds_no_lead() {
         assert!(with.written() > 0 && with.moves == without.moves, "{kind:?}: {:#?}", with.notes);
         with.posted.unwrap_or_else(|e| panic!("{kind:?}: {e}"));
         // The shipped Grbl template's own table, at its Z travel.
-        let grbl = run(&Case { name: "Grbl's own table", machine: "Grbl 4-axis", steel: &[], ..c }, ARC, false);
+        let grbl = run(&Case { name: "Grbl's own table", machine: GRBL, steel: &[], ..c }, ARC, false);
         assert_eq!((grbl.held(), grbl.struck), (0, 0), "{kind:?}: {:#?}", grbl.notes);
         assert!(grbl.written() > 0, "{kind:?}: {:#?}", grbl.notes);
     }

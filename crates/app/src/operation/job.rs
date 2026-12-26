@@ -202,7 +202,7 @@ pub struct GenJob {
     /// a finish follows), `sinker_pass::read_pass`; `None` otherwise.
     pub(super) sinker_pass: Option<Result<super::sinker_pass::PassRead, String>>,
     /// #546: that condition's stated axial wear rate, when it states one.
-    pub(super) sinker_wear: Option<f64>,
+    pub(super) sinker_wear: Option<f64>, pub(super) lead_law: Option<Box<super::rotary_guided_arm::lead_gate::LeadLaw>>, pub(super) lead_runs: Option<Box<super::generate::LeadRuns>>, // #8079
     /// #740: the document's display unit, read off the world here where
     /// it can be. The drill-reach refusals run on worker threads with
     /// no World to read, so they spell their depths through this lens.
@@ -661,7 +661,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         sinker_gap,
         has_marking_head: crate::machine::of_setup(world, setup).1.map(|m| m.marking_head.is_some()),
         sinker_pass,
-        sinker_wear,
+        sinker_wear, lead_law: None, lead_runs: None,
         unit: crate::units::of(world),
         wcs_yaw,
     })

@@ -82,12 +82,10 @@ pub fn op_hits_at(
     // each end. A move off the path by at most T in any direction stays
     // inside the grown bands, so the read is never looser than the box's.
     let swell = crate::smoothing::deviation_of(world, op);
-    let (grown_turning, grown_fixed, grown_meshes);
+    let (big_turning, big_fixed, big_meshes);
     let (turning, fixed, meshes) = if swell > 0.0 {
-        grown_turning = turning.iter().map(|b| grown(b, swell)).collect::<Vec<_>>();
-        grown_fixed = fixed.iter().map(|b| grown(b, swell)).collect::<Vec<_>>();
-        grown_meshes = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, swell), m.triangles().into())).collect::<Vec<_>>();
-        (&grown_turning[..], &grown_fixed[..], &grown_meshes[..])
+        (big_turning, big_fixed, big_meshes) = (grown_all(turning, swell), grown_all(fixed, swell), grown_meshes(meshes, swell));
+        (&big_turning[..], &big_fixed[..], &big_meshes[..])
     } else {
         (turning, fixed, meshes)
     };
@@ -124,6 +122,15 @@ pub fn op_hits_at(
 fn grown(b: &FixtureBox, d: f64) -> FixtureBox {
     let out = |p: Point3, k: f64| Point3::new(p.x + k, p.y + k, p.z + k);
     FixtureBox { min: out(b.min, -d), max: out(b.max, d) }
+}
+
+fn grown_all(boxes: &[FixtureBox], d: f64) -> Vec<FixtureBox> {
+    boxes.iter().map(|b| grown(b, d)).collect()
+}
+
+/// The closed meshes, each paired with its grown box.
+fn grown_meshes(meshes: &[MeshedFixture], d: f64) -> Vec<MeshedFixture> {
+    meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, d), m.triangles().into())).collect()
 }
 
 // #7251: the housing and its coverage lines live in `fixture_housing`;
@@ -244,6 +251,21 @@ pub fn path_hits(
     meshes: &[MeshedFixture],
 ) -> Vec<Warning> {
     path_hits_at(path, tool, wh, spindle, meshes, operation::GOUGE_TOL)
+}
+
+/// [`path_hits`] with the steel grown by `pad` on every side (#8079), as
+/// [`op_hits`] grows it (#5773): no hit proves the tool `pad` clear of it.
+pub(crate) fn path_hits_within(
+    path: &ClPath,
+    tool: (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
+    wh: &crate::verify::Workholding<'_>,
+    spindle: Option<(f64, f64)>,
+    meshes: &[MeshedFixture],
+    pad: f64,
+) -> Vec<Warning> {
+    let (turning, fixed) = (grown_all(wh.turning, pad), grown_all(wh.fixed, pad));
+    let wh = crate::verify::Workholding { turning: &turning, fixed: &fixed, ..*wh };
+    padded_hits(path, tool, &wh, spindle, &grown_meshes(meshes, pad), (operation::GOUGE_TOL, pad))
 }
 
 /// [`path_hits`] with the chord tolerance of an arc stated: the NC

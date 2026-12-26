@@ -94,20 +94,27 @@ impl<'m> Leads<'m> {
         self
     }
 
-    /// Whether the moves `run` writes from where the tool stands are clear
-    /// of the workholding, or the reason a lead of them is not written.
-    fn clear(&mut self, emit: &Emitter<'_>, run: impl FnOnce(&mut Emitter<'_>) -> Result<(), GenError>) -> Result<(), String> {
+    /// Whether the moves `run` writes from where the tool stands pass the
+    /// caller's laws beside lead-off's own, `off`, or the reason a lead of
+    /// them is not written.
+    fn clear(
+        &mut self,
+        emit: &Emitter<'_>,
+        run: impl FnOnce(&mut Emitter<'_>) -> Result<(), GenError>,
+        off: impl FnOnce(&mut Emitter<'_>) -> Result<(), GenError>,
+    ) -> Result<(), String> {
         let tangent = self.read.is_some_and(|r| matches!(r.lead, RotaryLead::TangentArc { .. } | RotaryLead::TangentLine { .. }));
         let (Some(steel), leave) = self.judge else { return Ok(()) };
         if !tangent {
             return Ok(());
         }
-        let judged = emit.trial(run).and_then(|mut path| {
+        let laid = |mut path: Toolpath| {
             if leave != 0.0 {
                 lay_down(self.kind, &mut path, leave)?;
             }
-            Ok(steel.strikes(&path))
-        });
+            Ok(path)
+        };
+        let judged = emit.trial(run).and_then(laid).and_then(|on| Ok(steel.strikes(&on, &emit.trial(off).and_then(laid)?)));
         let why = match judged {
             Ok(None) => return Ok(()),
             Ok(Some(why)) => why,
@@ -201,10 +208,12 @@ impl<'m> Leads<'m> {
     /// start on the `cyl` cylinder: judged with the pass's first chord,
     /// and where it strikes, lead-off's plunge from there.
     fn lead_in(&mut self, emit: &mut Emitter<'_>, plan: &LeadPlan, centres: &[Point3], cyl: f64) -> Result<(), GenError> {
-        let judged = self.clear(emit, |e| {
-            e.lead(plan)?;
-            e.chords(&centres[..centres.len().min(2)])
-        });
+        let (first, start) = (first_of(centres, self.kind)?, &centres[..centres.len().min(2)]);
+        let judged = self.clear(
+            emit,
+            |e| e.lead(plan).and_then(|()| e.chords(start)),
+            |e| e.plunge_from(cyl, first).and_then(|()| e.chords(start)),
+        );
         match judged {
             Ok(()) => {
                 self.written.0 += 1;
@@ -212,47 +221,39 @@ impl<'m> Leads<'m> {
             }
             Err(why) => {
                 self.refused(self.pass + 1, "in", "plunge", &why);
-                emit.plunge_from(cyl, first_of(centres, self.kind)?)
+                emit.plunge_from(cyl, first)
             }
         }
     }
 
     /// The retract off the pass just cut (ending at `last`) onto `cyl`.
     pub(super) fn retract(&mut self, emit: &mut Emitter<'_>, last: Point3, cyl: f64) -> Result<(), GenError> {
-        self.leave(emit, Rise::Hop(cyl))?;
-        emit.retract(last, cyl)
+        self.leave(emit, last, Rise::Hop(cyl))
     }
 
     /// The exit off the pass just cut (ending at `last`).
     pub(super) fn exit(&mut self, emit: &mut Emitter<'_>, last: Point3) -> Result<(), GenError> {
-        self.leave(emit, Rise::Exit)?;
-        emit.exit(last)
+        self.leave(emit, last, Rise::Exit)
     }
 
-    fn leave(&mut self, emit: &mut Emitter<'_>, rise: Rise) -> Result<(), GenError> {
-        let (Some(read), Some((prev, last))) = (self.bound(emit), self.tail) else {
-            return Ok(());
-        };
-        let planned = emit.plan_out(read, prev, last, rise).and_then(|plan| {
-            self.clear(emit, |e| {
-                e.lead(&plan)?;
-                match rise {
-                    Rise::Hop(cyl) => e.retract(last, cyl),
-                    Rise::Exit => e.exit(last),
+    /// Off the pass just cut: the lead-out where one is proved, then the
+    /// `rise` off it.
+    fn leave(&mut self, emit: &mut Emitter<'_>, end: Point3, rise: Rise) -> Result<(), GenError> {
+        if let (Some(read), Some((prev, last))) = (self.bound(emit), self.tail) {
+            let planned = emit.plan_out(read, prev, last, rise).and_then(|plan| {
+                self.clear(emit, |e| e.lead(&plan).and_then(|()| e.rise(end, rise, plan.risen())), |e| e.rise(end, rise, false))?;
+                Ok(plan)
+            });
+            match planned {
+                Ok(plan) => {
+                    self.written.1 += 1;
+                    emit.lead(&plan)?;
+                    return emit.rise(end, rise, plan.risen());
                 }
-            })?;
-            Ok(plan)
-        });
-        match planned {
-            Ok(plan) => {
-                self.written.1 += 1;
-                emit.lead(&plan)
-            }
-            Err(why) => {
-                self.refused(self.pass, "out", "lift", &why);
-                Ok(())
+                Err(why) => self.refused(self.pass, "out", "lift", &why),
             }
         }
+        emit.rise(end, rise, false)
     }
 
     /// One pass's cut moves, as the emitter's `pass`.
@@ -298,7 +299,7 @@ impl<'m> Leads<'m> {
             };
             if self.held > 0 {
                 notes.push(format!(
-                    "{}: {} {} lead(s) held, as they would strike the workholding or the machine cannot hold them - those passes keep lead-off's plunge or lift",
+                    "{}: {} {} lead(s) held, as they would strike the workholding, come too near to it, or not fit the machine - those passes keep lead-off's plunge or lift",
                     self.kind,
                     self.held,
                     read.lead.name()
