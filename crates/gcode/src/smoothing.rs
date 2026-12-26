@@ -109,7 +109,8 @@ impl Interpreter<'_> {
     /// cancel it. A `G64` after the smoothing word states its own tolerance or none.
     pub(crate) fn apply_smoothing(&mut self, line: usize, s: &SmoothingBlock) -> Result<(), GcodeError> {
         let tolerance_mm = match s.tolerance {
-            Some(e) => Some(check_len(line, "G187 E corner rounding", from_display(e, self.require_unit(line)?))?),
+            // Adding zero makes `E-0` a plain zero.
+            Some(e) => Some(check_len(line, "G187 E corner rounding", from_display(e, self.require_unit(line)?) + 0.0)?),
             None => None,
         };
         self.smoothing.push(SmoothingEvent { line, block: s.text.clone(), tolerance_mm });
