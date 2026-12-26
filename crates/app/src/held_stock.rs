@@ -55,7 +55,9 @@ pub use memo::clear;
 pub(crate) use memo::Meshes;
 
 /// Less than this is contact, mm: over the chord error of a contoured wall.
-pub const TOL: f64 = 0.02;
+/// The same number says what is a film, so the box here is the one that the pages
+/// and the setup sheet show.
+pub const TOL: f64 = Body::FILM;
 
 /// The surface of an uncut stock: no column is read for its faces and heights.
 pub(crate) enum Uncut {
@@ -138,7 +140,7 @@ pub fn rough(world: &World, declared: Option<&str>) -> Result<Option<Held>, Stri
             return piece::keep(world, &name, &from, body, Some(whole));
         }
         stock_sim::refuse_unjudged(&planned)?;
-        let w = stock_sim::carry::walk(world, &planned, Some(&name), false)?;
+        let w = stock_sim::carry::walk(world, &planned, Vec::new(), Some(&name), false)?;
         piece::keep(world, &name, &from, w.held.into_carried(world, w.origin.as_deref())?.into_body()?, None)
     };
     let kept = memo::or_read(memo::Key::of(world, &origin, &name, &ops), read).map_err(unknown)??;
@@ -165,6 +167,10 @@ impl Held {
     #[must_use]
     pub fn cell(&self) -> f64 {
         self.kept.body.dex.cell
+    }
+
+    pub(crate) fn columns(&self) -> &[Vec<(f64, f64)>] {
+        &self.kept.columns
     }
 }
 
@@ -306,14 +312,16 @@ pub fn taken(world: &World, declared: Option<&str>) -> Option<(String, String)> 
 }
 
 /// The operations of the program from setup `origin` (the first one when it
-/// is not known) up to setup `name`.
+/// is not known) up to setup `name`. One that the program cuts at the other
+/// copies of its pattern folder only is not in it (#9101).
 fn ahead(world: &World, origin: Option<&str>, name: &str) -> crate::active_program::OpList {
     let order = setup::names(world);
     let (first, end) = (setup::rank(&order, origin), setup::rank(&order, Some(name)));
+    let off = crate::pattern_folder::off_their_place(world, None);
     let mut ops = crate::active_program::active(world);
-    ops.retain(|(_, e)| {
+    ops.retain(|(n, e)| {
         let at = setup::rank(&order, crate::program_entry::effective_setup(world, e).as_deref());
-        (first..end).contains(&at)
+        (first..end).contains(&at) && !off.contains(n)
     });
     ops
 }

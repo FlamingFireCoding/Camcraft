@@ -10,6 +10,9 @@ use crate::geometry::Point3;
 use crate::links::{Link, LinkTally};
 
 use super::arcs::push_segs;
+use super::contour_avoid_start::RingCut;
+use super::contour_avoid_stock::Opened;
+use super::contour_band_start::{band_arm, open_band_start};
 use super::contour_depth::Ladder;
 use super::contour_entry::{Engage, OpenedArc, crosses, flatten, say, seam_leads, wall_arc_to, wall_arc_top};
 use super::contour_comp::{self, SpanCtx};
@@ -20,12 +23,12 @@ use super::contour_stay_default::push_lead_out;
 use super::contour_step::{Said, Step, engage_level};
 use super::levels::{Cert, Motion};
 use super::ring::Ring;
-use super::tab_bridge::{at_seat, cached, fit_tabs, keep_cut, ride_leads};
+use super::{tab_bridge::{at_seat, cached, fit_tabs, keep_cut}, tab_leads::CutLeads};
 use super::face::GenError;
 use super::fillet::Legal;
 use super::fillet_tally::{FilletTally, fillet_floor};
 use super::contour_start;
-use super::lead_ext::{extend_leads, push_lead_down, retrace};
+use super::lead_ext::{extend_leads, retrace};
 
 pub use super::contour_params::{ContourParams, Lead, Side};
 pub use super::contour_region::{contour, contour_on_bodies, contour_on_part, contour_on_picked};
@@ -62,8 +65,9 @@ pub(super) fn emit_band(
     let eng = Engage { p, center: &band.center, cert: &cert, plan: &band.plan, m: &m, legal: &legal, prior: &band.prior };
     let prog = &band.prog;
     let hop = p.retract_z.min(p.clearance_z);
-    let mut first_entry = true;
+    let (mut first_entry, mut whole) = (true, CutLeads::default());
     let mut lifted = LinkTally::default();
+    let mut opened_by = Opened::default(); // #9037: the posted cuts, read where a later band starts a ring
     // The dive links cut on one plane (the bore side's descents): planar
     // feeds a keep-down ring link at that plane must not cross.
     let mut dives: (f64, Vec<Vec<Point2>>) = (f64::NAN, Vec::new());
@@ -76,7 +80,7 @@ pub(super) fn emit_band(
     // other cut of its tabbed levels (tab_clear) and kept off the tabs of the bands below (tab_band).
     let (tab_levels, mut fits) = super::tab_band::band_fits(band, lad, pick, p, &legal);
     // The cut order, and where the stay-down link joins it (contour_link).
-    let (sched, stay) = plan_links(p, lad, &band.plan, lead_notes);
+    let (sched, stay) = plan_links(p, lad, &super::tab_round::plan(band, p, &legal), lead_notes);
     crate::progress::expect(sched.len()); // #6956: one progress step per ring of each level
     for (si, &(z, li)) in sched.iter().enumerate() {
         crate::cancel::check()?; // #6956: a cancelled job stops at the next ring
@@ -104,7 +108,8 @@ pub(super) fn emit_band(
         // left: grown (Outside), that area is the part, so climb walks
         // it reversed; eroded (Inside), it is the bore's air and the
         // material already stands right of the stored walk.
-        let pts: Vec<Point2> = super::ring::walked(l.points(), p.climb == inside, inside);
+        let (pts, rounded) = super::tab_round::ring(super::ring::walked(l.points(), p.climb == inside, inside), p, &legal);
+        tally.add(rounded);
         // The ring's start (contour_start::seat): the pick, or an axis start,
         // a comp seam, the lead room's reseat; tabbed levels keep the start
         // their windows are measured from; #3453 starts the untabbed levels
@@ -140,16 +145,17 @@ pub(super) fn emit_band(
             // (lead_fit.rs), meet the wall on its own tangent, and stay
             // off each other at the seam (contour_entry::seam_leads); the
             // extensions ride the same room (lead_ext).
-            let Some((poly, walk, entry, lead, lead_off)) = keep_cut(&ring, ke, p, &legal, lead_notes, tally).map(|c| ride_leads(c, k, keeps.len())) else {
+            let Some(cut) = keep_cut(&ring, ke, p, &legal, lead_notes, tally) else {
                 continue;
             };
             if picked.is_some() && k == 0 && at_seat(&ring, ke) {
                 // The first window begins at the pick (tabbed levels too);
                 // a later one begins after a tab, the tab law's start -
                 // also a first one that a tab grew over the pick moved
-                // (#2734; its `tabs:` note names the move).
-                contour_start::lead_held(p, poly[0], &lead)?;
+                // (#2734; its `tabs:` note names the move). Before #8369 drops a lead.
+                contour_start::lead_held(p, cut.0[0], &cut.3)?;
             }
+            let (poly, walk, entry, lead, lead_off) = whole.leads(li, rzi.checked_sub(1).and_then(|i| rz.get(i)).copied(), cut, (k, keeps.len()), (tabbed, super::tab_above::own_first(band, rz, is_tabbed)), lead_notes);
             // The overlap (M11.3 C): the walk retraces its own first
             // moves - the same segments, so the same chords, never a new
             // crossing - and the lead-out leaves from where that ends.
@@ -174,12 +180,14 @@ pub(super) fn emit_band(
             let link_leads: Vec<Vec<Point2>> = std::mem::replace(&mut last_leads, here.clone()).into_iter().chain(here).collect();
             let lf = ap.lead_feed(p.feed);
             // The vertical lead-in's top (M11.3 C): a dive at the lead's
-            // start stops this high and the lead descends along itself.
-            let lead_top = if ap.lead_height > 0.0 && !lead.is_empty() { z + ap.lead_height } else { z };
-            if let (Some(s), Some(&zp)) = (stay_in, rzi.checked_sub(1).and_then(|i| rz.get(i))) {
-                // Stayed down: the tool stands on the seam at the level
-                // above (back from its lead-out); descend on the ring.
-                push_stay(b, s, &poly, &walk, zp, z, p, &legal, lead_notes);
+            // start stops this high and the lead descends along itself -
+            // not above a level that lands on its cut plane (#8367).
+            let lead_top = super::contour_step::lead_top(p, &lead, z, rz.get(rzi + 1), is_tabbed, inside, lead_notes);
+            // Stayed down: the tool stands on the seam at the level
+            // above (back from its lead-out); descend on the ring.
+            if let (Some(s), Some(&zp)) = (stay_in, rzi.checked_sub(1).and_then(|i| rz.get(i)))
+                && push_stay(b, s, &poly, &walk, zp, z, p, &legal, lead_notes)
+            {
                 first_entry = false;
                 push_segs(b, &walk, z, p.feed);
                 push_lead_out(b, poly.last().copied(), &lead_off, z, p.feed, stay_out);
@@ -187,7 +195,16 @@ pub(super) fn emit_band(
             }
             // The level change's motion: the entry on the path's first
             // engagement, the user's transition after it.
-            let arm = if first_entry { p.entry } else { p.links.arm(p.entry) };
+            // #9037: a later band's leads are cut down to one stepdown first,
+            // by the arm that enters the ring there.
+            let own = band_arm(p, first_entry, same_level && rzi == 0);
+            let begins = rzi == 0 && k == 0 && !tabbed && !inside;
+            let c = RingCut { e2, poly: &poly, lead: &lead, walk: &walk, out: &lead_off, z, above: p.clearance_z, lead_top, arm: own, inside };
+            let start = open_band_start(b, &eng, &c, begins, &mut opened_by, (first_entry, hop_z), said, lead_notes, &mut last_arc[li])?;
+            // #8925: over the ridge of an earlier vertical lead-in, a dive.
+            let asked = if first_entry || start.is_some() { own } else { p.links.arm(p.entry) };
+            first_entry &= start.is_none();
+            let (arm, lead_top, ridged) = said.ridges.enter(p, asked, e2, &lead, (z, lead_top), k, lead_notes);
             // The wall side's arc: every engagement of an untabbed
             // outside ring descends a proved arc beside the wall
             // (contour_entry::wall_arc); a tabbed level, or a ring with
@@ -195,7 +212,7 @@ pub(super) fn emit_band(
             // Ring to ring at one level re-enters by the arc too (the
             // pre-M11.2 shape) - unless the pass link keeps down, which
             // feeds straight over where proved (contour_link::ring_link).
-            let ring_to_ring = k == 0 && same_level && !first_entry;
+            let ring_to_ring = start.is_none() && k == 0 && same_level && !first_entry && !ridged;
             // A ring after another one is entered by the user's arm too, never
             // by the pass link's plunge into material (#3830, #3917 wall side).
             let ring_in = ring_entry(p, ring_to_ring && !tabbed, inside, rzi == 0, arm, hop_z);
@@ -218,7 +235,7 @@ pub(super) fn emit_band(
             if try_arc {
                 let z_top = wall_arc_top(p, rz, rzi, hop_z);
                 let first = lead.first().or(walk.first());
-                match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, z_top, rzi, hop_z, first) {
+                match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, z_top, rzi.max(usize::from(start.is_some())), hop_z, first) {
                     Ok(()) => arced = true,
                     Err(why) => say(lead_notes, format!("entry: no arc fits beside the wall at the lead-in ({:.3}, {:.3}) - {why}; grazing dive there instead", e2.x, e2.y)),
                 }
@@ -244,12 +261,12 @@ pub(super) fn emit_band(
             } else if k == 0 {
                 // The level's first engagement: a crossing, or the path's
                 // first entry (prev_z falls back to clearance there).
-                let prev_z = if rzi == 0 { p.clearance_z } else { rz[rzi - 1] };
+                let prev_z = if rzi == 0 { start.map_or(p.clearance_z, |s| s.prev_z) } else { rz[rzi - 1] };
                 // #2004: the column of this descent is open down to prev_z
                 // when the descent one level up was the same arm.
                 let arm = ring_in.as_ref().map_or(arm, |r| r.arm);
                 let opened = super::contour_step::column_opened(rzi, arm, p.entry);
-                let step = Step { arm, e2, z, prev_z, first: first_entry, opened, inside, tabbed, lead_top, uncut: uncut_floor(p, rz, rzi), rzi, traverse: ring_in.as_ref().map(|r| r.plane) };
+                let step = Step { arm, e2, z, prev_z, first: first_entry, opened, inside, tabbed, lead_top, uncut: uncut_floor(p, rz, rzi), rzi, shallow: false, traverse: ring_in.as_ref().map(|r| r.plane).or(start.map(|s| s.plane)) };
                 if let Some(d) = engage_level(b, &eng, &step, &lead, &walk, said, &mut last_arc[li]) {
                     if dives.0.to_bits() != z.to_bits() {
                         dives = (z, Vec::new());
@@ -261,15 +278,10 @@ pub(super) fn emit_band(
                 super::contour_tab_ride::tab_ride(b, p, &ring, over, e2, (z, lead_top), (hop_z, rz), uncut_floor(p, rz, rzi), legal.air_left);
             }
             first_entry = false;
-            let at = b.at();
+            whole.cut(li, z, poly[0], e2, &lead); // #8369: the level below may cut it too
             let lead_at = b.moves_len();
-            if at.x == e2.x && at.y == e2.y && at.z > z {
-                push_lead_down(b, &lead, at.z, z, lf);
-            } else {
-                if lead_top > z {
-                    say(lead_notes, "lead: the vertical lead-in rides only a dive at the lead-in's start - this entry lands on the cut plane".into());
-                }
-                push_segs(b, &lead, z, lf);
+            if !said.ridges.lead_in(b, &lead, e2, z, lf) && lead_top > z {
+                say(lead_notes, "lead: the vertical lead-in rides only a dive at the lead-in's start - this entry lands on the cut plane".into());
             }
             let walk_at = b.moves_len();
             push_segs(b, &walk, z, p.feed);
