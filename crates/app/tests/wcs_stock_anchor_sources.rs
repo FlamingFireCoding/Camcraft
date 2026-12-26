@@ -85,8 +85,8 @@ fn the_writers_of_a_stock_are_known() {
 
 /// Two writers that came with `main` 78503845ff. `turn_places` writes the
 /// operations and the pattern folders of a move or a turn, whose command asks
-/// where the origins go, and the pose of a body with the fixture tag, which
-/// moves no stock (the next test). `my_tools` writes the user's tool file and reads it in
+/// where the origins go, and (`BodyMoves`) the pose of a body with the fixture
+/// tag, which moves no stock (the next test). `my_tools` writes the user's tool file and reads it in
 /// an empty world. Neither writes a setup, a stock or a work zero.
 #[test]
 fn turn_places_and_my_tools_write_no_stock() {
@@ -97,7 +97,7 @@ fn turn_places_and_my_tools_write_no_stock() {
         }
         seen += 1;
         for write in ["SetupDef", "set(StockDef", "set_facets(", "set_transform(", "set(Location", "WcsStockAnchor", "SetStock::", "SetWcsOrigin::"] {
-            let fixtures = usize::from(name.ends_with("turn_places/bodies.rs") && write == "set_transform(");
+            let fixtures = usize::from(name.ends_with("turn_places/body_moves.rs") && write == "set_transform(");
             assert_eq!(text.matches(write).count(), fixtures, "{name}: {write}");
         }
     }
