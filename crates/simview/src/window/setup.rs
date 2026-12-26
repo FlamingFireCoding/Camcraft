@@ -80,7 +80,7 @@ fn number(ui: &mut Ui, name: &str, value: &mut String) {
 fn tick(ui: &mut Ui, name: &str, value: &mut bool) {
     let response = ui.checkbox(value, "");
     let on = *value;
-    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CheckBox, true, on, name));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, name));
 }
 
 /// A field `width` wide, named for a screen reader by `name`.
