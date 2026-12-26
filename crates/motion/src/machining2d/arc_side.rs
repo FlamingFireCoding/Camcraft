@@ -57,15 +57,15 @@ pub(crate) fn area_left(center: &Region, w: &[Point2]) -> Option<bool> {
 /// with the area on both sides (an inner ring) keeps its two-sided arc.
 /// Every arc ends on a pass vertex, so the runs chain exactly.
 /// #9241: `(diameter, leave)` are the tool's diameter and the radial stock
-/// to leave of the area. Under a leave of less than `RING_BOW_LEAVE`, a
-/// sided arc that is not proved inside the verifier's reading of the wall
-/// goes back to the lines of its vertices (`arc_wall_bow`) and is counted
-/// in `tally` as refused. Each chord is read with its own side of the
-/// area, which need not be the one that the fit read on the first.
+/// to leave. Under a leave of less than `RING_BOW_LEAVE`, a
+/// sided arc that bows past the verifier's reading of the wall goes back
+/// to the lines of its vertices (`arc_wall_bow`) and is counted in
+/// `tally` as refused. Each chord is read with its own side of the area,
+/// which need not be the one that the fit read on the first.
 pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region, (diameter, leave): (f64, f64), tally: &mut ProofTally) -> Vec<Seg> {
-    let read = leave.is_nan() || leave < RING_BOW_LEAVE;
     // A closed pass runs on past its seam.
     let closed = pass.len() > 2 && pass.first() == pass.last();
+    let read = leave.is_nan() || leave < RING_BOW_LEAVE;
     let mut out = Vec::new();
     let mut at = 0usize;
     for seg in fit_arcs(pass, tol) {
@@ -79,9 +79,9 @@ pub(crate) fn ring_fit(pass: &[Point2], tol: f64, center: &Region, (diameter, le
                     if let Some(side) = run.windows(2).find_map(|w| area_left(center, w)) {
                         let sided = fit_arcs_sided(run, tol, Some(side));
                         if read {
+                            let sides: Vec<Option<bool>> = run.windows(2).map(|w| area_left(center, w)).collect();
                             let before = if from > 0 { pass.get(from - 1) } else { pass.get(pass.len().wrapping_sub(2)).filter(|_| closed) };
                             let after = pass.get(e + 1).or_else(|| pass.get(1).filter(|_| closed));
-                            let sides: Vec<Option<bool>> = run.windows(2).map(|w| area_left(center, w)).collect();
                             let walk = Walk { run, side, sides: &sides, rho: 0.5 * diameter + leave, ends: (before.copied(), after.copied()) };
                             out.extend(proved(&walk, sided, &mut tally.refused));
                         } else {
