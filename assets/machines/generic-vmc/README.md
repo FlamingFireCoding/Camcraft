@@ -6,8 +6,8 @@ written from scratch so the project ships no vendor geometry.
 ## Provenance (clean-room)
 
 Every mesh in this folder is original geometry, authored from scratch in
-the parametric CAD source `generic-vmc.sc` (SolidCraft design: six solid
-bodies, user parameters `TravelX`, `TravelY`, `TravelZ`). No vendor
+the parametric CAD source `generic-vmc.sc` (SolidCraft design: 19 bodies,
+user parameters `TravelX`, `TravelY`, `TravelZ`). No vendor
 model, mesh, drawing or documentation was copied, adapted or traced. The
 only references were public conventions:
 
