@@ -144,3 +144,11 @@ fn a_cycle_goes_on_after_a_smoothing_word() {
     let at: Vec<f64> = p.sections[0].toolpath.cycles.iter().map(|c| c.xy.x).collect();
     assert_eq!(at, vec![10.0, 20.0]);
 }
+
+#[test]
+fn a_block_number_is_no_part_of_the_smoothing_and_a_negative_zero_is_zero() {
+    let p = ok(Dialect::haas(), "N10 G21 G90\nN20 G187 P3 E0.01\nN30 G187 E-0.0\nN40 M30\n");
+    assert_eq!(p.smoothing[0], event(2, "G187 P3 E0.01", Some(0.01)));
+    let zero = p.smoothing[1].tolerance_mm.expect("E states a value");
+    assert!(zero == 0.0 && zero.is_sign_positive(), "{zero:?}");
+}
