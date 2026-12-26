@@ -105,7 +105,7 @@ pub(super) fn emit_pocket_passes(
         if strategy == PocketStrategy::Adaptive {
             fit_proved(pass, tol, center, &mut proof)
         } else {
-            let segs = ring_fit_held(pass, tol, center, (p.tool_diameter, p.stock_to_leave), &mut proof, &mut |v| seed_bans.hold(pi, v));
+            let segs = ring_fit_held(pass, tol, center, (p.tool_diameter, p.stock_to_leave), &mut proof, &mut |v, f| seed_bans.hold(pi, v, f));
             proof.arcs += segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
             segs
         }
@@ -135,6 +135,7 @@ pub(super) fn emit_pocket_passes(
             fit_pass(pi, pass, tol)
         }
     }).collect());
+    passes.iter().enumerate().filter(|(_, q)| entry_area.is_some() && q.len() > 2).for_each(|(pi, q)| seed_bans.unhold(pi, q[1])); // #9241: the approach line arrives there
     // #1733: the corner arcs asked for. They round the walks as fitted (a pass with no fit: its own chords).
     let blend = if p.blend_turns {
         let legal = Legal { region: center, inside: true, air_left: None };

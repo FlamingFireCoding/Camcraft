@@ -34,15 +34,17 @@ rule is in `machining2d/arc_wall_bow.rs`:
   leave holds the bow, and the fit is the one of `main`.
 
 - With blended turns (`blend_turns`) the corners of the walk are rounded
-  after the fit. A vertex of an arc that went back to lines is no corner
-  where the walk as fitted had none: a vertex between two lines of one such
-  arc, and an end of it where the arc ran on into its neighbour by less
-  than the corner angle of the rounding (0.5 degrees). Those vertices stay
-  sharp and are not counted as corners (`fillet_corners_except`, the
-  `inner` vertices; `ring_fit_held` names them). A corner arc there would
+  after the fit. A vertex of an arc that went back to lines is judged as the
+  fit had it (`ring_fit_held` names each; `fillet_corners_except` reads
+  them). Where the walk as fitted had no corner (a vertex between two lines
+  of one such arc, and an end of it where the arc ran on into its neighbour
+  by less than the corner angle of the rounding, 0.5 degrees) the vertex
+  stays sharp and is not counted as a corner. Where the fit had a corner
+  that the fillet law refuses on the fitted pieces, that refusal stands and
+  is counted as on `main`. Only a corner that the law rounds on the fitted
+  pieces is rounded, on the lines. A corner arc at any other vertex would
   leave stock that the fitted arc did not leave: before this rule was added,
-  up to 0.054 mm more than `main` at a wall point. An end of such an arc
-  that was a corner as fitted is judged by the rounding as before.
+  up to 0.054 mm more than `main` at a wall point.
 
 The path's arc note counts a held arc with the arcs that "could not be proved
 inside the cutter-centre area", in the keep-out emitter too (an operation

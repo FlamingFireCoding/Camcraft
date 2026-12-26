@@ -15,15 +15,21 @@ use crate::machining2d::arc_proof::ProofTally;
 use crate::machining2d::arc_side::{ring_fit, ring_fit_held, ring_fit_rounded};
 use crate::machining2d::arcs::Seg;
 use crate::machining2d::fillet::Legal;
+use crate::machining2d::fillet_tally::Fitted;
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
 use crate::machining2d::pocket_emit::{PocketWalks, emit_pocket_passes};
 use crate::machining3d::LevelSeam;
 
-/// The vertices that `ring_fit_held` names as no corners, and the walk.
-fn held(pass: &[Point2], area: &Region, leave: f64) -> (Vec<Point2>, Vec<Seg>) {
-    let inner = RefCell::new(Vec::new());
-    let segs = ring_fit_held(pass, 0.01, area, (3.0, leave), &mut ProofTally::default(), &mut |v| inner.borrow_mut().push(v));
-    (inner.into_inner(), segs)
+/// The vertices that `ring_fit_held` names as no corners, those it names
+/// as corners of the fit, and the walk.
+fn held(pass: &[Point2], area: &Region, leave: f64) -> (Vec<Point2>, Vec<Point2>, Vec<Seg>) {
+    let named = RefCell::new((Vec::new(), Vec::new()));
+    let segs = ring_fit_held(pass, 0.01, area, (3.0, leave), &mut ProofTally::default(), &mut |v, f| match f {
+        Fitted::NoCorner => named.borrow_mut().0.push(v),
+        Fitted::Joint(..) => named.borrow_mut().1.push(v),
+    });
+    let (inner, corners) = named.into_inner();
+    (inner, corners, segs)
 }
 
 // Each arc of the coarse round ring goes back to lines. The ring had no
@@ -32,12 +38,13 @@ fn held(pass: &[Point2], area: &Region, leave: f64) -> (Vec<Point2>, Vec<Seg>) {
 #[test]
 fn every_vertex_of_a_round_ring_that_is_walked_is_no_corner() {
     let (pass, area) = ring(99);
-    let (inner, segs) = held(&pass, &area, 0.0);
-    assert_eq!(arcs(&segs), 0, "control: each arc is held");
+    let (inner, corners, segs) = held(&pass, &area, 0.0);
+    assert_eq!((arcs(&segs), corners.len()), (0, 0), "control: each arc is held, and the ring has no corner");
     for (k, v) in pass.iter().enumerate() {
         assert!(inner.contains(v), "vertex {k} of 99");
     }
-    assert!(held(&pass, &area, 0.02).0.is_empty(), "nothing is held at a leave that holds the bow");
+    let at_leave = held(&pass, &area, 0.02);
+    assert!(at_leave.0.is_empty() && at_leave.1.is_empty(), "nothing is held at a leave that holds the bow");
 }
 
 // Where the fit had a corner, the corner stays one: the coarse ring cut
@@ -51,9 +58,10 @@ fn an_end_of_a_walked_arc_that_was_a_corner_stays_a_corner() {
     pass.push(pass[0]);
     let Ok(l) = Loop::new(pass[..26].to_vec()) else { panic!("loop") };
     let Ok(area) = Region::new(vec![l]) else { panic!("region") };
-    let (inner, segs) = held(&pass, &area, 0.0);
+    let (inner, corners, segs) = held(&pass, &area, 0.0);
     assert_eq!(arcs(&segs), 0, "control: each arc is held: {segs:?}");
     assert!(!inner.contains(&pass[0]) && !inner.contains(&pass[25]), "the two corners");
+    assert_eq!(corners, [pass[0], pass[25]], "named as the corners that the fit had: the seam, and the end of the ring");
     for (k, v) in pass.iter().enumerate().take(25).skip(1) {
         assert!(inner.contains(v), "vertex {k}");
     }

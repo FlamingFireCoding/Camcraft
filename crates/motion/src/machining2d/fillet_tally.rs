@@ -6,7 +6,9 @@
 
 use crate::geo2d::Point2;
 
+use super::arcs::Seg;
 use super::blend::MIN_BLEND_RADIUS;
+use super::fillet::{CORNER_COS, El, elements};
 
 /// One joint's verdict: `Round(t1, t2, center, ccw, rest)`, no corner
 /// at all, or the refusal bucket it lands in.
@@ -139,4 +141,24 @@ pub fn fillet_floor(tol: f64) -> f64 {
     } else {
         MIN_BLEND_RADIUS
     }
+}
+
+/// A vertex of a fitted arc that was put back to its lines (#9241), as
+/// the fit had it: no corner, or the joint of the two pieces met there.
+#[derive(Clone, Copy)]
+pub(super) enum Fitted {
+    NoCorner,
+    Joint(El, El),
+}
+
+/// The joints of `walk` (from `start`), the seam of a closed walk too,
+/// each as [`fillet_corners`] reads it: a corner or none.
+pub(super) fn fitted_joints(walk: &[Seg], start: Point2) -> Vec<(Point2, Fitted)> {
+    let els = elements(walk, start);
+    let read = |a: &El, b: &El| match (a.tangent(false), b.tangent(true)) {
+        (Some(u), Some(w)) if (u.x * w.x + u.y * w.y).is_finite() && u.x * w.x + u.y * w.y < CORNER_COS => Fitted::Joint(*a, *b),
+        _ => Fitted::NoCorner,
+    };
+    let seam = els.last().zip(els.first()).filter(|(l, _)| els.len() > 1 && l.to() == start);
+    els.windows(2).map(|p| (p[0].to(), read(&p[0], &p[1]))).chain(seam.map(|(l, f)| (start, read(l, f)))).collect()
 }

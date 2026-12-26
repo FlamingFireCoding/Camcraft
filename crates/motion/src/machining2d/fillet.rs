@@ -54,14 +54,14 @@ use crate::geo2d::{Point2, Region};
 
 use super::arcs::Seg;
 use super::fillet_arc::judge_curved;
-use super::fillet_tally::{FilletTally, Verdict, fillet_floor};
+use super::fillet_tally::{FilletTally, Fitted, Verdict, fillet_floor};
 use super::ring::on_boundary;
 use super::waterscan::chord_crosses_path;
 
 /// `cos` of the smallest deflection that counts as a corner (0.5 deg):
 /// straighter joints are a polyline's own tessellation noise, not a
 /// direction change, and pass through untouched and uncounted.
-const CORNER_COS: f64 = 0.999_961_923_064_171_4;
+pub(super) const CORNER_COS: f64 = 0.999_961_923_064_171_4;
 
 /// `1 + cos(theta)` below this is a full reversal (theta within ~45 urad
 /// of pi): no tangent fillet exists.
@@ -127,7 +127,7 @@ pub(super) fn len(a: Point2, b: Point2) -> f64 {
 /// The walk as elements from `start`, zero-length pieces dropped (the
 /// builder drops them too, so nothing posted changes) and exactly
 /// collinear line runs merged (same motion, one leg).
-fn elements(walk: &[Seg], start: Point2) -> Vec<El> {
+pub(super) fn elements(walk: &[Seg], start: Point2) -> Vec<El> {
     let mut els: Vec<El> = Vec::new();
     let mut at = start;
     for seg in walk {
@@ -271,20 +271,8 @@ pub fn fillet_corners(
     tol: f64,
     legal: &Legal,
 ) -> (Vec<Seg>, FilletTally) {
-    let (out, tally, _) = fillet_corners_except(walk, start, r_max, tol, legal, &|_| false, &|_| false);
+    let (out, tally, _) = fillet_corners_except(walk, start, r_max, tol, legal, &|_| false, &|_| None);
     (out, tally)
-}
-
-/// The points of `walk` (from `start`) where it has a joint that is no
-/// corner, as [`fillet_corners`] reads one; the seam of a closed walk too.
-pub(super) fn straight_joints(walk: &[Seg], start: Point2) -> Vec<Point2> {
-    let els = elements(walk, start);
-    let straight = |a: &El, b: &El| match (a.tangent(false), b.tangent(true)) {
-        (Some(u), Some(w)) => !(u.x * w.x + u.y * w.y).is_finite() || u.x * w.x + u.y * w.y >= CORNER_COS,
-        _ => true,
-    };
-    let seam = els.last().zip(els.first()).filter(|(l, f)| els.len() > 1 && l.to() == start && straight(l, f));
-    els.windows(2).filter(|p| straight(&p[0], &p[1])).map(|p| p[0].to()).chain(seam.map(|_| start)).collect()
 }
 
 /// Where an arc of a rounded walk came from, when it is not an arc of
@@ -306,10 +294,12 @@ pub(super) struct Traced {
 /// [`fillet_corners`] with the corners `banned` names kept sharp (the
 /// crossing law's refusal, #2317: counted as `crossed`), and the trace
 /// of every arc the rounding added or trimmed. A ban changes no other
-/// corner: each joint is judged on its own legs. A vertex that `inner`
-/// names is one of a fitted arc that was put back to its lines, where the
-/// walk as fitted ran straight on (#9241): no corner of the plan, so it
-/// is neither rounded nor counted.
+/// corner: each joint is judged on its own legs. A vertex that `fitted`
+/// names is one of a fitted arc that was put back to its lines (#9241).
+/// Where the walk as fitted had no corner it is neither rounded nor
+/// counted; where it had one that the law refuses on the fitted pieces,
+/// that refusal stands. So the rounding leaves no stock at such a vertex
+/// that it would not leave with the arc.
 pub(super) fn fillet_corners_except(
     walk: &[Seg],
     start: Point2,
@@ -317,7 +307,7 @@ pub(super) fn fillet_corners_except(
     tol: f64,
     legal: &Legal,
     banned: &dyn Fn(Point2) -> bool,
-    inner: &dyn Fn(Point2) -> bool,
+    fitted: &dyn Fn(Point2) -> Option<Fitted>,
 ) -> (Vec<Seg>, FilletTally, Vec<Traced>) {
     let mut trace = Vec::new();
     let els = elements(walk, start);
@@ -326,8 +316,12 @@ pub(super) fn fillet_corners_except(
     // joints[j]: the fillet replacing the joint between els[j] and els[j+1].
     let mut joints: Vec<Option<(Point2, Point2, Point2, bool)>> = Vec::with_capacity(els.len());
     for pair in els.windows(2) {
-        let verdict = match judge(&pair[0], &pair[1], r_max, floor, legal) {
-            _ if inner(pair[0].to()) => Verdict::Straight,
+        let as_fitted = match fitted(pair[0].to()) {
+            Some(Fitted::NoCorner) => Some(Verdict::Straight),
+            Some(Fitted::Joint(a, b)) => Some(judge(&a, &b, r_max, floor, legal)).filter(|v| !matches!(v, Verdict::Round(..))),
+            None => None,
+        };
+        let verdict = match as_fitted.unwrap_or_else(|| judge(&pair[0], &pair[1], r_max, floor, legal)) {
             Verdict::Round(..) if banned(pair[0].to()) => Verdict::Crossed,
             v => v,
         };
@@ -338,7 +332,7 @@ pub(super) fn fillet_corners_except(
     if let (Some(last), Some(first)) = (els.last(), els.first())
         && els.len() > 1
         && last.to() == start
-        && !inner(start)
+        && !matches!(fitted(start), Some(Fitted::NoCorner))
         && !matches!(judge(last, first, r_max, floor, legal), Verdict::Straight)
     {
         tally.corners += 1;

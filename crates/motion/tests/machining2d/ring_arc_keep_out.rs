@@ -100,23 +100,28 @@ fn a_keep_out_pocket_walks_the_arcs_that_bow_past_the_wall() {
 }
 
 // With the turns blended the same 3 arcs are walked and named. The
-// vertices of the walked arcs are no corners: the 30 corners of the plan
-// are rounded, as at a leave that keeps every arc, and each corner arc
-// is one more move than the walk that is not blended has. (Before this
-// was pinned, each of the wall ring's vertices got a corner arc, which
-// left stock that the fitted arc did not.)
+// vertices of the walked arcs are judged as the fit had them: those
+// where it had no corner stay sharp and are not counted, and the corner
+// at an end of a walked arc that the fillet law refuses on the fitted
+// pieces stays refused. So the 30 corners of the plan get the verdicts
+// that they have at a leave that keeps every arc (29 rounded, 1 blocked),
+// and each corner arc is one more move than the walk that is not blended
+// has. (Before this was pinned, the wall ring's vertices were rounded as
+// corners of lines, which left stock that the fitted arc did not.)
 #[test]
 fn a_blended_keep_out_pocket_walks_them_too_and_rounds_no_vertex_of_theirs() {
+    const ROUNDED: &str = "turn blends: 29 of 30 pass corner(s) rounded";
+    const BLOCKED: &str = "turn blends: 1 of 30 pass corner(s) kept sharp - live geometry blocks";
     let sharp = pocket_avoid(&round_pocket(), &params(0.0, false), &pin()).expect("pocket_avoid");
     for leave in [0.0, 0.019] {
         let path = pocket_avoid(&round_pocket(), &params(leave, true), &pin()).expect("pocket_avoid");
         assert!(has(&path, HELD), "leave {leave}: {:?}", path.notes);
-        assert!(has(&path, "turn blends: 30 of 30 pass corner(s) rounded"), "leave {leave}: {:?}", path.notes);
-        assert_eq!(arcs(&path), 46 + 30, "leave {leave}: the kept arcs and the corner arcs");
-        assert_eq!(path.moves.len(), sharp.moves.len() + 30, "leave {leave}: one move more for each corner arc");
+        assert!(has(&path, ROUNDED) && has(&path, BLOCKED), "leave {leave}: {:?}", path.notes);
+        assert_eq!(arcs(&path), 46 + 29, "leave {leave}: the kept arcs and the corner arcs");
+        assert_eq!(path.moves.len(), sharp.moves.len() + 29, "leave {leave}: one move more for each corner arc");
     }
     let path = pocket_avoid(&round_pocket(), &params(0.02, true), &pin()).expect("pocket_avoid");
     assert_eq!(arc_note(&path), None, "{:?}", path.notes);
-    assert!(has(&path, " of 30 pass corner(s) "), "the same 30 corners: {:?}", path.notes);
+    assert!(has(&path, ROUNDED) && has(&path, BLOCKED), "the same verdicts with every arc: {:?}", path.notes);
     assert_eq!(arcs(&path), 49 + 29, "{:?}", path.notes);
 }
