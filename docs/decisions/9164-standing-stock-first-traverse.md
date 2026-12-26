@@ -22,7 +22,9 @@ unknown X/Y at the clearance height, so all of that stock is in its way.
 - A setup before the first cut that only probes, or that only an undercut tool
   runs in, has no cut that the rest counts. Its uncut block is read too. A setup
   that the program does not run in is not read: the program starts on the block
-  after it, as the sim says. When the setup of the first cut takes the block of a
+  after it, as the sim says. "Before" is measured from the setup that the walk of
+  the sim starts in, not from the first cut of the document: a new block and a
+  model inside another block move that start. When that setup takes the block of a
   setup before it, the sim starts on that block, so its uncut top is not read as
   well.
 - A next block that is as wide takes the block before it down (#8911), so that
@@ -54,4 +56,4 @@ a link) is not judged against the stock that stands there (#9175). A setup whose
 turn to the next one cannot be read ends the way back over the blocks.
 
 **Cost to change.** Small: one module, `operation/standing_top.rs`, three lines
-in `operation/first_traverse_live.rs`, and `rest::first_cut_setup`.
+in `operation/first_traverse_live.rs`, and `rest::standing_start`.

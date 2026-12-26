@@ -85,12 +85,11 @@ fn law_before_8911() -> bool {
     before
 }
 
-/// The setup of the first cut of the program ahead of `name` that the rest
-/// counts (#9164): a walk of [`standing_stock`] has no setup with only a probe or
-/// an undercut before it.
-pub(crate) fn first_cut_setup(world: &World, name: &str) -> Option<String> {
-    let in_program = |n: &str| crate::model::find_by_name(world, n).is_some_and(|e| !crate::active_program::is_suppressed(world, &e));
-    all_ahead(world, name, false).into_iter().find(|a| a.cut && in_program(&a.name)).and_then(|a| a.setup)
+/// The setup that the walk of [`standing_stock`] starts in (#9164). A block of a
+/// setup before it is not in that stock, also when a cut of the program is before
+/// it: a new block or a model inside another one moves the start.
+pub(crate) fn standing_start(world: &World, name: &str, setup: Option<&str>) -> Option<String> {
+    cuts_behind_a_clip(world, name, setup).ok().flatten()?.into_iter().next()?.setup
 }
 
 /// The digest of the program ahead, when a cut ahead stands in the stock of

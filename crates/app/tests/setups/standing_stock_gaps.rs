@@ -5,7 +5,7 @@
 
 use super::own_block_in_standing_stock::{ISSUE, Job, drill, face, generate, held_at, low_tops};
 use super::{CreateOperation, CreateSetup, Height, History, OpParams, SrcRef, add_tool, box_stock, new_world};
-use camcraft_app::commands::{ActivateSetup, ImportModel, LoadMachine, SetSetupMachine, SetSetupProbeWorkOffset, SetSetupStockSource, SetSetupWorkOffset, SetStock, SetStockSourceOnly};
+use camcraft_app::commands::{ActivateSetup, AlignPartToSetup, ImportModel, LoadMachine, SetSetupMachine, SetSetupProbeWorkOffset, SetSetupStockSource, SetSetupWorkOffset, SetStock, SetStockSourceOnly};
 use camcraft_app::geometry::{Mesh, Point3, cube};
 use camcraft_app::operation::Tilt;
 use camcraft_app::setup_stock::{StockSource, effective, incoming};
@@ -241,6 +241,40 @@ fn a_block_that_the_first_cut_takes_over_is_read_as_it_is_cut() {
             drill_in(&world, &mut h, "Drill3", over);
             let expected = if held { vec![58.0] } else { Vec::new() };
             assert_eq!(low_tops(&world, "Drill3"), expected, "probed {probed}, clearance {}", 15.0 + over);
+        }
+    }
+}
+
+/// Setup1 is cut, and its block is gone: Setup2 starts on a new block of 60 on
+/// another machine, or in another hold, and only probes it. Setup3 cuts a model
+/// inside that block, so the simulation starts on the model. The block of Setup2
+/// is after the first cut of the program and before the start of the simulation.
+#[test]
+fn a_block_between_the_first_cut_and_the_start_of_the_simulation_stands() {
+    for other_machine in [true, false] {
+        for (over, held) in [(5.0, true), (55.0, false)] {
+            let job = Job { first: [60.0, 60.0, 20.0], face: 19.5, own: [60.0, 60.0, 60.0], over: 10.0 };
+            let (world, mut h) = job.setups();
+            add_tool(&world, &mut h, "PRB-0400");
+            if other_machine {
+                h.execute(&world, SetSetupMachine::builtin(&world, "Setup2", "Tormach 770M").expect("machine"));
+            } else {
+                let part = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 5.0));
+                h.execute(&world, ImportModel::from_mesh("part", part));
+                h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [0.0, 0.0, 90.0]).expect("turn"));
+                h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("a new block"));
+            }
+            h.execute(&world, SetSetupWorkOffset::new(&world, "Setup2", Some(2)).expect("G55"));
+            h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), true).expect("the probe"));
+            next(&world, &mut h, "Setup2", "Setup3", StockSource::Own);
+            model_stock(&world, &mut h, &[[-20.0, -20.0, 0.0, 20.0, 20.0, 15.0]]);
+            h.execute(&world, CreateOperation::new(&world, "Face3", "EM-0400-2FL", SrcRef::Stock, face(Height::fixed(80.0), 14.0)).expect("face"));
+            generate(&world, &mut h, "Face3");
+            next(&world, &mut h, "Setup3", "Setup4", StockSource::Own);
+            box_stock(&world, &mut h, 36.0, 36.0, 15.0);
+            drill_in(&world, &mut h, "Drill4", over);
+            let expected = if held { vec![60.0] } else { Vec::new() };
+            assert_eq!(low_tops(&world, "Drill4"), expected, "another machine {other_machine}, {over} over the block");
         }
     }
 }
