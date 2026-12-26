@@ -1,0 +1,56 @@
+## #9193 - A V-Carve with a pick on the stock reads the parts that stand in it
+
+**Decided.** A V-Carve with a pick on the stock, for example its top face, is
+refused by name when the picked area covers the land of an engraved or a
+stepped part in that stock. The rules for the part are those of #9097 and
+#9170. The message says that a pick is on the stock, and it names the part.
+
+**Why.** #9170 reads the parts only when the source is the stock. A pick of
+the top face of the same stock carved the same finished land with no warning,
+and it posted.
+
+**How the picked area is read.** For each part that the carve can reach:
+
+- the area covers land of the part at Top: an engraved or a stepped part is
+  refused, and a part with no engraving is carved, as in #9170;
+- each flat floor in the area that is above Bottom is read in the same way, at
+  its own height. Thus an engraving in the floor of a pocket is found when the
+  carve goes through that floor;
+- a sloped or a round face in the area is refused, but not when the whole area
+  lies in a hole of the land at Top. There it is a wall of the engraving, and
+  a V-bit leaves such walls.
+
+So the edges of the engraving, and the ground round raised letters, carve.
+
+The area is read 0.005 mm inside its edge. An edge of the pick that lies on an
+edge of the part is not an overlap.
+
+**Where.** In `selection_region`, which the preview and the generation both
+call. Thus a refused operation draws no outline. The check runs before the
+area controls: an area boundary does not lift the refusal, as in #9170.
+
+**Stamp.** The parts are in the stamp of such an operation, with the term of
+#9170. A path that was saved before reads Stale one time. A V-Carve with picks
+on other entities only keeps its stamp.
+
+**A refusal, not the warning of #9123.** The issue recommends a warning, so
+that a pick on the stock and a pick on the part agree. The refusal is taken
+for two reasons: the same cut with the stock as the source is refused
+(#9170), and the warning of #9123 does not hold the post, so the finished
+face can still be cut. The pick on the part stays with #9123.
+
+**Limits.**
+
+- When the area covers land, the whole part is read. A pick that covers only
+  land far from the engraving is refused too. The edges of the area to carve,
+  picked on the part or on a sketch, are the way out.
+- A flat floor with no engraving in it is carved also when Bottom is under it,
+  as on a part with no engraving.
+- Bottom decides what the carve can reach, not the length of the V, as in
+  #9170.
+
+**Dropped.** A judgement of the cut path against the solid part: it is the
+work of the check at the post, and a V-Carve is credited there down to its
+Bottom.
+
+**Cost to change.** Small: one function, `vcarve_op::stock::check_picks`.
