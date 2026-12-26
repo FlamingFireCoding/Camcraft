@@ -64,6 +64,7 @@ fn a_z_reference_move_states_the_nose_and_not_the_tip() {
     for (name, tools) in [("ref-short", "T1=10:flute=20:holder=40x50:center-cut"), ("ref-long", "T1=10:flute=20:holder=40x150:center-cut")] {
         let out = run(name, &body, tools, "-20");
         assert!(out.contains("PASS        mechanical limits: "), "{name}:\n{out}");
+        assert!(!out.contains("states the Z of the spindle nose"), "the URDF model has the stop:\n{out}");
     }
     let past = run("ref-past", &program("G53 G0 Z401.\n"), "T1=10:flute=20:holder=40x50:center-cut", "-20");
     assert!(past.contains("FAIL        mechanical limits: line 12: axis Z (URDF joint z_ram): the joint value 401 mm is past"), "{past}");
