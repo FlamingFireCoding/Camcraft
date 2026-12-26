@@ -341,6 +341,11 @@ fn an_arc_is_read_within_the_reach_of_an_edge() {
     // and in the middle, and its circle runs through the area's side.
     let run = [-0.1f64, 0.0, 0.1].map(|t| pt(9.0 - 9.0 * t.cos(), 9.0 * t.sin()));
     assert!(!beside_edge(&area, run[0], &run[1..], pt(9.0, 0.0)));
+    let run = run.map(|p| pt(p.y, p.x));
+    assert!(!beside_edge(&area, run[0], &run[1..], pt(0.0, 9.0)), "nor across it");
+    // Its start counts: this one leaves the area's side there.
+    let run = [0.0f64, 0.5, 1.0].map(|t| pt(10.0 - 5.0 * t.sin(), 5.0 - 5.0 * t.cos()));
+    assert!(beside_edge(&area, run[0], &run[1..], pt(10.0, 5.0)));
     // An arc that bows up to an edge its own vertices stand off.
     for (y, read) in [(9.0, true), (8.9, false)] {
         let run = [pt(-5.0, y), pt(5.0, y)];
