@@ -40,6 +40,7 @@ pub(crate) enum NoRoom {
     Hold,
     /// The probe goes to the end of the stroke when that is over the stock, with
     /// less than its margin. Else the program is held.
+    #[allow(dead_code)] // not the answer of today; whole, and pinned by the tests
     StrokeEnd,
     /// The program posts the block that it posted before #8908.
     BlockAsBefore,
@@ -113,18 +114,11 @@ pub(crate) fn room(world: &World, name: &str, setup: Option<&str>, low: f64) -> 
 /// The clearance of the setup probe: `asked`, which is at least its margin over the
 /// stock that it touches, where that is over the stock `beside` in all the setup.
 /// In that stock, or on it, the margin over it when the stroke has room. With no
-/// room, the margin over the stock on its way, if that is known (`on_the_way`:
-/// `None` for a way that is not known). Else `answer` ([`with_no_room`]) says it:
-/// `asked` again, and the post then judges the way that it really goes ([`held`]),
-/// or the end of the stroke.
-pub(crate) fn clear_of(asked: f64, beside: Option<f64>, on_the_way: Option<f64>, room: Room, answer: NoRoom) -> f64 {
+/// room, `answer` ([`with_no_room`]) says it: `asked` again, and the post then
+/// judges the way that it really goes ([`held`]), or the end of the stroke.
+pub(crate) fn clear_of(asked: f64, beside: Option<f64>, room: Room, answer: NoRoom) -> f64 {
     use super::OVER_STOCK;
-    let in_stock = |top: &f64| asked <= top + TOUCHES;
-    let Some(all) = beside.filter(in_stock) else { return asked };
-    if room.has(all + OVER_STOCK) {
-        return all + OVER_STOCK;
-    }
-    let Some(top) = on_the_way.map_or(Some(all), |way| Some(way).filter(in_stock)) else { return asked };
+    let Some(top) = beside.filter(|top| asked <= top + TOUCHES) else { return asked };
     match (room, answer) {
         _ if room.has(top + OVER_STOCK) => top + OVER_STOCK,
         (Room::Upto(end), NoRoom::StrokeEnd) if end > top + TOUCHES => end.max(asked),
@@ -145,10 +139,23 @@ fn is_setup_probe(world: &World, e: &Entity) -> bool {
     model::operation_meta_of(world, e).setup_work_offset_probe && model::operation_of(world, e).is_some_and(|op| matches!(op.params, OpParams::Probe { .. }))
 }
 
-/// The way of the setup probe `name` to the point (x, y), when the program states
-/// where it starts: the operation before it in the program ended in the same hold
-/// on the same machine, so the tool is still over that point of the part.
-pub(crate) fn way_of(world: &World, name: &str, to: [f64; 2]) -> Option<(Way, String)> {
+/// The parts of the body of a probe: half the width of each, and how far over the
+/// tip it starts. The stylus, then the shank and the holder where they are wider.
+pub(crate) fn body(diameter: f64, flute: f64, shank: (f64, f64), holder: f64) -> Vec<(f64, f64)> {
+    let mut parts = vec![(0.5 * diameter, 0.0)];
+    for (width, up) in [(shank.0, flute), (holder, flute + shank.1)] {
+        if parts.iter().all(|&(r, _)| 0.5 * width > r) && up.is_finite() {
+            parts.push((0.5 * width, up.max(0.0)));
+        }
+    }
+    parts
+}
+
+/// The way of the setup probe `name` to the point (x, y), for each part of its body
+/// ([`body`]), when the program states where it starts: the operation before it in
+/// the program ended in the same hold on the same machine, so the tool is still
+/// over that point of the part.
+pub(crate) fn way_of(world: &World, name: &str, to: [f64; 2]) -> Option<(Vec<(Way, f64)>, String)> {
     let program = crate::active_program::membership(world).active;
     let at = program.iter().position(|(n, _)| n == name)?;
     let (before, e) = program.get(at.checked_sub(1)?)?;
@@ -161,14 +168,15 @@ pub(crate) fn way_of(world: &World, name: &str, to: [f64; 2]) -> Option<(Way, St
     let turn = crate::setup_relative::transform_between(world, &from, &into).ok()?;
     let end = crate::geometry::transform_point(end, turn.pos, turn.rot);
     let tool = model::find_by_name(world, &probe.tool).and_then(|t| model::tool_of(world, &t))?;
-    let radius = 0.5 * tool.diameter.max(tool.tip_diameter).max(tool.shank_d);
-    (end.x.is_finite() && end.y.is_finite() && radius.is_finite()).then(|| (Way { from: [end.x, end.y], to, radius }, before.clone()))
+    let parts = body(tool.diameter.max(tool.tip_diameter), tool.flute_len, (tool.shank_d, tool.shank_len), tool.holder_d);
+    let ways = parts.into_iter().map(|(radius, up)| (Way { from: [end.x, end.y], to, radius }, up)).collect::<Vec<_>>();
+    (end.x.is_finite() && end.y.is_finite() && ways.iter().all(|(w, _)| w.radius.is_finite())).then(|| (ways, before.clone()))
 }
 
 /// Why the post script `cps` holds the program: one of the operations `names` is a
-/// setup probe whose way at its clearance is in the simulated stock, or on it. Only
-/// a way that the program states is judged, on a post that goes it, against stock
-/// that the simulation gives.
+/// setup probe whose body, on its way at its clearance, is in the simulated stock
+/// or on it. Only a way that the program states is judged, on a post that goes it,
+/// against stock that the simulation gives.
 ///
 /// # Errors
 /// The reason, for the operator.
@@ -180,7 +188,7 @@ pub(crate) fn held(world: &World, cps: &str, names: &[&str]) -> Result<(), Strin
         let Some(e) = model::find_by_name(world, name).filter(|e| is_setup_probe(world, e)) else { continue };
         let Some(cache) = model::toolpath_of(world, &e) else { continue };
         let Some(start) = cache.path.start() else { continue };
-        let Some((way, before)) = way_of(world, name, [start.x, start.y]) else { continue };
+        let Some((ways, before)) = way_of(world, name, [start.x, start.y]) else { continue };
         let setup = model::operation_of(world, &e).and_then(|op| op.setup);
         let setup = setup.as_deref();
         // No stock of the simulation is over its uncut blocks: no simulation then.
@@ -189,16 +197,19 @@ pub(crate) fn held(world: &World, cps: &str, names: &[&str]) -> Result<(), Strin
         }
         let Ok(stands) = crate::rest::standing_stock(world, name, setup) else { continue };
         let Some(grid) = stands.grid.as_ref() else { continue };
-        let Ok(Some(top)) = stands.highest(world, setup, Some((grid, None)), Some(&way)) else { continue };
-        if start.z > top + TOUCHES {
-            continue;
+        let mut struck: Option<f64> = None;
+        for (way, up) in &ways {
+            let Ok(top) = stands.highest(world, setup, Some((grid, None)), Some(way)) else { continue };
+            struck = top.filter(|top| start.z + up <= top + TOUCHES).map_or(struck, |top| Some(struck.map_or(top, |s| s.max(top))));
         }
+        let Some(top) = struck else { continue };
         let zero = crate::posting::wcs_context(world, setup).1[2];
         let low = cache.path.moves.iter().map(|m| m.to.z).fold(start.z, f64::min);
-        let room = room(world, name, setup, low);
-        let advice = match room {
-            _ if room.has(top + super::OVER_STOCK) => format!("generate {name} again and it goes {:.0} over that stock", super::OVER_STOCK),
-            Room::Upto(end) if end > top + TOUCHES => format!("{:.0} over it is past the Z stroke, which ends at {:.3}: set its clearance over that stock and in the stroke", super::OVER_STOCK, end - zero),
+        // A new path goes over all the stock of the setup, when that is in the stroke.
+        let all = stands.highest(world, setup, Some((grid, None)), None).ok().flatten().unwrap_or(top);
+        let advice = match room(world, name, setup, low) {
+            room if room.has(all + super::OVER_STOCK) => format!("generate {name} again and it goes {:.0} over the stock", super::OVER_STOCK),
+            Room::Upto(end) if end > top + TOUCHES => format!("the Z stroke ends at {:.3}: set its clearance over that stock and in the stroke", end - zero),
             Room::Upto(end) => format!("the Z stroke ends at {:.3}, so the probe has no room over that stock", end - zero),
             _ => "set its clearance over that stock".to_owned(),
         };
@@ -223,11 +234,11 @@ mod tests {
     fn a_clearance_over_the_stock_stays_and_one_on_it_goes_over_it() {
         for answer in EACH {
             for (asked, goes) in [(80.003, 80.003), (80.0021, 80.0021), (80.002, 105.0), (80.0, 105.0), (79.0, 105.0), (5.0, 105.0)] {
-                assert_eq!(clear_of(asked, Some(80.0), None, Room::Free, answer), goes, "asked {asked}");
-                assert_eq!(clear_of(asked, Some(80.0), Some(80.0), Room::Upto(105.0), answer), goes, "asked {asked}, a stroke to 105");
+                assert_eq!(clear_of(asked, Some(80.0), Room::Free, answer), goes, "asked {asked}");
+                assert_eq!(clear_of(asked, Some(80.0), Room::Upto(105.0), answer), goes, "asked {asked}, a stroke to 105");
             }
-            assert_eq!(clear_of(79.0, None, None, Room::Free, answer), 79.0, "no stock beside");
-            assert_eq!(clear_of(50.0, Some(80.0), Some(54.0), Room::Upto(100.0), answer), 79.0, "25 over the stock on the way");
+            assert_eq!(clear_of(79.0, None, Room::Free, answer), 79.0, "no stock beside");
+            assert_eq!(clear_of(79.0, None, Room::Unknown, answer), 79.0, "no stock beside");
         }
     }
 
@@ -237,29 +248,35 @@ mod tests {
     fn with_no_room_the_clearance_is_the_one_of_before() {
         assert_eq!(with_no_room(), NoRoom::Hold, "the open decision of #8908");
         for answer in [NoRoom::Hold, NoRoom::BlockAsBefore] {
-            for room in [Room::Upto(104.999), Room::Upto(100.0), Room::Unknown] {
-                assert_eq!(clear_of(79.0, Some(80.0), None, room, answer), 79.0, "the start is not known");
-                assert_eq!(clear_of(79.0, Some(80.0), Some(80.0), room, answer), 79.0, "the way is in the stock");
-                assert_eq!(clear_of(79.0, Some(80.0), Some(54.0), room, answer), 79.0, "the way is over the stock");
-                assert_eq!(clear_of(79.0, Some(80.0), Some(f64::NEG_INFINITY), room, answer), 79.0, "no stock is on the way");
+            for room in [Room::Upto(104.999), Room::Upto(100.0), Room::Upto(80.0), Room::Unknown] {
+                assert_eq!(clear_of(79.0, Some(80.0), room, answer), 79.0);
+                assert_eq!(clear_of(5.0, Some(80.0), room, answer), 5.0);
             }
-            assert_eq!(clear_of(50.0, Some(80.0), Some(54.0), Room::Upto(78.999), answer), 50.0, "no room over the stock on the way");
-            assert_eq!(clear_of(50.0, Some(80.0), Some(54.0), Room::Unknown, answer), 50.0);
         }
     }
 
     /// The other answer that changes a path: the end of the stroke, where that is
-    /// over the stock. The three programs of the decision: a stock of 80 and a
-    /// stroke to 100, a stock of 312 and a stroke to 336.55, and a stroke that
-    /// ends in the stock.
+    /// over the stock. The programs of the decision: a stock of 80 and a stroke to
+    /// 100, a stock of 312 and a stroke to 336.55, and a stroke that ends on the
+    /// stock.
     #[test]
     fn the_end_of_the_stroke_is_one_word_away() {
         let end = NoRoom::StrokeEnd;
-        assert_eq!(clear_of(79.0, Some(80.0), Some(80.0), Room::Upto(100.0), end), 100.0);
-        assert_eq!(clear_of(40.0, Some(312.0), None, Room::Upto(336.55), end), 336.55);
-        assert_eq!(clear_of(79.0, Some(80.0), Some(80.0), Room::Upto(80.002), end), 79.0, "the stroke ends on the stock");
-        assert_eq!(clear_of(79.0, Some(80.0), Some(54.0), Room::Upto(100.0), end), 79.0, "a clear way stays");
-        assert_eq!(clear_of(79.0, Some(80.0), Some(80.0), Room::Unknown, end), 79.0);
+        assert_eq!(clear_of(79.0, Some(80.0), Room::Upto(100.0), end), 100.0);
+        assert_eq!(clear_of(40.0, Some(312.0), Room::Upto(336.55), end), 336.55);
+        assert_eq!(clear_of(79.0, Some(80.0), Room::Upto(80.002), end), 79.0, "the stroke ends on the stock");
+        assert_eq!(clear_of(79.0, Some(80.0), Room::Unknown, end), 79.0);
+    }
+
+    /// The stylus of the probe of the catalog is 4 wide. Its shank is 20 wide and
+    /// starts 30 over the tip. It has no holder. A part that is no wider than the
+    /// one under it is in its shadow.
+    #[test]
+    fn the_body_of_a_probe_is_its_stylus_and_what_is_wider_over_it() {
+        assert_eq!(body(4.0, 30.0, (20.0, 40.0), 0.0), [(2.0, 0.0), (10.0, 30.0)]);
+        assert_eq!(body(4.0, 30.0, (20.0, 40.0), 44.0), [(2.0, 0.0), (10.0, 30.0), (22.0, 70.0)]);
+        assert_eq!(body(6.0, 12.0, (6.0, 40.0), 5.0), [(3.0, 0.0)]);
+        assert_eq!(body(6.0, 12.0, (4.0, 40.0), 44.0), [(3.0, 0.0), (22.0, 52.0)]);
     }
 
     #[test]

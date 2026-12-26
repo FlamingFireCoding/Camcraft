@@ -14,6 +14,11 @@ use super::*;
 /// at (-20, 0). The stock stands to 316 at X > 10. The stroke of the machine ends
 /// at 336.55, so 25 over that stock is past it.
 fn beside_a_high_side(hole_x: f64, machine: bool) -> (World, History) {
+    beside_a_side_over(290.0, hole_x, machine)
+}
+
+/// The same, with a block of the probe that is `own` high.
+fn beside_a_side_over(own: f64, hole_x: f64, machine: bool) -> (World, History) {
     let (world, mut h) = two(None, StockSource::Own);
     block(&world, &mut h, "Setup1", [80.0, 80.0, 316.0]);
     add_tool(&world, &mut h, "DR-0400");
@@ -25,7 +30,7 @@ fn beside_a_high_side(hole_x: f64, machine: bool) -> (World, History) {
     h.execute(&world, GenerateOperation::new(&world, "Drill1").expect("generates"));
     h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
     let at = camcraft_app::schema::Location { pos: Point3::new(-20.0, 0.0, 0.0), ..Default::default() };
-    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 90.0, dz: 290.0 }, at).expect("its own block"));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 90.0, dz: own }, at).expect("its own block"));
     if machine {
         let text = camcraft_app::posting::builtin_machine_text(LOW_CEILING).expect("the machine");
         let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
@@ -51,14 +56,15 @@ fn a_way_that_is_clear_posts_the_block_of_before() {
     assert_eq!(posted_way(&world), ["G00 G43 H01 Z315.", "G00 X-20. Y0. Z315."]);
 }
 
-/// The hole before the probe is over the high side: the probe goes down into it by
-/// 1. There is no stroke for 25 over it, so the program is held by name, on each
-/// post that goes this way. A clearance of the user in the stroke posts.
+/// The hole before the probe is over the high side, so the probe goes down into
+/// that side, 1 mm deep. There is no stroke for 25 over it: the program is held by
+/// name, on each post that goes this way. A clearance of the user in the stroke
+/// posts.
 #[test]
 fn a_way_in_the_stock_with_no_room_over_it_is_held_by_name() {
     let (world, mut h) = beside_a_high_side(30.0, true);
     assert_eq!(path_of(&world, &mut h), Ok((290.0, 315.0)), "no room: the clearance of before");
-    let reason = "ProbeWCS1: the probe goes down to Z315.000 where Drill1 ends and across to its point, and the stock on that way stands to Z316.000 - 25 over it is past the Z stroke, which ends at 336.550: set its clearance over that stock and in the stroke";
+    let reason = "ProbeWCS1: the probe goes down to Z315.000 where Drill1 ends and across to its point, and the stock on that way stands to Z316.000 - the Z stroke ends at 336.550: set its clearance over that stock and in the stroke";
     for post in DOWN_THEN_ACROSS {
         let why = post_with(&world, post).expect_err("the way is in the stock");
         assert!(why.contains(reason), "{post}: {why}");
@@ -159,7 +165,59 @@ fn a_path_of_before_in_the_stock_on_its_way_is_held_until_it_is_generated_again(
     h.execute(&world, LoadMachine::new(&world, "high.mch".into(), Some(m)).expect("mounts"));
     assert_eq!(status(&world, "ProbeWCS1"), OpStatus::Ok);
     let why = post_with(&world, "Fanuc").expect_err("the way is in the stock");
-    assert!(why.contains("the stock on that way stands to Z316.000 - generate ProbeWCS1 again and it goes 25 over that stock"), "{why}");
+    assert!(why.contains("the stock on that way stands to Z316.000 - generate ProbeWCS1 again and it goes 25 over the stock"), "{why}");
     assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
     assert_eq!(posted_way(&world), ["G00 G43 H01 Z341.", "G00 X-20. Y0. Z341."]);
+}
+
+/// The stylus of the probe is 2 wide to each side, and a column of the simulation
+/// counts where the body goes over its middle. The high side starts at X10. From a
+/// hole at X7.5 the stylus starts 0.5 beside it and goes away from it: posted, with
+/// the block of before. The shank is 10 wide to each side, but it is 30 over the
+/// tip, and so over the side.
+#[test]
+fn the_stylus_of_the_probe_is_no_wider_than_it_is() {
+    let (world, mut h) = beside_a_high_side(7.5, true);
+    assert_eq!(path_of(&world, &mut h), Ok((290.0, 315.0)));
+    assert_eq!(posted_way(&world), ["G00 G43 H01 Z315.", "G00 X-20. Y0. Z315."]);
+}
+
+/// A block of the probe that is 250 high puts its shank, 30 over the tip at 275,
+/// under the top of the high side. The shank is 10 wide to each side. From a hole
+/// at X7.5 it goes into that side, though the stylus is beside it: held. From
+/// X-0.5 it starts 0.5 beside the side: posted.
+#[test]
+fn the_shank_of_the_probe_counts_at_its_own_height() {
+    let (world, mut h) = beside_a_side_over(250.0, 7.5, true);
+    assert_eq!(path_of(&world, &mut h), Ok((250.0, 275.0)));
+    let why = post_with(&world, "Fanuc").expect_err("the shank is in the side");
+    assert!(why.contains("goes down to Z275.000 where Drill1 ends") && why.contains("the stock on that way stands to Z316.000"), "{why}");
+    let (world, mut h) = beside_a_side_over(250.0, -0.5, true);
+    assert_eq!(path_of(&world, &mut h), Ok((250.0, 275.0)));
+    assert_eq!(posted_way(&world), ["G00 G43 H01 Z275.", "G00 X-20. Y0. Z275."]);
+}
+
+/// A program that is written as one file for each machine is judged for each of
+/// its posts too: here the Fanuc file of the first two setups.
+#[test]
+fn a_program_over_two_machines_is_judged_on_the_post_of_each() {
+    use camcraft_app::commands::{SetSetupMachine, SetSetupPost};
+    let (world, mut h) = beside_a_high_side(30.0, true);
+    next(&world, &mut h, "Setup2", "Setup3", Some(StockSource::Own));
+    block(&world, &mut h, "Setup3", [40.0, 40.0, 15.0]);
+    let mut hole = one_hole();
+    if let OpParams::Drill { holes, .. } = &mut hole {
+        (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(0.0, 0.0), 15.0, 13.0);
+    }
+    h.execute(&world, CreateOperation::new(&world, "Drill3", "DR-0400", SrcRef::Stock, hole).expect("drill"));
+    h.execute(&world, GenerateOperation::new(&world, "Drill3").expect("generates"));
+    h.execute(&world, SetSetupMachine::builtin(&world, "Setup3", "Haas Mini Mill").expect("its own machine"));
+    h.execute(&world, SetSetupPost::new(&world, "Setup3", Some(camcraft_app::post_source::PostRef::Named("Haas".into()))).expect("its own post"));
+    for setup in ["Setup1", "Setup2"] {
+        h.execute(&world, SetSetupPost::new(&world, setup, Some(camcraft_app::post_source::PostRef::Named("Fanuc".into()))).expect("Fanuc"));
+    }
+    assert_eq!(path_of(&world, &mut h), Ok((290.0, 315.0)));
+    let file = std::env::temp_dir().join(format!("camcraft-8908-mounts-{}.nc", std::process::id()));
+    let why = posting::post_mounts(&world, &file).map(|files| files.len()).expect_err("the way is in the stock");
+    assert!(why.contains("ProbeWCS1: the probe goes down to Z315.000 where Drill1 ends"), "{why}");
 }

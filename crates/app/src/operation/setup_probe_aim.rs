@@ -15,17 +15,12 @@ fn is_setup_probe(world: &World, op_name: &str) -> bool {
     !op_name.is_empty() && crate::model::find_by_name(world, op_name).is_some_and(|e| crate::model::operation_meta_of(world, &e).setup_work_offset_probe)
 }
 
-/// The clearance of the probe over the stock of `grid` beside its point `at`
-/// (#8908): `asked` where that is over the stock, else over the stock when the Z
-/// stroke has room (`way::clear_of`).
-/// `at` is that point, and `low` what the probe can go down to.
-fn over_the_stock(world: &World, op_name: &str, setup: Option<&str>, stands: &crate::rest::Standing, grid: Option<(&Dexel, Option<&str>)>, (at, low): ([f64; 2], f64), asked: f64) -> Result<f64, String> {
+/// The clearance of the probe over all the stock of `grid` (#8908): `asked` where
+/// that is over the stock, else over the stock when the Z stroke has room
+/// (`way::clear_of`). `low` is what the probe can go down to.
+fn over_the_stock(world: &World, op_name: &str, setup: Option<&str>, stands: &crate::rest::Standing, grid: Option<(&Dexel, Option<&str>)>, low: f64, asked: f64) -> Result<f64, String> {
     let beside = stands.highest(world, setup, grid, None)?;
-    let on_the_way = match way::way_of(world, op_name, at).filter(|_| grid.is_some()) {
-        Some((way, _)) => Some(stands.highest(world, setup, grid, Some(&way))?.unwrap_or(f64::NEG_INFINITY)),
-        None => None,
-    };
-    Ok(way::clear_of(asked, beside, on_the_way, way::room(world, op_name, setup, low), way::with_no_room()))
+    Ok(way::clear_of(asked, beside, way::room(world, op_name, setup, low), way::with_no_room()))
 }
 
 /// Give the setup probe its target, and a clearance over the stock: at least 25 over
@@ -69,7 +64,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         let top_z = top_at(&grid, cx, cy, bmin.z)
             .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
         *target = [cx, cy, top_z];
-        *clearance = over_the_stock(world, op_name, setup, &stands, Some((&grid, incoming.origin.as_deref())), ([cx, cy], top_z - under), clearance.max(top_z + OVER_STOCK)).map_err(refuse)?;
+        *clearance = over_the_stock(world, op_name, setup, &stands, Some((&grid, incoming.origin.as_deref())), top_z - under, clearance.max(top_z + OVER_STOCK)).map_err(refuse)?;
         return Ok(judged);
     }
     let (mut at, stock_top) = crate::commands::setup_probe::stock_surface_target(world, setup).map_err(refuse)?;
@@ -83,6 +78,6 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         judged = Some(highest(grid).min(stock_top));
     }
     *target = at;
-    *clearance = over_the_stock(world, op_name, setup, &stands, standing.map(|grid| (grid, None)), ([at[0], at[1]], at[2] - under), clearance.max(stock_top + OVER_STOCK)).map_err(refuse)?;
+    *clearance = over_the_stock(world, op_name, setup, &stands, standing.map(|grid| (grid, None)), at[2] - under, clearance.max(stock_top + OVER_STOCK)).map_err(refuse)?;
     Ok(judged)
 }

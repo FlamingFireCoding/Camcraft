@@ -93,15 +93,15 @@ fn a_height_from_before_the_empty_setup_was_read_is_stale_and_does_not_post() {
     assert!(why.contains("ProbeWCS1: inputs moved since generation"), "{why}");
 }
 
-/// #8908: the way of the probe is as wide as its body, and the slack more.
+/// #8908: the way of the probe is as wide as its body, and no wider.
 #[test]
 fn a_way_reaches_what_the_body_of_the_probe_goes_over() {
     let way = Way { from: [-20.0, 0.0], to: [30.0, 0.0], radius: 2.0 };
-    for ((x, y), on) in [((0.0, 2.0), true), ((0.0, 2.2), true), ((0.0, 2.3), false), ((-22.2, 0.0), true), ((-22.3, 0.0), false), ((32.2, 0.0), true), ((32.3, 0.0), false), ((31.0, 2.0), true)] {
-        assert_eq!(way.reaches(x, y, 0.25), on, "({x}, {y})");
+    for ((x, y), on) in [((0.0, 2.0), true), ((0.0, -2.0), true), ((0.0, 2.01), false), ((-22.0, 0.0), true), ((-22.01, 0.0), false), ((32.0, 0.0), true), ((32.01, 0.0), false), ((31.0, 1.7), true), ((31.5, 1.7), false)] {
+        assert_eq!(way.reaches(x, y), on, "({x}, {y})");
     }
     let still = Way { from: [5.0, 5.0], to: [5.0, 5.0], radius: 2.0 };
-    assert!(still.reaches(5.0, 7.25, 0.25) && !still.reaches(5.0, 7.3, 0.25), "a way of no length is the point");
+    assert!(still.reaches(5.0, 7.0) && !still.reaches(5.0, 7.01), "a way of no length is the point");
 }
 
 /// #8908: the uncut top of a block over a point, for a tilted face.

@@ -170,6 +170,7 @@ pub struct Standing {
 
 /// The way of the probe at its clearance (#8908): down where the tool is when its
 /// block starts, then straight across to its point, `radius` wide to each side.
+/// One way for each part of its body: the stylus, the shank, the holder.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Way {
     pub from: [f64; 2],
@@ -178,12 +179,12 @@ pub struct Way {
 }
 
 impl Way {
-    /// Whether the body of the probe goes over (x, y), or within `slack` of it.
-    fn reaches(&self, x: f64, y: f64, slack: f64) -> bool {
+    /// Whether the body of the probe goes over (x, y).
+    fn reaches(&self, x: f64, y: f64) -> bool {
         let (dx, dy) = (self.to[0] - self.from[0], self.to[1] - self.from[1]);
         let len2 = dx * dx + dy * dy;
         let t = if len2 > 0.0 { (((x - self.from[0]) * dx + (y - self.from[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
-        (x - self.from[0] - t * dx).hypot(y - self.from[1] - t * dy) <= self.radius + slack
+        (x - self.from[0] - t * dx).hypot(y - self.from[1] - t * dy) <= self.radius
     }
 }
 
@@ -196,7 +197,7 @@ fn uncut_over(faces: &[[Point3; 3]], x: f64, y: f64) -> Option<f64> {
         let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
         let u = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / d;
         let v = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / d;
-        (d.abs() > 1e-12 && u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then(|| u * a.z + v * b.z + (1.0 - u - v) * c.z)
+        (d.abs() > 1e-12 && u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then_some(u * a.z + v * b.z + (1.0 - u - v) * c.z)
     };
     faces.iter().filter_map(over).reduce(f64::max)
 }
@@ -205,12 +206,9 @@ fn uncut_over(faces: &[[Point3; 3]], x: f64, y: f64) -> Option<f64> {
 /// `on` says that it counts. A grid reads each column at its middle, so it reads a
 /// ridge (an edge or a corner at the top) too low. A cut can have taken the ridge:
 /// it stands only where the column beside it with the highest uncut top is not cut.
-/// A level top is no ridge: the grid reads it as it is.
+/// A level top that stands is read as it is by the grid too.
 fn standing_ridge(faces: &[[Point3; 3]], cols: &Columns, on: &dyn Fn(f64, f64) -> bool) -> Option<f64> {
     let top = top_of(faces)?;
-    if faces.iter().any(|f| f.iter().all(|p| top - p.z <= 1e-6)) {
-        return None;
-    }
     let mut ends: Vec<Point3> = Vec::new();
     for p in faces.iter().flatten().filter(|p| top - p.z <= 1e-6) {
         if !ends.iter().any(|e| (e.x - p.x).hypot(e.y - p.y) < 1e-6) {
@@ -244,8 +242,9 @@ impl Standing {
         let round = self.round_top.filter(|_| way.is_none());
         let Some((grid, origin)) = grid else { return Ok(round) };
         let cols = Columns::of_grid(grid);
-        // A column stands on all of its square: half a diagonal round its middle.
-        let on = |x: f64, y: f64| way.is_none_or(|w| w.reaches(x, y, cols.cell() * std::f64::consts::FRAC_1_SQRT_2));
+        // A column counts where the body goes over its middle: no hold for a column
+        // that the body only goes beside.
+        let on = |x: f64, y: f64| way.is_none_or(|w| w.reaches(x, y));
         let all = (0..cols.ny()).flat_map(|iy| (0..cols.nx()).map(move |ix| (ix, iy)));
         let tops = all.filter(|&(ix, iy)| on(cols.center(ix, iy).x, cols.center(ix, iy).y)).map(|(ix, iy)| cols.top_at(ix, iy));
         let mut top = tops.filter(|z| z.is_finite()).reduce(f64::max);

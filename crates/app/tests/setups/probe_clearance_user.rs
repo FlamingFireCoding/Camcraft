@@ -118,6 +118,56 @@ fn a_clearance_of_the_user_past_the_stroke_has_no_reason_of_the_stock() {
     assert!(why.contains("reaches 340.000 in Z") && !why.contains("its clearance went"), "{why}");
 }
 
+/// The Z stroke judges the span of a setup at the gauge line: the tip and the length
+/// of the tool. The probe is 70 long. A drill of its setup that is 57 long goes
+/// down to Z3: the room of the probe ends at 3 + 57 + 336.55 - 70, which is 10
+/// under the end of the Z travel. Stock that is 25.5 under that end: the probe goes
+/// over it, and the stroke has room for it. Stock that is 24.5 under it: the
+/// clearance of before.
+#[test]
+fn a_clearance_whose_span_is_past_the_z_stroke_is_not_raised() {
+    let probe = catalog_tool("PRB-0400");
+    let mut short = catalog_tool("DR-0400");
+    short.holder_len = 5.0;
+    let end = 3.0 + (short.flute_len + short.shank_len + short.holder_len) + 336.55 - (probe.flute_len + probe.shank_len + probe.holder_len);
+    assert!((end - 326.55).abs() < 1e-9, "the tools of the catalog: {end}");
+    for (under, goes) in [(25.5, end - 0.5), (24.5, 15.0 + OVER)] {
+        let (world, mut h) = round_the_block(end - under, 5.0, true);
+        h.execute(&world, camcraft_app::commands::AddTool::new(&world, "DR-SHORT", short.clone()).expect("a short drill"));
+        let mut hole = one_hole();
+        if let OpParams::Drill { holes, .. } = &mut hole {
+            (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(10.0, 10.0), 15.0, 3.0);
+        }
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup3")).expect("activate"));
+        h.execute(&world, CreateOperation::new(&world, "Drill3", "DR-SHORT", SrcRef::Stock, hole).expect("drill"));
+        h.execute(&world, GenerateOperation::new(&world, "Drill3").expect("generates"));
+        let low = moves(&world, "Drill3").iter().map(|m| m.to.z).fold(f64::INFINITY, f64::min);
+        assert!((low - 3.0).abs() < 1e-9, "the drill goes down to {low}");
+        let (touch, top) = path_of(&world, &mut h).expect("the probe");
+        assert!(touch == 15.0 && (top - goes).abs() < 1e-6, "stock {under} under the end of the room: {top}, not {goes}");
+        // The drill goes into the model of this fixture: that holds the post, and
+        // no law of the stroke does.
+        let why = post_of(&world).expect_err("the drill is in the model");
+        assert!(why.contains("gouge") && !why.contains("stroke"), "{why}");
+    }
+}
+
+/// A machine whose Z is turned the other way judges its travel in a way that is
+/// not read here: nothing is raised on it.
+#[test]
+fn a_machine_whose_z_is_inverted_gets_the_clearance_of_before() {
+    let (world, mut h) = behind_an_empty_setup([80.0, 80.0, 50.0], [40.0, 40.0, 15.0]);
+    let text = camcraft_app::posting::builtin_machine_text(LOW_CEILING).expect("the machine");
+    let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
+    m.spindle_max = None;
+    for z in m.axes.iter_mut().filter(|a| a.name == "Z") {
+        z.direction = camcraft_app::machine::AxisDirection::Inverted;
+    }
+    h.execute(&world, LoadMachine::new(&world, "inverted.mch".into(), Some(m)).expect("mounts"));
+    clearance(&world, &mut h, 5.0);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 15.0 + OVER)));
+}
+
 /// A clearance of 5 is under the block of the probe: it gets the margin over that
 /// block, 15 + 25, as before. That is over the stock of 20 beside it, so it stays.
 #[test]
