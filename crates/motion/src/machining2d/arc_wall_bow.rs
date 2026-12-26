@@ -34,6 +34,14 @@
 //!   chord away from the wall, so its sagitta is taken off the chord's
 //!   own depth (an arc on the circle of a join has no depth, though its
 //!   chords have), and the excess of a vertex past the circle is added.
+//!   Such a chord counts only where both its ends stand past the circle
+//!   by its sagitta or more: anywhere else the chord is deeper than the
+//!   arc, and lines in the arc's place would cut deeper than it does.
+//!
+//! The side of the area is read chord by chord. The fit reads it on the
+//! first chord of a run that has one, and a run can have chords with the
+//! area on the other side; with the wrong side the fit can pass a vertex
+//! toward the wall by its whole tolerance.
 //!
 //! An arc whose sum on a chord is over its budget ([`HOLLOW_BUDGET`],
 //! [`BOSS_BUDGET`]) goes back to lines: the points the plan proved. The path's arc note counts it with
@@ -79,12 +87,27 @@ pub const RING_BOW_LEAVE: f64 = 0.02;
 /// join chord that can cut 0.0001 mm (0.01 rad at a 3 mm tool).
 const TURN_SIN: f64 = 1e-6;
 
-/// `segs`, the sided fit of `run` with the area left of travel when
-/// `area_left`, with each arc that is not proved inside its budget
-/// put back as the lines of its own vertices. `rho` is the radius of the
-/// area's offset; `before` and `after` are the walk's points on each side
-/// of `run`, where it has them. `held` counts the arcs put back.
-pub(super) fn proved(run: &[Point2], segs: Vec<Seg>, (area_left, rho): (bool, f64), (before, after): (Option<Point2>, Option<Point2>), held: &mut usize) -> Vec<Seg> {
+/// A run of the walk that the sided fit made arcs of, and what its arcs
+/// are read with.
+pub(super) struct Walk<'a> {
+    pub run: &'a [Point2],
+    /// The side of the area that the fit read: left of travel when true.
+    pub side: bool,
+    /// The side of the area at each chord of `run` that has one. The fit
+    /// read `side` on the first of them; a chord that has the other is
+    /// read by its own.
+    pub sides: &'a [Option<bool>],
+    /// The radius of the area's offset.
+    pub rho: f64,
+    /// The walk's points on each side of `run`, where it has them.
+    pub ends: (Option<Point2>, Option<Point2>),
+}
+
+/// `segs`, the sided fit of `w.run`, with each arc that is not proved
+/// inside its budget put back as the lines of its own vertices. `held`
+/// counts the arcs put back.
+pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize) -> Vec<Seg> {
+    let run = w.run;
     let mut out = Vec::with_capacity(segs.len());
     let mut at = 0usize;
     for seg in segs {
@@ -97,12 +120,11 @@ pub(super) fn proved(run: &[Point2], segs: Vec<Seg>, (area_left, rho): (bool, f6
                     out.push(seg);
                     continue;
                 };
-                let hollow = *ccw == area_left;
-                let depth = depth_past_wall(run, (at, end), *center, hollow, (area_left, rho), before, after);
+                let over = past_budget(w, (at, end), *center, *ccw);
                 let start = at;
                 at = end;
                 // A depth that is not a number is not proved.
-                if depth.is_nan() || depth > if hollow { HOLLOW_BUDGET } else { BOSS_BUDGET } {
+                if over.is_nan() || over > 0.0 {
                     out.extend(run.iter().take(end + 1).skip(start + 1).map(|q| Seg::Line(vec![*q])));
                     *held += 1;
                     continue;
@@ -114,10 +136,12 @@ pub(super) fn proved(run: &[Point2], segs: Vec<Seg>, (area_left, rho): (bool, f6
     out
 }
 
-/// The bound on how far the arc about `c` over `run[from..=to]` stands
-/// past the wall: the worst chord's own depth plus the arc's bow on it.
-/// `hollow`: the centre is on the area's side.
-fn depth_past_wall(run: &[Point2], (from, to): (usize, usize), c: Point2, hollow: bool, (area_left, rho): (bool, f64), before: Option<Point2>, after: Option<Point2>) -> f64 {
+/// By how much the arc about `c` over `run[from..=to]` is past its
+/// budget, by the bound of this module: the worst, over its chords, of
+/// the chord's own depth with the arc's bow on it, less the budget of the
+/// chord's side.
+fn past_budget(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> f64 {
+    let run = w.run;
     let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
     let (Some(&a), Some(&b)) = (run.get(from), run.get(to)) else {
         return f64::NAN;
@@ -125,22 +149,36 @@ fn depth_past_wall(run: &[Point2], (from, to): (usize, usize), c: Point2, hollow
     // The control and the verifier read the larger of the two end radii.
     let r = off(a).max(off(b));
     let at = |i: usize| run.get(i).copied();
-    let prev = |i: usize| if i == 0 { before } else { at(i - 1) };
-    let next = |i: usize| at(i + 1).or(if i + 1 == run.len() { after } else { None });
-    let mut worst = 0.0_f64;
+    let prev = |i: usize| if i == 0 { w.ends.0 } else { at(i - 1) };
+    let next = |i: usize| at(i + 1).or(if i + 1 == run.len() { w.ends.1 } else { None });
+    let mut worst = f64::NEG_INFINITY;
     for i in from..to {
         let (Some(p), Some(q)) = (at(i), at(i + 1)) else {
             return f64::NAN;
         };
+        let area_left = w.sides.get(i).copied().flatten().unwrap_or(w.side);
         let turns = toward_wall(prev(i), p, Some(q), area_left) || toward_wall(Some(p), q, next(i + 1), area_left);
-        let own = if turns { join_depth(p, q, rho) } else { 0.0 };
+        let own = if turns { join_depth(p, q, w.rho) } else { 0.0 };
         // How far the arc stands off the chord, away from its centre.
-        let sag = r - seg_dist(c, p, q);
-        let depth = if hollow { own + sag.max(0.0) } else { (own - sag.max(0.0)).max(0.0) + (off(p).max(off(q)) - r).max(0.0) };
-        if depth.is_nan() || sag.is_nan() {
+        let sag = (r - seg_dist(c, p, q)).max(0.0);
+        // How far each end of the chord stands past the circle.
+        let (least, most) = (off(p).min(off(q)) - r, off(p).max(off(q)) - r);
+        if sag.is_nan() || least.is_nan() || most.is_nan() {
             return f64::NAN;
         }
-        worst = worst.max(depth);
+        let over = if ccw == area_left {
+            // The centre on the area's side: the arc bows toward the wall.
+            own + sag - HOLLOW_BUDGET
+        } else if least >= sag {
+            // The centre on the wall's side, and the arc at least as deep
+            // as the chord all along it.
+            (own - sag).max(0.0) + most - BOSS_BUDGET
+        } else {
+            // Somewhere the chord is deeper than the arc: lines would
+            // cut deeper there than the arc does.
+            f64::NEG_INFINITY
+        };
+        worst = worst.max(over);
     }
     worst
 }

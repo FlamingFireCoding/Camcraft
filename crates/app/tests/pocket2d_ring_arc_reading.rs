@@ -154,13 +154,12 @@ fn offset_rings_round_a_meshed_boss_post_at_stock_to_leave_zero() {
     assert!(past.is_empty(), "no ring arc reads as a cut past the finish surface: {past:?}");
     assert!(posted, "the program is posted");
     // The rings still post arcs. Of the 14 that the fit makes for a level,
-    // 3 are not proved and go back to lines: the arc that `verify` held
-    // (0.0091 mm past the wall), one 0.0073 mm past it, which is over the
-    // budget of 0.007 mm, and one arc of a join that the bound cannot
-    // prove. The 4 levels post the other 11 each.
-    assert_eq!(arcs, 44, "the rings keep their proved arcs");
+    // 2 are not proved and go back to lines: the arc that `verify` held
+    // (0.0091 mm past the wall) and one 0.0073 mm past it, which is over
+    // the budget of 0.007 mm. The 4 levels post the other 12 each.
+    assert_eq!(arcs, 48, "the rings keep their proved arcs");
     // The held arcs are named, in the words the arc note already has.
-    assert!(notes.contains("of 14 fitted arcs, 3 could not be proved inside the cutter-centre area"), "{notes}");
+    assert!(notes.contains("of 14 fitted arcs, 2 could not be proved inside the cutter-centre area"), "{notes}");
 }
 
 #[test]
@@ -191,7 +190,7 @@ fn the_other_ring_kinds_round_the_boss_post_too() {
     ] {
         let (past, posted, _, notes) = job_of(kind, &params);
         assert!(past.is_empty() && posted, "{kind} {params}: {past:?}");
-        assert!(notes.contains("3 could not be proved inside the cutter-centre area"), "{kind} {params}: {notes}");
+        assert!(notes.contains("2 could not be proved inside the cutter-centre area"), "{kind} {params}: {notes}");
     }
 }
 

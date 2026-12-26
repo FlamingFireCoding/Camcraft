@@ -39,8 +39,8 @@ fn arc_over(run: &[Point2]) -> Vec<Seg> {
 }
 
 /// [`super::proved`] with the count of held arcs dropped.
-fn proved(run: &[Point2], segs: Vec<Seg>, side: (bool, f64), before: Option<Point2>, after: Option<Point2>) -> Vec<Seg> {
-    super::proved(run, segs, side, (before, after), &mut 0)
+fn proved(run: &[Point2], segs: Vec<Seg>, (side, rho): (bool, f64), before: Option<Point2>, after: Option<Point2>) -> Vec<Seg> {
+    super::proved(&Walk { run, side, sides: &[], rho, ends: (before, after) }, segs, &mut 0)
 }
 
 fn is_arc(segs: &[Seg]) -> bool {
@@ -144,42 +144,50 @@ fn a_turn_toward_the_wall_is_read_from_a_millionth() {
     assert!(is_arc(&out(-1e-2)), "a turn toward the area is no join");
 }
 
+/// A run of three chords, each `2 * half` long, about a circle of radius
+/// `r`: its two middle vertices stand `mid` past the circle, and its
+/// last one `last`. Walked counter-clockwise, the area on the right.
+fn boss(r: f64, half: f64, mid: f64, last: f64) -> Vec<Point2> {
+    let h = (half / r).asin();
+    vec![on(r, -3.0 * h), on(r + mid, -h), on(r + mid, h), on(r + last, 3.0 * h)]
+}
+
 // The centre on the wall's side: a vertex past the circle is where the
 // arc stands past the wall, and the budget is 0.005 mm. Round a boss
 // every chord turns toward the wall. The 0.4 mm chords at a 12 mm tool
 // can be join chords 0.00333 mm inside the offset; the arc of radius 8
-// stands 0.0025 mm off them, away from the wall, so 0.00083 mm is left
-// of their depth. A vertex past the circle lifts its chords by half of
-// its excess, so 0.0026 mm of excess reads 0.0047 mm and stays, and
-// 0.0030 mm reads 0.0053 mm.
+// stands 0.0025 mm off a chord on it. With both ends of the middle
+// chord 0.002 mm past the circle the arc stands 0.0005 mm off it and
+// reads 0.0048 mm; with 0.0026 mm it reads 0.0059 mm.
 #[test]
 fn a_vertex_past_a_boss_arc_counts_as_bow() {
-    let (r, h) = (8.0, 0.05_f64);
-    for (excess, kept) in [(0.0026, true), (0.0030, false)] {
-        let mut run = vec![on(r, -h), on(r, 0.0), on(r, h)];
-        run[1] = on(r + excess, 0.0);
-        // Counter-clockwise about the centre, the area on the right.
+    for (excess, kept) in [(0.0020, true), (0.0026, false)] {
+        let run = boss(8.0, 0.2, excess, 0.0);
         let out = proved(&run, arc_over(&run), (false, LARGE), None, None);
         assert_eq!(is_arc(&out), kept, "excess {excess}: {out:?}");
     }
 }
 
 // An arc on the circle of a round join has no depth, though each of its
-// chords stands 0.0055 mm inside that circle. An arc of four times the
-// radius through the same chords stands off them by a quarter of that,
-// so 0.0041 mm is left; with a vertex 0.001 mm past it, that is held.
+// chords stands 0.0055 mm inside that circle: it stays. An arc of four
+// times the radius stands 0.0014 mm off the same chords. With the ends
+// of the middle chord 0.0015 mm past it, it is deeper than the chord all
+// along (0.0055 + 0.0015 mm) and is held. With one end only past it, by
+// as much, the chord is the deeper one somewhere: lines would cut deeper
+// than the arc, so the arc stays.
 #[test]
-fn the_sagitta_of_a_boss_arc_is_taken_off_its_join_chords() {
-    let join = |r: f64, excess: f64| {
-        let half = (LARGE * LARGE - (LARGE - 0.0055) * (LARGE - 0.0055)).sqrt();
-        let h = (half / r).asin();
-        let run = vec![on(r, -2.0 * h), on(r + excess, 0.0), on(r, 2.0 * h)];
-        is_arc(&proved(&run, arc_over(&run), (false, LARGE), None, None))
-    };
-    assert!(join(LARGE, 0.0), "the join's own circle");
-    assert!(join(4.0 * LARGE, 0.0), "0.0041 mm");
-    assert!(!join(4.0 * LARGE, 0.001), "0.0051 mm");
-    assert!(join(LARGE, 0.001), "0.001 mm");
+fn a_boss_arc_goes_back_to_lines_only_where_it_is_deeper_than_they_are() {
+    let half = (LARGE * LARGE - (LARGE - 0.0055) * (LARGE - 0.0055)).sqrt();
+    let read = |run: &[Point2]| is_arc(&proved(run, arc_over(run), (false, LARGE), None, None));
+    assert!(read(&boss(LARGE, half, 0.0, 0.0)), "the join's own circle");
+    assert!(read(&boss(4.0 * LARGE, half, 0.0, 0.0)), "off its chords, away from the wall");
+    assert!(!read(&boss(4.0 * LARGE, half, 0.0015, 0.0)), "0.007 mm all along the middle chord");
+    let mut one_end = boss(4.0 * LARGE, half, 0.0, 0.0);
+    one_end[2] = boss(4.0 * LARGE, half, 0.0015, 0.0)[2];
+    assert!(read(&one_end), "one end past the circle only");
+    // The larger end radius is the circle that is read: with the end
+    // vertex as far out, no vertex stands past it.
+    assert!(read(&boss(4.0 * LARGE, half, 0.0015, 0.0015)), "the end vertex as far out");
 }
 
 // The pieces of a fit are walked in order: a line before an arc moves
@@ -335,32 +343,29 @@ fn the_join_radius_is_the_tool_radius_plus_the_leave() {
 
 // The fit reads the area's side on the first chord of a run that has
 // one. Here the first chord has the area on its right (a patch outside
-// the ring) and each other chord has it on the left: the side is not
-// proved, so no arc of the run posts. Without the patch the first chord
-// has no side, the next one gives it, and the arcs stay.
+// the ring) and each other chord has it on the left. By the fit's side
+// the arcs of the coarse ring would have their centre on the wall's
+// side and stay; each chord is read by its own side, so they are the
+// hollow arcs that bow 0.00906 mm, and none posts.
 #[test]
-fn a_run_with_the_area_on_both_hands_is_walked() {
-    let (ring, _) = ring(120);
+fn a_chord_is_read_by_its_own_side_of_the_area() {
+    let (ring, _) = ring(99);
     let pass = ring[..=40].to_vec();
     let mut fan = vec![p(0.0, 0.0)];
     fan.extend_from_slice(&pass[1..]);
     let mid = p((pass[0].x + pass[1].x) * 0.5, (pass[0].y + pass[1].y) * 0.5);
     let patch = [(0.01, -0.2), (0.4, -0.2), (0.4, 0.2), (0.01, 0.2)].map(|(dx, dy)| p(mid.x + dx, mid.y + dy)).to_vec();
-    let area = |loops: Vec<Vec<Point2>>| {
-        let loops: Vec<Loop> = loops.into_iter().map(|l| Loop::new(l).unwrap_or_else(|_| panic!("loop"))).collect();
-        Region::new(loops).unwrap_or_else(|_| panic!("region"))
-    };
-    let (one_hand, both) = (area(vec![fan.clone()]), area(vec![fan, patch]));
-    let fit = |area: &Region, leave: f64| {
+    let loops: Vec<Loop> = [fan, patch].into_iter().map(|l| Loop::new(l).unwrap_or_else(|_| panic!("loop"))).collect();
+    let Ok(area) = Region::new(loops) else { panic!("region") };
+    assert_eq!(super::super::area_left(&area, &pass[..2]), Some(false), "the first chord");
+    assert_eq!(super::super::area_left(&area, &pass[1..3]), Some(true), "the next one");
+    let fit = |leave: f64| {
         let mut tally = ProofTally::default();
-        let out = ring_fit(&pass, 0.01, area, (3.0, leave), &mut tally);
+        let out = ring_fit(&pass, 0.01, &area, (3.0, leave), &mut tally);
         (arcs(&out), out.len(), tally.refused)
     };
-    let (kept, pieces, held) = fit(&one_hand, 0.0);
-    assert!(kept >= 1 && kept == pieces && held == 0, "control: {kept} arcs of {pieces} pieces, {held} held");
-    assert_eq!(fit(&both, 0.0), (0, 40, kept), "each arc is walked and counted");
-    assert_eq!(fit(&both, 0.019), (0, 40, kept));
     // A leave that holds the bow: the fit is main's.
-    let (with_leave, _, held) = fit(&both, 0.02);
-    assert!(with_leave >= 1 && held == 0, "{with_leave} arcs, {held} held");
+    let (fitted, _, held) = fit(0.02);
+    assert!(fitted >= 1 && held == 0, "{fitted} arcs, {held} held");
+    assert_eq!(fit(0.0), (0, 40, fitted), "each arc is walked and counted");
 }

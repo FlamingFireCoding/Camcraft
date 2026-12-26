@@ -29,11 +29,15 @@ lines of its own vertices: the points that the plan proved. The bound is in
   the arc stands off the chord away from the wall, so its sagitta is taken
   off the chord's own depth (an arc on the circle of a join has no depth,
   though its chords have), and the excess of a vertex past the circle is
-  added.
-- The fit reads the side of the area on the first chord of a run that has
-  one. Where another chord of the run has the area on the other side, the
-  side is not proved and each arc of the run posts as lines. With the wrong
-  side the fit can pass a vertex toward the wall by its whole tolerance.
+  added. A chord round a boss counts only where both its ends stand past
+  the circle by that sagitta or more. Anywhere else the chord is deeper
+  than the arc somewhere, and lines in the arc's place would cut deeper
+  than the arc does: that arc keeps the decision of `main`.
+- The side of the area is read chord by chord. The fit reads it on the
+  first chord of a run that has one, and a run can have chords with the
+  area on the other side. With the wrong side the fit can pass a vertex
+  toward the wall by its whole tolerance; read by its own side, such a
+  chord shows it.
 - Under a radial stock to leave of **0.02 mm** or more no arc is read: the
   leave holds the bow, and the fit is the one of `main`.
 
@@ -67,18 +71,16 @@ stays is still read by the check of the posted program.
   jobs it gave up 55 of 944 arcs in jobs that post on main. The sagitta of
   the chord on the join's circle is the true depth, and it keeps most of
   them.
-- One budget of 0.007 mm for all arcs, and the side as the fit read it. Two
-  of 1200 random jobs stayed held: the arc had its centre on the wall's side
-  by the facts and on the area's side by the first chord of its run.
-- Read the side again for the whole run and fit on the side of the most
-  chords. It would change arcs in programs that post today; lines are what
-  the plan proved.
-- Pass the walls into the fit and measure each arc against them. This is the
-  exact proof. It needs the part's section at each level in three planners'
-  emit code, in files that are at the 400-line limit. It is the better base
-  for a later change (see below).
-- Run the verifier on each arc at generate time. The motion crate cannot see
-  the simulator, and the cost is that of a second verify.
+- The side as the fit read it for the whole run. Three of 1200 random jobs
+  stayed held: the arc had its centre on the wall's side by the facts and
+  on the area's side by the first chord of its run.
+- Lines for each arc of a run with two sides, and each boss arc over
+  0.005 mm by the bound. It held 9 % of the arcs of the jobs that it
+  changed, and in 27 of 2100 jobs the lines of a join stood deeper past the
+  wall (0.005 mm) than the arc that they replaced (0.0036 mm). No path may
+  be deeper than the one of `main`.
+- Fit the run again on the side of the most chords. It would change arcs in
+  programs that post today; lines are what the plan proved.
 
 **Stamps.** `stamp_9241` adds a salt to the stamp of 2D Pocket (not Zigzag),
 2D Offset and 2D Adaptive (not Trochoidal) with a radial stock to leave under
@@ -99,7 +101,9 @@ as the other. This change does not touch the files of #8958 (the 3D twin).
 **Not covered.**
 
 - The bound is not a measurement. It holds some arcs that the verifier would
-  pass (on the part of the issue, one arc of a join in each level).
+  pass (on the part of the issue, one arc 0.0073 mm past the wall in each
+  level), and an arc round a boss that the verifier holds while its lines
+  are no shallower stays held, as on `main`.
 - The two calls of the keep-out emitter (`pocket_avoid`: an operation with
   "Do not touch" picks, and the 2D rest plan) pass the same arguments as the
   plain emitter, but no pin drives such a job to a held arc.
