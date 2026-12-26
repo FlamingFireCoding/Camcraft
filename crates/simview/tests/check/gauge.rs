@@ -84,12 +84,12 @@ fn each_tool_of_a_program_has_its_own_length() {
 fn a_tool_with_no_stated_length_is_named_and_only_z_is_left_out() {
     let body = program("G0 Z10.\nG0 X270.\n");
     for tools in ["T1=10", "T1=10:flute=20:center-cut", "T1=10:holder=40x50"] {
-        // The tip goes to machine Z405, past the Z stop at 400: that says
-        // nothing of the slide.
-        let out = run("none", &body, tools, "395");
+        // The tip goes down to machine Z-105, past the lower stop at -100: the
+        // nose is higher, so that says nothing of the slide.
+        let out = run("none", &body, tools, "-101");
         let why = "T1: the T map states no whole length (flute=, holder=): the height of the spindle over the tip is not known";
         assert!(out.contains(&format!("NOT JUDGED  machine model: lines 8-13: {why}")), "{tools}:\n{out}");
-        assert!(out.contains(&format!("NOT JUDGED  mechanical limits: lines 8-13: {why}; Z is not judged")), "{tools}:\n{out}");
+        assert!(out.contains(&format!("NOT JUDGED  mechanical limits: lines 8-13: {why}; a Z inside the stops is not judged")), "{tools}:\n{out}");
         // The X stop at 250 is still judged, and no Z stop is.
         assert!(out.contains("FAIL        mechanical limits: line 13: axis X (URDF joint x_rail): the joint value 270 mm"), "{tools}:\n{out}");
         assert!(!out.contains("axis Z (URDF joint z_ram): the joint value"), "{tools}:\n{out}");
@@ -224,4 +224,48 @@ fn a_section_at_an_a_index_is_named_and_not_judged_on_the_stops() {
     let out = bare("index", "T1 M6\nG43 H1\nS8000 M3\nG0 X-30. Y0. Z30.\nG0 A10.\nG53 G0 Z400.\n", &["--indexed-a", "+X"]);
     assert!(!out.contains("FAIL        mechanical limits") && !out.contains("PASS        mechanical limits"), "{out}");
     assert!(out.contains("NOT JUDGED  mechanical limits: lines 10-10: the moves at A10 are not judged"), "{out}");
+}
+
+#[test]
+fn a_tip_past_the_upper_stop_fails_for_each_length() {
+    // The tip goes to machine Z405, the stop is at 400: the nose is not lower.
+    let out = run("none-over", &program("G0 Z10.\n"), "T1=10", "395");
+    let fail = |line: u32, z: u32| format!("FAIL        mechanical limits: line {line}: axis Z (URDF joint z_ram): the joint value {z} mm is past");
+    assert!(out.contains(&fail(12, 405)), "{out}");
+    assert!(out.contains("Z405.000, the tip: the spindle nose is higher)"), "{out}");
+    // A reference move states the nose itself: no length is necessary.
+    let at_stop = run("none-ref", &program("G53 G0 Z400.\n"), "T1=10", "-20");
+    assert!(!at_stop.contains("FAIL        mechanical limits"), "{at_stop}");
+    let past = run("none-ref-past", &program("G53 G0 Z401.\n"), "T1=10", "-20");
+    assert!(past.contains(&fail(12, 401)) && !past.contains("the tip: the spindle nose"), "{past}");
+    // The lower stop too, where the nose is there and not higher.
+    let low = run("none-ref-low", &program("G53 G0 Z-101.\n"), "T1=10", "50");
+    assert!(low.contains("line 12: axis Z (URDF joint z_ram): the joint value -101 mm is past"), "{low}");
+}
+
+#[test]
+fn an_arc_from_the_gauge_line_keeps_its_radius() {
+    // A quarter circle down from machine Z380: no point of it is over Z380.
+    for (name, arc) in [("arc-xz", "G18 G2 X10. Z-10. I0. K-10. F500."), ("arc-yz", "G19 G3 Y-10. Z-10. J0. K-10. F500.")] {
+        let out = run(name, &program(&format!("G53 G0 Z380.\nG91\n{arc}\nG90 G17\n")), "T1=10:flute=20:holder=40x50:center-cut", "-20");
+        assert!(out.contains("PASS        mechanical limits: "), "{name}:\n{out}");
+    }
+}
+
+#[test]
+fn a_machine_with_no_slide_stop_names_each_z_that_a_reference_move_states() {
+    // The Z travel of `vmc-tree.mch` is -100 to 400, a limit of the tip.
+    let run = |name: &str, body: &str| {
+        let (nc, post, mch) = (tmp(name, &program(body)), at("assets/posts/fanuc.cps"), tree_mch());
+        text(&check(&[&nc, "--post", &post, "--machine", &mch, "--stock", STOCK, "--tools", "T1=10:flute=20:holder=40x50:center-cut", "--wcs", "G54=0,0,0"]))
+    };
+    let named = |lines: &str| format!("NOT JUDGED  machine limits: {lines}: G28, G30 or G53 states the Z of the spindle nose, and vmc-tree.mch has no URDF model");
+    for z in ["395", "430", "460"] {
+        let out = run(&format!("slide-{z}.nc"), &format!("G53 G0 Z{z}.\nG0 X0.\n"));
+        assert!(out.contains(&named("line 12")), "{z}: the move along X names no line:\n{out}");
+    }
+    let out = run("slide-two.nc", "G53 G0 Z395.\nG0 Z10.\nG91 G28 Z0.\nG90\n");
+    assert!(out.contains(&named("lines 12, 14")), "{out}");
+    let out = run("slide-none.nc", "G0 Z10.\nG53 G0 X0.\n");
+    assert!(!out.contains("states the Z of the spindle nose"), "{out}");
 }

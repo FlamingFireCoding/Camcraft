@@ -41,8 +41,10 @@ machine checks. The tip after `G53 G0 Z0` is now where it is on the machine.
 ## Not known, not guessed
 
 - A tool with no flute or no holder length has no whole length. The machine
-  model check and the Z stop are named as not judged for its lines. The X and Y
-  stops are judged. The machine is not drawn there, and the pane says why.
+  model check is named as not judged for its lines, and so is a Z inside the
+  stops. The X and Y stops are judged. Two Z failures are sure without the
+  length and still fail: a reference move past a stop, as it states the nose,
+  and a tip past the upper stop, as the nose is never below the tip. The machine is not drawn there, and the pane says why.
 - The run reads a program as if the length compensation (`G43`) is on at each
   move. A program that cuts before its `G43` is not found by this check.
 - The length in the T map is the nominal length. The stick-out of the tool in
@@ -57,7 +59,14 @@ machine checks. The tip after `G53 G0 Z0` is now where it is on the machine.
   reference move that is past the stated Z travel by less than the length of
   the tool failed before and passes now. The `travel` of a machine file is a
   limit of the tip, and the tip does not go there. The stop of the slide is in
-  `mechanical limits`.
+  `mechanical limits`, which needs a URDF model. With no URDF model, `machine
+  limits` names each line where a reference move states a new Z as not judged.
+  Such a run ends with NOT JUDGED (exit code 3) and not with a pass. Dropped:
+  the nose against `travel`, which is in program coordinates.
+- The centre of a G18 or G19 arc that starts at the gauge line goes down with
+  its start, as the program states the centre from there. An arc that starts
+  there and ends at an absolute Z word joins two heights, and its radius can
+  then be different at the two ends.
 - The reader leaves out a move that ends where it starts. After `G53 G0 Z..`, a
   Z word with the same number in the work frame moves the slide up by one tool
   length, and no check sees that move. The next move is read at the right

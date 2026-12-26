@@ -4,7 +4,8 @@
 //! coordinates (`assets/machines/AGENTS.md`, `travel`), so the moves are
 //! judged as the program states them, with no work offset. A Z that `G28`,
 //! `G30` or `G53` states is the place of the spindle nose, so its move is
-//! judged at the tip, one tool length lower (#9060, [`gauge`]). A move cut at
+//! judged at the tip, one tool length lower (#9060, [`gauge`]). The stop of the slide is in
+//! the URDF model only: with no such model these lines are named as not judged. A move cut at
 //! an A index is judged at its program words too, before the part-frame
 //! turn (#5120); the travel of the A axis itself is not judged here. A
 //! stroke that the machine file does not state is named as not judged.
@@ -47,6 +48,13 @@ pub fn check(program: &Program, m: Option<&MachineFile>, tools: &BTreeMap<u32, T
         .collect();
     if !unstated.is_empty() {
         report.not_judged(CHECK, &format!("{} states no stroke for {}: travel is not judged on it", m.name, unstated.join(", ")));
+    }
+    // #9060: `travel` is a limit of the tip, so it does not say whether the slide gets there.
+    let stated = gauge::stated_lines(program);
+    if m.urdf.is_none() && !stated.is_empty() {
+        let word = if stated.len() == 1 { "line" } else { "lines" };
+        let list: Vec<String> = stated.iter().map(ToString::to_string).collect();
+        report.not_judged(CHECK, &format!("{word} {}: G28, G30 or G53 states the Z of the spindle nose, and {} has no URDF model that gives the stop of the Z slide", list.join(", "), m.name));
     }
     let (mut judged, mut found) = (0usize, 0usize);
     // #5817: one set-up is one work offset at one origin (the frame of the

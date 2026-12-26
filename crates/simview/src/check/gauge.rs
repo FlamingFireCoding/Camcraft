@@ -16,6 +16,8 @@
 
 use std::collections::BTreeMap;
 
+use camcraft_sim::cl::{ArcPlane, Move};
+
 use super::args::ToolSpec;
 use super::program::Program;
 
@@ -57,10 +59,40 @@ pub fn settle(program: &mut Program, tools: &BTreeMap<u32, ToolSpec>) {
         for (mv, [from, to]) in s.moves.iter_mut().zip(&s.gauge) {
             if *from {
                 mv.from.z -= down;
+                lower_centre(mv, down);
             }
             if *to {
                 mv.to.z -= down;
             }
         }
     }
+}
+
+/// The centre of a G18 or G19 arc goes with its start: the program states it from there. The
+/// second number of the centre is Z in these two planes.
+fn lower_centre(mv: &mut Move, down: f64) {
+    if let Some(arc) = mv.arc.as_mut().filter(|a| a.plane != ArcPlane::Xy) {
+        arc.center.y -= down;
+    }
+}
+
+/// The NC lines whose moves put the spindle nose at a new machine Z that a reference move
+/// states, in order. The moves along X and Y at that height name no line again.
+#[must_use]
+pub fn stated_lines(program: &Program) -> Vec<usize> {
+    let mut out = Vec::new();
+    for s in &program.sections {
+        let mut last: Option<f64> = None;
+        for (((mv, gauge), line), skip) in s.moves.iter().zip(&s.gauge).zip(&s.lines).zip(&s.skip) {
+            for (z, stated) in [(mv.from.z, gauge[0]), (mv.to.z, gauge[1])] {
+                let z = (stated && !skip).then_some(z);
+                if z.is_some() && z != last {
+                    out.push(*line);
+                }
+                last = z;
+            }
+        }
+    }
+    out.dedup();
+    out
 }
