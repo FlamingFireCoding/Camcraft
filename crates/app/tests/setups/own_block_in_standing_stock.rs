@@ -92,11 +92,23 @@ fn post(world: &World) -> Result<String, String> {
     out.map(|p| p.program)
 }
 
-/// The post is held for `op`, and the text has the height that stands.
+/// If `why` names the height `top`: as the first-traverse law writes it, or as
+/// the path law of #9175 does, which comes first where both hold the post.
+pub(super) fn names_top(why: &str, top: f64) -> bool {
+    why.contains(&format!("{top:.2}")) || why.contains(&format!("leaves standing to Z{top} beside"))
+}
+
+/// The post is held for `op`, and the text has the height that stands. The
+/// first-traverse law has its own finding of that height too, also where the
+/// refusal shows the one of the path law.
 pub(super) fn held_at(world: &World, op: &str, top: f64) -> Result<(), String> {
+    let own = low_tops(world, op);
+    if !own.iter().any(|t| (t - top).abs() < 1e-6) {
+        return Err(format!("{op}: no first-traverse finding of {top}: {own:?}"));
+    }
     match post(world) {
         Ok(text) => Err(format!("{op} posts under stock at {top}:\n{text}")),
-        Err(why) if why.contains(op) && why.contains(&format!("{top:.2}")) => Ok(()),
+        Err(why) if why.contains(op) && names_top(&why, top) => Ok(()),
         Err(why) => Err(format!("{op}: held, but not by the height {top}: {why}")),
     }
 }

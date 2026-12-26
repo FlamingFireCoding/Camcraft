@@ -3,7 +3,7 @@
 //! Gate map: covers app::operation::first_traverse_live and app::operation::standing_top.
 //! Provenance: our own blocks, our own numbers.
 
-use super::own_block_in_standing_stock::{ISSUE, face, generate, low_tops};
+use super::own_block_in_standing_stock::{ISSUE, face, generate, low_tops, names_top};
 use super::standing_stock_gaps::{drill_in, next};
 use super::{CreateOperation, CreateSetup, Height, History, OpParams, SrcRef, add_tool, at, box_stock, new_world};
 use crate::common::rotary_bar::{Kind, laid, params};
@@ -80,7 +80,8 @@ fn a_block_that_only_an_undercut_runs_in_stands_to_its_top() {
 }
 
 /// Klartext goes to X/Y first and then down. The hold is the same one, and a
-/// clearance over the standing stock posts.
+/// clearance over the standing stock posts. The hole is inside the own block: a
+/// Face goes over its edge and into that stock, at each clearance (#9175).
 #[test]
 fn a_klartext_program_is_held_under_the_standing_stock() {
     for (clearance, held) in [(25.0, true), (65.0, false)] {
@@ -90,17 +91,18 @@ fn a_klartext_program_is_held_under_the_standing_stock() {
             h.execute(&world, SetSetupPost::new(&world, setup, Some(PostRef::Named("Heidenhain Klartext".into()))).expect("post"));
             h.execute(&world, SetSetupWorkOffset::new(&world, setup, Some(i)).expect("preset"));
         }
-        let slow = camcraft_app::tools::Tool { rpm: 8500.0, ..super::catalog_tool("EM-0400-2FL") };
-        h.execute(&world, ChangeTool::new(&world, "EM-0400-2FL", slow).expect("under the 9000 rpm of the machine"));
-        h.execute(&world, CreateOperation::new(&world, "Face2", "EM-0400-2FL", SrcRef::Stock, face(Height::fixed(clearance), 14.0)).expect("face"));
-        for op in ["Face1", "Face2"] {
-            generate(&world, &mut h, op);
+        for tool in ["EM-0400-2FL", "DR-0400"] {
+            let slow = camcraft_app::tools::Tool { rpm: 8500.0, ..super::catalog_tool(tool) };
+            h.execute(&world, ChangeTool::new(&world, tool, slow).expect("under the 9000 rpm of the machine"));
         }
+        generate(&world, &mut h, "Face1");
+        drill_in(&world, &mut h, "Drill2", clearance - 15.0);
         let split = PostOptions { between_setups: BetweenSetups::FilePerSetup, ..posting::post_options(&world) };
         h.execute(&world, SetPostOptions::new(&world, split).expect("one file per setup"));
+        assert_eq!(low_tops(&world, "Drill2"), if held { vec![58.0] } else { Vec::new() }, "clearance {clearance}");
         match klartext(&world) {
             Ok(programs) => assert!(!held && programs.len() == 2, "clearance {clearance} posts:\n{}", programs.join("\n")),
-            Err(why) => assert!(held && why.contains("Face2") && why.contains("Z58.000"), "clearance {clearance}: {why}"),
+            Err(why) => assert!(held && why.contains("Drill2") && names_top(&why, 58.0), "clearance {clearance}: {why}"),
         }
     }
 }
