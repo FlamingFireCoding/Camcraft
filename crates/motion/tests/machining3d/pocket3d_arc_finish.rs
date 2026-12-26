@@ -4,7 +4,8 @@
 //! arcs (r 0.953) at Z 0.5 bowed 0.009 mm out of the cutter-centre area,
 //! on top of the offset's round join chords, and `verify` held the post.
 //! Only those arcs go: the wall ring of a round pocket at leave 0 verifies
-//! clean as arcs and keeps them.
+//! clean as arcs and keeps them, and a shell level, which posts no arc, is
+//! not told of one.
 //!
 //! Gate map: covers camcraft_motion::machining3d (ladder, level_side,
 //! ring_arc_hold)
@@ -16,7 +17,7 @@ use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::geometry::{Point3, Triangle};
 use camcraft_motion::links::Links;
 use camcraft_motion::machining2d::PocketStrategy;
-use camcraft_motion::machining3d::{Entry3D, Pocket3DParams, open_sides, pocket3d, stock_band};
+use camcraft_motion::machining3d::{Entry3D, Pocket3DParams, open_sides, pocket3d, pocket3d_offset, stock_band};
 use camcraft_motion::verify::{Mode, ToolGeom, VerifyContext, Warning, verify};
 
 const TOOL_D: f64 = 3.175;
@@ -128,6 +129,19 @@ fn ring_arcs_at_stock_to_leave_zero_stay_off_the_finish_surface() {
             // Only the issue's two arcs go back to lines, and none at a leave.
             assert_eq!(held(&path), if leave > 0.0 { 0 } else { 2 }, "{strategy:?} leave {leave}: {:?}", path.notes);
         }
+    }
+}
+
+/// The same boss cut by offset shells walks its passes' points and posts
+/// no ring arc, so no note says that an arc of it stayed chords.
+#[test]
+fn a_shell_pocket_is_not_told_of_an_arc_it_never_posts() {
+    let facets = boss();
+    let sil = camcraft_motion::geometry::slice::project(&facets, 64).expect("silhouette");
+    let region = open_sides(&sil, TOOL_D * 0.5, &Region::empty(), Some(&rect(4.0, 6.0, 16.0, 14.0)), stock_band(TOOL_D * 0.5, false)).expect("footprint");
+    for (strategy, stepover) in [(PocketStrategy::OffsetRings, 1.27), (PocketStrategy::Waterline, 1.2)] {
+        let path = pocket3d_offset(&facets, &region, &params(strategy, stepover, 0.0)).expect("shell pocket");
+        assert_eq!((arcs(&path), held(&path)), (0, 0), "{strategy:?}: {:?}", path.notes);
     }
 }
 
