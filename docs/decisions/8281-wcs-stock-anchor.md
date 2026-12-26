@@ -101,7 +101,10 @@ it. So:
 origin stands there.
 
 Each of these is in the undo step of the command that causes it, and is
-named like any other carried origin. An origin that is not on the point of
+named like any other carried origin. The same step can turn the block under a
+fixture that stands still, and then the operation on it asks for a check
+(#8877): the note and the origin belong to that one undo step, and each is said
+one time. An origin that is not on the point of
 the stock its setup reads stays. The question is asked on the setup as the
 command leaves it (`setup_rehold::Rehold`), because the source changes in
 many ways: the pick, a turn of either setup, a link, the end of a link, a link
