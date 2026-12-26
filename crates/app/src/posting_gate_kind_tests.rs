@@ -15,13 +15,17 @@ fn each_gate_problem_kind_has_its_own_stable_name() {
         [
             "model_fidelity", "missing_setup", "migration_review", "waterjet", "thread_callout", "stock_sim", "plasma", "wire",
             "suppressed_cut", "rotated_wcs", "wcs_flip", "offset_range", "post_options",
-            "workholding_rpm", "sheet_job", "part_in_spindle", "carried_stock", "copied_stock", "machine_limits",
+            "workholding_rpm", "sheet_job", "part_in_spindle", "carried_stock", "copied_stock", "proposed_stock", "machine_limits",
             "feed_rating", "synced_feed", "chip_load", "index_swing", "swing_pivot", "swing_standing",
-            "fixture", "carried_fixture", "fixture_stack", "probe", "do_not_touch", "pattern_copy", "program_plan", "post_serves",
+            "fixture", "fixture_in_work", "carried_fixture", "fixture_stack", "probe", "do_not_touch", "pattern_copy", "program_plan", "post_serves",
             "shared_offset_word", "empty_program",
         ]
     );
     assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len(), "one name for each kind");
+    // The list has each variant, in the order of the enum: two branches that
+    // each add one merge without a conflict, and one of them can be lost.
+    assert!(GateProblemKind::ALL.iter().enumerate().all(|(i, k)| *k as usize == i), "a variant is not in ALL, or not in its place");
+    assert_eq!(GateProblemKind::ALL.len(), GateProblemKind::EmptyProgram as usize + 1, "EmptyProgram is the last variant");
     let warn: Vec<&str> = PostWarningKind::ALL.iter().map(|k| k.name()).collect();
     assert_eq!(warn, ["post_mismatch", "example_condition", "yaw_bake", "chip_load", "fixture_seat_not_checked", "fixture_clearance", "fixture_mesh_judged", "drill_chuck", "probe_on_stated_stock"]);
 }

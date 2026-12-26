@@ -983,7 +983,7 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     // #319: a feed into carried material outside a setup's declared stock is not verified.
     gate.add(K::CarriedStock, crate::operation::carried_problems(world));
     gate.add(K::CopiedStock, crate::setup_stock_copy::program_problems(world)); // #8078: a copy its source outgrew
-
+    gate.add(K::ProposedStock, crate::stock_proposal::program_problems(world)); // a stock that nobody stated
     // The limit check (M2.3 D), each op against the machine its own
     // setup mounts (#388): one block per machine, the program's order.
     gate.add(K::MachineLimits, mounts::machine_problems(world));
@@ -1010,6 +1010,8 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     // precedent: what the room is made of is verified now, never baked
     // into a digest).
     gate.add(K::Fixture, fixture_problems(world));
+    let in_work = crate::fixture_in_work::judge(world); // #9034: steel drawn inside the part or the whole block
+    gate.add(K::FixtureInWork, in_work.problems);
     // #321: a carried setup's fixtures against the body it is entered
     // with - workholding modelled into material the program carries in.
     crate::posting_mesh_judged::carried_clause(world, &mut gate); // #8467: one scan gives the refusals and the mesh-judged warnings.
@@ -1047,6 +1049,7 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
         crate::part_in_spindle::not_judged(world),        // #5722 the part-in-spindle contacts
         crate::fixture_struck::housing_not_judged(world), // #5775 a spindle housing
         crate::operation::feed_rating::not_judged(world), // #2725 a hole op with no tool feed
+        in_work.not_judged,                               // #9034 steel or work that is no closed mesh
     ]
     .into_iter()
     .flatten()

@@ -49,6 +49,8 @@ pub enum GateProblemKind {
     CarriedStock,
     /// #8078: a setup on an unedited copy of a stock that is larger now.
     CopiedStock,
+    /// A setup whose stock is only proposed by the window, not stated.
+    ProposedStock,
     /// M2.3 D, #388: a machine limit that the program outruns.
     MachineLimits,
     /// #2598: a hole operation that feeds above its tool's stated feed.
@@ -65,6 +67,8 @@ pub enum GateProblemKind {
     SwingStanding,
     /// M3.2 B: a live collision with the workholding.
     Fixture,
+    /// #9034: a fixture drawn inside the part or the uncut stock of its setup.
+    FixtureInWork,
     /// #321: a carried setup's fixtures against the body it is entered with.
     CarriedFixture,
     /// #8329: a fixture modelled with a gap over the one that it stands on.
@@ -88,13 +92,13 @@ pub enum GateProblemKind {
 impl GateProblemKind {
     /// Every kind, in the order of the gate's clauses (#5859 I2 pins the
     /// names and their order).
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 37] = [
         Self::ModelFidelity, Self::MissingSetup, Self::MigrationReview, Self::Waterjet, Self::ThreadCallout, Self::StockSim, Self::Plasma,
         Self::Wire, Self::SuppressedCut, Self::RotatedWcs, Self::WcsFlip, Self::OffsetRange,
         Self::PostOptions, Self::WorkholdingRpm, Self::SheetJob, Self::PartInSpindle,
-        Self::CarriedStock, Self::CopiedStock, Self::MachineLimits, Self::FeedRating, Self::SyncedFeed,
+        Self::CarriedStock, Self::CopiedStock, Self::ProposedStock, Self::MachineLimits, Self::FeedRating, Self::SyncedFeed,
         Self::ChipLoad, Self::IndexSwing, Self::SwingPivot, Self::SwingStanding,
-        Self::Fixture, Self::CarriedFixture, Self::FixtureStack, Self::Probe, Self::DoNotTouch, Self::PatternCopy, Self::ProgramPlan, Self::PostServes,
+        Self::Fixture, Self::FixtureInWork, Self::CarriedFixture, Self::FixtureStack, Self::Probe, Self::DoNotTouch, Self::PatternCopy, Self::ProgramPlan, Self::PostServes,
         Self::SharedOffsetWord, Self::EmptyProgram,
     ];
 
@@ -120,6 +124,7 @@ impl GateProblemKind {
             Self::PartInSpindle => "part_in_spindle",
             Self::CarriedStock => "carried_stock",
             Self::CopiedStock => "copied_stock",
+            Self::ProposedStock => "proposed_stock",
             Self::MachineLimits => "machine_limits",
             Self::FeedRating => "feed_rating",
             Self::SyncedFeed => "synced_feed",
@@ -128,6 +133,7 @@ impl GateProblemKind {
             Self::SwingPivot => "swing_pivot",
             Self::SwingStanding => "swing_standing",
             Self::Fixture => "fixture",
+            Self::FixtureInWork => "fixture_in_work",
             Self::CarriedFixture => "carried_fixture",
             Self::FixtureStack => "fixture_stack",
             Self::Probe => "probe",

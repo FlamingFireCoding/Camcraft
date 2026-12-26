@@ -3917,7 +3917,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #3328: the picked first and last hole.
             let holes = params.holes_in_pick_order(holes).map_err(GenError::Invalid)?;
             // #3360: the shared ring order; Auto is the old ladder.
-            let path = machining2d::bore_started(&machining2d::BoreParams {
+            // #9019: a hole whose rapid ends in stock starts above that stock.
+            let (path, over) = ls.bore(&machining2d::BoreParams {
                 links: lk,
                 holes: holes
                     .iter()
@@ -3947,7 +3948,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 helix_radius: 1.0,
                 // #2830: rings or one helix per hole.
                 strategy: *strategy,
-            }, *pass_start)?;
+            }, *pass_start, &mut verify_prior)?;
+            lk.approach.material_top = over; // read by the carried-stock note only
             (region, path)
         }
         // M2.4 C, #894: helical thread milling with a thread mill
@@ -4767,9 +4769,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     };
     match &frame {
         None => {
+            // #9000: the stock beside a region that is less than it (a Slot off the stock).
+            let outline = super::stock_top_law::outline(stock_region.as_ref(), super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets));
             let ctx = VerifyContext {
                 region: &region,
                 stock: stock_region.as_ref(),
+                stock_outline: outline.as_ref(),
                 // Only the mesh-driven kinds' laws are depth-dependent;
                 // every other op verifies against its static region,
                 // untouched.
@@ -5277,9 +5282,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 .and_then(|t| slice::project(t, FOOTPRINT_SAMPLES).ok())
                 .filter(|r| !r.is_empty());
             let cap_stock = super::stock_top_law::tilted_solid(stock_local.as_deref(), stock_fidelity_known, || stock_aabb.map(|(lo, hi)| f.local_facets(crate::geometry::cube(lo, hi).facets.as_ref())));
+            // #9000: as upright, in the plane's frame.
+            let outline = super::stock_top_law::outline(stock_region_local.as_ref(), super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t)).as_deref());
             let ctx_plane = VerifyContext {
                 region: &region,
                 stock: stock_region_local.as_ref(),
+                stock_outline: outline.as_ref(),
                 // The local facets: the path is local here, and
                 // the depth law reads the part in the same frame.
                 model: (depth_law == DepthLaw::Section).then_some(&m_gen.facets[..]),
