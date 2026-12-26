@@ -19,11 +19,15 @@ use super::{program, tmp};
 struct Drawn {
     ctx: egui::Context,
     shell: Shell,
+    /// The user closes the window in the next frame.
+    closing: bool,
+    /// When the last frame asked for the next one.
+    next: std::time::Duration,
 }
 
 impl Drawn {
     fn new(setup: Setup, picker: impl FnMut(Pick) -> Option<PathBuf> + 'static) -> Self {
-        let mut d = Self { ctx: egui::Context::default(), shell: Shell::new(setup, Box::new(picker)) };
+        let mut d = Self { ctx: egui::Context::default(), shell: Shell::new(setup, Box::new(picker)), closing: false, next: std::time::Duration::MAX };
         d.frame(Vec::new());
         d
     }
@@ -38,9 +42,13 @@ impl Drawn {
             }
         }
         let size = egui::vec2(1300.0, 1400.0);
-        let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)), events, ..Default::default() };
+        let mut input = RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)), events, ..Default::default() };
+        if std::mem::take(&mut self.closing) {
+            input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        }
         let shell = &mut self.shell;
         let mut full = self.ctx.run_ui(input, |ui| shell.draw(ui));
+        self.next = full.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         full.textures_delta.clear();
         let mut out = Vec::new();
         full.shapes.iter().for_each(|s| texts(&s.shape, &mut out));
@@ -171,7 +179,18 @@ fn the_tools_of_the_program_become_rows() {
     let mut d = Drawn::new(setup, |_| None);
     d.click("Add the tools of the program", 0);
     assert_eq!(d.shell.setup().tools, [ToolRow::numbered(1)]);
-    assert!(d.painted().contains("Added T1: state their sizes."));
+    let painted = d.painted();
+    assert!(painted.contains("Added T1: state their sizes.") && !painted.contains("T0"), "{painted}");
+    // T0 gets no row, and the page says what the check does with it.
+    std::fs::write(&d.shell.setup().program, program("T0 M6\nG0 X0.\n")).expect("written again");
+    d.click("Add the tools of the program", 0);
+    let painted = d.painted();
+    assert!(painted.contains("It calls T0, the empty spindle, which has no row"), "{painted}");
+    let sized = Setup { program: d.shell.setup().program.clone(), ..filled("window-setup-t0.nc") };
+    let mut d = Drawn::new(sized, |_| None);
+    d.click("Check", 0);
+    d.ended();
+    assert_eq!(d.shell.exit_code(), EXIT_BAD_INPUT, "the check refuses it, as the page says");
 }
 
 #[test]
@@ -213,10 +232,10 @@ fn a_file_written_after_the_check_makes_the_result_old() {
         assert!(code != EXIT_BAD_INPUT && !d.shell.stale(), "{file}: {code}");
         let text = std::fs::read_to_string(&file).expect("the file");
         std::fs::write(&file, format!("{text}\n")).expect("written again");
-        assert!(d.shell.stale(), "{file}");
-        assert_eq!(d.shell.exit_code(), EXIT_NOT_JUDGED, "{file}");
         std::thread::sleep(std::time::Duration::from_millis(520));
         assert!(d.painted().contains("A file of the setup changed"), "{file}");
+        assert!(d.shell.stale(), "{file}");
+        assert_eq!(d.shell.exit_code(), EXIT_NOT_JUDGED, "{file}");
     }
     d.click("Check", 0);
     d.ended();
@@ -234,7 +253,26 @@ fn a_file_of_a_job_directory_written_after_the_check_makes_the_result_old() {
     let mut bytes = std::fs::read(&mesh).expect("a mesh");
     bytes.push(0);
     std::fs::write(&mesh, bytes).expect("written again");
-    assert!(d.shell.stale());
+    d.closing = true;
+    d.painted();
+    assert!(d.shell.stale(), "the window looks when it closes");
+    assert_eq!(d.shell.exit_code(), EXIT_NOT_JUDGED);
+}
+
+#[test]
+fn the_files_are_looked_at_two_times_a_second_and_also_with_no_input() {
+    let look = std::time::Duration::from_millis(500);
+    let mut d = Drawn::new(filled("window-setup-looks.nc"), |_| None);
+    d.click("Check", 0);
+    d.ended();
+    let (before, from) = (d.shell.looks(), std::time::Instant::now());
+    for _ in 0..60 {
+        d.painted();
+        assert_ne!(d.shell.exit_code(), EXIT_BAD_INPUT);
+    }
+    let most = 1 + from.elapsed().as_millis() / look.as_millis();
+    assert!(u128::from(d.shell.looks() - before) <= most, "{} looks, at most {most}", d.shell.looks() - before);
+    assert!(d.next <= look, "a result asks for the next frame: {:?}", d.next);
 }
 
 #[test]

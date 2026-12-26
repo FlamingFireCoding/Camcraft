@@ -11,14 +11,16 @@ use super::Setup;
 type Stamp = (PathBuf, Option<(u64, Option<SystemTime>)>);
 
 /// The stamps of the program, the machine file, the post and the project.
-/// Of a sim job directory, each file in it. The files that a machine file
+/// Of a sim job directory (it has a `setup.json`), each file in it. The files that a machine file
 /// names in turn (a URDF model and its meshes) are not among them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Files(Vec<Stamp>);
 
 fn stamp(path: &Path, depth: u8, out: &mut Vec<Stamp>) {
     let meta = std::fs::metadata(path).ok();
-    if depth > 0 && meta.as_ref().is_some_and(std::fs::Metadata::is_dir) {
+    // Another folder, such as a wrong path, is not read: the check refuses it.
+    let job = depth == 1 || path.join("setup.json").is_file();
+    if depth > 0 && job && meta.as_ref().is_some_and(std::fs::Metadata::is_dir) {
         let mut inside: Vec<PathBuf> = std::fs::read_dir(path).into_iter().flatten().flatten().map(|e| e.path()).collect();
         inside.sort();
         inside.iter().for_each(|p| stamp(p, depth - 1, out));

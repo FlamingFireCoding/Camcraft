@@ -231,11 +231,14 @@ fn tools(ui: &mut Ui, setup: &mut Setup) {
         }
         let told = egui::Id::unique("sim-tools-told");
         if ui.add_enabled(!setup.program.trim().is_empty(), egui::Button::new("Add the tools of the program")).clicked() {
-            let says = match setup.add_program_tools() {
+            let mut says = match setup.add_program_tools() {
                 Ok(new) if new.is_empty() => "The program names no other tool.".to_owned(),
                 Ok(new) => format!("Added {}: state their sizes.", new.iter().map(|n| format!("T{n}")).collect::<Vec<_>>().join(", ")),
                 Err(why) => why,
             };
+            if setup.empties_the_spindle() {
+                says += " It calls T0, the empty spindle, which has no row: the check refuses a program that moves after it.";
+            }
             ui.data_mut(|d| d.insert_temp(told, (says, setup.program.clone(), numbers(setup))));
         }
         // It is said of this program and these rows only.

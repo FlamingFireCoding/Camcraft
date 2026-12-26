@@ -7,7 +7,7 @@
 
 use camcraft_simview::check::args::{parse, Args, Parsed};
 use camcraft_simview::check::judge;
-use camcraft_simview::setup::{Rotary, Setup, ToolRow};
+use camcraft_simview::setup::{Files, Rotary, Setup, ToolRow};
 
 use super::job::{job, tool, Job};
 use super::{program, tmp, STOCK, TOOLS};
@@ -183,4 +183,41 @@ fn a_t_inside_a_word_and_t0_are_no_tools_of_the_program() {
     assert!(s.args().expect("T5 is read").tools.contains_key(&5));
     s.tools[0].number = "TT5".to_owned();
     assert!(s.args().expect_err("two letters")[0].contains("the T number is not a whole number"));
+}
+
+#[test]
+fn a_file_written_with_the_same_size_or_in_each_field_is_another_file() {
+    let dir = std::path::Path::new(&tmp("stamps-place", "")).with_extension("stamps");
+    std::fs::create_dir_all(dir.join("meshes")).expect("a folder");
+    let file = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let folder = dir.to_string_lossy().into_owned();
+    let with = |project: String| Setup { program: file("a.nc"), machine: file("a.mch"), post: file("a.cps"), project, from_project: true, ..Setup::default() };
+    for name in ["a.nc", "a.mch", "a.cps", "a.camproj", "meshes/a.stl"] {
+        std::fs::write(file(name), "F500").expect("a file");
+    }
+    // One digit is another one, and the time is later: the size is the same.
+    let again = |name: &str| {
+        std::fs::write(file(name), "F600").expect("written again");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(file(name)).and_then(|f| f.set_modified(later)).expect("a later time");
+    };
+    for name in ["a.nc", "a.mch", "a.cps", "a.camproj"] {
+        let setup = with(file("a.camproj"));
+        let before = Files::of(&setup);
+        assert_eq!(before, Files::of(&setup));
+        std::fs::File::options().write(true).open(file(name)).and_then(|f| f.set_modified(std::time::UNIX_EPOCH)).expect("an old time");
+        let before = Files::of(&setup);
+        again(name);
+        assert_ne!(before, Files::of(&setup), "{name}");
+    }
+    // A folder that is no sim job is not read.
+    let setup = with(folder);
+    let before = Files::of(&setup);
+    again("meshes/a.stl");
+    assert_eq!(before, Files::of(&setup));
+    std::fs::write(file("setup.json"), "{}").expect("a job");
+    let before = Files::of(&setup);
+    std::fs::write(file("meshes/a.stl"), "F7000").expect("written again");
+    assert_ne!(before, Files::of(&setup), "the meshes of a job are read");
+    std::fs::remove_dir_all(&dir).expect("removed");
 }

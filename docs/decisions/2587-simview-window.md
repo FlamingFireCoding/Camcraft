@@ -228,7 +228,8 @@ Provenance: RS-274 / ISO 841 for the A axis; the textbook rotation about X.
   project's, with no word about it.
 - **No size is guessed.** "Add the tools of the program" adds a row for each T
   number. The sizes in the comments of a program are free text, and are not
-  read.
+  read. `T0` is the empty spindle and gets no row. The check refuses a program
+  that moves after it, and the page says so.
 - **Millimetres only**, as on the command line. The page says so.
 - **One check at a time.** A check cannot be stopped, so "Check" waits for the
   one that runs.
@@ -236,7 +237,8 @@ Provenance: RS-274 / ISO 841 for the A axis; the textbook rotation about X.
   window says so, and the exit code is 3 until the setup is checked or is the
   same again. The same is true when the program, the machine file, the post, the
   project or a file of a sim job directory is written again: the window compares
-  the size and the time of the last write. Not compared: a URDF model and its
+  the size and the time of the last write, two times each second and when it
+  closes. Not compared: a URDF model and its
   meshes, which the machine file names, and the files that a project reads.
 - **The list of what stopped the check** is read again at each change of the
   setup, so a corrected field leaves it.

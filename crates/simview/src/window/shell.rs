@@ -46,7 +46,7 @@ enum Page {
     Result,
 }
 
-/// How often the window looks at the files of a checked setup while it draws.
+/// How often the window looks at the files of a checked setup.
 const LOOK: Duration = Duration::from_millis(500);
 
 /// A check that was started: its window, and the setup and the files it was
@@ -56,7 +56,20 @@ struct Checked {
     files: Files,
     /// The last look at the files, and whether one was written again.
     look: (Instant, bool),
+    /// How often it looked; tests read it.
+    looks: u32,
     window: Window,
+}
+
+impl Checked {
+    /// Look at the files when the last look is old, or `now`. A frame must
+    /// not read them: programs are often on a network drive.
+    fn look(&mut self, now: bool) {
+        if now || self.look.0.elapsed() >= LOOK {
+            self.look = (Instant::now(), Files::of(&self.setup) != self.files);
+            self.looks += 1;
+        }
+    }
 }
 
 pub struct Shell {
@@ -88,11 +101,17 @@ impl Shell {
         self.checked.as_ref().map(|c| &c.window)
     }
 
-    /// Whether the setup, or a file it names, is another one than the last
-    /// check was started with.
+    /// Whether the setup, or a file it names at the last look, is another one
+    /// than the last check was started with.
     #[must_use]
     pub fn stale(&self) -> bool {
-        self.checked.as_ref().is_some_and(|c| c.setup != self.setup || Files::of(&c.setup) != c.files)
+        self.checked.as_ref().is_some_and(|c| c.setup != self.setup || c.look.1)
+    }
+
+    /// How often the window looked at the files of the last check.
+    #[must_use]
+    pub fn looks(&self) -> u32 {
+        self.checked.as_ref().map_or(0, |c| c.looks)
     }
 
     /// The exit code when the window closes: the check's, and "not judged"
@@ -114,7 +133,7 @@ impl Shell {
                 // Before the check reads them: a write during the check makes its result old.
                 let files = Files::of(&self.setup);
                 let window = Window::new(a.program.clone(), Job::spawn(move || load(&a)));
-                self.checked = Some(Checked { setup: self.setup.clone(), files, look: (Instant::now(), false), window });
+                self.checked = Some(Checked { setup: self.setup.clone(), files, look: (Instant::now(), false), looks: 0, window });
                 self.page = Page::Result;
             }
             Err(problems) => {
@@ -125,6 +144,13 @@ impl Shell {
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
+        // The exit code is of the files as they stand when the window closes.
+        let closing = ui.ctx().input(|i| i.viewport().close_requested());
+        if let Some(c) = &mut self.checked {
+            c.look(closing);
+            // A result is on the screen: look again also when nobody moves the mouse.
+            ui.ctx().request_repaint_after(LOOK);
+        }
         egui::Panel::top("sim-pages").show(ui, |ui| self.bar(ui));
         match (self.page, &mut self.checked) {
             (Page::Result, Some(checked)) => checked.window.draw(ui),
@@ -141,13 +167,10 @@ impl Shell {
     }
 
     /// Why the result on the page is an old one.
-    fn old(&mut self) -> Option<&'static str> {
-        let c = self.checked.as_mut()?;
+    fn old(&self) -> Option<&'static str> {
+        let c = self.checked.as_ref()?;
         if c.setup != self.setup {
             return Some("The setup changed: the result is of the setup before. Press Check.");
-        }
-        if c.look.0.elapsed() >= LOOK {
-            c.look = (Instant::now(), Files::of(&c.setup) != c.files);
         }
         c.look.1.then_some("A file of the setup changed: the result is of the file before. Press Check.")
     }

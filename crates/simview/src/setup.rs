@@ -202,9 +202,16 @@ impl Setup {
         let path = self.program.trim();
         let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
         let have: Vec<u32> = self.tools.iter().filter_map(|t| t_number(&t.number)).collect();
-        let new: Vec<u32> = crate::check::program::tool_numbers(&text).into_iter().filter(|n| !have.contains(n)).collect();
+        let new: Vec<u32> = crate::check::program::tool_numbers(&text).into_iter().filter(|n| *n > 0 && !have.contains(n)).collect();
         self.tools.extend(new.iter().map(|n| ToolRow::numbered(*n)));
         Ok(new)
+    }
+
+    /// Whether the program calls `T0`, the empty spindle. It gets no row, and
+    /// the check refuses a move after it.
+    #[must_use]
+    pub fn empties_the_spindle(&self) -> bool {
+        std::fs::read_to_string(self.program.trim()).is_ok_and(|text| crate::check::program::tool_numbers(&text).contains(&0))
     }
 
     /// The words that `camcraft-sim check` takes for this page.
