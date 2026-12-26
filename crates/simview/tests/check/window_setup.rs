@@ -260,7 +260,7 @@ fn a_file_of_a_job_directory_written_after_the_check_makes_the_result_old() {
 }
 
 #[test]
-fn the_files_are_looked_at_two_times_a_second_and_also_with_no_input() {
+fn the_files_are_looked_at_two_times_a_second_at_most() {
     let look = std::time::Duration::from_millis(500);
     let mut d = Drawn::new(filled("window-setup-looks.nc"), |_| None);
     d.click("Check", 0);
@@ -272,7 +272,26 @@ fn the_files_are_looked_at_two_times_a_second_and_also_with_no_input() {
     }
     let most = 1 + from.elapsed().as_millis() / look.as_millis();
     assert!(u128::from(d.shell.looks() - before) <= most, "{} looks, at most {most}", d.shell.looks() - before);
-    assert!(d.next <= look, "a result asks for the next frame: {:?}", d.next);
+}
+
+#[test]
+fn a_result_asks_for_the_next_look_when_nothing_moves() {
+    let settled = |d: &mut Drawn| {
+        // The pointer leaves, and what moves on the page comes to rest.
+        d.frame(vec![Event::PointerGone]);
+        (0..200).map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            d.painted();
+            d.next
+        }).last().expect("frames")
+    };
+    // This program does not read, so its result has no picture that asks for frames itself.
+    let mut d = Drawn::new(Setup { program: "/no/such/file.nc".to_owned(), ..filled("window-setup-rest.nc") }, |_| None);
+    let look = std::time::Duration::from_millis(500);
+    assert!(settled(&mut d) > look, "with no check the window rests: {:?}", d.next);
+    d.click("Check", 0);
+    d.ended();
+    assert!(settled(&mut d) <= look, "{:?}", d.next);
 }
 
 #[test]
