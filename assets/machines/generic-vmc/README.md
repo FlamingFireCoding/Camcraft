@@ -40,23 +40,35 @@ sits one folder up and points here through its `urdf.file`).
 
 ## Poses and limits
 
-The modeled pose (all joints 0) is the machine's home end: saddle snug
-against the column way-rails, table at the -X end of its slide, head at
-the top of the Z stroke (machine Z0 = top of travel, `safe_retract 0.0`).
-At home the spindle axis (x 0, y 92) sits over the table with a ~440 mm
-overhang from the column face, as on a real VMC. Every stroke is
-single-direction from its home end; the `.mch` joint `zero` values place
-machine X0/Y0 at mid-stroke (635 mm / 254 mm), so the default work origin
-sits mid-slide and the whole `-L..L` program band is realizable. Setups
-that move the work origin change the `zero` values (or the WCS), and the
-sim refuses physically-unreachable moves as mechanical limits, like a
-real machine.
+The modeled pose (all joints 0) is the home end of each slide: the saddle
+is at the column way-rails, the table is at one end of its slide, and the
+head is at the top of the Z stroke (machine Z0 = top of travel,
+`safe_retract 0.0`). The spindle axis is about 440 mm from the column face.
+
+The meshes have the column on the -Y side. The `.mch` turns the model by 180
+degrees about Z (`root_frame`), so in the simulator the column is at +Y and
+the operator is at -Y, as on a real mill with one column. The tool goes to +Y
+when it goes to the column.
+
+Each stroke goes in one direction from its home end. The `.mch` joint `zero`
+values (635 mm and 254 mm) put machine X0 Y0 at mid-stroke. The joints permit
+X -635 to 635, Y -254 to 254 and Z -635 to 0. That is half of the `travel` in
+the `.mch`: `travel` holds each program that is as long as the slide, whatever
+its zero is, and the joints hold the real stops. The simulator refuses a move
+past a stop as a mechanical limit. With another place of the work, change the
+work offset (`--wcs`).
 
 Collision facts (computed, at the modeled extreme poses): the saddle
 sweeps its full 508 mm stroke clear of the column rails by 12 mm and
 stays on its ways; the table keeps at least 850 mm of rail engagement
 through its 1270 mm stroke; the spindle nose at Z -635 reaches 170 mm
 below the table top (775 mm); the head bottom at Z -635 stays 90 mm
-above the table top. Tool coverage: the spindle axis sweeps the table
-over 350 of its 400 mm Y width and 1270 of its 1600 mm X length — the
-rest is overhang space for clamps and fixtures, as on real machines.
+above the table top. Tool coverage: the spindle axis
+goes over 1270 of the 1600 mm of table X, and over 350 of the 400 mm of table
+Y. The strip that it does not reach is the 50 mm on the operator side. At X0
+Y0 the tool is 96 mm from the column-side edge, and the Y stroke goes 158 mm
+past that edge.
+
+The table mesh has its T-slots, so it is not convex. The simulator proves a
+hit only between convex bodies: a tool that goes into the table gives "NOT
+JUDGED", not "FAIL" and not a pass.

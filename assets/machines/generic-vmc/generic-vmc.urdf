@@ -9,23 +9,22 @@
      architecture common to vertical machining centres. Every dimension is
      the author's own choice.
 
-     Frames: the bed link frame is the machine world origin; the modeled
-     pose is X0 Y0 Z0 (machine zero). Lengths are metres (URDF law); the
-     STL meshes are millimetres, hence scale 0.001. No link or joint has
-     an origin tag, so each mesh sits in world coordinates at machine
-     zero.
+     Frames: the modeled pose has each joint at 0 (its home end). Lengths
+     are metres (URDF law); the STL meshes are millimetres, hence scale
+     0.001. No link or joint has an origin tag, so each mesh is in the
+     frame of the bed link. In that frame the column is on the -Y side.
+     The .mch turns the bed by 180 degrees about Z ("root_frame"), so
+     that in the machine frame the column is on the +Y side, and the
+     operator is on the -Y side.
 
-     Axis sense: joint values are machine coordinates; every stroke is
-     single-direction from its home end (the modeled pose), as on a real
-     machine: X sweeps the table from its -X end, Y sweeps the saddle
-     forward off the column, Z descends from the top of travel (Z0 =
-     safe_retract 0.0). A positive program X or Y moves the tool with
-     the work, so the X and Y joint axes point WITH the table motion
-     here. The .mch joint "zero" values place machine X0/Y0 mid-stroke,
-     so the default work origin sits mid-slide and the full program band
-     is realizable; the sim refuses moves past a joint <limit> as
-     mechanical limits, exactly as a real machine does when the work
-     origin sits off-centre on the slide.
+     Axis sense: each stroke goes in one direction from its home end. In
+     the machine frame, a positive x_table moves the table to -X and a
+     positive y_saddle moves the saddle to -Y, so the tool goes to +X and
+     +Y of the work (ISO 841); the .mch states "sign" 1 for the two. Z
+     goes down from the top of travel (Z0 = safe_retract 0.0). The .mch
+     joint "zero" values put machine X0 Y0 at mid-stroke: the joints
+     permit X -635 to 635, Y -254 to 254 and Z -635 to 0. The simulator
+     refuses a move past a joint <limit> as a mechanical limit.
 
      Detail parts (way rails, servo housings, pendant, ballscrew nut
      housing, spindle flange and nose) only touch their carrier body at
