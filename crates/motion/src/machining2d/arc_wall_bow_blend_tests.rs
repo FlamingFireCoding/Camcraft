@@ -93,10 +93,16 @@ fn params(diameter: f64, leave: f64, blend: bool) -> PocketParams {
 /// `pass` posted by the pocket emitter as an Offset ring in `area`, after
 /// a first pass of one short line in the middle of it.
 fn emit(pass: &[Point2], area: &Region, pp: &PocketParams) -> Toolpath {
+    emit_in(pass, area, pp, None)
+}
+
+/// [`emit`] with a cleared entry area: the first point of each pass is
+/// then an approach, and the fit starts at the second.
+fn emit_in(pass: &[Point2], area: &Region, pp: &PocketParams, entry_area: Option<&Region>) -> Toolpath {
     let first = vec![p(4.0, 4.0), p(5.0, 4.0)];
     let walks = PocketWalks {
         center: area,
-        entry_area: None,
+        entry_area,
         links_center: area,
         strategy: PocketStrategy::OffsetRings,
         passes: vec![first, pass.to_vec()],
@@ -203,4 +209,21 @@ fn the_pocket_emitter_reads_the_join_at_the_tool_radius() {
     assert!(note(&wide, ", 2 could not be proved inside the cutter-centre area").is_some(), "{:?}", wide.notes);
     let narrow = emit(&pass, &area, &params(36.0, 0.0, false));
     assert_eq!(note(&narrow, "could not be proved"), None, "{:?}", narrow.notes);
+}
+
+// Behind an approach line the fit starts at the ring's first vertex and
+// reads it as the ring's seam, which has no corner. The walk has one
+// there: the approach arrives across the ring. It is judged as any
+// corner, as on a ring whose arcs are kept.
+#[test]
+fn the_vertex_where_an_approach_line_meets_a_walked_ring_is_still_a_corner() {
+    let (round, area) = ring(99);
+    let mut pass = vec![p(10.0, 0.0)];
+    pass.extend_from_slice(&round);
+    for leave in [0.0, 0.02] {
+        let path = emit_in(&pass, &area, &params(3.0, leave, true), Some(&area));
+        let counted: Vec<&String> = path.notes.iter().filter(|n| n.starts_with("turn blends")).collect();
+        assert!(counted.len() == 1 && counted[0].contains(" of 1 pass corner(s) "), "leave {leave}: {counted:?}");
+        assert_eq!(note(&path, "could not be proved").is_some(), leave < 0.02, "leave {leave}: {:?}", path.notes);
+    }
 }
