@@ -121,6 +121,30 @@ fn a_machine_with_no_work_position_is_named_and_not_drawn() {
     assert_eq!(steel(&window), [0; 4]);
 }
 
+/// Whether the button `label` is off, as a screen reader is told.
+fn off(ctx: &egui::Context, window: &mut Window, label: &str) -> bool {
+    ctx.enable_accesskit();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 750.0));
+    let mut full = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| window.draw(ui));
+    full.textures_delta.clear();
+    let update = full.platform_output.accesskit_update.expect("the tree for a screen reader");
+    let (_, node) = update.nodes.iter().find(|(_, n)| n.label() == Some(label)).unwrap_or_else(|| panic!("no {label:?}"));
+    node.is_disabled()
+}
+
+#[test]
+fn each_step_poses_the_machine_one_time() {
+    let (ctx, mut window) = open(loaded("machine-poses.nc", ""));
+    drawn(&ctx, &mut window, 0);
+    let first = playback(&window).machine_poses();
+    // While the stock is being cut, the playhead and the picture are at two places.
+    for at in 1..=4 {
+        button(&ctx, &mut window, "Step forward");
+        drawn(&ctx, &mut window, at);
+        assert_eq!(playback(&window).machine_poses() - first, at as u32, "after step {at}");
+    }
+}
+
 #[test]
 fn a_tool_with_no_stated_length_has_no_machine_to_fit() {
     let (nc, post, mch) = (tmp("machine-no-length.nc", &program("")), at("assets/posts/fanuc.cps"), tree_mch());
@@ -130,7 +154,8 @@ fn a_tool_with_no_stated_length_has_no_machine_to_fit() {
     drawn(&ctx, &mut window, 0);
     let eye = window.camera();
     button(&ctx, &mut window, "Fit machine");
-    assert_eq!(window.camera(), eye, "the button is off");
+    assert_eq!(window.camera(), eye, "the view stays");
+    assert!(off(&ctx, &mut window, "Fit machine") && !off(&ctx, &mut window, "Fit view"));
     let painted = words(&ctx, &mut window);
     assert!(painted.contains("The machine does not pose here: the whole length of this tool is not stated"), "{painted}");
 }

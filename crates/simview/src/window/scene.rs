@@ -106,8 +106,9 @@ fn controls(ui: &mut Ui, playback: &mut Playback, scene: &mut Scene) {
             scene.camera = None;
         }
         if playback.machine().is_ok() {
-            // A machine that has no pose here has no box to fit; the pane says why.
-            let posed = !scene.no_machine && playback.machine_at(playback.transport.at(), playback.transport.frac()).is_ok();
+            // A machine that has no pose has no box to fit; the pane says why. The picture tells it:
+            // a pose at the playhead, asked for here, would replace the pose of the cut stock.
+            let posed = !scene.no_machine && scene.picture().is_none_or(|p| p.machine.is_some());
             if ui.add_enabled(posed, egui::Button::new("Fit machine")).clicked() {
                 scene.fit_machine = true;
             }
