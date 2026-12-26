@@ -268,7 +268,7 @@ fn fields_at(ui: &mut Ui, state: &mut State, tab: usize) {
         op_src: &draft_src,
         picks: &picks,
         spacing_note: &spacing_note,
-        face_stepover: if tab == SEC_PASSES { super::face_start_rows::used_stepover(state) } else { None },
+        face_stepover: if tab == SEC_PASSES { super::face_start_rows::used_stepover(state, u) } else { None },
         session: state.session_prefs.clone(),
     };
     let (world, params) = (&state.world, &mut state.op_ui.params);

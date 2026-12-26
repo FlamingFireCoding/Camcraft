@@ -12,8 +12,9 @@
 
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::geo2d::{Loop, Point2, Region};
-use camcraft_motion::machining2d::{EXIT_STEPOVER_NOTE, FaceHoles, FaceKeep, FaceParams, GenError, face_flat_rest, face_over, face_picked};
+use camcraft_motion::machining2d::{EXIT_STEPOVER_NOTE, FaceHoles, FaceKeep, FaceParams, GenError, exit_stepover_in, face_flat_rest, face_over, face_picked};
 use camcraft_motion::path_picks::{PathPick, PathPicks};
+use camcraft_motion::units::Unit;
 
 const CUT_Z: f64 = -2.0;
 
@@ -51,7 +52,7 @@ fn picks(start: (f64, f64), exit: (f64, f64)) -> PathPicks {
 }
 
 fn run(region: &Region, p: &FaceParams, k: &PathPicks) -> Result<Toolpath, GenError> {
-    face_picked(region, p, 0.0, None, None, k)
+    face_picked(region, p, 0.0, None, None, k, Unit::Millimeters)
 }
 
 /// The Y of the rows in cut order.
@@ -143,6 +144,7 @@ fn an_exit_that_no_smaller_stepover_reaches_is_refused_as_before() {
         let ex = if count == "1 row" { -19.0 } else { 19.0 };
         let e = why(run(&plate(h), &p(typed), &picks((-19.0, -h), (ex, h))));
         assert!(e.contains("the exit point is nearest the other side") && e.contains(count) && e.contains("clear the exit point"), "{h}: {e}");
+        assert!(e.contains("start at the other corner of the first row"), "names the start corner as a way out: {e}");
     }
     // 100,000 steps are the most of one face: there is no room for one more.
     let e = why(run(&plate(156.0), &p(0.0015), &picks((-19.0, -78.0), (-19.0, 78.0))));
@@ -155,13 +157,85 @@ fn an_exit_that_no_smaller_stepover_reaches_is_refused_as_before() {
     assert!(why(run(&plate(20.0), &p(3.0), &two)).contains("one start point"));
 }
 
+/// The posting lattice is 0.001 mm: a pitch just over it cuts, one just
+/// under it does not. Two rows `gap` apart take a third one between them.
+#[test]
+fn the_smallest_pitch_is_the_posting_lattice() {
+    let at = |pitch: f64| {
+        let h = 6.0 + 2.0 * pitch;
+        run(&plate(h), &p(3.0), &picks((-19.0, -h), (19.0, h)))
+    };
+    let t = at(0.00101).expect("a pitch over the lattice is cut");
+    assert_eq!(rows(&t).len(), 3, "{:?}", rows(&t));
+    assert!(at(0.00099).is_err(), "a pitch under the lattice is refused");
+}
+
+/// The note gives the two lengths in the unit of the document, with as many
+/// decimals as tell them apart and hold a small one.
+#[test]
+fn the_note_tells_the_two_stepovers_apart_in_the_unit_of_the_document() {
+    for (h, typed, unit, says) in [
+        (20.0, 3.0, Unit::Millimeters, "typed 3.000 mm, used 2.333 mm - 6 rows"),
+        (20.0, 3.0, Unit::Inches, "typed 0.11811 in, used 0.09186 in - 6 rows"),
+        (20.0, 0.06, Unit::Millimeters, "typed 0.0600 mm, used 0.0596 mm - 235 rows"),
+        (6.003, 3.0, Unit::Millimeters, "typed 3.0000 mm, used 0.0015 mm - 2 rows"),
+        (6.003, 3.0, Unit::Inches, "typed 0.118110 in, used 0.000059 in - 2 rows"),
+    ] {
+        let t = [-19.0, 19.0].map(|x| face_picked(&plate(h), &p(typed), 0.0, None, None, &picks((-19.0, -h), (x, h)), unit).expect("cut"));
+        let note = t.iter().find_map(stepover_note).expect("one of the two sides takes one more row");
+        assert!(note.contains(says), "{h} at {typed}: {note}");
+        assert_eq!(exit_stepover_in(note, typed, unit).as_ref(), Some(note), "as it stands in its own unit");
+    }
+}
+
+/// A page can show another unit than the path was generated in.
+#[test]
+fn the_note_is_given_again_in_the_unit_of_the_page() {
+    let mm = format!("{EXIT_STEPOVER_NOTE}typed 3.000 mm, used 2.800 mm - 20 rows end on the other side, 21 rows end on the exit point's side");
+    let inch = format!("{EXIT_STEPOVER_NOTE}typed 0.11811 in, used 0.11024 in - 20 rows end on the other side, 21 rows end on the exit point's side");
+    assert_eq!(exit_stepover_in(&mm, 3.0, Unit::Inches), Some(inch.clone()));
+    assert_eq!(exit_stepover_in(&inch, 3.0, Unit::Millimeters), Some(mm));
+    assert_eq!(exit_stepover_in("facing rows lifted", 3.0, Unit::Inches), None);
+}
+
+/// An exit on the first row's edge has its own note. It stays beside the
+/// note about the stepover.
+#[test]
+fn an_exit_beside_the_first_row_keeps_its_note_beside_the_stepover_note() {
+    let t = run(&plate(20.0), &p(3.0), &picks((-19.0, -9.5), (19.0, -9.5))).expect("one more row");
+    assert!(stepover_note(&t).is_some(), "{:?}", t.notes);
+    assert!(t.notes.iter().any(|n| n.starts_with("the exit point is nearest the first row")), "{:?}", t.notes);
+}
+
+/// The new inner rows can meet a strip between two holes that the typed rows
+/// miss: the refusal says that the exit point made the row.
+#[test]
+fn a_strip_between_two_holes_that_only_the_new_row_meets_names_the_exit_point() {
+    let hole = |x0: f64, x1: f64, y0: f64| {
+        let mut l = rect(x0, y0, x1, y0 + 1.0).points().to_vec();
+        l.reverse();
+        Loop::new(l).unwrap()
+    };
+    let with = |y0| Region::new(vec![rect(-20.0, -10.0, 20.0, 10.0), hole(-5.0, -1.0, y0), hole(1.0, 5.0, y0)]).unwrap();
+    let k = picks((-19.0, -9.5), (19.0, 9.5));
+    // The typed rows stand at Y -1 and 2, the new ones have one at Y 0.
+    assert!(run(&with(-0.5), &p(3.0), &PathPicks::default()).is_ok(), "the typed rows miss the strip");
+    let e = run(&with(-0.5), &p(3.0), &k).expect_err("the strip").to_string();
+    assert!(e.contains("two holes stand") && e.contains("clear the exit point"), "{e}");
+    // A strip on the first row is refused with and without the exit point.
+    for k in [&PathPicks::default(), &k] {
+        let e = run(&with(-7.5), &p(3.0), k).expect_err("the strip").to_string();
+        assert!(e.contains("two holes stand") && !e.contains("exit point"), "{e}");
+    }
+}
+
 #[test]
 fn a_blocked_last_row_is_still_refused_by_name() {
     // One more row stands at the same edge: the item takes it too.
     let ko = Region::new(vec![rect(-30.0, 6.0, 30.0, 8.0)]).unwrap();
     let at = |_z: f64| Ok(ko.clone());
     let keep = FaceKeep { names: "Clamp".to_owned(), at: &at };
-    let e = face_picked(&plate(20.0), &p(3.0), 0.0, None, Some(&keep), &picks((-19.0, -9.5), (19.0, 9.5))).expect_err("blocked");
+    let e = face_picked(&plate(20.0), &p(3.0), 0.0, None, Some(&keep), &picks((-19.0, -9.5), (19.0, 9.5)), Unit::Millimeters).expect_err("blocked");
     assert!(e.to_string().contains("the exit point is blocked"), "{e}");
 }
 

@@ -92,7 +92,7 @@ pub(super) fn face_rows(lo: f64, hi: f64, p: &FaceParams) -> Result<Vec<f64>, Ge
 /// frame of `lo..hi`.
 pub(super) fn picked_rows(bounds: (Point2, Point2), p: &FaceParams, picks: &PathPicks) -> Result<Vec<f64>, GenError> {
     let mut ys = face_rows(bounds.0.y, bounds.1.y, p)?;
-    super::face_raster::reach(picks, bounds, &mut ys, p)?;
+    super::face_raster::reach(picks, bounds, &mut ys, p, crate::units::Unit::Millimeters)?; // its note is not read
     Ok(ys)
 }
 

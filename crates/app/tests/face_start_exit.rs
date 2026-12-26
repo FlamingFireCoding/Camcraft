@@ -10,6 +10,8 @@
 //! app::mcp (edit).
 
 mod common;
+#[path = "face_start_exit/open_boundary.rs"]
+mod open_boundary;
 
 use camcraft_app::cl::{MoveKind, Toolpath};
 use camcraft_app::commands::{AddTool, CreateOperation, EditOperationParams, GenerateOperation, History, SetStock};
@@ -140,6 +142,16 @@ fn an_exit_the_rows_cannot_reach_takes_one_more_row_and_says_both_stepovers() {
         assert!(note.contains(&format!("typed {stepover:.3} mm")) && note.contains(used), "{note}");
         assert_eq!(params_of(&world), face_op(stepover, start, Some(other)), "the typed stepover stays in the operation");
     }
+}
+
+/// #8124: a document in inches says both stepovers in inches.
+#[test]
+fn an_inch_document_says_both_stepovers_in_inches() {
+    let (world, mut h) = job();
+    h.execute(&world, camcraft_app::commands::SetUnits::new(&world, camcraft_app::units::Unit::Inches).expect("units"));
+    h.execute(&world, CreateOperation::new(&world, "Op1", "T", SrcRef::Stock, face_op(6.0, Some((-29.0, -19.0)), Some((29.0, 19.0)))).expect("create"));
+    let t = generate(&world, &mut h);
+    assert!(stepover_note(&t).is_some_and(|n| n.contains("typed 0.23622 in, used 0.19685 in")), "{:?}", t.notes);
 }
 
 /// A face of one row has no row count to change: the refusal stays (#8124).

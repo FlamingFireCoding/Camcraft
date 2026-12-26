@@ -6,9 +6,9 @@
 use egui::Ui;
 
 use camcraft_app::geo2d::Point2;
-use camcraft_app::machining2d::EXIT_STEPOVER_NOTE;
+use camcraft_app::machining2d::exit_stepover_in;
 use camcraft_app::model;
-use camcraft_app::operation::OpParams;
+use camcraft_app::operation::{self, OpParams, OpStatus};
 use camcraft_app::path_picks::PathPicks;
 use camcraft_app::units::Unit;
 
@@ -27,18 +27,16 @@ pub(super) struct FaceAuto {
 }
 
 /// #8124: the note of the current path that its rows stand at a smaller
-/// stepover than the typed one, to reach the exit point. `None` while the
-/// page has edits or the path is not current: the number is of that path.
-pub(super) fn used_stepover(state: &State) -> Option<String> {
-    use crate::operation_state::{OperationState, Word};
-    let OpParams::Face { .. } = &state.op_ui.params else { return None };
+/// stepover than the typed one, to reach the exit point, in the unit `u` of
+/// the page. `None` while the page has an edit, of any of its fields, or the
+/// path is not current: the number is of that path. The state word is not
+/// asked: "Suppressed" and "Refused" hide that a path is stale.
+pub(super) fn used_stepover(state: &State, u: Unit) -> Option<String> {
+    let OpParams::Face { stepover, .. } = &state.op_ui.params else { return None };
     let e = model::find_by_name(&state.world, &state.op_ui.name)?;
-    let note = model::with_toolpath(&state.world, &e, |t| {
-        t.path.notes.iter().find(|n| n.starts_with(EXIT_STEPOVER_NOTE)).cloned()
-    })??;
-    let same = model::operation_of(&state.world, &e)?.params == state.op_ui.params;
-    let old = matches!(OperationState::read(state, &e).word, Word::Never | Word::Stale | Word::Failed);
-    (same && !old).then_some(note)
+    let note = model::with_toolpath(&state.world, &e, |t| t.path.notes.iter().find_map(|n| exit_stepover_in(n, *stepover, u)))??;
+    let current = operation::status_of(&state.world, &e) == OpStatus::Ok;
+    (current && !state.has_page_edits()).then_some(note)
 }
 
 fn x_side(x: f64, lo: f64, hi: f64) -> &'static str {

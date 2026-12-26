@@ -9,6 +9,7 @@
 use camcraft_motion::cl::{text::to_text, MoveKind, Toolpath};
 use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::machining2d::{face_over, face_picked, FaceHoles, FaceKeep, FaceParams, GenError};
+use camcraft_motion::units::Unit;
 use camcraft_motion::path_picks::{PathPick, PathPicks};
 
 const CUT_Z: f64 = -2.0;
@@ -54,7 +55,7 @@ fn picks(start: Option<(f64, f64)>, exit: Option<(f64, f64)>) -> PathPicks {
 }
 
 fn run(region: &Region, p: &FaceParams, k: &PathPicks) -> Result<Toolpath, GenError> {
-    face_picked(region, p, 0.0, None, None, k)
+    face_picked(region, p, 0.0, None, None, k, Unit::Millimeters)
 }
 
 /// Where the first plunge lands.
@@ -245,7 +246,7 @@ fn the_holes_bound_the_same_row_pieces_from_every_corner() {
 
 #[test]
 fn the_lead_runs_on_along_the_picked_first_row() {
-    let t = face_picked(&plate(), &p(3.0), 5.0, None, None, &picks(Some((19.0, 9.5)), None)).expect("led");
+    let t = face_picked(&plate(), &p(3.0), 5.0, None, None, &picks(Some((19.0, 9.5)), None), Unit::Millimeters).expect("led");
     assert_eq!(entry(&t), (28.0, 7.0), "the entry stands the lead farther out, on the first row");
 }
 
@@ -263,7 +264,7 @@ fn a_pick_no_planner_can_read_is_refused() {
 fn kept(ko: &Region, k: &PathPicks) -> Result<Toolpath, GenError> {
     let at = |_z: f64| Ok(ko.clone());
     let keep = FaceKeep { names: "Clamp".to_owned(), at: &at };
-    face_picked(&plate(), &p(3.0), 0.0, None, Some(&keep), k)
+    face_picked(&plate(), &p(3.0), 0.0, None, Some(&keep), k, Unit::Millimeters)
 }
 
 /// #3326 review: the picks are judged on the rows that are cut. A keep-out
