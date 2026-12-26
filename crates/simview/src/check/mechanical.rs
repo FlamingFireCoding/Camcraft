@@ -3,8 +3,9 @@
 //! (work position + origin, with the gauge line one tool length over the
 //! tip, #9060) and each driven joint must stay inside its
 //! URDF `<limit>`. A move past a stop fails with its NC line; nothing is
-//! clamped. With no known tool length Z is not judged, and a section at an
-//! A index is not judged. Each joint is driven by one program axis (its
+//! clamped. With no known tool length the nose is at the tip or higher: a Z that a reference
+//! move states is judged, a tip past a stop that a longer tool is only farther past fails, and
+//! each other Z is not judged. A section at an A index is not judged. Each joint is driven by one program axis (its
 //! value is the joint zero plus the sign times the axis), so along a move
 //! it is extreme at an end or, on an arc, at a quarter point that the sweep
 //! passes: those points are judged, exactly. The `.mch` travel stays the
@@ -32,6 +33,17 @@ fn excess(f: &LimitFinding) -> f64 {
     (f.lower - f.joint_value).max(f.joint_value - f.upper)
 }
 
+/// What the Z of a point says of the spindle nose.
+#[derive(Clone, Copy, PartialEq)]
+enum Nose {
+    /// It is there.
+    There,
+    /// It is there or higher: the tip of a tool with no known length.
+    Higher,
+    /// Nothing: a quarter point of an arc between the two.
+    Unknown,
+}
+
 /// Judge each move of each section whose origin is given against the
 /// URDF stops of `m`.
 pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
@@ -54,9 +66,9 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
         let o = [o[0], o[1], o[2] + lift.unwrap_or(0.0)];
         if lift.is_none() {
             left_out = true;
-            report.not_judged(CHECK, &format!("lines {first}-{last}: {}; Z is not judged", gauge::unknown(s.tool)));
+            report.not_judged(CHECK, &format!("lines {first}-{last}: {}; a Z inside the stops is not judged", gauge::unknown(s.tool)));
         }
-        for ((mv, line), skip) in s.moves.iter().zip(&s.lines).zip(&s.skip) {
+        for (((mv, line), skip), stated) in s.moves.iter().zip(&s.lines).zip(&s.skip).zip(&s.gauge) {
             if *skip {
                 continue;
             }
@@ -64,29 +76,43 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
             // The worst finding of the move: the extreme point farthest
             // past a stop. A chord stops short of an arc's bulge, so the
             // quarter points are read, not samples along the chords.
-            let mut worst: Option<(LimitFinding, [f64; 3])> = None;
-            for p in move_extremes(mv) {
-                let at = [p.x + o[0], p.y + o[1], p.z + o[2]];
-                let values: Vec<(&str, f64)> = u
-                    .letters
-                    .iter()
-                    .map(|l| (l.as_str(), urdf::program_axis(l).and_then(|k| at.get(k).copied()).unwrap_or(0.0)))
-                    .collect();
-                let findings = match u.model.limit_findings(&values) {
-                    Ok(f) => f,
-                    Err(e) => return report.not_judged(CHECK, &format!("line {line}: {e}")),
+            let mut worst: Option<(LimitFinding, [f64; 3], Nose)> = None;
+            for (i, p) in move_extremes(mv).into_iter().enumerate() {
+                // The two ends come first, then the quarter points.
+                let nose = match (lift, i, stated) {
+                    (Some(_), ..) | (None, 0, [true, _]) | (None, 1, [_, true]) | (None, _, [true, true]) => Nose::There,
+                    (None, 0 | 1, _) | (None, _, [false, false]) => Nose::Higher,
+                    _ => Nose::Unknown,
                 };
-                for f in findings.into_iter().filter(|f| lift.is_some() || urdf::program_axis(&f.axis) != Some(2)) {
-                    if worst.as_ref().is_none_or(|(w, _)| excess(&f) > excess(w)) {
-                        worst = Some((f, at));
+                let at = [p.x + o[0], p.y + o[1], p.z + o[2]];
+                let pose = |at: [f64; 3]| {
+                    let values: Vec<(&str, f64)> = u
+                        .letters
+                        .iter()
+                        .map(|l| (l.as_str(), urdf::program_axis(l).and_then(|k| at.get(k).copied()).unwrap_or(0.0)))
+                        .collect();
+                    u.model.limit_findings(&values)
+                };
+                // The findings with the nose 1 mm higher show which stop is ahead of a longer tool.
+                let (findings, higher) = match (pose(at), pose([at[0], at[1], at[2] + 1.0])) {
+                    (Ok(f), Ok(h)) => (f, h),
+                    (Err(e), _) | (_, Err(e)) => return report.not_judged(CHECK, &format!("line {line}: {e}")),
+                };
+                for f in findings {
+                    let sure = urdf::program_axis(&f.axis) != Some(2)
+                        || nose == Nose::There
+                        || nose == Nose::Higher && higher.iter().any(|h| h.joint == f.joint && excess(h) > excess(&f));
+                    if sure && worst.as_ref().is_none_or(|(w, ..)| excess(&f) > excess(w)) {
+                        worst = Some((f, at, nose));
                     }
                 }
             }
-            if let Some((f, at)) = worst {
+            if let Some((f, at, nose)) = worst {
                 found += 1;
                 let what = f.to_string();
                 let what = what.strip_prefix("machine model: ").unwrap_or(&what);
-                let what = format!("line {line}: {what} (at machine X{:.3} Y{:.3} Z{:.3})", at[0], at[1], at[2]);
+                let tip = if nose == Nose::There { "" } else { ", the tip: the spindle nose is higher" };
+                let what = format!("line {line}: {what} (at machine X{:.3} Y{:.3} Z{:.3}{tip})", at[0], at[1], at[2]);
                 report.fail_at(CHECK, &what, Position { x: at[0], y: at[1], z: at[2], frame: Frame::Machine });
             }
         }
