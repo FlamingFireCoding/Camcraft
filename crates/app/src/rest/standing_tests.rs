@@ -135,3 +135,28 @@ fn only_the_probe_of_a_setup_states_the_start_of_its_path() {
     assert_eq!(posted_heights(&world, &own, &own_op, &path).expect("heights").clearance, asked);
     assert!(asked < 999.0);
 }
+
+/// #8908: a block round a model is in no simulation. It counts when the path is
+/// made, with no way. On the way of a posted probe it is no stock.
+#[test]
+fn the_block_round_a_model_is_no_stock_on_a_way() {
+    let (world, _h) = job();
+    let mut stands = standing_stock(&world, "ProbeWCS1", Some("Setup4")).expect("stands");
+    let grid = stands.grid.clone().expect("the stock of the simulation");
+    let all = stands.highest(&world, Some("Setup4"), Some((&grid, None)), None).expect("reads").expect("stock");
+    stands.round_top = Some(all + 100.0);
+    let way = Way { from: [-100.0, 0.0], to: [100.0, 0.0], radius: 100.0 };
+    assert_eq!(stands.highest(&world, Some("Setup4"), Some((&grid, None)), Some(&way)), Ok(Some(all)));
+    assert_eq!(stands.highest(&world, Some("Setup4"), Some((&grid, None)), None), Ok(Some(all + 100.0)));
+}
+
+/// #8908: a setup that the stock is carried into has no block of its own on the
+/// machine, so no ridge of such a block is read.
+#[test]
+fn a_setup_with_carried_stock_gives_no_block() {
+    let (world, mut h) = job();
+    let blocks = |world: &World| standing_stock(world, "ProbeWCS1", Some("Setup4")).map(|s| s.blocks);
+    assert_eq!(blocks(&world), Ok(vec![Some("Setup3".to_owned()), Some("Setup4".to_owned())]));
+    h.execute(&world, SetSetupStockSource::new(&world, "Setup3", StockSource::FromPrevious).expect("carried"));
+    assert_eq!(blocks(&world), Ok(vec![Some("Setup2".to_owned()), Some("Setup4".to_owned())]));
+}
