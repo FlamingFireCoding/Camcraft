@@ -24,15 +24,9 @@ use crate::setup_rehold::Rehold;
 pub struct WcsStockAnchor {
     pub stock: String,
     pub cell: [u8; 3],
-    /// Where the origin stood on its own block before it first went with the
-    /// stock that an earlier setup leaves; it goes along when a move or turn
-    /// of the part takes that block along. Back on its own stock in the same
-    /// hold, the origin goes onto that block again if this is still its point
-    /// (`commands::wcs_follow_stock`). `None` while it reads its own stock, or
-    /// stands there.
-    pub left: Option<[f64; 3]>,
-    /// Where the origin was placed, before any stock took it along: the place
-    /// it goes back to when the user stated another own block meanwhile.
+    /// Where the user placed the origin, before any stock took it along. Back
+    /// from a carried stock onto its own block, it goes there when the corner
+    /// of that block is further off the material (`commands::wcs_follow_stock`).
     /// `None` while it stands there.
     pub placed: Option<[f64; 3]>,
 }
@@ -41,7 +35,7 @@ impl WcsStockAnchor {
     /// The point `cell` of `stock`, for an origin that is placed on it.
     #[must_use]
     pub fn on(stock: String, cell: [u8; 3]) -> Self {
-        Self { stock, cell, left: None, placed: None }
+        Self { stock, cell, placed: None }
     }
 
     /// Whether both name the same point of the same stock.

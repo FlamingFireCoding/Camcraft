@@ -33,9 +33,6 @@ pub struct Rehold<'a> {
     /// (entity name, facets, placement) of each stock the command writes,
     /// in the frame its setup holds after the command.
     pub stocks: Vec<(&'a str, &'a [Triangle], Location)>,
-    /// The command moves or changes the part, and `stocks` go with it (not
-    /// a block that the user states).
-    pub with_part: bool,
 }
 
 impl Rehold<'_> {

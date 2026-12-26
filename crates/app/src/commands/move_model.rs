@@ -247,12 +247,12 @@ impl MoveModel {
     }
 
     /// #8281: one question for all the stocks that `moves`, one undo step,
-    /// take along; the last one holds the answer. Asked one by one, the
-    /// answer for one stock would write over the answer for another.
+    /// take along. The last one holds the answer, so no origin is asked for
+    /// twice with only a part of the stocks moved.
     pub(super) fn carry_origins(world: &World, moves: &mut [Self]) -> Result<(), CommandError> {
         let moved: Vec<_> = moves.iter().flat_map(|m| m.moved_stock(world)).collect();
         let boxes = moved.iter().map(|(n, tris)| (n.as_str(), tris.as_slice(), Location::default()));
-        let mut follow = super::wcs_follow_stock::WcsFollow::with_part(world, boxes)?;
+        let mut follow = super::wcs_follow_stock::WcsFollow::of(world, boxes)?;
         for m in moves.iter_mut().rev() {
             *m.follow = std::mem::take(&mut follow);
         }

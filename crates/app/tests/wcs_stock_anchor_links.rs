@@ -1,13 +1,13 @@
 //! #8281, the pre-read of `b55a3d6068`: the end of a link changes which
-//! stock a setup reads just as the link does, and the place an origin goes
-//! back to goes with its own block when the part takes that block along.
+//! stock a setup reads just as the link does, and an origin that goes back to its
+//! own block finds it where the part took it.
 //! The last test holds the class: every command that writes what the choice
 //! of the stock is read from (`wcs_stock_anchor_sources` lists them).
 //! Provenance: our own fixtures over our own WCS, setup and stock commands.
 //!
 //! Gate map (#8281): covers app::commands::setup_relative (link, unlink),
-//! app::commands::wcs_follow_stock (goes_to, with_part), app::setup_rehold
-//! (linked, with_part), app::commands::move_model (carry_origins),
+//! app::commands::wcs_follow_stock (goes_to), app::setup_rehold
+//! (linked), app::commands::move_model (carry_origins),
 //! app::commands::model_group_transform, app::commands::update_model,
 //! app::commands::setup_order (no change of the stock read).
 //! Lane shape (M4.4): all tests here run in seconds.
@@ -210,10 +210,10 @@ fn a_part_move_takes_the_place_to_go_back_to_along() {
     }
 }
 
-/// The place goes with the block in a turn of the linked parent too, over
+/// The return finds the own block after a turn of the linked parent too, over
 /// one undo, and in a turn that leaves the hold of the setup before it.
 #[test]
-fn a_turn_takes_the_place_to_go_back_to_along() {
+fn a_turn_and_the_return_end_on_the_own_block() {
     for parent in [true, false] {
         let mut j = Job::new();
         if parent {
@@ -235,25 +235,25 @@ fn a_turn_takes_the_place_to_go_back_to_along() {
     }
 }
 
-/// A block that B does not read and that the user states another size for is
-/// not the one the place was on: a part move leaves the place, as `main`
-/// leaves the origin.
+/// A block that B does not read, and that the user states another size for
+/// before the part moves: the return goes onto that block.
 #[test]
-fn a_place_off_the_own_block_stays_when_the_part_moves() {
+fn a_block_stated_before_the_part_moves_gets_the_origin() {
     let mut j = Job::new();
     j.source("B", StockSource::FromPrevious);
     j.block(Some("A"), 40.0);
     j.block(Some("B"), 30.0);
     j.move_part(-5.0);
     j.source("B", StockSource::Own);
-    assert!(near(j.origin("B"), [0.0, 0.0, 20.0]), "{:?}", j.origin("B"));
+    assert!(near(j.origin("B"), j.corner("B")), "{:?} {:?}", j.origin("B"), j.corner("B"));
 }
 
 /// Two parts, each with a stock made from it, in one group: one step moves
-/// A's block under B's origin and B's own block under the place it goes
-/// back to. A re-import of B's part takes that place along as well.
+/// A's block under B's origin, and B's own block. B's return finds its block
+/// there. A re-import makes B's block 27 high: its corner is 17 mm above A's,
+/// further than the Z20 where the user placed the origin, so it goes there.
 #[test]
-fn a_group_move_and_a_new_import_take_the_place_along() {
+fn a_group_move_and_a_new_import_end_on_the_own_block() {
     let mut j = Job::new();
     let two = cube(Point3::ZERO, Point3::new(100.0, 60.0, 25.0));
     j.run(ImportModel::from_mesh("two", two));
@@ -269,15 +269,15 @@ fn a_group_move_and_a_new_import_take_the_place_along() {
     j.run(group);
     j.run(MoveModelGroup::new(&j.0, &key, None, 2, -5.0).expect("move"));
     assert!(near(j.origin("B"), [0.0, 0.0, 5.0]), "with A's block: {:?}", j.origin("B"));
-    let sizes = [(None, 20.0), (Some(27.0), 22.0)];
-    for (import, top) in sizes {
+    let sizes = [(None, 20.0, 20.0), (Some(27.0), 22.0, 20.0)];
+    for (import, top, to) in sizes {
         if let Some(dz) = import {
             let mesh = ImportModel::from_mesh("two", cube(Point3::ZERO, Point3::new(100.0, 60.0, dz))).mesh().clone();
             j.run(UpdateModel::new(&j.0, "two", mesh).expect("a new import"));
             assert!(near(j.origin("B"), [0.0, 0.0, 5.0]), "B does not read it: {:?}", j.origin("B"));
         }
         j.source("B", StockSource::Own);
-        assert!(near(j.origin("B"), [0.0, 0.0, top]) && near(j.corner("B"), [0.0, 0.0, top]), "{import:?}: {:?}", j.origin("B"));
+        assert!(near(j.origin("B"), [0.0, 0.0, to]) && near(j.corner("B"), [0.0, 0.0, top]), "{import:?}: {:?}", j.origin("B"));
         assert!(j.1.undo(&j.0));
     }
     assert!(j.1.undo(&j.0) && j.1.undo(&j.0) && near(j.origin("B"), [0.0, 0.0, 10.0]), "undo: {:?}", j.origin("B"));
@@ -321,8 +321,8 @@ fn the_order_a_new_setup_and_the_active_one_change_no_stock_that_is_read() {
 fn each_command_that_changes_the_stock_read_leaves_the_origin_on_it() {
     let mut j = Job::new();
     j.run(CreateSetup::new(&j.0, Some("Z"), Some("B")).expect("a setup after B"));
-    j.block(Some("A"), 28.0);
-    j.block(Some("B"), 34.0);
+    j.block(Some("A"), 34.0);
+    j.block(Some("B"), 28.0);
     type Step = (&'static str, fn(&mut Job));
     let steps: [Step; 13] = [
         ("link", |j| j.link("B", "A")),
@@ -331,7 +331,12 @@ fn each_command_that_changes_the_stock_read_leaves_the_origin_on_it() {
         ("link again", |j| j.link("B", "A")),
         ("relink", |j| j.link("B", "Z")),
         ("pick the carried stock", |j| j.source("B", StockSource::FromPrevious)),
-        ("change A's block", |j| j.block(Some("A"), 41.0)),
+        // It holds the corner of B's block, so the origin can go back there.
+        ("change A's block", |j| {
+            j.run(ActivateSetup::new(&j.0, Some("A")).expect("A"));
+            let at = Location { pos: Point3::new(50.0, 33.0, 0.0), ..Location::default() };
+            j.run(SetStock::new(&j.0, StockShape::Box { dx: 100.0, dy: 66.0, dz: 41.0 }, at).expect("a block"));
+        }),
         ("pick its own", |j| j.source("B", StockSource::Own)),
         ("carried again", |j| j.source("B", StockSource::FromPrevious)),
         ("turn B", |j| j.turn("B", [90.0, 0.0, 0.0])),

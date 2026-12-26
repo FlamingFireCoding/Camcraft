@@ -83,19 +83,22 @@ it. So:
   the post cut 10 mm too deep.
 - While it takes the carried stock, a change of the earlier setup's block,
   a move of the part and a turn carry the origin with that block.
-- Back on its own stock in another hold, that stock is a new block (#320)
-  and the origin goes onto it.
-- Back in the hold of the setup before it, the origin goes onto its own
-  block again when that is the block it left. The anchor remembers the point
-  it left (`WcsStockAnchor::left`), and that point goes along when a move or
-  turn of the part, or a new import of it, takes the block along.
-- When the user stated another own block meanwhile, the origin goes back to
-  where the user placed it (`WcsStockAnchor::placed`), as if no stock had
-  ever taken it along. So this return ends on the corner of the block, or
-  where the origin was before this change, and never on a third place.
+- Back on its own stock, the origin goes onto the same point of that block as
+  it is then, whether the block changed meanwhile or not. That is the rule for
+  a block that the user states while the setup reads it, and the place where a
+  click on the cell puts the origin.
+- One exception, in the hold of the setup before it. There the own block can
+  be larger than what stands there, and its corner is then off the material:
+  B's block stated 30 mm high over the 20 mm that A leaves gives an origin at
+  Z30, and a cut at Z18.5 is posted as Z-11.5, 10 mm too deep from the top that
+  the operator touches. So when the corner is further off the block that stands there, on some
+  axis, than the place where the user put the origin
+  (`WcsStockAnchor::placed`, where it is without this change), the origin goes
+  to that place. A return never ends further off than without this change.
+  In another hold the own stock is a new block (#320), and the corner is right.
 
-Both are optional keys of `stock_anchor` in the file, absent while the origin
-stands there.
+`placed` is an optional key of `stock_anchor` in the file, absent while the
+origin stands there.
 
 Each of these is in the undo step of the command that causes it, and is
 named like any other carried origin. An origin that is not on the point of
@@ -206,20 +209,23 @@ the program true without a new question for the user.
 - Fixing the origin after it went onto the carried stock. A later change of
   the earlier setup's block then left it further off than the origin that
   never followed, in some cases.
-- Working out the place in the same hold from the two blocks alone. A block
-  of the earlier setup that got lower and an own block that got higher while
-  it was not read give the same two boxes, and want different places. The
-  anchor remembers the place instead.
 - Putting the origin back to where the user first placed it when the own
   block is given up. After a part move that carried part, stock and origin
   that place is wrong, and the origin had been right.
 - Leaving the origins alone at the end of a link (pre-read of `b55a3d6068`).
   The setup then reads its own block again with the origin still on the earlier
   setup's: 10 mm too deep after that block grew by 10 mm.
-- Going back to the point the origin left, whatever happened to the own block
-  since. After a part move, and then a block stated anew where the first one
-  was, that point was on neither block (72 of 7980 sequences were worse than
-  `main`).
+- Remembering the point that the origin left on its own block (`left`), and
+  going back there. After a part move, and then a block stated anew where the
+  first one was, that point was on neither block (72 of 7980 sequences were
+  worse than `main`).
+- Going back to where the user first placed it each time the own block changed
+  while it was not read. B's block 120 long, then 100, then 98 while it was not
+  read, gave X-10, the corner of the block that is gone, with the edge at X1
+  (pre-read of `093658665c`).
+- Going onto the corner of the own block each time, with no key in the file.
+  A block stated larger than what stands there then takes the origin off the
+  material, where `main` leaves it on it.
 - Leaving an anchored origin where it is while only the proposal changes, as
   `main` does. The user clicked a corner of the block that the page shows, and
   "Use this stock" would then state a block with the origin off that corner.
@@ -239,9 +245,7 @@ A setup that takes over an earlier setup's stock reads its corners from
 the material that is left (#8438); an origin placed on such a corner is
 placed there and stays fixed, because that material is no stock box an
 anchor could follow. The Issues row of #8438 names a zero that is off the
-material. A setup that goes back to its own stock in the same hold, after
-that block changed while it was not read, keeps its origin off that block's
-point, as before this change.
+material.
 
 **Cost to change later.** Small: the anchor is one optional component and
 one optional file key; removing it returns every origin to a fixed point.

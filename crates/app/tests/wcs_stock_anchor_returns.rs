@@ -1,12 +1,11 @@
 //! #8281, the review of `a5ca811feb`: a setup that took what an earlier
-//! setup leaves goes back to its own stock. In the hold of the setup before
-//! it, the origin goes back to where it stood; in another hold it goes onto
-//! the own block, a new one (#320).
+//! setup leaves goes back to its own stock. The origin goes onto the same point
+//! of that block, as it is then, in the hold of the setup before it and in
+//! another hold (#320).
 //! Provenance: our own fixtures over our own WCS, setup and stock commands.
 //!
 //! Gate map (#8281): covers app::commands::wcs_follow_stock (goes_to),
-//! app::wcs_stock_anchor (WcsStockAnchor::left), app::project::wcs_stock_anchor_dto
-//! (left), app::setup_rehold (new_hold).
+//! app::setup_rehold (own_block, standing_block).
 //! Lane shape (M4.4): all tests here run in seconds.
 
 use camcraft_app::commands::{
@@ -116,8 +115,8 @@ fn a_turn_back_onto_the_own_stock_carries_the_origin() {
     assert!(near(origin(&w, "B"), corner(&w, "B")) && !near(corner(&w, "B"), [x, y, z]), "{:?} {:?}", origin(&w, "B"), corner(&w, "B"));
 }
 
-/// Back on its own stock in A's hold, the origin goes back to where it stood
-/// before it went with the carried stock: also over a turn there and back,
+/// Back on its own stock in A's hold, the origin is where it stood before it
+/// went with the carried stock, as B's block did not change: also over a turn there and back,
 /// and in a saved and reopened file.
 #[test]
 fn its_own_stock_in_the_same_hold_puts_the_origin_back_where_it_stood() {
@@ -146,33 +145,14 @@ fn its_own_stock_in_the_same_hold_puts_the_origin_back_where_it_stood() {
             _ => h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::Own).expect("own")),
         }
         assert!(near(origin(&w, "B"), [0.0, 0.0, 20.0]), "{dx} {dz} {via}: {:?}", origin(&w, "B"));
-        assert_eq!(wcs_stock_anchor::of_setup(&w, Some("B")).expect("anchored").left, None, "{via}: it stands on its own stock");
     }
-}
-
-/// The place an anchor remembers is the last one it left: an origin placed
-/// elsewhere on its own stock in between does not go back to an older one.
-#[test]
-fn a_place_left_earlier_is_forgotten() {
-    let (w, mut h) = grown();
-    let source = |h: &mut History, s| h.execute(&w, SetSetupStockSource::new(&w, "B", s).expect("source"));
-    source(&mut h, StockSource::FromPrevious);
-    let e = setup::wcs_entity(&w, Some("B")).expect("WCS");
-    model::set_transform(&w, &e, Location { pos: Point3::new(3.0, 4.0, 5.0), ..Location::default() });
-    source(&mut h, StockSource::Own);
-    let at = Location { pos: Point3::new(50.0, 30.0, 0.0), ..Location::default() };
-    h.execute(&w, SetStock::new(&w, StockShape::Box { dx: 100.0, dy: 60.0, dz: 20.0 }, at).expect("as A's"));
-    model::set_transform(&w, &e, Location { pos: Point3::new(0.0, 0.0, 20.0), ..Location::default() });
-    source(&mut h, StockSource::FromPrevious);
-    source(&mut h, StockSource::Own);
-    assert!(near(origin(&w, "B"), [0.0, 0.0, 20.0]), "not the Z30 it left first: {:?}", origin(&w, "B"));
 }
 
 /// The two blocks are alike when B takes the carried stock, so nothing moves
 /// then. A's block grows and takes the origin along; back on its own stock
 /// the origin is where it stood.
 #[test]
-fn a_move_with_the_carried_stock_remembers_where_the_origin_stood() {
+fn a_move_with_the_carried_stock_ends_on_the_own_block() {
     let (w, mut h) = world();
     h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::FromPrevious).expect("carried"));
     h.execute(&w, ActivateSetup::new(&w, Some("A")).expect("A"));
@@ -195,24 +175,21 @@ fn a_deleted_first_setup_puts_the_origin_on_the_own_block() {
     assert!(near(origin(&w, "B"), corner(&w, "B")) && near(corner(&w, "B"), [0.0, 0.0, 30.0]), "{:?}", origin(&w, "B"));
 }
 
-/// B's origin stands on both blocks when it takes the carried stock, so no
-/// place is stored. Then the part under B's own block moves alone: the
-/// origin stays on A's block, and the place to go back to moves.
+/// The part under B's own block moves alone while B reads A's: the origin
+/// stays on A's block, and the return finds B's block where it is then.
 #[test]
-fn an_own_block_that_moves_alone_takes_the_place_along() {
+fn an_own_block_that_moves_alone_gets_the_origin_at_the_return() {
     let (w, mut h) = world();
     h.execute(&w, ImportModel::from_mesh("two", cube(Point3::ZERO, Point3::new(100.0, 60.0, 20.0))));
     h.execute(&w, SetStock::new(&w, StockShape::FromModel { source: "two".into() }, Location::default()).expect("from the part"));
     h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::FromPrevious).expect("carried"));
-    let left = || wcs_stock_anchor::of_setup(&w, Some("B")).expect("anchored").left;
-    assert_eq!(left(), None, "it stands where it stood");
     h.execute(&w, MoveModel::new(&w, "two", Location { pos: Point3::new(0.0, 0.0, -5.0), ..Location::default() }).expect("move"));
-    assert!(near(origin(&w, "B"), [0.0, 0.0, 20.0]) && near(left().expect("a place"), [0.0, 0.0, 15.0]), "{:?} {:?}", origin(&w, "B"), left());
+    assert!(near(origin(&w, "B"), [0.0, 0.0, 20.0]), "{:?}", origin(&w, "B"));
     h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::Own).expect("own"));
     assert!(near(origin(&w, "B"), [0.0, 0.0, 15.0]) && near(corner(&w, "B"), [0.0, 0.0, 15.0]), "{:?}", origin(&w, "B"));
 }
 
-/// The turn that brings B back into A's hold takes the place back too.
+/// The turn that brings B back into A's hold ends on B's block too.
 #[test]
 fn a_turn_there_and_back_ends_on_the_own_block() {
     let (w, mut h) = world();
@@ -232,11 +209,11 @@ fn state(w: &World, h: &mut History, dz: f64) {
 }
 
 /// The user states another own block while B does not read it: the point the
-/// origin left is on no block any more. It goes back to where the user placed
-/// it, the place `main` never took it from; not to the Z30 it followed to (18
+/// origin left is on no block any more. The origin goes onto that point of the
+/// stated block, as it does when B reads it: not to the Z30 it followed to (18
 /// mm over the new block), and not to where the part took it.
 #[test]
-fn another_own_block_puts_the_origin_where_the_user_placed_it() {
+fn another_own_block_takes_the_origin_onto_its_corner() {
     for via in ["followed", "file", "copy", "part move", "turn"] {
         let (mut w, mut h) = if ["part move", "turn"].contains(&via) { world() } else { grown() };
         let mut name = "B";
@@ -267,28 +244,111 @@ fn another_own_block_puts_the_origin_where_the_user_placed_it() {
         } else {
             h.execute(&w, SetSetupStockSource::new(&w, name, StockSource::Own).expect("own"));
         }
-        assert!(near(origin(&w, name), [0.0, 0.0, 20.0]), "{via}: {:?}", origin(&w, name));
-        assert_eq!(wcs_stock_anchor::of_setup(&w, Some(name)).expect("anchored").placed, None, "{via}: it stands there");
+        let at = corner(&w, name);
+        // Turned back, that block is 40 high over A's 20: see the next test.
+        let (to, top) = if via == "turn" { ([0.0, 0.0, 20.0], [0.0, 20.0, 40.0]) } else { (at, [0.0, 0.0, 12.0]) };
+        assert!(near(origin(&w, name), to) && near(at, top), "{via}: {:?} {at:?}", origin(&w, name));
     }
 }
 
 /// The corner placed again where the origin went to is the user's word for
-/// that place; a turn of the axes there is not.
+/// that place; a turn of the axes there is not. B's block of 40 is over A's
+/// 20, so the return goes to that place. A file and a datum copy keep it.
 #[test]
 fn the_place_of_the_user_is_the_last_one_placed() {
     let quarter = [0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
-    for (how, z) in [("cell", 30.0), ("typed", 30.0), ("turned", 20.0)] {
-        let (w, mut h) = grown();
+    for (how, z) in [("cell", 30.0), ("typed", 30.0), ("turned", 20.0), ("file", 20.0), ("copy", 20.0)] {
+        let (mut w, mut h) = grown();
+        let mut name = "B";
         let pos = Point3::new(0.0, 0.0, 30.0);
-        h.execute(&w, match how {
-            "cell" => SetWcsOrigin::on_stock_point(&w, Some("B"), [0, 0, 2], IDENTITY_Q).expect("corner"),
-            "typed" => SetWcsOrigin::new(&w, Location { pos, ..Location::default() }).expect("typed"),
-            _ => SetWcsOrigin::new(&w, Location { pos, rot: quarter }).expect("turned"),
-        });
+        let placed = match how {
+            "cell" => Some(SetWcsOrigin::on_stock_point(&w, Some("B"), [0, 0, 2], IDENTITY_Q).expect("corner")),
+            "typed" => Some(SetWcsOrigin::new(&w, Location { pos, ..Location::default() }).expect("typed")),
+            "turned" => Some(SetWcsOrigin::new(&w, Location { pos, rot: quarter }).expect("turned")),
+            _ => None,
+        };
+        if let Some(c) = placed {
+            h.execute(&w, c);
+        }
+        if how == "copy" {
+            h.execute(&w, CreateSetup::new(&w, Some("C"), Some("B")).expect("C"));
+            name = "C";
+        }
+        h.execute(&w, SetSetupStockSource::new(&w, name, StockSource::FromPrevious).expect("carried"));
+        if how == "file" {
+            let dir = tempfile::tempdir().expect("a folder");
+            let path = dir.path().join("placed.camcraft");
+            camcraft_app::project::save(&w, &path).expect("save");
+            w = new_world();
+            camcraft_app::project::load(&w, &path).expect("load");
+            h = History::default();
+        }
+        state(&w, &mut h, 40.0);
+        h.execute(&w, SetSetupStockSource::new(&w, name, StockSource::Own).expect("own"));
+        assert!(near(origin(&w, name), [0.0, 0.0, z]), "{how}: {:?}", origin(&w, name));
+    }
+}
+
+/// The pre-read of `093658665c`: B's block gets smaller with the origin on it,
+/// and smaller again while B does not read it. The corner of the first block
+/// (X-10) is on nothing any more, and 11 mm off the edge that is touched.
+#[test]
+fn a_smaller_own_block_does_not_bring_back_the_corner_of_the_larger_one() {
+    let (w, mut h) = world();
+    let block = |h: &mut History, dx: f64| {
+        let at = Location { pos: Point3::new(50.0, 30.0, 0.0), ..Location::default() };
+        h.execute(&w, SetStock::new(&w, StockShape::Box { dx, dy: 60.0, dz: 20.0 }, at).expect("B's block"));
+    };
+    block(&mut h, 120.0);
+    h.execute(&w, SetWcsOrigin::on_stock_point(&w, Some("B"), [0, 0, 2], IDENTITY_Q).expect("corner"));
+    assert!(near(origin(&w, "B"), [-10.0, 0.0, 20.0]), "{:?}", origin(&w, "B"));
+    block(&mut h, 100.0);
+    h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::FromPrevious).expect("carried"));
+    assert!(near(origin(&w, "B"), [0.0, 0.0, 20.0]), "{:?}", origin(&w, "B"));
+    block(&mut h, 98.0);
+    h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::Own).expect("own"));
+    assert!(near(origin(&w, "B"), [1.0, 0.0, 20.0]) && near(corner(&w, "B"), [1.0, 0.0, 20.0]), "{:?}", origin(&w, "B"));
+    assert!(h.undo(&w) && near(origin(&w, "B"), [0.0, 0.0, 20.0]), "undo: {:?}", origin(&w, "B"));
+}
+
+/// The same in Z: from 30 mm to 20 and to 18. The origin is on the top that is
+/// left, not 12 mm above it.
+#[test]
+fn a_lower_own_block_does_not_leave_the_origin_above_the_material() {
+    let (w, mut h) = world();
+    state(&w, &mut h, 30.0);
+    h.execute(&w, SetWcsOrigin::on_stock_point(&w, Some("B"), [0, 0, 2], IDENTITY_Q).expect("corner"));
+    state(&w, &mut h, 20.0);
+    h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::FromPrevious).expect("carried"));
+    state(&w, &mut h, 18.0);
+    h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::Own).expect("own"));
+    assert!(near(origin(&w, "B"), [0.0, 0.0, 18.0]) && near(corner(&w, "B"), [0.0, 0.0, 18.0]), "{:?}", origin(&w, "B"));
+}
+
+/// B's block is stated larger than what A leaves, while B does not read it.
+/// Its corner is off the material, so the origin goes to where the user placed
+/// it, unless the corner is as near on each axis.
+#[test]
+fn a_larger_own_block_does_not_take_the_origin_off_the_material() {
+    // (B's first length, its last length and height, the origin after).
+    for (first, dx, dz, to) in [
+        (100.0, 100.0, 30.0, [0.0, 0.0, 20.0]),
+        (100.0, 110.0, 20.0, [0.0, 0.0, 20.0]),
+        (120.0, 110.0, 20.0, [-5.0, 0.0, 20.0]),
+        // Nearer in X, but 4 mm above it: that would cut too deep.
+        (120.0, 110.0, 24.0, [-10.0, 0.0, 20.0]),
+    ] {
+        let (w, mut h) = world();
+        let block = |h: &mut History, dx: f64, dz: f64| {
+            let at = Location { pos: Point3::new(50.0, 30.0, 0.0), ..Location::default() };
+            h.execute(&w, SetStock::new(&w, StockShape::Box { dx, dy: 60.0, dz }, at).expect("B's block"));
+        };
+        block(&mut h, first, 20.0);
+        h.execute(&w, SetWcsOrigin::on_stock_point(&w, Some("B"), [0, 0, 2], IDENTITY_Q).expect("corner"));
+        block(&mut h, 100.0, 20.0);
         h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::FromPrevious).expect("carried"));
-        assert!(near(origin(&w, "B"), [0.0, 0.0, 20.0]), "{how}: {:?}", origin(&w, "B"));
-        state(&w, &mut h, 12.0);
+        block(&mut h, dx, dz);
         h.execute(&w, SetSetupStockSource::new(&w, "B", StockSource::Own).expect("own"));
-        assert!(near(origin(&w, "B"), [0.0, 0.0, z]), "{how}: {:?}", origin(&w, "B"));
+        assert!(near(origin(&w, "B"), to), "{first} {dx} {dz}: {:?}", origin(&w, "B"));
     }
 }

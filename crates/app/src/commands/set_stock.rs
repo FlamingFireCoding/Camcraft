@@ -223,7 +223,7 @@ impl SetStock {
         };
         let changed = [(stock_name.as_str(), &facets[..], location)];
         let follow = if goes_to_parts {
-            super::wcs_follow_stock::WcsFollow::with_part(world, changed).unwrap_or_default()
+            super::wcs_follow_stock::WcsFollow::of(world, changed).unwrap_or_default()
         } else {
             super::wcs_follow_stock::WcsFollow::of(world, changed)?
         };

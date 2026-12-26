@@ -152,7 +152,6 @@ impl AlignPartToSetup {
             turned: steps().map(|s| (s.setup.as_str(), s.next)).collect(),
             linked: parent.map(|p| (setup, Some(p))),
             stocks: steps().filter_map(|s| s.stock.as_ref()).map(|(n, _, (_, at, tris))| (n.as_str(), &tris[..], *at)).collect(),
-            with_part: true,
             ..Default::default()
         };
         let follow = super::wcs_follow_stock::WcsFollow::after(world, &rehold)?;
