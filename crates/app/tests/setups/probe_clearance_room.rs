@@ -11,18 +11,18 @@ use super::*;
 use camcraft_app::commands::{AddTool, SetWcsFlip, SetWcsOrigin};
 
 /// Setup1 is a block of 80 x 80 x 311.5 with a Face to 311 on the machine whose Z
-/// slide is 336.55 long. Setup2 in the same hold has a block of 40 x 40 x 15, the
-/// probe, and after it a drill of 57 that goes down to Z3. Only the probe is
+/// slide is 336.55 long. Setup2 in the same hold has a block of 60 x 90 x 15, the
+/// probe, and after it a drill of 57 that goes down to Z3 inside that block. Only the probe is
 /// generated here.
 fn a_deep_drill_after_the_probe() -> (World, History) {
-    let (world, mut h) = same_hold([80.0, 80.0, 311.5], Some(311.0), [40.0, 40.0, 15.0]);
+    let (world, mut h) = same_hold([80.0, 80.0, 311.5], Some(311.0), [60.0, 90.0, 15.0]);
     low_ceiling(&world, &mut h);
     let mut short = catalog_tool("DR-0400");
     short.holder_len = 5.0;
     h.execute(&world, AddTool::new(&world, "DR-SHORT", short).expect("a short drill"));
     let mut hole = one_hole();
     if let OpParams::Drill { holes, clearance_z, .. } = &mut hole {
-        (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(10.0, 10.0), 15.0, 3.0);
+        (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(0.0, 0.0), 15.0, 3.0);
         *clearance_z = Height::fixed(312.0);
     }
     h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
