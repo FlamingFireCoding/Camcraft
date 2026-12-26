@@ -8,16 +8,18 @@
 //! Gate map (#9193): covers app::operation::selection,
 //! app::operation::vcarve_stock, app::posting.
 
-use super::vcarve_whole_model::{L, VBIT, bar, carve, carve_from, carves_in, grid, job, letter_rim, lowered, refused_in, terrain};
+use super::vcarve_whole_model::{L, VBIT, bar, carve, carve_from, carves_in, grid, job, letter_rim, lowered, on_the_side, refused_in, terrain};
 use camcraft_app::commands::{CreateOperation, GenerateOperation, History, ImportModel, MoveModel, SetStock};
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
-use camcraft_app::operation::{self, FeatureSel, GeoSel, OpParams, OpType, SrcRef, seed_params};
+use camcraft_app::operation::{self, FeatureSel, GeoSel, OpParams, OpType, SrcRef, Tilt, seed_params};
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::{model, posting, setup};
 use flecs_ecs::prelude::World;
 
 const IN_IT: &str = "a pick is on the stock, and the part 'part' stands in it (read with Top at Z 10.000): V-Carve";
+
+const FLOOR: &str = "the picked area has a finished floor at Z 9.800, and Bottom of Part Z is under it";
 
 fn stock_name(world: &World) -> String {
     setup::stock_entity_name(world, None)
@@ -125,22 +127,21 @@ fn a_picked_pocket_floor_round_an_engraving_carves_only_down_to_that_floor() {
     };
     let (world, h) = copy_job(part());
     let floor = SrcRef::Selection(vec![stock_face(&world, 1)]);
-    let words = "(read at its floor at Z 9.800, which Bottom of Part Z is under: a Bottom at that floor does not cut it): V-Carve cuts inside the outline of the model at Top of Part Z, and this model has a flat floor 0.300 mm under Top";
-    refused_in(&world, h, floor, carve_from(10.0, 9.5), words, "pick-pocket");
+    refused_in(&world, h, floor, carve_from(10.0, 9.5), FLOOR, "pick-pocket");
     let (world, mut h) = copy_job(part());
     let floor = SrcRef::Selection(vec![stock_face(&world, 1)]);
     let beside: Vec<_> = (1..4).flat_map(|i| (1..4).map(move |j| (i, j))).filter(|c| *c != (2, 2)).collect();
     carves_in(&world, &mut h, floor, &beside);
 }
 
-/// `f` with walls of 45 degrees at the cell (2, 2): its corners at `z` go 0.2
-/// mm to the middle of the cell.
-fn with_draft(f: Vec<Triangle>, z: f64) -> Vec<Triangle> {
+/// `f` with walls that lean at the cell (2, 2): its corners at `z` go `d` to
+/// the middle of the cell.
+fn with_draft(f: Vec<Triangle>, z: f64, d: f64) -> Vec<Triangle> {
     let t = |p: Point3| {
         if (p.z - z).abs() > 1e-9 {
             return p;
         }
-        Point3::new(p.x - 0.2 * (p.x - 20.0).signum(), p.y - 0.2 * p.y.signum(), p.z)
+        Point3::new(p.x - d * (p.x - 20.0).signum(), p.y - d * p.y.signum(), p.z)
     };
     f.into_iter().map(|q| Triangle::new(t(q.a), t(q.b), t(q.c))).collect()
 }
@@ -150,10 +151,13 @@ fn with_draft(f: Vec<Triangle>, z: f64) -> Vec<Triangle> {
 #[test]
 fn walls_with_draft_do_not_refuse_the_engraving_or_the_ground() {
     let cell = &[(2, 2)];
-    let (world, mut h) = copy_job(with_draft(grid(cell, 9.8, 10.0), 9.8));
-    let rim = SrcRef::Selection(letter_rim(&world, &stock_name(&world), 10.0));
-    carves_in(&world, &mut h, rim, cell);
-    let (world, mut h) = copy_job(with_draft(grid(cell, 10.0, 9.8), 10.0));
+    // The flank of a V-bit of 90 degrees, and of one of 120 degrees.
+    for d in [0.2, 0.2 * 3.0_f64.sqrt()] {
+        let (world, mut h) = copy_job(with_draft(grid(cell, 9.8, 10.0), 9.8, d));
+        let rim = SrcRef::Selection(letter_rim(&world, &stock_name(&world), 10.0));
+        carves_in(&world, &mut h, rim, cell);
+    }
+    let (world, mut h) = copy_job(with_draft(grid(cell, 10.0, 9.8), 10.0, 0.2));
     let low = SrcRef::Selection(vec![stock_face(&world, 1)]);
     let beside: Vec<_> = (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).filter(|c| *c != (2, 2)).collect();
     carves_in(&world, &mut h, low, &beside);
@@ -164,7 +168,7 @@ fn walls_with_draft_do_not_refuse_the_engraving_or_the_ground() {
 #[test]
 fn a_picked_pocket_mouth_with_a_flat_or_a_sloped_finished_floor_is_refused() {
     let slope = 0.5_f64.to_radians().tan();
-    for (slope, words, tag) in [(0.0, "read at its floor at Z 9.800", "mouth-flat"), (slope, "a sloped or a round floor", "mouth-slope")] {
+    for (slope, words, tag) in [(0.0, FLOOR, "mouth-flat"), (slope, "a sloped or a round floor", "mouth-slope")] {
         let part = terrain(|i, j| match (i, j) {
             (2, 2) => 9.5,
             (1..=3, 1..=3) => 9.8,
@@ -177,18 +181,35 @@ fn a_picked_pocket_mouth_with_a_flat_or_a_sloped_finished_floor_is_refused() {
     }
 }
 
-/// A deeper pocket at a different place is not in the carve of the picked
-/// edges, also when Bottom is under the floor of the engraving.
+/// The picked edges carve down to the floor of the engraving, and not through
+/// it. A pocket at a different place, also over Bottom, is not in the carve.
 #[test]
-fn a_deeper_pocket_beside_the_picked_engraving_does_not_refuse_it() {
-    let (world, mut h) = copy_job(terrain(|i, j| match (i, j) {
-        (2, 2) => 9.8,
-        (4, 4) => 5.0,
-        _ => 10.0,
-    }));
+fn the_picked_edges_carve_down_to_the_floor_of_the_engraving_and_not_through_it() {
+    let part = || {
+        terrain(|i, j| match (i, j) {
+            (2, 2) => 9.8,
+            (4, 4) => 9.9,
+            _ => 10.0,
+        })
+    };
+    let (world, mut h) = copy_job(part());
     let rim = SrcRef::Selection(letter_rim(&world, &stock_name(&world), 10.0));
-    h.execute(&world, CreateOperation::new(&world, "V", VBIT, rim, carve_from(10.0, 8.0)).expect("create"));
-    GenerateOperation::new(&world, "V").unwrap_or_else(|e| panic!("it carves: {e}"));
+    carves_in(&world, &mut h, rim, &[(2, 2)]);
+    let (world, h) = copy_job(part());
+    let rim = SrcRef::Selection(letter_rim(&world, &stock_name(&world), 10.0));
+    refused_in(&world, h, rim, carve_from(10.0, 8.0), FLOOR, "through");
+}
+
+/// The stock as the source, on a tilted plane whose origin is not at 0: the
+/// heights are read from that origin (a finding of the review of #9187).
+#[test]
+fn a_tilted_plane_with_its_own_origin_reads_the_part_at_the_same_height() {
+    let (world, h) = job(on_the_side(grid(L, 9.8, 10.0)));
+    let mut params = carve_from(11.0, 10.8);
+    if let OpParams::VCarve { tilt, .. } = &mut params {
+        *tilt = Some(Tilt { basis_version: 1, a_deg: 90.0, b_deg: 0.0, origin: [5.0, -4.0, 5.0] });
+    }
+    refused_in(&world, h, SrcRef::Stock, params, "the part 'part' stands in it (read with Top at Z 11.000)", "origin");
 }
 
 /// Top is in the plane of a step, and the engraving with draft is in the step.
@@ -199,7 +220,7 @@ fn an_engraving_with_draft_in_a_lower_step_carves_from_that_step() {
         (4, _) => 10.0,
         _ => 9.8,
     });
-    let (world, mut h) = copy_job(with_draft(step, 9.6));
+    let (world, mut h) = copy_job(with_draft(step, 9.6, 0.2));
     let rim = SrcRef::Selection(letter_rim(&world, &stock_name(&world), 9.8));
     posts(&world, &mut h, rim, carve_from(9.8, 9.6), "pick-step");
 }

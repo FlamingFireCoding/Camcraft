@@ -14,8 +14,9 @@
 //!
 //! Picks on the stock (#9193), for example its top face, carve only the area
 //! that they enclose. When that area covers land of the part, the same rules
-//! hold. Each flat floor in the area that is above Bottom is land too, so an
-//! engraving in the floor of a pocket is found. When the area lies in a recess
+//! hold. A flat floor in the area that is under Top and above Bottom is a
+//! finished face that the carve goes through, so it is refused: Bottom at that
+//! floor carves. When the area lies in a recess
 //! of the part (the edges of the engraving), a steep face in it is a wall of
 //! the engraving, and it is carved. A flatter one is a finished floor.
 //!
@@ -39,7 +40,8 @@ const TOUCH: f64 = 1e-6;
 /// How far inside its edge a picked area is read, mm: an edge that lies on an
 /// edge of the part leaves slivers on the grid.
 const EDGE: f64 = 0.005;
-/// Two flat faces nearer than this in Z are one floor, mm.
+/// The section of a part is read this far under Top, mm: Top can lie in the
+/// plane of a flat face. A face nearer than this to Top is at Top.
 const UNDER: f64 = 1e-3;
 /// The share of a facet's normal along Z, up or down, between a wall and a
 /// flat face (0.1 degree from each, as `machining2d::carving_shape` reads a flat floor).
@@ -47,7 +49,7 @@ const LEANS: std::ops::Range<f64> = 0.001_745..0.999_998_5;
 /// The same share for the flattest wall that counts as a wall of an engraving:
 /// 30 degrees from flat, the flank of a V-bit of 120 degrees. A flatter face
 /// is a floor.
-const WALL: f64 = 0.866_026;
+const WALL: f64 = 0.867;
 /// What the carve does to a face that leans, and the way out.
 const LEANING: &str = "V-Carve of the stock reaches a sloped or a round face of this part, and it would cut that finished face - set Bottom of Part Z above the part, pick the edges of the engraving, or (also on a tilted plane) use a model of only the letters as the source";
 /// The same in a recess, where the edges are picked already.
@@ -142,22 +144,16 @@ fn judge(
         if under || beside {
             continue;
         }
-        let read = (top - oz).min(own.1[2]);
+        let z = (top - oz).min(own.1[2]);
         let bodies = crate::mesh_solids::of(world, &e);
         let judged = match picked {
-            Some(area) => under_picks(&facets, &bodies, area, bottom, read),
-            None => outline_at(&facets, &bodies, read)
-                .and_then(|outline| machining2d::carving_shape(&facets, &outline, read))
-                .and_then(|()| flat_top(&facets, bottom, None, LEANS.start, LEANING))
-                .map_err(|e| (read, e)),
+            Some(area) => under_picks(&facets, &bodies, area, bottom, z),
+            None => outline_at(&facets, &bodies, z)
+                .and_then(|outline| machining2d::carving_shape(&facets, &outline, z))
+                .and_then(|()| flat_top(&facets, bottom, None, LEANS.start, LEANING)),
         };
-        judged.map_err(|(z, e)| {
-            let at = if read - z > UNDER {
-                format!("read at its floor at Z {:.3}, which Bottom of Part Z is under: a Bottom at that floor does not cut it", z + oz)
-            } else {
-                format!("read with Top at Z {:.3}", z + oz)
-            };
-            let part = format!("{what}, and the part '{name}' stands in it ({at})");
+        judged.map_err(|e| {
+            let part = format!("{what}, and the part '{name}' stands in it (read with Top at Z {:.3})", z + oz);
             match e {
                 GenError::Invalid(why) => GenError::Invalid(format!("{part}: {why}")),
                 GenError::Model(why) => GenError::Model(format!("{part}: {why}")),
@@ -178,61 +174,43 @@ fn outline_at(facets: &[Triangle], bodies: &[std::ops::Range<usize>], z: f64) ->
     }
 }
 
-/// Judges one part under the picked `area`, at `z` and at each flat floor in
-/// the area that the carve goes through: such a floor is a finished face too,
-/// with its own engraving. Only what the picks enclose is read for such a
-/// floor, with their islands: a lower face at a different place is not cut.
-/// The error has the height that it was read at.
+/// Judges one part under the picked `area`, with Top at `z`. No tilted plane
+/// comes here, so the heights are those of the setup.
 fn under_picks(
     facets: &[Triangle],
     bodies: &[std::ops::Range<usize>],
     area: &Region,
     bottom: Option<f64>,
     z: f64,
-) -> Result<(), (f64, GenError)> {
-    let covers = |outline: &Region| area.intersect(outline).map(|r| !r.is_empty()).map_err(GenError::from);
-    let at_top = outline_at(facets, bodies, z).map_err(|e| (z, e))?;
-    if covers(&at_top).map_err(|e| (z, e))? {
-        machining2d::carving_shape(facets, &at_top, z).map_err(|e| (z, e))?;
+) -> Result<(), GenError> {
+    let land = outline_at(facets, bodies, z - UNDER)?;
+    if !area.intersect(&land)?.is_empty() {
+        machining2d::carving_shape(facets, &land, z)?;
     }
-    let floors = floors_in(facets, area, bottom, z).map_err(|e| (z, e))?;
-    if !floors.is_empty() {
-        let enclosed = filled(area).map_err(|e| (z, e))?;
-        let mut near = Vec::new();
-        for t in facets {
-            if meets(t, &enclosed).map_err(|e| (z, e))? {
-                near.push(*t);
-            }
-        }
-        for floor in floors {
-            // Just under the floor: a section in its plane can miss it.
-            let outline = outline_at(facets, bodies, floor - UNDER).map_err(|e| (floor, e))?;
-            if covers(&outline).map_err(|e| (floor, e))? {
-                machining2d::carving_shape(&near, &outline, floor).map_err(|e| (floor, e))?;
-            }
-        }
+    if let Some(floor) = highest_floor(facets, area, bottom, z)? {
+        return Err(GenError::Invalid(format!(
+            "the picked area has a finished floor at Z {floor:.3}, and Bottom of Part Z is under it, so the V-Carve would cut that floor - set Bottom of Part Z to that floor, or use a model of only the letters as the source"
+        )));
     }
-    // Just under Top too: Top can lie in the plane of a step.
-    let land = outline_at(facets, bodies, z - UNDER).map_err(|e| (z, e))?;
-    let (flattest, why) =
-        if in_a_recess(area, &land).map_err(|e| (z, e))? { (WALL, LEANING_FLOOR) } else { (LEANS.start, LEANING) };
-    flat_top(facets, bottom, Some(area), flattest, why).map_err(|e| (z, e))
+    let (flattest, why) = if in_a_recess(area, &land)? { (WALL, LEANING_FLOOR) } else { (LEANS.start, LEANING) };
+    flat_top(facets, bottom, Some(area), flattest, why)
 }
 
-/// The heights of the flat faces in `area`, over `bottom` and not over `z`.
-fn floors_in(facets: &[Triangle], area: &Region, bottom: Option<f64>, z: f64) -> Result<Vec<f64>, GenError> {
-    let mut floors: Vec<f64> = Vec::new();
+/// The height of the highest flat face in `area` that is over `bottom` and
+/// under `z`. Which side of the face is outside is not read.
+fn highest_floor(facets: &[Triangle], area: &Region, bottom: Option<f64>, z: f64) -> Result<Option<f64>, GenError> {
+    let mut highest: Option<f64> = None;
     for t in facets {
         let n = (t.b - t.a).cross(t.c - t.a);
         let len = (n.x * n.x + n.y * n.y + n.z * n.z).sqrt();
         let at = t.a.z.max(t.b.z).max(t.c.z);
-        let cut = at <= z + TOUCH && bottom.is_none_or(|b| at > b + TOUCH);
+        let cut = at < z - UNDER && bottom.is_none_or(|b| at > b + TOUCH);
         let flat = len > 0.0 && n.z.abs() >= LEANS.end * len;
-        if flat && cut && !floors.iter().any(|f| (f - at).abs() <= UNDER) && meets(t, area)? {
-            floors.push(at);
+        if flat && cut && highest.is_none_or(|h| at > h) && meets(t, area)? {
+            highest = Some(at);
         }
     }
-    Ok(floors)
+    Ok(highest)
 }
 
 /// Whether `area` lies wholly in the holes of `outline`.

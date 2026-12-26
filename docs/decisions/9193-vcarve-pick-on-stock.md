@@ -13,10 +13,10 @@ and it posted.
 
 - the area covers land of the part at Top: an engraved or a stepped part is
   refused, and a part with no engraving is carved, as in #9170;
-- each flat floor in the area that is above Bottom is read in the same way, at
-  its own height. Thus an engraving in the floor of a pocket is found when the
-  carve goes through that floor. Only what the picks enclose is read there: a
-  deeper pocket at a different place is not in the carve;
+- a flat floor in the area that is under Top and above Bottom is refused, and
+  the message says to set Bottom to that floor. The carve would go through a
+  finished face: the floor of a pocket, the floor of the engraving itself, or
+  the ground round raised letters;
 - a sloped or a round face in the area is refused, but not when the whole area
   lies in a hole of the land at Top and the face is steeper than 30 degrees
   from flat. Such a face is a wall of the engraving: 30 degrees is the flank of
@@ -46,14 +46,19 @@ face can still be cut. The pick on the part stays with #9123.
 - When the area covers land, the whole part is read. A pick that covers only
   land far from the engraving is refused too. The edges of the area to carve,
   picked on the part or on a sketch, are the way out.
-- A flat floor with no engraving in it is carved also when Bottom is under it,
-  as on a part with no engraving.
+- The default Bottom is 2 mm under Top, so a shallow engraving is refused
+  until Bottom is at its floor. The message gives the height.
+- Land at Top with no engraving in the part is carved down to Bottom, as with
+  the stock as the source.
 - A wall that a V-bit of more than 120 degrees left is read as a floor, and a
   floor steeper than 30 degrees as a wall. The check does not know the tool.
 - Bottom decides what the carve can reach, not the length of the V, as in
   #9170.
-- An engraving with its flat floor wound inwards is not found: that rule is
-  the shared rule of #9097, and #9200 has the fault.
+- A letter cut through the part leaves a part with no engraving, and its top
+  is carved, as in #9097.
+- An engraving with its flat floor wound inwards is found when the area covers
+  that floor. When the picks leave it out as an island, it is not: that is the
+  shared rule of #9097, and #9200 has the fault.
 
 **Dropped.** A judgement of the cut path against the solid part: it is the
 work of the check at the post, and a V-Carve is credited there down to its

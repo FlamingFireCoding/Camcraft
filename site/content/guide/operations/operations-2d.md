@@ -1466,7 +1466,8 @@ part, set Bottom above the part.
 
 A pick on the stock, for example its top face, follows the same rule when the
 picked area covers the top face of such a part. The edges of the engraving, and
-the ground round raised letters, are carved.
+the ground round raised letters, are carved. Set Bottom to the floor of the
+engraving, or to the ground: a deeper Bottom is refused.
 
 | Tab | Setting | Default |
 |---|---|---|

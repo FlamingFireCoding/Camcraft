@@ -76,7 +76,7 @@ pub(super) fn terrain(h: impl Fn(usize, usize) -> f64) -> Vec<Triangle> {
 }
 
 /// The model turned so that its top is its -Y side.
-fn on_the_side(f: Vec<Triangle>) -> Vec<Triangle> {
+pub(super) fn on_the_side(f: Vec<Triangle>) -> Vec<Triangle> {
     let t = |p: Point3| Point3::new(p.x, -p.z, p.y);
     f.into_iter().map(|q| Triangle::new(t(q.a), t(q.b), t(q.c))).collect()
 }
