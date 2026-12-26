@@ -30,7 +30,7 @@ pub struct OpGroups {
     seen: Option<(OpType, usize)>,
     /// #7882: the tab count that the document last held for each contour
     /// while it stated no tab position, as its page saw it; an emptied list
-    /// brings it back (`contour_tab_pick`). View state too. Kept by entity,
+    /// brings it back where the draft has none (`contour_tab_pick`). View state too. Kept by entity,
     /// not by name: a new operation can take the name of a deleted one.
     pub(crate) even_tabs: std::collections::BTreeMap<camcraft_app::world::Entity, u32>,
 }

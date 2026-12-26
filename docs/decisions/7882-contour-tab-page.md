@@ -12,20 +12,23 @@
 - The first position replaces the evenly spaced tabs, and the status line
   says how many.
 - When the list is empty again (the last Remove, or **Clear tab positions**),
-  the last applied tab count without a position comes back: 4 gives 4, 0
-  gives 0. The status line says the number, and for 0 that no tab holds the part.
-  So a contour with the finish sequence and a count of 0, which generated
+  the tab count without a position comes back: 4 gives 4, 0 gives 0. The
+  status line says the number, and for 0 that no tab holds the part. So a contour with the finish sequence and a count of 0, which generated
   before, generates again.
-- That count is view state of the session (`OpGroups::even_tabs`), noted each
-  time the page draws a contour that the document holds without positions. It
-  is not in the project file, so no saved project changes. Only the document's
-  count is noted, never a typed one: a draft can be dropped, and "back to" must
-  name a count that the operation had. So a count typed but not applied before
-  the first position does not come back; the last applied one does, and the
-  status line says it. The count is kept by entity, not by name: a pasted
+- Which count: first the one that this draft showed when its first position was
+  added, applied or only typed (`OpUi::tabs_before`; 0 applied and 4 typed
+  gives 4). It lives in the draft and goes with it: at Apply, at Close, and
+  each time the page reads the operation again. Else the last count that the
+  document held without a position (`OpGroups::even_tabs`), noted each time the
+  page draws such a contour. Thus "back to" names a count that this draft or
+  the document had, never one of a dropped draft.
+- Both are view state of the session, not in the project file, so no saved
+  project changes. The document's count is kept by entity, not by name: a pasted
   operation can take the name of a deleted one. Each open document has its own
-  counts. After an applied 0, Undo to the positions and Remove gives 0, the
-  last count that the document had, not the 4 of before. For positions that
+  counts. Positions that are applied over a typed 4 and an applied 0 thus give
+  0 after the Apply, said in the status line. After an applied 0, Undo to the
+  positions and Remove gives 0, the last count that the document had, not the 4
+  of before. For positions that
   came from a file or MCP before the page was open, the count is not known:
   Clear then keeps the number of positions, the last Remove leaves 1 (the part
   stays held), and the status line says which.
@@ -54,7 +57,7 @@ a second rule on the same page would surprise. One Apply is one undo step.
 
 **Dropped.** A count of 1 after each emptied list (the first form of this
 slice): it turned 4 tabs into 1, and 0 into 1, without a word. The draft's
-count, by operation name (the second form): it could bring back a count that
+count, kept for the session by operation name (the second form): it could bring back a count that
 the document never had. A click on a position to remove it: the rows have a
 button, and two tabs can stand close together. Numbers beside the viewport marks.
 

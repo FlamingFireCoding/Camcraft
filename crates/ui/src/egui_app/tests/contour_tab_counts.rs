@@ -1,7 +1,8 @@
 //! #7882: which tab count an emptied position list brings back, and the exit
-//! point beside stated positions, in the whole window. The count is one that
-//! the document had for this very operation: never the count of a dropped
-//! draft or of a deleted operation with the same name.
+//! point beside stated positions, in the whole window. The count is the one that
+//! this draft showed before its first position, else one that the document had
+//! for this very operation: never the count of a dropped draft or of a deleted
+//! operation with the same name.
 //! Provenance: our own tests over our own page; no vendor material.
 
 use camcraft_app::path_picks::PathPick;
@@ -84,6 +85,30 @@ fn a_count_typed_in_a_dropped_draft_is_not_brought_back() {
     show(&mut h, COPY);
     assert_eq!(draft(&h).1.len(), 2, "the draft was dropped");
     clear_keeps_two(&mut h);
+    // The same with a position added over the typed 0 before the Close.
+    set(&mut h, |n, _| *n = 0);
+    press(&mut h, "Add tab position");
+    h.state_mut().state.close_property_editor();
+    h.state_mut().state.drain_actions();
+    h.run_steps(2);
+    show(&mut h, COPY);
+    clear_keeps_two(&mut h);
+}
+
+#[test]
+fn a_count_typed_in_this_draft_comes_back_by_clear_and_by_the_last_remove() {
+    for (applied, typed) in [(0, 4), (4, 6), (4, 0)] {
+        for button in ["Clear tab positions", "Remove tab position 1"] {
+            let mut h = open_passes();
+            set(&mut h, |n, _| *n = applied);
+            commit(&mut h, "Apply");
+            set(&mut h, |n, _| *n = typed);
+            press(&mut h, "Add tab position");
+            press(&mut h, button);
+            assert_eq!(draft(&h), (typed, vec![]), "{applied} applied, {typed} typed, {button}");
+            assert!(h.state().state.status.contains(&format!("the Tab count is back to {typed}, ")), "{}", *h.state().state.status);
+        }
+    }
 }
 
 #[test]
@@ -100,14 +125,15 @@ fn a_new_operation_with_the_name_of_a_deleted_one_has_no_count_yet() {
 }
 
 #[test]
-fn an_emptied_list_brings_back_the_last_applied_count_not_a_typed_one() {
+fn applied_positions_bring_back_the_last_applied_count() {
     let mut h = open_passes();
     set(&mut h, |n, _| *n = 4);
     commit(&mut h, "Apply");
     set(&mut h, |n, _| *n = 6);
     press(&mut h, "Add tab position");
+    commit(&mut h, "Apply");
     press(&mut h, "Clear tab positions");
-    assert_eq!(draft(&h), (4, vec![]), "the document never had 6");
+    assert_eq!(draft(&h), (4, vec![]), "the draft that showed 6 is gone, and the document never had 6");
     // An applied 0, then Undo back to the positions: 0 is the last count
     // that the document had without a position, not the 4 before them.
     press(&mut h, "Add tab position");

@@ -188,6 +188,9 @@ pub struct OpUi {
     pub src_kind: usize,
     /// Model name when `src_kind == 1`.
     pub src_name: String,
+    /// #7882: the tab count that this draft showed when its first tab position
+    /// was added; an emptied list brings it back. It goes with the draft.
+    pub tabs_before: Option<u32>,
     /// The pick list when `src_kind == 2`, mirrored for the Geometry
     /// section's chips and for `src` below. Never edited through the pane
     /// fields: viewport picks and chip removal queue commands, and the
@@ -217,6 +220,7 @@ impl Default for OpUi {
             tool: String::new(),
             src_kind: 0,
             src_name: String::new(),
+            tabs_before: None,
             geo: Vec::new(),
             area: AreaControls::default(),
             start_exit_pick: None,
@@ -253,6 +257,7 @@ impl OpUi {
             tool: op.tool.clone(),
             src_kind,
             src_name,
+            tabs_before: None,
             geo,
             params: op.params.clone(),
             area: op.area.clone(),

@@ -71,7 +71,7 @@ pub(super) fn rows(ui: &mut Ui, state: &mut State) {
             consequence(ui, if none { NONE } else { EVEN });
             return;
         }
-        if small_button(ui, CLEAR).on_hover_text("drop every position: the Tab count goes back to the last one applied without a position").clicked() {
+        if small_button(ui, CLEAR).on_hover_text("drop every position: the Tab count goes back to what it was before the first one").clicked() {
             pick::clear_said(state);
             return;
         }

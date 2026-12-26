@@ -2,9 +2,10 @@
 //! Armed from the Contour page's Passes group, each click on a part or
 //! stock face, edge or corner adds one position, the click's model
 //! `(x, y)`, to the page draft (`picks.tabs`). The tab count is the number
-//! of stated positions, so every edit here keeps the two equal. The count
-//! that the document last held without a position (`OpGroups::even_tabs`)
-//! comes back when the list is empty again. Apply /
+//! of stated positions, so every edit here keeps the two equal. When
+//! the list is empty again, the count that this draft showed before its first
+//! position comes back (`OpUi::tabs_before`), else the one that the document
+//! last held without a position (`OpGroups::even_tabs`). Apply /
 //! Generate commit the draft through `EditOperationParams`, undoable like
 //! any parameter edit, as the start and exit points of the same page do.
 //!
@@ -96,8 +97,12 @@ fn note_even(state: &mut State) {
     }
 }
 
-/// The count that [`note_even`] kept for the shown operation.
+/// The tab count that an emptied list brings back: the one that this draft
+/// showed before its first position, else the one that [`note_even`] kept.
 fn even_of(state: &State) -> Option<u32> {
+    if state.op_ui.tabs_before.is_some() {
+        return state.op_ui.tabs_before;
+    }
     let e = model::find_by_name(&state.world, &state.op_ui.name)?;
     state.op_groups.even_tabs.get(&e).copied()
 }
@@ -172,8 +177,8 @@ pub fn add(params: &mut OpParams, at: Point2) -> Result<Option<u32>, String> {
 }
 
 /// Remove position `k` (0-based); the tab count follows. Removing the last
-/// one brings back `even`, the last stored count without a position; where it is
-/// not known the count stays 1, so that the part is still held.
+/// one brings back `even`, the count without a position; where it is not
+/// known the count stays 1, so that the part is still held.
 pub fn remove(params: &mut OpParams, k: usize, even: Option<u32>) {
     if let OpParams::Contour { picks, tab_count, .. } = params
         && k < picks.tabs.len()
@@ -183,7 +188,7 @@ pub fn remove(params: &mut OpParams, k: usize, even: Option<u32>) {
     }
 }
 
-/// Drop every position and bring back `even`, the last stored count without
+/// Drop every position and bring back `even`, the count without
 /// one; where it is not known the same number is spaced evenly.
 pub fn clear(params: &mut OpParams, even: Option<u32>) {
     if let OpParams::Contour { picks, tab_count, .. } = params {
@@ -196,10 +201,15 @@ pub fn clear(params: &mut OpParams, even: Option<u32>) {
 /// page's typed add has none.
 fn add_said(state: &mut State, at: Point2, on: Option<&str>) {
     let label = state.op_ui.params.kind().info().label;
+    let before = match &state.op_ui.params {
+        OpParams::Contour { picks, tab_count, .. } if picks.tabs.is_empty() => Some(*tab_count),
+        _ => state.op_ui.tabs_before,
+    };
     let replaced = match add(&mut state.op_ui.params, at) {
         Ok(replaced) => replaced,
         Err(why) => return state.refuse_drop(format!("{label}: {why}")),
     };
+    state.op_ui.tabs_before = before;
     let u = state.units();
     let n = state.op_ui.params.path_picks().tabs.len();
     let on = on.map_or_else(String::new, |e| format!(" on '{e}'"));

@@ -366,13 +366,14 @@ its model X and Y, to type or to remove; **Add tab position** adds one
 without a click, and **Clear tab positions** drops them all.
 While positions are stated, the **Tab count** is their number. The first
 position replaces the evenly spaced tabs. When you remove the last one or
-clear the list, the Tab count goes back to the last one that you applied
-without a position (4 stays 4, 0 stays 0), and the status line says the
-number. A count that you typed but did not apply does not come back. CamCraft
-remembers the applied count only until you close the project, and only if the
-page showed the contour without positions. If it does not know the count,
-**Clear tab positions** keeps the number of positions as the Tab count, and
-removing the last position leaves 1. **Apply** or
+clear the list, the Tab count goes back to what the page showed before the
+first position (4 stays 4, 0 stays 0), and the status line says the number.
+After you apply positions, or open the page again, it goes back to the last
+count that you applied without a position. CamCraft remembers that count only
+until you close the project, and only if the page showed the contour without
+positions. If it does not know the count, **Clear tab positions** keeps the
+number of positions as the Tab count, and removing the last position leaves 1.
+**Apply** or
 **Generate** commits the edits. On MCP, `edit_operation` with
 `"params": { "tab_count": 2, "picks": { "tabs": [[10, -20], [30, 5]] } }`
 states the same (the count must be the number of positions); the project
