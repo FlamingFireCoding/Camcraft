@@ -5,7 +5,7 @@
 
 use super::super::level_side::ring_arcs;
 use super::super::params::{Entry3D, Pocket3DParams};
-use super::{Finish, RING_ARC_REACH, beside_edge, vertices};
+use super::{CLEAR_BOW, Finish, RING_ARC_REACH, beside_edge, bow as bow_off, vertices};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Point3, Triangle, cube};
 use crate::machining2d::{ARC_FIT_TOL, PocketStrategy, Seg, fit_arcs_ends};
@@ -264,7 +264,7 @@ fn the_chords_of_a_held_arc_answer_to_the_crossing_law() {
 fn an_unjudged_level_keeps_its_arcs() {
     let foot = footprint();
     let open: Vec<Triangle> = post().into_iter().take(5).collect();
-    let (pass, c) = bow([4.5, 5.0, 5.5], 3.0, 0.004);
+    let (pass, c) = bow([4.5, 5.0, 5.5], 3.0, 0.009);
     let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
     assert_eq!(put_back(&finish(&open, &foot, 0.0, 0.0), &area(0.0), &[pass], std::slice::from_ref(&run)), (vec![run], 0));
 }
@@ -330,6 +330,26 @@ fn an_arc_is_read_within_the_reach_of_an_edge() {
     }
     // About a corner: each edge there runs from far inside to far outside.
     assert!(beside_edge(&area, pt(5.0, 10.0), pt(10.0, 10.0)));
+}
+
+/// An arc is read by its bow off its own chords, a vertex off the circle
+/// counted, and one that bows no more than the clear 0.004 mm is not: its
+/// chords stand at most 0.005 mm past the surface, so it is inside the
+/// verifier's 0.01 mm. Said here on a pass planted 0.0125 too near.
+#[test]
+fn an_arc_that_hugs_its_chords_is_not_read() {
+    let (pass, c) = bow([4.5, 5.0, 5.5], 3.0, 0.0125);
+    assert!((bow_off(pass[0], &pass[2..], c) - 0.0125).abs() < 1e-9);
+    for off in [0.003, -0.003] {
+        let run = [0.0, 0.01, 0.02].map(|t: f64| (t, if t == 0.01 { 1.0 + off } else { 1.0 })).map(|(t, r)| pt(r * t.cos(), r * t.sin()));
+        assert!((bow_off(run[0], &run[1..], pt(0.0, 0.0)) - 0.003).abs() < 1e-6, "a vertex {off} off the circle");
+    }
+    let (part, foot) = (post(), footprint());
+    for (sag, held) in [(CLEAR_BOW - 1e-4, 0), (CLEAR_BOW + 1e-4, 1)] {
+        let (pass, c) = bow([4.5, 5.0, 5.5], 3.0125, sag);
+        let run = vec![Seg::Arc { center: c, ccw: false, to: pass[2] }];
+        assert_eq!(put_back(&finish(&part, &foot, 0.0, 0.0), &area(0.0), &[pass], &[run]).1, held, "sag {sag}");
+    }
 }
 
 /// The leave is read against the same bound: just under it an arc that

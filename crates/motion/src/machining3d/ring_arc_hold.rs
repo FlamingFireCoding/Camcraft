@@ -9,7 +9,8 @@
 //! 0.005 mm inside the true offset), so the cut reached 0.0136 mm past
 //! the finish surface and `verify` held the program.
 //!
-//! The arcs that run beside the area's edge are read by `verify` itself,
+//! The arcs that run beside the area's edge and bow off their chords by
+//! more than its join chords leave room for are read by `verify` itself,
 //! with the level's model, footprint and leave and the tool's true tip.
 //! An arc it convicts goes back to the lines of its own vertices: the
 //! points the plan proved. Every arc it does not convict stays, so a
@@ -46,6 +47,13 @@ use crate::machining2d::{ARC_FIT_TOL, Seg};
 /// leave of this much holds the bow by itself, so the app's scoped salt
 /// (`stamp_8881`) reads this same bound.
 pub const RING_ARC_REACH: f64 = 2.0 * ARC_FIT_TOL;
+
+/// The bow off its own chords up to which an arc is not read, in mm. The
+/// chords stand at most 0.005 mm past the finish surface (the area's
+/// round joins), so with this much more the arc still keeps 0.001 mm of
+/// the verifier's allowance. The arcs of a finely meshed wall end here,
+/// and a level of them costs no verdict.
+const CLEAR_BOW: f64 = 0.4 * ARC_FIT_TOL;
 
 /// What the verifier reads a level's arcs against.
 pub(super) struct Finish<'a> {
@@ -86,38 +94,38 @@ impl<'a> Finish<'a> {
         if self.shell || self.leave >= RING_ARC_REACH || !self.tool.flute_len.is_finite() {
             return 0;
         }
-        let mut held = 0;
-        for (i, k, from) in self.convicted(center, passes, runs, z) {
-            let (Some(pass), Some(fit), Some(seg)) = (passes.get(i), fits.get(i), runs.get_mut(i).and_then(|r| r.get_mut(k))) else { continue };
-            // An arc that is not the fit's own (the crossing law hands
-            // back nothing else) stays, and `verify` names it in the post.
-            if let Some(lines) = vertices(pass, fit, from, seg) {
+        let bad = self.convicted(center, passes, fits, runs, z);
+        for &(i, k, lines) in &bad {
+            if let Some(seg) = runs.get_mut(i).and_then(|r| r.get_mut(k)) {
                 *seg = Seg::Line(lines.to_vec());
-                held += 1;
             }
         }
-        held
+        bad.len()
     }
 
-    /// The arcs, as (pass, segment, start), that the verifier convicts of
-    /// cutting past the finish surface at `z`.
-    fn convicted(&self, center: &Region, passes: &[Vec<Point2>], runs: &[Vec<Seg>], z: f64) -> Vec<(usize, usize, Point2)> {
+    /// The arcs that the verifier convicts of cutting past the finish
+    /// surface at `z`: the pass, the segment and the vertices it goes back
+    /// to. An arc that is not the fit's own (the crossing law hands back
+    /// nothing else) has none and is not read: `verify` rules on it in the
+    /// posted program.
+    fn convicted<'p>(&self, center: &Region, passes: &'p [Vec<Point2>], fits: &[Vec<(Seg, usize)>], runs: &[Vec<Seg>], z: f64) -> Vec<(usize, usize, &'p [Point2])> {
         let p3 = |q: Point2| Point3::new(q.x, q.y, z);
         let mut b: Option<PathBuilder> = None;
-        // Each arc read: its place in the runs and its move's index.
-        let mut read: Vec<((usize, usize, Point2), usize)> = Vec::new();
-        for (i, (run, pass)) in runs.iter().zip(passes).enumerate().skip(self.first) {
+        // Each arc read, with its move's index.
+        let mut read: Vec<((usize, usize, &[Point2]), usize)> = Vec::new();
+        for (i, ((run, pass), fit)) in runs.iter().zip(passes).zip(fits).enumerate().skip(self.first) {
             let Some(&start) = pass.first() else { continue };
             let mut at = start;
             for (k, seg) in run.iter().enumerate() {
                 match seg {
                     Seg::Line(qs) => at = qs.last().copied().unwrap_or(at),
                     Seg::Arc { center: c, ccw, to } => {
-                        if beside_edge(center, at, *c) {
+                        let lines = vertices(pass, fit, at, seg).filter(|v| bow(at, v, *c) > CLEAR_BOW);
+                        if let Some(lines) = lines.filter(|_| beside_edge(center, at, *c)) {
                             let b = b.get_or_insert_with(|| PathBuilder::new(p3(at)));
                             b.push(MoveKind::Rapid, p3(at), None);
                             b.push_arc(MoveKind::Feed, p3(*to), Some(1.0), *c, *ccw);
-                            read.push(((i, k, at), b.moves().len().saturating_sub(1)));
+                            read.push(((i, k, lines), b.moves().len().saturating_sub(1)));
                         }
                         at = *to;
                     }
@@ -143,12 +151,12 @@ impl<'a> Finish<'a> {
             },
         );
         let gouged = |m: usize| warns.iter().any(|w| matches!(w, Warning::Gouge { at } if *at == m));
-        read.into_iter().filter(|&(_, m)| gouged(m)).map(|(place, _)| place).collect()
+        read.into_iter().filter(|&(_, m)| gouged(m)).map(|(arc, _)| arc).collect()
     }
 }
 
-/// Whether the circle about `c` through `on` runs within [`RING_ARC_REACH`] of an
-/// edge of `center`. A reading that is not a number is beside it.
+/// Whether the circle about `c` through `on` runs within
+/// [`RING_ARC_REACH`] of an edge of `center`. A reading that is not a number is beside it.
 fn beside_edge(center: &Region, on: Point2, c: Point2) -> bool {
     let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
     let r = off(on);
@@ -168,6 +176,14 @@ fn vertices<'a>(pass: &'a [Point2], fit: &[(Seg, usize)], from: Point2, arc: &Se
     let starts = std::iter::once(0).chain(fit.iter().map(|&(_, end)| end));
     let (s, (_, end)) = starts.zip(fit).find(|(s, (seg, _))| seg == arc && pass.get(*s) == Some(&from))?;
     pass.get(s + 1..=*end)
+}
+
+/// How far the arc about `c` from `from` over the vertices `to` stands
+/// off its own chords, at most: a vertex off the circle, or a chord's bow.
+fn bow(from: Point2, to: &[Point2], c: Point2) -> f64 {
+    let r = (from.x - c.x).hypot(from.y - c.y);
+    let starts = std::iter::once(from).chain(to.iter().copied());
+    starts.zip(to).map(|(a, &b)| (r - seg_dist(c, a, b)).max((b.x - c.x).hypot(b.y - c.y) - r)).fold(0.0, f64::max)
 }
 
 fn seg_dist(p: Point2, a: Point2, b: Point2) -> f64 {
