@@ -48,6 +48,8 @@ face can still be cut. The pick on the part stays with #9123.
   as on a part with no engraving.
 - Bottom decides what the carve can reach, not the length of the V, as in
   #9170.
+- An engraving with its flat floor wound inwards is not found: that rule is
+  the shared rule of #9097, and #9200 has the fault.
 
 **Dropped.** A judgement of the cut path against the solid part: it is the
 work of the check at the post, and a V-Carve is credited there down to its

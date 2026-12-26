@@ -9,7 +9,7 @@
 //! app::operation::vcarve_stock, app::posting.
 
 use super::vcarve_whole_model::{L, VBIT, bar, carve, carve_from, carves_in, grid, job, letter_rim, lowered, refused_in, terrain};
-use camcraft_app::commands::{CreateOperation, GenerateOperation, History, ImportModel, SetStock};
+use camcraft_app::commands::{CreateOperation, GenerateOperation, History, ImportModel, MoveModel, SetStock};
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::operation::{self, FeatureSel, GeoSel, OpParams, OpType, SrcRef, seed_params};
 use camcraft_app::schema::Location;
@@ -170,6 +170,28 @@ fn a_pick_of_the_stock_top_that_cuts_no_engraved_part_posts() {
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 40.0, dy: 20.0, dz: 20.5 }, at).expect("stock"));
     let top = top_face(&world);
     posts(&world, &mut h, top, carve_from(10.5, 10.3), "pick-layer");
+}
+
+/// The number of the parts stays the same here: the stamp holds the shape and
+/// the pose of each part, for a pick on the stock and for the stock itself.
+#[test]
+fn the_shape_and_the_pose_of_a_part_are_in_the_stamp() {
+    let stamps = |depth: f64, shift: Option<f64>| {
+        let (world, mut h) = job(grid(&[], 10.0, 10.0));
+        h.execute(&world, ImportModel::from_mesh("late", Mesh::from_facets(grid(L, 10.0 - depth, 10.0))));
+        if let Some(x) = shift {
+            let to = Location { pos: Point3::new(x, 0.0, 0.0), ..Location::default() };
+            h.execute(&world, MoveModel::new(&world, "late", to).expect("move"));
+        }
+        let of = |src: &SrcRef| operation::current_stamp(&world, VBIT, src, &carve(true, false), "V", None).expect("stamp");
+        [of(&top_face(&world)), of(&SrcRef::Stock)]
+    };
+    let before = stamps(0.2, None);
+    assert_eq!(before, stamps(0.2, None), "the same job has the same stamp");
+    for (i, what) in ["the pick", "the stock"].into_iter().enumerate() {
+        assert_ne!(before[i], stamps(0.3, None)[i], "{what}: the shape");
+        assert_ne!(before[i], stamps(0.2, Some(1.0))[i], "{what}: the pose");
+    }
 }
 
 /// The parts are inputs of a V-Carve with a pick on the stock, and not of one
