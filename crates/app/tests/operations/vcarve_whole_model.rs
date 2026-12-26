@@ -109,11 +109,11 @@ fn whole() -> SrcRef {
     SrcRef::Entity("part".into())
 }
 
-/// The edges of the letter in the top face of `name`, as picks.
-pub(super) fn letter_rim(world: &World, name: &str) -> Vec<GeoSel> {
+/// The edges at `z` in the middle of `name`, as picks.
+pub(super) fn letter_rim(world: &World, name: &str, z: f64) -> Vec<GeoSel> {
     let e = model::find_by_name(world, name).expect("the model");
     let f = model::features_of(world, &e).expect("features");
-    let on_rim = |p: &[f64; 3]| (p[2] - 10.0).abs() < 1e-6 && p[0] > 13.9 && p[0] < 26.1 && p[1].abs() < 6.1;
+    let on_rim = |p: &[f64; 3]| (p[2] - z).abs() < 1e-6 && p[0] > 13.9 && p[0] < 26.1 && p[1].abs() < 6.1;
     let picks: Vec<GeoSel> = feature::chains(&f)
         .into_iter()
         .filter(|c| feature::chain_points(&f, c).iter().all(on_rim))
@@ -191,7 +191,7 @@ fn an_engraving_over_a_thin_floor_is_refused() {
 #[test]
 fn the_picked_letter_of_the_same_block_carves_in_the_letter() {
     let (world, mut h) = job(grid(L, 9.8, 10.0));
-    let rim = SrcRef::Selection(letter_rim(&world, "part"));
+    let rim = SrcRef::Selection(letter_rim(&world, "part", 10.0));
     carves_in(&world, &mut h, rim, L);
 }
 

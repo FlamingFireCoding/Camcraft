@@ -15,10 +15,12 @@ and it posted.
   refused, and a part with no engraving is carved, as in #9170;
 - each flat floor in the area that is above Bottom is read in the same way, at
   its own height. Thus an engraving in the floor of a pocket is found when the
-  carve goes through that floor;
+  carve goes through that floor. Only what the picks enclose is read there: a
+  deeper pocket at a different place is not in the carve;
 - a sloped or a round face in the area is refused, but not when the whole area
-  lies in a hole of the land at Top. There it is a wall of the engraving, and
-  a V-bit leaves such walls.
+  lies in a hole of the land at Top and the face is steeper than 30 degrees
+  from flat. Such a face is a wall of the engraving: 30 degrees is the flank of
+  a V-bit of 120 degrees. A flatter face there is a finished floor.
 
 So the edges of the engraving, and the ground round raised letters, carve.
 
@@ -46,6 +48,8 @@ face can still be cut. The pick on the part stays with #9123.
   picked on the part or on a sketch, are the way out.
 - A flat floor with no engraving in it is carved also when Bottom is under it,
   as on a part with no engraving.
+- A wall that a V-bit of more than 120 degrees left is read as a floor, and a
+  floor steeper than 30 degrees as a wall. The check does not know the tool.
 - Bottom decides what the carve can reach, not the length of the V, as in
   #9170.
 - An engraving with its flat floor wound inwards is not found: that rule is
