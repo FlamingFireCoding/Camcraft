@@ -18,7 +18,7 @@ use camcraft_simview::check::{gauge, program as nc};
 use camcraft_simview::play_seed::seed;
 use camcraft_simview::playback::Playback;
 
-use super::urdf_mill::Mill;
+use super::urdf_mill::{mch, Mill, URDF, URDF_BLOCK};
 use super::{at, check, program, text, tmp, tree_mch, STOCK};
 
 /// A stock deep enough for the cut to Z-60.
@@ -90,7 +90,7 @@ fn a_tool_with_no_stated_length_is_named_and_only_z_is_left_out() {
         let out = run("none", &body, tools, "-101");
         let why = "T1: the T map states no whole length (flute=, holder=): the height of the spindle over the tip is not known";
         assert!(out.contains(&format!("NOT JUDGED  machine model: lines 8-13: {why}")), "{tools}:\n{out}");
-        assert!(out.contains(&format!("NOT JUDGED  mechanical limits: lines 8-13: {why}; a Z inside the stops is not judged")), "{tools}:\n{out}");
+        assert!(out.contains(&format!("NOT JUDGED  mechanical limits: lines 8-13: {why}; a tip that is not past the upper stop is not judged on Z")), "{tools}:\n{out}");
         // The X stop at 250 is still judged, and no Z stop is.
         assert!(out.contains("FAIL        mechanical limits: line 13: axis X (URDF joint x_rail): the joint value 270 mm"), "{tools}:\n{out}");
         assert!(!out.contains("axis Z (URDF joint z_ram): the joint value"), "{tools}:\n{out}");
@@ -269,4 +269,60 @@ fn a_machine_with_no_slide_stop_names_each_z_that_a_reference_move_states() {
     assert!(out.contains(&named("lines 12, 14")), "{out}");
     let out = run("slide-none.nc", "G0 Z10.\nG53 G0 X0.\n");
     assert!(!out.contains("states the Z of the spindle nose"), "{out}");
+}
+
+#[test]
+fn a_line_with_no_reference_word_is_never_named_for_the_slide_stop() {
+    let two = "G53 G0 Z395.\nT2 M6\nG43 H2\nS8000 M3\nG53 G0 Z395.\nG0 X0.\nG0 Z10.\n";
+    let run = |name: &str, body: &str, t2: &str, flags: &[&str]| {
+        let (nc, post, mch) = (tmp(name, &program(body)), at("assets/posts/fanuc.cps"), tree_mch());
+        let tools = format!("T1=10:flute=20:holder=40x50:center-cut,T2=10:flute=20:holder=40x{t2}:center-cut");
+        let mut args = vec![nc.as_str(), "--post", &post, "--machine", &mch, "--stock", STOCK, "--tools", &tools];
+        args.extend_from_slice(flags);
+        text(&check(&args))
+    };
+    // The second `G53` moves nothing, and line 17 moves along X with the other tool.
+    for t2 in ["50", "150"] {
+        let out = run(&format!("slide-t2-{t2}.nc"), two, t2, &["--wcs", "G54=0,0,0"]);
+        assert!(out.contains("NOT JUDGED  machine limits: line 12: G28, G30 or G53"), "{t2}:\n{out}");
+    }
+    // With no work position the reference move is named by its own check, and no later line is.
+    let out = run("slide-no-wcs.nc", "G53 G0 Z395.\nG0 X0.\nG0 X5.\nG0 Z10.\n", "50", &[]);
+    assert!(out.contains("reference moves: lines 12") && !out.contains("states the Z of the spindle nose"), "{out}");
+    // At an A index a move along Y turns into Z in the part frame, and the slide stays.
+    let nc = "G53 G0 Z395.\nG0 A30.\nG0 Y10.\nG0 Y20.\nG0 A0.\nG0 Z10.\n";
+    let out = run("slide-index.nc", nc, "50", &["--wcs", "G54=0,0,0", "--indexed-a", "+X"]);
+    assert!(out.contains("NOT JUDGED  machine limits: line 12: G28, G30 or G53"), "{out}");
+}
+
+#[test]
+fn a_reversed_z_joint_has_its_upper_stop_at_its_lower_limit() {
+    // The joint goes down while Z goes up: its limits -400..100 are the stops 400 and -100.
+    let block = URDF_BLOCK.replace(r#""Z": "z_ram""#, r#""Z": { "joint": "z_ram", "sign": -1 }"#);
+    let urdf = URDF.replace(r#"<axis xyz="0 0 1"/>"#, r#"<axis xyz="0 0 -1"/>"#).replace(r#"lower="-0.1" upper="0.4""#, r#"lower="-0.4" upper="0.1""#);
+    assert!(block != URDF_BLOCK && urdf != URDF);
+    let m = Mill::with("reversed", &mch(&block), &urdf);
+    let run = |name: &str, z: &str| {
+        let (nc, post, wcs) = (tmp(name, &program("G0 Z10.\n")), at("assets/posts/fanuc.cps"), format!("G54=0,0,{z}"));
+        text(&check(&[&nc, "--post", &post, "--machine", &m.path("mill.mch"), "--stock", DEEP, "--tools", "T1=10", "--wcs", &wcs, "--start", "-30,0,20"]))
+    };
+    let over = run("reversed-over.nc", "395");
+    assert!(over.contains("line 12: axis Z (URDF joint z_ram): the joint value -405 mm is past"), "{over}");
+    let low = run("reversed-low.nc", "-121");
+    assert!(low.contains("NOT JUDGED  mechanical limits: ") && !low.contains("axis Z (URDF joint z_ram)"), "{low}");
+}
+
+#[test]
+fn a_reference_height_is_new_at_the_first_move_and_after_a_height_the_program_states() {
+    let run = |name: &str, nc: &str| {
+        let (nc, post, mch) = (tmp(name, nc), at("assets/posts/fanuc.cps"), tree_mch());
+        let tools = "T1=10:flute=20:holder=40x50:center-cut";
+        text(&check(&[&nc, "--post", &post, "--machine", &mch, "--stock", STOCK, "--tools", tools, "--wcs", "G54=0,0,0", "--start", "0,0,325"]))
+    };
+    let head = "%\nO0100 (TEST)\nG21\nG90 G17 G94 G54 G40 G49 G80\nT1 M6\nG43 H1\nS8000 M3\n";
+    let out = run("slide-first.nc", &format!("{head}G53 G0 X0. Y0. Z395.\nG0 X5.\nM5\nM30\n%\n"));
+    assert!(out.contains("NOT JUDGED  machine limits: line 8: G28, G30 or G53"), "{out}");
+    // The tip is at Z325 on both lines: the program states it on line 8, the slide on line 9.
+    let out = run("slide-same.nc", &format!("{head}G0 X0. Y0. Z325.\nG53 G0 X5. Z395.\nM5\nM30\n%\n"));
+    assert!(out.contains("NOT JUDGED  machine limits: line 9: G28, G30 or G53"), "{out}");
 }

@@ -41,8 +41,8 @@ machine checks. The tip after `G53 G0 Z0` is now where it is on the machine.
 ## Not known, not guessed
 
 - A tool with no flute or no holder length has no whole length. The machine
-  model check is named as not judged for its lines, and so is a Z inside the
-  stops. The X and Y stops are judged. Two Z failures are sure without the
+  model check is named as not judged for its lines, and so is the Z
+  of a tip that is not past the upper stop. The X and Y stops are judged. Two Z failures are sure without the
   length and still fail: a reference move past a stop, as it states the nose,
   and a tip past the upper stop, as the nose is never below the tip. The machine is not drawn there, and the pane says why.
 - The run reads a program as if the length compensation (`G43`) is on at each

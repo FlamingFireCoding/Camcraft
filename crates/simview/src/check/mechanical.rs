@@ -66,7 +66,7 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
         let o = [o[0], o[1], o[2] + lift.unwrap_or(0.0)];
         if lift.is_none() {
             left_out = true;
-            report.not_judged(CHECK, &format!("lines {first}-{last}: {}; a Z inside the stops is not judged", gauge::unknown(s.tool)));
+            report.not_judged(CHECK, &format!("lines {first}-{last}: {}; a tip that is not past the upper stop is not judged on Z", gauge::unknown(s.tool)));
         }
         for (((mv, line), skip), stated) in s.moves.iter().zip(&s.lines).zip(&s.skip).zip(&s.gauge) {
             if *skip {

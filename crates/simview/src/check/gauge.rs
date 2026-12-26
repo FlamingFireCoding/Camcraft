@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use camcraft_sim::cl::{ArcPlane, Move};
 
 use super::args::ToolSpec;
+use super::frames::unturned;
 use super::program::Program;
 
 /// What a finding says of a tool whose length is not known.
@@ -76,20 +77,21 @@ fn lower_centre(mv: &mut Move, down: f64) {
     }
 }
 
-/// The NC lines whose moves put the spindle nose at a new machine Z that a reference move
-/// states, in order. The moves along X and Y at that height name no line again.
+/// The NC lines whose moves end with the spindle nose at a new Z that a reference move states, in
+/// order. A move along X and Y at that height, also with another tool or in another work offset,
+/// names no line. The first move of the program has no start of its own, so it counts as new.
 #[must_use]
 pub fn stated_lines(program: &Program) -> Vec<usize> {
     let mut out = Vec::new();
+    let mut first = true;
     for s in &program.sections {
-        let mut last: Option<f64> = None;
-        for (((mv, gauge), line), skip) in s.moves.iter().zip(&s.gauge).zip(&s.lines).zip(&s.skip) {
-            for (z, stated) in [(mv.from.z, gauge[0]), (mv.to.z, gauge[1])] {
-                let z = (stated && !skip).then_some(z);
-                if z.is_some() && z != last {
-                    out.push(*line);
-                }
-                last = z;
+        for (((mv, [from, to]), line), skip) in s.moves.iter().zip(&s.gauge).zip(&s.lines).zip(&s.skip) {
+            // At an A index the moves are in the part frame, where Z is not the Z of the slide.
+            let at = unturned(mv);
+            let new = first || !from || at.from.z != at.to.z;
+            first = false;
+            if *to && new && !skip {
+                out.push(*line);
             }
         }
     }
