@@ -101,8 +101,11 @@ would refuse a correct semi-finish.
 - **The grown ball is searched from several sides.** One search finds the
   rest nearest to its start, not to the place. The grown ball starts toward
   the real ball's centre, straight up and along each facet of the place, and
-  is aimed at the place again from each rest. A plain search of our own on a
-  rippled relief is the pin: no place is named where it comes within 0.03 mm.
+  is aimed at the place again from each rest. Then the nearest rest walks
+  toward the place in short steps, each one pushed out again: in a slot that
+  gets wider, the grown ball comes nearest from the wide side. A plain search
+  of our own is the pin, on a rippled relief and on such a slot: no place is
+  named where it comes nearer than the gate.
 - **The amount is this pass's.** It is the distance from the place to the
   nearest ball of this pass, read exactly. It stays only where no earlier
   operation took more: a smaller tool before this pass can have cleaned the

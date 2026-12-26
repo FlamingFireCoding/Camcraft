@@ -178,3 +178,34 @@ fn the_grown_ball_is_searched_from_several_sides() {
     }
     assert!(asked > 1500 && said < asked, "{said} of {asked}");
 }
+
+/// A slot that gets wider along Y, as a height field of long facets: its
+/// walls are a little twisted. The grown ball comes nearest to a place on
+/// the floor from the wide side, not from above it: the search must find
+/// that way too.
+#[test]
+fn in_a_slot_that_gets_wider_the_grown_ball_comes_from_the_wide_side() {
+    let wall = |a: f64| a * a * (3.0 - 2.0 * a);
+    let z = |x: f64, y: f64| 8.0 + 6.0 * wall(((x.abs() - 2.7 - 0.06 * (y + 14.0)) / 0.25).clamp(0.0, 1.0));
+    let p = |i: i32, j: i32| Point3::new(f64::from(i) * 0.25, f64::from(j) * 7.0, z(f64::from(i) * 0.25, f64::from(j) * 7.0));
+    let part: Vec<Triangle> = (-72..72)
+        .flat_map(|i| (-2..2).map(move |j| (i, j)))
+        .flat_map(|(i, j)| [Triangle::new(p(i, j), p(i + 1, j), p(i + 1, j + 1)), Triangle::new(p(i, j), p(i + 1, j + 1), p(i, j + 1))])
+        .collect();
+    let (s, fits) = (0.3, 0.05 + 0.3 * 0.3 / 3.3);
+    let ground = Ground { sups: build_sups(&part, R + s), top: 20.0, bottom: R, area: None };
+    let pass = Pass::of(&lines(&[-8.0, 8.0], 14.0 + R + s), R, R + 1.0).expect("a pass");
+    let (mut asked, mut said) = (0, 0);
+    for (q, n) in columns(&part, &pass, R) {
+        let Some(c) = ground.stand(q, n, R) else { continue };
+        for at in ground.touched(c, R, |_| true).into_iter().filter(|at| at.z < 8.0 + 1e-6) {
+            asked += 1;
+            if ground.gap(at, c, R + s, fits) > fits {
+                said += 1;
+                let plain = plain_gap(&part, at, R + s);
+                assert!(plain > fits - 0.01, "at {at:?} the search says no fit, and a plain search comes within {plain}");
+            }
+        }
+    }
+    assert!(asked > 20 && said > 0 && said < asked, "{said} of {asked}");
+}

@@ -73,6 +73,10 @@ const SLID: f64 = 1.0e-3;
 const SITS: f64 = 0.9999;
 /// How often the grown ball is aimed again at the point from where it rests.
 const AIMS: usize = 8;
+/// The first step of the walk toward the place, as a part of the way there,
+/// and the most steps of one walk.
+const WALK: f64 = 0.125;
+const WALKS: usize = 48;
 /// Two places that keep the same within this (mm) keep alike: the amount is
 /// printed to 0.001. Places nearer than `APART` (mm) are one place.
 const ALIKE: f64 = 5.0e-4;
@@ -284,12 +288,14 @@ impl Ground<'_> {
     /// finds the rest nearest to its start, not to `p`. So the ball starts
     /// on `p` toward `c`, straight up, and along each facet of `p`, and from
     /// each rest it is set on `p` again toward that rest, while that brings
-    /// it nearer. A gap of `fits` or less ends the search.
+    /// it nearer. Then the nearest rest walks toward `p` in short steps, each
+    /// one pushed out again: in a slot that gets wider the ball comes
+    /// nearest from the wide side. A gap of `fits` or less ends the search.
     fn gap(&self, p: Point3, c: Point3, rho: f64, fits: f64) -> f64 {
         let l = dist(c, p);
         let mut starts = vec![Point3::new((c.x - p.x) / l, (c.y - p.y) / l, (c.z - p.z) / l), Point3::new(0.0, 0.0, 1.0)];
         starts.extend(self.near(p).filter(|f| f.m.is_finite() && dist(closest_pt_tri(p, &f.tri), p) < TOUCH).map(|f| f.m));
-        let mut best = f64::INFINITY;
+        let (mut best, mut at) = (f64::INFINITY, None);
         for (k, &start) in starts.iter().enumerate() {
             if starts.iter().take(k).any(|o| dot(*o, start) > 1.0 - 1.0e-9) {
                 continue;
@@ -298,7 +304,9 @@ impl Ground<'_> {
             for _ in 0..AIMS {
                 let Some(g) = self.rest(along(p, n, rho), rho) else { break };
                 let d = dist(g, p);
-                best = best.min(d - rho);
+                if d - rho < best {
+                    (best, at) = (d - rho, Some(g));
+                }
                 if best <= fits {
                     return best;
                 }
@@ -306,6 +314,15 @@ impl Ground<'_> {
                     break;
                 }
                 (n, last) = (Point3::new((g.x - p.x) / d, (g.y - p.y) / d, (g.z - p.z) / d), d - rho);
+            }
+        }
+        let mut step = WALK;
+        for _ in 0..WALKS {
+            let Some(g) = at.filter(|_| best > fits && step > WALK / 64.0) else { break };
+            let to = Point3::new(g.x + (p.x - g.x) * step, g.y + (p.y - g.y) * step, g.z + (p.z - g.z) * step);
+            match self.rest(to, rho).map(|h| (dist(h, p) - rho, h)) {
+                Some((d, h)) if d < best - 1.0e-6 => (best, at) = (d, Some(h)),
+                _ => step *= 0.5,
             }
         }
         best
