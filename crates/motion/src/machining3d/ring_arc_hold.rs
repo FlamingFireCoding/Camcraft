@@ -48,6 +48,9 @@ use crate::machining2d::{ARC_FIT_TOL, Seg};
 /// (`stamp_8881`) reads this same bound.
 pub const RING_ARC_REACH: f64 = 2.0 * ARC_FIT_TOL;
 
+/// An arc that is read: its pass, its segment and the vertices it stands for.
+type Read<'p> = (usize, usize, &'p [Point2]);
+
 /// The bow off its own chords up to which an arc is not read, in mm. The
 /// chords stand at most 0.005 mm past the finish surface (the area's
 /// round joins), so with this much more the arc still keeps 0.001 mm of
@@ -108,11 +111,11 @@ impl<'a> Finish<'a> {
     /// to. An arc that is not the fit's own (the crossing law hands back
     /// nothing else) has none and is not read: `verify` rules on it in the
     /// posted program.
-    fn convicted<'p>(&self, center: &Region, passes: &'p [Vec<Point2>], fits: &[Vec<(Seg, usize)>], runs: &[Vec<Seg>], z: f64) -> Vec<(usize, usize, &'p [Point2])> {
+    fn convicted<'p>(&self, center: &Region, passes: &'p [Vec<Point2>], fits: &[Vec<(Seg, usize)>], runs: &[Vec<Seg>], z: f64) -> Vec<Read<'p>> {
         let p3 = |q: Point2| Point3::new(q.x, q.y, z);
         let mut b: Option<PathBuilder> = None;
         // Each arc read, with its move's index.
-        let mut read: Vec<((usize, usize, &[Point2]), usize)> = Vec::new();
+        let mut read: Vec<(Read<'p>, usize)> = Vec::new();
         for (i, ((run, pass), fit)) in runs.iter().zip(passes).zip(fits).enumerate().skip(self.first) {
             let Some(&start) = pass.first() else { continue };
             let mut at = start;
