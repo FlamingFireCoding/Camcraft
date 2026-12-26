@@ -19,10 +19,14 @@
 //!   `G54`..`G59` word and the WCS origin stay as they are.
 //! - **Unlinking keeps the part where it is.** Only the link goes; the
 //!   alignment stays, so nothing moves and no path goes stale.
+//! - **A link says which block the setup cuts** (`setup_stock::implicit`). So
+//!   where a link or an unlink turns the block under a fixture that an operation
+//!   can cut, that operation asks for a check (#8877).
 
 use flecs_ecs::core::EntityViewGet; // try_get is not re-exported in prelude (0.2.2)
 use flecs_ecs::prelude::World;
 
+use crate::commands::turn_places::Changes;
 use crate::commands::{AlignPartToSetup, Command, CommandError};
 use crate::model;
 use crate::schema::SetupDef;
@@ -40,6 +44,9 @@ pub struct SetSetupRelative {
     /// #8281: with no turn, the origins that go with the stock the setup
     /// reads by the link, or by its end (a turn holds its own).
     follow: super::wcs_follow_stock::WcsFollow,
+    /// The operations that ask where no alignment changes (`align` has its
+    /// own).
+    places: Option<Changes>,
 }
 
 impl SetSetupRelative {
@@ -70,12 +77,12 @@ impl SetSetupRelative {
         if align.is_none() && prev_link.as_deref() == Some(parent) {
             return Err(CommandError::Invalid(format!("setup '{name}' already sits that way relative to '{parent}'")));
         }
-        let follow = if align.is_none() {
-            follow_link(world, name, Some(parent))?
+        let (places, follow) = if align.is_none() {
+            (Some(Changes::link(world, name, Some(parent))?), follow_link(world, name, Some(parent))?)
         } else {
             Default::default()
         };
-        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: Some(parent.to_string()), align, follow })
+        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: Some(parent.to_string()), align, places, follow })
     }
 
     /// Unlink `name`: the part stays where it is.
@@ -84,9 +91,10 @@ impl SetSetupRelative {
         if prev_link.is_none() {
             return Err(CommandError::Invalid(format!("setup '{name}' is not placed relative to another setup")));
         }
+        let places = Some(Changes::link(world, name, None)?);
         // Without the link the setup can read its own stock again (#317).
         let follow = follow_link(world, name, None)?;
-        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: None, align: None, follow })
+        Ok(SetSetupRelative { setup: name.to_string(), prev_link, next_link: None, align: None, places, follow })
     }
 
     fn write(&self, world: &World, link: Option<String>) {
@@ -122,11 +130,17 @@ impl Command for SetSetupRelative {
         if let Some(a) = &self.align {
             a.apply(world);
         }
+        if let Some(places) = &self.places {
+            places.write(world, true);
+        }
         self.follow.apply(world);
     }
 
     fn invert(&self, world: &World) {
         self.follow.invert(world);
+        if let Some(places) = &self.places {
+            places.write(world, false);
+        }
         if let Some(a) = &self.align {
             a.invert(world);
         }
