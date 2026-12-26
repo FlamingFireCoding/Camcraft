@@ -1,88 +1,124 @@
-# The setup probe goes over all the stock that stands (#8908)
+# The setup probe and the stock beside its block (#8908)
 
-**Decision.** The probe of "Probe work offset" goes down and across over all the stock
-that stands in its setup.
+**Decision.** The probe of "Probe work offset" keeps 25 over the stock that it touches,
+as before. Stock that stands higher beside that point is read now, in two places.
 
-- Over the stock that it touches (the own block, or the carried stock at the probe
-  point) it keeps 25, as before.
-- Over higher stock beside that point, a clearance that is over the stock stays as it
-  is. Each clearance in that stock, or on it, goes to 25 over it.
+1. **When the path is made.** A clearance that is over all the stock of the setup stays
+   as it is. A clearance in that stock, or on it, goes to 25 over it, when the Z travel
+   and the Z stroke of the machine have room for that. With no room, the clearance is
+   the one of before.
+2. **When the program is posted.** The program is held only when the body of the probe,
+   on the way that this post really goes, is in the simulated stock or on it. Each
+   other program posts the block that it posted before.
 
-Before, stock beside the point was not read. The posted program goes down to the
-clearance where the setup before it ended, and then across at that height. So both
-rapids could be in that stock.
+No stamp moves. A path from before this change never reads Stale because of it.
 
-**Why not 25 over the stock beside, always.** The first version of this change did that,
-and it held a good program: a stock of 316, a clearance of 330 that the user set, and a
-Z stroke that ends at 336.55. The probe went to 341 and the post was held. `main` posts
-Z330, which is 14 over the stock. So now it posts Z330 again.
+**Why two places.** A path is made before a post is picked, and the stock that counts is
+the stock under the real motion. That motion is not the same on each post. Eight mill
+posts write this probe (each other one refuses it). Between the operation before the
+probe and its first touch, they write:
 
-**"On the stock"** is less than 0.002 mm over it. A program states 0.001 mm or 0.0001 in,
-so a height that is nearer than that can post as the height of the stock.
+| Post | Motion | Judged |
+|---|---|---|
+| Fanuc, Doosan DNM | `G43 H.. Z<clearance>` where the tool is, then across | yes |
+| Siemens 840D, Mazak | down to the clearance where the tool is, then across | yes |
+| Mach4 | `G91 G28 Z0.`, then down where the tool is, then across | yes |
+| LinuxCNC | `G53 G0 Z0`, then down where the tool is, then across | yes |
+| Tormach PathPilot | `G53 G0 Z0`, `G30`, then down, then across | no |
+| Haas | `G53 G0 Z0.`, across at the top of the machine, then down at the probe point | no |
 
-`setup_probe_aim.rs` reads the highest of these as the stock beside:
+`G30` goes to a position that is stored in the control, so the program does not state
+where the Tormach probe goes down. Haas never goes across at the clearance. A test reads
+this motion from the real program of each post
+(`each_post_goes_the_way_that_it_is_judged_by`). A post is known by its text: a script
+that the user changed, or wrote, is not judged.
 
-- the grid of the program simulation (`rest/standing.rs`), all of it;
-- the grid of the carried stock, all of it and not only its middle;
-- a block that stands round a model. A clip to a stock from a model leaves the model
-  as what stands (#8911), so the block round it is in no grid. It is read uncut. When
-  the part is turned after that, this block turns with it: no operation cut it away. It
-  is gone when a setup in another hold starts on a new block.
+**The way.** Down where the operation before the probe ended, then straight across to the
+probe point. That start is known when the operation before it, in the order of the
+program, is in the same hold on the same machine. The assumption: a tool change moves Z
+only. The six judged posts write no X or Y between the two operations.
 
-A grid reads each column at its middle, so the ridge of a tilted block can stand a little
-over the grid. Where the top of the uncut block is no level face, and it is at most four
-cells over the grid, the top of the block is taken.
+The body of the probe is judged in parts: the stylus at the tip, and the shank and the
+holder where they are wider, each at its own height over the tip. A column of the
+simulation counts where a part goes over its middle. "On the stock" is less than
+0.002 mm over it: a program states 0.001 mm or 0.0001 in.
 
-**The post states that height too.** Each post gets the `ClearancePlane` of the section.
-That plane was from the heights of the operation and not from the path. Eight mill posts
-write this probe, and each other one refuses it. With a clearance of 5 and a path at 75:
+**What is not known stays as it was.** The post holds nothing, and so posts what `main`
+posts, for each of these:
 
-| Post | First Z of the probe on `main` |
-|---|---|
-| Fanuc, Doosan DNM | `G43 H01 Z5.`, then the start of the path |
-| Siemens 840D, Mazak, Mach4 | the start of the path |
-| Tormach PathPilot, LinuxCNC | machine zero, then the start of the path |
-| Haas | machine zero, then across, then the start of the path |
+- a start that the program does not state: the first operation, an operation before the
+  probe in another hold or on another machine, a file for each operation;
+- a post that is not one of the six;
+- stock that the simulation does not give: a block that stands round a model, and a
+  setup whose simulation is refused;
+- a setup with carried stock, which has its own law for the first rapid.
 
-So on Fanuc and Doosan DNM the path alone changed nothing in the first rapid.
+**The stock when the path is made** is the highest of:
+
+- the grid of the program simulation, all of it;
+- the grid of the carried stock, all of it;
+- the ridge of an uncut tilted block, where the simulation reads it too low. It counts
+  only where the column beside it is not cut. A Face that took the ridge off leaves the
+  grid as the stock;
+- a block that stands round a model. It is in no simulation, so it is not proved to
+  stand. It can raise a clearance where there is room. It never holds a program.
+
+**The room** is read by the two laws of the machine check: the end of the Z travel, and
+the Z stroke over the span of the setup at the gauge line, with the paths that exist when
+the probe is made. A machine whose Z is inverted, or a setup whose Z is flipped, is not
+read: the clearance is the one of before.
+
+**No room for 25 over the stock.** The user decides this, and the decision is open. The
+answer is one function, `setup_probe::way::with_no_room`:
+
+| Answer | Path with no room | Post |
+|---|---|---|
+| `Hold` (now) | the clearance of before | held where the way is in the stock |
+| `StrokeEnd` | the end of the stroke, where that is over the stock | held where the way is in the stock |
+| `BlockAsBefore` | the clearance of before | never held |
+
+The tests pin three programs for it: a stock of 80 and a stroke to 100, a stock of 312
+and a stroke to 336.55, and a stroke that ends on the stock.
+
+**The post states the height of the path.** Each post gets the `ClearancePlane` of the
+section. That plane was from the heights of the operation and not from the path, so on
+Fanuc and Doosan DNM a raised path alone changed nothing in the first rapid.
 `posted_heights` (`commands/setup_probe.rs`) states the start of the path of the setup
 probe. Each other operation has the heights that it had. The setup sheet prints the same
 height when the path is current.
 
 The touch point, and so the height that the work offset gets, does not change.
 
-**New holds.** Some programs that posted before are held now, and each of them had a rapid
-in the stock or on it: the clearance is in the stock beside, and 25 over that stock is
-past the Z stroke. The first version of this file said that there is no new hold. That was
-false. The message gives the height of the stock and the end of the stroke, and it says to
-set a clearance between the two when there is room. The probe does not take less than 25
-without the user: how near a rapid goes to a stock is their choice, and `main` too takes
-25 over the own block and holds the program when the stroke is too short for that.
+**A path can differ from the one that a new generation gives, and read Ok.** That is the
+price of no stamp. It is safe: the post judges the path that exists. The message of a
+hold says to generate the probe again when that helps.
 
-**Stamp.** A path from before this change can have its clearance in the stock. Such a
-probe reads Stale one time, and the post is held until it is generated again. The stamp
-moves when an uncut block on the way of the stock is not under the clearance that the
-probe had before. A status query does not simulate, so two things are not known there: how
-much a cut took from that block, and the height of a carried stock at the probe point.
-For these a probe can read Stale and then get the same path back. Each other probe keeps
-its stamp. The block round a model is in the stamp too.
+**Earlier versions of this change, and why they went.**
 
-**Dropped.**
-- To take the highest block of all setups: blocks that are off the machine would
-  raise the probe.
-- To refuse the probe beside higher stock: a safe path is known.
+- 25 over the stock beside, always: it held a program with a clearance of 330 over a
+  stock of 316 and a stroke that ends at 336.55.
+- The highest stock in all the setup as the reason to hold: it held programs whose probe
+  never goes over that stock, on each post.
+- The ridge of the uncut block within four cells of the grid: it raised a clearance that
+  was over all the stock, where a Face took the ridge off.
+- A stamp that moved for a clearance near a block: files read Stale and got the same
+  path back.
 
 **Not in this change.**
+
 - The heights page of the operation shows the clearance that the user set, not the raised
   one. It shows a draft, which has no path yet. The setup sheet and the program are right.
-- The read-back plan has the clearance of the operation. Read-back is for the Heidenhain
-  Klartext post only, and that post refuses a probe.
-- An empty setup before the first operation of the program. The simulation starts
-  after it, so its block is not on the machine for the simulation, the rest or the
-  probe.
-- Each other operation in a setup with a small block of its own. Its clearance is
-  from that block, and it can post a rapid in the stock beside it (measured in the
-  issue with a Drill). A probe that a user made is one of them.
+- A change after the path of the probe was made can take the room away: another
+  machine, or an operation in its setup that goes lower at the gauge line. The machine
+  check then holds the program, as it does for each path past the stroke. For another
+  machine it names the probe and says to generate it again; then the probe has the
+  clearance of before. With a stamp the probe would read Stale there, which is the same
+  work for the user.
+- Post options that change the motion between two operations are not read.
+- Each other operation in a setup with a small block of its own. Its clearance is from
+  that block, and it can post a rapid in the stock beside it. A probe that a user made is
+  one of them.
 - The body of the probe on its way down to the touch, against the stock beside it.
 
-**Cost to change later.** Small: one function and one part of the stamp.
+**Cost to change later.** Small: `with_no_room` is one word, and the list of judged posts
+is one line.
