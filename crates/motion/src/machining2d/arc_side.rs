@@ -122,7 +122,9 @@ pub(crate) fn ring_fit_held(
     }
     if !ends.is_empty() {
         let joints = fitted_joints(&fit, pass);
-        ends.iter().filter_map(|v| joints.iter().find(|(q, _)| q == v)).for_each(|(v, f)| held(*v, *f));
+        // The seam of a closed pass is one vertex at its two indexes.
+        let twin = |v: usize| Some(pass.len() - 1 - v).filter(|_| closed && (v == 0 || v + 1 == pass.len()));
+        ends.iter().filter_map(|v| joints.iter().find(|(q, _)| q == v)).for_each(|(v, f)| [Some(*v), twin(*v)].into_iter().flatten().for_each(|k| held(k, *f)));
     }
     out
 }

@@ -61,7 +61,7 @@ fn an_end_of_a_walked_arc_that_was_a_corner_stays_a_corner() {
     let (inner, corners, segs) = held(&pass, &area, 0.0);
     assert_eq!(arcs(&segs), 0, "control: each arc is held: {segs:?}");
     assert!(!inner.contains(&pass[0]) && !inner.contains(&pass[25]), "the two corners");
-    assert_eq!(corners, [pass[0], pass[25]], "named as the corners that the fit had: the seam, and the end of the ring");
+    assert_eq!(corners, [pass[0], pass[26], pass[25]], "named as the corners that the fit had: the seam at its two indexes, and the end of the ring");
     for (k, v) in pass.iter().enumerate().take(25).skip(1) {
         assert!(inner.contains(v), "vertex {k}");
     }
@@ -322,4 +322,19 @@ fn the_keep_out_walk_names_a_vertex_by_visit() {
     let kept = count(0.02);
     assert!(kept.1 > 0 && kept.0 > kept.1, "control: one corner rounds and one is refused: {kept:?}");
     assert_eq!(count(0.0), kept, "the walked arcs change no verdict");
+}
+
+// The seam of a closed pass is one vertex at index 0 and at the last
+// index. Here the arc that leaves it is walked and the one that arrives
+// is kept (finer chords): the seam is no corner, as where both are kept.
+#[test]
+fn the_seam_of_a_closed_pass_is_named_at_both_its_indexes() {
+    let (coarse, area) = ring(99);
+    let (fine, _) = ring(396);
+    let mut pass = coarse[..=50].to_vec();
+    pass.extend_from_slice(&fine[201..]);
+    assert_eq!(pass.first(), pass.last(), "control: closed");
+    let walked = emit(&pass, &area, &params(3.0, 0.0, true));
+    assert!(arc_moves(&walked) > 0 && note(&walked, "could not be proved").is_some(), "control: arcs kept and arcs walked: {:?}", walked.notes);
+    same_turns(&[pass], &area, None);
 }
