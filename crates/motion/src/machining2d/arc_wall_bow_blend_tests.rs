@@ -324,6 +324,27 @@ fn the_keep_out_walk_names_a_vertex_by_visit() {
     assert_eq!(count(0.0), kept, "the walked arcs change no verdict");
 }
 
+// The keep-out walk's cursor starts on the pass's first vertex, so the
+// vertex at index 1 is found there and not at its second visit. Here
+// index 1 is a true corner (a line into a spur) and its second visit,
+// index 3, is the start of a walked arc.
+#[test]
+fn the_keep_out_walk_finds_the_vertex_at_index_one() {
+    let (round, area) = ring(99);
+    let mut pass = vec![round[49], round[50], p(-10.0, -2.0)];
+    pass.extend_from_slice(&round[50..=90]);
+    let legal = Legal { region: &area, inside: true, air_left: None };
+    let count = |leave: f64| {
+        let mut tally = ProofTally::default();
+        let (_, t) = ring_fit_rounded(&pass, 0.01, (3.0, leave), (1.5, &legal), &mut tally);
+        assert_eq!(tally.refused > 0, leave < 0.02, "leave {leave}");
+        (t.corners, t.rounded, t.blocked)
+    };
+    let kept = count(0.02);
+    assert!(kept.0 > 0, "control: the corner at index 1 is counted: {kept:?}");
+    assert_eq!(count(0.0), kept, "the walked arc changes no verdict");
+}
+
 // The seam of a closed pass is one vertex at index 0 and at the last
 // index. Here the arc that leaves it is walked and the one that arrives
 // is kept (finer chords): the seam is no corner, as where both are kept.
