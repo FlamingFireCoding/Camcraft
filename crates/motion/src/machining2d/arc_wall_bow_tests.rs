@@ -60,7 +60,7 @@ const LARGE: f64 = 6.0;
 /// and no chord with a side of its own; and the count of held arcs.
 fn read(run: &[Point2], segs: Vec<Seg>, (side, rho): (bool, f64), ends: (Option<Point2>, Option<Point2>)) -> (Vec<Seg>, usize) {
     let mut held = 0;
-    let out = proved(&Walk { run, side, sides: &[], rho, ends }, segs, &mut held, &mut |_, _| {});
+    let out = proved(&Walk { run, side, sides: &[], rho, ends, far: (None, None) }, segs, &mut held, &mut |_, _| {});
     (out, held)
 }
 
@@ -124,7 +124,7 @@ fn a_chord_on_the_other_side_keeps_the_arc() {
     let (run, ends) = hollow(3, 0.5, 0.0091);
     let walk = |side: bool, sides: &[Option<bool>]| {
         let mut held = 0;
-        proved(&Walk { run: &run, side, sides, rho: SMALL, ends }, arc_over(&run), &mut held, &mut |_, _| {});
+        proved(&Walk { run: &run, side, sides, rho: SMALL, ends, far: (None, None) }, arc_over(&run), &mut held, &mut |_, _| {});
         held == 0
     };
     assert!(!walk(true, &[]), "control: the fit's side for each chord");
@@ -229,21 +229,10 @@ fn an_arc_with_a_chord_past_its_circle_stays() {
     for (bow, kept) in [(5e-7, false), (2e-6, true)] {
         let g = ((2.0 * r * bow).sqrt() / r).asin();
         let run = [on(r, -2.0 * g), on(r, 0.0), on(r, 2.0 * h), on(r, 4.0 * h)];
-        let (walk, mut held) = (Walk { run: &run, side: true, sides: &[Some(false)], rho: SMALL, ends: (None, None) }, 0);
+        let (walk, mut held) = (Walk { run: &run, side: true, sides: &[Some(false)], rho: SMALL, ends: (None, None), far: (None, None) }, 0);
         proved(&walk, arc_over(&run), &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "an arc {bow} mm off a chord on the other side");
     }
-}
-
-// The control reads the larger of an arc's two end radii. An end 0.003 mm
-// farther out puts a 0.005 mm bow at 0.008 mm; read at the smaller
-// radius it would pass.
-#[test]
-fn the_larger_end_radius_is_read() {
-    let (mut run, ends) = hollow(2, 0.5, 0.005);
-    assert!(stays(&run, (true, SMALL), ends), "0.005 mm stays");
-    run[2] = out(run[2], 0.003);
-    assert!(!stays(&run, (true, SMALL), ends), "0.008 mm at the larger radius is held");
 }
 
 // A centre that is not a number gives no bow: the arc is not proved.
