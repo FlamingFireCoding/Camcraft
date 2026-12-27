@@ -23,6 +23,7 @@ use super::pocket_avoid_level::{check_reliefs_avoid, enforce_level_crossing_free
 use super::predrilled::PreHole;
 use super::rest2d::RestPlan;
 
+#[derive(Clone, Copy)]
 pub(super) enum AvoidSource<'a> {
     Plain { region: &'a Region, side: &'a StartSide, holes: &'a [PreHole], seam: LevelSeam },
     Rest(&'a RestPlan),
@@ -131,7 +132,7 @@ pub(super) fn pocket_avoid_seated_on(
         return Err(GenError::Invalid("pocket is narrower than the tool".into()));
     }
     let relief_plan = plan_corner_reliefs(region, &base_center, off, relief)?;
-    pocket_avoid_over(
+    super::arc_side::ring_arc_main::pocket_avoid_over(
         &base_center,
         p,
         super::pocket_plan::narrow_piece_notes(region, off)?,
@@ -143,7 +144,7 @@ pub(super) fn pocket_avoid_seated_on(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn pocket_avoid_over(
+pub(super) fn pocket_avoid_over_once(
     base_center: &Region,
     p: &PocketParams,
     initial_notes: Vec<String>,

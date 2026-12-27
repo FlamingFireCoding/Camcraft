@@ -28,6 +28,8 @@ use super::fillet_tally::{FilletTally, Fitted, fitted_joints, next_visit};
 // #9241: the proof of a sided arc against the wall.
 #[path = "arc_wall_bow.rs"]
 mod arc_wall_bow;
+#[path = "ring_arc_main.rs"]
+pub(super) mod ring_arc_main;
 pub use arc_wall_bow::RING_BOW_LEAVE;
 use arc_wall_bow::{Walk, proved};
 
@@ -85,7 +87,7 @@ pub(crate) fn ring_fit_held(
 ) -> Vec<Seg> {
     // A closed pass runs on past its seam.
     let closed = pass.len() > 2 && pass.first() == pass.last();
-    let read = leave.is_nan() || leave < RING_BOW_LEAVE;
+    let read = (leave.is_nan() || leave < RING_BOW_LEAVE) && !ring_arc_main::main_fit();
     let mut out = Vec::new();
     // The walk before any arc went back to lines, and the ends of those.
     let (mut fit, mut ends) = (Vec::new(), Vec::new());
@@ -113,6 +115,7 @@ pub(crate) fn ring_fit_held(
                             let read = proved(&walk, sided, &mut tally.refused, &mut |k, end| if end { ends.push(from + k) } else { held(from + k, Fitted::NoCorner) });
                             // An arc that went back to lines can leave pieces that stay arcs.
                             tally.pieces += (arcs(&read) + tally.refused - was).saturating_sub(fitted);
+                            ring_arc_main::count_held(tally.refused - was);
                             out.extend(read);
                         } else {
                             out.extend(sided);

@@ -17,7 +17,7 @@ use crate::machining2d::arcs::Seg;
 use crate::machining2d::fillet::Legal;
 use crate::machining2d::fillet_tally::Fitted;
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
-use crate::machining2d::pocket_emit::{PocketWalks, emit_pocket_passes};
+use crate::machining2d::{arc_side::ring_arc_main::emit_pocket_passes, pocket_emit::PocketWalks};
 use crate::machining3d::LevelSeam;
 
 /// The vertices that `ring_fit_held` names as no corners, those it names
@@ -99,11 +99,13 @@ fn emit(pass: &[Point2], area: &Region, pp: &PocketParams) -> Toolpath {
 /// [`emit`] with a cleared entry area: the first point of each pass is
 /// then an approach, and the fit starts at the second.
 fn emit_in(pass: &[Point2], area: &Region, pp: &PocketParams, entry_area: Option<&Region>) -> Toolpath {
-    emit_all(vec![pass.to_vec()], area, pp, entry_area)
+    emit_all(vec![pass.to_vec()], area, pp, entry_area, None)
 }
 
 /// [`emit_in`] with each of `rings` as a pass of its own.
-fn emit_all(rings: Vec<Vec<Point2>>, area: &Region, pp: &PocketParams, entry_area: Option<&Region>) -> Toolpath {
+/// With `once`, the crossing law is held on the walks, and `once` says
+/// whether the emitter runs by itself (not under `ring_arc_main::or_main`).
+fn emit_all(rings: Vec<Vec<Point2>>, area: &Region, pp: &PocketParams, entry_area: Option<&Region>, once: Option<bool>) -> Toolpath {
     let mut passes = vec![vec![p(4.0, 4.0), p(5.0, 4.0)]];
     passes.extend(rings);
     let walks = PocketWalks {
@@ -115,7 +117,7 @@ fn emit_all(rings: Vec<Vec<Point2>>, area: &Region, pp: &PocketParams, entry_are
         room: None,
         joins: Vec::new(),
         feed_scales: Vec::new(),
-        hold_crossings: false,
+        hold_crossings: once.is_some(),
         holes: &[],
         corner_reliefs: &[],
         cleared_links: false,
@@ -124,7 +126,8 @@ fn emit_all(rings: Vec<Vec<Point2>>, area: &Region, pp: &PocketParams, entry_are
         seam: LevelSeam::default(),
         stock_footprint: None,
     };
-    let Ok(path) = emit_pocket_passes(PathBuilder::approached(Point3::new(4.0, 4.0, pp.clearance_z)), pp, walks) else {
+    let b = PathBuilder::approached(Point3::new(4.0, 4.0, pp.clearance_z));
+    let Ok(path) = (if once == Some(true) { crate::machining2d::pocket_emit::emit_passes_once(b, pp, walks) } else { emit_pocket_passes(b, pp, walks) }) else {
         panic!("emit_pocket_passes")
     };
     path
@@ -257,7 +260,7 @@ fn a_vertex_that_the_pass_visits_twice_is_named_by_visit() {
 /// wall and at one that keeps every arc: the same, word for word.
 fn same_turns(rings: &[Vec<Point2>], area: &Region, entry_area: Option<&Region>) -> Vec<String> {
     let turns = |leave: f64| -> Vec<String> {
-        let path = emit_all(rings.to_vec(), area, &params(3.0, leave, true), entry_area);
+        let path = emit_all(rings.to_vec(), area, &params(3.0, leave, true), entry_area, None);
         assert_eq!(note(&path, "could not be proved").is_some(), leave < 0.02, "leave {leave}: {:?}", path.notes);
         path.notes.iter().filter(|n| n.starts_with("turn blends")).cloned().collect()
     };
@@ -364,4 +367,27 @@ fn the_seam_of_a_closed_pass_is_named_at_both_its_indexes() {
         assert!(arc_moves(&walked) > 0 && note(&walked, "could not be proved").is_some(), "control: arcs kept and arcs walked: {:?}", walked.notes);
         same_turns(&[pass], &area, None);
     }
+}
+
+// #9276: where the crossing law acts, the path keeps the fit of `main`.
+// A ring on a round wall of 80 chords, radius 10, bows 0.0077 mm: the emitter by
+// itself walks each of its arcs. A straight pass crosses the ring at
+// the same depth. With the fit of `main` the crossing law gives up the
+// arc that the pass crosses, and keeps the others. That is another
+// decision than on the walked ring, where it has no arc to read, so the
+// pocket emitter posts the path of `main`: its arcs, less the one that
+// crosses, and nothing "could not be proved".
+#[test]
+fn a_path_that_the_crossing_law_acts_on_keeps_the_fit_of_main() {
+    let mut round: Vec<Point2> = (0..80).map(|k| std::f64::consts::TAU * k as f64 / 80.0).map(|t| p(10.0 * t.cos(), 10.0 * t.sin())).collect();
+    let Ok(area) = Loop::new(round.clone()).and_then(|l| Region::new(vec![l])) else { panic!("region") };
+    round.push(round[0]);
+    let rings = vec![round, vec![p(0.0, 1.0), p(10.5, 1.0)]];
+    let alone = emit_all(rings.clone(), &area, &params(3.0, 0.0, false), None, Some(true));
+    assert_eq!(arc_moves(&alone), 0, "control: by itself the emitter walks the ring: {:?}", alone.notes);
+    let path = emit_all(rings.clone(), &area, &params(3.0, 0.0, false), None, Some(false));
+    let main = emit_all(rings, &area, &params(3.0, 0.3, false), None, Some(false));
+    assert!(arc_moves(&main) >= 2, "control: at a leave of 0.3 mm nothing is read: {:?}", main.notes);
+    assert_eq!(arc_moves(&path), arc_moves(&main), "the arcs of main: {:?}", path.notes);
+    assert!(note(&path, "0 could not be proved").is_some() && note(&path, "0 would cross").is_none(), "{:?}", path.notes);
 }

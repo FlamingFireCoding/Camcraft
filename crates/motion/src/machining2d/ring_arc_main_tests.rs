@@ -1,0 +1,101 @@
+//! Pins of `ring_arc_main::or_main` (#9276): which of the two paths is
+//! posted, and that the fit and the crossing law report to it.
+
+use std::cell::Cell;
+
+use super::*;
+
+/// One run of [`or_main`] over an emitter that puts `held` ring arcs
+/// back to lines and has the crossing law act `ours` times with the
+/// fit of this change and `main` times with the fit of `main`. Gives
+/// which path was posted (`true`: the one of `main`) and how often the
+/// emitter ran.
+fn run(held: usize, ours: usize, main: usize) -> (bool, usize) {
+    let runs = Cell::new(0);
+    let posted = or_main(|| {
+        runs.set(runs.get() + 1);
+        let is_main = main_fit();
+        if !is_main {
+            count_held(held);
+        }
+        (0..if is_main { main } else { ours }).for_each(|_| count_crossed());
+        is_main
+    });
+    (posted, runs.get())
+}
+
+// No ring arc went back to lines: the path is the one of `main` already,
+// and the emitter runs once, whatever the crossing law did.
+#[test]
+fn a_path_with_no_arc_put_back_is_made_once() {
+    assert_eq!(run(0, 0, 0), (false, 1));
+    assert_eq!(run(0, 3, 0), (false, 1));
+}
+
+// An arc went back to lines and the crossing law gave up no arc, with
+// either fit: the path of this change is posted. The emitter ran twice.
+#[test]
+fn a_path_that_the_crossing_law_leaves_alone_keeps_its_lines() {
+    assert_eq!(run(1, 0, 0), (false, 2));
+    assert_eq!(run(7, 0, 0), (false, 2));
+}
+
+// The crossing law gave an arc up, with the fit of this change or with
+// the fit of `main` or with both: the path of `main` is posted.
+#[test]
+fn a_path_that_the_crossing_law_acts_on_is_the_one_of_main() {
+    assert_eq!(run(1, 1, 0), (true, 2), "it acted on the lines only");
+    assert_eq!(run(1, 0, 1), (true, 2), "it acted on the arcs of main only");
+    assert_eq!(run(2, 3, 4), (true, 2), "on both");
+}
+
+// A call inside a call belongs to the outer one: the inner emitter runs
+// once for each run of the outer one, and the outer one decides.
+#[test]
+fn a_call_inside_a_call_is_the_outer_ones() {
+    let inner_runs = Cell::new(0);
+    let posted = or_main(|| {
+        let is_main = main_fit();
+        let inner = or_main(|| {
+            inner_runs.set(inner_runs.get() + 1);
+            if !main_fit() {
+                count_held(1);
+            }
+            count_crossed();
+            main_fit()
+        });
+        assert_eq!(inner, is_main, "the inner call runs the fit that the outer one asks for");
+        is_main
+    });
+    assert!(posted, "the outer call posts the path of main");
+    assert_eq!(inner_runs.get(), 2);
+}
+
+// After a run nothing is left: the next path starts with the fit of this
+// change and with no count, also where the emitter panicked in the run
+// with the fit of `main`.
+#[test]
+fn a_run_leaves_nothing_behind() {
+    assert_eq!(run(1, 1, 0), (true, 2));
+    assert!(!main_fit());
+    assert_eq!(run(0, 0, 0), (false, 1), "no count of the run before");
+    let caught = std::panic::catch_unwind(|| {
+        or_main(|| {
+            count_held(1);
+            assert!(!main_fit(), "the emitter fails in the second run");
+        })
+    });
+    assert!(caught.is_err());
+    assert!(!main_fit(), "the fit of main is not left on");
+    assert_eq!(run(1, 0, 0), (false, 2), "the next path runs as a first one");
+}
+
+// Outside a run the counts are kept by nobody and the fit is this
+// change's: a fit that is called by itself (a unit test) reads its arcs.
+#[test]
+fn outside_a_run_the_fit_reads_its_arcs() {
+    count_held(3);
+    count_crossed();
+    assert!(!main_fit());
+    assert_eq!(run(0, 0, 0), (false, 1), "counts from outside a run do not start one");
+}

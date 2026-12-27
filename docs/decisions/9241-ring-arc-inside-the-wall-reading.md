@@ -49,6 +49,17 @@ rule is in `machining2d/arc_wall_bow.rs`:
   whole arc stays as on `main`.
 - The arc note counts an arc that went back to lines once, in part or as a
   whole; its pieces that stay arcs are no fitted arcs of their own.
+- A path keeps the fit of `main` as a whole where the crossing law acts on
+  it (round 4 of #9276, `ring_arc_main.rs`). That law runs after the fit and
+  gives an arc that crosses another feed back to its chords. Where a ring
+  arc is lines, it reads other feeds than on `main` and can decide in
+  another way: it kept an arc that `main` gives up, and that arc was
+  0.0049 mm deeper at a wall point than the lines of `main` (job `34142-0`
+  of the comparison; held on both sides). It could also give up an arc that
+  `main` keeps, as a whole. So a path with a ring arc put back to lines is
+  made a second time with the fit of `main`; where the crossing law gave an
+  arc up in either of the two, the path of `main` is posted. This costs a
+  second run of the emitter for such a path and for no other.
 - A piece that stays is the arc of `main`, and a line between vertices on
   or inside the circle needs no argument. A line through a vertex past the
   circle rests on reading the wall as the mesh that the area was offset

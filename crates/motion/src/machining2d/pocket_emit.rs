@@ -27,6 +27,7 @@ use super::pocket_hsm::EntryRoom;
 use super::predrilled::PreHole;
 
 /// Pre-planned XY cutter-center passes and entry/link certification areas.
+#[derive(Clone)]
 pub(super) struct PocketWalks<'a> {
     pub(super) center: &'a Region,
     /// Wider entry certificate (#2032); `None` keeps the dive on `center`.
@@ -40,8 +41,7 @@ pub(super) struct PocketWalks<'a> {
     pub(super) hold_crossings: bool,
     pub(super) holes: &'a [PreHole],
     pub(super) corner_reliefs: &'a [ResolvedRelief],
-    /// #3316: the start-side plan - its keep-down pass links must run
-    /// through cut material, and no pre-drilled hole re-seats its order.
+    /// #3316: the start-side plan - its keep-down pass links must run through cut material, and no pre-drilled hole re-seats its order.
     pub(super) cleared_links: bool,
     /// #3747: the ring law of an area round a part.
     pub(super) ring_links: Option<super::ring_links::RingLinks>,
@@ -55,7 +55,7 @@ pub(super) struct PocketWalks<'a> {
 }
 
 /// Fit, optionally fillet, descend, link, and post `walks` across all Z levels.
-pub(super) fn emit_pocket_passes(
+pub(super) fn emit_passes_once(
     mut b: PathBuilder,
     p: &PocketParams,
     walks: PocketWalks<'_>,
@@ -299,7 +299,7 @@ mod tests {
             blend_radius: None,
             links: Links::PLANAR,
         };
-        let path = emit_pocket_passes(
+        let path = emit_passes_once(
             PathBuilder::approached(Point3::new(23.0, 23.0, pp.clearance_z)),
             &pp,
             PocketWalks {
@@ -383,7 +383,7 @@ mod tests {
             links: Links::PLANAR,
         };
         let b = PathBuilder::approached(Point3::new(0.0, 0.0, pp.clearance_z));
-        let Ok(path) = emit_pocket_passes(
+        let Ok(path) = emit_passes_once(
             b,
             &pp,
             PocketWalks {
@@ -405,7 +405,7 @@ mod tests {
                 stock_footprint: None,
             },
         ) else {
-            panic!("emit_pocket_passes")
+            panic!("emit_passes_once")
         };
         let crossed = crate::verify::crossed_pairs(&path, ARC_FIT_TOL);
         assert!(crossed.is_empty(), "OffsetRings fitted arcs must never cross: {crossed:?}");
