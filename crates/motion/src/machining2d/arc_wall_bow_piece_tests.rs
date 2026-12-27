@@ -5,6 +5,7 @@
 
 use super::super::super::*;
 use super::super::{on, p};
+use crate::machining2d::arc_proof::ProofTally;
 
 type Ends = (Option<Point2>, Option<Point2>);
 
@@ -130,6 +131,19 @@ fn a_piece_grows_to_the_next_vertex_on_the_circle() {
     assert_eq!(read(&run), ("LLLLLLA".into(), vec![run[8]], 1), "to the arc's end");
 }
 
+// The arc's own end can be the vertex past the circle: the end with the
+// larger radius, read from the smaller one. Beside a join chord its
+// chord stays a piece, at the last chord and at the first.
+#[test]
+fn an_end_of_the_arc_past_the_circle_keeps_its_chord() {
+    let run = walk(&halves(Some(7)), &[(8, 0.002)]);
+    assert_eq!(read(&run), ("LLLLLLLA".into(), vec![run[8]], 1), "the last vertex is 0.002 mm farther out than the first");
+    let mut first: Vec<f64> = halves(Some(1));
+    first.swap(0, 3);
+    let run = walk(&first, &[(0, 0.002)]);
+    assert_eq!(read(&run), ("ALLLLLLL".into(), vec![run[1]], 1), "the first vertex is 0.002 mm farther out than the last");
+}
+
 // Lines take the bow away only where each chord over the budget is one
 // of them. The first chord here is the one over the budget: with its
 // second vertex past the circle beside a join chord, or with the piece
@@ -167,4 +181,16 @@ fn the_two_chords_past_each_end_of_the_run_are_read() {
     assert_eq!(read_at(&run, o, 1.5, (prev, None), (far, None)).0, "LLL", "the first vertex past the circle, edges before it: lines");
     assert_eq!(read_at(&run, o, 1.5, (prev, None), (None, None)).0, "ALL", "the second chord before the start is not known");
     assert_eq!(read_at(&run, o, 1.5, (prev, None), (Some(on(R, -step - 2.0 * (join(0.003) / R).asin())), None)).0, "ALL", "the second chord before the start is join size");
+}
+
+// The arc note counts an arc that went back to lines once, and its
+// pieces are no fitted arcs of their own: 12 arcs that stay, 2 that went
+// back and left 3 pieces between them are 14 fitted arcs. (The count of
+// the pieces by the fit is pinned by the job of the issue, in
+// `crates/app/tests/pocket2d_ring_arc_reading.rs`: 52 arcs of 14 fitted.)
+#[test]
+fn the_pieces_of_a_walked_arc_are_no_fitted_arcs_of_their_own() {
+    let tally = ProofTally { arcs: 15, refused: 2, pieces: 3, ..ProofTally::default() };
+    let Some(note) = tally.note() else { panic!("no note") };
+    assert!(note.contains("of 14 fitted arcs, 2 could not be proved"), "{note}");
 }
