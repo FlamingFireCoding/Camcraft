@@ -199,16 +199,16 @@ fn a_turn_toward_the_wall_is_read_from_a_millionth() {
     assert!(kept(-1e-2), "a turn toward the area is no join");
 }
 
-// Lines stand past the arc at a vertex that is past its circle, by that
-// much. So the arc goes back to lines only where it bows farther than
-// that: with a bow of 0.0091 mm, a vertex 0.0089 mm past the circle
-// lets it, a vertex 0.0093 mm past the circle keeps the arc.
+// A chord with a vertex past the circle that can be beside a join chord
+// (here the walk before the arc is not known) stays a piece of the arc.
+// Each chord bows 0.0091 mm: with such a vertex (past by more than the
+// lattice, 1e-6 mm) a chord over the budget cannot go back to a line.
 #[test]
-fn an_arc_stays_where_a_vertex_is_farther_past_its_circle_than_it_bows() {
-    for (past, kept) in [(0.0, false), (0.001, false), (0.0089, false), (0.0093, true)] {
+fn an_arc_stays_where_a_chord_over_the_budget_has_a_vertex_past_its_circle() {
+    for (past, kept) in [(0.0, false), (5e-7, false), (2e-6, true), (0.001, true)] {
         let (mut run, ends) = hollow(3, 0.5, 0.0091);
         run[1] = out(run[1], past);
-        assert_eq!(stays(&run, (true, SMALL), ends), kept, "a vertex {past} mm past the circle");
+        assert_eq!(stays(&run, (true, SMALL), (None, ends.1)), kept, "a vertex {past} mm past the circle");
     }
 }
 
@@ -233,6 +233,17 @@ fn an_arc_with_a_chord_past_its_circle_stays() {
         proved(&walk, arc_over(&run), &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "an arc {bow} mm off a chord on the other side");
     }
+}
+
+// The control reads the larger of an arc's two end radii. An end 0.003 mm
+// farther out puts a 0.005 mm bow at 0.008 mm; read at the smaller
+// radius it would pass.
+#[test]
+fn the_larger_end_radius_is_read() {
+    let (mut run, ends) = hollow(2, 0.5, 0.005);
+    assert!(stays(&run, (true, SMALL), ends), "0.005 mm stays");
+    run[2] = out(run[2], 0.003);
+    assert!(!stays(&run, (true, SMALL), ends), "0.008 mm at the larger radius is held");
 }
 
 // A centre that is not a number gives no bow: the arc is not proved.

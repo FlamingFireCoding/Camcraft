@@ -5,35 +5,30 @@ use super::super::*;
 use super::{hollow, on, p, turned};
 #[path = "arc_wall_bow_blend_tests.rs"]
 mod blend;
-#[path = "arc_wall_bow_join_tests.rs"]
-mod join;
+#[path = "arc_wall_bow_piece_tests.rs"]
+mod piece;
 
-// Lines stand past the arc at a vertex that is past its circle. That is
-// read from the smaller of the arc's two end radii, and at both ends of
-// each chord that is read.
+// The bow is read at the larger of the arc's two end radii, and a vertex
+// past the circle from the smaller one.
 //
-// The arc here starts 0.004 mm inside the circle of its end (radius
-// 13.74). Its last chord bows 0.0075 mm, over the budget. Its third
-// vertex is raised past the circle of the end, and the chord after that
-// vertex has the area on the other side (it is not read, and the arc
-// does not stand off it). Raised by 0.003 mm the vertex is 0.007 mm past
-// the smaller circle, under the bow: the arc goes back to lines. Raised
-// by 0.004 mm it is 0.008 mm past: the arc stays. Each chord is longer
-// than a join chord of the 1 mm tool, and the walk is known two points
-// past the run, so no vertex is beside a chord that could be past the
-// wall (`join` pins that limit).
+// The arc here ends 0.004 mm outside the circle of its start (radius
+// 13.74). Its first chord has a sagitta of 0.0035 mm, so it bows
+// 0.0075 mm at the larger radius, over the budget; at the smaller it
+// would pass. Its third vertex is raised: by 0.007 mm it is under the
+// bow and the arc goes back (the first chord to a line), by 0.008 mm it
+// is over and the arc stays. Read from the larger radius, 0.008 mm would
+// be 0.004 mm. The chords are edges at the 1 mm tool of the test.
 #[test]
-fn a_vertex_is_read_from_the_smaller_end_radius_at_either_end_of_a_chord() {
+fn the_bow_is_read_at_the_larger_end_radius_and_a_vertex_from_the_smaller() {
     let r = 13.74_f64;
     let turn = |half: f64| 2.0 * (half / r).asin();
-    let (g, k, h) = (turn(0.1), turn(0.1), turn((2.0 * r * 0.0075).sqrt()));
-    for (raised, kept) in [(0.003, false), (0.004, true)] {
-        let run = [on(r - 0.004, 0.0), on(r, g), on(r + raised, g + k), on(r, g + 2.0 * k), on(r, g + 2.0 * k + h)];
+    let (h, k) = (turn((2.0 * r * 0.0035).sqrt()), turn(0.1));
+    for (raised, kept) in [(0.007, false), (0.008, true)] {
+        let run = [on(r, 0.0), on(r, h), on(r + raised, h + k), on(r, h + 2.0 * k), on(r + 0.004, h + 3.0 * k)];
         let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: true, to: run[4] }];
-        let (ends, far) = ((Some(on(r - 0.004, -g)), Some(on(r, g + 3.0 * k + h))), (None, Some(on(r, g + 4.0 * k + h))));
         let mut held = 0;
-        proved(&Walk { run: &run, side: true, sides: &[None, None, Some(false)], rho: 0.5, ends, far }, arc, &mut held, &mut |_, _| {});
-        assert_eq!(held == 0, kept, "the third vertex {raised} mm past the circle of the end");
+        proved(&Walk { run: &run, side: true, sides: &[], rho: 0.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+        assert_eq!(held == 0, kept, "the third vertex {raised} mm past the circle of the start");
     }
 }
 
@@ -50,7 +45,7 @@ fn the_largest_bow_over_the_budget_is_held_against_the_vertices() {
         let run = [on(r, 0.0), on(r, a), on(r + raised, a + k), on(r, a + 2.0 * k), on(r, a + 2.0 * k + b)];
         let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: true, to: run[4] }];
         let mut held = 0;
-        proved(&Walk { run: &run, side: true, sides: &[], rho: 0.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+        proved(&Walk { run: &run, side: true, sides: &[], rho: 1.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "a vertex {raised} mm past the circle");
     }
 }
@@ -75,21 +70,20 @@ fn a_turn_toward_the_wall_is_read_on_either_hand() {
 }
 
 // The smaller end radius can be the arc's last one. The walk of the first
-// test backwards (clockwise, the area on the right): the arc ends 0.004 mm
-// inside the circle of its start, and the raised vertex reads as before,
-// 0.007 mm past the smaller circle (lines) and 0.008 mm past it (stays).
+// test backwards (clockwise, the area on the right): the arc starts
+// 0.004 mm outside the circle of its end, and the raised vertex reads as
+// before, 0.007 mm (back to lines) and 0.008 mm (stays).
 #[test]
 fn the_smaller_end_radius_is_read_where_it_is_the_last() {
     let r = 13.74_f64;
     let turn = |half: f64| 2.0 * (half / r).asin();
-    let (g, k, h) = (turn(0.1), turn(0.1), turn((2.0 * r * 0.0075).sqrt()));
-    for (raised, kept) in [(0.003, false), (0.004, true)] {
-        let run = [on(r, g + 2.0 * k + h), on(r, g + 2.0 * k), on(r + raised, g + k), on(r, g), on(r - 0.004, 0.0)];
+    let (h, k) = (turn((2.0 * r * 0.0035).sqrt()), turn(0.1));
+    for (raised, kept) in [(0.007, false), (0.008, true)] {
+        let run = [on(r + 0.004, h + 3.0 * k), on(r, h + 2.0 * k), on(r + raised, h + k), on(r, h), on(r, 0.0)];
         let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: false, to: run[4] }];
-        let (ends, far) = ((Some(on(r, g + 3.0 * k + h)), Some(on(r - 0.004, -g))), (Some(on(r, g + 4.0 * k + h)), None));
         let mut held = 0;
-        proved(&Walk { run: &run, side: false, sides: &[None, Some(true)], rho: 0.5, ends, far }, arc, &mut held, &mut |_, _| {});
-        assert_eq!(held == 0, kept, "the third vertex {raised} mm past the circle of the start");
+        proved(&Walk { run: &run, side: false, sides: &[], rho: 0.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+        assert_eq!(held == 0, kept, "the third vertex {raised} mm past the circle of the end");
     }
 }
 

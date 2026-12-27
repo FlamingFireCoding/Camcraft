@@ -26,25 +26,35 @@ rule is in `machining2d/arc_wall_bow.rs`:
   stands off its chords away from the wall; more than the path lattice,
   **1e-6 mm**); where one of its chords lies past its circle; where a vertex
   stands as far past its circle (from the smaller end radius) as the arc
-  bows past the chord that is over the budget; and, since round 4, where a
-  vertex that stands past its circle is beside a chord that can be one of a
-  round join. Such an arc keeps the decision of `main`.
-- The last limit, point by point. The lines stand nearer the wall than the
-  arc only on the two chords at a vertex that is past the circle, by at most
-  as much as that vertex. That is a deeper cut only where a line is past the
-  wall itself. An edge of the area's offset touches the wall and does not
-  pass it. A chord of a round join is up to 0.005 mm past it, and so is an
-  edge where it meets such a chord. So a vertex more than 1e-6 mm past the
-  circle keeps the arc when one of the two chords on each side of it has a
-  sagitta of at most 0.006 mm on the circle of the tool radius plus the
-  leave, whichever way the walk turns there (a join chord that two other
-  edges cut short turns toward the wall at neither end), or when one of
-  those chords is not known (the fit gives the rule two points of the walk
-  past each end of a run).
-- That limit reads the wall as the mesh that the area was offset from. It
-  is an argument about the offset, not a proof of the offset code. What was
-  measured, with the measure and its threshold, is in the pull request of
-  this change (#9276, "Comparison with main").
+  bows past the chord that is over the budget. Such an arc keeps the
+  decision of `main`.
+- Since round 4 of #9276 an arc can go back to lines in part, and the
+  comparison is point by point. A chord between two vertices on the arc's
+  circle or inside it lies inside the circle: its line is nowhere nearer the
+  wall than the arc. The lines stand nearer the wall than the arc only on
+  the two chords at a vertex that is past the circle, by at most as much as
+  that vertex. That is a deeper cut only where a line is past the wall
+  itself. An edge of the area's offset touches the wall and does not pass
+  it. A chord of a round join is up to 0.005 mm past it, and so is an edge
+  where it meets such a chord. So where a vertex more than 1e-6 mm past the
+  circle has, among the two chords on each side of it, one with a sagitta of
+  at most 0.006 mm on the circle of the tool radius plus the leave
+  (whichever way the walk turns there: a join chord that two other edges cut
+  short turns toward the wall at neither end), or one that is not known (the
+  fit gives the rule two points of the walk past each end of a run, and
+  none past the end of a pass that is not closed), the two chords at that
+  vertex stay a piece of the arc of `main`, on to the next vertex on the
+  circle each way. The other chords go back to lines. Where a chord over the
+  budget is in such a piece, lines would not take its bow away, and the
+  whole arc stays as on `main`.
+- The arc note counts an arc that went back to lines once, in part or as a
+  whole; its pieces that stay arcs are no fitted arcs of their own.
+- A piece that stays is the arc of `main`, and a line between vertices on
+  or inside the circle needs no argument. A line through a vertex past the
+  circle rests on reading the wall as the mesh that the area was offset
+  from. That is an argument about the offset, not a proof of the offset
+  code. What was measured, with the measure and its threshold, is in the
+  pull request of this change (#9276, "Comparison with main").
 - The side of the area is read chord by chord. The fit reads it on the first
   chord of a run that has one, and a run can have chords with the area on
   the other side.
@@ -113,9 +123,15 @@ what the arc adds, and lines take it away again.
   (73 of 73). But the reading is an estimate, and `main` posts arcs that
   stand up to 0.0098 mm past the wall, so "held anyway" is not proved.
 - Keep every arc that has any vertex past its circle. Proved without the
-  offset argument, but it kept 26 of those 73 newly posted jobs. The limit
-  that was taken kept 54 (measured before the fit handed over the second
-  point past a run; the counts of the final rule are in the pull request).
+  offset argument, but it kept 26 of those 73 newly posted jobs.
+- Keep the whole arc where a vertex past its circle is beside a chord of
+  join size. It kept 54 of the 73, and it held the job of #9241 itself
+  again: one of its two arcs has a vertex 0.0016 mm past the circle beside a
+  chord of 0.05 mm. With pieces, 72 jobs of that sample post that `main`
+  holds, and the job of the issue posts.
+- Put every chord with a vertex past the circle back to a piece of the arc,
+  join chord or not. No offset argument is needed then, but 52 jobs of the
+  sample post that `main` holds, for the 72 of the rule that was taken.
 - Read the bow only, with no join chords, and keep each arc that has any
   vertex past its circle. The part of the issue stays held: its arcs have
   vertices a little past their circles.
@@ -154,11 +170,12 @@ twin).
 **Not covered.**
 
 - An arc round a boss, an arc with a chord past its circle, an arc with
-  chords on both sides that it stands off, and an arc with a vertex past its
-  circle beside a short chord keep the decision of `main`. Where `verify`
-  holds such an arc, the job is held as before. The last kind is common on
-  a finely meshed wall with a large tool, where every chord is short enough
-  for a join chord.
+  chords on both sides that it stands off, and an arc whose chord over the
+  budget has a vertex past its circle beside a short chord (or beside the
+  end of a pass that is not closed) keep the decision of `main`. Where
+  `verify` holds such an arc, the job is held as before. A ring's last arc
+  could be read past the end of its pass, where the ring closes; that is not
+  done.
 - Lines in place of an arc leave up to the fit tolerance (0.01 mm) more
   stock at a wall point than the arc did: the arc stood that far past its
   chords, toward the wall.

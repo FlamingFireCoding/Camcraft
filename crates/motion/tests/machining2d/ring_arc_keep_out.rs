@@ -79,24 +79,30 @@ fn has(path: &Toolpath, word: &str) -> bool {
     path.notes.iter().any(|n| n.contains(word))
 }
 
-const HELD: &str = "of 49 fitted arcs, 3 could not be proved inside the cutter-centre area";
+/// The arc note at a leave: 3 of the 49 arcs walked, or 2 at leave 0.
+fn held(leave: f64) -> (usize, String) {
+    let n = if leave == 0.0 { 2 } else { 3 };
+    (n, format!("of 49 fitted arcs, {n} could not be proved inside the cutter-centre area"))
+}
 
 // The ring beside the wall bows 0.0082 mm off its 104 chords, over the
 // budget of 0.007 mm: its 3 arcs are walked, and the note says so. The
-// rings farther in and the ring round the pin keep their 46 arcs. From a
-// leave of 0.02 mm nothing is read and all 49 are arcs, as on main.
+// rings farther in and the ring round the pin keep their 46 arcs. At
+// leave 0 one of the 3 stays, as on main: a vertex beside the end of its
+// pass is past its circle, and the walk past that end is not known
+// (#9276). From 0.02 mm nothing is read and all 49 are arcs, as on main.
 #[test]
 fn a_keep_out_pocket_walks_the_arcs_that_bow_past_the_wall() {
     for leave in [0.0, 0.019] {
         let path = pocket_avoid(&round_pocket(), &params(leave, false), &pin()).expect("pocket_avoid");
-        assert_eq!(arcs(&path), 46, "leave {leave}: {:?}", path.notes);
-        assert!(has(&path, HELD), "leave {leave}: {:?}", path.notes);
+        assert_eq!(arcs(&path), 49 - held(leave).0, "leave {leave}: {:?}", path.notes);
+        assert!(has(&path, &held(leave).1), "leave {leave}: {:?}", path.notes);
     }
     let path = pocket_avoid(&round_pocket(), &params(0.02, false), &pin()).expect("pocket_avoid");
     assert_eq!((arcs(&path), arc_note(&path)), (49, None), "{:?}", path.notes);
-    // The plain pocket of the same wall holds the same three.
+    // The plain pocket of the same wall holds the same two.
     let plain = pocket(&round_pocket(), &params(0.0, false)).expect("pocket");
-    assert!(has(&plain, "of 45 fitted arcs, 3 could not be proved"), "{:?}", plain.notes);
+    assert!(has(&plain, "of 45 fitted arcs, 2 could not be proved"), "{:?}", plain.notes);
 }
 
 // With the turns blended the same 3 arcs are walked and named. The
@@ -112,12 +118,12 @@ fn a_keep_out_pocket_walks_the_arcs_that_bow_past_the_wall() {
 fn a_blended_keep_out_pocket_walks_them_too_and_rounds_no_vertex_of_theirs() {
     const ROUNDED: &str = "turn blends: 29 of 30 pass corner(s) rounded";
     const BLOCKED: &str = "turn blends: 1 of 30 pass corner(s) kept sharp - live geometry blocks";
-    let sharp = pocket_avoid(&round_pocket(), &params(0.0, false), &pin()).expect("pocket_avoid");
     for leave in [0.0, 0.019] {
+        let sharp = pocket_avoid(&round_pocket(), &params(leave, false), &pin()).expect("pocket_avoid");
         let path = pocket_avoid(&round_pocket(), &params(leave, true), &pin()).expect("pocket_avoid");
-        assert!(has(&path, HELD), "leave {leave}: {:?}", path.notes);
+        assert!(has(&path, &held(leave).1), "leave {leave}: {:?}", path.notes);
         assert!(has(&path, ROUNDED) && has(&path, BLOCKED), "leave {leave}: {:?}", path.notes);
-        assert_eq!(arcs(&path), 46 + 29, "leave {leave}: the kept arcs and the corner arcs");
+        assert_eq!(arcs(&path), 49 - held(leave).0 + 29, "leave {leave}: the kept arcs and the corner arcs");
         assert_eq!(path.moves.len(), sharp.moves.len() + 29, "leave {leave}: one move more for each corner arc");
     }
     let path = pocket_avoid(&round_pocket(), &params(0.02, true), &pin()).expect("pocket_avoid");

@@ -20,32 +20,42 @@
 //! goes back to lines, and the path's arc note counts it with the arcs
 //! that "could not be proved inside the cutter-centre area".
 //!
-//! The lines must not be past the wall at a point by more than the arc
-//! that they replace. Four limits see to that; an arc under one of them
-//! keeps the decision of `main`, and the check of the posted program
-//! still rules on it, as on every arc that stays:
+//! No line may be past the wall at a point by more than the arc that it
+//! replaces. A chord between two vertices that are on the arc's circle
+//! or inside it lies inside the circle: its line is nowhere nearer the
+//! wall than the arc. A chord with a vertex past the circle is nearer,
+//! beside that vertex, by at most as much as the vertex. That is a
+//! deeper cut only where the line is past the wall itself. An edge of
+//! the area's offset touches the wall and does not pass it; a chord of a
+//! round join is up to 0.005 mm past it, and so is an edge where it
+//! meets such a chord. So where a vertex past the circle is beside a
+//! chord that can be one of a round join ([`near_join`]), the two chords
+//! at it stay a piece of the arc of `main`, on to the next vertex on the
+//! circle each way, and the arc goes back to lines round those pieces
+//! only. #9276: the first form of this module put the whole arc back and
+//! compared its largest bow with its farthest vertex, two different
+//! spots; in one job its lines were 0.002 mm past a wall where the arc
+//! was 0.0002 mm past it.
 //!
-//! - A chord with the area on the other side than the arc's centre is
-//!   not read, and an arc that stands off such a chord stays. Round a
-//!   boss the arc stands off its chords away from the wall, and a line
-//!   would cut deeper than it does.
-//! - An arc with a chord that lies past its circle stays.
-//! - An arc stays where one of its vertices stands as far past its
-//!   circle as the arc bows past a chord.
-//! - An arc stays where a vertex that stands past its circle is beside a
-//!   chord that can be one of a round join ([`near_join`]). The lines
-//!   stand nearer the wall than the arc only on the two chords at such a
-//!   vertex, by at most as much as the vertex does. That is a deeper cut
-//!   only where a line is past the wall itself. An edge of the area's
-//!   offset touches the wall and does not pass it; a chord of a round
-//!   join is up to 0.005 mm past it, and so is an edge where it meets
-//!   such a chord. #9276: the first form of this module compared the
-//!   arc's largest bow with the farthest vertex, two different spots,
-//!   and its lines were 0.002 mm past a wall where the arc was 0.0002 mm.
+//! A piece that stays is the arc of `main`, and a line between vertices
+//! on or inside the circle needs no argument. A line through a vertex
+//! past the circle rests on the argument above, which reads the wall as
+//! the mesh that the area was offset from; it is not a proof of the
+//! offset code (the comparison runs are in the decision file's pull
+//! request).
 //!
-//! This reads the wall as the mesh that the area was offset from. It is
-//! an argument, not a proof of the offset code: the comparison runs of
-//! the change are in `docs/decisions/9241-ring-arc-inside-the-wall-reading.md`.
+//! An arc keeps the decision of `main` as a whole, and the check of the
+//! posted program still rules on it, as on every arc that stays:
+//!
+//! - where a chord over the budget is in such a piece (lines would not
+//!   take its bow away);
+//! - where it stands off a chord that has the area on the other side
+//!   than its centre. Such a chord is not read. Round a boss the arc
+//!   stands off its chords away from the wall, and a line would cut
+//!   deeper than it does;
+//! - where one of its chords lies past its circle, and where a vertex
+//!   stands as far past its circle as the arc bows past a chord. These
+//!   two are kept from the first form and are on the safe side.
 //!
 //! The side of the area is read chord by chord. The fit reads it on the
 //! first chord of a run that has one, and a run can have chords with the
@@ -106,11 +116,12 @@ pub(super) struct Walk<'a> {
 }
 
 /// `segs`, the sided fit of `w.run`, with each arc that bows past
-/// [`WALL_BUDGET`] put back as the lines of its own vertices. `held`
-/// counts the arcs put back; `vertex` gets the index of each vertex of such an arc,
-/// and whether it is one of the arc's two ends. A vertex between two
-/// lines of one arc is no corner of the plan: a corner arc there
-/// (`blend_turns`) would leave stock that the fitted arc did not.
+/// [`WALL_BUDGET`] put back as the lines of its own vertices, round the
+/// pieces of it that stay ([`bows_past`]). `held` counts the arcs put
+/// back; `vertex` gets the index of each vertex of such an arc, and
+/// whether it is one of the arc's two ends. A vertex inside it is no
+/// corner of the plan: a corner arc there (`blend_turns`) would leave
+/// stock that the fitted arc did not.
 pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mut dyn FnMut(usize, bool)) -> Vec<Seg> {
     let run = w.run;
     let mut out = Vec::with_capacity(segs.len());
@@ -127,8 +138,14 @@ pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mu
                 };
                 let start = at;
                 at = end;
-                if bows_past(w, (start, end), *center, *ccw) {
-                    out.extend(run.iter().take(end + 1).skip(start + 1).map(|q| Seg::Line(vec![*q])));
+                if let Some(line) = bows_past(w, (start, end), *center, *ccw) {
+                    let mut k = start;
+                    while k < end {
+                        // One line for a chord that goes back; one arc to the end of a piece that stays.
+                        let piece = line.iter().skip(k - start).position(|l| *l).unwrap_or(end - k);
+                        k += piece.max(1);
+                        out.extend(run.get(k).map(|q| if piece == 0 { Seg::Line(vec![*q]) } else { Seg::Arc { center: *center, ccw: *ccw, to: *q } }));
+                    }
                     (start..=end).for_each(|k| vertex(k, k == start || k == end));
                     *held += 1;
                     continue;
@@ -140,16 +157,18 @@ pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mu
     out
 }
 
-/// Whether the arc about `c` over `run[from..=to]` goes back to lines:
+/// Whether the arc about `c` over `run[from..=to]` goes back to lines,
+/// and then which of its chords do (the others stay pieces of the arc):
 /// on a chord that has the area on its centre's side, the chord's own
-/// depth and the arc's bow come to more than [`WALL_BUDGET`]; and none of
-/// the module's limits keeps the arc. A sum that is not a number is past
-/// the budget.
-fn bows_past(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> bool {
+/// depth and the arc's bow come to more than [`WALL_BUDGET`], and none
+/// of the module's limits keeps the arc. A sum that is not a number is
+/// past the budget, and every chord goes back.
+fn bows_past(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> Option<Vec<bool>> {
     let run = w.run;
     let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
+    let all = Some(vec![true; to.saturating_sub(from)]);
     let (Some(&a), Some(&b)) = (run.get(from), run.get(to)) else {
-        return true;
+        return all;
     };
     // The control and the verifier read the larger of the two end radii;
     // a vertex is past the circle from the smaller one.
@@ -157,45 +176,59 @@ fn bows_past(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> 
     let at = |i: usize| run.get(i).copied();
     let prev = |i: usize| if i == 0 { w.ends.0 } else { at(i - 1) };
     let next = |i: usize| at(i + 1).or(if i + 1 == run.len() { w.ends.1 } else { None });
-    // The largest bow of a chord that is past the budget, how far the
-    // vertices of the chords that are read stand past the circle, and
-    // whether a line could be past the wall beside one that does.
-    let (mut past, mut out, mut deeper) = (f64::NEG_INFINITY, 0.0_f64, false);
+    // The largest bow of a chord that is past the budget, and how far
+    // the vertices of the chords that are read stand past the circle.
+    let (mut past, mut out) = (f64::NEG_INFINITY, 0.0_f64);
+    // The chords that go back to lines, and those over the budget.
+    let (mut line, mut over) = (vec![true; to - from], vec![false; to - from]);
     for i in from..to {
         let (Some(p), Some(q)) = (at(i), at(i + 1)) else {
-            return true;
+            return all;
         };
         let area_left = w.sides.get(i).copied().flatten().unwrap_or(w.side);
         // How far the arc stands off the chord, away from its centre.
         let bow = r - seg_dist(c, p, q);
         if bow.is_nan() {
-            return true;
+            return all;
         }
         if ccw != area_left {
             // The centre on the wall's side: the arc stands off this
             // chord away from the wall, and a line would cut deeper.
             if bow > VERTEX_PAST {
-                return false;
+                return None;
             }
             continue;
         }
         // A chord that lies past the circle: the line is the deeper one.
         if bow < -VERTEX_PAST {
-            return false;
+            return None;
         }
-        for (k, v) in [(i, p), (i + 1, q)] {
-            out = out.max(off(v) - least);
-            deeper |= off(v) - least > VERTEX_PAST && near_join(w, k);
-        }
+        out = out.max(off(p).max(off(q)) - least);
+        // A vertex past the circle beside a join chord: the line could be
+        // the deeper cut there, so the chord stays a piece of the arc.
+        line[i - from] = ![(i, p), (i + 1, q)].into_iter().any(|(k, v)| off(v) - least > VERTEX_PAST && near_join(w, k));
         let turns = toward_wall(prev(i), p, Some(q), area_left) || toward_wall(Some(p), q, next(i + 1), area_left);
         if bow + if turns { join_depth(p, q, w.rho) } else { 0.0 } > WALL_BUDGET {
             past = past.max(bow);
+            over[i - from] = true;
         }
     }
-    // Lines stand nearer the wall than the arc only beside a vertex that
-    // is past the circle, by at most that much: no deeper a cut where
-    // the lines there are edges of the area's true offset.
-    out < past && !deeper
+    // A piece of the arc ends on a vertex of its circle: it grows to the
+    // next one each way (the arc's own ends are such vertices).
+    let on = |k: usize| at(k).is_none_or(|v| (off(v) - least).abs() <= VERTEX_PAST);
+    for i in 1..line.len() {
+        if !line[i - 1] && line[i] && !on(from + i) {
+            line[i] = false;
+        }
+    }
+    for i in (1..line.len()).rev() {
+        if !line[i] && line[i - 1] && !on(from + i) {
+            line[i - 1] = false;
+        }
+    }
+    // The lines take the bow away only where each chord over the budget
+    // is one of them; and the two limits of the first form.
+    (out < past && over.iter().zip(&line).all(|(o, l)| !o || *l)).then_some(line)
 }
 
 /// Whether a line of the walk can be past the wall beside the vertex `k`
@@ -214,7 +247,7 @@ fn near_join(w: &Walk<'_>, k: usize) -> bool {
         1 => w.ends.0,
         _ if i - 2 < n => w.run.get(i - 2).copied(),
         _ if i - 2 == n => w.ends.1,
-        _ => w.far.1.filter(|_| i - 2 == n + 1),
+        _ => w.far.1,
     };
     (k..k + 4).any(|i| match (at(i), at(i + 1)) {
         (Some(a), Some(b)) => join_depth(a, b, w.rho) > 0.0,

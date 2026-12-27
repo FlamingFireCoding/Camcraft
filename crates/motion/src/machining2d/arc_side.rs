@@ -108,7 +108,12 @@ pub(crate) fn ring_fit_held(
                             let before = |k: usize| if from >= k { pass.get(from - k) } else { pass.get((from + m - k) % m).filter(|_| closed && k <= m) }.copied();
                             let after = |k: usize| pass.get(e + k).or_else(|| pass.get((e + k) % m).filter(|_| closed && k <= m)).copied();
                             let walk = Walk { run, side, sides: &sides, rho: 0.5 * diameter + leave, ends: (before(1), after(1)), far: (before(2), after(2)) };
-                            out.extend(proved(&walk, sided, &mut tally.refused, &mut |k, end| if end { ends.push(from + k) } else { held(from + k, Fitted::NoCorner) }));
+                            let arcs = |s: &[Seg]| s.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
+                            let (fitted, was) = (arcs(&sided), tally.refused);
+                            let read = proved(&walk, sided, &mut tally.refused, &mut |k, end| if end { ends.push(from + k) } else { held(from + k, Fitted::NoCorner) });
+                            // An arc that went back to lines can leave pieces that stay arcs.
+                            tally.pieces += (arcs(&read) + tally.refused - was).saturating_sub(fitted);
+                            out.extend(read);
                         } else {
                             out.extend(sided);
                         }
