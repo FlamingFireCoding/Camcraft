@@ -112,21 +112,9 @@ fn the_reason_of_the_slide_names_no_probe_of_a_setup_that_fits() {
     low_ceiling(&world, &mut h);
     clearance(&world, &mut h, 100.0);
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 336.0)));
-    let mut short = catalog_tool("DR-0400");
-    short.holder_len = 5.0;
-    h.execute(&world, AddTool::new(&world, "DR-SHORT", short).expect("a short drill"));
-    h.execute(&world, AddTool::new(&world, "DR-0400", catalog_tool("DR-0400")).expect("a drill"));
     next(&world, &mut h, "Setup2", "Setup3", Some(StockSource::Own));
     block(&world, &mut h, "Setup3", [60.0, 90.0, 15.0]);
-    for (name, tool, floor, over) in [("Drill3", "DR-SHORT", 3.0, 312.0), ("Drill4", "DR-0400", 13.0, 336.0)] {
-        let mut hole = one_hole();
-        if let OpParams::Drill { holes, clearance_z, .. } = &mut hole {
-            (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(0.0, 0.0), 15.0, floor);
-            *clearance_z = Height::fixed(over);
-        }
-        h.execute(&world, CreateOperation::new(&world, name, tool, SrcRef::Stock, hole).expect("drill"));
-        h.execute(&world, GenerateOperation::new(&world, name).expect("generates"));
-    }
+    a_short_drill_and_a_high_one(&world, &mut h, ["Drill3", "Drill4"]);
     let why = post_of(&world).expect_err("the span of Setup3 is past the slide");
     assert!(why.contains("setup Setup3: the program spans 363.000 mm in Z") && !why.contains("setup Setup2: the program spans"), "{why}");
     assert!(!why.contains("its clearance went"), "{why}");
@@ -221,4 +209,61 @@ fn the_reason_of_the_stroke_states_heights_from_the_zero_of_the_work_offset() {
     low_ceiling(&world, &mut h);
     let why = post_of(&world).expect_err("345 is past the stroke");
     assert!(why.contains("which stands to Z320.000: to Z345.000, and the Z stroke of this machine ends at 336.550 - set its clearance over that stock and in the stroke, and generate it again"), "{why}");
+}
+
+/// Two drills in the block of 15 of the active setup: a short one down to Z3, and
+/// one of the catalog with its clearance at 336. The two of them are 363 in Z.
+fn a_short_drill_and_a_high_one(world: &World, h: &mut History, names: [&str; 2]) {
+    let mut short = catalog_tool("DR-0400");
+    short.holder_len = 5.0;
+    h.execute(world, AddTool::new(world, "DR-SHORT", short).expect("a short drill"));
+    h.execute(world, AddTool::new(world, "DR-0400", catalog_tool("DR-0400")).expect("a drill"));
+    for (name, tool, floor, over) in [(names[0], "DR-SHORT", 3.0, 312.0), (names[1], "DR-0400", 13.0, 336.0)] {
+        let mut hole = one_hole();
+        if let OpParams::Drill { holes, clearance_z, .. } = &mut hole {
+            (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(0.0, 0.0), 15.0, floor);
+            *clearance_z = Height::fixed(over);
+        }
+        h.execute(world, CreateOperation::new(world, name, tool, SrcRef::Stock, hole).expect("drill"));
+        h.execute(world, GenerateOperation::new(world, name).expect("generates"));
+    }
+}
+
+/// A probe with a low clearance of the user goes 25 over its own block. No stock
+/// beside it is higher, so a refusal of the slide for its setup does not name it.
+#[test]
+fn a_probe_at_the_margin_over_its_own_block_gets_no_reason_of_the_stock() {
+    let (world, mut h) = same_hold([80.0, 80.0, 15.5], Some(15.0), [60.0, 90.0, 15.0]);
+    low_ceiling(&world, &mut h);
+    clearance(&world, &mut h, 5.0);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 40.0)), "25 over its own block of 15");
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+    a_short_drill_and_a_high_one(&world, &mut h, ["Drill2", "Drill3"]);
+    let why = post_of(&world).expect_err("the two drills are past the slide");
+    assert!(why.contains("setup Setup2: the program spans 363.000 mm in Z") && !why.contains("its clearance went"), "{why}");
+}
+
+/// The reason is for the Z slide only. On a machine whose X slide is too short
+/// for the setup, the refusal names X and says nothing of the probe that the
+/// stock raised: its height takes no room in X.
+#[test]
+fn a_refusal_of_another_slide_has_no_reason_of_the_stock() {
+    let (world, mut h) = same_hold([80.0, 80.0, 311.5], Some(311.0), [60.0, 90.0, 15.0]);
+    let mut m = camcraft_app::machine::parse_mch(camcraft_app::posting::builtin_machine_text("Tormach 770M").expect("the machine")).expect("reads");
+    m.spindle_max = None;
+    m.axes.iter_mut().find(|a| a.name == "X").expect("an X axis").stroke = Some(10.0);
+    h.execute(&world, LoadMachine::new(&world, "narrow.mch".into(), Some(m)).expect("mounts"));
+    clearance(&world, &mut h, 100.0);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 336.0)), "the stock of 311 raised it");
+    let mut hole = one_hole();
+    if let OpParams::Drill { holes, .. } = &mut hole {
+        (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(20.0, 0.0), 15.0, 13.0);
+    }
+    h.execute(&world, AddTool::new(&world, "DR-0400", catalog_tool("DR-0400")).expect("a drill"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+    h.execute(&world, CreateOperation::new(&world, "Drill2", "DR-0400", SrcRef::Stock, hole).expect("drill"));
+    h.execute(&world, GenerateOperation::new(&world, "Drill2").expect("generates"));
+    let why = post_of(&world).expect_err("the X slide is 10 long");
+    assert!(why.contains("setup Setup2: the program spans") && why.contains("mm in X") && !why.contains("mm in Z"), "{why}");
+    assert!(!why.contains("its clearance went"), "{why}");
 }

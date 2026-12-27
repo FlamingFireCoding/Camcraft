@@ -30,6 +30,12 @@ What this change adds to that law: a probe that `main` refuses for a clearance u
 stock gets, with one new generation, a clearance of 25 over that stock where the machine
 has the stroke, and then posts.
 
+**#9272 after the base of this branch.** The text of the next paragraph is true on the
+base of this branch. `main` has the fix of #9272 since: its law refuses a start on the
+top of the stock that stands too, to the rounding of the posted number. After the merge
+with `main`, a clearance on the stock is refused at the post as on `main`, and the rule
+of this version does not raise it.
+
 **Left open, not solved here (#9272).** The law of `main` refuses a start under the
 stock. A start at exactly the height of the stock is not under it, so it posts: the
 stylus slides on the top (depth 0.000; in inches the rounding can put it up to 0.0013 mm
@@ -76,6 +82,8 @@ the probe in the program (a setup with only its own probe, or with no operation)
 no segment of that walk. The probe is not raised over it. Where a simulation knows the
 block, `main` refuses the program at the post; where none does, the program posts with
 its first rapid under the top of that block, on `main` and here. No loss, and no gain.
+This is #9357. `main` closed it after the base of this branch (#9375): the post gives a
+note that names the block, and it does not hold the program.
 
 **The room** is read by the two laws of the machine check: the end of the Z travel, and
 the Z stroke over the span of the setup at the gauge line, with the paths that exist when
