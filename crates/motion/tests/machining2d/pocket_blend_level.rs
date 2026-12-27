@@ -203,7 +203,7 @@ fn the_deep_bite_of_the_level_drop_is_named() {
 /// stepdown, and on no other path. Blend turns off never has it.
 #[test]
 fn the_note_of_a_feed_through_the_rest_follows_the_bite() {
-    let (mut named, mut quiet) = (0, 0);
+    let (mut named, mut quiet, mut always) = (0, 0, 0);
     for (height, feed_start) in [(1.0, FeedStart::Auto), (2.0, FeedStart::Auto), (2.0, FeedStart::AboveMaterial(1.0)), (2.0, FeedStart::AboveMaterial(6.0))] {
         sweep(true, feed_start, |job, region, p| {
             let mut p = *p;
@@ -213,7 +213,8 @@ fn the_note_of_a_feed_through_the_rest_follows_the_bite() {
             let note = path.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED));
             // 6 mm over the floor, a rapid can end over the rest: that feed was
             // always a feed, so it has no note, however deep it is.
-            let was_a_feed = deep && feed_start == FeedStart::AboveMaterial(6.0);
+            let was_a_feed = deep && !note && feed_start == FeedStart::AboveMaterial(6.0);
+            always += usize::from(was_a_feed);
             assert!(note == deep || was_a_feed, "{job} plunge height {height}: {:?}", path.notes);
             if note { named += 1 } else { quiet += 1 }
             p.blend_turns = false;
@@ -221,7 +222,7 @@ fn the_note_of_a_feed_through_the_rest_follows_the_bite() {
             assert!(!sharp.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED)), "{job}, blend off");
         });
     }
-    assert!(named > 40 && quiet > 600, "{named} named, {quiet} quiet");
+    assert!(named > 40 && quiet > 600 && always > 0, "{named} named, {quiet} quiet, {always} always a feed");
 }
 
 /// The rest can end exactly at the planned stop, where the descent that does
