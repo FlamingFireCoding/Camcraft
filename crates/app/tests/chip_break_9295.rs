@@ -289,3 +289,15 @@ fn auto_states_the_retract_for_the_holes_it_pecks() {
     assert_eq!((path(&world).cycles[0].kind, path(&world).cycles[0].chip_break), (CycleKind::Drill, ChipBreak::default()));
     assert_eq!(post(&world, &linuxcnc(), "auto-drill").expect("posts"), post(&doc(&shallow, None), &linuxcnc(), "auto-plain").expect("posts"));
 }
+
+/// The generation stamp reads the stated retract: a changed value makes the cached path stale.
+#[test]
+fn the_generation_stamp_reads_the_stated_retract() {
+    let j = job(CycleChoice::Peck, 0.3);
+    let world = doc(&j, None);
+    let stamp = |r: Option<f64>| camcraft_app::operation::current_stamp(&world, "DR-0600", &SrcRef::Entity("plate".into()), &stated(&j, r), "D1", None).expect("a stamp");
+    assert_eq!(stamp(None), stamp(None));
+    assert_eq!(stamp(Some(0.2)), stamp(Some(0.2)));
+    assert_ne!(stamp(None), stamp(Some(1.0)), "a stated millimetre is not the unstated hop: it posts as plain moves");
+    assert_ne!(stamp(Some(0.2)), stamp(Some(0.3)));
+}
