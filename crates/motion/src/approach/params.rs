@@ -28,6 +28,7 @@ impl Approach {
         approach_distance: DEFAULT_APPROACH_DISTANCE,
         stock_top: None,
         rapid_at_stock_cap: false,
+        tab_lift_held: None,
         equal_steps: false,
         typed_hole: None,
         ramp_feed: 0.0,

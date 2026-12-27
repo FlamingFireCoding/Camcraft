@@ -80,6 +80,11 @@ impl Stock {
 }
 
 impl Stock {
+    /// The shift of each place where the program cuts the path (#8648).
+    pub(super) fn shifts(&self) -> Vec<V> {
+        if self.copies.places.is_empty() { vec![[0.0; 3]] } else { self.copies.places.iter().map(|(_, c)| *c).collect() }
+    }
+
     /// The same in the frame of a 3+2 plane, without the cuts: they are upright. The post writes a tilted path at no copy, so the
     /// second reading is for an index of A0 B0, and for the own place beside a block of another folder (#9280).
     pub(super) fn in_plane(&self, frame: &crate::cl::TiltedFrame) -> Self {

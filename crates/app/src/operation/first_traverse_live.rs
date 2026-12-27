@@ -268,7 +268,14 @@ pub fn post_warnings(
         .map(|w| match &m.held {
             // A kept refusal names its own generation's moves (#7469).
             Some((kept, note)) if kept.contains(w) => post_warning(op_name, format!("{op_name}: {w} - this refusal is kept from the last generation, because it cannot be judged again: {note}"), w),
-            _ => post_warning(op_name, format!("{op_name}: {w}{}", super::plunge_text::plunge_named(w, op, path)), w),
+            // #8351: a rapid held for main's walk names main's rapid, not this one.
+            _ => match *w {
+                Warning::RapidInStock { at } => match super::kept_note(path, at) {
+                    Some(n) => post_warning(op_name, format!("{op_name}: {n}"), w),
+                    None => post_warning(op_name, format!("{op_name}: {w}"), w),
+                },
+                _ => post_warning(op_name, format!("{op_name}: {w}{}", super::plunge_text::plunge_named(w, op, path)), w),
+            },
         })
         .collect()
 }

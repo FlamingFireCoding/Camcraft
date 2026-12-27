@@ -110,6 +110,10 @@ pub struct GenJob {
     pub(super) turned_ahead: Vec<crate::rest::TurnedAhead>,
     /// The tap and its tap-drill partner on one axis (#6125): `tap_pair::pair_of`.
     pub(super) tap_pair: Option<super::tap_pair::TapPair>,
+    /// #8351: main's walk of a nose ride (`generate::shadow`); `None` walks the insert's way.
+    pub(super) walk: Option<super::generate::shadow::Walk>,
+    /// #8351: the op as main generates it, whose refusal stands.
+    pub(super) shadow: Option<Box<super::generate::shadow::Shadow>>,
     pub(super) thread_walls: crate::thread_callout_ops::ThreadWalls, pub(super) copy_gap: Option<crate::rest::CopyGap>, pub(super) alone: Option<Box<GenJob>>, pub(super) leave_ahead: f64, // #6374: the bores of the callouts; #9212
     pub(super) is_mill: bool,
     /// The document's machine kind (M13.5): the lathe routes the Drill
@@ -242,6 +246,10 @@ pub(super) fn unreached(what: &str) -> GenError {
 /// everything an arm used to refuse at lives on as a stored `Result`
 /// for `run_job` to take at that exact statement.
 pub(super) fn collect_one(world: &World, op: &Operation, op_name: &str) -> Result<GenJob, GenError> {
+    collect_walk(world, op, op_name, None)
+}
+/// [`collect_one`], walking a nose ride `walk`'s way (#8351).
+pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: Option<super::generate::shadow::Walk>) -> Result<GenJob, GenError> {
     // Raw operations can reach generation without the Create/Edit doors:
     // refuse picked Chamfer combinations before a machining frame is built,
     // and (#4855) a loaded swarf tolerance past its bound, by name.
@@ -701,6 +709,8 @@ pub(super) fn collect_one(world: &World, op: &Operation, op_name: &str) -> Resul
         sinker_wear,
         unit: crate::units::of(world),
         wcs_yaw,
+        walk,
+        shadow: None,
     })
 }
 
