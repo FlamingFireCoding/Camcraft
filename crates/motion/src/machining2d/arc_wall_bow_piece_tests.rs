@@ -180,7 +180,25 @@ fn the_two_chords_past_each_end_of_the_run_are_read() {
     let run = walk(&[EDGE, EDGE, BIG], &[(0, 0.002)]);
     assert_eq!(read_at(&run, o, 1.5, (prev, None), (far, None)).0, "LLL", "the first vertex past the circle, edges before it: lines");
     assert_eq!(read_at(&run, o, 1.5, (prev, None), (None, None)).0, "ALL", "the second chord before the start is not known");
-    assert_eq!(read_at(&run, o, 1.5, (prev, None), (Some(on(R, -step - 2.0 * (join(0.003) / R).asin())), None)).0, "ALL", "the second chord before the start is join size");
+    assert_eq!(read_at(&run, o, 1.5, (prev, None), (Some(on(R, -step - 2.0 * (join(0.003) / R).asin())), None)).0, "ALL", "the second chord before the start is join size");    // The arc's last vertex, 0.002 mm farther out than its first: the second point past the run is needed.
+    let run = walk(&[BIG, EDGE, EDGE, EDGE], &[(4, 0.002)]);
+    let last = (-run[4].x).atan2(run[4].y);
+    let (next, far) = (Some(on(R, last + step)), Some(on(R, last + 2.0 * step)));
+    assert_eq!(read_at(&run, o, 1.5, (None, next), (None, far)).0, "LLLL", "edges past the last vertex: lines");
+    assert_eq!(read_at(&run, o, 1.5, (None, next), (None, None)).0, "LLLA", "the second chord past the last vertex is not known");
+}
+
+// A chord that lies past the circle keeps the whole arc, also where its
+// vertices are beside edges only and make no piece: two vertices in a
+// row 0.004 mm past the circle, with a chord between them that is
+// 0.0025 mm outside it. (One such vertex between edges is a vertex of
+// lines: the first test of this file.)
+#[test]
+fn a_chord_past_the_circle_keeps_the_whole_arc_between_edges_too() {
+    let run = walk(&halves(None), &[(3, 0.004), (4, 0.004)]);
+    assert_eq!(read(&run), ("A".into(), vec![run[8]], 0));
+    let run = walk(&halves(None), &[(3, 0.004)]);
+    assert_eq!(read(&run).0, "LLLLLLLL", "control: one vertex 0.004 mm past the circle between edges");
 }
 
 // The arc note counts an arc that went back to lines once, and its
