@@ -334,7 +334,13 @@ fn the_seam_of_a_closed_pass_is_named_at_both_its_indexes() {
     let mut pass = coarse[..=50].to_vec();
     pass.extend_from_slice(&fine[201..]);
     assert_eq!(pass.first(), pass.last(), "control: closed");
-    let walked = emit(&pass, &area, &params(3.0, 0.0, true));
-    assert!(arc_moves(&walked) > 0 && note(&walked, "could not be proved").is_some(), "control: arcs kept and arcs walked: {:?}", walked.notes);
-    same_turns(&[pass], &area, None);
+    // And the other way round: the arc that arrives is the walked one.
+    let mut back = fine[..=200].to_vec();
+    back.extend_from_slice(&coarse[51..]);
+    assert_eq!(back.first(), back.last(), "control: closed");
+    for pass in [pass, back] {
+        let walked = emit(&pass, &area, &params(3.0, 0.0, true));
+        assert!(arc_moves(&walked) > 0 && note(&walked, "could not be proved").is_some(), "control: arcs kept and arcs walked: {:?}", walked.notes);
+        same_turns(&[pass], &area, None);
+    }
 }
