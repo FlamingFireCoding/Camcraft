@@ -12,11 +12,18 @@
 //! - or it gives up an arc that `main` keeps, as a whole, with no reading
 //!   of which of its chords may be lines.
 //!
-//! Neither is proved to cut no deeper than `main`. So a path with a ring
-//! arc put back to lines is made a second time with the fit of `main`,
-//! and where the crossing law gave up an arc in either of the two, the
-//! path of `main` is the one that is posted. The cost is a second run of
-//! the emitter for a path with such an arc, and of no other path.
+//! Neither is proved to cut no deeper than `main`. The same holds for
+//! the corner arcs of blended turns: a corner that `main` rounds and
+//! that stays sharp on the walked arc is cut to its vertex, which can
+//! be a vertex of a round join (measured: 0.0010 mm deeper at a wall
+//! point, job `30306-0` of the round-4 comparison).
+//!
+//! So a path with a ring arc put back to lines is made a second time
+//! with the fit of `main`. Where the crossing law gave an arc up in
+//! either of the two, or the two count their corners in different ways
+//! (the counts of each verdict, and the largest corner rest), the path of
+//! `main` is the one that is posted. The cost is a second run of the
+//! emitter for a path with such an arc, and of no other path.
 
 use std::cell::Cell;
 
@@ -25,23 +32,26 @@ use crate::geo2d::Region;
 use crate::verify::AvoidSpec;
 
 use super::super::corner_relief::ResolvedRelief;
+use super::super::fillet_tally::FilletTally;
 use super::super::pocket_avoid::{AvoidSource, pocket_avoid_over_once};
 use super::super::pocket_emit::{PocketWalks, emit_passes_once};
 use super::super::{GenError, PocketParams};
 
 /// What one thread's run of [`or_main`] knows: whether one runs,
-/// whether it runs the fit of `main`, the ring arcs put back to lines
-/// and the times the crossing law gave arcs up.
+/// whether it runs the fit of `main`, the ring arcs put back to lines,
+/// the times the crossing law gave arcs up, and what the corner tallies
+/// of the path's notes come to.
 #[derive(Clone, Copy, Default)]
 struct Run {
     on: bool,
     main: bool,
     held: usize,
     crossed: usize,
+    corners: u64,
 }
 
 thread_local! {
-    static RUN: Cell<Run> = const { Cell::new(Run { on: false, main: false, held: 0, crossed: 0 }) };
+    static RUN: Cell<Run> = const { Cell::new(Run { on: false, main: false, held: 0, crossed: 0, corners: 0 }) };
 }
 
 /// Ends a run, also where the emitter panics.
@@ -70,9 +80,20 @@ pub(in super::super) fn count_crossed() {
     RUN.set(Run { crossed: run.crossed + 1, ..run });
 }
 
-/// The path of `emit`; or, where it put a ring arc back to lines and the
-/// crossing law gave an arc up in it or in the path with the fit of
-/// `main`, that second path. A call inside a call is the outer one's.
+/// A corner tally goes into the notes of a path: its counts by verdict
+/// and its largest corner rest. Two paths that round the same corners in
+/// the same way come to the same sum.
+pub(in super::super) fn count_corners(t: &FilletTally) {
+    let counts = [t.corners, t.rounded, t.toward_part, t.reversal, t.tiny, t.blocked, t.curved, t.seam, t.crossed];
+    let sum = counts.iter().fold(t.max_rest.to_bits(), |h, k| h.wrapping_mul(0x0100_0000_01b3).wrapping_add(*k as u64 + 1));
+    let run = RUN.get();
+    RUN.set(Run { corners: run.corners.wrapping_add(sum), ..run });
+}
+
+/// The path of `emit`; or, where it put a ring arc back to lines, and
+/// the crossing law gave an arc up in it or in the path with the fit of
+/// `main`, or the two tally their corners in different ways, that
+/// second path. A call inside a call is the outer one's.
 pub(super) fn or_main<T>(emit: impl Fn() -> T) -> T {
     if RUN.get().on {
         return emit();
@@ -86,7 +107,8 @@ pub(super) fn or_main<T>(emit: impl Fn() -> T) -> T {
     }
     RUN.set(Run { on: true, main: true, ..Run::default() });
     let main = emit();
-    if first.crossed + RUN.get().crossed > 0 { main } else { ours }
+    let second = RUN.get();
+    if first.crossed + second.crossed > 0 || first.corners != second.corners { main } else { ours }
 }
 
 /// `pocket_emit::emit_passes_once` under [`or_main`].

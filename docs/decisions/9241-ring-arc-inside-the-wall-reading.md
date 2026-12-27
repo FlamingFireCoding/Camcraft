@@ -60,6 +60,14 @@ rule is in `machining2d/arc_wall_bow.rs`:
   made a second time with the fit of `main`; where the crossing law gave an
   arc up in either of the two, the path of `main` is posted. This costs a
   second run of the emitter for such a path and for no other.
+- The same second path decides for blended turns. A corner that `main`
+  rounds and that stays sharp beside a walked arc is cut to its vertex, and
+  that vertex can be one of a round join: 0.0010 mm deeper than `main` at a
+  wall point in job `30306-0` of the comparison (held on both sides). So
+  where the two paths tally their corners in different ways (the count of
+  each verdict, or the largest corner rest), the path of `main` is posted.
+  This compares tallies, not corner by corner; in the comparison the
+  tallies differ in 4 of 253 changed jobs with blended turns.
 - A piece that stays is the arc of `main`, and a line between vertices on
   or inside the circle needs no argument. A line through a vertex past the
   circle rests on reading the wall as the mesh that the area was offset

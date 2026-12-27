@@ -90,6 +90,7 @@ impl FilletTally {
     /// The status-line words: what rounded (with its rest) and every
     /// refusal by name. Empty when no corner was seen.
     pub fn notes(&self, what: &str, floor: f64) -> Vec<String> {
+        super::arc_side::ring_arc_main::count_corners(self); // #9276: other corners than on main keep the path of main
         let n = self.corners;
         let mut v = Vec::new();
         if self.rounded > 0 {

@@ -4,6 +4,7 @@
 use std::cell::Cell;
 
 use super::*;
+use crate::machining2d::fillet_tally::FilletTally;
 
 /// One run of [`or_main`] over an emitter that puts `held` ring arcs
 /// back to lines and has the crossing law act `ours` times with the
@@ -88,6 +89,44 @@ fn a_run_leaves_nothing_behind() {
     assert!(caught.is_err());
     assert!(!main_fit(), "the fit of main is not left on");
     assert_eq!(run(1, 0, 0), (false, 2), "the next path runs as a first one");
+}
+
+/// A corner tally with `rounded` corners rounded of `corners`, and the
+/// largest corner rest `rest`.
+fn tally(corners: usize, rounded: usize, rest: f64) -> FilletTally {
+    FilletTally { corners, rounded, blocked: corners - rounded, max_rest: rest, ..FilletTally::default() }
+}
+
+/// Which path is posted (`true`: the one of `main`) where an arc went
+/// back to lines, the crossing law is quiet, and the notes of the two
+/// paths are made from these corner tallies.
+fn corners(ours: &[FilletTally], main: &[FilletTally]) -> bool {
+    or_main(|| {
+        let is_main = main_fit();
+        if !is_main {
+            count_held(1);
+        }
+        (if is_main { main } else { ours }).iter().for_each(|t| _ = t.notes("pass", 0.01));
+        is_main
+    })
+}
+
+// With blended turns the path of this change is posted only where it
+// tallies its corners as the path of `main` does: each count by verdict
+// and the largest corner rest. One corner that `main` rounds and this
+// path keeps sharp, or a corner arc of another size, and the path of
+// `main` is posted. The order of the tallies does not count.
+#[test]
+fn a_path_with_other_corners_than_main_is_the_one_of_main() {
+    let (a, b) = (tally(30, 29, 0.58), tally(12, 4, 0.11));
+    assert!(!corners(&[a, b], &[a, b]), "the same tallies: the lines stay");
+    assert!(!corners(&[a, b], &[b, a]), "in another order");
+    assert!(!corners(&[], &[]), "no blended turn");
+    assert!(corners(&[tally(30, 28, 0.58), b], &[a, b]), "one corner fewer is rounded");
+    assert!(corners(&[tally(30, 29, 0.57), b], &[a, b]), "the largest corner rest is another one");
+    assert!(corners(&[a], &[a, b]), "a tally is missing");
+    let seam = FilletTally { seam: 1, blocked: 0, ..tally(30, 29, 0.58) };
+    assert!(corners(&[seam], &[a]), "the same count of corners with another verdict");
 }
 
 // Outside a run the counts are kept by nobody and the fit is this
