@@ -45,6 +45,11 @@ rule is in `machining2d/arc_wall_bow.rs`:
   pieces is rounded, on the lines. A corner arc at any other vertex would
   leave stock that the fitted arc did not leave: before this rule was added,
   up to 0.054 mm more than `main` at a wall point.
+  A vertex is named by its pass and its index in the pass, not by its
+  point: a pass can visit one point twice, and each visit keeps its own
+  name (by the point, the second visit took the verdict of the first). The
+  seam of a closed walk is never rounded; it is counted as read on the
+  lines.
 
 The path's arc note counts a held arc with the arcs that "could not be proved
 inside the cutter-centre area", in the keep-out emitter too (an operation
