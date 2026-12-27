@@ -210,7 +210,7 @@ fn a_retract_that_makes_no_chain_is_refused_by_name_when_the_command_is_made() {
     assert!(format!("{:?}", EditOperationParams::new(&stated_doc, "D1", away).err()).contains("needs cycle Peck or Auto"));
     assert_eq!(retract_of(&stated_doc), Some(0.2));
     // The generator's door, at the hole: a retract of the whole travel (R 12, bottom 2) is the Deep cycle.
-    let why = world_of(&j, stated(&j, Some(10.0)), false).err().expect("too long");
+    let why = world_of(&j, stated(&j, Some(10.0)), false).expect_err("too long");
     assert!(why.contains("hole 1: chip-break retract 10.000 mm is not less than the travel from the R plane to the hole bottom (10.000 mm)"), "{why}");
     // The same in an inch document: no bare millimetres.
     units::set(&world, Unit::Inches);

@@ -69,7 +69,7 @@ pub fn jobs() -> Vec<Job> {
                 bottom: r.len(0.5, (thick - 0.5).max(0.6)),
                 cycle: r.pick(&cycles),
                 peck: r.pick(&[0.0, 0.0, 0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0]),
-                inch: r.next() % 5 == 0,
+                inch: r.next().is_multiple_of(5),
             }
         })
         .collect()

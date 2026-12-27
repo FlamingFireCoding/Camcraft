@@ -45,7 +45,7 @@ fn a_stated_retract_is_the_hop_of_every_chip_break() {
     }
     let c = &t.cycles[0];
     assert_eq!((c.kind, c.peck, c.chip_break), (CycleKind::Peck, 0.3, ChipBreak { retract: Some(0.2) }));
-    assert_eq!(t.moves[c.first_move..].iter().filter(|m| m.kind == MoveKind::Plunge).last().map(|m| m.to.z), Some(2.0));
+    assert_eq!(t.moves[c.first_move..].iter().rfind(|m| m.kind == MoveKind::Plunge).map(|m| m.to.z), Some(2.0));
 }
 
 #[test]
