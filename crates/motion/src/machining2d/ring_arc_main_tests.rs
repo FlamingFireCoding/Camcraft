@@ -99,3 +99,49 @@ fn outside_a_run_the_fit_reads_its_arcs() {
     assert!(!main_fit());
     assert_eq!(run(0, 0, 0), (false, 1), "counts from outside a run do not start one");
 }
+
+// The keep-out emitter ("Do not touch") makes its path in a run too. A
+// round pocket wall of 104 chords with a protected pin, 3 mm tool, leave
+// 0: ring arcs go back to lines, and the fit counts them. A count that
+// is made in a run is gone when the run ends; one that is made outside
+// a run stays, so the emitter did not run by itself.
+#[test]
+fn the_keep_out_emitter_makes_its_path_in_a_run() {
+    use crate::geo2d::{Loop, Point2};
+    use crate::geometry::{Point3, Triangle};
+    use crate::verify::{AvoidItem, Cutter};
+    let wall = (0..104).map(|k| std::f64::consts::TAU * k as f64 / 104.0).map(|t| Point2::new(19.5 * t.cos(), 19.5 * t.sin())).collect();
+    let Ok(pocket) = Loop::new(wall).and_then(|l| Region::new(vec![l])) else { panic!("region") };
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let mut tris = vec![Triangle::new(p(-1.0, -1.0, 0.0), p(1.0, -1.0, 0.0), p(1.0, 1.0, 0.0)), Triangle::new(p(-1.0, -1.0, 0.0), p(1.0, 1.0, 0.0), p(-1.0, 1.0, 0.0))];
+    for (u, v) in [((-1.0, -1.0), (1.0, -1.0)), ((1.0, -1.0), (1.0, 1.0)), ((1.0, 1.0), (-1.0, 1.0)), ((-1.0, 1.0), (-1.0, -1.0))] {
+        tris.push(Triangle::new(p(u.0, u.1, -3.0), p(v.0, v.1, -3.0), p(v.0, v.1, 0.0)));
+        tris.push(Triangle::new(p(u.0, u.1, -3.0), p(v.0, v.1, 0.0), p(u.0, u.1, 0.0)));
+    }
+    let cutter = Cutter::flat(&crate::tools::ToolGeom { radius: 1.5, nose_radius: 0.0, flute_len: 22.0, shank_radius: 1.5, shank_len: 40.0, holder_radius: 10.0, holder_len: 25.0 });
+    let pin = AvoidSpec { items: vec![AvoidItem { label: "pin".into(), tris, edges: vec![] }], cutter, clearance: 0.05 };
+    let pp = PocketParams {
+        tool_diameter: 3.0,
+        stepover: 1.2,
+        stock_to_leave: 0.0,
+        clearance_z: 10.0,
+        top_z: 0.0,
+        bottom_z: -3.0,
+        stepdown: 3.0,
+        feed: 600.0,
+        plunge_feed: 150.0,
+        climb: true,
+        strategy: crate::machining2d::PocketStrategy::OffsetRings,
+        retract_z: Some(2.0),
+        entry: crate::entry::Entry3D::Plunge,
+        helix_radius: 1.0,
+        optimal_load: 0.4,
+        blend_turns: false,
+        blend_radius: None,
+        links: crate::links::Links::PLANAR,
+    };
+    RUN.set(Run::default());
+    let Ok(path) = crate::machining2d::pocket_avoid(&pocket, &pp, &pin) else { panic!("pocket_avoid") };
+    assert!(path.notes.iter().any(|n| n.contains("of 49 fitted arcs, 2 could not be proved")), "control: arcs went back to lines: {:?}", path.notes);
+    assert_eq!(RUN.get().held, 0, "the count was made in a run");
+}
