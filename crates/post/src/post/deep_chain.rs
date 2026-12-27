@@ -52,3 +52,81 @@ pub(super) fn after<'a>(records: &'a [Record], i: usize, c: &CycleRec) -> &'a [R
 
 /// How close (mm) a move's XY must be to the hole to be in its column (as `fine_bore`).
 const SAME_XY: f64 = 1e-6;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cl::{ArcPlane, CycleKind};
+    use crate::post::cnc::MoveRec;
+
+    fn cycle() -> CycleRec {
+        CycleRec { kind: CycleKind::Drill, x: 5.0, y: 5.0, r_z: 1.0, bottom_z: -3.0, entry_z: 0.0, peck: 0.0, dwell: 0.0, first_move: 0, feed: Some(100.0) }
+    }
+
+    fn mv(kind: MoveKind, x: f64, z: f64) -> Record {
+        Record::Move(MoveRec { kind, x, y: 5.0, z, feed: None, center: None, ccw: false, plane: ArcPlane::Xy, abc: None })
+    }
+
+    fn mark_rec(on: bool) -> Record {
+        Record::Param { name: "DeepPeckChain".into(), value: json!(on) }
+    }
+
+    /// The canned hole at X5 (to Z-3), then the plain moves of a hole at X9 (to Z-12).
+    fn holes() -> Vec<Record> {
+        vec![
+            Record::Cycle(cycle()),
+            mv(MoveKind::Plunge, 5.0, -3.0),
+            mv(MoveKind::Rapid, 5.0, 4.0),
+            mv(MoveKind::Rapid, 9.0, 4.0),
+            mv(MoveKind::Rapid, 9.0, 1.0),
+            mv(MoveKind::Plunge, 9.0, -12.0),
+            mv(MoveKind::Rapid, 9.0, 4.0),
+        ]
+    }
+
+    fn section(mark: Option<bool>) -> Vec<Record> {
+        let mut r: Vec<Record> = mark.map(mark_rec).into_iter().collect();
+        r.push(Record::Section { begin: true });
+        r.extend(holes());
+        r.push(Record::Section { begin: false });
+        r
+    }
+
+    fn chain_len(records: &[Record], from: usize) -> usize {
+        let i = from + records[from..].iter().position(|r| matches!(r, Record::Cycle(_))).expect("a cycle record");
+        after(records, i, &cycle()).len()
+    }
+
+    #[test]
+    fn a_marked_section_ends_the_chain_before_the_next_holes_cut() {
+        // The plunge, the lift and the two rapids to the next hole; not its plunge.
+        assert_eq!(chain_len(&section(Some(true)), 0), 4);
+    }
+
+    #[test]
+    fn a_section_with_no_mark_or_a_false_mark_is_read_to_its_end() {
+        for mark in [None, Some(false)] {
+            let r = section(mark);
+            let i = r.iter().position(|x| matches!(x, Record::Cycle(_))).expect("cycle");
+            assert_eq!(after(&r, i, &cycle()).len(), r.len() - i - 1, "{mark:?}");
+        }
+    }
+
+    #[test]
+    fn the_mark_of_an_earlier_section_does_not_reach_the_next_one() {
+        let mut r = section(Some(true));
+        let second = r.len();
+        r.extend(section(None));
+        let i = second + r[second..].iter().position(|x| matches!(x, Record::Cycle(_))).expect("cycle");
+        assert_eq!(after(&r, i, &cycle()).len(), r.len() - i - 1);
+        assert_eq!(chain_len(&r, 0), 4, "the first section is still its own");
+    }
+
+    #[test]
+    fn a_cutting_move_in_the_holes_own_column_and_a_rapid_outside_it_stay_in_the_chain() {
+        let mut r = vec![mark_rec(true), Record::Section { begin: true }, Record::Cycle(cycle())];
+        // A fine-bore shape: cut, a lateral rapid off the axis, the rapid out, a second cut in the column.
+        r.extend([mv(MoveKind::Feed, 5.0, -3.0), mv(MoveKind::Rapid, 5.2, -3.0), mv(MoveKind::Rapid, 5.2, 1.0), mv(MoveKind::Rapid, 5.0, 1.0), mv(MoveKind::Feed, 5.0, -3.0)]);
+        assert_eq!(after(&r, 2, &cycle()).len(), 5);
+    }
+}
