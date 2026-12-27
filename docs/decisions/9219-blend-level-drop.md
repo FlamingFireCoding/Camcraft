@@ -12,11 +12,12 @@ reads the stock at the start point and does this:
   bite can be deeper than the stepdown: 9 mm at a stepdown of 3 mm in the
   job of the issue. On an upright plane the verifier names it
   (`PlungeTooDeep`, a warning) and the job still posts.
-- On a tilted plane that same straight feed is longer than one stepdown
-  plus the plunge height. The verifier's plunge law is silent there (it
-  reads world-Z only), and a feed is not a rapid, so `RapidInStock` does
-  not hold the post. The generator refuses the job by name and posts
-  nothing.
+- The path names each straight feed that stands where a rapid ended in
+  that stock, with its depth in stock and its place.
+- On a tilted plane the application refuses a job with that note. The
+  verifier's plunge laws are silent there (they read world Z only), and a
+  feed is not a rapid, so `RapidInStock` does not hold the post. The text
+  gives the way out: turn Blend turns off.
 - A tool that is not centre-cutting gets the helix or the ramp from over
   the stock top, or the operation is refused by name, on either plane.
 
@@ -27,8 +28,10 @@ fillet point. The corner there still stood to the top, and the verifier
 named the rapid. A feed in its place is a new cut, so the centre-cutting
 law must see it. The verifier asks that law on an upright plane only
 (#9159). On an upright plane the generator keeps the feed and the
-warning. On a tilted plane the generator refuses the long straight feed,
-so the post stays held the way main held it with `RapidInStock`.
+warning. On a tilted plane the job is refused, where `RapidInStock` held
+it before. The refusal reads the stock under the feed and not the length
+of the feed: with a plunge height of zero or a high feed start, most of a
+long feed is air, and those jobs post.
 
 **Dropped.**
 - To raise every blend plunge to the stock top. A usual load with
@@ -48,10 +51,18 @@ so the post stays held the way main held it with `RapidInStock`.
   centre-cutting.
 - A tilt field on `PocketParams`. The application already knows the
   frame when the path is done.
+- To refuse a straight feed that is longer than one stepdown plus the
+  plunge height. It also refuses jobs with Blend turns off, which have no
+  corner rest.
 
 **Not covered.** The corner that the fillet leaves is not cut: the cut
 area is not the area with Blend turns off. Rest machining passes read no
-blend stock. A plunge of one level with only the rim of a tool that is not
+blend stock. Where a stated feed start is so high that the rapid already
+ended over the corner stock, the feed is the one that was there before: it
+has no note, and on a tilted plane its depth stays unnamed. A tilted job
+that enters the corner stock by a helix, a ramp or an arc, or by a feed of
+one stepdown or less, posts now; the rapid held it before. A plunge of one
+level with only the rim of a tool that is not
 centre-cutting over stock is the same with Blend turns off; the verifier
 holds it on an upright plane only (#9159).
 

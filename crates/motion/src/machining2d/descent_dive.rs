@@ -46,6 +46,10 @@ pub(super) fn feed_down_over(
     // #9219: read over the stock that blend turns left standing here.
     let a = &m.links.approach;
     let top = super::blend_rest::rapid_top(b, xy, mat_top, m);
+    let blind = a.feed_start.rapid_stop(a.plunge_height, mat_top, m.hop_z);
+    if top > mat_top && matches!(blind, Ok(Some(stop)) if top > stop + 1e-9) {
+        super::blend_rest::name_feed(b, xy, top.min(b.at().z), z);
+    }
     rapid_to_feed_start(b, xy, z, a.feed_start.rapid_stop(a.plunge_height, top, m.hop_z));
     // The centre-cutting law's backstop (`plunge_law`): every planar
     // plunge asks it; a site that can stand a helix or ramp in asked

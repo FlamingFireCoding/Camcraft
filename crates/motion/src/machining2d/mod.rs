@@ -347,7 +347,7 @@ pub use pass_start::{
     PASS_START_NOTE, PASS_START_REST_NOTE, PASS_START_ZIGZAG_NOTE, PassStart, StartSide, advised, entry_advice, pass_start_fallbacks,
     uncounted as uncounted_fallback,
 };
-pub use blend_rest::{TILTED_BLEND_HOLD, tilted_blend_hold};
+pub use blend_rest::{BLEND_REST_FEED, tilted_blend_hold};
 pub use pocket::{
     pocket, pocket_entered, pocket_entered_with_relief, pocket_started, pocket_started_on, pocket_started_picked_on, PocketParams, PocketStrategy,
 };

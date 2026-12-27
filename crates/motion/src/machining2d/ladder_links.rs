@@ -120,27 +120,32 @@ fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point
     if from <= lv.prev_z {
         return push(b, &d, l, lv.z, tz, m);
     }
+    let n0 = b.moves_len();
     // #9219: blend rest at its start stands over the previous floor, so the
-    // descent starts from over that rest.
+    // descent starts from over that rest. `stop`: where the rapid of the
+    // descent that did not read the rest ends, minus infinity where that
+    // rapid ends in the rest. A straight feed in its place is named.
     let raised = blend_rest::plan_over(b, &d, arm, zig, l, leg, lv, tz, m);
+    let stop = raised.as_ref().map(|_| {
+        let (at, stop) = match floor_plan(b, &d, l, arm, zig, l, leg, lv, tz, m) {
+            Some(d0) => (start(&d0, l, leg, m), from),
+            None => (start(&d, l, leg, m), blend_rest::blind_stop(&d, from, lv.prev_z, m)),
+        };
+        if blend_rest::rapid_top(b, at, lv.prev_z, m) > stop + 1e-9 { f64::NEG_INFINITY } else { stop }
+    });
+    let post = |b: &mut PathBuilder, d: &Descent, l: &Lvl| {
+        let cuts = push(b, d, l, lv.z, tz, m);
+        if let Some(stop) = stop {
+            blend_rest::name_feeds(b, n0, lv.prev_z, stop, m);
+        }
+        cuts
+    };
     let mat_top = raised.as_ref().map_or(l.mat_top, |r| r.1);
     let (d, floor) = (raised.map_or(d, |r| r.0), l);
     let l = &Lvl { mat_top, ..*floor };
-    let clear = moves_clear(b, &d, l, lv.z, tz, m);
-    if clear && stand_down(&d) == StandDown::None {
-        return push(b, &d, l, lv.z, tz, m);
-    }
-    // Only where the lift made the crossing or a worse stand-in (a ramp to
-    // depth, say, starts over the top on both plans): the floor plan where
-    // it is clear, and where the lifted one crosses or the floor one stands
-    // down less. A short ramp along the first cut that fits from the
-    // floor but not from the plunge height over it stays a ramp: the lift
-    // never turns it into an axial dive into the uncut stock of the level.
-    let d0 = plan(arm, zig, floor, leg, lv.z, lv.prev_z, m);
-    if (clear && stand_down(&d0) >= stand_down(&d)) || !moves_clear(b, &d0, floor, lv.z, tz, m) {
-        return push(b, &d, l, lv.z, tz, m);
-    }
-    let n0 = b.moves_len();
+    let Some(d0) = floor_plan(b, &d, l, arm, zig, floor, leg, lv, tz, m) else {
+        return post(b, &d, l);
+    };
     let mut fed = b.clone();
     let at = start(&d0, floor, leg, m);
     // #9219: the rapid stops over the rest, and the feed goes through it, so
@@ -148,19 +153,42 @@ fn push_lifted(b: &mut PathBuilder, arm: Entry3D, zig: bool, l: &Lvl, leg: Point
     // stop: a later rapid under it is still refused.
     let stand = blend_rest::rapid_top(b, at, lv.prev_z, m);
     if let Some(d) = blend_rest::not_center_cutting(b, at, stand, l, leg, lv, tz, m) {
-        return push(b, &d, l, lv.z, tz, m);
+        return post(b, &d, l);
     }
-    let stop = lifted_from(stand, tz, m.links.approach.plunge_height);
-    feed_to_floor(&mut fed, at, tz, stop, lv.prev_z, m.links.approach.plunge(m.plunge_feed));
+    if stand > from + 1e-9 {
+        blend_rest::name_feed(&mut fed, at, stand, lv.prev_z);
+    }
+    let over = lifted_from(stand, tz, m.links.approach.plunge_height);
+    feed_to_floor(&mut fed, at, tz, over, lv.prev_z, m.links.approach.plunge(m.plunge_feed));
     let cuts = push(&mut fed, &d0, floor, lv.z, lv.prev_z, m);
     if rapids_under(&fed, n0, from) {
         // The floor plan re-routed (a helix that crosses, say) and would
         // rapid down to the floor again: the lifted plan stands, and the
         // verifier names any crossing it makes.
-        return push(b, &d, l, lv.z, tz, m);
+        return post(b, &d, l);
     }
     *b = fed;
     cuts
+}
+
+/// The plan from the floor above, where it stands in for the lifted `d`:
+/// only where the lift made the crossing or a worse stand-in (a ramp to
+/// depth, say, starts over the top on both plans), the floor plan is clear,
+/// and the lifted one crosses or the floor one stands down less. A short
+/// ramp along the first cut that fits from the floor but not from the plunge
+/// height over it stays a ramp: the lift never turns it into an axial dive
+/// into the uncut stock of the level.
+#[allow(clippy::too_many_arguments)]
+fn floor_plan(
+    b: &PathBuilder, d: &Descent, l: &Lvl, arm: Entry3D, zig: bool, floor: &Lvl, leg: Point2, lv: &LevelWalk, tz: f64, m: &Motion,
+) -> Option<Descent> {
+    let clear = moves_clear(b, d, l, lv.z, tz, m);
+    if clear && stand_down(d) == StandDown::None {
+        return None;
+    }
+    let d0 = plan(arm, zig, floor, leg, lv.z, lv.prev_z, m);
+    let lifted_stands = (clear && stand_down(&d0) >= stand_down(d)) || !moves_clear(b, &d0, floor, lv.z, tz, m);
+    (!lifted_stands).then_some(d0)
 }
 
 /// How far the asked arm stood down, least first: not at all, to a named

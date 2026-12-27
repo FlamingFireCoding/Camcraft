@@ -1,9 +1,9 @@
 //! #9219: offset-ring fillets leave corner rest. A level-change rapid must
 //! stop at the plunge height over that rest, not over the previous floor
-//! as if the sharp corner had been cut. On a tilted plane a centre-cutting
-//! straight feed through that rest, longer than one stepdown plus the
-//! plunge height, is refused: the verifier's plunge law reads world-Z only,
-//! so it cannot hold the post there.
+//! as if the sharp corner had been cut. A straight feed through that rest,
+//! in place of such a rapid, is named with its depth in stock. On a tilted
+//! plane the application refuses it: the verifier's plunge laws read world
+//! Z only, so they cannot hold the post there.
 //!
 //! The column reading matches the verifier (`verify` rest chords): a flat
 //! cut clears its disc down to its Z; a sloped cut clears its span only
@@ -15,11 +15,10 @@
 
 use crate::cl::{Move, MoveKind, PathBuilder, Toolpath};
 use crate::entry::Entry3D;
-
-use super::gen_error::GenError;
 use crate::geo2d::Point2;
 
 use super::descent::{Descent, Lvl, plan, start};
+use super::gen_error::GenError;
 use super::ladder_links::LevelWalk;
 use super::levels::Motion;
 use super::start_plane::lifted_from;
@@ -84,6 +83,11 @@ pub(super) fn not_center_cutting(b: &PathBuilder, at: Point2, stand: f64, l: &Lv
 /// Material top the rapid stops over. `mat_top` unless blend rest still
 /// stands higher inside the tool disc.
 pub(super) fn rapid_top(b: &PathBuilder, xy: Point2, mat_top: f64, m: &Motion) -> f64 {
+    standing(b.moves(), xy, mat_top, m)
+}
+
+/// [`rapid_top`] after the moves `prior`.
+fn standing(prior: &[Move], xy: Point2, mat_top: f64, m: &Motion) -> f64 {
     let Some(region) = m.blend_rest.as_ref() else {
         return mat_top;
     };
@@ -93,7 +97,7 @@ pub(super) fn rapid_top(b: &PathBuilder, xy: Point2, mat_top: f64, m: &Motion) -
         return mat_top;
     }
     let r2 = (r + 1e-9) * (r + 1e-9);
-    let cuts = spans(b.moves());
+    let cuts = spans(prior);
     let mut stand = mat_top;
     for q in footprint(xy, r) {
         if stand >= top - 1e-9 {
@@ -178,26 +182,62 @@ fn dist2(p: Point2, a: Point2, b: Point2) -> f64 {
     ex * ex + ey * ey
 }
 
-/// Sentence of [`tilted_blend_hold`]. The app pin matches this text.
-pub const TILTED_BLEND_HOLD: &str = "a tilted plane holds the blend level drop: a straight feed through the corner rest is longer than one stepdown plus the plunge height, so this job is refused and nothing is posted";
+/// Start of the note on a straight feed that stands where a rapid would have
+/// ended in the blend rest. The depth in stock and the place follow.
+pub const BLEND_REST_FEED: &str = "entry: a straight feed goes through corner rest that Blend turns left";
 
-/// #9219: on a tilted plane the verifier's plunge law is silent (world-Z
-/// only), so a straight tool-axis feed longer than one stepdown plus the
-/// plunge height is refused and nothing is posted. An upright plane keeps
-/// the feed. A helix or a ramp has XY motion and is not this feed.
-pub fn tilted_blend_hold(tilted: bool, path: &Toolpath, stepdown: f64, plunge_height: f64) -> Result<(), GenError> {
-    if !tilted {
-        return Ok(());
+/// The Z at which the rapid of the descent `d` ends when no blend rest is
+/// read: the feed start of an axial dive, else the plane `from` that the arm
+/// starts on. Infinite where the whole way is fed or nothing is posted.
+pub(super) fn blind_stop(d: &Descent, from: f64, prev_z: f64, m: &Motion) -> f64 {
+    let a = &m.links.approach;
+    match d {
+        Descent::Named(inner, _) | Descent::XyArc(inner, _) => blind_stop(inner, from, prev_z, m),
+        Descent::Plunge(_) | Descent::Sub(_) => {
+            a.feed_start.rapid_stop(a.plunge_height, prev_z, m.hop_z).ok().flatten().unwrap_or(f64::INFINITY)
+        }
+        Descent::Refused(_) => f64::INFINITY,
+        _ => from,
     }
-    let limit = stepdown + plunge_height;
-    let deep = path.moves.iter().any(|m| {
-        m.kind != MoveKind::Rapid
-            && (m.from.x - m.to.x).hypot(m.from.y - m.to.y) < 1e-6
-            && m.from.z - m.to.z > limit + 1e-6
-    });
-    if deep {
-        Err(GenError::Invalid(TILTED_BLEND_HOLD.into()))
-    } else {
-        Ok(())
+}
+
+/// #9219: name each straight feed posted on `b` after `n0` through rest that
+/// stands over `stop`, where the rapid ended before the rest was read. The
+/// depth is the stock under the feed, not its length: air over the rest (a
+/// plunge height of zero, a high feed start) never counts, and without
+/// Blend turns there is no rest to name.
+pub(super) fn name_feeds(b: &mut PathBuilder, n0: usize, prev_z: f64, stop: f64, m: &Motion) {
+    if m.blend_rest.is_none() {
+        return;
+    }
+    let found: Vec<(Point2, f64, f64)> = (n0..b.moves_len())
+        .filter_map(|i| {
+            let (prior, mv) = (b.moves().get(..i)?, b.moves().get(i)?);
+            let axial = mv.kind != MoveKind::Rapid && mv.from.x == mv.to.x && mv.from.y == mv.to.y && mv.to.z < mv.from.z;
+            let at = Point2::new(mv.to.x, mv.to.y);
+            let stand = if axial { standing(prior, at, prev_z, m) } else { prev_z };
+            (stand > prev_z + EPS && stand > stop + EPS).then(|| (at, stand.min(mv.from.z), mv.to.z))
+        })
+        .collect();
+    for (at, top, z) in found {
+        name_feed(b, at, top, z);
+    }
+}
+
+/// The note of one straight feed from the rest top `top` down to `z`.
+pub(super) fn name_feed(b: &mut PathBuilder, at: Point2, top: f64, z: f64) {
+    b.note_once(&format!("{BLEND_REST_FEED} - {:.3} mm of stock at ({:.3}, {:.3}), down to Z {z:.3}", top - z, at.x, at.y));
+}
+
+/// #9219: on a tilted plane the verifier's plunge laws are silent (they read
+/// world Z), and a feed is not a rapid. So a job with a [`BLEND_REST_FEED`]
+/// is refused there by name, where a rapid into the rest held the post
+/// before. An upright plane keeps the feed.
+pub fn tilted_blend_hold(tilted: bool, path: &Toolpath) -> Result<(), GenError> {
+    match path.notes.iter().find(|n| n.starts_with(BLEND_REST_FEED)) {
+        Some(note) if tilted => Err(GenError::Invalid(format!(
+            "{note}. On a tilted plane no check reads the depth of this feed, so the operation is refused - turn Blend turns off"
+        ))),
+        _ => Ok(()),
     }
 }

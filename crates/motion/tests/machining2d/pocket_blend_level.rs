@@ -15,7 +15,7 @@ use camcraft_motion::feed_start::FeedStart;
 use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::geometry::{Point3, cube};
 use camcraft_motion::links::{Link, Links};
-use camcraft_motion::machining2d::{PocketParams, PocketStrategy, pocket, pocket_avoid};
+use camcraft_motion::machining2d::{BLEND_REST_FEED, PocketParams, PocketStrategy, pocket, pocket_avoid};
 use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter, Mode, ThinStock, ToolGeom, VerifyContext, Warning, verify};
 
 const TOOL_D: f64 = 6.0;
@@ -196,6 +196,32 @@ fn the_deep_bite_of_the_level_drop_is_named() {
         })
         .collect();
     assert!(deep.len() == 1 && (deep[0] - 9.0).abs() < 1e-6, "{deep:?}, downs {:?}", vertical_downs(&path));
+}
+
+/// The path note that a tilted plane refuses reads the stock under a feed.
+/// It stands on each path where the verifier finds a bite deeper than the
+/// stepdown, and on no other path. Blend turns off never has it.
+#[test]
+fn the_note_of_a_feed_through_the_rest_follows_the_bite() {
+    let (mut named, mut quiet) = (0, 0);
+    for (height, feed_start) in [(1.0, FeedStart::Auto), (2.0, FeedStart::Auto), (2.0, FeedStart::AboveMaterial(1.0)), (2.0, FeedStart::AboveMaterial(6.0))] {
+        sweep(true, feed_start, |job, region, p| {
+            let mut p = *p;
+            p.links.approach.plunge_height = height;
+            let path = pocket(region, &p).unwrap_or_else(|e| panic!("{job}: {e}"));
+            let deep = check(&path, region, true).iter().any(|w| matches!(w, Warning::PlungeTooDeep { .. }));
+            let note = path.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED));
+            // 6 mm over the floor, a rapid can end over the rest: that feed was
+            // always a feed, so it has no note, however deep it is.
+            let was_a_feed = deep && feed_start == FeedStart::AboveMaterial(6.0);
+            assert!(note == deep || was_a_feed, "{job} plunge height {height}: {:?}", path.notes);
+            if note { named += 1 } else { quiet += 1 }
+            p.blend_turns = false;
+            let sharp = pocket(region, &p).unwrap_or_else(|e| panic!("{job}, blend off: {e}"));
+            assert!(!sharp.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED)), "{job}, blend off");
+        });
+    }
+    assert!(named > 40 && quiet > 600, "{named} named, {quiet} quiet");
 }
 
 /// No rapid ends in the rest, whichever feed start is stated, and no job

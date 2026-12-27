@@ -14,12 +14,13 @@ use camcraft_app::cl::{MoveKind, TiltedFrame, Toolpath};
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel};
 use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::links::{Link, Links};
-use camcraft_app::machining2d::{PocketStrategy, TILTED_BLEND_HOLD};
+use camcraft_app::machining2d::{BLEND_REST_FEED, PocketStrategy};
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
 use camcraft_app::operation::{Height, OpParams, OpType, SrcRef, Tilt, seed_params};
 use camcraft_app::tools::{Tool, catalog};
 use camcraft_app::world::new_world;
+use camcraft_motion::feed_start::FeedStart;
 
 const TOOL: &str = "EM-0600-4FL";
 const TOP: f64 = 25.0;
@@ -68,6 +69,10 @@ fn cut(tilt: Option<Tilt>, load: f64, entry: Entry3D) -> Result<(Toolpath, Vec<S
 }
 
 fn cut_with(tilt: Option<Tilt>, load: f64, entry: Entry3D, centre: bool) -> Result<(Toolpath, Vec<String>), String> {
+    cut_op(tilt, params(tilt, load, entry), centre)
+}
+
+fn cut_op(tilt: Option<Tilt>, op: OpParams, centre: bool) -> Result<(Toolpath, Vec<String>), String> {
     // The B 90 plane maps local (x, y, z) to world (z, x, y).
     let turn = |p: Point3| if tilt.is_some() { Point3::new(p.z, p.x, p.y) } else { p };
     let facets = frame().iter().map(|t| Triangle::new(turn(t.a), turn(t.b), turn(t.c))).collect();
@@ -75,7 +80,7 @@ fn cut_with(tilt: Option<Tilt>, load: f64, entry: Entry3D, centre: bool) -> Resu
     h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(facets)));
     let t = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
     h.execute(&world, AddTool::new(&world, TOOL, Tool { center_cutting: centre, ..t }).expect("tool"));
-    let made = CreateOperation::new(&world, "Op", TOOL, SrcRef::Entity("part".into()), params(tilt, load, entry));
+    let made = CreateOperation::new(&world, "Op", TOOL, SrcRef::Entity("part".into()), op);
     h.execute(&world, made.expect("create"));
     h.execute(&world, GenerateOperation::new(&world, "Op").map_err(|e| e.to_string())?);
     let e = model::find_by_name(&world, "Op").expect("op");
@@ -131,6 +136,38 @@ fn a_tilted_plane_refuses_a_centre_cutting_blend_drop() {
             Ok(_) => panic!("B90 {entry:?} posted"),
             Err(e) => e,
         };
-        assert!(err.contains(TILTED_BLEND_HOLD), "B90 {entry:?}: {err}");
+        assert!(err.contains(BLEND_REST_FEED), "B90 {entry:?}: {err}");
     }
+}
+
+/// The refusal reads the stock under a feed, not its length. On B 90 these
+/// jobs have long straight feeds that are mostly air, and `main` posts each
+/// of them. With Blend turns off there is no corner rest at all.
+#[test]
+fn a_tilted_plane_keeps_a_long_feed_through_air() {
+    let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
+    let mut bad = Vec::new();
+    for way in [PocketStrategy::OffsetRings, PocketStrategy::Zigzag] {
+        for (blend, height, start) in [
+            (false, PLUNGE_HEIGHT, FeedStart::Auto),
+            (false, 0.0, FeedStart::Auto),
+            (false, PLUNGE_HEIGHT, FeedStart::AboveMaterial(1.0)),
+            (false, PLUNGE_HEIGHT, FeedStart::AboveMaterial(6.0)),
+            (false, PLUNGE_HEIGHT, FeedStart::AbsoluteZ(27.0)),
+            (true, 0.0, FeedStart::Auto),
+            (true, PLUNGE_HEIGHT, FeedStart::Auto),
+        ] {
+            let mut op = params(Some(b90), 0.146, Entry3D::Plunge);
+            if let OpParams::Pocket { links, strategy, blend_turns, .. } = &mut op {
+                (*strategy, *blend_turns) = (way, blend);
+                (links.approach.plunge_height, links.approach.feed_start) = (height, start);
+            }
+            let job = format!("{way:?} blend {blend} plunge height {height} {start:?}");
+            match cut_op(Some(b90), op, true) {
+                Ok((_, warnings)) => bad.extend(warnings.iter().filter(|w| w.contains("RapidInStock")).map(|w| format!("{job}: {w}"))),
+                Err(e) => bad.push(format!("{job}: {e}")),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
