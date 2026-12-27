@@ -20,13 +20,31 @@ rule is in `machining2d/arc_wall_bow.rs`:
   0.010 mm. Its solid law sweeps an arc as chords with a sagitta of 0.002 mm
   and widens them by that much, and an arc centre stands on a lattice of
   0.001 mm. 0.010 - 0.002 - 0.001 = 0.007.
-- The lines must not cut deeper than the arc that they replace. So an arc
-  stays as it is: where it stands off a chord that has the area on the other
-  side than its centre (round a boss the arc stands off its chords away from
-  the wall; more than the path lattice, **1e-6 mm**); where one of its chords
-  lies past its circle; and where a vertex stands as far past its circle
-  (from the smaller end radius) as the arc bows past the chord that is over
-  the budget. Such an arc keeps the decision of `main`.
+- The lines must not be past the wall at a point by more than the arc that
+  they replace. So an arc stays as it is: where it stands off a chord that
+  has the area on the other side than its centre (round a boss the arc
+  stands off its chords away from the wall; more than the path lattice,
+  **1e-6 mm**); where one of its chords lies past its circle; where a vertex
+  stands as far past its circle (from the smaller end radius) as the arc
+  bows past the chord that is over the budget; and, since round 4, where a
+  vertex that stands past its circle is beside a chord that can be one of a
+  round join. Such an arc keeps the decision of `main`.
+- The last limit, point by point. The lines stand nearer the wall than the
+  arc only on the two chords at a vertex that is past the circle, by at most
+  as much as that vertex. That is a deeper cut only where a line is past the
+  wall itself. An edge of the area's offset touches the wall and does not
+  pass it. A chord of a round join is up to 0.005 mm past it, and so is an
+  edge where it meets such a chord. So a vertex more than 1e-6 mm past the
+  circle keeps the arc when one of the two chords on each side of it has a
+  sagitta of at most 0.006 mm on the circle of the tool radius plus the
+  leave, whichever way the walk turns there (a join chord that two other
+  edges cut short turns toward the wall at neither end), or when one of
+  those chords is not known (the fit gives the rule two points of the walk
+  past each end of a run).
+- That limit reads the wall as the mesh that the area was offset from. It
+  is an argument about the offset, not a proof of the offset code. What was
+  measured, with the measure and its threshold, is in the pull request of
+  this change (#9276, "Comparison with main").
 - The side of the area is read chord by chord. The fit reads it on the first
   chord of a run that has one, and a run can have chords with the area on
   the other side.
@@ -84,6 +102,20 @@ what the arc adds, and lines take it away again.
   the lines stood deeper past the wall than the arc that they replaced (by
   0.000003 to 0.0017 mm; an earlier form of it, in 27 of 2100 jobs). No path
   may be deeper than the one of `main`.
+- Compare the arc's largest bow with the farthest vertex only (the rule up
+  to head `785601779c`). The two are different spots. In one job of a later
+  check (`24032-1`: a wavy round boss, 1 mm tool, 2D Offset) `main` posts an
+  arc that is 0.0002 mm past the wall at a spot where the lines were
+  0.0020 mm past it: the vertex there is on a join chord, 0.0021 mm past
+  the wall. A unit test pins that arc with its numbers.
+- Put such an arc back to lines when `verify` would hold the arc anyway (a
+  reading over 0.008 mm). It kept every newly posted job of a 249-job sample
+  (73 of 73). But the reading is an estimate, and `main` posts arcs that
+  stand up to 0.0098 mm past the wall, so "held anyway" is not proved.
+- Keep every arc that has any vertex past its circle. Proved without the
+  offset argument, but it kept 26 of those 73 newly posted jobs. The limit
+  that was taken kept 54 (measured before the fit handed over the second
+  point past a run; the counts of the final rule are in the pull request).
 - Read the bow only, with no join chords, and keep each arc that has any
   vertex past its circle. The part of the issue stays held: its arcs have
   vertices a little past their circles.
@@ -121,9 +153,12 @@ twin).
 
 **Not covered.**
 
-- An arc round a boss, an arc with a chord past its circle, and an arc
-  with chords on both sides that it stands off keep the decision of `main`.
-  Where `verify` holds such an arc, the job is held as before.
+- An arc round a boss, an arc with a chord past its circle, an arc with
+  chords on both sides that it stands off, and an arc with a vertex past its
+  circle beside a short chord keep the decision of `main`. Where `verify`
+  holds such an arc, the job is held as before. The last kind is common on
+  a finely meshed wall with a large tool, where every chord is short enough
+  for a join chord.
 - Lines in place of an arc leave up to the fit tolerance (0.01 mm) more
   stock at a wall point than the arc did: the arc stood that far past its
   chords, toward the wall.
