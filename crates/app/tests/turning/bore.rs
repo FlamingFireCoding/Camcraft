@@ -180,7 +180,7 @@ fn a_pilot_too_narrow_for_the_centred_bar_is_refused_both_ways() {
             plunge_feed: 80.0,
             holes: vec![hole],
             cross: vec![],
-            picks: Default::default(), deep_peck: None,
+            picks: Default::default(), deep_peck: None, chip_break: Default::default(),
         };
         create_on(&world, &mut history, "AX0", "DR-0820-L", "wide", drill_params);
         assert_eq!(status(&world, "AX0"), OpStatus::Ok, "the pilot drills");

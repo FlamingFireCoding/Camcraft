@@ -29,7 +29,7 @@ fn group() -> DeepPeck {
 }
 
 fn cycle(deep: Option<DeepPeck>) -> Cycle {
-    Cycle { kind: CycleKind::Deep, xy: Point2::new(0.0, 0.0), r_z: 0.0, bottom_z: -10.0, entry_z: 0.0, peck: 5.0, dwell: 0.0, first_move: 0, deep }
+    Cycle { kind: CycleKind::Deep, xy: Point2::new(0.0, 0.0), r_z: 0.0, bottom_z: -10.0, entry_z: 0.0, peck: 5.0, dwell: 0.0, first_move: 0, deep, chip_break: Default::default() }
 }
 
 #[test]
