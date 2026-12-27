@@ -99,13 +99,19 @@ fn emit(pass: &[Point2], area: &Region, pp: &PocketParams) -> Toolpath {
 /// [`emit`] with a cleared entry area: the first point of each pass is
 /// then an approach, and the fit starts at the second.
 fn emit_in(pass: &[Point2], area: &Region, pp: &PocketParams, entry_area: Option<&Region>) -> Toolpath {
-    let first = vec![p(4.0, 4.0), p(5.0, 4.0)];
+    emit_all(vec![pass.to_vec()], area, pp, entry_area)
+}
+
+/// [`emit_in`] with each of `rings` as a pass of its own.
+fn emit_all(rings: Vec<Vec<Point2>>, area: &Region, pp: &PocketParams, entry_area: Option<&Region>) -> Toolpath {
+    let mut passes = vec![vec![p(4.0, 4.0), p(5.0, 4.0)]];
+    passes.extend(rings);
     let walks = PocketWalks {
         center: area,
         entry_area,
         links_center: area,
         strategy: PocketStrategy::OffsetRings,
-        passes: vec![first, pass.to_vec()],
+        passes,
         room: None,
         joins: Vec::new(),
         feed_scales: Vec::new(),
@@ -245,4 +251,75 @@ fn a_vertex_that_the_pass_visits_twice_is_named_by_visit() {
     let kept = turns(0.02);
     assert!(kept.iter().any(|n| n.contains("rounded")) && kept.len() > 1, "control: one corner rounds and one is refused: {kept:?}");
     assert_eq!(turns(0.0), kept, "the walked arcs change no verdict");
+}
+
+/// The fillet notes of `rings` at a leave that walks the arcs past the
+/// wall and at one that keeps every arc: the same, word for word.
+fn same_turns(rings: &[Vec<Point2>], area: &Region, entry_area: Option<&Region>) -> Vec<String> {
+    let turns = |leave: f64| -> Vec<String> {
+        let path = emit_all(rings.to_vec(), area, &params(3.0, leave, true), entry_area);
+        assert_eq!(note(&path, "could not be proved").is_some(), leave < 0.02, "leave {leave}: {:?}", path.notes);
+        path.notes.iter().filter(|n| n.starts_with("turn blends")).cloned().collect()
+    };
+    let kept = turns(0.02);
+    assert_eq!(turns(0.0), kept, "the walked arcs change no verdict");
+    kept
+}
+
+// The second visit can be the end of the walked arc: the pass of
+// `a_vertex_that_the_pass_visits_twice_is_named_by_visit` walked the
+// other way. The joints of the fit are found by visit too.
+#[test]
+fn the_second_visit_of_a_vertex_can_be_the_end_of_a_walked_arc() {
+    let (round, area) = ring(99);
+    let mut pass = vec![p(-10.0, 4.0), round[50], p(-10.0, -2.0)];
+    pass.extend(round[..=50].iter().rev());
+    let kept = same_turns(&[pass], &area, None);
+    assert!(kept.iter().any(|n| n.contains("rounded")) && kept.len() > 1, "control: one corner rounds and one is refused: {kept:?}");
+}
+
+// Behind an approach line the names stand one vertex on: the quarter
+// ring closed by its chord has its corners at the two ends of the chord,
+// and no other vertex of it is counted.
+#[test]
+fn behind_an_approach_line_each_vertex_keeps_its_own_name() {
+    let (round, area) = ring(99);
+    let mut pass = vec![p(2.0, 2.0)];
+    pass.extend_from_slice(&round[..=25]);
+    pass.push(round[0]);
+    let kept = same_turns(&[pass], &area, Some(&area));
+    assert!(!kept.is_empty(), "control: the corners of the quarter are counted");
+}
+
+// Two passes keep their names apart: vertex 20 is inside a walked arc
+// on the first pass and the corner at the end of one on the second.
+#[test]
+fn two_passes_keep_the_names_of_their_vertices_apart() {
+    let (round, area) = ring(99);
+    let first = round[..=40].to_vec();
+    let mut second = round[60..=80].to_vec();
+    second.push(p(0.0, 0.0));
+    let alone = same_turns(std::slice::from_ref(&second), &area, None);
+    let both = same_turns(&[first, second], &area, None);
+    assert!(!alone.is_empty(), "control: the corner of the second pass is counted");
+    assert_eq!(both, alone, "the first pass adds no corner and takes none");
+}
+
+// The keep-out walk finds a vertex by visit too (the pass of
+// `a_vertex_that_the_pass_visits_twice_is_named_by_visit`).
+#[test]
+fn the_keep_out_walk_names_a_vertex_by_visit() {
+    let (round, area) = ring(99);
+    let mut pass = round[..=50].to_vec();
+    pass.extend([p(-10.0, -2.0), round[50], p(-10.0, 4.0)]);
+    let legal = Legal { region: &area, inside: true, air_left: None };
+    let count = |leave: f64| {
+        let mut tally = ProofTally::default();
+        let (_, t) = ring_fit_rounded(&pass, 0.01, (3.0, leave), (1.5, &legal), &mut tally);
+        assert_eq!(tally.refused > 0, leave < 0.02, "leave {leave}");
+        (t.corners, t.rounded)
+    };
+    let kept = count(0.02);
+    assert!(kept.1 > 0 && kept.0 > kept.1, "control: one corner rounds and one is refused: {kept:?}");
+    assert_eq!(count(0.0), kept, "the walked arcs change no verdict");
 }
