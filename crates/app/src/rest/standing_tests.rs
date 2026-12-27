@@ -154,3 +154,35 @@ fn a_setup_with_carried_stock_gives_no_block() {
     h.execute(&world, SetSetupStockSource::new(&world, "Setup3", StockSource::FromPrevious).expect("carried"));
     assert_eq!(blocks(&world), Ok(vec![Some("Setup2".to_owned()), Some("Setup4".to_owned())]));
 }
+
+/// #8908: an edge at the top stands where one cell along it stands, not only where
+/// its two ends do. The roof has its ridge at x = 0 from y = 0 to y = 40. A cut
+/// took both ends of the ridge down to 2, and the middle is whole.
+#[test]
+fn a_ridge_stands_where_a_cell_between_its_ends_stands() {
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let roof = [[p(-10.0, 0.0, 0.0), p(0.0, 0.0, 10.0), p(0.0, 40.0, 10.0)], [p(-10.0, 0.0, 0.0), p(0.0, 40.0, 10.0), p(-10.0, 40.0, 0.0)], [p(10.0, 0.0, 0.0), p(0.0, 40.0, 10.0), p(0.0, 0.0, 10.0)], [p(10.0, 0.0, 0.0), p(10.0, 40.0, 0.0), p(0.0, 40.0, 10.0)]];
+    let whole = Dexel::block(-10.0, 0.0, 10.0, 40.0, 10.0, 1.0).expect("a grid");
+    assert_eq!(standing_ridge(&roof, &Columns::of_grid(&whole)), Some(10.0), "nothing is cut");
+    let mut ends = whole.clone();
+    for y in [0.0, 40.0] {
+        ends.cut_chord(p(0.0, y, 2.0), p(0.0, y, 2.0), 4.0);
+    }
+    assert_eq!(standing_ridge(&roof, &Columns::of_grid(&ends)), Some(10.0), "the ends are cut, the middle stands");
+    let mut all = ends.clone();
+    all.cut_chord(p(0.0, 0.0, 2.0), p(0.0, 40.0, 2.0), 4.0);
+    assert_eq!(standing_ridge(&roof, &Columns::of_grid(&all)), None, "all of the ridge is cut");
+}
+
+/// #8908: the ridge of each block of the grid is read, not only the one of the
+/// first. Setup3 has a block of 20 and Setup4 one of 30. A grid reads 29.999 over
+/// all of it, which is the block of Setup4 uncut: the stock stands to 30.
+#[test]
+fn the_ridge_of_each_block_of_the_grid_is_read() {
+    let (world, mut h) = job();
+    block(&world, &mut h, "Setup4", 30.0);
+    let stands = standing_stock(&world, "ProbeWCS1", Some("Setup4")).expect("stands");
+    assert_eq!(stands.blocks, vec![Some("Setup3".to_owned()), Some("Setup4".to_owned())]);
+    let grid = Dexel::block(-31.0, -31.0, 31.0, 31.0, 29.999, 1.0).expect("a grid");
+    assert_eq!(stands.highest(&world, Some("Setup4"), Some((&grid, None))), Ok(Some(30.0)));
+}

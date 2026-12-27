@@ -81,8 +81,55 @@ fn a_refusal_of_the_slide_has_no_reason_where_no_stock_raised_the_probe() {
 }
 
 fn zero_at(world: &World, h: &mut History, z: f64) {
+    zero_of(world, h, "Setup3", z);
+}
+
+fn zero_of(world: &World, h: &mut History, setup: &str, z: f64) {
     let at = camcraft_app::schema::Location { pos: Point3::new(0.0, 0.0, z), ..Default::default() };
-    h.execute(world, SetWcsOrigin::for_setup(world, Some("Setup3"), at).expect("a zero"));
+    h.execute(world, SetWcsOrigin::for_setup(world, Some(setup), at).expect("a zero"));
+}
+
+/// The reason in a refusal of the slide states heights as the program does: from
+/// the zero of the work offset. With the zero 20 over the table, the stock of 311
+/// stands to Z291 and the probe goes to Z316.
+#[test]
+fn the_reason_of_the_slide_states_heights_from_the_zero_of_the_work_offset() {
+    let (world, mut h) = a_deep_drill_after_the_probe();
+    zero_of(&world, &mut h, "Setup2", 20.0);
+    clearance(&world, &mut h, 100.0);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 336.0)));
+    h.execute(&world, GenerateOperation::new(&world, "Drill2").expect("generates"));
+    let why = post_of(&world).expect_err("the span is past the slide");
+    assert!(why.contains("the program spans") && why.contains("ProbeWCS1: its clearance went 25 over the stock beside its block, which stands to Z291.000: to Z316.000, which is part of the Z span of its setup - generate it again"), "{why}");
+}
+
+/// The reason is for the setup that the slide law refuses. Setup2 has a raised
+/// probe and its span is in the slide. Setup3 has no probe, and two drills whose
+/// span is 363 of 336.55: the probe of Setup2 is not named.
+#[test]
+fn the_reason_of_the_slide_names_no_probe_of_a_setup_that_fits() {
+    let (world, mut h) = same_hold([80.0, 80.0, 311.5], Some(311.0), [60.0, 90.0, 15.0]);
+    low_ceiling(&world, &mut h);
+    clearance(&world, &mut h, 100.0);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 336.0)));
+    let mut short = catalog_tool("DR-0400");
+    short.holder_len = 5.0;
+    h.execute(&world, AddTool::new(&world, "DR-SHORT", short).expect("a short drill"));
+    h.execute(&world, AddTool::new(&world, "DR-0400", catalog_tool("DR-0400")).expect("a drill"));
+    next(&world, &mut h, "Setup2", "Setup3", Some(StockSource::Own));
+    block(&world, &mut h, "Setup3", [60.0, 90.0, 15.0]);
+    for (name, tool, floor, over) in [("Drill3", "DR-SHORT", 3.0, 312.0), ("Drill4", "DR-0400", 13.0, 336.0)] {
+        let mut hole = one_hole();
+        if let OpParams::Drill { holes, clearance_z, .. } = &mut hole {
+            (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(0.0, 0.0), 15.0, floor);
+            *clearance_z = Height::fixed(over);
+        }
+        h.execute(&world, CreateOperation::new(&world, name, tool, SrcRef::Stock, hole).expect("drill"));
+        h.execute(&world, GenerateOperation::new(&world, name).expect("generates"));
+    }
+    let why = post_of(&world).expect_err("the span of Setup3 is past the slide");
+    assert!(why.contains("setup Setup3: the program spans 363.000 mm in Z") && !why.contains("setup Setup2: the program spans"), "{why}");
+    assert!(!why.contains("its clearance went"), "{why}");
 }
 
 /// The travel of the machine is stated from the zero of the work offset. With the
