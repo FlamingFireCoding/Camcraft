@@ -74,6 +74,6 @@ holds it on an upright plane only (#9159).
 
 **Cost to change later.** Low: `machining2d/blend_rest.rs`
 (`tilted_blend_hold` and the rest reading), its calls in
-`lifted_descent.rs`, `descent_dive.rs` and the 2D Pocket arm of
-`operation/generate.rs`, and the pins `machining2d::pocket_blend_level`
+`lifted_descent.rs`, `descent_dive.rs` and `operation/generate.rs`
+(after the operation arms), and the pins `machining2d::pocket_blend_level`
 and `operations::blend_level_drop`.

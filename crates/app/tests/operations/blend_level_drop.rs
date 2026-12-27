@@ -1,14 +1,15 @@
-//! #9219: with Blend turns on, a level change of a 2D Pocket can start
-//! over a corner that the fillets left standing. A tool that is not
-//! centre-cutting must not feed straight down through it. The verifier
-//! reads that law on an upright plane only, so the generator asks it: the
-//! tilted twin of the job gets the same helix, ramp or refusal.
+//! #9219: with Blend turns on, a level change of a planar pocket-family
+//! operation (2D Pocket, 2D Adaptive, 2D Offset) can start over a corner
+//! that the fillets left standing. A tool that is not centre-cutting must
+//! not feed straight down through it. The verifier reads that law on an
+//! upright plane only, so the generator asks it: the tilted twin of the job
+//! gets the same helix, ramp or refusal.
 //!
 //! Provenance: the issue's own job and the review of its fix; no vendor
 //! material.
 //!
-//! Gate map (#9219): covers app::operation::generate (the 2D Pocket arm),
-//! motion::machining2d (blend_rest, descent_dive, ladder_links).
+//! Gate map (#9219): covers app::operation::generate (after the operation
+//! arms), motion::machining2d (blend_rest, descent_dive, ladder_links).
 
 use camcraft_app::cl::{MoveKind, TiltedFrame, Toolpath};
 use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportModel};
@@ -196,4 +197,77 @@ fn a_tilted_plane_refuses_a_new_feed_where_the_rest_ends_at_the_stop() {
     assert!(warnings.iter().any(|w| w.contains("PlungeTooDeep")), "upright: {warnings:?}");
     let err = job(Some(b90)).err().unwrap_or_default();
     assert!(err.contains(BLEND_REST_FEED) && err.contains("2.000 mm"), "B90: {err:?}");
+}
+
+fn kind_params(ty: OpType, tilt_to: Option<Tilt>, load: f64, start: Entry3D, blend: bool) -> OpParams {
+    let mut p = seed_params(ty.ordinal());
+    match &mut p {
+        OpParams::Adaptive2D {
+            links, tilt, stepover, clearance_z, retract_z, top_z, bottom_z, stepdown, entry, helix_radius, optimal_load, blend_turns, climb, ..
+        } => {
+            *links = Links::PLANAR;
+            (links.level, links.pass, links.transition) = (Link::Retract, Link::Retract, Some(Entry3D::Arc));
+            links.approach.plunge_height = PLUNGE_HEIGHT;
+            (*tilt, *stepover, *optimal_load) = (tilt_to, 6.0 * load, load);
+            (*clearance_z, *retract_z) = (Height::fixed(35.0), Some(Height::fixed(27.0)));
+            (*top_z, *bottom_z, *stepdown) = (Height::fixed(TOP), Height::fixed(15.0), STEP);
+            (*entry, *helix_radius, *blend_turns, *climb) = (start, 1.5, blend, true);
+        }
+        OpParams::Offset2D {
+            links, tilt, stepover, clearance_z, retract_z, top_z, bottom_z, stepdown, entry, helix_radius, blend_turns, climb, ..
+        } => {
+            *links = Links::PLANAR;
+            (links.level, links.pass, links.transition) = (Link::Retract, Link::Retract, Some(Entry3D::Arc));
+            links.approach.plunge_height = PLUNGE_HEIGHT;
+            (*tilt, *stepover) = (tilt_to, 6.0 * load);
+            (*clearance_z, *retract_z) = (Height::fixed(35.0), Some(Height::fixed(27.0)));
+            (*top_z, *bottom_z, *stepdown) = (Height::fixed(TOP), Height::fixed(15.0), STEP);
+            (*entry, *helix_radius, *blend_turns, *climb) = (start, 1.5, blend, true);
+        }
+        _ => unreachable!("unexpected op type {ty:?}"),
+    }
+    p
+}
+
+/// 2D Adaptive and 2D Offset share the planar pocket generator, so on B 90
+/// they refuse every straight feed through blend rest (`BLEND_REST_FEED`)
+/// and allow it when Blend turns is off; a tool that is not centre-cutting
+/// never feeds straight through the corner.
+#[test]
+fn a_tilted_plane_refuses_adaptive_and_offset_blend_drops() {
+    let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
+    for ty in [OpType::Adaptive2D, OpType::Offset2D] {
+        let mut refused = 0;
+        for load in [0.2, 0.3, 0.4] {
+            for entry in [Entry3D::Plunge, Entry3D::Helix] {
+                let (path, _) = cut_op(None, kind_params(ty, None, load, entry, true), true)
+                    .unwrap_or_else(|e| panic!("{ty:?} upright {load} {entry:?}: {e}"));
+                let has_note = path.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED));
+                let res = cut_op(Some(b90), kind_params(ty, Some(b90), load, entry, true), true);
+                if has_note {
+                    let err = res.err().unwrap_or_else(|| panic!("{ty:?} B90 {load} {entry:?} posted"));
+                    assert!(err.contains(BLEND_REST_FEED), "{ty:?} B90 {load} {entry:?}: {err}");
+                    refused += 1;
+                    let (_, sharp_warns) = cut_op(Some(b90), kind_params(ty, Some(b90), load, entry, false), true)
+                        .unwrap_or_else(|e| panic!("{ty:?} B90 blend off {load} {entry:?}: {e}"));
+                    assert!(
+                        !sharp_warns.iter().any(|w| w.contains("RapidInStock")),
+                        "{ty:?} B90 blend off {load} {entry:?}: {sharp_warns:?}"
+                    );
+                } else {
+                    let _ = res.unwrap_or_else(|e| panic!("{ty:?} B90 {load} {entry:?}: {e}"));
+                }
+
+                let (ncc_path, ncc_warns) = cut_op(Some(b90), kind_params(ty, Some(b90), load, entry, true), false)
+                    .unwrap_or_else(|e| panic!("{ty:?} B90 non-centre {load} {entry:?}: {e}"));
+                let ncc_fed = deepest_feed(&ncc_path);
+                assert!(ncc_fed <= STEP + PLUNGE_HEIGHT + 1e-6, "{ty:?} B90 non-centre {load} {entry:?}: feed {ncc_fed:.3} mm");
+                assert!(
+                    !ncc_warns.iter().any(|w| w.contains("CenterCutPlunge") || w.contains("RapidInStock")),
+                    "{ty:?} B90 non-centre {load} {entry:?}: {ncc_warns:?}"
+                );
+            }
+        }
+        assert!(refused > 0, "{ty:?}: expected at least one blend-rest drop on B90");
+    }
 }

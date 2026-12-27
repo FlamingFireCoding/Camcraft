@@ -1264,8 +1264,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lk = pp.links;
                 path = pocket(&pp)?;
             }
-            // #9219: a tilt hides the plunge laws, so a feed through blend rest is refused.
-            machining2d::tilted_blend_hold(frame.is_some(), &path)?;
             super::predrilled_typed::say(&mut path, hole_notes, &pp.links.approach, yaw_now);
             // #1449: a typed hole that ends above the deepest cut.
             super::predrilled_typed::deep_enough(&pp.links.approach, &path).map_err(GenError::Invalid)?;
@@ -4661,6 +4659,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             (region, path)
         }
     };
+    // #9219: a tilt hides the plunge laws, so a feed through blend rest is refused
+    // for every planar pocket-family arm (2D Pocket, 2D Adaptive, 2D Offset).
+    machining2d::tilted_blend_hold(frame.is_some(), &path)?;
     Ok((region, path, relief_zones, turn_note, thread_round, broke, lk, finish_scope, open_centerline, proved_plunge_holes))
     })() {
         Ok(ok) => ok,
