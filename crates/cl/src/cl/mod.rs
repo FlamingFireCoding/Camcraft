@@ -23,6 +23,7 @@
 //! which maintains it by construction.
 
 mod arc_floor;
+mod chip_break;
 mod comp;
 mod cycle;
 mod deep_peck;
@@ -49,6 +50,7 @@ mod torch_signal;
 mod touch;
 
 pub use arc_floor::{arc_under_floor, move_under_floor, short_arc_on_lattice, ARC_FLOOR_CHORD};
+pub use chip_break::{ChipBreak, DEFAULT_RETRACT as CHIP_BREAK_DEFAULT_RETRACT};
 pub use comp::{CompSide, CompSpan};
 pub use cycle::{Cycle, CycleKind};
 pub use deep_peck::DeepPeck;

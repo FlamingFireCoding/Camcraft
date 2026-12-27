@@ -168,7 +168,7 @@ pub(super) static DRILL: &[Group] = &[
     },
     Group {
         id: GroupId::Passes,
-        controls: &[param("cycle", "Cycle"), param("peck", "Peck depth"), param("deep_peck", "Deep-hole pecking"), param("dwell", "Dwell at bottom")],
+        controls: &[param("cycle", "Cycle"), param("peck", "Peck depth"), param("deep_peck", "Deep-hole pecking"), param("chip_break_retract", "Chip-break retract"), param("dwell", "Dwell at bottom")],
         summary: summary::drill_passes,
         rows: bodies::passes,
     },

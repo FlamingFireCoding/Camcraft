@@ -16,6 +16,7 @@ mod area;
 mod avoid;
 mod dwell;
 // #4095: the Deep cycle's deep-hole pecking group door.
+mod chip_break;
 mod deep_peck;
 // #6509: the Trace's edge-follow record.
 mod edge_follow;

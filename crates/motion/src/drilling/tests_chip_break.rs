@@ -1,0 +1,119 @@
+//! #9295: the Peck cycle's stated chip-break retract - each law of
+//! [`super::chip_break`] - and the refusals by name.
+//!
+//! Provenance: our own fixtures and laws. No vendor material.
+
+use super::tests::{drill_tool, hole, params};
+use super::*;
+use crate::cl::{ChipBreak, CycleKind, MoveKind, Toolpath};
+use crate::units::Unit;
+
+const R: f64 = 10.0;
+
+/// One 6 mm hole from Z 10 down to `floor`, cycle `cycle`, peck `peck`, retract `retract`.
+fn run(cycle: CycleChoice, peck: f64, retract: Option<f64>, floor: f64, unit: Unit) -> Result<Toolpath, String> {
+    let tool = drill_tool(6.0);
+    let hs = [hole((10.0, 10.0), 3.0, 10.0, floor, false)];
+    let mut p = params(&tool, &hs);
+    (p.cycle, p.peck, p.chip_break) = (cycle, peck, ChipBreak { retract });
+    drill_in(&p, unit).map_err(|e| e.to_string())
+}
+
+fn peck(peck: f64, retract: Option<f64>, floor: f64) -> Toolpath {
+    run(CycleChoice::Peck, peck, retract, floor, Unit::Millimeters).expect("a chain")
+}
+
+/// `(depth the peck reached, where the hop after it ended)` for each chip break of the one hole.
+fn hops(t: &Toolpath) -> Vec<(f64, f64)> {
+    let c = &t.cycles[0];
+    let m = &t.moves[c.first_move..];
+    m.windows(2)
+        .filter(|w| w[0].kind == MoveKind::Plunge && w[1].kind == MoveKind::Rapid && w[0].to.z > c.bottom_z + 1e-9)
+        .map(|w| (w[0].to.z, w[1].to.z))
+        .collect()
+}
+
+#[test]
+fn a_stated_retract_is_the_hop_of_every_chip_break() {
+    // The issue's numbers: peck 0.3 mm, chip-break retract 0.2 mm.
+    let t = peck(0.3, Some(0.2), 2.0);
+    let h = hops(&t);
+    assert_eq!(h.len(), 26, "8 mm in 0.3 mm pecks: 27 pecks, 26 chip breaks");
+    for (i, (at, up)) in h.iter().enumerate() {
+        assert!((at - (R - 0.3 * (i + 1) as f64)).abs() < 1e-9, "peck {i} reaches {at}");
+        assert!((up - at - 0.2).abs() < 1e-9, "hop {i}: {at} -> {up}, not 0.2 mm");
+    }
+    let c = &t.cycles[0];
+    assert_eq!((c.kind, c.peck, c.chip_break), (CycleKind::Peck, 0.3, ChipBreak { retract: Some(0.2) }));
+    assert_eq!(t.moves[c.first_move..].iter().filter(|m| m.kind == MoveKind::Plunge).last().map(|m| m.to.z), Some(2.0));
+}
+
+#[test]
+fn none_stated_keeps_the_chain_that_main_made_and_a_stated_millimetre_is_the_same_chain() {
+    let old = peck(2.0, None, 2.0);
+    assert_eq!(hops(&old), vec![(8.0, 9.0), (6.0, 7.0), (4.0, 5.0)], "the 1 mm hop");
+    assert_eq!(old.cycles[0].chip_break, ChipBreak::default(), "none stated: the canned cycle");
+    let stated = peck(2.0, Some(CHIP_BREAK), 2.0);
+    assert_eq!(stated.moves, old.moves, "the same moves");
+    assert!(stated.cycles[0].chip_break.stated(), "stated: plain moves at the post");
+}
+
+#[test]
+fn a_hop_never_ends_above_the_r_plane_nor_at_or_below_the_depth_it_left() {
+    // A retract longer than the first pecks: the early hops stop at R.
+    let t = peck(0.5, Some(1.2), 2.0);
+    let h = hops(&t);
+    assert_eq!(&h[..3], &[(9.5, 10.0), (9.0, 10.0), (8.5, 9.7)], "{h:?}");
+    // A seeded sweep of pecks, retracts and depths: the law of the hop holds for each.
+    let mut s = 0x9295_u64;
+    let mut next = || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (s >> 33) as f64 / (1u64 << 31) as f64
+    };
+    for _ in 0..600 {
+        let (step, hop, floor) = (0.05 + (next() * 80.0).round() * 0.05, 0.005 + (next() * 400.0).round() * 0.005, (next() * 9.0 * 20.0).round() / 20.0);
+        if hop >= R - floor {
+            let why = run(CycleChoice::Peck, step, Some(hop), floor, Unit::Millimeters).expect_err("too long");
+            assert!(why.contains("is not less than the travel"), "{why}");
+            continue;
+        }
+        let t = peck(step, Some(hop), floor);
+        let c = &t.cycles[0];
+        assert!((c.bottom_z - floor).abs() < 1e-9);
+        for (at, up) in hops(&t) {
+            assert!(up <= R + 1e-9 && up > at, "peck {step} hop {hop} floor {floor}: {at} -> {up}");
+            assert!((up - (at + hop).min(R)).abs() < 2e-3 + 1e-9, "peck {step} hop {hop}: {at} -> {up}");
+        }
+        assert!(t.moves[c.first_move..].iter().filter(|m| m.kind == MoveKind::Plunge).all(|m| m.to.z <= R + 1e-9 && m.to.z >= floor - 1e-9), "inside R..bottom");
+        let plunges = |t: &Toolpath| t.moves.iter().filter(|m| m.kind == MoveKind::Plunge).map(|m| m.to.z).collect::<Vec<_>>();
+        assert_eq!(plunges(&t), plunges(&peck(step, None, floor)), "the retract changes no peck depth");
+    }
+}
+
+#[test]
+fn a_retract_that_makes_no_chain_is_refused_by_name() {
+    let bad = |retract: f64, unit: Unit| run(CycleChoice::Peck, 0.3, Some(retract), 2.0, unit).expect_err("refused");
+    assert!(bad(0.0, Unit::Millimeters).contains("chip-break retract 0.000 mm must be above zero"));
+    assert!(bad(-0.2, Unit::Millimeters).contains("must be above zero"));
+    assert!(bad(f64::NAN, Unit::Millimeters).contains("finite number"));
+    assert!(bad(0.0005, Unit::Millimeters).contains("under the posted resolution 0.001 mm"));
+    assert!(bad(0.002, Unit::Inches).contains("under the posted resolution 0.00010 in"));
+    let long = bad(8.0, Unit::Millimeters);
+    assert!(long.contains("hole 1: chip-break retract 8.000 mm is not less than the travel from the R plane to the hole bottom (8.000 mm)"), "{long}");
+    assert!(bad(25.4, Unit::Inches).contains("chip-break retract 1.00000 in"), "{}", bad(25.4, Unit::Inches));
+    for cycle in [CycleChoice::Drill, CycleChoice::Deep, CycleChoice::Spot, CycleChoice::Bore] {
+        let why = run(cycle, 0.3, Some(0.2), 2.0, Unit::Millimeters).expect_err("another cycle");
+        assert!(why.contains("a chip-break retract needs cycle Peck or Auto"), "{cycle:?}: {why}");
+    }
+}
+
+#[test]
+fn auto_uses_the_stated_retract_on_the_holes_it_pecks_and_on_no_other() {
+    // 6 mm drill: 8 mm deep is a peck (up to four diameters), 4 mm deep a plain drill.
+    let pecked = run(CycleChoice::Auto, 1.5, Some(0.4), 2.0, Unit::Millimeters).expect("auto");
+    assert_eq!((pecked.cycles[0].kind, pecked.cycles[0].chip_break.retract), (CycleKind::Peck, Some(0.4)));
+    assert!(hops(&pecked).iter().all(|(at, up)| (up - at - 0.4).abs() < 1e-9), "{:?}", hops(&pecked));
+    let plain = run(CycleChoice::Auto, 1.5, Some(0.4), 6.0, Unit::Millimeters).expect("auto");
+    assert_eq!((plain.cycles[0].kind, plain.cycles[0].chip_break), (CycleKind::Drill, ChipBreak::default()));
+    assert_eq!(plain.moves, run(CycleChoice::Auto, 1.5, None, 6.0, Unit::Millimeters).expect("auto").moves);
+}
