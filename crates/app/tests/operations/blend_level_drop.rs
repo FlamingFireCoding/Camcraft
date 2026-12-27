@@ -257,7 +257,7 @@ fn a_tilted_plane_refuses_an_offset_blend_drop() {
 fn a_tilted_plane_refuses_an_adaptive_blend_drop() {
     let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
     let run = |load| cut_op(Some(b90), kind_params(OpType::Adaptive2D, Some(b90), load, Entry3D::Plunge, true), true);
-    let err = run(0.2).err().expect("load 0.2, B90 posted");
+    let Err(err) = run(0.2) else { panic!("load 0.2, B90 posted") };
     assert!(err.contains(BLEND_REST_FEED), "load 0.2, B90: {err}");
     no_rapid_in_stock("load 0.5", run(0.5));
 }
