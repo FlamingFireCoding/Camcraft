@@ -16,8 +16,9 @@ reads the stock at the start point and does this:
   that stock, with its depth in stock and its place. It does not name a
   feed that is in the path also when the stock is not read: the generator
   posts the same descent on a copy without that reading, and compares.
-- On a tilted plane the application refuses a job with that note. The
-  verifier's plunge laws are silent there (they read world Z only), and a
+- On a tilted plane the application refuses a job with that note. It asks
+  one time, after the arms of all operation kinds: 2D Pocket, 2D Adaptive
+  and 2D Offset use this generator. The verifier's plunge laws are silent there (they read world Z only), and a
   feed is not a rapid, so `RapidInStock` does not hold the post. The text
   gives the way out: turn Blend turns off.
 - A tool that is not centre-cutting gets the helix or the ramp from over

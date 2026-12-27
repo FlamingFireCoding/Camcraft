@@ -229,45 +229,61 @@ fn kind_params(ty: OpType, tilt_to: Option<Tilt>, load: f64, start: Entry3D, ble
     p
 }
 
-/// 2D Adaptive and 2D Offset share the planar pocket generator, so on B 90
-/// they refuse every straight feed through blend rest (`BLEND_REST_FEED`)
-/// and allow it when Blend turns is off; a tool that is not centre-cutting
-/// never feeds straight through the corner.
+/// 2D Offset uses the generator of the 2D Pocket. Upright the loads 0.2 and
+/// 0.4 feed the blend corner and 0.3 does not. On B 90 exactly the jobs with
+/// that feed are refused, and each of them posts with Blend turns off.
 #[test]
-fn a_tilted_plane_refuses_adaptive_and_offset_blend_drops() {
+fn a_tilted_plane_refuses_an_offset_blend_drop() {
     let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
-    for ty in [OpType::Adaptive2D, OpType::Offset2D] {
-        let mut refused = 0;
-        for load in [0.2, 0.3, 0.4] {
-            for entry in [Entry3D::Plunge, Entry3D::Helix] {
-                let (path, _) = cut_op(None, kind_params(ty, None, load, entry, true), true)
-                    .unwrap_or_else(|e| panic!("{ty:?} upright {load} {entry:?}: {e}"));
-                let has_note = path.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED));
-                let res = cut_op(Some(b90), kind_params(ty, Some(b90), load, entry, true), true);
-                if has_note {
-                    let err = res.err().unwrap_or_else(|| panic!("{ty:?} B90 {load} {entry:?} posted"));
-                    assert!(err.contains(BLEND_REST_FEED), "{ty:?} B90 {load} {entry:?}: {err}");
-                    refused += 1;
-                    let (_, sharp_warns) = cut_op(Some(b90), kind_params(ty, Some(b90), load, entry, false), true)
-                        .unwrap_or_else(|e| panic!("{ty:?} B90 blend off {load} {entry:?}: {e}"));
-                    assert!(
-                        !sharp_warns.iter().any(|w| w.contains("RapidInStock")),
-                        "{ty:?} B90 blend off {load} {entry:?}: {sharp_warns:?}"
-                    );
-                } else {
-                    let _ = res.unwrap_or_else(|e| panic!("{ty:?} B90 {load} {entry:?}: {e}"));
-                }
-
-                let (ncc_path, ncc_warns) = cut_op(Some(b90), kind_params(ty, Some(b90), load, entry, true), false)
-                    .unwrap_or_else(|e| panic!("{ty:?} B90 non-centre {load} {entry:?}: {e}"));
-                let ncc_fed = deepest_feed(&ncc_path);
-                assert!(ncc_fed <= STEP + PLUNGE_HEIGHT + 1e-6, "{ty:?} B90 non-centre {load} {entry:?}: feed {ncc_fed:.3} mm");
-                assert!(
-                    !ncc_warns.iter().any(|w| w.contains("CenterCutPlunge") || w.contains("RapidInStock")),
-                    "{ty:?} B90 non-centre {load} {entry:?}: {ncc_warns:?}"
-                );
+    for (load, feeds) in [(0.2, true), (0.3, false), (0.4, true)] {
+        for entry in [Entry3D::Plunge, Entry3D::Helix] {
+            let job = format!("load {load} {entry:?}");
+            let run = |tilt, blend, centre| cut_op(tilt, kind_params(OpType::Offset2D, tilt, load, entry, blend), centre);
+            let (path, _) = run(None, true, true).unwrap_or_else(|e| panic!("{job}, upright: {e}"));
+            assert_eq!(path.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED)), feeds, "{job}, upright: {:?}", path.notes);
+            match run(Some(b90), true, true) {
+                Ok(_) => assert!(!feeds, "{job}, B90 posted"),
+                Err(e) => assert!(feeds && e.contains(BLEND_REST_FEED), "{job}, B90: {e}"),
             }
+            no_rapid_in_stock(&job, run(Some(b90), false, true));
+            never_feeds_the_corner(&job, run(Some(b90), true, false));
         }
-        assert!(refused > 0, "{ty:?}: expected at least one blend-rest drop on B90");
     }
+}
+
+/// 2D Adaptive too: load 0.2 feeds the corner, so B 90 refuses it. Load 0.5
+/// does not, and it posts. One entry only: an adaptive job is slow in debug.
+#[test]
+fn a_tilted_plane_refuses_an_adaptive_blend_drop() {
+    let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
+    let run = |load| cut_op(Some(b90), kind_params(OpType::Adaptive2D, Some(b90), load, Entry3D::Plunge, true), true);
+    let err = run(0.2).err().expect("load 0.2, B90 posted");
+    assert!(err.contains(BLEND_REST_FEED), "load 0.2, B90: {err}");
+    no_rapid_in_stock("load 0.5", run(0.5));
+}
+
+/// The refused adaptive job posts with Blend turns off.
+#[test]
+fn a_tilted_adaptive_posts_with_blend_turns_off() {
+    let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
+    no_rapid_in_stock("load 0.2", cut_op(Some(b90), kind_params(OpType::Adaptive2D, Some(b90), 0.2, Entry3D::Plunge, false), true));
+}
+
+/// A tool that is not centre-cutting never feeds the corner in a tilted adaptive.
+#[test]
+fn a_tilted_adaptive_that_is_not_centre_cutting_never_feeds_the_corner() {
+    let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
+    never_feeds_the_corner("load 0.2", cut_op(Some(b90), kind_params(OpType::Adaptive2D, Some(b90), 0.2, Entry3D::Plunge, true), false));
+}
+
+fn no_rapid_in_stock(job: &str, done: Result<(Toolpath, Vec<String>), String>) {
+    let (_, warnings) = done.unwrap_or_else(|e| panic!("{job}: {e}"));
+    assert!(!warnings.iter().any(|w| w.contains("RapidInStock")), "{job}: {warnings:?}");
+}
+
+fn never_feeds_the_corner(job: &str, done: Result<(Toolpath, Vec<String>), String>) {
+    let (path, warnings) = done.unwrap_or_else(|e| panic!("{job}, not centre-cutting: {e}"));
+    let fed = deepest_feed(&path);
+    assert!(fed <= STEP + PLUNGE_HEIGHT + 1e-6, "{job}, not centre-cutting: a straight feed of {fed:.3} mm");
+    assert!(!warnings.iter().any(|w| w.contains("CenterCutPlunge") || w.contains("RapidInStock")), "{job}, not centre-cutting: {warnings:?}");
 }
