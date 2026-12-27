@@ -30,12 +30,20 @@ mod indexed_play;
 mod machine_pose;
 // #9060: the tool length between the tip and the spindle nose.
 mod gauge;
+// #9456: what the window reads out at the playhead.
+mod readout;
 #[cfg(feature = "window")]
 mod window;
 #[cfg(feature = "window")]
 mod window_contrast;
+// #9456: the layout of the window.
+#[cfg(feature = "window")]
+mod window_layout;
 #[cfg(feature = "window")]
 mod window_look;
+// #9456: what a screen reader gets of the window.
+#[cfg(feature = "window")]
+mod window_names;
 #[cfg(feature = "window")]
 mod window_playback;
 #[cfg(feature = "window")]

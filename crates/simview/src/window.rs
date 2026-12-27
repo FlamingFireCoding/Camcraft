@@ -1,10 +1,11 @@
-//! The window of `camcraft-sim` (#2587, feature `window`): the NC program,
-//! the findings of its check beside it, and the verdict above.
+//! The window of `camcraft-sim` (#2587, feature `window`), in the layout of
+//! #9456: the 3D view in the middle with its cards over it, the NC program
+//! at the right, and the status bar below.
 //! Provenance: our own layout over egui's panels and virtual scroll area.
 
 use std::ops::Range;
 
-use egui::{Color32, RichText, ScrollArea, Ui, Visuals};
+use egui::{Color32, RichText, ScrollArea, Ui, UiBuilder, Visuals};
 
 use crate::check::report::Kind;
 use crate::playback::{Camera, Picture};
@@ -15,6 +16,7 @@ mod findings;
 pub mod look;
 mod program;
 mod scene;
+mod status;
 
 use look::ink;
 /// The colours of the machine's edges: the spindle side, the work side.
@@ -38,7 +40,16 @@ struct View {
     /// The NC line of the playhead at the last draw.
     played: Option<usize>,
     scene: scene::Scene,
+    /// Whether the card of the findings is open, when the user or a
+    /// selection said so; `None` until then.
+    checks: Option<bool>,
+    /// The width of the listing at the last draw.
+    side: Option<f32>,
 }
+
+/// The least width of the 3D view, and of the listing at its side.
+const VIEW_MIN: f32 = 520.0;
+const SIDE_MIN: f32 = 240.0;
 
 impl Window {
     #[must_use]
@@ -50,6 +61,8 @@ impl Window {
     pub fn select(&mut self, finding: usize) {
         if let State::Done(model) = self.job.poll() {
             self.view.to_line = model.select_finding(finding);
+            // Show what is selected.
+            self.view.checks = Some(true);
         }
     }
 
@@ -125,36 +138,52 @@ fn weak(visuals: &Visuals) -> Color32 {
     ink(visuals, Kind::Note)
 }
 
+/// The kind of the result of the check.
+fn result_kind(model: &Model) -> Kind {
+    match model.exit_code() {
+        EXIT_FAILED => Kind::Fail,
+        EXIT_NOT_JUDGED => Kind::NotJudged,
+        _ => Kind::Pass,
+    }
+}
+
 fn checked(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
-    egui::Panel::top("sim-verdict").show(ui, |ui| {
-        let kind = match model.exit_code() {
-            EXIT_FAILED => Kind::Fail,
-            EXIT_NOT_JUDGED => Kind::NotJudged,
-            _ => Kind::Pass,
-        };
-        let colour = ink(ui.visuals(), kind);
-        ui.label(RichText::new(model.verdict()).heading().color(colour));
-        ui.label(format!("{path} - {} FAIL, {} NOT JUDGED", model.fail_count(), model.not_judged_count()));
-        for (check, n) in model.withheld() {
-            let colour = ink(ui.visuals(), Kind::Fail);
-            ui.label(RichText::new(format!("FAIL  {check}: {n} more findings are not listed, and their lines are not marked")).color(colour));
-        }
-    });
-    let side = (0.38 * ui.available_width()).min(420.0);
-    egui::Panel::right("sim-findings").default_size(side).resizable(true).show(ui, |ui| findings::show(ui, model, view));
-    egui::CentralPanel::default().show(ui, |ui| {
-        match model.playback() {
-            Some(Ok(_)) => {
-                let height = 0.68 * ui.available_height();
-                egui::Panel::top("sim-scene").default_size(height).resizable(true).show(ui, |ui| scene::show(ui, model, &mut view.scene));
+    // Before each panel, so that the listing and the picture have one playhead.
+    if let Some(playback) = model.playback_mut()
+        && playback.transport.playing()
+    {
+        let dt = ui.input(|i| i.stable_dt).min(0.1);
+        playback.transport.advance(f64::from(dt));
+        ui.ctx().request_repaint();
+    }
+    status::show(ui, model);
+    let all = ui.available_rect_before_wrap();
+    let most = (all.width() - VIEW_MIN).max(SIDE_MIN);
+    let side = view.side.unwrap_or((0.32 * all.width()).clamp(300.0, 460.0)).clamp(SIDE_MIN, most).min(all.width());
+    // The view comes before the listing, so that the Tab key reaches its
+    // controls before the many lines of the program. Its place is what the
+    // listing left at the last draw.
+    let middle = all.with_max_x(all.right() - side);
+    let mut pane = ui.new_child(UiBuilder::new().id_salt("sim-middle").max_rect(middle));
+    pane.set_clip_rect(middle.intersect(ui.clip_rect()));
+    if matches!(model.playback(), Some(Ok(_))) {
+        scene::show(&mut pane, path, model, view);
+    } else {
+        // No picture: the findings take its place, in full.
+        egui::Frame::central_panel(pane.style()).show(&mut pane, |ui| {
+            ui.expand_to_include_rect(ui.max_rect());
+            if let Some(Err(why)) = model.playback() {
+                scene::refused(ui, why);
             }
-            // A refusal takes the height of its text, no more.
-            Some(Err(why)) => scene::refused(ui, why),
-            None => {}
-        }
+            findings::show(ui, path, model, view);
+        });
+    }
+    let listing = egui::Panel::right("sim-program").default_size(side).min_size(SIDE_MIN).max_size(most).resizable(true);
+    let shown = listing.show(ui, |ui| {
         follow(model, view);
-        program::show(ui, model, view);
+        program::show(ui, path, model, view);
     });
+    view.side = Some(shown.response.rect.width());
 }
 
 /// Bring the playhead's line into view when it changes, unless it is there.

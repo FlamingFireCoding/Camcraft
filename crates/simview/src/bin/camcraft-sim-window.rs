@@ -47,7 +47,8 @@ fn main() -> ExitCode {
     let exit = Rc::new(Cell::new(EXIT_NOT_JUDGED));
     let shared = Rc::clone(&exit);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("camcraft-sim").with_inner_size([1100.0, 750.0]),
+        // The least size has room for the 3D view with its cards and the listing.
+        viewport: egui::ViewportBuilder::default().with_title("camcraft-sim").with_inner_size([1100.0, 750.0]).with_min_inner_size([760.0, 480.0]),
         ..Default::default()
     };
     let ran = eframe::run_native(
