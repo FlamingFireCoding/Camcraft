@@ -1,8 +1,9 @@
 //! #9219: offset-ring fillets leave corner rest. A level-change rapid must
 //! stop at the plunge height over that rest, not over the previous floor
-//! as if the sharp corner had been cut. A straight feed through that rest,
-//! in place of such a rapid, is named with its depth in stock. On a tilted
-//! plane the application refuses it: the verifier's plunge laws read world
+//! as if the sharp corner had been cut. A straight feed that takes more than
+//! one stepdown of that rest, and that is not in the path planned without
+//! the rest, is named with its depth in stock. On a tilted plane the
+//! application refuses it: the verifier's plunge laws read world
 //! Z only, so they cannot hold the post there.
 //!
 //! The column reading matches the verifier (`verify` rest chords): a flat
@@ -15,7 +16,7 @@
 
 use crate::cl::{Move, MoveKind, PathBuilder, Toolpath};
 use crate::entry::Entry3D;
-use crate::geo2d::Point2;
+use crate::geo2d::{Point2, Region};
 
 use super::descent::{Descent, Lvl, plan, start};
 use super::gen_error::GenError;
@@ -88,7 +89,7 @@ pub(super) fn rapid_top(b: &PathBuilder, xy: Point2, mat_top: f64, m: &Motion) -
 
 /// [`rapid_top`] after the moves `prior`.
 fn standing(prior: &[Move], xy: Point2, mat_top: f64, m: &Motion) -> f64 {
-    let Some(region) = m.blend_rest.as_ref() else {
+    let Some(region) = m.blend_rest.as_ref().map(|r| &r.region) else {
         return mat_top;
     };
     let r = m.tool_r();
@@ -182,51 +183,84 @@ fn dist2(p: Point2, a: Point2, b: Point2) -> f64 {
     ex * ex + ey * ey
 }
 
-/// Start of the note on a straight feed that stands where a rapid would have
-/// ended in the blend rest. The depth in stock and the place follow.
+/// Start of the note on a straight feed that takes more than one stepdown of
+/// the blend rest. The depth in stock and the place follow.
 pub const BLEND_REST_FEED: &str = "entry: a straight feed goes through corner rest that Blend turns left";
 
-/// The Z at which the rapid of the descent `d` ends when no blend rest is
-/// read: the feed start of an axial dive, else the plane `from` that the arm
-/// starts on. Infinite where the whole way is fed or nothing is posted.
-pub(super) fn blind_stop(d: &Descent, from: f64, prev_z: f64, m: &Motion) -> f64 {
-    let a = &m.links.approach;
-    match d {
-        Descent::Named(inner, _) | Descent::XyArc(inner, _) => blind_stop(inner, from, prev_z, m),
-        Descent::Plunge(_) | Descent::Sub(_) => {
-            a.feed_start.rapid_stop(a.plunge_height, prev_z, m.hop_z).ok().flatten().unwrap_or(f64::INFINITY)
-        }
-        Descent::Refused(_) => f64::INFINITY,
-        _ => from,
+/// The material region of the blend and the stepdown of the operation.
+#[derive(Clone)]
+pub(super) struct BlendRest {
+    pub region: Region,
+    pub stepdown: f64,
+}
+
+/// A straight feed through blend rest: the column, the rest top it meets (or
+/// its own start, where that is lower) and the Z it ends at.
+pub(super) struct RestFeed {
+    at: Point2,
+    top: f64,
+    z: f64,
+}
+
+impl RestFeed {
+    /// The same column, with at least the stock of `o` in it.
+    pub(super) fn covers(&self, o: &RestFeed) -> bool {
+        const SAME: f64 = 1e-6;
+        (self.at.x - o.at.x).hypot(self.at.y - o.at.y) <= SAME && self.top >= o.top - SAME && self.z <= o.z + SAME
     }
 }
 
-/// #9219: name each straight feed posted on `b` after `n0` through rest that
-/// stands over `stop`, where the rapid ended before the rest was read. The
-/// depth is the stock under the feed, not its length: air over the rest (a
-/// plunge height of zero, a high feed start) never counts, and without
-/// Blend turns there is no rest to name.
-pub(super) fn name_feeds(b: &mut PathBuilder, n0: usize, prev_z: f64, stop: f64, m: &Motion) {
+/// Is the bite from `top` to `z` deeper than one stepdown? A number that
+/// cannot be read is deep.
+fn too_deep(top: f64, z: f64, m: &Motion) -> bool {
+    const SLACK: f64 = 1e-6;
+    m.blend_rest.as_ref().is_some_and(|r| (top - z).partial_cmp(&(r.stepdown + SLACK)).is_none_or(|o| o.is_gt()))
+}
+
+/// #9219: each straight feed of `moves` after `n0` that takes more than one
+/// stepdown through rest that stands over `prev_z`. Feeds that follow each
+/// other down one column are one bite. The depth is the stock under the feed,
+/// not its length: air over the rest (a plunge height of zero, a high feed
+/// start) never counts, and without Blend turns there is no rest.
+pub(super) fn deep_feeds(moves: &[Move], n0: usize, prev_z: f64, m: &Motion) -> Vec<RestFeed> {
+    let axial = |mv: &Move| mv.kind != MoveKind::Rapid && mv.from.x == mv.to.x && mv.from.y == mv.to.y && mv.to.z < mv.from.z;
+    let mut out = Vec::new();
     if m.blend_rest.is_none() {
-        return;
+        return out;
     }
-    let found: Vec<(Point2, f64, f64)> = (n0..b.moves_len())
-        .filter_map(|i| {
-            let (prior, mv) = (b.moves().get(..i)?, b.moves().get(i)?);
-            let axial = mv.kind != MoveKind::Rapid && mv.from.x == mv.to.x && mv.from.y == mv.to.y && mv.to.z < mv.from.z;
-            let at = Point2::new(mv.to.x, mv.to.y);
-            let stand = if axial { standing(prior, at, prev_z, m) } else { prev_z };
-            (stand > prev_z + EPS && stand > stop + EPS).then(|| (at, stand.min(mv.from.z), mv.to.z))
-        })
-        .collect();
-    for (at, top, z) in found {
-        name_feed(b, at, top, z);
+    let mut i = n0;
+    while let Some(first) = moves.get(i) {
+        let start = i;
+        i += 1;
+        if !axial(first) {
+            continue;
+        }
+        let mut z = first.to.z;
+        while let Some(next) = moves.get(i).filter(|mv| axial(mv)) {
+            z = next.to.z;
+            i += 1;
+        }
+        let at = Point2::new(first.to.x, first.to.y);
+        let stand = standing(moves.get(..start).unwrap_or_default(), at, prev_z, m);
+        let top = stand.min(first.from.z);
+        if stand > prev_z + EPS && too_deep(top, z, m) {
+            out.push(RestFeed { at, top, z });
+        }
     }
+    out
 }
 
-/// The note of one straight feed from the rest top `top` down to `z`.
-pub(super) fn name_feed(b: &mut PathBuilder, at: Point2, top: f64, z: f64) {
-    b.note_once(&format!("{BLEND_REST_FEED} - {:.3} mm of stock at ({:.3}, {:.3}), down to Z {z:.3}", top - z, at.x, at.y));
+/// The note of one straight feed through the rest.
+pub(super) fn name_feed(b: &mut PathBuilder, f: &RestFeed) {
+    b.note_once(&format!("{BLEND_REST_FEED} - {:.3} mm of stock at ({:.3}, {:.3}), down to Z {:.3}", f.top - f.z, f.at.x, f.at.y, f.z));
+}
+
+/// The note of a feed down to `z` at `at` that takes the place of a rapid
+/// that ended in the rest, where it is deeper than one stepdown.
+pub(super) fn name_if_deep(b: &mut PathBuilder, at: Point2, top: f64, z: f64, m: &Motion) {
+    if too_deep(top, z, m) {
+        name_feed(b, &RestFeed { at, top, z });
+    }
 }
 
 /// #9219: on a tilted plane the verifier's plunge laws are silent (they read

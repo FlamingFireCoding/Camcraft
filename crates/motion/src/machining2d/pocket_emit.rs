@@ -128,7 +128,7 @@ pub(super) fn emit_pocket_passes(
         .with_ring_links(ring_links)
         .with_air(air)
         .with_stock_footprint(stock_footprint)
-        .with_blend_rest(blend_stock.cloned());
+        .with_blend_rest(blend_stock.cloned(), p.stepdown);
     // #2032: the cleared approach stays a line, so the ring's arc fit cannot bow across the ring.
     let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().map(|pass| {
         if entry_area.is_some() && pass.len() > 2 {

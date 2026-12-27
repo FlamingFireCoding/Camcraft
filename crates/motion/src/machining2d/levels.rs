@@ -142,6 +142,7 @@ pub(super) fn stock_over(top: f64, stock_top: Option<f64>, tol: f64) -> bool {
 /// hop between passes of one level), the two feeds, the entry family the
 /// ladder first engages with (M5.1 H), and the level transitions and
 /// links the user chose (M11.2 C/D, [`Links`]).
+#[derive(Clone)]
 pub(super) struct Motion {
     pub(super) clearance_z: f64,
     pub(super) hop_z: f64,
@@ -199,7 +200,7 @@ pub(super) struct Motion {
     /// #9219: material a blend fillet can leave standing. A plunge rapid
     /// stops over the highest column of this region the posted cuts have
     /// not cleared. `None` keeps the level's material top.
-    pub(super) blend_rest: Option<Region>,
+    pub(super) blend_rest: Option<super::blend_rest::BlendRest>,
 }
 
 impl Motion {
@@ -286,9 +287,9 @@ impl Motion {
         self
     }
 
-    /// #9219: material the blend fillets can leave standing.
-    pub(super) fn with_blend_rest(mut self, region: Option<Region>) -> Self {
-        self.blend_rest = region.filter(|r| !r.is_empty());
+    /// #9219: material the blend fillets can leave standing, and the stepdown.
+    pub(super) fn with_blend_rest(mut self, region: Option<Region>, stepdown: f64) -> Self {
+        self.blend_rest = region.filter(|r| !r.is_empty()).map(|region| super::blend_rest::BlendRest { region, stepdown });
         self
     }
 

@@ -162,6 +162,7 @@ mod level_order;
 mod level_rings;
 mod level_walks;
 mod levels;
+mod lifted_descent;
 mod microlift;
 mod pass_start;
 mod kernel_budget;

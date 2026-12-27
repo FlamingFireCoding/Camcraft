@@ -27,10 +27,13 @@ const TOP: f64 = 25.0;
 const STEP: f64 = 3.0;
 const PLUNGE_HEIGHT: f64 = 2.0;
 
-/// The 30 x 22 block with the 7 x 8 island as a hole through it, Z 10..25.
-fn frame() -> Vec<Triangle> {
-    let ring = |x: f64, y: f64| [(-x, -y), (x, -y), (x, y), (-x, y)];
-    let (outer, inner) = (ring(15.0, 11.0), ring(3.5, 4.0));
+/// The 30 x 22 block with the 7 x 8 island as a hole through it, half sizes.
+const ISSUE: [(f64, f64); 2] = [(15.0, 11.0), (3.5, 4.0)];
+
+/// A block with a hole through it at its middle, Z 10..25, from half sizes.
+fn frame([outer, inner]: [(f64, f64); 2]) -> Vec<Triangle> {
+    let ring = |(x, y): (f64, f64)| [(-x, -y), (x, -y), (x, y), (-x, y)];
+    let (outer, inner) = (ring(outer), ring(inner));
     let at = |p: (f64, f64), z: f64| Point3::new(p.0, p.1, z);
     let mut out = Vec::new();
     let mut quad = |a: Point3, b: Point3, c: Point3, d: Point3| out.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
@@ -73,14 +76,18 @@ fn cut_with(tilt: Option<Tilt>, load: f64, entry: Entry3D, centre: bool) -> Resu
 }
 
 fn cut_op(tilt: Option<Tilt>, op: OpParams, centre: bool) -> Result<(Toolpath, Vec<String>), String> {
+    cut_part(tilt, op, TOOL, centre, ISSUE)
+}
+
+fn cut_part(tilt: Option<Tilt>, op: OpParams, tool: &str, centre: bool, part: [(f64, f64); 2]) -> Result<(Toolpath, Vec<String>), String> {
     // The B 90 plane maps local (x, y, z) to world (z, x, y).
     let turn = |p: Point3| if tilt.is_some() { Point3::new(p.z, p.x, p.y) } else { p };
-    let facets = frame().iter().map(|t| Triangle::new(turn(t.a), turn(t.b), turn(t.c))).collect();
+    let facets = frame(part).iter().map(|t| Triangle::new(turn(t.a), turn(t.b), turn(t.c))).collect();
     let (world, mut h) = (new_world(), History::default());
     h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(facets)));
-    let t = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
-    h.execute(&world, AddTool::new(&world, TOOL, Tool { center_cutting: centre, ..t }).expect("tool"));
-    let made = CreateOperation::new(&world, "Op", TOOL, SrcRef::Entity("part".into()), op);
+    let t = catalog().into_iter().find(|(n, _)| *n == tool).map(|(_, t)| t).expect("catalog");
+    h.execute(&world, AddTool::new(&world, tool, Tool { center_cutting: centre, ..t }).expect("tool"));
+    let made = CreateOperation::new(&world, "Op", tool, SrcRef::Entity("part".into()), op);
     h.execute(&world, made.expect("create"));
     h.execute(&world, GenerateOperation::new(&world, "Op").map_err(|e| e.to_string())?);
     let e = model::find_by_name(&world, "Op").expect("op");
@@ -170,4 +177,23 @@ fn a_tilted_plane_keeps_a_long_feed_through_air() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The job of the review of `6db8984bd8`: the corner rest ends exactly at the
+/// planned stop, and a slope goes down there when the rest is not read. The
+/// straight feed of two stepdowns in its place is new, so B 90 refuses it.
+#[test]
+fn a_tilted_plane_refuses_a_new_feed_where_the_rest_ends_at_the_stop() {
+    let b90 = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 90.0, origin: [0.0; 3] };
+    let job = |tilt: Option<Tilt>| {
+        let mut op = params(tilt, 0.5, Entry3D::Ramp);
+        if let OpParams::Pocket { stepover, stepdown, helix_radius, .. } = &mut op {
+            (*stepover, *stepdown, *helix_radius) = (4.0, 1.0, 2.0);
+        }
+        cut_part(tilt, op, "EM-0800-4FL", true, [(21.089, 17.045), (3.643, 6.377)])
+    };
+    let (_, warnings) = job(None).unwrap_or_else(|e| panic!("upright: {e}"));
+    assert!(warnings.iter().any(|w| w.contains("PlungeTooDeep")), "upright: {warnings:?}");
+    let err = job(Some(b90)).err().unwrap_or_default();
+    assert!(err.contains(BLEND_REST_FEED) && err.contains("2.000 mm"), "B90: {err:?}");
 }

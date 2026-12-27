@@ -12,8 +12,10 @@ reads the stock at the start point and does this:
   bite can be deeper than the stepdown: 9 mm at a stepdown of 3 mm in the
   job of the issue. On an upright plane the verifier names it
   (`PlungeTooDeep`, a warning) and the job still posts.
-- The path names each straight feed that stands where a rapid ended in
-  that stock, with its depth in stock and its place.
+- The path names each straight feed that takes more than one stepdown of
+  that stock, with its depth in stock and its place. It does not name a
+  feed that is in the path also when the stock is not read: the generator
+  posts the same descent on a copy without that reading, and compares.
 - On a tilted plane the application refuses a job with that note. The
   verifier's plunge laws are silent there (they read world Z only), and a
   feed is not a rapid, so `RapidInStock` does not hold the post. The text
@@ -51,15 +53,19 @@ long feed is air, and those jobs post.
   centre-cutting.
 - A tilt field on `PocketParams`. The application already knows the
   frame when the path is done.
+- To ask only where the rapid ended before. The rest can end exactly at the
+  planned stop, where a slope went down before. The straight feed in its
+  place is new, and that question does not find it.
 - To refuse a straight feed that is longer than one stepdown plus the
   plunge height. It also refuses jobs with Blend turns off, which have no
   corner rest.
 
 **Not covered.** The corner that the fillet leaves is not cut: the cut
 area is not the area with Blend turns off. Rest machining passes read no
-blend stock. Where a stated feed start is so high that the rapid already
-ended over the corner stock, the feed is the one that was there before: it
-has no note, and on a tilted plane its depth stays unnamed. A tilted job
+blend stock. Where a stated feed start or the plunge height is so high that
+the rapid already ended over the corner stock, the feed is the one that was
+there before: it has no note, and on a tilted plane its depth stays
+unnamed. A tilted job
 that enters the corner stock by a helix, a ramp or an arc, or by a feed of
 one stepdown or less, posts now; the rapid held it before. A plunge of one
 level with only the rim of a tool that is not
@@ -68,6 +74,6 @@ holds it on an upright plane only (#9159).
 
 **Cost to change later.** Low: `machining2d/blend_rest.rs`
 (`tilted_blend_hold` and the rest reading), its calls in
-`ladder_links.rs`, `descent_dive.rs` and the 2D Pocket arm of
+`lifted_descent.rs`, `descent_dive.rs` and the 2D Pocket arm of
 `operation/generate.rs`, and the pins `machining2d::pocket_blend_level`
 and `operations::blend_level_drop`.

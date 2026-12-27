@@ -224,6 +224,23 @@ fn the_note_of_a_feed_through_the_rest_follows_the_bite() {
     assert!(named > 40 && quiet > 600, "{named} named, {quiet} quiet");
 }
 
+/// The rest can end exactly at the planned stop, where the descent that does
+/// not read it goes down on a slope. The straight feed in its place is new
+/// and two stepdowns deep, so it has the note (review of `6db8984bd8`).
+#[test]
+fn a_new_straight_feed_is_named_where_the_rest_ends_at_the_stop() {
+    let region = Region::new(vec![rect(-21.089, -17.045, 21.089, 17.045), rect(-3.643, -6.377, 3.643, 6.377)]).unwrap();
+    let mut p = params(true);
+    (p.tool_diameter, p.stepover, p.optimal_load, p.stepdown) = (8.0, 4.0, 0.5, 1.0);
+    (p.entry, p.helix_radius) = (Entry3D::Ramp, 2.0);
+    let path = pocket(&region, &p).unwrap();
+    let note = path.notes.iter().find(|n| n.starts_with(BLEND_REST_FEED));
+    assert!(note.is_some_and(|n| n.contains("2.000 mm of stock")), "{:?}", path.notes);
+    p.blend_turns = false;
+    let sharp = pocket(&region, &p).unwrap();
+    assert!(!sharp.notes.iter().any(|n| n.starts_with(BLEND_REST_FEED)), "blend off");
+}
+
 /// No rapid ends in the rest, whichever feed start is stated, and no job
 /// that planned is refused for it.
 #[test]
