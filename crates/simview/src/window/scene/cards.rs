@@ -1,12 +1,13 @@
 //! The cards over the 3D view (#9456): where the tool is, the eye, the
-//! playhead, and the result of the check with its findings. Each card takes
-//! the pointer, so that a drag or a scroll on it does not turn the eye.
+//! playhead, the notes of the view, and the result of the check with its
+//! findings. Each card takes the pointer, so that a drag or a scroll on it
+//! does not turn the eye.
 //! Provenance: our own layout over egui's child UIs and frames.
 
 use egui::text::LayoutJob;
-use egui::{Align, Button, Direction, Layout, Margin, Rect, RichText, Role, Sense, Stroke, StrokeKind, TextFormat, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align, Button, Direction, Id, Layout, Margin, Rect, RichText, Role, Sense, Stroke, StrokeKind, TextFormat, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
-use super::super::{Kind, View, findings, ink, result_kind, weak};
+use super::super::{Kind, View, file_of, findings, ink, result_kind, weak};
 use super::{Notes, Scene};
 use crate::playback::{FACTORS, Motion, Playback, SPEED};
 use crate::viewer::Model;
@@ -16,12 +17,14 @@ const INSET: f32 = 8.0;
 const GAP: f32 = 6.0;
 /// The least room in the view that the cards are shown in.
 const ROOM_MIN: egui::Vec2 = vec2(200.0, 160.0);
-/// The most width of the card of the playhead, of the notes and of the checks.
+/// The most width of the card of the playhead, of the checks and of the
+/// notes, and the least width of the card of the notes.
 const PLAY_W: f32 = 620.0;
-const NOTES_W: f32 = 340.0;
 const CHECKS_W: f32 = 340.0;
+const NOTES_W: f32 = 340.0;
+const NOTES_MIN: f32 = 150.0;
 /// The least height that the card of the checks has room for.
-const CHECKS_MIN: f32 = 200.0;
+const CHECKS_MIN: f32 = 180.0;
 /// The width of one speed button, and the least width of the slider.
 const SPEED_W: f32 = 34.0;
 const SLIDER_MIN: f32 = 40.0;
@@ -36,9 +39,12 @@ fn frame(ui: &Ui) -> egui::Frame {
         .inner_margin(Margin::symmetric(10, 8))
 }
 
-/// A UI over the picture, in `max`. It takes the pointer, and no focus.
+/// A UI over the picture, in `max`. It takes the pointer, and no focus. Its
+/// id is its own: the card of the notes comes and goes, and the id of a
+/// control in another card does not change with it, so the focus and a drag
+/// stay with their control.
 fn over(ui: &mut Ui, salt: &'static str, max: Rect, layout: Layout) -> Ui {
-    ui.new_child(UiBuilder::new().id_salt(salt).max_rect(max).layout(layout).sense(Sense::CLICK | Sense::DRAG))
+    ui.new_child(UiBuilder::new().scope_id(Id::unique(salt)).max_rect(max).layout(layout).sense(Sense::CLICK | Sense::DRAG))
 }
 
 /// A card in `max`, which `layout` fills from one of its corners. Gives the
@@ -69,17 +75,10 @@ pub(super) fn show(ui: &mut Ui, area: Rect, path: &str, model: &mut Model, view:
         view.checks = Some(true);
     }
     let Some(playback) = model.playback_mut() else { return };
-    let mut top = position(ui, room, playback).bottom();
-    if !notes.is_empty() {
-        let max = Rect::from_min_max(pos2(room.left(), top + GAP), pos2(room.left() + NOTES_W.min(room.width()), room.bottom()));
-        top = card(ui, "sim-notes", max, Layout::top_down(Align::Min), |ui| {
-            for (colour, text) in notes {
-                ui.label(RichText::new(text).small().color(*colour));
-            }
-        })
-        .bottom();
-    }
-    eye(ui, room, playback, &mut view.scene);
+    // The cards of the left side are the tool, the checks and the result
+    // button. Those of the right side are the eye and the notes.
+    let tool = position(ui, room, playback);
+    let fit = eye(ui, room, playback, &mut view.scene);
     let play = transport(ui, room, playback);
     if view.checks.is_none() {
         // At the start, a failed check shows its findings at the first
@@ -96,13 +95,26 @@ pub(super) fn show(ui: &mut Ui, area: Rect, path: &str, model: &mut Model, view:
         view.checks = Some(!open);
         ui.ctx().request_repaint();
     }
+    if !notes.is_empty() {
+        // Under the card of the eye, in the width that the left side leaves,
+        // and over the card of the playhead.
+        let width = (room.width() - GAP - CHECKS_W.max(result.width())).clamp(NOTES_MIN.min(room.width()), NOTES_W);
+        let max = Rect::from_min_max(pos2(room.right() - width, fit.bottom() + GAP), pos2(room.right(), result.top().min(play.top()) - GAP));
+        card(ui, "sim-notes", max, Layout::top_down(Align::Min), |ui| {
+            ui.set_min_width(ui.available_width());
+            for (colour, text) in notes {
+                ui.label(RichText::new(text).small().color(*colour));
+            }
+        });
+    }
     if open {
-        // Under the cards of the left side where the view is high enough.
-        let top = (top + GAP).min(result.top() - GAP - CHECKS_MIN).max(room.top());
+        // Under the card of the tool where the view is high enough.
+        let top = (tool.bottom() + GAP).min(result.top() - GAP - CHECKS_MIN).max(room.top());
         let max = Rect::from_min_max(pos2(room.left(), top), pos2(room.left() + CHECKS_W.min(room.width()), result.top() - GAP));
         card(ui, "sim-checks", max, Layout::bottom_up(Align::Min), |ui| {
             ui.set_min_width(ui.available_width());
-            findings::card(ui, path, model, view);
+            // The head of the listing has the path: the card names the file.
+            findings::card(ui, &file_of(path), model, view);
         });
     }
 }
@@ -113,25 +125,31 @@ fn number(value: f64) -> String {
     format!("{value:>10.3}")
 }
 
-/// The card of the tool: where its tip is in the words of the program, and
-/// the tool and the feed of the move.
+/// A feed or a diameter: three places at most, with no zero at its end. A
+/// feed in inches a minute is not a round number of mm.
+fn rounded(value: f64) -> String {
+    format!("{value:.3}").trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// The card of the tool: where its tip is in the work offset of the move,
+/// in mm, and the tool and the feed of the move.
 fn position(ui: &mut Ui, room: Rect, playback: &Playback) -> Rect {
     let Some(readout) = playback.readout() else { return Rect::from_min_size(room.min, vec2(0.0, 0.0)) };
-    let tool = format!("T{}, {} mm{}", readout.tool, readout.diameter, if readout.ball { " ball" } else { "" });
+    let tool = format!("T{}, {} mm{}", readout.tool, rounded(readout.diameter), if readout.ball { " ball" } else { "" });
     let feed = match readout.motion {
         Some(Motion::Rapid) => "rapid".to_owned(),
-        Some(Motion::Feed(Some(feed))) => format!("{feed} mm/min"),
+        Some(Motion::Feed(Some(feed))) => format!("{} mm/min", rounded(feed)),
         Some(Motion::Feed(None)) => "not stated".to_owned(),
         None => "-".to_owned(),
     };
     // Each row with what it is: the text under the pointer, and for a screen reader.
-    let tip = format!("The tool tip in {}, in mm, as the program states it.", readout.offset);
+    let tip = format!("Where the tool tip is in {}, in mm.", readout.offset);
     let mut rows: Vec<(&str, String, &str)> = ["X", "Y", "Z"].into_iter().zip(readout.tip.map(number)).map(|(name, value)| (name, value, tip.as_str())).collect();
     if readout.index_a != 0.0 {
-        rows.push(("A", number(readout.index_a), "The A index of the part in degrees, as the program states it."));
+        rows.push(("A", number(readout.index_a), "The A index of the part, in degrees."));
     }
     rows.push(("Tool", format!("  {tool}"), "The tool of the move at the playhead."));
-    rows.push(("Feed", format!("  {feed}"), "The feed of the move at the playhead, as the program states it."));
+    rows.push(("Feed", format!("  {feed}"), "The feed of the move at the playhead."));
     card(ui, "sim-position", room, Layout::top_down(Align::Min), |ui| {
         let font = TextStyle::Monospace.resolve(ui.style());
         let (dim, plain) = (weak(ui.visuals()), ui.visuals().text_color());
@@ -166,8 +184,11 @@ fn transport(ui: &mut Ui, room: Rect, playback: &mut Playback) -> Rect {
     let max = Rect::from_center_size(room.center(), vec2(room.width().min(PLAY_W), room.height()));
     card(ui, "sim-play", max, Layout::bottom_up(Align::Min), |ui| {
         ui.set_min_width(ui.available_width());
-        // The card fills from its lower edge: the lowest row is the first.
-        caption(ui, playback);
+        // The card fills from its lower edge: the lowest part, which says
+        // where the playhead is, is the first. It has a scope of its own: on
+        // one line or on two it takes one id of the card, and the controls
+        // over it keep theirs.
+        ui.scope(|ui| caption(ui, playback));
         let row = vec2(ui.available_width(), control_height(ui));
         ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| controls(ui, playback));
     })
@@ -238,8 +259,10 @@ fn caption(ui: &mut Ui, playback: &Playback) {
 }
 
 /// The result of the check on a button that opens and closes the card of
-/// the checks: at the left of the card of the playhead where it has room,
-/// else over it. Gives its place, and whether it was clicked.
+/// the checks. It is at the left of the card of the playhead where it and
+/// the open card of the checks over it have room there, else over the card
+/// of the playhead: the open checks then lie on no other card. Gives its
+/// place, and whether it was clicked.
 fn badge(ui: &mut Ui, room: Rect, play: Rect, model: &Model, open: bool) -> (Rect, bool) {
     let verdict = model.verdict();
     // `result: FAILED`, without the words in brackets: the card has them.
@@ -253,7 +276,7 @@ fn badge(ui: &mut Ui, room: Rect, play: Rect, model: &Model, open: bool) -> (Rec
     // The two gaps between the three texts, the padding, and the frame.
     let width = texts + 2.0 * (padding + gap) + 6.0;
     let (width, height) = (width.min(room.width()), control_height(ui) + 4.0);
-    let beside = play.left() - GAP - room.left() >= width;
+    let beside = play.left() - GAP - room.left() >= width.max(CHECKS_W);
     let bottom = if beside { room.bottom() } else { play.top() - GAP };
     let place = Rect::from_min_size(pos2(room.left(), bottom - height), vec2(width, height));
     let result = ink(&visuals, result_kind(model));

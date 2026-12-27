@@ -34,6 +34,9 @@ mod gauge;
 mod readout;
 #[cfg(feature = "window")]
 mod window;
+// #9456: the cards over the 3D view.
+#[cfg(feature = "window")]
+mod window_cards;
 #[cfg(feature = "window")]
 mod window_contrast;
 // #9456: the layout of the window.

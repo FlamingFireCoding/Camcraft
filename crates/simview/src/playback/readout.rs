@@ -1,6 +1,7 @@
 //! What the window reads out at the playhead (#9456): where the tool tip is
-//! in the words of the program, and the tool, the feed and the work offset
-//! of the move. It names them; no check judges them.
+//! in the work offset of the move, and the tool, the feed and the work
+//! offset of the move. Each length is in mm, also for a program in inches.
+//! It names them; no check judges them.
 //! Provenance: our own model over `play_seed` and the sim crate's moves.
 
 use std::sync::Arc;
@@ -29,11 +30,11 @@ pub enum Motion {
     Feed(Option<f64>),
 }
 
-/// The playhead in the words of the program.
+/// The playhead in the work offset of its move.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Readout {
     /// The tool tip in the work offset of the move, in mm: the X, Y and Z
-    /// that the program states.
+    /// that a program in mm states.
     pub tip: [f64; 3],
     /// The A index of the part in degrees; 0 when it is not turned.
     pub index_a: f64,

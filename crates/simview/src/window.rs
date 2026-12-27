@@ -50,6 +50,9 @@ struct View {
 /// The least width of the 3D view, and of the listing at its side.
 const VIEW_MIN: f32 = 520.0;
 const SIDE_MIN: f32 = 240.0;
+/// The least size of the window, in points. From this size up, no card of
+/// the 3D view lies on another.
+pub const LEAST_SIZE: [f32; 2] = [760.0, 560.0];
 
 impl Window {
     #[must_use]
@@ -57,12 +60,14 @@ impl Window {
         Self { path, job, view: View::default() }
     }
 
-    /// Select a finding and bring its line into view.
+    /// Select a finding, and bring its row and its line into view.
     pub fn select(&mut self, finding: usize) {
-        if let State::Done(model) = self.job.poll() {
+        if let State::Done(model) = self.job.poll()
+            && finding < model.findings().len()
+        {
             self.view.to_line = model.select_finding(finding);
-            // Show what is selected.
-            self.view.checks = Some(true);
+            // Show what is selected: the findings open at its row.
+            self.view.to_finding = Some(finding);
         }
     }
 
@@ -158,6 +163,10 @@ fn checked(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
     }
     status::show(ui, model);
     let all = ui.available_rect_before_wrap();
+    // The ground under the two panes. The view has the room that the listing
+    // left at the last draw: while the edge of the listing is dragged, a
+    // strip between the two is in no pane for one frame.
+    ui.painter().rect_filled(all, 0.0, ui.visuals().panel_fill);
     let most = (all.width() - VIEW_MIN).max(SIDE_MIN);
     let side = view.side.unwrap_or((0.32 * all.width()).clamp(300.0, 460.0)).clamp(SIDE_MIN, most).min(all.width());
     // The view comes before the listing, so that the Tab key reaches its
@@ -210,6 +219,11 @@ fn scrolled(area: ScrollArea, ui: &Ui, row: usize, rows: usize, pitch: f32) -> S
     let height = ui.available_height();
     let max = (rows as f32 * pitch - height).max(0.0);
     area.vertical_scroll_offset((row as f32 * pitch - (height - pitch) * 0.5).clamp(0.0, max))
+}
+
+/// The name of the file at `path`; `path` itself where it names no file.
+fn file_of(path: &str) -> std::borrow::Cow<'_, str> {
+    std::path::Path::new(path).file_name().map_or(path.into(), std::ffi::OsStr::to_string_lossy)
 }
 
 /// At most `max` characters of `text`, so that a huge line costs a frame little.

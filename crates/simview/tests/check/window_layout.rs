@@ -12,21 +12,22 @@ use std::time::Duration;
 use camcraft_simview::check::report::Kind;
 use camcraft_simview::viewer::{load, Job};
 use camcraft_simview::window::Window;
-use egui::{Event, Id, Key, PointerButton, Pos2, Rect};
+use egui::{Event, Id, Key, PointerButton, Rect};
 
 use super::playback::loaded;
 use super::viewer::args;
+use super::window_cards::dives;
 use super::window_playback::{button, frame, frame_in, key, open, place, playback, thick, words};
 use super::{program, tmp, tree_mch, TOOLS};
 
 /// The place of the 3D view. Between two frames egui gives the place of the
 /// frame before the last one, so a test reads it when the layout is at rest.
-fn view(ctx: &egui::Context) -> Rect {
+pub(super) fn view(ctx: &egui::Context) -> Rect {
     ctx.read_response(Id::unique("sim-picture")).expect("the view").rect
 }
 
 /// The place of the first painted text that starts with `head`.
-fn starts(ctx: &egui::Context, window: &mut Window, head: &str) -> Rect {
+pub(super) fn starts(ctx: &egui::Context, window: &mut Window, head: &str) -> Rect {
     let painted = frame(ctx, window, Vec::new());
     painted.iter().find(|(t, _)| t.starts_with(head)).unwrap_or_else(|| panic!("no text starts with {head:?}: {painted:?}")).1
 }
@@ -57,7 +58,18 @@ fn the_view_is_the_large_middle_with_the_listing_at_its_right_and_the_status_bar
     let unit = place(&ctx, &mut window, "mm");
     assert!(said.top() >= view.bottom() && said.left() < 20.0, "{said:?}");
     assert!(unit.top() >= view.bottom() && unit.left() > view.right(), "{unit:?}");
-    assert!(window.drawn_lines().len() == 15, "the listing has the height of the window: {:?}", window.drawn_lines());
+    assert!(window.drawn_lines().len() == 15, "each line of the program is drawn: {:?}", window.drawn_lines());
+}
+
+#[test]
+fn the_listing_is_as_high_as_the_window() {
+    // A program with more lines than the listing shows. egui lays out one
+    // row more than it shows: the row before that one ends at the status bar.
+    let (ctx, mut window) = open(loaded("layout-high.nc", &"(x)\n".repeat(200)));
+    frame(&ctx, &mut window, Vec::new());
+    let (bar, lines) = (view(&ctx).bottom(), window.drawn_lines());
+    let last = ctx.read_response(Id::unique(("sim-line", lines.end - 1))).expect("the last row").rect;
+    assert!(lines.len() < 215 && last.top() < bar && last.bottom() > bar - last.height(), "{lines:?} {last:?}, the bar is at {bar}");
 }
 
 #[test]
@@ -111,7 +123,7 @@ fn the_cards_stand_over_the_view_and_inside_it() {
 }
 
 #[test]
-fn the_card_of_the_tool_follows_the_playhead_in_the_words_of_the_program() {
+fn the_card_of_the_tool_follows_the_playhead_in_the_work_offset_of_the_move() {
     let (ctx, mut window) = open(loaded("layout-readout.nc", ""));
     // Before the slot of line 11: at X-30 Z-2, with the feed of that line.
     for _ in 0..3 {
@@ -129,6 +141,22 @@ fn the_card_of_the_tool_follows_the_playhead_in_the_words_of_the_program() {
     }
     let readout = playback(&window).readout().expect("a readout");
     assert_eq!((readout.tip, readout.tool, readout.offset.as_str()), ([30.0, 0.0, -2.0], 1, "G54"));
+}
+
+#[test]
+fn the_card_of_the_tool_shows_a_program_in_inches_in_mm() {
+    // The slot in inches: from X-1 to X1 at Z-0.05, with a feed of 7 inches a minute.
+    const INCH: &str = "%\nO0100 (TEST)\nG20\nG90 G17 G94 G54 G40 G49 G80\nT1 M6\nG43 H1\nS8000 M3\n\
+G0 X-1. Y0. Z0.5\nG0 Z0.1\nG1 Z-0.05 F7.\nG1 X1. F7.\nG0 Z0.5\nM5\nM30\n%\n";
+    let (ctx, mut window) = open(load(&args(&tmp("layout-inch.nc", INCH), TOOLS)).expect("the inputs are good"));
+    for _ in 0..3 {
+        button(&ctx, &mut window, "Step forward");
+    }
+    // 7 inches are 177.79999999999998 mm in the numbers of the program.
+    let painted = squeezed(&ctx, &mut window);
+    for want in ["X -25.400\n", "Z -1.270\n", "Feed 177.8 mm/min\n", "Move 4 of 5, line 11\n", "mm\n"] {
+        assert!(painted.contains(want), "{want:?}:\n{painted}");
+    }
 }
 
 #[test]
@@ -188,60 +216,22 @@ fn a_failed_check_has_its_findings_open_in_the_first_frame_that_shows_the_result
 
 #[test]
 fn a_click_on_a_marked_line_opens_the_findings_at_its_finding() {
-    let (ctx, mut window) = open(loaded("layout-line.nc", "G0 Z10.\nG0 X350.\n"));
+    // Four rapids down into the stock: eight failures, on the lines 14 to 24.
+    let (ctx, mut window) = open(loaded("layout-line.nc", &dives(4, 10)));
+    // At the start the card is at the first failure, and the last one is not in its rows.
+    let last = window.model().expect("done").findings().iter().rposition(|f| f.kind == Kind::Fail).expect("a failure");
+    assert!(!window.drawn_findings().contains(&last), "{last} is in {:?}", window.drawn_findings());
     button(&ctx, &mut window, "Hide findings");
     assert!(words(&ctx, &mut window).contains("Show findings\n"));
-    let pos = ctx.read_response(Id::unique(("sim-line", 13_usize))).expect("line 13").rect.center();
+    let pos = ctx.read_response(Id::unique(("sim-line", 24_usize))).expect("line 24").rect.center();
     let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     for events in [vec![Event::PointerMoved(pos)], vec![press(true)], vec![press(false)], vec![Event::PointerGone], Vec::new()] {
         frame(&ctx, &mut window, events);
     }
     let model = window.model().expect("done");
-    let selected = model.selected().expect("a finding is selected");
-    assert_eq!((model.selected_line(), model.findings()[selected].kind), (Some(13), Kind::Fail));
-    assert!(window.drawn_findings().contains(&selected), "{:?}", window.drawn_findings());
+    assert_eq!((model.selected(), model.selected_line()), (Some(last), Some(24)));
+    assert!(window.drawn_findings().contains(&last), "{last} is not in {:?}", window.drawn_findings());
     assert!(words(&ctx, &mut window).contains("Hide findings\n"));
-}
-
-#[test]
-fn a_drag_and_a_scroll_on_a_card_do_not_move_the_eye() {
-    let (ctx, mut window) = open(loaded("layout-on-card.nc", ""));
-    frame(&ctx, &mut window, Vec::new());
-    let eye = window.camera().expect("a camera");
-    // On the card of the tool, in its margin: on no text and on no button.
-    let on_card = starts(&ctx, &mut window, "X ").left_top() - egui::vec2(5.0, 4.0);
-    let free = view(&ctx).center();
-    let wheel = |pos| {
-        let turn = Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, 120.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Unknown,
-            modifiers: egui::Modifiers::NONE,
-        };
-        vec![vec![Event::PointerMoved(pos)], vec![turn]]
-    };
-    let drag = |pos: Pos2| {
-        let press = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
-        let to = pos + egui::vec2(80.0, 30.0);
-        vec![vec![Event::PointerMoved(pos)], vec![press(pos, true)], vec![Event::PointerMoved(to)], vec![press(to, false)]]
-    };
-    let mut after = |steps: Vec<Vec<Event>>| {
-        for events in steps {
-            frame(&ctx, &mut window, events);
-        }
-        // The scroll comes over some frames.
-        for _ in 0..20 {
-            frame(&ctx, &mut window, Vec::new());
-        }
-        window.camera().expect("a camera")
-    };
-    assert_eq!(after(drag(on_card)), eye, "a drag on the card");
-    assert_eq!(after(wheel(on_card)), eye, "a scroll on the card");
-    // The same on the free view moves it: the card stopped them, not the test.
-    let scrolled = after(wheel(free));
-    assert_ne!(scrolled, eye, "a scroll on the view");
-    assert_ne!(after(drag(free)), scrolled, "a drag on the view");
 }
 
 #[test]
@@ -268,13 +258,16 @@ fn the_status_bar_keeps_its_height_when_its_sentences_take_two_rows() {
 }
 
 #[test]
-fn a_finding_that_is_selected_from_outside_opens_the_findings() {
+fn a_finding_that_is_selected_from_outside_opens_the_findings_at_its_row() {
     let (ctx, mut window) = open(loaded("layout-select.nc", ""));
     assert!(words(&ctx, &mut window).contains("Show findings\n"));
-    window.select(0);
+    // The last finding: it is under the rows that the card shows at first.
+    let last = window.model().expect("done").findings().len() - 1;
+    assert!(last > 5, "{last}");
+    window.select(last);
     let painted = words(&ctx, &mut window);
-    assert!(painted.contains("Hide findings\n") && window.drawn_findings().contains(&0), "{painted}");
-    assert_eq!(window.model().and_then(camcraft_simview::viewer::Model::selected), Some(0));
+    assert!(painted.contains("Hide findings\n") && window.drawn_findings().contains(&last), "{last} is not in {:?}:\n{painted}", window.drawn_findings());
+    assert_eq!(window.model().and_then(camcraft_simview::viewer::Model::selected), Some(last));
 }
 
 #[test]
@@ -310,25 +303,39 @@ fn a_long_file_name_in_the_status_bar_is_cut_and_leaves_room_for_the_sentences()
     let said = starts(&ctx, &mut window, "Material only, not a check.");
     let unit = place(&ctx, &mut window, "mm");
     assert!(said.width() > 250.0 && said.height() < 20.0 && said.right() < unit.left(), "{said:?} {unit:?}");
+    // The pointer on the cut name shows what it is, and then the name in
+    // full. On a name that is not cut it shows what it is, and no more.
+    let under = |window: &mut Window, at: egui::Pos2| {
+        frame(&ctx, window, vec![Event::PointerMoved(at)]);
+        // egui shows the text when the pointer is still for a time of its own clock.
+        (0..90).map(|_| frame(&ctx, window, Vec::new())).last().unwrap_or_default()
+    };
+    let shown = under(&mut window, cut.center());
+    assert!(shown.iter().any(|(t, _)| t == "The machine file") && shown.iter().filter(|(t, _)| t.ends_with(&name)).count() == 2, "{shown:?}");
+    let shown = under(&mut window, unit.center());
+    assert!(shown.iter().any(|(t, _)| t.starts_with("The unit of each length")) && shown.iter().filter(|(t, _)| t == "mm").count() == 1, "{shown:?}");
 }
 
 #[test]
 fn a_view_with_no_room_for_a_card_has_the_picture_alone() {
     let (ctx, mut window) = open(loaded("layout-small.nc", ""));
-    // The listing keeps its least width, and under 200 points are left for the view.
-    let small = egui::vec2(420.0, 300.0);
-    let mut painted = Vec::new();
-    for _ in 0..4 {
-        painted = frame_in(&ctx, &mut window, small, Vec::new());
+    // Narrow: the listing keeps its least width, and under 200 points are left
+    // for the view. Low: the view is wide, and under 160 points high inside its edge.
+    for (size, narrow) in [(egui::vec2(420.0, 300.0), true), (egui::vec2(1100.0, 180.0), false)] {
+        let mut painted = Vec::new();
+        for _ in 0..4 {
+            painted = frame_in(&ctx, &mut window, size, Vec::new());
+        }
+        let at = view(&ctx);
+        let small = if narrow { at.width() < 200.0 && at.height() > 176.0 } else { at.width() > 216.0 && at.height() < 176.0 };
+        assert!(small && at.width() > 100.0 && at.height() > 100.0, "{size:?}: {at:?}");
+        let has = |head: &str| painted.iter().any(|(t, _)| t.starts_with(head));
+        for card in ["X ", "Fit view", "Play", "Move 1 of 5", "result:"] {
+            assert!(!has(card), "{size:?}: {card:?} is painted: {painted:?}");
+        }
+        // The listing and the status bar stay.
+        assert!(has("G-code") && has("Material only, not a check."), "{size:?}: {painted:?}");
     }
-    let view = view(&ctx);
-    assert!(view.width() > 100.0 && view.width() < 200.0 && view.height() > 100.0, "{view:?}");
-    let has = |head: &str| painted.iter().any(|(t, _)| t.starts_with(head));
-    for card in ["X ", "Fit view", "Play", "Move 1 of 5", "result:"] {
-        assert!(!has(card), "{card:?} is painted: {painted:?}");
-    }
-    // The listing and the status bar stay.
-    assert!(has("G-code") && has("Material only, not a check."), "{painted:?}");
     // With room again, the cards are back.
     let painted = words(&ctx, &mut window);
     assert!(painted.contains("Play\n") && painted.contains("Fit view\n") && painted.contains("result: NOT JUDGED\n"), "{painted}");

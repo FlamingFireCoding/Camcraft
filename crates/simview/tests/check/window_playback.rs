@@ -62,7 +62,12 @@ pub(super) fn button(ctx: &egui::Context, window: &mut Window, label: &str) {
 }
 
 pub(super) fn open(model: Model) -> (egui::Context, Window) {
-    let mut window = Window::new("part.nc".to_owned(), Job::spawn(move || Ok(model)));
+    open_as("part.nc", model)
+}
+
+/// A window on `model`, with its program at `path`.
+pub(super) fn open_as(path: &str, model: Model) -> (egui::Context, Window) {
+    let mut window = Window::new(path.to_owned(), Job::spawn(move || Ok(model)));
     let ctx = egui::Context::default();
     for _ in 0..2000 {
         frame(&ctx, &mut window, Vec::new());

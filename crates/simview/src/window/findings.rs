@@ -3,8 +3,10 @@
 //! message), and the selected message. Only the visible rows are laid out.
 //! Provenance: our own list over egui's virtual scroll area.
 
+use std::sync::Arc;
+
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{Align, Id, Layout, RichText, Role, ScrollArea, Sense, TextFormat, TextStyle, Ui, Visuals, WidgetInfo, pos2, vec2};
+use egui::{Align, Galley, Id, Layout, RichText, Role, ScrollArea, Sense, Separator, TextFormat, TextStyle, TextWrapMode, Ui, Visuals, WidgetInfo, WidgetText, pos2, vec2};
 
 use super::{Kind, View, cut, ink, on_row, result_kind, scrolled, weak};
 use crate::check::report::{Finding, NcLines};
@@ -13,10 +15,12 @@ use crate::viewer::Model;
 /// The most characters of a message in a row, and below the list.
 const IN_ROW: usize = 200;
 const BELOW: usize = 4000;
-/// In the card over the 3D view: the most rows of the list, and the height
-/// of the selected message.
+/// In the card over the 3D view: the most rows of the list, the most and
+/// the least height of the selected message, and the height of a rule.
 const ROWS: usize = 5;
 const SELECTED: f32 = 96.0;
+const SELECTED_MIN: f32 = 48.0;
+const RULE: f32 = 6.0;
 
 /// The NC lines of a finding in words, a long list shortened.
 fn lines_of(f: &Finding) -> String {
@@ -41,13 +45,15 @@ fn title(f: &Finding) -> String {
     }
 }
 
-/// The check's own result line, the counts, and each check with findings
-/// that are not listed: from the top down.
-fn head(visuals: &Visuals, path: &str, model: &Model) -> Vec<RichText> {
+/// The check's own result line, the program by `name` with the counts, and
+/// each check with findings that are not listed: from the top down. The
+/// result line is `large` where it is the head of a pane.
+fn head(visuals: &Visuals, name: &str, model: &Model, large: bool) -> Vec<RichText> {
     let fail = ink(visuals, Kind::Fail);
+    let result = RichText::new(model.verdict()).color(ink(visuals, result_kind(model)));
     let mut lines = vec![
-        RichText::new(model.verdict()).heading().color(ink(visuals, result_kind(model))),
-        RichText::new(format!("{path} - {} FAIL, {} NOT JUDGED", model.fail_count(), model.not_judged_count())),
+        if large { result.heading() } else { result },
+        RichText::new(format!("{name} - {} FAIL, {} NOT JUDGED", model.fail_count(), model.not_judged_count())),
     ];
     let more = |(check, n): &(String, usize)| format!("FAIL  {check}: {n} more findings are not listed, and their lines are not marked");
     lines.extend(model.withheld().iter().map(|held| RichText::new(more(held)).color(fail)));
@@ -72,12 +78,18 @@ fn row_height(ui: &Ui) -> f32 {
     2.0 * ui.text_style_height(&TextStyle::Body) + 4.0
 }
 
+/// A scroll area that takes all of its room, and no more: egui gives one 64
+/// points at the least, and a part of the card can be lower.
+fn scroll(salt: &'static str) -> ScrollArea {
+    ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).min_scrolled_height(0.0)
+}
+
 /// The findings in all of `ui`: for a program with no 3D playback.
 pub(super) fn show(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
     egui::Panel::bottom("sim-selected").default_size(120.0).resizable(true).show(ui, |ui| {
-        ScrollArea::vertical().id_salt("sim-selected").auto_shrink([false, false]).show(ui, |ui| selected(ui, model));
+        scroll("sim-selected").show(ui, |ui| selected(ui, model));
     });
-    for line in head(ui.visuals(), path, model) {
+    for line in head(ui.visuals(), path, model, true) {
         ui.label(line);
     }
     ui.separator();
@@ -95,23 +107,43 @@ fn block(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
 }
 
 /// The findings in a card that fills from its lower edge, so the lowest
-/// part is the first: as high as its rows, to `ROWS` of them.
-pub(super) fn card(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
+/// part is the first: the selected message, the rows, and the head, which
+/// names the program by its `file`. The card keeps its height. The rows give
+/// way first, to one row, then the message. A head that is higher than what
+/// they leave scrolls.
+pub(super) fn card(ui: &mut Ui, file: &str, model: &mut Model, view: &mut View) {
+    let (width, gap, row) = (ui.available_width(), ui.spacing().item_spacing.y, row_height(ui));
+    let wrapped = |line: RichText| WidgetText::from(line).into_galley(ui, Some(TextWrapMode::Wrap), width, TextStyle::Body);
+    let head: Vec<Arc<Galley>> = head(ui.visuals(), file, model, false).into_iter().map(wrapped).collect();
+    let whole = head.iter().map(|line| line.size().y + gap).sum::<f32>() - gap;
     if model.selected().is_some() {
-        block(ui, SELECTED, |ui| {
-            ScrollArea::vertical().id_salt("sim-selected").auto_shrink([false, false]).show(ui, |ui| selected(ui, model));
+        // What is left with the head, one row, and the two rules with the room at each.
+        let most = ui.available_height() - whole - row - 2.0 * RULE - 4.0 * gap;
+        block(ui, SELECTED.min(most).max(SELECTED_MIN), |ui| {
+            scroll("sim-selected").show(ui, |ui| selected(ui, model));
         });
     } else {
         selected(ui, model);
     }
-    ui.separator();
-    // What a head of three lines leaves for the rows.
-    let left = ui.available_height() - 3.0 * ui.text_style_height(&TextStyle::Heading);
-    let rows = model.findings().len().clamp(1, ROWS) as f32 * row_height(ui);
-    block(ui, rows.min(left).max(row_height(ui)), |ui| list(ui, model, view));
-    ui.separator();
-    for line in head(ui.visuals(), path, model).into_iter().rev() {
-        ui.label(line);
+    // What the rows and the head share.
+    let left = ui.available_height() - 2.0 * RULE - 3.0 * gap;
+    let high = whole.min(left - row).max(head.first().map_or(0.0, |line| line.size().y));
+    ui.add(Separator::default().spacing(RULE));
+    let rows = model.findings().len().clamp(1, ROWS) as f32 * row;
+    block(ui, rows.min(left - high).max(row), |ui| list(ui, model, view));
+    ui.add(Separator::default().spacing(RULE));
+    if high < whole {
+        block(ui, high, |ui| {
+            scroll("sim-head").show(ui, |ui| {
+                for line in head {
+                    ui.label(line);
+                }
+            });
+        });
+    } else {
+        for line in head.into_iter().rev() {
+            ui.label(line);
+        }
     }
 }
 
@@ -122,7 +154,7 @@ fn list(ui: &mut Ui, model: &mut Model, view: &mut View) {
     let row_h = row_height(ui);
     let rows = model.findings().len();
     ui.spacing_mut().item_spacing.y = 0.0;
-    let mut area = ScrollArea::vertical().id_salt("sim-list").auto_shrink([false, false]);
+    let mut area = scroll("sim-list");
     if let Some(finding) = view.to_finding.take() {
         area = scrolled(area, ui, finding, rows, row_h);
     }

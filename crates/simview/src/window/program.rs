@@ -5,7 +5,7 @@
 
 use egui::{Align, Align2, Id, Label, Layout, RichText, Role, ScrollArea, Sense, TextStyle, Ui, WidgetInfo, pos2, vec2};
 
-use super::{View, cut, ink, on_row, scrolled, weak};
+use super::{View, cut, file_of, ink, on_row, scrolled, weak};
 use crate::playback::Playback;
 use crate::viewer::Model;
 
@@ -19,14 +19,16 @@ fn head(ui: &mut Ui, path: &str, model: &Model, played: Option<usize>) {
         Some(line) => format!("line {line} of {total}"),
         None => format!("{total} lines"),
     };
-    let name = std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned());
     let dim = weak(ui.visuals());
     ui.horizontal(|ui| {
         ui.strong("G-code");
         ui.colored_label(dim, lines);
-        // The file takes the room that is left, at the right.
+        // The file takes the room that is left, at the right. egui has a
+        // text of its own for a name that it cut, the name in full. It comes
+        // before each other text, and a screen reader then gets it in the
+        // place of the path. The path has the name, so that text is off.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add(Label::new(RichText::new(name).color(dim)).truncate()).on_hover_text(path);
+            ui.add(Label::new(RichText::new(file_of(path)).color(dim)).truncate().show_tooltip_when_elided(false)).on_hover_text(path);
         });
     });
     ui.separator();

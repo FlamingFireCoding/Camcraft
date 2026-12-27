@@ -56,7 +56,7 @@ const PILL_INSET: i8 = 1;
 /// so that a long file name leaves room for the sentences.
 const PILL_MOST: f32 = 180.0;
 
-/// A name in a small frame.
+/// A name in a small frame. The pointer and a screen reader get what it is.
 fn pill(ui: &mut Ui, name: &str, what: &str) {
     let visuals = ui.visuals();
     let frame = egui::Frame::new()
@@ -66,8 +66,17 @@ fn pill(ui: &mut Ui, name: &str, what: &str) {
         .inner_margin(Margin::symmetric(6, PILL_INSET));
     frame.show(ui, |ui| {
         ui.set_max_width(PILL_MOST);
-        // egui shows a name that it cut in full, under the pointer.
-        ui.add(Label::new(RichText::new(name).small()).truncate()).on_hover_text(what);
+        // egui has a text of its own for a name that it cut: the name in
+        // full. It comes before each other text, and a screen reader then
+        // gets it in the place of what the name is. So it is not used, and
+        // the pointer shows a cut name in full after what it is.
+        let room = ui.available_width();
+        let response = ui.add(Label::new(RichText::new(name).small()).truncate().show_tooltip_when_elided(false));
+        let cut = response.intrinsic_size().is_some_and(|full| full.x > room);
+        let response = response.on_hover_text(what);
+        if cut {
+            response.on_hover_text(name);
+        }
     });
 }
 
