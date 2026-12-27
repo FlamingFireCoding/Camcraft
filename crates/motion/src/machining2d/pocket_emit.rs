@@ -101,11 +101,11 @@ pub(super) fn emit_pocket_passes(
         PocketStrategy::Adaptive => Some(ARC_FIT_TOL * 0.25),
     };
     let (mut proof, mut seed_bans) = (ProofTally::default(), Bans::default());
-    let mut fit_pass = |pi: usize, pass: &[Point2], tol: f64| -> Vec<Seg> {
+    let mut fit_pass = |pi: usize, off: usize, pass: &[Point2], tol: f64| -> Vec<Seg> {
         if strategy == PocketStrategy::Adaptive {
             fit_proved(pass, tol, center, &mut proof)
         } else {
-            let segs = ring_fit_held(pass, tol, center, (p.tool_diameter, p.stock_to_leave), &mut proof, &mut |v, f| seed_bans.hold(pi, v, f));
+            let segs = ring_fit_held(pass, tol, center, (p.tool_diameter, p.stock_to_leave), &mut proof, &mut |k, f| seed_bans.hold(pi, off + k, f));
             proof.arcs += segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
             segs
         }
@@ -128,14 +128,14 @@ pub(super) fn emit_pocket_passes(
     // #2032: the cleared approach stays a line, so the ring's arc fit cannot bow across the ring.
     let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().enumerate().map(|(pi, pass)| {
         if entry_area.is_some() && pass.len() > 2 {
-            let mut segs = fit_pass(pi, &pass[1..], tol);
+            let mut segs = fit_pass(pi, 1, &pass[1..], tol);
             segs.insert(0, Seg::Line(vec![pass[1]]));
             segs
         } else {
-            fit_pass(pi, pass, tol)
+            fit_pass(pi, 0, pass, tol)
         }
     }).collect());
-    passes.iter().enumerate().filter(|(_, q)| entry_area.is_some() && q.len() > 2).for_each(|(pi, q)| seed_bans.unhold(pi, q[1])); // #9241: the approach line arrives there
+    passes.iter().enumerate().filter(|(_, q)| entry_area.is_some() && q.len() > 2).for_each(|(pi, _)| seed_bans.unhold(pi, 1)); // #9241: the approach line arrives there
     // #1733: the corner arcs asked for. They round the walks as fitted (a pass with no fit: its own chords).
     let blend = if p.blend_turns {
         let legal = Legal { region: center, inside: true, air_left: None };

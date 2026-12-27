@@ -92,11 +92,11 @@ pub(super) struct Walk<'a> {
 
 /// `segs`, the sided fit of `w.run`, with each arc that bows past
 /// [`WALL_BUDGET`] put back as the lines of its own vertices. `held`
-/// counts the arcs put back; `vertex` gets each vertex of such an arc,
+/// counts the arcs put back; `vertex` gets the index of each vertex of such an arc,
 /// and whether it is one of the arc's two ends. A vertex between two
 /// lines of one arc is no corner of the plan: a corner arc there
 /// (`blend_turns`) would leave stock that the fitted arc did not.
-pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mut dyn FnMut(Point2, bool)) -> Vec<Seg> {
+pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mut dyn FnMut(usize, bool)) -> Vec<Seg> {
     let run = w.run;
     let mut out = Vec::with_capacity(segs.len());
     let mut at = 0usize;
@@ -114,7 +114,7 @@ pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mu
                 at = end;
                 if bows_past(w, (start, end), *center, *ccw) {
                     out.extend(run.iter().take(end + 1).skip(start + 1).map(|q| Seg::Line(vec![*q])));
-                    (start..=end).for_each(|k| vertex(run[k], k == start || k == end));
+                    (start..=end).for_each(|k| vertex(k, k == start || k == end));
                     *held += 1;
                     continue;
                 }

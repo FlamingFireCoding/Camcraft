@@ -271,7 +271,7 @@ pub fn fillet_corners(
     tol: f64,
     legal: &Legal,
 ) -> (Vec<Seg>, FilletTally) {
-    let (out, tally, _) = fillet_corners_except(walk, start, r_max, tol, legal, &|_| false, &|_| None);
+    let (out, tally, _) = fillet_corners_except(walk, start, r_max, tol, legal, &|_| false, &mut |_| None);
     (out, tally)
 }
 
@@ -307,7 +307,7 @@ pub(super) fn fillet_corners_except(
     tol: f64,
     legal: &Legal,
     banned: &dyn Fn(Point2) -> bool,
-    fitted: &dyn Fn(Point2) -> Option<Fitted>,
+    fitted: &mut dyn FnMut(Point2) -> Option<Fitted>,
 ) -> (Vec<Seg>, FilletTally, Vec<Traced>) {
     let mut trace = Vec::new();
     let els = elements(walk, start);

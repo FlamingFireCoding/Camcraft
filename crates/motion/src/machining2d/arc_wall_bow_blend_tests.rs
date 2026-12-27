@@ -24,9 +24,9 @@ use crate::machining3d::LevelSeam;
 /// as corners of the fit, and the walk.
 fn held(pass: &[Point2], area: &Region, leave: f64) -> (Vec<Point2>, Vec<Point2>, Vec<Seg>) {
     let named = RefCell::new((Vec::new(), Vec::new()));
-    let segs = ring_fit_held(pass, 0.01, area, (3.0, leave), &mut ProofTally::default(), &mut |v, f| match f {
-        Fitted::NoCorner => named.borrow_mut().0.push(v),
-        Fitted::Joint(..) => named.borrow_mut().1.push(v),
+    let segs = ring_fit_held(pass, 0.01, area, (3.0, leave), &mut ProofTally::default(), &mut |k, f| match f {
+        Fitted::NoCorner => named.borrow_mut().0.push(pass[k]),
+        Fitted::Joint(..) => named.borrow_mut().1.push(pass[k]),
     });
     let (inner, corners) = named.into_inner();
     (inner, corners, segs)
@@ -226,4 +226,23 @@ fn the_vertex_where_an_approach_line_meets_a_walked_ring_is_still_a_corner() {
         assert!(counted.len() == 1 && counted[0].contains(" of 1 pass corner(s) "), "leave {leave}: {counted:?}");
         assert_eq!(note(&path, "could not be proved").is_some(), leave < 0.02, "leave {leave}: {:?}", path.notes);
     }
+}
+
+// A pass can visit one point twice. Here it walks half the ring, leaves
+// its last vertex, comes back to it on a spur and leaves it again. The
+// fillet law refuses the corner of the first visit (the end of a walked
+// arc) and rounds the one of the second, as where every arc is kept.
+#[test]
+fn a_vertex_that_the_pass_visits_twice_is_named_by_visit() {
+    let (round, area) = ring(99);
+    let mut pass = round[..=50].to_vec();
+    pass.extend([p(-10.0, -2.0), round[50], p(-10.0, 4.0)]);
+    let turns = |leave: f64| -> Vec<String> {
+        let path = emit(&pass, &area, &params(3.0, leave, true));
+        assert_eq!(note(&path, "could not be proved").is_some(), leave < 0.02, "leave {leave}: {:?}", path.notes);
+        path.notes.iter().filter(|n| n.starts_with("turn blends")).cloned().collect()
+    };
+    let kept = turns(0.02);
+    assert!(kept.iter().any(|n| n.contains("rounded")) && kept.len() > 1, "control: one corner rounds and one is refused: {kept:?}");
+    assert_eq!(turns(0.0), kept, "the walked arcs change no verdict");
 }

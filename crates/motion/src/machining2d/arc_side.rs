@@ -23,7 +23,7 @@ use crate::geo2d::{Point2, Region};
 use super::arc_proof::ProofTally;
 use super::arcs::{ARC_FIT_TOL, Seg, fit_arcs, fit_arcs_sided};
 use super::fillet::{Legal, fillet_corners_except};
-use super::fillet_tally::{FilletTally, Fitted, fitted_joints};
+use super::fillet_tally::{FilletTally, Fitted, fitted_joints, next_visit};
 
 // #9241: the proof of a sided arc against the wall.
 #[path = "arc_wall_bow.rs"]
@@ -81,7 +81,7 @@ pub(crate) fn ring_fit_held(
     center: &Region,
     (diameter, leave): (f64, f64),
     tally: &mut ProofTally,
-    held: &mut dyn FnMut(Point2, Fitted),
+    held: &mut dyn FnMut(usize, Fitted),
 ) -> Vec<Seg> {
     // A closed pass runs on past its seam.
     let closed = pass.len() > 2 && pass.first() == pass.last();
@@ -106,7 +106,7 @@ pub(crate) fn ring_fit_held(
                             let before = if from > 0 { pass.get(from - 1) } else { pass.get(pass.len().wrapping_sub(2)).filter(|_| closed) };
                             let after = pass.get(e + 1).or_else(|| pass.get(1).filter(|_| closed));
                             let walk = Walk { run, side, sides: &sides, rho: 0.5 * diameter + leave, ends: (before.copied(), after.copied()) };
-                            out.extend(proved(&walk, sided, &mut tally.refused, &mut |v, end| if end { ends.push(v) } else { held(v, Fitted::NoCorner) }));
+                            out.extend(proved(&walk, sided, &mut tally.refused, &mut |k, end| if end { ends.push(from + k) } else { held(from + k, Fitted::NoCorner) }));
                         } else {
                             out.extend(sided);
                         }
@@ -120,8 +120,8 @@ pub(crate) fn ring_fit_held(
         }
         out.push(seg);
     }
-    if let (false, Some(first)) = (ends.is_empty(), pass.first()) {
-        let joints = fitted_joints(&fit, *first);
+    if !ends.is_empty() {
+        let joints = fitted_joints(&fit, pass);
         ends.iter().filter_map(|v| joints.iter().find(|(q, _)| q == v)).for_each(|(v, f)| held(*v, *f));
     }
     out
@@ -137,10 +137,14 @@ pub(crate) fn ring_fit_rounded(pass: &[Point2], tol: f64, dl: (f64, f64), (rho, 
         return (Vec::new(), FilletTally::default());
     };
     let mut held = std::collections::HashMap::new();
-    let segs = ring_fit_held(pass, tol, legal.region, dl, tally, &mut |v, f| _ = held.insert((v.x.to_bits(), v.y.to_bits()), f));
+    let segs = ring_fit_held(pass, tol, legal.region, dl, tally, &mut |k, f| _ = held.insert(k, f));
     tally.arcs += segs.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
-    let fitted = |v: Point2| held.get(&(v.x.to_bits(), v.y.to_bits())).copied();
-    let (walk, t, _) = fillet_corners_except(&segs, *first, rho, ARC_FIT_TOL, legal, &|_| false, &fitted);
+    let mut at = 0;
+    let mut fitted = |v: Point2| {
+        at = next_visit(pass, at, v);
+        held.get(&at).filter(|_| pass.get(at) == Some(&v)).copied()
+    };
+    let (walk, t, _) = fillet_corners_except(&segs, *first, rho, ARC_FIT_TOL, legal, &|_| false, &mut fitted);
     (walk, t)
 }
 

@@ -153,12 +153,28 @@ pub(super) enum Fitted {
 
 /// The joints of `walk` (from `start`), the seam of a closed walk too,
 /// each as [`fillet_corners`] reads it: a corner or none.
-pub(super) fn fitted_joints(walk: &[Seg], start: Point2) -> Vec<(Point2, Fitted)> {
+pub(super) fn fitted_joints(walk: &[Seg], pass: &[Point2]) -> Vec<(usize, Fitted)> {
+    let Some(&start) = pass.first() else { return Vec::new() };
     let els = elements(walk, start);
     let read = |a: &El, b: &El| match (a.tangent(false), b.tangent(true)) {
         (Some(u), Some(w)) if (u.x * w.x + u.y * w.y).is_finite() && u.x * w.x + u.y * w.y < CORNER_COS => Fitted::Joint(*a, *b),
         _ => Fitted::NoCorner,
     };
     let seam = els.last().zip(els.first()).filter(|(l, _)| els.len() > 1 && l.to() == start);
-    els.windows(2).map(|p| (p[0].to(), read(&p[0], &p[1]))).chain(seam.map(|(l, f)| (start, read(l, f)))).collect()
+    let mut at = 0;
+    let mut out: Vec<(usize, Fitted)> = Vec::with_capacity(els.len() + 1);
+    for p in els.windows(2) {
+        at = next_visit(pass, at, p[0].to());
+        out.push((at, read(&p[0], &p[1])));
+    }
+    if let Some((l, f)) = seam {
+        out.extend([0, pass.len() - 1].map(|k| (k, read(l, f))));
+    }
+    out
+}
+
+/// The index in `pass` of its next visit to `v` after index `at` (`at`
+/// itself when there is none): a pass can visit one point twice.
+pub(super) fn next_visit(pass: &[Point2], at: usize, v: Point2) -> usize {
+    pass.iter().skip(at + 1).position(|q| *q == v).map_or(at, |k| at + 1 + k)
 }
