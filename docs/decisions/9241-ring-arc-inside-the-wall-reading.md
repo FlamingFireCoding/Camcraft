@@ -34,9 +34,14 @@ rule is in `machining2d/arc_wall_bow.rs`:
   wall than the arc. The lines stand nearer the wall than the arc only on
   the two chords at a vertex that is past the circle, by at most as much as
   that vertex. That is a deeper cut only where a line is past the wall
-  itself. An edge of the area's offset touches the wall and does not pass
-  it. A chord of a round join is up to 0.005 mm past it, and so is an edge
-  where it meets such a chord. So where a vertex more than 1e-6 mm past the
+  itself. An edge of the area's own offset follows the wall, but not to
+  the last digit: measured, it can stand up to about 1.7e-6 mm past the
+  wall along its length, on `main` as well. In job `30633-1` of the
+  comparison the program of `main` has a line of 0.86 mm that stands
+  1.45e-6 to 1.50e-6 mm past the wall from end to end, and 23 of its 321
+  vertices at that level are 1e-6 to 5e-6 mm past it. Where an arc goes
+  back to lines, the lines follow that edge. A chord of a round join is up
+  to 0.005 mm past the wall, and so is an edge where it meets such a chord. So where a vertex more than 1e-6 mm past the
   circle has, among the two chords on each side of it, one with a sagitta of
   at most 0.006 mm on the circle of the tool radius plus the leave
   (whichever way the walk turns there: a join chord that two other edges cut
@@ -74,6 +79,18 @@ rule is in `machining2d/arc_wall_bow.rs`:
   from. That is an argument about the offset, not a proof of the offset
   code. What was measured, with the measure and its threshold, is in the
   pull request of this change (#9276, "Comparison with main").
+- **Open point for the reviewer.** In the comparison of round 4 (6851
+  jobs; wall points every 0.01 mm, the full cutter radius, the exact
+  distance to the nearest feed move) 99 wall points in 4 jobs (`30633-0`,
+  `30633-1`, `30260-0`, `30001-0`) read between 1e-6 and 1.7e-6 mm deeper
+  than the program of `main` at the same point. No point reads more than
+  2e-6 mm deeper. A second way of measuring (the moves sampled every
+  2e-5 mm, nearest sample by brute force) gives the same values. At those
+  points the arc of `main` is inside the wall and the line of this change
+  is an edge of the offset as above. So "no deeper than `main`" holds at a
+  threshold of 2e-6 mm and not at 1e-6 mm. A rule that holds it at 1e-6 mm
+  is under "Considered and dropped" (a piece at every vertex past the
+  circle).
 - The side of the area is read chord by chord. The fit reads it on the first
   chord of a run that has one, and a run can have chords with the area on
   the other side.

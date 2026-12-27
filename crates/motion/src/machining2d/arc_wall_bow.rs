@@ -26,8 +26,10 @@
 //! wall than the arc. A chord with a vertex past the circle is nearer,
 //! beside that vertex, by at most as much as the vertex. That is a
 //! deeper cut only where the line is past the wall itself. An edge of
-//! the area's offset touches the wall and does not pass it; a chord of a
-//! round join is up to 0.005 mm past it, and so is an edge where it
+//! the area's offset follows the wall: measured, it can stand up to
+//! about 1.7e-6 mm past it along its length, in the lines of `main`
+//! too, and a line of this rule follows that edge. A chord of a round
+//! join is up to 0.005 mm past the wall, and so is an edge where it
 //! meets such a chord. So where a vertex past the circle is beside a
 //! chord that can be one of a round join ([`near_join`]), the two chords
 //! at it stay a piece of the arc of `main`, on to the next vertex on the

@@ -81,7 +81,7 @@ fn the_arc_of_job_24032_1_keeps_its_piece_round_the_vertex_past_the_circle() {
 }
 
 // A vertex 0.002 mm past the circle. Between edges it is a vertex of
-// lines like any other: an edge touches the wall and does not pass it.
+// lines like any other: an edge follows the wall (to about 2e-6 mm).
 // With a join-size chord among the two chords on each side of it, the
 // two chords at it stay one piece of the arc, between the vertices on
 // the circle on each side; every other chord goes back to a line. The
