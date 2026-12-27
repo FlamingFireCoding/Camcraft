@@ -85,3 +85,34 @@ fn the_header_switch_states_the_shown_hop_and_off_states_none() {
     h.run_steps(3);
     assert_eq!(retract(&h), None, "off: none is kept");
 }
+
+/// The body of a switched group is not drawn while its switch is off, so what "off" means is
+/// said by the switch itself: its tip (pre-review of #9508).
+#[test]
+fn the_switch_says_what_off_and_on_mean() {
+    let _g = snapshot_guard();
+    let mut h = page();
+    set_cycle(&mut h, CycleChoice::Peck);
+    let tip = super::super::holes_page::chip_break::SWITCH_TIP;
+    assert!(tip.starts_with("off: the control's own chip-break cycle") && tip.contains("on: the hole is posted as plain moves"), "{tip}");
+    assert!(h.query_by_label(tip).is_none(), "no tip before the pointer is on the switch");
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, &format!("Use {TITLE}")).hover();
+    h.run_steps(90);
+    assert!(h.query_by_label(tip).is_some(), "the switch's tip; {:?}", structural::painted(&h));
+}
+
+/// An inch document: the stated hop is shown in inches (the 1 mm seed is 0.0394 in).
+#[test]
+fn an_inch_document_shows_the_retract_in_inches() {
+    let _g = snapshot_guard();
+    let mut h = page();
+    h.state_mut().state.run(CommandKind::SetUnits(camcraft_app::units::Unit::Inches));
+    h.run_steps(3);
+    set_cycle(&mut h, CycleChoice::Peck);
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, &format!("Use {TITLE}")).click();
+    h.run_steps(3);
+    assert_eq!(retract(&h), Some(camcraft_app::cl::CHIP_BREAK_DEFAULT_RETRACT), "the stored value stays millimetres");
+    let field = h.get_by_label(ROW);
+    assert_eq!(field.value().as_deref(), Some("0.0394 in"), "the field reads in the document's unit");
+    shot(&mut h, "peck-retract-stated-inch");
+}

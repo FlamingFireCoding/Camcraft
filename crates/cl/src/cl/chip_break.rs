@@ -64,7 +64,7 @@ impl ChipBreak {
     #[must_use]
     pub fn refusal_in(&self, unit: Unit) -> Option<String> {
         let v = self.retract?;
-        let l = |v: f64, places: usize| format!("{} {}", units::len(v, unit, places), unit.suffix());
+        let l = |v: f64, places: usize| shown(v, unit, places, None);
         if !v.is_finite() {
             return Some("chip-break retract: the value must be a finite number".into());
         }
@@ -78,7 +78,7 @@ impl ChipBreak {
         if v < floor - 1e-12 {
             return Some(format!(
                 "chip-break retract {} is under the posted resolution {}: state at least {}",
-                l(v, 6),
+                shown(v, unit, 6, Some(floor)),
                 l(floor, 3),
                 l(floor, 3)
             ));
@@ -92,7 +92,7 @@ impl ChipBreak {
     #[must_use]
     pub fn too_long_in(&self, travel: f64, unit: Unit) -> Option<String> {
         let v = self.retract?;
-        let l = |v: f64| format!("{} {}", units::len(v, unit, 3), unit.suffix());
+        let l = |v: f64| shown(v, unit, 3, None);
         (v >= travel).then(|| {
             format!(
                 "chip-break retract {} is not less than the travel from the R plane to the hole bottom ({}): every hop would go back to the R plane - use cycle Deep, or a shorter retract",
@@ -101,6 +101,26 @@ impl ChipBreak {
             )
         })
     }
+}
+
+/// A length of a refusal in the document's `unit`, with its suffix: `places`
+/// millimetre decimals, more (up to twelve) while the text would read as
+/// `limit` although the value is not it (0.0009999 beside 0.001), and powers
+/// of ten for a number too long to read (1e300).
+fn shown(v: f64, unit: Unit, places: usize, limit: Option<f64>) -> String {
+    let in_unit = match unit {
+        Unit::Inches => v / 25.4,
+        Unit::Millimeters => v,
+    };
+    if in_unit.abs() >= 1e9 {
+        return format!("{in_unit:.3e} {}", unit.suffix());
+    }
+    let reads = |x: f64, p: usize| units::len(x, unit, p).parse::<f64>().ok();
+    let mut p = places;
+    while p < 12 && limit.is_some_and(|l| l != v && reads(v, p) == reads(l, p)) {
+        p += 1;
+    }
+    format!("{} {}", units::len(v, unit, p), unit.suffix())
 }
 
 /// The CL text word of a stated retract: ` HOP<um>`; nothing when none is
@@ -139,6 +159,11 @@ mod tests {
         assert!(r(f64::INFINITY, Unit::Millimeters).contains("finite"));
         assert!(r(0.0004, Unit::Millimeters).contains("under the posted resolution 0.001 mm"), "{}", r(0.0004, Unit::Millimeters));
         assert_eq!(r(0.001, Unit::Millimeters), "");
+        // Just under the resolution: the value is not printed as the limit it is under.
+        assert!(r(0.0009999, Unit::Millimeters).contains("chip-break retract 0.0009999 mm is under the posted resolution 0.001 mm"), "{}", r(0.0009999, Unit::Millimeters));
+        assert!(r(0.00253999, Unit::Inches).contains("chip-break retract 0.0000999996 in is under the posted resolution 0.00010 in"), "{}", r(0.00253999, Unit::Inches));
+        // A number too long to read is a power of ten.
+        assert!(r(-1e300, Unit::Millimeters).contains("chip-break retract -1.000e300 mm must be above zero"), "{}", r(-1e300, Unit::Millimeters));
         // An inch program holds four decimals: 0.0001 in = 0.00254 mm.
         assert!(r(0.002, Unit::Inches).contains("under the posted resolution 0.00010 in"), "{}", r(0.002, Unit::Inches));
         assert_eq!(r(0.00254, Unit::Inches), "");
@@ -151,6 +176,8 @@ mod tests {
         assert_eq!(c.too_long_in(2.55, Unit::Millimeters), None);
         let mm = c.too_long_in(2.54, Unit::Millimeters).unwrap_or_default();
         assert!(mm.contains("chip-break retract 2.540 mm is not less than the travel") && mm.contains("cycle Deep"), "{mm}");
+        let huge = ChipBreak { retract: Some(1e300) }.too_long_in(14.0, Unit::Millimeters).unwrap_or_default();
+        assert!(huge.contains("chip-break retract 1.000e300 mm is not less than") && huge.len() < 260, "{huge}");
         let inch = c.too_long_in(2.0, Unit::Inches).unwrap_or_default();
         assert!(inch.contains("chip-break retract 0.10000 in"), "{inch}");
     }

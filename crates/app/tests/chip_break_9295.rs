@@ -14,8 +14,13 @@
 //! vocabulary (G73). No vendor material.
 
 mod common;
+mod cross_support;
 #[path = "chip_break_9295/grid.rs"]
 mod grid;
+#[path = "chip_break_9295/mixed.rs"]
+mod mixed;
+#[path = "chip_break_9295/stored.rs"]
+mod stored;
 
 use camcraft_app::cl::{ChipBreak, CycleKind, MoveKind, Toolpath};
 use camcraft_app::commands::{CreateOperation, EditOperationParams, History, LoadMachine};

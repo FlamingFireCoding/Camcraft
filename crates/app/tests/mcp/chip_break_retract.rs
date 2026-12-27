@@ -14,6 +14,15 @@ fn words(text: &str, word: &str) -> usize {
     text.lines().filter(|l| l.split_whitespace().any(|w| w == word)).count()
 }
 
+/// Whether any object inside `v` satisfies `is`.
+fn find_field(v: &serde_json::Value, is: &dyn Fn(&serde_json::Value) -> bool) -> bool {
+    match v {
+        serde_json::Value::Object(m) => is(v) || m.values().any(|x| find_field(x, is)),
+        serde_json::Value::Array(a) => a.iter().any(|x| find_field(x, is)),
+        _ => false,
+    }
+}
+
 #[test]
 fn the_retract_rides_edit_operation_and_posts_plain_moves() {
     let dir = tmp_dir("chip-break-retract");
@@ -22,7 +31,11 @@ fn the_retract_rides_edit_operation_and_posts_plain_moves() {
     let mut c = Client::new();
     c.request("initialize", json!({ "protocolVersion": "2025-06-18" }));
     let kinds = c.ok("list_operation_types", json!({}));
-    assert!(kinds.to_string().contains("\"chip_break_retract\""), "the field is listed: {kinds}");
+    // The Drill kind lists the field itself, optional and off (`null`); the deep-hole pecking
+    // group names a member of the same name in its shape, so a search of the text is no proof.
+    let listed = |v: &serde_json::Value| v["name"] == "chip_break_retract" && v["type"] == "number" && v["default"].is_null();
+    assert_eq!(kinds.to_string().matches("\"name\":\"chip_break_retract\"").count(), 1, "the field is listed once, on Drill: {kinds}");
+    assert!(find_field(&kinds, &listed), "the field is listed as an optional number: {kinds}");
     c.ok("import_model", json!({ "path": stl.display().to_string() }));
     c.ok("set_stock", json!({ "box": { "dx": 30.0, "dy": 30.0, "dz": 10.0 } }));
     c.ok("add_tool", json!({ "catalog": "DR-0400" }));

@@ -97,12 +97,18 @@ pub fn params(j: &Job) -> OpParams {
 
 /// The job's document with its operation generated, or the refusal on the way.
 pub fn world_of(j: &Job, p: OpParams, picomax: bool) -> Result<World, String> {
-    let world = camcraft_app::world::new_world();
-    let mut h = History::default();
     let mut f = Vec::new();
     plate(&rect(-30.0, -30.0, 30.0, 30.0), Some((&circle((0.0, 0.0), j.dia / 2.0 + 1.0, 48), 0.0)), 0.0, j.thick, &mut f);
+    world_on(j, p, picomax, f, 60.0, None)
+}
+
+/// [`world_of`] on the part `f` (the facets of a plate from Z0 to the job's thickness), in a
+/// stock `dx` wide; `flute` is a long-series drill's flute length in place of the catalog's.
+pub fn world_on(j: &Job, p: OpParams, picomax: bool, f: Vec<camcraft_app::geometry::Triangle>, dx: f64, flute: Option<f64>) -> Result<World, String> {
+    let world = camcraft_app::world::new_world();
+    let mut h = History::default();
     h.execute(&world, ImportModel::from_mesh("plate", Mesh::from_facets(f)));
-    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: j.thick + 0.5 }, Default::default()).map_err(|e| format!("{e:?}"))?);
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx, dy: 60.0, dz: j.thick + 0.5 }, Default::default()).map_err(|e| format!("{e:?}"))?);
     if picomax {
         let m = camcraft_app::machine::parse_mch(include_str!("../../../../assets/machines/fehlmann-picomax55.mch")).map_err(|e| e.to_string())?;
         h.execute(&world, LoadMachine::new(&world, "fehlmann-picomax55.mch".into(), Some(m)).map_err(|e| format!("{e:?}"))?);
@@ -110,7 +116,10 @@ pub fn world_of(j: &Job, p: OpParams, picomax: bool) -> Result<World, String> {
     if j.inch {
         h.execute(&world, SetUnits::new(&world, Unit::Inches).map_err(|e| format!("{e:?}"))?);
     }
-    let t = catalog().into_iter().find(|(n, _)| *n == j.tool).map(|(_, t)| t).ok_or("catalog")?;
+    let mut t = catalog().into_iter().find(|(n, _)| *n == j.tool).map(|(_, t)| t).ok_or("catalog")?;
+    if let Some(len) = flute {
+        t.flute_len = len;
+    }
     h.execute(&world, AddTool::new(&world, j.tool, t).map_err(|e| format!("{e:?}"))?);
     h.execute(&world, CreateOperation::new(&world, "D1", j.tool, SrcRef::Entity("plate".into()), p).map_err(|e| format!("create: {e:?}"))?);
     h.execute(&world, GenerateOperation::new(&world, "D1").map_err(|e| format!("generate: {e:?}"))?);
