@@ -1805,6 +1805,8 @@ starts empty and refuses to generate until it has holes.
 | Passes | Cycle | Auto: the tool decides (a tap taps, a boring bar bores, a drill chooses by the depth in material against its diameter); or Spot, Drill, Peck, Tap (rigid), Bore, Back bore, Tap (floating holder), Ream, Fine bore, Deep peck (full retract), Tap (rigid, chip break) |
 | Passes | Peck depth | Auto (by the cycle) |
 | Passes | Dwell at bottom | 0 s |
+| Passes | Chip-break retract (cycle Peck, and Auto for the holes it pecks; `chip_break_retract` in MCP) | off: the control's own chip-break cycle |
+| Passes | Deep-hole pecking (cycle Deep peck only; `deep_peck` in MCP) | off |
 
 Tools: drill, tap or boring bar.
 
@@ -1823,6 +1825,21 @@ Drill cycle (`G81`) to one diameter of material, the chip-break Peck
 (`G73`) to four diameters, and the full-retract peck (`G83`) past that.
 Choose **Deep peck (full retract)** to get `G83` on any hole, for example
 in a gummy material that packs chips.
+
+With **Chip-break retract** off, a Peck hole is posted as the control's
+own chip-break cycle (`G73` where the post has it). The control then
+decides how far the tool backs off at each chip break: a fixed distance
+or a machine parameter, not the 1 mm that the toolpath shows. Turn the
+group on and state the retract to get that hop on every control: the
+toolpath makes it, and each post writes the hole as plain rapid and feed
+moves and not as a canned cycle. With Auto, only the holes that get the
+Peck cycle read the retract; a hole that Auto drills in one plunge or
+with the full-retract peck keeps its canned cycle. A retract is refused
+by name when it is zero or negative, under the program's resolution
+(0.001 mm, or 0.0001 in in an inch document), not less than the travel
+from the R plane to the bottom of a hole, on another cycle, on radial
+(cross) holes, and on a lathe. A stated retract does not add a dwell: a
+Peck hole makes no dwell at the bottom with or without it.
 
 Choose **Tap (rigid, chip break)** (`chip_break_tap` in MCP) for a tap
 that must break its chip in a deep hole or a stringy material. The tap

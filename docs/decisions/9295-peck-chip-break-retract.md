@@ -15,8 +15,28 @@ millimetres in the file and over MCP). It belongs to the Peck cycle, and to Auto
 LinuxCNC's G-code reference gives G73 no word for it (the control fixes it); FANUC-style controls take it from
 a machine parameter. A post can therefore not state the retract in a G73 block. The issue offers three ways
 for each post: the control's cycle where it does the stated hop, plain moves, or a refusal by name. No shipped
-post has a cycle word for the hop, so one rule serves all of them: plain moves. No post refuses (the audit
-`chip_break_chain.rs` pins the list of refusing posts as empty).
+post has a cycle word for the hop, so one rule serves all of them: plain moves. No shipped mill post refuses
+a hole for its stated retract: the audit `chip_break_chain.rs` pins the list of refusing posts as empty for one
+hole, and `mixed_chain.rs` and the application suite `chip_break_9295/mixed.rs` pin that a post which writes a
+mixed Auto job with no retract stated writes it with one. A post that refuses the document for another reason
+(a lathe or EDM post on a mill job, a post with no manual tool change on the Picomax) refuses it either way.
+
+**The hole boundary in a mixed section (found by the pre-review of the PR).** With Auto, one operation can hold
+canned holes (Drill, Deep) and Peck holes. With a stated retract the Peck holes lose their cycle record, so a
+canned hole can be followed by plain moves of another hole and no cycle record. The post engine read a canned
+hole's chain properties (`ChainBottomZ`) up to the next cycle record, so the canned hole was given the deeper
+bottom of the hole after it, and the two HEIDENHAIN posts, which check the cycle's depth against its chain,
+refused the job. Decided: fix the boundary, not the checks. In a section that the dump marks `DeepPeckChain`,
+a canned hole's chain also ends at the first cutting move outside its own column
+(`camcraft_post::post::deep_chain::after`, the same strict column test as `hop_z`). A section with no mark is
+read exactly as before, so no document without a chain hole can change. The same fault existed for the
+deep-hole pecking group of #4095 at the level of the post engine (a hand-built stream with a canned hole before
+a deep-group hole is refused by the HEIDENHAIN post on `main` too); no document reaches it there, because the
+group needs cycle Deep for every hole of its operation. The fix closes both. Dropped: a new word on the `CYCLE`
+record that states where its chain ends (it changes the stream text of every program and the 1189 lines of
+`cnc.rs`); loosening the two posts' depth checks (a guard is not loosened to pass a job). Known limit: two
+holes at the same XY in one marked section still read as one chain, which can only refuse, never post a wrong
+depth.
 
 **Why an optional value and not a number with the default 1.0.** With a plain number, 1.0 would have to mean
 "the control's cycle" to keep every old program, and then the page would state a 1 mm hop that the control does
@@ -28,15 +48,30 @@ difference exists on `main` today for every G73 post. This PR does not change it
 old document must stay byte for byte; it gives the user the way out (state the retract). Whether an unstated
 Peck hole should get a note on the path, or post as plain moves by default at a cut, is the maintainer's call.
 
-**Refusals, by name.**
-- zero, negative or not finite: at the command door and at the generator;
-- under the posted resolution: 0.001 mm in a millimetre document, 0.0001 in (0.00254 mm) in an inch document;
-- not less than the travel from the R plane to the hole bottom, at that hole (every hop would end at R: that is
-  the Deep cycle). The hole's bottom is not always known at the command door, so the generator refuses it;
-- on a cycle other than Peck or Auto: refused, and the value is kept (the same rule as the deep-hole pecking
-  group; dropped: clear it silently in the same command);
-- with radial (cross) holes, and on a lathe: refused. No lathe post is audited to write a chain of plain moves
-  (the rule of #4095). `cross.rs` keeps its fixed hop.
+**Refusals, by name, and where each is made.**
+
+| Case | Command (create, edit) | Generator |
+| --- | --- | --- |
+| zero, negative or not finite | yes | yes (the Z-hole kernel's door) |
+| under the posted resolution (0.001 mm; 0.0001 in = 0.00254 mm in an inch document) | yes | yes (the same door) |
+| not less than the travel from the R plane to the hole bottom | no: the hole's bottom is not always known there | yes, at that hole (every hop would end at R: that is the Deep cycle) |
+| a cycle other than Peck or Auto | yes, and the value is kept (the rule of the deep-hole pecking group; dropped: clear it silently in the same command) | yes |
+| radial (cross) holes | yes | yes |
+| a lathe (its axial drill) | yes | yes |
+
+The last three are one check (`OpParams::chip_break_machine_refusal`) that the commands and the generator both
+ask, so a stored operation that holds such a retract (a hand-edited file, or a machine changed after the
+retract was stated) is refused with the command's words and the stated number is never replaced unread by
+another chain's hop. `cross.rs` keeps its fixed hop; no lathe post is audited to write a chain of plain moves
+(the rule of #4095). A file with such a value still opens, so that the value can be cleared; the operation
+does not generate. Chosen over refusing the file at open (`stored_refusal`): the other bad stored values of
+this record (zero, negative, too long, a wrong cycle) already open and are refused at generation. A machine
+change makes no operation stale (with or without a retract), so a path generated on a mill stays cached after
+the machine is changed to a lathe, as on `main`; the generator refuses at the next generation.
+
+**Dwell.** The Peck cycle makes no dwell at the bottom: on `main` a Peck hole with a dwell posts `G73` with no
+dwell word and its time estimate counts no dwell. A stated retract does not change that: the plain moves carry
+no dwell. A dwell in a plain-move chain is #9298.
 
 **Laws of the hop** (`crates/motion/src/drilling/chip_break.rs`): after each peck but the last the tool rapids
 to `min(depth + retract, R)`. It never ends above the R plane, and it always ends above the depth it left. A
@@ -54,7 +89,9 @@ and never drops the retract and posts the canned cycle in its place. A document 
 version and the bytes it had. If another PR takes 115 first, the later one renumbers.
 
 **Page.** A group "Chip-break retract" with a header switch in Passes, drawn for Peck and for Auto, and while a
-retract is stated. The switch writes 1 mm (the hop that the path showed), not a number of the page's own.
+retract is stated. The switch writes 1 mm (the hop that the path showed), not a number of the page's own. The
+body of a switched group is not drawn while the switch is off, so what off means (the control's own cycle) is
+the tip of the switch.
 Dropped: an "auto row" with a seed law (`auto_seed`): that law is for values that the app derives, and nothing
 is derived here.
 
