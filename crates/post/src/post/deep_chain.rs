@@ -9,24 +9,27 @@ use super::cnc::{CycleRec, Record};
 use crate::cl::{plain_holes, MoveKind, Toolpath};
 use serde_json::json;
 
-/// `PARAM DeepPeckChain true` when any hole of `t` posts as plain moves. A canned hole that
-/// the rule makes plain and that would lose something by it is a counted warning, so the
-/// program is refused by name: the generator has refused it already, but the copies of a
-/// pattern can put two holes on one axis that one copy of the operation does not.
+/// `PARAM DeepPeckChain true` when any hole of `t` posts as plain moves. What such a hole
+/// would lose ([`losses`]) is a counted warning, so the program is refused by name.
 pub(super) fn mark(t: &Toolpath, out: &mut Vec<Record>) {
-    let plain = plain_holes(&t.cycles);
-    if !plain.contains(&true) {
+    if !plain_holes(&t.cycles).contains(&true) {
         return;
     }
     out.push(Record::Param { name: "DeepPeckChain".into(), value: json!(true) });
-    for (c, _) in t.cycles.iter().zip(plain).filter(|(_, p)| *p) {
-        if let Some(what) = c.lost_as_plain() {
-            out.push(Record::warn(format!(
-                "drilling: the hole at X{:.3} Y{:.3} to Z{:.3} stands on the axis of the hole after it, which is posted as plain moves, and plain moves lose {what} - refused: drill that hole in an operation of its own, set the dwell to 0, or clear the chip-break retract",
-                c.xy.x, c.xy.y, c.bottom_z
-            )));
-        }
-    }
+    out.extend(losses(t).into_iter().map(Record::warn));
+}
+
+/// Each canned hole of `t` that the rule makes plain and that would lose something by it, by
+/// name. The generator has refused it already within one copy of an operation, but the copies of
+/// a pattern can put two holes on one axis that one copy does not have: the program gate asks
+/// this for the joined copies, so that `verify` says what the post refuses.
+#[must_use]
+pub fn losses(t: &Toolpath) -> Vec<String> {
+    let plain = t.cycles.iter().zip(plain_holes(&t.cycles)).filter(|(_, p)| *p);
+    plain.filter_map(|(c, _)| c.lost_as_plain().map(|what| format!(
+        "drilling: the hole at X{:.3} Y{:.3} to Z{:.3} stands on the axis of the hole after it, which is posted as plain moves, and plain moves lose {what} - refused: drill that hole in an operation of its own, set the dwell to 0, or clear the chip-break retract",
+        c.xy.x, c.xy.y, c.bottom_z
+    ))).collect()
 }
 
 /// The cycle records of `owned` that a post sees: not those of a hole that posts as plain moves.

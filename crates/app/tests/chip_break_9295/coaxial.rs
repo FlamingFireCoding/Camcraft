@@ -19,6 +19,7 @@ use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::Triangle;
 use camcraft_app::operation::{self, Height, OpParams, SrcRef};
+use camcraft_app::posting::verify_report;
 use camcraft_app::schema::PatternKind;
 use flecs_ecs::prelude::World;
 
@@ -157,7 +158,7 @@ fn a_dwell_that_the_program_would_lose_is_refused_by_the_generator_by_name() {
 /// first one and drills the second one a short way, and the copy is one hole on, so the pecked
 /// hole of copy 2 follows the shallow hole of copy 1 on its axis (and cuts no metal that the
 /// drawn part keeps). Each hole of both copies is in every program; the shallow hole's dwell,
-/// which would be lost, is refused by name at the post, with the way round.
+/// which would be lost, is refused by name in `verify` and at the post, with the way round.
 #[test]
 fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
     const PITCH: f64 = 20.0;
@@ -185,6 +186,14 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
         let copy = one.iter().map(|h| super::hole_reader::Hole { xy: [h.xy[0] + PITCH, h.xy[1]], r: h.r, zs: h.zs.clone() });
         let both: Vec<_> = one.iter().cloned().chain(copy).collect();
         assert_eq!(both[1].xy, both[2].xy, "copy 2 starts on the axis that copy 1 ends on");
+        // `verify` says what every post refuses, once, and nothing where nothing is lost.
+        for (worlds, lost) in [(&plain, false), (&stated, seconds > 0.0)] {
+            for w in worlds {
+                let said: Vec<_> = verify_report(w).problems.into_iter().filter(|p| p.contains("plain moves lose")).collect();
+                assert_eq!(said.len(), usize::from(lost), "dwell {seconds}: {said:?}");
+                assert!(said.iter().all(|p| p.starts_with("D1 (") && p.contains("the hole at X0.000 Y0.000 to Z36.000") && p.contains("lose its dwell at the bottom")), "{said:?}");
+            }
+        }
         let mut wrote = 0;
         for (stem, cps) in posts() {
             let which = usize::from(stem.starts_with("heidenhain"));

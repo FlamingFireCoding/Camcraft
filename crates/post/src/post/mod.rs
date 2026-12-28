@@ -25,7 +25,7 @@
 //! as an undersize part.
 
 mod after_op;
-mod deep_chain;
+pub mod deep_chain;
 pub mod arc_start;
 pub mod cnc;
 pub mod cnc_line;
