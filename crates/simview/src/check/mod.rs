@@ -23,6 +23,7 @@ pub mod report;
 mod sat;
 mod stock;
 mod stopped;
+mod tmap;
 pub mod urdf;
 
 use std::sync::Arc;
