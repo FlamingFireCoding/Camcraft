@@ -23,6 +23,7 @@ pub(super) struct RawStock<'a> {
 }
 
 /// Where the stock is, beside the box that the other laws read.
+#[derive(Clone)]
 pub(super) struct TrueStock {
     /// The true shape of a carried stock, where it is proved.
     pub(super) carried: Option<Carried>,
@@ -245,6 +246,7 @@ fn widest(cx: &VerifyContext) -> f64 {
 
 /// The solids that a carried stock is inside of, and the largest distance that
 /// a true stock stands past its mesh.
+#[derive(Clone)]
 pub(super) struct Carried {
     pub(super) solids: Vec<Vec<Triangle>>,
     pub(super) error: f64,

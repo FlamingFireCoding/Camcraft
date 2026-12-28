@@ -27,19 +27,35 @@ turn is left out, and main's helix stands there, in three cases:
   orbit would go through it. `stock_planes`, the stock proof of the extra
   passes, reads the path up to the landing; it takes a sloped cut at its
   higher end.
-- **It would come nearer to a "Do not touch" item than main's path does.**
-  An item whose top is under the plane has no keep-out there, and neither has
-  one that ends just under the holder. The orbit is then free to pass over
-  it. The turn keeps the clearance, but main's sloped helix was higher (one
-  random job: 2.09 mm with the turn, 3.17 mm on main, 0.5 mm required).
-  `AvoidSpec::gaps` reads the least gap of the whole tool to each item over
-  main's whole path, with the rapids that a later step raises read as raised.
-  The gaps are compared item by item: a turn stays where main comes as near to
-  that same item at another place. An item is one pick of the list, so each
-  picked face of a clamp counts alone. That leaves out a few turns more than a
-  gap to the whole clamp would (about as many again on random jobs, where 1 to
-  2 % of the turns go in all). This reason gives no note, because main has none
-  and the path is main's there.
+- **It would go where the tool does not go on main's path.** A turn is flat,
+  and the sloped helix over it was higher, by up to its drop. So a turn could
+  hit a thing that main's path clears. The planner knows only the picked "Do
+  not touch" items. It does not know a clamp that is not picked, a body with no
+  role, a boss of the part, or what stands at copy 2 of a pattern folder. And
+  a clamp can be moved after Generate: it is no part of the stamp, and the
+  post reads it live. So no list of solids is enough. A turn stays only where
+  main's path flies the same orbit all round over the plane (the helix that
+  lands there) and all round at the plane or under it, just after or later
+  (`flown_again`). The tool stands upright, so in the turn it goes only where
+  it also goes on these two flights. For that no band of the tool may be
+  shorter than the way between the two where a narrower band is over it, such
+  as flutes over a thin shank (`Cutter::least_run`); an undercut head gets no
+  turn. The stock at the end is then main's too. This reason gives no note,
+  because main has none and the path is main's there.
+
+**The laws of the app have the last word.** The turn goes to its place earlier
+than main's path does, when more stock stands. The shank and the holder are
+judged against that stock after the planner. So a job that made a turn, and
+that is refused or has a finding or a note on a move, runs once more without
+the turns (`flat_turn_choice`). The turns stay only where that run says the
+same of the same moves; else its answer is the answer. No real job is known
+where this changes the answer; it is a guard. Its price is a second run for
+such a job.
+
+The job gives its plans an object beside the items (`FlatTurns`). It says that
+a run has no turns, and a plan that makes a turn marks it. The closed chains of
+a sketch are planned on more than one thread (#6729), and a state of the
+thread did not reach them.
 
 The version before this one checked each turn when its pass was posted,
 against the moves so far, and had no depth check. On random pockets (turned,
@@ -58,9 +74,12 @@ of the pass first, and the helix starts there with a flatter turn. It then
 cut 4.80 mm with a 4 mm stepdown at plunge height 1 (5.71 mm at plunge
 height 3). On a flat floor the same flatter helix cuts one stepdown.
 
-**Dropped.** To keep each turn that keeps the clearance: it could come nearer
-to an item than main does. To compare the least gap over all items: a turn
-could then come nearer to one item because main is near to another one.
+**Dropped.** To keep each turn that keeps the clearance, or that comes no nearer
+to a picked item than main does: it hit clamps that the planner does not know
+(35 of 693 jobs made for that lost their program). To judge the turns only
+after the planner, against all that the app knows: a clamp that is moved later,
+and one at a copy, are read only at the post. The rule above keeps as many
+paths at one stepdown as the gap to the items did.
 A flat turn that leaves the orbit where its link to the
 lead-in heads out of the circle (the link-only crossings, under half of
 them): it posts a new link the "Do not touch" room checks never read. The
@@ -77,7 +96,7 @@ two more times than before (#8807's review, 174 probe paths).
 **Also in the extra passes of #8835.** A Ramp or Plunge entry with a Helix
 transition into a new column beside the item is cut one stepdown at a time
 since #8835. Those extra passes go through `step_down` too, so each of them
-now ends on the flat turn as well, with the same three checks.
+now ends on the flat turn as well, with the same checks.
 
 **Not changed here.** The stand-in's flatter helix after a normal level
 with no extra pass (no case found in this issue's input).

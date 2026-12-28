@@ -9,13 +9,11 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use camcraft_sim::verify::AvoidSpec;
-
 use crate::cl::Toolpath;
 use crate::geo2d::{Loop, Point2, Region};
 
 use super::contour::{ContourParams, Side, contour};
-use super::contour_avoid::contour_avoid;
+use super::contour_avoid::{Beside, contour_avoid};
 use super::face::GenError;
 
 /// The points of one closed chain, with its resolved side and climb.
@@ -33,10 +31,10 @@ pub struct FirstPass {
     pub first: Result<Toolpath, GenError>,
 }
 
-/// The contour of one closed region, through the avoid spec when it is set.
-pub fn closed_contour(region: &Region, p: &ContourParams, avoid: Option<&AvoidSpec>) -> Result<Toolpath, GenError> {
+/// The contour of one closed region, beside its "Do not touch" items when it has some.
+pub fn closed_contour(region: &Region, p: &ContourParams, avoid: Option<Beside<'_>>) -> Result<Toolpath, GenError> {
     match avoid {
-        Some(spec) => contour_avoid(region, p, spec),
+        Some(avoid) => contour_avoid(region, p, avoid),
         None => contour(region, p),
     }
 }
@@ -48,7 +46,7 @@ pub fn closed_contour(region: &Region, p: &ContourParams, avoid: Option<&AvoidSp
 pub fn closed_first_passes<A>(
     chains: &[ClosedChain<'_>],
     cp: &ContourParams,
-    avoid: Option<&AvoidSpec>,
+    avoid: Option<Beside<'_>>,
     area: A,
 ) -> Result<Vec<Result<FirstPass, GenError>>, GenError>
 where
@@ -61,7 +59,7 @@ where
 fn guarded_pass<A>(
     chain: &ClosedChain<'_>,
     cp: &ContourParams,
-    avoid: Option<&AvoidSpec>,
+    avoid: Option<Beside<'_>>,
     area: &A,
 ) -> Result<FirstPass, GenError>
 where
@@ -76,7 +74,7 @@ where
 fn one_pass<A>(
     chain: &ClosedChain<'_>,
     cp: &ContourParams,
-    avoid: Option<&AvoidSpec>,
+    avoid: Option<Beside<'_>>,
     area: &A,
 ) -> Result<FirstPass, GenError>
 where

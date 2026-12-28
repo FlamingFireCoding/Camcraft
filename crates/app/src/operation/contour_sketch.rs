@@ -230,7 +230,7 @@ pub(super) fn generate_plan(
     mut area: Option<AreaCtx>,
     d: f64,
     comp_name: &str,
-    avoid: Option<&crate::verify::AvoidSpec>,
+    avoid: Option<machining2d::Beside<'_>>,
     carried_top: &mut dyn FnMut(&Region, &Toolpath) -> Option<f64>,
 ) -> Result<(Region, Toolpath, Option<f64>, Option<usize>), GenError> {
     let control_comp = cp.links.approach.compensation.in_control();
@@ -271,7 +271,8 @@ pub(super) fn generate_plan(
     let mut max_carried: Option<f64> = None;
     let mut blocked_err: Option<GenError> = None;
     let mut skips: Vec<String> = Vec::new();
-    let spec_opt = avoid.filter(|s| !s.is_empty());
+    let beside = avoid.filter(|b| !b.items().is_empty());
+    let spec_opt = beside.map(machining2d::Beside::items);
     let multi_items = plan.items.len() > 1;
     append_notes(&mut path.notes, plan.notes.clone());
 
@@ -285,12 +286,12 @@ pub(super) fn generate_plan(
                 c.contour_side(false);
             }
             let reg = apply_area_controls(verify_region.clone(), ctx.as_ref())?;
-            match machining2d::closed_contour(&reg, &g_cp, spec_opt) {
+            match machining2d::closed_contour(&reg, &g_cp, beside) {
                 Ok(mut sub) => {
                     if let Some(m) = carried_top(&super::contour_travel::reach(&reg, false, d, &sub), &sub) {
                         g_cp.links.approach.material_top = Some(m);
                         max_carried = Some(max_carried.map_or(m, |p| p.max(m)));
-                        sub = machining2d::closed_contour(&reg, &g_cp, spec_opt)?;
+                        sub = machining2d::closed_contour(&reg, &g_cp, beside)?;
                     }
                     let only = closed_items.first().copied().filter(|_| closed_items.len() == 1);
                     super::contour_sketch_open::check_closed_path(&walls, only, &sub, &g_cp)
@@ -318,7 +319,7 @@ pub(super) fn generate_plan(
             let sides: Vec<Side> = ordered.iter().map(|i| i.eff_side.unwrap_or(match op_side { Side::Inside => Side::Inside, _ => Side::Outside })).collect();
             let chains: Vec<machining2d::ClosedChain<'_>> = ordered.iter().zip(&sides).map(|(i, &side)| machining2d::ClosedChain { pts: &i.pts, side, climb: i.eff_climb }).collect();
             let area_of = |raw: Region, side: Side| apply_area_controls(raw, area_ctx.clone().map(|mut c| { c.contour_side(side == Side::Inside); c }).as_ref());
-            let passes = machining2d::closed_first_passes(&chains, cp, spec_opt, area_of)?;
+            let passes = machining2d::closed_first_passes(&chains, cp, beside, area_of)?;
             for ((item, eff_side), pass) in ordered.into_iter().zip(sides).zip(passes) {
                 let machining2d::FirstPass { region: reg, params: mut c_cp, first } = pass?;
                 match first {
@@ -329,7 +330,7 @@ pub(super) fn generate_plan(
                         ) {
                             c_cp.links.approach.material_top = Some(m);
                             max_carried = Some(max_carried.map_or(m, |p| p.max(m)));
-                            sub = machining2d::closed_contour(&reg, &c_cp, spec_opt)?;
+                            sub = machining2d::closed_contour(&reg, &c_cp, beside)?;
                         }
                         super::contour_sketch_open::check_closed_path(&walls, Some(item), &sub, &c_cp)
                             .map_err(|error| error.after_moves(&path.moves))?;
