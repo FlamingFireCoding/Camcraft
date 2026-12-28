@@ -31,10 +31,10 @@
 //! itself, which the fit does not have.
 //!
 //! "On the circle" is to 1e-6 mm ([`VERTEX_PAST`]), the lattice on which
-//! path and mesh coordinates stand, and each radius is read as the path
-//! posts it, on that lattice. An arc is read at the larger of its two end
-//! radii, so a piece can stand up to 1e-6 mm farther out than the arc of
-//! `main`; the rule says nothing under that.
+//! path and mesh coordinates stand, and each radius is read from the
+//! centre as the path has it, on that lattice. An arc is read at the
+//! larger of its two end radii, so a piece can stand up to 1e-6 mm
+//! farther out than the arc of `main`; the rule says nothing under that.
 //!
 //! #9276 had two weaker forms. The first compared the arc's largest bow
 //! with its farthest vertex, two different spots: its lines were
@@ -168,11 +168,10 @@ pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mu
 /// past the budget, and every chord goes back.
 fn bows_past(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> Option<Vec<bool>> {
     let run = w.run;
-    // Each radius is read as the path posts it: the centre and the
-    // vertices on the lattice.
-    let posted = |p: Point2| Point2::new(lattice(p.x), lattice(p.y));
-    let c = posted(c);
-    let off = |p: Point2| (posted(p).x - c.x).hypot(posted(p).y - c.y);
+    // Each radius is read as the path has it: the centre on the lattice,
+    // the vertices as they are.
+    let c = Point2::new(lattice(c.x), lattice(c.y));
+    let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
     let all = Some(vec![true; to.saturating_sub(from)]);
     let (Some(&a), Some(&b)) = (run.get(from), run.get(to)) else {
         return all;

@@ -128,16 +128,16 @@ fn the_keep_out_path_of_main_is_the_one_that_main_makes() {
     });
 }
 
-// What the plan of a level says (here that 2D Adaptive falls back to the
-// rings) is in the notes of the path, from whichever run it is posted.
+// What the plan of a level says (here the 2D Adaptive plan, of the load
+// that it reached) is in the notes of the path.
 #[test]
 fn the_notes_of_a_level_plan_stay_in_the_path() {
     let (pocket, side, post) = (wavy(48, 5.0, 0.04, 8.0), StartSide::default(), post());
-    let p = PocketParams { strategy: PocketStrategy::Adaptive, ..params(0.9) };
+    let p = PocketParams { strategy: PocketStrategy::Adaptive, bottom_z: -1.0, ..params(0.9) };
     let Ok(center) = non_sliver_center(&pocket, 1.5) else { panic!("center") };
     let src = AvoidSource::Plain { region: &pocket, side: &side, holes: &[], seam: LevelSeam::default() };
     let Ok(path) = pocket_avoid_over(&center, &p, Vec::new(), false, &[], &post, src) else { panic!("path") };
-    assert!(path.notes.iter().any(|n| n.contains("the HSM plan for this area crosses itself")), "{:?}", path.notes);
+    assert!(path.notes.iter().any(|n| n.contains("adaptive: worst planned load")), "{:?}", path.notes);
 }
 
 // A step of the plan runs in the first run only. In the second run each

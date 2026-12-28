@@ -29,8 +29,8 @@ rule is in `machining2d/arc_wall_bow.rs`:
   on the circle each way. The other chords go back to lines.
 - "Past the circle" and "on the circle" are read to **1e-6 mm**. That is the
   lattice on which path and mesh coordinates stand. Each radius is read as
-  the path posts it: from the centre and the vertices on that lattice. The
-  control and the verifier read an arc at the larger of its two end radii,
+  the path has it: from the centre on that lattice, to the vertex as it is.
+  The control and the verifier read an arc at the larger of its two end radii,
   so a piece of the arc can stand up to 1e-6 mm farther out than the arc of
   `main`. The rule says nothing under that.
 - Some arcs stay whole and keep the decision of `main`: where a chord over

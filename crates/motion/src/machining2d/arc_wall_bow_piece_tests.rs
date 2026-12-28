@@ -124,23 +124,23 @@ fn the_chords_at_a_vertex_past_the_circle_stay_a_piece_of_the_arc() {
 }
 
 // Up to 1e-6 mm (the lattice of a path coordinate) a vertex is on the
-// circle, and its chords go back to lines. Each radius is read as the
-// path posts it, from the centre and the vertices on that lattice: a
-// piece whose end was on the circle of the fitted centre only was read
-// 1.03e-6 mm farther out than the arc of `main` (job `71247-0`). The
-// other four vertices are exact points of the circle of radius 13 about
-// the origin.
+// circle, and its chords go back to lines. Each radius is read from the
+// centre as the path has it, on that lattice: a piece whose end was on
+// the circle of the fitted centre only was read 1.03e-6 mm farther out
+// than the arc of `main` (job `71247-0`). The path has the vertices as
+// they are. The other four are exact points of the circle of radius 13
+// about the origin.
 #[test]
-fn a_vertex_is_past_the_circle_from_one_nanometre_as_posted() {
+fn a_vertex_is_past_the_circle_from_one_nanometre_as_the_path_has_it() {
     let (on_it, past) = (p(12.543393, 3.41516), p(12.54158, 3.421812));
     let by = |v: Point2| v.x.hypot(v.y) - 13.0;
     assert!((9.8e-7..1e-6).contains(&by(on_it)) && (1e-6..1.02e-6).contains(&by(past)), "{} and {} mm", by(on_it), by(past));
     let word = |v: Point2, c: Point2| read_at(&[p(13.0, 0.0), p(12.6, 3.2), v, p(12.48, 3.64), p(12.0, 5.0)], c, 1.5, (None, None)).0;
     assert_eq!(word(on_it, p(0.0, 0.0)), "LLLL", "on the circle");
     assert_eq!(word(past, p(0.0, 0.0)), "LAL", "past it");
-    // The same as posted; as given the vertex is 1.1e-6 mm past the circle.
+    // From the centre as given the vertex would be 1.1e-6 mm past the circle.
     assert_eq!(word(on_it, p(0.0, -4.9e-7)), "LLLL", "the centre between two points of the lattice");
-    assert_eq!(word(p(on_it.x + 3e-7, on_it.y + 3e-7), p(0.0, 0.0)), "LLLL", "the vertex between two points of the lattice");
+    assert_eq!(word(p(on_it.x + 3e-7, on_it.y + 3e-7), p(0.0, 0.0)), "LAL", "a vertex between two points of the lattice is read as it is");
 }
 
 // Two neighbouring vertices past the circle, beside a chord of join size
