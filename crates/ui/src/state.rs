@@ -497,8 +497,6 @@ pub enum CommandKind {
     UseTool { at: u64, to: ToolUse, tool: String, add: Option<Box<CommandKind>> },
     /// Tool library: replace a tool entity's numbers (operations read Stale from their stamp).
     ChangeTool { name: String, tool: Tool },
-    /// The same where the user gave a speed alone: the feed of the tool goes with it.
-    ToolSpeed { name: String, tool: Tool },
     /// #221: set (`Some`) or clear (`None`) a tool's controller number.
     SetToolNumber { name: String, number: Option<u32> },
     DeleteTool(String),
@@ -2218,7 +2216,6 @@ impl State {
             CommandKind::Component(action) => self.run_component(action),
             CommandKind::SetComponentMesh(job) => self.run_set_component_mesh(*job),
             CommandKind::ChangeTool { name, tool } => self.run_tool_edit(&name, ChangeTool::new(&self.world, &name, tool)),
-            CommandKind::ToolSpeed { name, tool } => self.run_tool_edit(&name, ChangeTool::speed_alone(&self.world, &name, tool, true)),
             CommandKind::SetWorkMaterial(m) => match SetWorkMaterial::new(&self.world, m) {
                 Ok(command) => {
                     let (said, kept) = (command.said(), command.kept().to_vec());

@@ -257,21 +257,20 @@ fn the_feeds_of_the_page_follow_a_typed_speed_and_the_document() {
     assert_eq!((op.tool.as_str(), feeds(&op.params)), ("A", (160.0, 40.0)));
 }
 
-/// A typed speed has "Clear" beside it. The field stays whole in the narrow pane: it
-/// ends where the other fields of the group end.
+/// The field of the speed stays whole in the narrow pane: it ends where the other fields of
+/// the group end, and it has room for its number and the word beside it.
 #[test]
 fn the_field_of_a_typed_speed_is_not_cut() {
     let mut h = Harness::builder().with_size(Vec2::new(1366.0, 768.0)).build_ui_state(frame, ShellUi::seeded());
     h.run();
-    h.get_by_label("Tool group").click();
-    h.run_steps(3);
+    open_tool(&mut h);
     for (speed, vc) in [(None, false), (Some(24000.0), false), (Some(24000.0), true)] {
         h.state_mut().state.spindle_as_vc = vc;
         h.state_mut().state.put_speed_in_draft(speed);
         h.run_steps(4);
-        let field = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Operation spindle speed").rect();
+        let field = h.get_by_role_and_label(egui::accesskit::Role::SpinButton, SPINDLE).rect();
         let column = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Flutes").rect();
-        assert!(field.right() <= column.right() + 0.5, "{speed:?}, surface speed {vc}: {field:?} in {column:?}");
-        assert!(field.width() >= 64.0, "{field:?}");
+        assert!((field.right() - column.right()).abs() < 2.0, "{speed:?}, surface speed {vc}: {field:?} in {column:?}");
+        assert!(field.width() >= 120.0, "{field:?}");
     }
 }

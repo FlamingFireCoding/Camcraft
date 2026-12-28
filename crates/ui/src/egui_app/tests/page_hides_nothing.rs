@@ -64,11 +64,9 @@ fn the_fields_of_the_cutting_data_end_with_the_others() {
     let h = of(OpType::Contour, ToolKind::EndMill, SEC_FEEDS, |_| {});
     let right = |label: &str| h.get_by_role_and_label(Role::SpinButton, label).rect().right();
     let feed = right("Feed");
-    for label in ["Feed per tooth (fz)", "Plunge fz"] {
+    for label in ["Spindle speed", "Feed per tooth (fz)", "Plunge fz"] {
         assert!((right(label) - feed).abs() < 2.0, "{label} ends at {}, Feed at {feed}", right(label));
     }
-    let switch = h.get_by_role_and_label(Role::Button, "rpm").rect();
-    assert!(right("Spindle speed") <= switch.left() && (switch.right() - feed).abs() < 5.0, "the speed ends at {}, its switch is {switch:?}, Feed ends at {feed}", right("Spindle speed"));
 }
 
 #[test]
