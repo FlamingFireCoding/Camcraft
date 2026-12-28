@@ -22,7 +22,7 @@ pub(super) fn mark(t: &Toolpath, out: &mut Vec<Record>) {
     for (c, _) in t.cycles.iter().zip(plain).filter(|(_, p)| *p) {
         if let Some(what) = c.lost_as_plain() {
             out.push(Record::warn(format!(
-                "drilling: the hole at X{:.3} Y{:.3} to Z{:.3} stands on the axis of the hole after it, which is posted as plain moves, and plain moves lose {what} - refused",
+                "drilling: the hole at X{:.3} Y{:.3} to Z{:.3} stands on the axis of the hole after it, which is posted as plain moves, and plain moves lose {what} - refused: drill that hole in an operation of its own, set the dwell to 0, or clear the chip-break retract",
                 c.xy.x, c.xy.y, c.bottom_z
             )));
         }

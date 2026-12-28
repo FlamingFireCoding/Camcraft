@@ -219,7 +219,7 @@ fn a_dwell_that_plain_moves_would_lose_is_refused_by_name_and_kept_where_nothing
         let text = cnc::serialize(&section(&path(&[(kind, 10.0, -7.0, -9.0), (Stated, 10.0, -7.0, -12.0)], R, 0.5), R, "Dwell"));
         for stem in mill_posts() {
             let warnings = engine::run(&read(&format!("assets/posts/{stem}.cps")), &mill(&stem), &text).map(|o| o.warnings).unwrap_or_else(|e| vec![e.to_string()]);
-            assert!(warnings.iter().any(|w| w.contains("the hole at X10.000 Y-7.000 to Z-9.000 stands on the axis of the hole after it") && w.contains("lose its dwell at the bottom")), "{stem}, {kind:?}: {warnings:?}");
+            assert!(warnings.iter().any(|w| w.contains("the hole at X10.000 Y-7.000 to Z-9.000 stands on the axis of the hole after it") && w.contains("lose its dwell at the bottom") && w.contains("drill that hole in an operation of its own, set the dwell to 0, or clear")), "{stem}, {kind:?}: {warnings:?}");
         }
     }
     let kept = cnc::serialize(&section(&path(&[(Stated, 10.0, -7.0, -12.0), (Drill, 10.0, -7.0, -3.0)], R, 0.5), R, "Dwell"));

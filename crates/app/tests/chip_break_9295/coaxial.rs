@@ -12,12 +12,15 @@
 use super::common::solid_part::{cap, circle, rect, walls};
 use super::grid::{params, post, posts, world_of, world_on, Job};
 use super::hole_reader::each_hole_is_cut;
+use super::mixed::{world_with, CELL};
 use super::{holes_of, path};
 use camcraft_app::cl::{ChipBreak, CycleKind};
+use camcraft_app::commands::{CreatePatternFolder, GenerateOperation, History};
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::Triangle;
 use camcraft_app::operation::{self, Height, OpParams, SrcRef};
+use camcraft_app::schema::PatternKind;
 use flecs_ecs::prelude::World;
 
 const RETRACT: f64 = 0.2;
@@ -139,7 +142,7 @@ fn a_dwell_that_the_program_would_lose_is_refused_by_the_generator_by_name() {
     let j = job(40.0);
     let list = [4.0, 15.0].map(|d| Hole { xy: Point2::new(0.0, 0.0), radius: 4.0, entry_z: 40.0, floor_z: 40.0 - d, through: false, stepped: false });
     let run = |list: &[Hole], retract: Option<f64>, dwell: f64| world_of(&j, auto(&j, list, Some(2.0), retract, dwell), false);
-    let why = run(&list, Some(RETRACT), 0.5).err().expect("refused");
+    let why = run(&list, Some(RETRACT), 0.5).expect_err("refused");
     assert!(why.contains("hole 1: it stands on the axis of hole 2") && why.contains("would lose its dwell at the bottom - set the dwell to 0"), "{why}");
     let linuxcnc = super::linuxcnc();
     for (list, retract, dwell) in [(&list[..], Some(RETRACT), 0.0), (&list[..], None, 0.5), (&list[..1], Some(RETRACT), 0.5)] {
@@ -147,5 +150,46 @@ fn a_dwell_that_the_program_would_lose_is_refused_by_the_generator_by_name() {
         let program = post(&world, &linuxcnc, "dwell").expect("posts");
         each_hole_is_cut(&program, &holes_of(&path(&world))).unwrap_or_else(|e| panic!("{e}\n{program}"));
         assert_eq!(program.contains("G82"), dwell > 0.0, "the dwell is in the program where one is stated:\n{program}");
+    }
+}
+
+/// The copies of a pattern can put two holes on one axis that one copy does not have, and the
+/// generator sees one copy: a pecked hole and then a shallow one, copied by the distance between
+/// them, so the pecked hole of copy 2 follows the shallow hole of copy 1 on its axis. Each hole
+/// of both copies is in every program; the shallow hole's dwell, which would be lost, is refused
+/// by name at the post, with the way round.
+#[test]
+fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
+    let patterned = |retract: Option<f64>, seconds: f64, picomax: bool| {
+        let world = world_with(&[15.0, 4.0], retract, seconds, picomax);
+        let mut h = History::default();
+        let row = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: CELL };
+        h.execute(&world, CreatePatternFolder::new(&world, &row, Default::default(), &["D1".to_owned()]).expect("folder"));
+        h.execute(&world, GenerateOperation::new(&world, "D1").expect("generate"));
+        world
+    };
+    for seconds in [0.0, 0.5] {
+        let [plain, stated] = [None, Some(RETRACT)].map(|r| [patterned(r, seconds, false), patterned(r, seconds, true)]);
+        let one = holes_of(&path(&plain[0]));
+        let copy = one.iter().map(|h| super::hole_reader::Hole { xy: [h.xy[0] + CELL, h.xy[1]], zs: h.zs.clone() });
+        let both: Vec<_> = one.iter().cloned().chain(copy).collect();
+        assert_eq!(both[1].xy, both[2].xy, "copy 2 starts on the axis that copy 1 ends on");
+        let mut wrote = 0;
+        for (stem, cps) in posts() {
+            let which = usize::from(stem.starts_with("heidenhain"));
+            let Ok(before) = post(&plain[which], &cps, &format!("copies-plain-{stem}")) else { continue };
+            // The hop alone differs between the two paths, and the reader looks at the cuts.
+            each_hole_is_cut(&before, &both).unwrap_or_else(|e| panic!("{stem}, none stated: {e}\n{before}"));
+            let after = post(&stated[which], &cps, &format!("copies-stated-{stem}"));
+            if seconds > 0.0 {
+                let why = after.expect_err("the dwell of copy 1's shallow hole");
+                assert!(why.contains("lose its dwell at the bottom - refused: drill that hole in an operation of its own, set the dwell to 0"), "{stem}: {why}");
+            } else {
+                let after = after.unwrap_or_else(|e| panic!("{stem}: {e}"));
+                each_hole_is_cut(&after, &both).unwrap_or_else(|e| panic!("{stem}: {e}\n{after}"));
+            }
+            wrote += 1;
+        }
+        assert_eq!(wrote, 19, "dwell {seconds}: the shipped mill posts");
     }
 }

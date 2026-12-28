@@ -62,7 +62,10 @@ takes longer; the two HEIDENHAIN posts and the five posts with no canned cycles 
 place is refused by name in the generator, with three ways round (dwell 0, no retract, an operation of its own),
 and the page and the guide say so. The post dump holds the same check as a counted warning that refuses the
 program, because the copies of a pattern can put two holes on one axis that one copy does not have, and for a
-stream that puts another cycle (a tap) there. Dropped: an end-of-hole record that closes the canned group (a new
+stream that puts another cycle (a tap) there. The rule does not ask where the retract plane is. Above R (and
+between the copies of a pattern) 17 of the 19 mill posts could keep the canned cycle and its dwell, because the
+rise above R ends the column there; the two HEIDENHAIN posts could not. So the refusal of a dwell is wider there
+than those 17 posts need. Accepted: one rule for every post and plane, and the ways round cost no hole. Dropped: an end-of-hole record that closes the canned group (a new
 word in the stream and an edit in every shipped and every user post); withholding every canned hole of the axis,
 also after the chain hole (nothing is lost there, so it would refuse a dwell for nothing); refusing the job (a
 job that can be written needs no refusal).
