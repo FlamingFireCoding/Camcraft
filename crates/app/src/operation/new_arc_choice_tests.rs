@@ -20,7 +20,7 @@ type P = [f64; 3];
 
 /// The solid from `z0` to `z1` between two rings, point by point. A ring of one point
 /// gives a full solid. The solid stands in the plane of `tilt`.
-fn between(out: &[[f64; 2]], hole: &[[f64; 2]], (z0, z1): (f64, f64), tilt: Option<Tilt>) -> String {
+pub(super) fn between(out: &[[f64; 2]], hole: &[[f64; 2]], (z0, z1): (f64, f64), tilt: Option<Tilt>) -> String {
     let plane = tilt.map(|t| t.frame().expect("a plane"));
     let world = |[x, y, z]: P| plane.map_or([x, y, z], |f| { let q = f.to_world(Point3::new(x, y, z)); [q.x, q.y, q.z] });
     let mut s = String::from("solid part\n");
@@ -101,6 +101,16 @@ fn bench(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>, tilt: Option<Ti
     (world, h)
 }
 
+/// `job` with no new arc in a path that it makes.
+fn plain(job: &GenJob) -> GenJob {
+    with(job.clone(), &NewArcs::none())
+}
+
+/// `job` as one whose arcs do not reach the machine.
+fn chorded(job: &GenJob) -> GenJob {
+    GenJob { chorded: true, ..job.clone() }
+}
+
 fn arcs(t: &Toolpath) -> usize {
     t.moves.iter().filter(|m| m.arc.is_some()).count()
 }
@@ -114,9 +124,9 @@ fn a_gouge_of_a_new_arc_gives_the_lines() {
     // The known error of the mesh is 0.0147 mm, 0.0097 mm over what the importer
     // promises. So the gouge allowance is 0.0003 mm, and the arcs are 0.0004 mm deep.
     let coarse = job("coarse", Some(0.0147), None);
-    let ((ours, found), new) = new_arcs::watched(|| run_both(coarse.clone()).expect("a path"));
-    let lines = new_arcs::without(|| run_both(coarse.clone()).expect("a path"));
-    assert!(new && gouges(&found) > 0, "control: the arcs are refused: {found:?}");
+    let (ours, found) = run_both(coarse.clone()).expect("a path");
+    let lines = run_both(plain(&coarse)).expect("a path");
+    assert!(gouges(&found) > 0, "control: the arcs are refused: {found:?}");
     assert!(gouges(&lines.1) == 0 && arcs(&lines.0) < arcs(&ours), "control: the lines are not: {:?}", lines.1);
     assert_eq!(run_job(coarse), Ok(lines));
     // With a fine mesh the arcs stay.
@@ -127,7 +137,7 @@ fn a_gouge_of_a_new_arc_gives_the_lines() {
 #[test]
 fn a_start_point_on_a_new_arc_is_the_one_of_the_lines() {
     let one = job("start", None, Some([20.0, -5.0]));
-    let lines = new_arcs::without(|| run_job(one.clone())).expect("a path");
+    let lines = run_job(chorded(&one)).expect("a path");
     let (path, found) = run_job(one).expect("a path");
     assert!(arcs(&path) > arcs(&lines.0) && found == lines.1, "{found:?}");
     let downs = |t: &Toolpath| t.moves.iter().filter(|m| m.kind != MoveKind::Feed || m.from.z != m.to.z).copied().collect::<Vec<_>>();
@@ -211,12 +221,12 @@ fn what_the_lines_do_not_have_gives_the_answer_of_the_lines() {
     for (what, says) in says {
         let (made, runs) = answer(&one, says);
         assert_eq!(runs, 2, "{what}");
-        let lines = new_arcs::without(|| run_both(one.clone())).and_then(|(t, _)| says(false, t));
+        let lines = run_both(plain(&one)).and_then(|(t, _)| says(false, t));
         assert_eq!(made, lines, "{what}");
     }
     // Without new arcs there is no second path to ask.
     let none = |job: &GenJob| answer(job, |new, _| refused(if new { "arcs" } else { "lines" }));
-    assert_eq!(new_arcs::without(|| none(&one)), (refused("lines"), 1));
+    assert_eq!(none(&chorded(&one)), (refused("lines"), 1));
     let mut fine = one.clone();
     if let OpParams::Contour { tolerance, .. } = &mut fine.params { *tolerance = 1e-5; }
     assert_eq!(none(&fine), (refused("lines"), 1), "a tolerance that no arc keeps");
@@ -235,7 +245,7 @@ fn a_cancelled_job_stays_cancelled() {
 
 /// The job has the path of the lines, made once, and with the arcs it would have another.
 fn has_the_lines(one: &GenJob) {
-    let lines = new_arcs::without(|| run_job(one.clone()));
+    let lines = run_job(chorded(one));
     let mut with = one.clone();
     with.chorded = false;
     assert_ne!(run_job(with).expect("a path").0.moves, lines.as_ref().expect("a path").0.moves, "control: the arcs change the path");
@@ -252,27 +262,27 @@ fn a_tilted_plane_has_no_new_arc() {
     }
     // A plane that stands upright posts its arcs, the new ones too.
     let level = collected(&bench("level", None, None, plane(0.0, 0.0), &[]).0);
-    let lines = new_arcs::without(|| run_job(level.clone())).expect("a path").0;
+    let lines = run_job(chorded(&level)).expect("a path").0;
     assert!(arcs(&run_job(level).expect("a path").0) > arcs(&lines));
 }
 
 /// A post script of the user.
-struct Script(std::path::PathBuf);
+pub(super) struct Script(std::path::PathBuf);
 
 impl Script {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let script = Self(std::env::temp_dir().join(format!("camcraft-8738-{}-{tag}.cps", std::process::id())));
         script.write("");
         script
     }
 
     /// The script is LinuxCNC's with `more`.
-    fn write(&self, more: &str) {
+    pub(super) fn write(&self, more: &str) {
         let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
         std::fs::write(&self.0, format!("{ours}\n{more}\n")).expect("the script");
     }
 
-    fn post(&self) -> PostRef {
+    pub(super) fn post(&self) -> PostRef {
         PostRef::File(self.0.display().to_string())
     }
 }
@@ -284,7 +294,7 @@ impl Drop for Script {
 }
 
 /// The script may choose later, from an option, so its name for it is enough.
-const CHORDS: &str = "function later() { linearizeArcs = getProperty(\"lines\"); }";
+pub(super) const CHORDS: &str = "function later() { linearizeArcs = getProperty(\"lines\"); }";
 
 /// The operation reads `status`, and only where it is up to date its job has new arcs.
 fn reads(world: &World, status: OpStatus) {

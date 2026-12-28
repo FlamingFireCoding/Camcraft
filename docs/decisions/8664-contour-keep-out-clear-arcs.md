@@ -82,13 +82,20 @@ know each law that reads its path. The gouge check permits 0.01 mm less the know
 error of a coarse mesh, so on a mesh with 0.0097 mm of such an error an arc that is
 0.0004 mm deep is a gouge, and the lines are none. So:
 
-- The arcs go into the path after all steps that plan (`new_arcs::given`). The app
+- The arcs go into the path after all steps that plan (`NewArcs::given`). The app
   reads the stock along a path and plans again with it, and an arc is read a little
   wider than its lines. The plan is thus always the plan with the lines.
 - Where the job with new arcs is refused, or has a finding or a note on a move, the
   job runs once more without them. The arcs stay only where that run says the same of
   the same moves. Else its answer is the answer, a refusal too. So the new arcs can
   take away no program that `main` posts.
+- Each run of the job has its own `NewArcs`, and hands it to the planner with the items
+  (`Beside`). It is an argument and not a state of the thread, because the closed
+  chains of a sketch are planned on more than one thread (#6729). With a state of the
+  thread such a chain got its arcs at once, also in a job that asked for none, and the
+  program depended on the number of threads. A cut gets its arcs only where each plan
+  with the same lines says the same arcs, so the order of the plans does not count, and
+  the first plan of a chain gives nothing to its second one.
 - A path with nothing to say is not made again, so a normal job costs no more time. A
   job with new arcs that is refused, or that has a finding or a note on a move, is made
   twice and takes about twice the time (5.4 s for 2.7 s). A cancelled job stays

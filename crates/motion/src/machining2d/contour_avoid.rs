@@ -8,7 +8,7 @@ use crate::geo2d::{Loop, Region};
 use crate::geometry::{Point3, Triangle};
 
 use super::contour::{ContourParams, finish_plain, prepare_band};
-pub use super::contour_avoid_arcs::new_arcs;
+pub use super::contour_avoid_arcs::new_arcs::{Beside, NewArcs};
 use super::contour_avoid_clip::finalize_avoid;
 use super::contour_avoid_emit::{AvoidSink, emit_band_avoid};
 use super::contour_comp;
@@ -23,8 +23,9 @@ pub(super) fn finish_avoid_contour(
     mut b: PathBuilder,
     mut sink: AvoidSink,
     p: &ContourParams,
-    avoid: &AvoidSpec,
+    beside: Beside<'_>,
 ) -> Result<Toolpath, GenError> {
+    let avoid = beside.spec;
     if sink.blocked_any || sink.clipped_any {
         say(
             &mut sink.lead_notes,
@@ -43,53 +44,57 @@ pub(super) fn finish_avoid_contour(
         lift.raise(&mut path, |legs| padded.hits_named(&Toolpath::new(legs.to_vec()), AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty()));
     }
     // #8664: last, on the complete path; each other move stays as it is (#8738).
-    Ok(super::contour_avoid_arcs::refit(path, &sink.rings, p, avoid))
+    Ok(super::contour_avoid_arcs::refit(path, &sink.rings, p, beside))
 }
 
 /// [`contour`] with "Do not touch" protection across flutes, shank, and holder.
-pub fn contour_avoid(region: &Region, p: &ContourParams, avoid: &AvoidSpec) -> Result<Toolpath, GenError> {
-    if avoid.is_empty() {
+pub fn contour_avoid<'a>(region: &Region, p: &ContourParams, avoid: impl Into<Beside<'a>>) -> Result<Toolpath, GenError> {
+    let avoid = avoid.into();
+    if avoid.spec.is_empty() {
         return contour(region, p);
     }
     contour_impl_avoid(region, p, None, avoid)
 }
 
 /// [`contour_on_part`] with "Do not touch" protection.
-pub fn contour_on_part_avoid(
+pub fn contour_on_part_avoid<'a>(
     region: &Region,
     part: &[Triangle],
     p: &ContourParams,
-    avoid: &AvoidSpec,
+    avoid: impl Into<Beside<'a>>,
 ) -> Result<Toolpath, GenError> {
-    if avoid.is_empty() {
+    let avoid = avoid.into();
+    if avoid.spec.is_empty() {
         return contour_on_part(region, part, p);
     }
     contour_impl_avoid(region, p, Some((part, &[], false)), avoid)
 }
 
 /// [`contour_on_bodies`] with "Do not touch" protection.
-pub fn contour_on_bodies_avoid(
+pub fn contour_on_bodies_avoid<'a>(
     region: &Region,
     part: &[Triangle],
     bodies: &[std::ops::Range<usize>],
     p: &ContourParams,
-    avoid: &AvoidSpec,
+    avoid: impl Into<Beside<'a>>,
 ) -> Result<Toolpath, GenError> {
-    if avoid.is_empty() {
+    let avoid = avoid.into();
+    if avoid.spec.is_empty() {
         return contour_on_bodies(region, part, bodies, p);
     }
     contour_impl_avoid(region, p, Some((part, bodies, false)), avoid)
 }
 
 /// [`contour_on_picked`] with "Do not touch" protection.
-pub fn contour_on_picked_avoid(
+pub fn contour_on_picked_avoid<'a>(
     region: &Region,
     part: &[Triangle],
     bodies: &[std::ops::Range<usize>],
     p: &ContourParams,
-    avoid: &AvoidSpec,
+    avoid: impl Into<Beside<'a>>,
 ) -> Result<Toolpath, GenError> {
-    if avoid.is_empty() {
+    let avoid = avoid.into();
+    if avoid.spec.is_empty() {
         return contour_on_picked(region, part, bodies, p);
     }
     contour_impl_avoid(region, p, Some((part, bodies, true)), avoid)
@@ -99,8 +104,9 @@ fn contour_impl_avoid(
     region: &Region,
     p: &ContourParams,
     part: Option<PartRef<'_>>,
-    avoid: &AvoidSpec,
+    beside: Beside<'_>,
 ) -> Result<Toolpath, GenError> {
+    let avoid = beside.spec;
     p.validate()?;
     contour_comp::door(p)?;
     super::contour_tab_at::not_here(p, "beside 'Do not touch' items")?; // #7882: slice 2
@@ -135,5 +141,5 @@ fn contour_impl_avoid(
     emit_band_avoid(&mut b, &band, p, &lad, pick, exit, avoid, &mut sink)?;
     let cur = b.at();
     b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, p.clearance_z), None);
-    finish_avoid_contour(b, sink, p, avoid)
+    finish_avoid_contour(b, sink, p, beside)
 }

@@ -2,7 +2,7 @@
 //! laws of the job say no more of them than of the lines below them.
 //!
 //! The planner puts the arcs into the finished path by its own rule
-//! (`machining2d::new_arcs`). The laws of the job read the path after that: the part,
+//! (`machining2d::NewArcs`). The laws of the job read the path after that: the part,
 //! the stock, the fixtures, the items. A law can tell an arc from its lines: an arc in
 //! a hole is up to 0.0005 mm deeper, and the gouge allowance is 0.01 mm less the known
 //! error of a coarse mesh. So the job runs once more without the new arcs where the
@@ -19,32 +19,41 @@
 //! Provenance: our own rule; no vendor material consulted.
 
 use super::super::*;
-use crate::machining2d::new_arcs;
+use crate::machining2d::NewArcs;
 
 type Made = Result<(Toolpath, Vec<Warning>), GenError>;
 
-/// `run` on `job`, or `run` on it without the new arcs.
+/// `run` on `job`, or `run` on it without the new arcs. Each run has its own arcs.
 pub(super) fn settled(job: GenJob, run: impl Fn(GenJob) -> Made) -> Made {
     if job.avoid.is_none() || !matches!(job.params, OpParams::Contour { .. }) {
         return run(job);
     }
     if job.chorded {
-        return new_arcs::without(|| run(job));
+        return run(with(job, &NewArcs::none()));
     }
-    let again = job.clone();
-    let (ours, arcs) = new_arcs::watched(|| run(job));
+    let arcs = NewArcs::default();
+    let ours = run(with(job.clone(), &arcs));
     let says = match &ours {
         Err(e) => !matches!(e, GenError::Cancelled),
         Ok((path, found)) => !found.iter().all(is_of_the_plan) || path.notes.iter().any(|n| is_of_a_move(n)),
     };
-    if !(arcs && says) {
+    if !(arcs.any() && says) {
         return ours;
     }
-    let lines = new_arcs::without(|| run(again));
+    let lines = run(with(job, &NewArcs::none()));
     match (&ours, &lines) {
         (Ok(o), Ok(l)) if nothing_new(o, l) => ours,
         _ => lines,
     }
+}
+
+/// `job` with `arcs` for each path that it makes.
+fn with(mut job: GenJob, arcs: &NewArcs) -> GenJob {
+    if let Some(alone) = job.alone.as_mut() {
+        alone.new_arcs = arcs.clone();
+    }
+    job.new_arcs = arcs.clone();
+    job
 }
 
 /// The findings that say a note of the planner again, at the first cut. The plan is
@@ -90,3 +99,7 @@ fn said(w: &Warning) -> Option<serde_json::Value> {
 #[cfg(test)]
 #[path = "new_arc_choice_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "new_arc_choice_sketch_tests.rs"]
+mod sketch_tests;

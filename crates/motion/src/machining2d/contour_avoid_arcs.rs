@@ -40,6 +40,7 @@ use super::ring::{Ring, dist};
 #[path = "contour_avoid_gap3.rs"]
 mod gap3;
 use gap3::{Cut, Items};
+use new_arcs::Beside;
 #[path = "contour_new_arc_corners.rs"]
 mod wall_corners;
 #[path = "contour_new_arcs.rs"]
@@ -139,6 +140,7 @@ fn chord(ax: f64, ay: f64, bx: f64, by: f64) -> [u64; 4] {
 }
 
 /// A new arc in the place of the moves `at..end`.
+#[derive(PartialEq)]
 struct Swap {
     at: usize,
     end: usize,
@@ -148,13 +150,14 @@ struct Swap {
 /// `path` with parts of the arcs in `rings` in place of runs of its lines, or
 /// `path` itself where there is no such run, where the result does not pass
 /// ([`passes`]), or where a job asks for the arcs later ([`new_arcs`]).
-pub(super) fn refit(path: Toolpath, rings: &RingArcs, p: &ContourParams, avoid: &AvoidSpec) -> Toolpath {
+pub(super) fn refit<'a>(path: Toolpath, rings: &RingArcs, p: &ContourParams, avoid: impl Into<Beside<'a>>) -> Toolpath {
+    let avoid = avoid.into();
     #[cfg(test)]
     rule_tests::GIVEN.set(Some(path.clone()));
-    if new_arcs::none_asked() {
+    if avoid.none_asked() {
         return path;
     }
-    let items = Items::of(avoid);
+    let items = Items::of(avoid.spec);
     let mut swaps = Vec::new();
     let mut at = 0;
     while at < path.moves.len() {
@@ -162,11 +165,10 @@ pub(super) fn refit(path: Toolpath, rings: &RingArcs, p: &ContourParams, avoid: 
         swaps.extend(arcs_on(&path.moves[at..end], at, rings, p, &items).unwrap_or_default());
         at = end.max(at + 1);
     }
-    if swaps.is_empty() {
-        return path;
+    if !swaps.is_empty() && !passes(&path, &splice(&path, &swaps), p, avoid.spec) {
+        swaps.clear();
     }
-    let next = splice(&path, &swaps);
-    if !passes(&path, &next, p, avoid) || new_arcs::keep(&path, &swaps) { path } else { next }
+    avoid.or_kept(path, &swaps)
 }
 
 /// Whether `next` keeps the rule of this file, and the verifier of the items passes its
