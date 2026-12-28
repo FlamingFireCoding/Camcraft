@@ -182,7 +182,7 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
     for seconds in [0.0, 0.5] {
         let [plain, stated] = [None, Some(RETRACT)].map(|r| [patterned(r, seconds, false), patterned(r, seconds, true)]);
         let one = holes_of(&path(&plain[0]));
-        let copy = one.iter().map(|h| super::hole_reader::Hole { xy: [h.xy[0] + PITCH, h.xy[1]], zs: h.zs.clone() });
+        let copy = one.iter().map(|h| super::hole_reader::Hole { xy: [h.xy[0] + PITCH, h.xy[1]], r: h.r, zs: h.zs.clone() });
         let both: Vec<_> = one.iter().cloned().chain(copy).collect();
         assert_eq!(both[1].xy, both[2].xy, "copy 2 starts on the axis that copy 1 ends on");
         let mut wrote = 0;

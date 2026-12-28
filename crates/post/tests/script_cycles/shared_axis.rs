@@ -125,7 +125,7 @@ fn run(stem: &str, text: &str) -> engine::PostOutput {
 
 /// The holes as the path cuts them.
 fn wanted(holes: &[At]) -> Vec<Hole> {
-    holes.iter().map(|&(kind, x, y, bottom)| Hole { xy: [x, y], zs: chain(kind, bottom).iter().filter(|(k, _)| *k != MoveKind::Rapid).map(|(_, z)| *z).collect() }).collect()
+    holes.iter().map(|&(kind, x, y, bottom)| Hole { xy: [x, y], r: R, zs: chain(kind, bottom).iter().filter(|(k, _)| *k != MoveKind::Rapid).map(|(_, z)| *z).collect() }).collect()
 }
 
 /// Post `holes` with every mill post, the retract plane at R and above it: no refusal, no

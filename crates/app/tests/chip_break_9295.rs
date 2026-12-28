@@ -18,6 +18,8 @@ mod common;
 mod cross_support;
 #[path = "chip_break_9295/coaxial.rs"]
 mod coaxial;
+#[path = "chip_break_9295/entry.rs"]
+mod entry;
 #[path = "chip_break_9295/grid.rs"]
 mod grid;
 #[path = "../../post/tests/script_cycles/hole_reader.rs"]
@@ -70,7 +72,7 @@ fn holes_of(t: &Toolpath) -> Vec<hole_reader::Hole> {
     cycles.sort_by_key(|c| c.first_move);
     let ends = cycles.iter().skip(1).map(|c| c.first_move).chain([t.moves.len()]);
     let cuts = |from: usize, to: usize| t.moves[from..to].iter().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.to.z).collect();
-    cycles.iter().zip(ends).map(|(c, end)| hole_reader::Hole { xy: [c.xy.x, c.xy.y], zs: cuts(c.first_move, end) }).collect()
+    cycles.iter().zip(ends).map(|(c, end)| hole_reader::Hole { xy: [c.xy.x, c.xy.y], r: c.r_z, zs: cuts(c.first_move, end) }).collect()
 }
 
 fn params_of(world: &World) -> OpParams {
