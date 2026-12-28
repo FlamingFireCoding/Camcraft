@@ -87,6 +87,49 @@ fn a_second_path_that_is_held_or_says_more_is_not_taken() {
 }
 
 #[test]
+fn a_finding_of_the_second_path_is_one_of_the_first_with_no_worse_number() {
+    use crate::verify::FallbackCause;
+    let steep = |at, deg, mm| Warning::RampTooSteep { at, deg, limit_deg: 5.0, mm };
+    let over = |at, measured_deg| Warning::EngagementExceeded { at, measured_deg, limit_deg: 40.0 };
+    let short = |depth_mm, flute_mm| Warning::FluteShort { at: 2, flute_mm, depth_mm };
+    let deep = |mm, limit_mm| Warning::PlungeTooDeep { at: 2, mm, limit_mm };
+    let back = |areas, cause| Warning::StrategyFallback { at: 2, areas, cause };
+    let left = |area_mm2| Warning::RestMaterialLeft { at: 2, area_mm2 };
+    let scallop = |mm, gate_mm| Warning::Scallop { at: 2, mm, gate_mm };
+    let hidden = |mm, x| Warning::BeyondReach { at: 2, mm, x, y: 0.0 };
+    // The finding of the first path, one that is better, and those that are worse or another one.
+    let rows = [
+        (over(9, 41.0), over(3, 40.5), vec![over(9, 70.0), Warning::EngagementExceeded { at: 9, measured_deg: 41.0, limit_deg: 30.0 }]),
+        (steep(9, 8.0, 1.0), steep(3, 7.0, 0.5), vec![steep(9, 8.1, 1.0), steep(9, 8.0, 1.1), steep(9, 8.1, 0.5)]),
+        (short(20.0, 15.0), short(19.0, 15.0), vec![short(21.0, 15.0), short(20.0, 14.0)]),
+        (deep(3.0, 2.0), deep(2.5, 2.0), vec![deep(3.1, 2.0), deep(3.0, 1.0)]),
+        (left(4.0), left(3.0), vec![left(4.1)]),
+        (scallop(0.05, 0.02), scallop(0.04, 0.02), vec![scallop(0.06, 0.02), scallop(0.05, 0.03)]),
+        (hidden(1.0, 5.0), hidden(0.5, 5.0), vec![hidden(1.1, 5.0), hidden(1.0, 6.0)]),
+        (back(2, FallbackCause::Adaptive), back(1, FallbackCause::Adaptive), vec![back(3, FallbackCause::Adaptive), back(2, FallbackCause::PassStart)]),
+        (Warning::EntryStandIn { at: 9, entries: 2 }, Warning::EntryStandIn { at: 3, entries: 1 }, vec![Warning::EntryStandIn { at: 9, entries: 3 }]),
+        (Warning::StandInDive { at: 9, dives: 2 }, Warning::StandInDive { at: 3, dives: 1 }, vec![Warning::StandInDive { at: 9, dives: 3 }]),
+        (Warning::PlungeIntoStock { at: 9 }, Warning::PlungeIntoStock { at: 3 }, vec![Warning::CarvesRoundRecess { at: 9 }]),
+        // A kind with no stated direction must be the same to the last field.
+        (Warning::GrooveThreadPattern { at: 9 }, Warning::GrooveThreadPattern { at: 9 }, vec![Warning::GrooveThreadPattern { at: 3 }]),
+    ];
+    for (first, good, bad) in rows {
+        assert!(!first.blocks_post(), "{first:?}: only these can stand on a path that the post takes");
+        assert!(no_worse(&[first], &[first]) && no_worse(&[first], &[good]) && no_worse(&[first], &[]), "{first:?} -> {good:?}");
+        assert!(!no_worse(&[first], &[first, good]), "{first:?}: one more of a kind");
+        for w in bad {
+            assert!(!no_worse(&[first], &[w]), "{first:?} -> {w:?}");
+        }
+    }
+    let many = [over(1, 70.0), over(2, 41.0)];
+    assert!(no_worse(&many, &[over(7, 41.0), over(8, 70.0)]) && no_worse(&many, &[over(7, 70.0), over(8, 41.0)]), "in any order");
+    assert!(!no_worse(&many, &[over(7, 42.0), over(8, 43.0)]), "one partner for each");
+    // The same through the choice itself.
+    assert!(takes(level((1.0, 0.0)), vec![Warning::EntryStandIn { at: 5, entries: 1 }]));
+    assert!(!takes(level((1.0, 0.0)), vec![Warning::EntryStandIn { at: 1, entries: 2 }]));
+}
+
+#[test]
 fn a_note_at_another_spot_is_no_new_note() {
     let with = |x: f64, notes: &[&str]| {
         let mut p = level((x, 0.0));
@@ -127,8 +170,35 @@ fn a_ball_nose_is_compared_with_its_own_shape() {
 #[test]
 fn a_wall_that_moves_less_than_the_tolerance_is_the_same_stock() {
     let on = level((0.0, 0.0));
-    for (x, same) in [(-0.005, true), (-0.009, true), (-0.03, false), (-0.1, false)] {
+    for (x, same) in [(-0.005, true), (-0.009, true), (-0.02, false), (-0.1, false)] {
         assert_eq!(same_stock(&on, &level((x, 0.0)), &tool(6.0)), same, "deeper into the wall by {x}");
         assert_eq!(same_stock(&level((x, 0.0)), &on, &tool(6.0)), same, "less off the wall by {x}");
+    }
+}
+
+#[test]
+fn a_straight_wall_that_moves_two_hundredths_is_seen() {
+    // The strip stands along X, or along Y: a grid along the axes can have no row in it.
+    let quarter = |mut p: Toolpath| {
+        for m in &mut p.moves {
+            (m.from.x, m.from.y, m.to.x, m.to.y) = (-m.from.y, m.from.x, -m.to.y, m.to.x);
+            if let Some(a) = &mut m.arc {
+                (a.center.x, a.center.y) = (-a.center.y, a.center.x);
+            }
+        }
+        p
+    };
+    let back = |y: f64| {
+        let mut p = level((3.0, 0.0));
+        assert!(p.moves[4].kind == MoveKind::Feed && p.moves[4].arc.is_none(), "the straight feed back");
+        (p.moves[4].from.y, p.moves[4].to.y) = (y, y);
+        p
+    };
+    for turn in [false, true] {
+        let at = |y: f64| if turn { quarter(back(y)) } else { back(y) };
+        for (y, same) in [(-0.009, true), (-0.02, false), (-0.05, false)] {
+            assert_eq!(same_stock(&at(0.0), &at(y), &tool(6.0)), same, "the wall cut {y} deeper, turned {turn}");
+            assert_eq!(same_stock(&at(y), &at(0.0), &tool(6.0)), same, "{y} left on the wall, turned {turn}");
+        }
     }
 }

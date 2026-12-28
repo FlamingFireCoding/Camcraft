@@ -92,21 +92,7 @@ const H: Boss = Boss { half: [22.257, 25.182], top: 6.0, zb: 4.473, n: 48, c: [0
 const LOST: [Job; 4] = [
     Job { boss: G, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::Waterline, step: 3.819, stepdown: 2.056, leave: 0.3, entry: Entry3D::Ramp, helix: 4.4, limit: Some(0.67) },
     Job { boss: G, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::Waterline, step: 3.8, stepdown: 1.4, leave: 0.4, entry: Entry3D::Ramp, helix: 4.4, limit: Some(0.5) },
-    Job {
-        boss: Boss { c: [1.301, 0.452], ..G },
-        over: 1.0,
-        from: TopOfModel,
-        d: 10.0,
-        corner: 0.0,
-        center_cutting: false,
-        strategy: PocketStrategy::OffsetRings,
-        step: 0.167,
-        stepdown: 1.865,
-        leave: 0.3,
-        entry: Entry3D::Ramp,
-        helix: 2.199,
-        limit: Some(0.31),
-    },
+    Job { boss: Boss { c: [1.301, 0.452], ..G }, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::OffsetRings, step: 0.167, stepdown: 1.865, leave: 0.3, entry: Entry3D::Ramp, helix: 2.199, limit: Some(0.31) },
     Job { boss: H, over: 2.0, from: TopOfStock, d: 8.0, corner: 0.8, center_cutting: false, strategy: PocketStrategy::Waterline, step: 2.801, stepdown: 1.55, leave: 0.0, entry: Entry3D::Arc, helix: 4.0, limit: Some(0.53) },
 ];
 
@@ -183,50 +169,56 @@ fn a_job_that_posts_keeps_its_first_plan() {
 const HELD: [Job; 3] = [
     Job {
         boss: Boss { half: [19.8, 18.0], top: 6.0, zb: 2.5, n: 48, c: [0.5, 0.1], r: 5.7 },
-        over: 1.0,
-        from: TopOfStock,
-        d: 10.0,
-        corner: 0.0,
         center_cutting: true,
-        strategy: PocketStrategy::OffsetRings,
         step: 0.27,
         stepdown: 1.7,
         leave: 0.3,
         entry: Entry3D::Helix,
         helix: 5.0,
         limit: Some(0.4),
+        ..RINGS
     },
     Job {
         boss: Boss { half: [16.1, 17.5], top: 6.0, zb: 2.1, n: 72, c: [0.0, -1.3], r: 7.1 },
         over: 0.0,
-        from: TopOfStock,
         d: 8.0,
-        corner: 0.0,
-        center_cutting: false,
-        strategy: PocketStrategy::OffsetRings,
-        step: 0.21,
         stepdown: 3.9,
         leave: 0.3,
-        entry: Entry3D::Arc,
         helix: 3.2,
         limit: Some(0.6),
+        ..RINGS
     },
-    Job {
-        boss: Boss { half: [18.7, 17.0], top: 6.0, zb: 2.8, n: 72, c: [-0.1, 0.0], r: 7.5 },
-        over: 1.0,
-        from: TopOfStock,
-        d: 10.0,
-        corner: 0.0,
-        center_cutting: false,
-        strategy: PocketStrategy::OffsetRings,
-        step: 0.21,
-        stepdown: 4.0,
-        leave: 0.0,
-        entry: Entry3D::Arc,
-        helix: 2.5,
-        limit: None,
-    },
+    RINGS,
 ];
+
+const RINGS: Job = Job {
+    boss: Boss { half: [18.7, 17.0], top: 6.0, zb: 2.8, n: 72, c: [-0.1, 0.0], r: 7.5 },
+    over: 1.0,
+    from: TopOfStock,
+    d: 10.0,
+    corner: 0.0,
+    center_cutting: false,
+    strategy: PocketStrategy::OffsetRings,
+    step: 0.21,
+    stepdown: 4.0,
+    leave: 0.0,
+    entry: Entry3D::Arc,
+    helix: 2.5,
+    limit: None,
+};
+
+/// A job held for a link across an arc, whose second plan is refused.
+const REFUSED: Job = Job {
+    boss: Boss { half: [17.2, 16.0], top: 6.0, zb: 3.2, n: 72, c: [-0.5, -1.3], r: 6.1 },
+    d: 8.0,
+    strategy: PocketStrategy::Waterline,
+    step: 2.32,
+    stepdown: 1.6,
+    entry: Entry3D::Ramp,
+    helix: 3.2,
+    limit: Some(0.4),
+    ..RINGS
+};
 
 #[test]
 fn a_job_held_for_a_link_across_an_arc_is_planned_off_it() {
@@ -276,6 +268,52 @@ fn a_member_of_a_pattern_folder_is_planned_off_the_arcs_too() {
     let (first, kept) = (first.expect("first"), kept.expect("kept"));
     assert!(crossed_arcs(&first.0, &first.1).is_some(), "held for a link across an arc: {:?}", first.1);
     assert!(!held(&kept.1), "{:?}", kept.1);
+}
+
+/// The plan of `job` with the arcs that are on this thread now.
+fn unguarded(mut job: GenJob) -> (Toolpath, Vec<Warning>) {
+    job.settle_prior();
+    v2::dispatch(job).expect("planned")
+}
+
+#[test]
+fn arcs_of_another_job_on_the_thread_change_no_plan() {
+    // A thread of the pool that waits in one job's second plan can take another job (`held_stock_piece` waits so). The arcs
+    // that would move this one are its own first path's.
+    let (held_job, _) = world(&HELD[0]);
+    let e = crate::model::find_by_name(&held_job, "P").expect("op");
+    let op = crate::model::operation_of(&held_job, &e).expect("operation");
+    let alone = || collect_job(&held_job, &op, "P").expect("collect");
+    let first = run_job(alone()).expect("first");
+    let arcs = crossed_arcs(&first.0, &first.1).expect("held for a link across an arc");
+    {
+        let _other = keep_off::Scope::install(arcs.clone());
+        assert!(unguarded(alone()) != first, "with no guard the arcs of the other job move the entry");
+        assert!(run_job(alone()).expect("planned") == first, "moves, notes and findings are those without the other job");
+    }
+    // A job that posts, with its second plan at hand.
+    let (posts, _) = world(&LOST[0]);
+    let kept = made(&posts).1.expect("kept");
+    let foreign: Vec<Move> = kept.0.moves.iter().filter(|m| m.arc.is_some()).chain(&arcs).copied().collect();
+    let _other = keep_off::Scope::install(foreign);
+    assert!(made(&posts).1.expect("kept") == kept);
+}
+
+#[test]
+fn a_second_plan_leaves_no_arcs_behind() {
+    let (next, _) = world(&HELD[0]);
+    let e = crate::model::find_by_name(&next, "P").expect("op");
+    let op = crate::model::operation_of(&next, &e).expect("operation");
+    // Not through the guard of `dispatch`: arcs that were left on the thread would move this plan.
+    let plan = || unguarded(collect_job(&next, &op, "P").expect("collect"));
+    let clean = plan();
+    for (what, j) in [("taken", HELD[1]), ("refused", REFUSED)] {
+        let (first, kept) = made(&world(&j).0);
+        let (first, kept) = (first.expect("first"), kept.expect("kept"));
+        assert!(crossed_arcs(&first.0, &first.1).is_some(), "{what}: a second plan is made");
+        assert_eq!(kept == first, what == "refused", "{what}");
+        assert!(plan() == clean, "after a second plan that was {what}");
+    }
 }
 
 /// The length of the straight feed of the first crossing.

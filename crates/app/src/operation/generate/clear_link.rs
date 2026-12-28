@@ -9,13 +9,13 @@
 //! the operation made again, with its dive spots and open sides kept off
 //! the arcs that were posted (`machining3d::keep_off`). The second path is
 //! taken only if it is better ([`better`]): the post takes it, it brings no
-//! finding and no note that the first one does not have (a note that names
-//! another spot is the same note), and it leaves the same stock. Else the first one stays, with its hold.
+//! finding and no note that the first one does not have (a finding at another
+//! move and a note that names another spot are the same ones, a worse number
+//! is not), and it leaves the same stock. Else the first one stays, with its
+//! hold.
 //!
 //! Provenance: our own design (the two runs of `member`, #9212, and the
 //! kept decision of `shadow`, #8351).
-
-use std::collections::HashMap;
 
 use super::*;
 use crate::cl::{Move, MoveKind};
@@ -26,6 +26,8 @@ use crate::tools::{Tool, ToolKind};
 
 /// Two heights (mm) nearer than this are one plane.
 const SAME_PLANE: f64 = 1e-6;
+/// The grid of the compare is turned by this angle (rad), so that no wall along X, Y or a common angle lies between two rows of it.
+const GRID_TURN: f64 = 0.33;
 /// Surfaces of the two paths nearer than this (mm) are the same stock: the verifier's own gouge tolerance.
 const SAME_STOCK: f64 = GOUGE_TOL;
 
@@ -58,10 +60,12 @@ pub(super) fn dispatch(mut job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenE
     let first = v2::dispatch(job)?;
     let Some(arcs) = crossed_arcs(&first.0, &first.1) else { return Ok(first) };
     camcraft_motion::cancel::check()?;
-    // The path is in the setup's frame; a turned work offset is planned in its own.
-    let _arcs = keep_off::Scope::install(match yaw { Some(yw) => yw.enter_moves(&arcs), None => arcs });
     again.settle_prior();
-    match v2::dispatch(*again) {
+    // The path is in the setup's frame; a turned work offset is planned in its own.
+    let scope = keep_off::Scope::install(match yaw { Some(yw) => yw.enter_moves(&arcs), None => arcs });
+    let second = v2::dispatch(*again);
+    drop(scope);
+    match second {
         Ok(second) if better(&first, &second, &tool) => Ok(second),
         Err(GenError::Cancelled) => Err(GenError::Cancelled),
         _ => Ok(first),
@@ -92,23 +96,60 @@ fn crossed_arcs(path: &Toolpath, warns: &[Warning]) -> Option<Vec<Move>> {
 
 /// Whether the `second` path of an operation is to be posted in place of the held `first` one.
 fn better(first: &(Toolpath, Vec<Warning>), second: &(Toolpath, Vec<Warning>), tool: &Tool) -> bool {
+    let notes = |p: &Toolpath| p.notes.iter().map(|n| no_place(n)).collect::<Vec<_>>();
     !second.1.iter().any(Warning::blocks_post)
-        && none_new(first.1.iter().map(std::mem::discriminant), second.1.iter().map(std::mem::discriminant))
-        && none_new(first.0.notes.iter().map(no_place), second.0.notes.iter().map(no_place))
+        && no_worse(&first.1, &second.1)
+        && paired(notes(&first.0), notes(&second.0), |a, b| a == b)
         && same_stock(&first.0, &second.0, tool)
 }
 
-/// Whether `second` has nothing that `first` does not have at least as many times.
-fn none_new<T: std::hash::Hash + Eq>(first: impl Iterator<Item = T>, second: impl Iterator<Item = T>) -> bool {
-    let mut left: HashMap<T, usize> = HashMap::new();
-    for t in first {
-        *left.entry(t).or_default() += 1;
-    }
-    second.into_iter().all(|t| left.get_mut(&t).is_some_and(|n| n.checked_sub(1).map(|less| *n = less).is_some()))
+/// Whether each of `second` has a partner of its own in `first` that it `fits`; the first partner that fits is taken.
+fn paired<T>(mut first: Vec<T>, second: Vec<T>, fits: impl Fn(&T, &T) -> bool) -> bool {
+    second.iter().all(|s| first.iter().position(|f| fits(f, s)).map(|k| first.remove(k)).is_some())
+}
+
+/// Whether each finding of `second` is one of `first`, at any move, with no number that is worse.
+fn no_worse(first: &[Warning], second: &[Warning]) -> bool {
+    let mut readings: Vec<_> = first.iter().map(reading).collect();
+    // The least number that fits is taken, so that a larger one is left for a larger one.
+    readings.sort_by(|(_, a), (_, b)| (a[0] + a[1]).total_cmp(&(b[0] + b[1])));
+    paired(readings, second.iter().map(reading).collect(), |(kind, a), (other, b)| kind == other && b[0] <= a[0] && b[1] <= a[1])
+}
+
+/// `w` without its move and its measured numbers, and those numbers: more is worse.
+fn reading(w: &Warning) -> (Warning, [f64; 2]) {
+    use std::mem::take;
+    let mut w = *w;
+    let measured = match &mut w {
+        Warning::Scallop { at, mm: n, .. }
+        | Warning::BeyondReach { at, mm: n, .. }
+        | Warning::FluteShort { at, depth_mm: n, .. }
+        | Warning::PlungeTooDeep { at, mm: n, .. }
+        | Warning::EngagementExceeded { at, measured_deg: n, .. }
+        | Warning::RestMaterialLeft { at, area_mm2: n } => {
+            *at = 0;
+            [take(n), 0.0]
+        }
+        Warning::RampTooSteep { at, deg, mm, .. } => {
+            *at = 0;
+            [take(deg), take(mm)]
+        }
+        Warning::StrategyFallback { at, areas: n, .. } | Warning::EntryStandIn { at, entries: n } | Warning::StandInDive { at, dives: n } => {
+            *at = 0;
+            [take(n) as f64, 0.0]
+        }
+        Warning::PlungeIntoStock { at } | Warning::EntryNotRecommended { at, .. } => {
+            *at = 0;
+            [0.0; 2]
+        }
+        // Any other kind must be the same to the last field.
+        _ => [0.0; 2],
+    };
+    (w, measured)
 }
 
 /// `note` with each place "(x, y)" of it left out: a dive that stands at another spot for the same reason says nothing new.
-fn no_place(note: &String) -> String {
+fn no_place(note: &str) -> String {
     let place = |at: &str| at.split_once(", ").is_some_and(|(x, y)| x.parse::<f64>().is_ok() && y.parse::<f64>().is_ok());
     let mut parts = note.split('(');
     let first = parts.next().unwrap_or_default().to_owned();
@@ -120,8 +161,22 @@ fn no_place(note: &String) -> String {
 
 /// Whether the two paths leave the same stock under the cuts that only one of them has: nothing deeper, nothing left. The
 /// tool stands upright, so where every column is the same the cutter was no nearer to anything either.
+///
+/// The columns stand 1/32 of the tool radius apart (0.09 mm for a 6 mm tool; wider only where the cuts span over 1000 of
+/// them). What lies between columns is not seen: a difference of less than about one cell in area, for example a strip
+/// 0.02 mm wide and under 0.5 mm long.
 fn same_stock(first: &Toolpath, second: &Toolpath, tool: &Tool) -> bool {
-    let cuts = |p: &Toolpath| p.moves.iter().filter(|m| m.kind != MoveKind::Rapid).copied().collect::<Vec<Move>>();
+    let (sin, cos) = GRID_TURN.sin_cos();
+    let turned = |x: &mut f64, y: &mut f64| (*x, *y) = (*x * cos - *y * sin, *x * sin + *y * cos);
+    let turn = |mut m: Move| {
+        turned(&mut m.from.x, &mut m.from.y);
+        turned(&mut m.to.x, &mut m.to.y);
+        if let Some(arc) = &mut m.arc {
+            turned(&mut arc.center.x, &mut arc.center.y);
+        }
+        m
+    };
+    let cuts = |p: &Toolpath| p.moves.iter().filter(|m| m.kind != MoveKind::Rapid).copied().map(turn).collect::<Vec<Move>>();
     let (a, b) = (cuts(first), cuts(second));
     let only: Vec<&Move> = only_in(&a, &b).chain(only_in(&b, &a)).collect();
     if only.is_empty() {

@@ -115,3 +115,14 @@ fn a_scope_ends_with_its_drop_and_gives_the_outer_one_back() {
     drop(outer);
     assert!(clears(d, e, -1.0));
 }
+
+#[test]
+fn a_panic_under_a_scope_leaves_no_arcs_behind() {
+    let (d, e) = (Point2::new(2.3, 0.5), E);
+    let unwound = std::panic::catch_unwind(|| {
+        let _arcs = Scope::install(bow(-1.0));
+        assert!(!clears(d, e, -1.0));
+        panic!("a generator panics");
+    });
+    assert!(unwound.is_err() && clears(d, e, -1.0));
+}

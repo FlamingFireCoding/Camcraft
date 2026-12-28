@@ -11,12 +11,25 @@ ladder ask them:
 - `along_pass` keeps no dive spot whose link back to the pass start crosses one;
 - `reentry::open_side` keeps no open side whose feed in crosses one.
 
-The second path is posted only if it is better: the post takes it, it has no
-finding and no note that the first one does not have, and it leaves the same
-stock (columns compared under every cut that only one of the paths has, within
-the verifier's 0.01 mm in Z and in XY). A note that names another spot for the
-same dive is the same note. Else the first path stays, with its hold. A cancel
-is asked between the two plans.
+The second path is posted only if it is better. Else the first path stays, with
+its hold. Better means all of these:
+
+- the post takes it;
+- each finding of it is one of the first path, at any move, with the same limits
+  and no number that is worse (an engagement of 70 degrees is no partner of one
+  of 41). Where it is not certain which way is worse, the finding must be equal;
+- each note of it is one of the first path. Only the places "(x, y)" are left out
+  of the compare: the same dive at another spot is the same note. Another word,
+  another number or one more note of a kind is a new note;
+- it leaves the same stock within the verifier's 0.01 mm, in Z and in XY, under
+  every cut that only one of the paths has. The columns stand 1/32 of the tool
+  radius apart (0.09 mm for a 6 mm tool), on a grid that is turned by 0.33 rad so
+  that no straight wall lies between two rows. A difference of less than about one
+  cell in area is not seen, for example a strip 0.02 mm wide and under 0.5 mm long.
+
+A cancel is asked between the two plans. The arcs belong to one plan on one
+thread: every job starts with none, also a job that a thread of the pool takes
+while it waits inside another one.
 
 This is one place for every way to generate (GUI, batch, script, MCP): the
 second reading of the inputs is made in `collect_generating`, beside those of
@@ -51,8 +64,8 @@ arc of that pass: `verify` read a Crossing and held the post. The spot is now
   its hold stay.
 - Multi-Axis Rough and Rotary Offset run the same ladder. The verifier's crossing
   law does not read their modes, so they are never held for this and keep `main`'s
-  path. The first form asked the arcs in these two kinds as well, and changed none
-  of their paths.
+  path. No link of theirs across an arc was found in random jobs; the first form
+  moved an entry in a few of them all the same.
 
 **Cache stamp.** None. No path that posts is changed, so no cached `Ok` path is
 stale. A saved held path stays held, which is the safe side, until the operation
