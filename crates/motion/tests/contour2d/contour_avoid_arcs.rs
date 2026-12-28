@@ -1,14 +1,15 @@
-//! #8664: beside a "Do not touch" item, arcs are fitted again on the chords of
-//! an arc that touches the keep-out. The piece's ends lie on the keep-out, so
-//! the arc there touches it. Each level of a bowed wall was posted as 153 lines
-//! at first, and still as 78 lines since #8600 kept the arcs that are clear.
+//! #8664: beside a "Do not touch" item, the arcs that the wall has without the
+//! item come back on the chords of an arc that touches the keep-out. The piece's
+//! ends lie on the keep-out, so the arc there touches it. Each level of a bowed
+//! wall was posted as 153 lines at first, and still as 78 lines since #8600 kept
+//! the arcs that are clear.
 //!
 //! The input of the issue's review: Inside, a plate 60 mm wide whose lower
 //! side bows out with R40, conventional, 2 tabs, blend radius 3, no lead,
 //! and an item on the bowed wall through all levels.
 //!
-//! Gate map (#8664): covers camcraft_motion::machining2d (contour_avoid_clip,
-//! contour_avoid_arcs, contour_avoid_gap3, contour_avoid_piece).
+//! Gate map (#8664): covers camcraft_motion::machining2d (contour_avoid_arcs,
+//! contour_avoid_gap3, contour_avoid, contour_avoid_piece, contour_avoid_emit).
 //! Provenance: the input of issue #8664, our own test; no vendor material.
 
 use camcraft_motion::cl::{MoveKind, Toolpath};

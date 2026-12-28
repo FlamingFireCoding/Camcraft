@@ -1,8 +1,8 @@
-//! #8738 (Fixes #8664): beside two "Do not touch" items, an arc fitted again
-//! on the chords of a piece must not come nearer to either item than main's
-//! path did. Item A cuts a faceted ring; item B sits 0.2 mm clear of its
-//! keep-out on the far side. With one floor for both, the arcs beside B were
-//! held to A's least gap (about 0) and bowed up to the tolerance toward B.
+//! #8738 (Fixes #8664): beside two "Do not touch" items, a new arc on the
+//! chords of a piece must not come nearer to either item than main's path
+//! did. Item A cuts a faceted ring; item B sits 0.2 mm clear of its keep-out
+//! on the far side. With one least gap for both, the arcs beside B were held
+//! to A's gap (about 0) and bowed up to the tolerance toward B.
 //!
 //! Input: circle R25 at 128 facets, Outside, 6 mm flat, clearance 1,
 //! tolerance 0.01, no lead, Top 10, Bottom 0, stepdown 4, both items
@@ -10,17 +10,16 @@
 //! an arc that is clear stays), measured with the same exact clearance below:
 //! - "review": the item corners of the #8738 pre-review, climb, no blend,
 //!   no tabs. Main posts 377 moves with 6 arcs; B's least clearance is
-//!   1.199998 mm, and was 1.193306 mm with one floor for both.
+//!   1.199998 mm, and was 1.193306 mm with one gap for both.
 //! - "cut": a pair from our own probe (full precision: rounding moves it),
 //!   conventional, 2 tabs, blend R3. Main posts 272 moves with 7 arcs, and one
 //!   of those arcs is beside B: its least clearance is 1.193278 mm.
 //!
-//! A second pin holds the per-Z rebuild of each item's keep-out: an item
-//! whose top is under the first level has no keep-out there, so a keep-out
-//! per item kept from the first level leaves it with no floor below.
+//! A second pin has an item whose top is under the first level: it must count
+//! on the levels below, too.
 //!
 //! Gate map (#8738): covers camcraft_motion::machining2d (contour_avoid_arcs,
-//! contour_avoid_gap3, contour_avoid_clip, contour_avoid_piece, contour_avoid_emit).
+//! contour_avoid_gap3, contour_avoid, contour_avoid_piece, contour_avoid_emit).
 //! Provenance: the input of the #8738 pre-review and our own probe; no vendor material.
 
 use std::f64::consts::TAU;
@@ -34,9 +33,9 @@ use camcraft_motion::machining2d::{ContourParams, Lead, Side, contour_avoid};
 use camcraft_motion::tools::ToolGeom;
 use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter};
 
-const R: f64 = 3.0;
+pub(super) const R: f64 = 3.0;
 
-type Quad = [(f64, f64); 4];
+pub(super) type Quad = [(f64, f64); 4];
 
 const REVIEW: (Quad, Quad) = (
     [(-30.784, -3.868), (-30.101, -7.809), (-34.042, -8.493), (-34.726, -4.552)],
@@ -58,7 +57,7 @@ const CUT: (Quad, Quad) = (
 );
 
 /// The corners of `q`, counter-clockwise (the prism's faces then point out).
-fn quad(q: Quad) -> Vec<Point2> {
+pub(super) fn quad(q: Quad) -> Vec<Point2> {
     let mut pts: Vec<Point2> = q.iter().map(|&(x, y)| Point2::new(x, y)).collect();
     let area: f64 = (0..4).map(|k| pts[k].x * pts[(k + 1) % 4].y - pts[(k + 1) % 4].x * pts[k].y).sum();
     if area < 0.0 {
@@ -67,21 +66,14 @@ fn quad(q: Quad) -> Vec<Point2> {
     pts
 }
 
-/// The prism over the quad `q` from Z -5 to `top`.
-fn prism(q: &[Point2], top: f64) -> Vec<Triangle> {
-    let b = |k: usize| Point3::new(q[k % 4].x, q[k % 4].y, -5.0);
-    let t = |k: usize| Point3::new(q[k % 4].x, q[k % 4].y, top);
-    let mut v = vec![
-        Triangle::new(b(0), b(2), b(1)),
-        Triangle::new(b(0), b(3), b(2)),
-        Triangle::new(t(0), t(1), t(2)),
-        Triangle::new(t(0), t(2), t(3)),
-    ];
-    for k in 0..4 {
-        v.push(Triangle::new(b(k), b(k + 1), t(k + 1)));
-        v.push(Triangle::new(b(k), t(k + 1), t(k)));
-    }
-    v
+/// The prism over the convex `q` (counter-clockwise) from Z `bottom` to `top`.
+pub(super) fn prism(q: &[Point2], bottom: f64, top: f64) -> Vec<Triangle> {
+    let n = q.len();
+    let b = |k: usize| Point3::new(q[k % n].x, q[k % n].y, bottom);
+    let t = |k: usize| Point3::new(q[k % n].x, q[k % n].y, top);
+    let caps = (1..n - 1).flat_map(|k| [Triangle::new(b(0), b(k + 1), b(k)), Triangle::new(t(0), t(k), t(k + 1))]);
+    let sides = (0..n).flat_map(|k| [Triangle::new(b(k), b(k + 1), t(k + 1)), Triangle::new(b(k), t(k + 1), t(k))]);
+    caps.chain(sides).collect()
 }
 
 fn inside(p: &[Point2], q: Point2) -> bool {
@@ -102,13 +94,13 @@ fn pt_seg(p: Point2, a: Point2, b: Point2) -> f64 {
 }
 
 /// The XY gap of the segment `a`-`b` to the quad: 0 where they meet.
-fn seg_gap(a: Point2, b: Point2, q: &[Point2]) -> f64 {
+pub(super) fn seg_gap(a: Point2, b: Point2, q: &[Point2]) -> f64 {
     if inside(q, a) || inside(q, b) {
         return 0.0;
     }
     let o = |p: Point2, s: Point2, r: Point2| (s.x - p.x) * (r.y - p.y) - (s.y - p.y) * (r.x - p.x);
-    (0..4)
-        .map(|k| (q[k], q[(k + 1) % 4]))
+    (0..q.len())
+        .map(|k| (q[k], q[(k + 1) % q.len()]))
         .map(|(c, d)| {
             if o(a, b, c) * o(a, b, d) < 0.0 && o(c, d, a) * o(c, d, b) < 0.0 {
                 0.0
@@ -121,7 +113,7 @@ fn seg_gap(a: Point2, b: Point2, q: &[Point2]) -> f64 {
 
 /// The XY gap of an arc to the quad: sampled every 0.01 mm, each local
 /// least refined by a ternary search (the gap along the arc is smooth).
-fn arc_gap(from: Point2, to: Point2, c: Point2, ccw: bool, q: &[Point2]) -> f64 {
+pub(super) fn arc_gap(from: Point2, to: Point2, c: Point2, ccw: bool, q: &[Point2]) -> f64 {
     let r = (from.x - c.x).hypot(from.y - c.y);
     let a0 = (from.y - c.y).atan2(from.x - c.x);
     let dir = if ccw { 1.0 } else { -1.0 };
@@ -169,7 +161,7 @@ fn clearance_of(t: &Toolpath, q: &[Point2], keep: impl Fn(&&Move) -> bool) -> f6
         - R
 }
 
-fn params(climb: bool, tabs: u32, blend: bool) -> ContourParams {
+pub(super) fn params(climb: bool, tabs: u32, blend: bool) -> ContourParams {
     ContourParams {
         tool_diameter: 2.0 * R,
         stock_to_leave: 0.0,
@@ -215,7 +207,7 @@ fn an_arc_beside_a_second_item_comes_no_nearer_to_it_than_main() {
         let avoid = AvoidSpec {
             items: [("A", &a), ("B", &b)]
                 .into_iter()
-                .map(|(label, q)| AvoidItem { label: label.into(), tris: prism(q, 20.0), edges: vec![] })
+                .map(|(label, q)| AvoidItem { label: label.into(), tris: prism(q, -5.0, 20.0), edges: vec![] })
                 .collect(),
             cutter: Cutter::flat(&ToolGeom {
                 radius: R,
@@ -258,12 +250,12 @@ fn rounded(h: f64, r: f64, n: usize) -> Vec<Point2> {
 /// (Z -5..4) sits in the web with its face 1.03 mm (clearance 1 + 0.03)
 /// clear of the tool on one flat facet of the ring. Main's own arcs there
 /// keep 1.025898 mm from it on Z2 and 1.025407 mm on Z0, and at Z6 B has no
-/// keep-out. Each item's keep-out must be built again on Z2 and Z0: with the
-/// ones of Z6 (only A) kept below, the arcs beside B have no floor of B.
+/// keep-out. The items of Z6 (only A) must not stand for the ones of the
+/// levels below: an arc beside B was then held to no gap to B.
 /// Corners: the pre-review's probe input `hole v0 Inside pos6 partial z4`,
 /// at full precision.
 #[test]
-fn an_item_under_the_first_level_keeps_its_own_floor_below_it() {
+fn an_item_under_the_first_level_is_no_nearer_below_it_than_on_main() {
     const A: Quad = [
         (-28.032514597865926, 7.854723419231056),
         (-29.125927750818803, 1.955193973847327),
@@ -286,8 +278,8 @@ fn an_item_under_the_first_level_keeps_its_own_floor_below_it() {
     let (a, b) = (quad(A), quad(B));
     let avoid = AvoidSpec {
         items: vec![
-            AvoidItem { label: "A".into(), tris: prism(&a, 20.0), edges: vec![] },
-            AvoidItem { label: "B".into(), tris: prism(&b, 4.0), edges: vec![] },
+            AvoidItem { label: "A".into(), tris: prism(&a, -5.0, 20.0), edges: vec![] },
+            AvoidItem { label: "B".into(), tris: prism(&b, -5.0, 4.0), edges: vec![] },
         ],
         cutter: Cutter::flat(&ToolGeom {
             radius: R,

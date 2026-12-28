@@ -14,6 +14,7 @@ mod contour_arc_not_centre;
 mod contour_auto_side;
 mod contour_avoid_arcs;
 mod contour_avoid_arcs_items;
+mod contour_avoid_arcs_path;
 mod contour_blend_arc;
 mod contour_blend_pair;
 mod contour_blend_ramp;

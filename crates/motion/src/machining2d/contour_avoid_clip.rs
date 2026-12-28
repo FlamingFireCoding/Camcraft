@@ -9,7 +9,6 @@ use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::{Point2, Region};
 
 use super::arcs::{Seg, fit_arcs_sided};
-use super::contour_avoid_arcs::{ItemKeepouts, refit_chords};
 use super::contour_entry::flatten;
 use super::face::GenError;
 use super::fillet::Legal;
@@ -248,16 +247,12 @@ pub(super) fn segs_clear_of(from: Point2, segs: &[Seg], ko: &Region) -> bool {
 
 /// Fit arcs on `poly` and keep each one that stays outside `ko_cut`. The others
 /// run through the points of `poly` (#8600: one arc at the item does not turn
-/// the corners elsewhere on the piece into short lines). Then arcs are fitted
-/// again on the chords that this leaves, away from each item of `avoid`
-/// (#8664, [`refit_chords`]). `ko_items`: the parts of `ko_cut` per item, built
-/// only here.
+/// the corners elsewhere on the piece into short lines).
 pub(super) fn safe_walk(
     poly: &[Point2],
     p: &ContourParams,
     legal_cut: &Legal,
     ko_cut: &Region,
-    (avoid, ko_items): (&AvoidSpec, &mut ItemKeepouts),
 ) -> Vec<Seg> {
     let walk = fit_arcs_sided(poly, p.tolerance, legal_cut.air_left);
     if poly.len() < 2 {
@@ -266,9 +261,7 @@ pub(super) fn safe_walk(
     if segs_clear_of(poly[0], &walk, ko_cut) {
         return walk;
     }
-    let kept = clear_arcs(poly, walk, ko_cut).unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())]);
-    let refit = ko_items.get(avoid).and_then(|parts| refit_chords(poly[0], &kept, ko_cut, parts, p.tolerance, legal_cut.air_left));
-    refit.unwrap_or(kept)
+    clear_arcs(poly, walk, ko_cut).unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())])
 }
 
 /// `walk`, a fit of `poly`, with its arcs that touch `ko_cut` as the points of

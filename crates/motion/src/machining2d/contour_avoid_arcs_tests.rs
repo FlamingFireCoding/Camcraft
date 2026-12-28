@@ -1,323 +1,255 @@
-//! Unit pins of `contour_avoid_arcs` (#8664): the far chords of a cut piece
-//! become arcs, a new arc keeps the margin over the walk's least gap to each
-//! item's own keep-out (#8738), an arc that dips into the keep-out goes to its
-//! chords, and the arcs of the walk stay. Each gap is sampled here
-//! independently of the exact gap under test.
+//! Unit pins of `contour_avoid_arcs` (#8664, #8738): which result breaks the
+//! rule, where a cut ends, which arc a line has without the items, which part of
+//! it a run of lines takes, and when the path stays as it was.
 //! Provenance: our own test geometry; no vendor material.
 
-use std::f64::consts::FRAC_PI_2;
-
+use super::super::contour::{Lead, Side};
 use super::*;
-use crate::geo2d::Loop;
+use crate::cl::{CompSide, CompSpan};
+use crate::entry::Entry3D;
+use crate::geometry::Triangle;
+use crate::links::Links;
+use crate::tools::ToolGeom;
+use camcraft_sim::verify::{AvoidItem, Cutter};
 
-const TOL: f64 = 0.01;
-
-fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
-    let pts = vec![
-        Point2::new(x0, y0),
-        Point2::new(x1, y0),
-        Point2::new(x1, y1),
-        Point2::new(x0, y1),
-    ];
-    Region::new(vec![Loop::new(pts).expect("loop")]).expect("region")
-}
-
-/// `n + 1` points on the circle about `c` of radius `r`, from `a0` to `a1` (radians).
-fn arc_pts(c: Point2, r: f64, a0: f64, a1: f64, n: usize) -> Vec<Point2> {
-    (0..=n)
-        .map(|k| a0 + (a1 - a0) * k as f64 / n as f64)
-        .map(|a| Point2::new(c.x + r * a.cos(), c.y + r * a.sin()))
-        .collect()
-}
-
-/// The walk of `poly` along its chords only.
-fn chords(poly: &[Point2]) -> Vec<Seg> {
-    vec![Seg::Line(poly[1..].to_vec())]
-}
-
-/// The gap of a point to the edges of `ko`, by brute force.
-fn gap(q: Point2, ko: &Region) -> f64 {
-    edges(ko)
-        .map(|(c, d)| pt_seg(q, c, d))
-        .fold(f64::INFINITY, f64::min)
-}
-
-/// Walk `segs` from `from` and give the least sampled gap of each arc
-/// (0.1 µm steps) to `ko`, checking that the walk ends on `end`.
-fn arc_gaps(from: Point2, segs: &[Seg], ko: &Region, end: Point2) -> Vec<f64> {
-    let mut at = from;
-    let mut out = Vec::new();
-    for s in segs {
-        match s {
-            Seg::Line(qs) => at = *qs.last().expect("a line has points"),
-            Seg::Arc { center, ccw, to } => {
-                let rad = dist(at, *center);
-                let a0 = (at.y - center.y).atan2(at.x - center.x);
-                let a1 = (to.y - center.y).atan2(to.x - center.x);
-                let dir = if *ccw { 1.0 } else { -1.0 };
-                let sweep = (dir * (a1 - a0)).rem_euclid(TAU);
-                let n = ((sweep * rad / 1e-4).ceil() as usize).max(8);
-                let g = (0..=n)
-                    .map(|k| a0 + dir * sweep * k as f64 / n as f64)
-                    .map(|a| {
-                        gap(
-                            Point2::new(center.x + rad * a.cos(), center.y + rad * a.sin()),
-                            ko,
-                        )
-                    })
-                    .fold(f64::INFINITY, f64::min);
-                out.push(g);
-                at = *to;
-            }
-        }
-    }
-    assert_eq!(at, end, "the walk ends on the piece's last vertex");
-    out
-}
-
-#[test]
-fn a_circle_piece_cut_by_a_keep_out_keeps_its_far_arcs() {
-    // A ring of R5 cut at angle 0 by a keep-out on its rim: the piece
-    // runs from 10° to 350°, both ends 0.37 mm from the keep-out.
-    let ko = rect(4.5, -0.5, 6.0, 0.5);
-    let poly = arc_pts(
-        Point2::new(0.0, 0.0),
-        5.0,
-        10f64.to_radians(),
-        350f64.to_radians(),
-        340,
-    );
-    for air_left in [Some(true), Some(false), None] {
-        let walk =
-            refit(poly[0], &chords(&poly), &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left, &|_, _| true).expect("the walk follows the piece");
-        let gaps = arc_gaps(poly[0], &walk, &ko, poly[poly.len() - 1]);
-        assert!(
-            gaps.len() >= 2,
-            "{air_left:?}: the far rim stays arcs, got {walk:?}"
-        );
-        let lines: usize = walk
-            .iter()
-            .map(|s| if let Seg::Line(q) = s { q.len() } else { 0 })
-            .sum();
-        assert!(
-            lines <= 20,
-            "{air_left:?}: only the chords beside the keep-out stay lines, got {lines}"
-        );
+pub(super) fn params(tol: f64) -> ContourParams {
+    ContourParams {
+        tool_diameter: 6.0,
+        stock_to_leave: 0.0,
+        clearance_z: 15.0,
+        retract_z: 12.0,
+        top_z: 10.0,
+        bottom_z: 0.0,
+        stepdown: 5.0,
+        feed: 800.0,
+        plunge_feed: 200.0,
+        climb: true,
+        side: Side::Outside,
+        lead: Lead::None,
+        tolerance: tol,
+        tab_count: 0,
+        tab_width: 4.0,
+        tab_height: 2.0,
+        entry: Entry3D::Plunge,
+        helix_radius: 1.0,
+        blend_turns: false,
+        blend_radius: None,
+        links: Links::PLANAR,
+        picks: Default::default(),
+        stock_footprint: None,
+        stock_solid: None,
     }
 }
 
-#[test]
-fn a_kept_arc_stays_the_margin_further_than_the_nearest_chord() {
-    // A wide arc that sags to 0.03 mm over a keep-out below it: the
-    // chords near the bottom stay lines, and each kept arc keeps the
-    // piece's least chord gap plus the margin.
-    let ko = rect(-20.0, -10.0, 20.0, 0.0);
-    let r = 60.0;
-    let c = Point2::new(0.0, r + 0.03);
-    let poly = arc_pts(c, r, 235f64.to_radians(), 305f64.to_radians(), 700);
-    let least = chain_gap(&poly, &ko);
-    assert!(
-        (least - 0.03).abs() < 1e-3,
-        "the chain's least gap is the sag, got {least}"
-    );
-    for air_left in [Some(true), Some(false), None] {
-        let walk =
-            refit(poly[0], &chords(&poly), &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left, &|_, _| true).expect("the walk follows the piece");
-        let gaps = arc_gaps(poly[0], &walk, &ko, poly[poly.len() - 1]);
-        assert!(!gaps.is_empty(), "{air_left:?}: the far ends stay arcs");
-        for g in gaps {
-            assert!(
-                g >= least + 0.05 - 1e-6,
-                "{air_left:?}: an arc {g} mm from the keep-out, least chord {least}"
-            );
-        }
-        // "Near" holds the tolerance too: each chord under a kept arc
-        // clears the keep-out by the floor plus the tolerance (the keep-out
-        // is flat, so a chord's gap is that of its lower end).
-        for g in arc_chord_gaps(&poly, &walk, &ko) {
-            assert!(
-                g >= least + 0.05 + TOL - 1e-9,
-                "{air_left:?}: a chord {g} mm from the keep-out lies under a kept arc"
-            );
-        }
-    }
+/// An upright box from `lo` to `hi`.
+pub(super) fn block(lo: [f64; 3], hi: [f64; 3]) -> AvoidItem {
+    let v = |i: usize| Point3::new([lo[0], hi[0]][i & 1], [lo[1], hi[1]][(i >> 1) & 1], [lo[2], hi[2]][(i >> 2) & 1]);
+    let quads = [[4, 5, 7, 6], [0, 2, 3, 1], [0, 1, 5, 4], [2, 6, 7, 3], [1, 3, 7, 5], [2, 0, 4, 6]];
+    let tris = quads.iter().flat_map(|q| [Triangle::new(v(q[0]), v(q[1]), v(q[2])), Triangle::new(v(q[0]), v(q[2]), v(q[3]))]).collect();
+    AvoidItem { label: "item".into(), tris, edges: vec![] }
 }
 
-/// The least vertex gap of the chords under each arc of `walk` on `poly`.
-fn arc_chord_gaps(poly: &[Point2], walk: &[Seg], ko: &Region) -> Vec<f64> {
-    let mut i = 0usize;
-    let mut out = Vec::new();
-    for s in walk {
-        let to = match s {
-            Seg::Line(qs) => *qs.last().expect("a line has points"),
-            Seg::Arc { to, .. } => *to,
-        };
-        let j = (i + 1..poly.len()).find(|&k| poly[k] == to).expect("on the piece");
-        if matches!(s, Seg::Arc { .. }) {
-            out.push(poly[i..=j].iter().map(|&q| gap(q, ko)).fold(f64::INFINITY, f64::min));
-        }
-        i = j;
-    }
-    out
+pub(super) fn spec(items: Vec<AvoidItem>) -> AvoidSpec {
+    let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 15.0, shank_radius: 3.0, shank_len: 30.0, holder_radius: 16.0, holder_len: 35.0 };
+    AvoidSpec { items, cutter: Cutter::flat(&tool), clearance: 1.0 }
+}
+
+/// `n + 1` points clockwise on the circle R25 about zero, from the angle `a` on in
+/// steps of 1/128 turn.
+fn round(a: f64, n: usize) -> Vec<Point2> {
+    (0..=n).map(|k| a - TAU * k as f64 / 128.0).map(|a| Point2::new(25.0 * a.cos(), 25.0 * a.sin())).collect()
+}
+
+fn feed(a: Point2, b: Point2, z: f64) -> Move {
+    Move::new(MoveKind::Feed, Point3::new(a.x, a.y, z), Point3::new(b.x, b.y, z), Some(800.0))
+}
+
+/// A plunge to the first of `pts`, a line to each other one at `z`, and a retract.
+fn cut(pts: &[Point2], z: f64) -> Toolpath {
+    let (a, b) = (pts[0], pts[pts.len() - 1]);
+    let mut moves = vec![Move::new(MoveKind::Plunge, Point3::new(a.x, a.y, 15.0), Point3::new(a.x, a.y, z), Some(200.0))];
+    moves.extend(pts.windows(2).map(|w| feed(w[0], w[1], z)));
+    moves.push(Move::new(MoveKind::Rapid, Point3::new(b.x, b.y, z), Point3::new(b.x, b.y, 15.0), None));
+    Toolpath::new(moves)
+}
+
+/// The arcs of the whole ring R25 on the level `z`.
+fn rings(z: f64, p: &ContourParams) -> RingArcs {
+    let mut rings = RingArcs::default();
+    rings.read(z, &round(0.0, 128), p);
+    rings
+}
+
+fn arcs(t: &Toolpath) -> Vec<Move> {
+    t.moves.iter().filter(|m| m.arc.is_some()).copied().collect()
 }
 
 #[test]
-fn an_arc_that_dips_into_or_near_the_keep_out_goes_to_its_chords() {
-    // Three points on R10 from 60° to 120°: the arc bows 0.34 mm past
-    // its first chord, into a keep-out that the chords clear by 0.18 mm.
-    let c = Point2::new(0.0, -10.0);
-    let poly = arc_pts(c, 10.0, 60f64.to_radians(), 120f64.to_radians(), 2);
-    let ko = rect(2.4, -0.45, 2.8, -0.2);
-    assert!(
-        chain_gap(&poly, &ko) > 0.15,
-        "the chords clear the keep-out"
-    );
-    let walk = [Seg::Arc {
-        center: c,
-        ccw: true,
-        to: poly[2],
-    }];
-    assert_eq!(
-        keep_arcs(&poly, &walk, &ko, (std::slice::from_ref(&ko), &[0.0]), &|_, _| true),
-        Some(vec![Seg::Line(poly[1..].to_vec())])
-    );
-    let far = rect(-1.0, 20.0, 1.0, 25.0);
-    assert_eq!(
-        keep_arcs(&poly, &walk, &far, (std::slice::from_ref(&far), &[0.0]), &|_, _| false),
-        Some(vec![Seg::Line(poly[1..].to_vec())]),
-        "an arc that fails the 3D test goes to its chords"
-    );
-    assert_eq!(
-        keep_arcs(&poly, &walk, &far, (std::slice::from_ref(&far), &[0.0]), &|_, _| true),
-        Some(walk.to_vec()),
-        "a clear arc stays"
-    );
-    assert!(
-        arc_gap(poly[0], c, true, poly[2], &ko) == 0.0,
-        "the exact gap of a crossing arc is 0"
-    );
-    // A keep-out just past the arc: the arc clears it by 0.04 mm and the
-    // chords by 0.38 mm, so a floor of 0.3 mm sends the arc to its chords.
-    let close = rect(2.4, -0.25, 2.8, 0.5);
-    let exact = arc_gap(poly[0], c, true, poly[2], &close);
-    let sampled = arc_gaps(poly[0], &walk, &close, poly[2])[0];
-    assert!((exact - sampled).abs() < 1e-6, "exact {exact}, sampled {sampled}");
-    assert!((exact - 0.04).abs() < 0.01, "the arc clears it by {exact}");
-    assert_eq!(
-        keep_arcs(&poly, &walk, &close, (std::slice::from_ref(&close), &[0.3]), &|_, _| true),
-        Some(vec![Seg::Line(poly[1..].to_vec())]),
-        "a clear arc nearer than the floor goes to its chords"
-    );
-    assert_eq!(keep_arcs(&poly, &walk, &close, (std::slice::from_ref(&close), &[0.03]), &|_, _| true), Some(walk.to_vec()), "under the floor it stays");
-    let chords = chain_gap(&poly, &close);
-    assert!((chords - 0.38).abs() < 0.01, "the nearest chord point is inside a chord: {chords}");
-    let short = [Seg::Line(vec![poly[1]])];
-    assert_eq!(keep_arcs(&poly, &short, &close, (std::slice::from_ref(&close), &[0.0]), &|_, _| true), None, "a walk that stops short of the piece's end");
+fn a_run_of_lines_is_the_arc_that_the_ring_has_there_without_the_items() {
+    // The ring starts at angle 0. The cut covers 60 chords of it.
+    let p = params(0.01);
+    let path = cut(&round(0.0, 128)[20..=80], 0.0);
+    let far = spec(vec![block([90.0, 0.0, -5.0], [95.0, 5.0, 20.0])]);
+    let out = refit(path.clone(), &rings(0.0, &p), &p, &far);
+    assert!(holds(&path, &out, p.tolerance));
+    let lines = out.moves.iter().filter(|m| flat_line(m)).count();
+    assert!((1..=3).contains(&arcs(&out).len()) && lines <= 2, "{} arcs, {lines} lines", arcs(&out).len());
+    // On a level that was not read, and on one where the ring has lines without
+    // the items too, the lines stay, though the level below has arcs.
+    let mut other = rings(0.0, &p);
+    let high = cut(&round(0.0, 128)[20..=80], 5.0);
+    assert_eq!(refit(high.clone(), &other, &p, &far), high, "the level was not read");
+    let chords = round(0.0, 128);
+    chords.windows(2).for_each(|w| other.read(5.0, w, &p));
+    assert_eq!(refit(high.clone(), &other, &p, &far), high, "the ring has lines there");
+    assert_ne!(refit(path.clone(), &other, &p, &far), path, "and the level below keeps its arcs");
+    // Two rings with other arcs over the same lines do not settle it.
+    let mut two = rings(0.0, &p);
+    two.read(0.0, &chords, &p);
+    assert_ne!(refit(path.clone(), &two, &p, &far), path, "the same arcs twice");
+    chords.windows(2).for_each(|w| two.read(0.0, w, &p));
+    assert_eq!(refit(path.clone(), &two, &p, &far), path, "one ring has lines there");
 }
 
 #[test]
-fn an_arc_beside_a_second_item_keeps_that_items_own_least_chord_gap() {
-    // #8738: a ring of R5 cut at 0° by item A's keep-out, and a face of
-    // item B's 0.2 mm past the rim: at 180°, or at 90° where B's keep-out
-    // joins A's into one loop. A's floor is 0.05 mm; B's own is 0.25 mm.
-    // An arc beside B bows toward it, so it must keep B's floor, not A's.
-    let a = rect(4.5, -0.5, 6.0, 0.5);
-    let apart = (a.clone(), rect(-6.0, -1.0, -5.2, 1.0));
-    let joined_a = rect(4.5, -0.5, 6.0, 0.5).union(&rect(5.5, -0.5, 12.0, 6.0)).expect("A");
-    let joined = (joined_a, rect(-3.0, 5.2, 12.0, 8.0));
-    // The piece's ends lie on A's keep-out, as a cut piece's do.
-    let end = 0.1f64.asin();
-    let poly = arc_pts(Point2::new(0.0, 0.0), 5.0, end, TAU - end, 340);
-    for (n, (a, b)) in [apart, joined].into_iter().enumerate() {
-        let ko = a.union(&b).expect("union");
-        assert_eq!(ko.loops().len(), 2 - n, "case {n}: loops of the union");
-        let items = [a, b];
-        for air_left in [Some(true), Some(false), None] {
-            let walk = refit(poly[0], &chords(&poly), &ko, (&items, GAP_MARGIN), TOL, air_left, &|_, _| true)
-                .expect("the walk follows the piece");
-            assert!(
-                walk.iter().any(|s| matches!(s, Seg::Arc { .. })),
-                "case {n} {air_left:?}: the rim away from both stays arcs"
-            );
-            for it in &items {
-                // The piece's least chord gap to this item's keep-out, sampled.
-                let least = poly
-                    .windows(2)
-                    .flat_map(|w| {
-                        (0..=64).map(move |k| {
-                            let t = k as f64 / 64.0;
-                            Point2::new(w[0].x + (w[1].x - w[0].x) * t, w[0].y + (w[1].y - w[0].y) * t)
-                        })
-                    })
-                    .map(|q| gap(q, it))
-                    .fold(f64::INFINITY, f64::min);
-                for g in arc_gaps(poly[0], &walk, it, poly[poly.len() - 1]) {
-                    assert!(
-                        g >= least + 0.05 - 1e-6,
-                        "case {n} {air_left:?}: an arc {g} mm from an item whose least chord is {least}"
-                    );
-                }
-            }
-        }
-    }
+fn lines_beside_an_item_stay_and_the_rest_are_arcs() {
+    // The cut goes past the item, whose face at X 29.02 is the nearest at angle 0:
+    // the least gap is 1.02 mm there, and an arc bows 0.0075 mm to it. The first
+    // item is behind the cut.
+    let p = params(0.01);
+    let pts = round(TAU / 8.0, 32);
+    let path = cut(&pts, 0.0);
+    let mut ring = RingArcs::default();
+    ring.read(0.0, &pts, &p);
+    let clear = refit(path.clone(), &ring, &p, &spec(vec![block([-95.0, 0.0, -5.0], [-90.0, 5.0, 20.0])]));
+    let beside = refit(path.clone(), &ring, &p, &spec(vec![block([29.02, -9.0, -5.0], [33.0, 9.0, 20.0])]));
+    assert!(arcs(&clear).iter().any(|m| m.from.y > 5.0 && m.to.y < -5.0), "one arc goes past Y 0");
+    let split = arcs(&beside);
+    assert!(split.iter().any(|m| m.to.y > 0.0) && split.iter().any(|m| m.from.y < 0.0), "an arc on each side: {split:?}");
+    assert!(split.iter().all(|m| m.from.y.signum() == m.to.y.signum()), "and none past the item: {split:?}");
+    assert!(holds(&path, &beside, p.tolerance));
 }
 
 #[test]
-fn an_arc_apex_under_a_long_keep_out_edge_reads_its_interior_gap() {
-    // An R10 arc whose apex is 0.03 mm under a 20 mm keep-out edge while
-    // its ends are 0.5 mm below it: the nearest point is the foot of the
-    // center on the edge, inside both the arc and the edge.
-    let c = Point2::new(0.0, 0.0);
-    let h = 0.953f64.acos();
-    let poly = arc_pts(c, 10.0, FRAC_PI_2 - h, FRAC_PI_2 + h, 1);
-    let ko = rect(-10.0, 10.03, 10.0, 15.0);
-    let walk = [Seg::Arc { center: c, ccw: true, to: poly[1] }];
-    let exact = arc_gap(poly[0], c, true, poly[1], &ko);
-    let sampled = arc_gaps(poly[0], &walk, &ko, poly[1])[0];
-    assert!((exact - 0.03).abs() < 1e-9, "the apex gap, got {exact}");
-    assert!((exact - sampled).abs() < 1e-6, "exact {exact}, sampled {sampled}");
-    assert!((chain_gap(&poly, &ko) - 0.5).abs() < 1e-3, "the chord clears it by 0.5 mm");
-    assert_eq!(
-        keep_arcs(&poly, &walk, &ko, (std::slice::from_ref(&ko), &[0.05]), &|_, _| true),
-        Some(vec![Seg::Line(poly[1..].to_vec())]),
-        "at a floor of 0.05 mm the arc goes to its chord"
-    );
+fn the_path_stays_when_the_result_breaks_the_rule() {
+    let p = params(0.01);
+    let path = cut(&round(0.0, 128)[20..=80], 0.0);
+    let far = spec(vec![block([90.0, 0.0, -5.0], [95.0, 5.0, 20.0])]);
+    let good = refit(path.clone(), &rings(0.0, &p), &p, &far);
+    assert_eq!(checked(path.clone(), good.clone(), 0.01, &far), good);
+    let mut bad = good.clone();
+    bad.moves[0].from.z += 1.0;
+    assert_eq!(checked(path.clone(), bad, 0.01, &far), path, "another plunge");
+    assert_eq!(checked(path.clone(), good, 0.0075, &far), path, "the arcs bow 0.00753 mm");
 }
 
 #[test]
-fn a_chain_inside_a_keep_out_has_no_gap_but_one_in_its_hole_does() {
-    // A chain wholly inside a keep-out crosses no edge, yet its gap is 0.
-    // In the hole of a ring keep-out it is outside, 4 mm from the hole.
-    let ko = rect(-10.0, -10.0, 10.0, 10.0);
-    let chain = [Point2::new(-1.0, 0.0), Point2::new(1.0, 0.0)];
-    assert_eq!(chain_gap(&chain, &ko), 0.0, "inside the keep-out");
-    let ring = ko.difference(&rect(-5.0, -5.0, 5.0, 5.0)).expect("a ring");
-    assert!((chain_gap(&chain, &ring) - 4.0).abs() < 1e-9, "in the hole");
+fn the_path_stays_when_the_verifier_refuses_the_result() {
+    // The retract goes through an item: main never posts such a path, so this is
+    // the only way to see that the verdict counts.
+    let p = params(0.01);
+    let path = cut(&round(0.0, 128)[20..=80], 0.0);
+    let at = path.moves[path.moves.len() - 1].to;
+    let through = spec(vec![block([at.x - 1.0, at.y - 1.0, 9.0], [at.x + 1.0, at.y + 1.0, 12.0])]);
+    assert_eq!(refit(path.clone(), &rings(0.0, &p), &p, &through), path);
+}
+
+/// The one new arc of [`parts`] over `pts` on the circle of `ring`.
+fn part(ring: RingArc, pts: &[Point2], p: &ContourParams) -> Vec<(usize, usize)> {
+    let run: Vec<Move> = pts.windows(2).map(|w| feed(w[0], w[1], 0.0)).collect();
+    parts(ring, &run, 7, p).iter().map(|s| (s.at - 7, s.end - 7)).collect()
 }
 
 #[test]
-fn an_arc_of_the_walk_stays_and_counts_in_its_least_gap() {
-    // A ring of R5 whose walk has an arc from 20° to 100° and chords from
-    // there to 340°. One keep-out in two parts: 0.03 mm past the rim at 60°,
-    // beside that arc, and 0.06 mm past it at 180°, beside the chords. The
-    // floor is 0.03 + 0.05 mm, so the chords at 180° stay lines.
-    let c = Point2::new(0.0, 0.0);
-    let poly = arc_pts(c, 5.0, 20f64.to_radians(), 340f64.to_radians(), 320);
-    let arc = Seg::Arc { center: c, ccw: true, to: poly[80] };
-    let walk = vec![arc.clone(), Seg::Line(poly[81..].to_vec())];
-    let at = |deg: f64, gap: f64| {
-        let (r, a) = (5.0 + gap + 0.5, deg.to_radians());
-        let hull = arc_pts(Point2::new(r * a.cos(), r * a.sin()), 0.5, 0.0, TAU * 63.0 / 64.0, 63);
-        Region::new(vec![Loop::new(hull).expect("loop")]).expect("region")
+fn a_part_of_a_ring_arc_stands_off_its_lines_by_no_more_than_that_arc() {
+    let p = params(0.01);
+    let pts = round(0.0, 12);
+    // R25 with facets of 1/128 turn: an arc through the points bows 0.00753 mm.
+    let at = |dr: f64, dx: f64| RingArc { center: Point2::new(dx, 0.0), ccw: false, to: Point2::new(dx + 25.0 + dr, 0.0) };
+    assert_eq!(part(at(0.0, 0.0), &pts, &p), [(0, 12)], "all the lines");
+    // The ends of the lines that an item cut are off the circle: they stay lines.
+    let mut cut = pts.clone();
+    (cut[0], cut[12]) = (Point2::new(25.0, 0.4), Point2::new(cut[12].x - 0.3, cut[12].y - 0.2));
+    assert_eq!(part(at(0.0, 0.0), &cut, &p), [(1, 11)]);
+    // An arc with its circle 0.003 mm inside of the points bows 0.0045 mm: an arc
+    // through the points is 0.003 mm farther out than that, and the lines stay.
+    assert_eq!(part(at(-0.003, 0.0), &pts, &p), []);
+    assert_eq!(part(at(-0.00009, 0.0), &pts, &p), [(0, 12)], "0.00009 mm is the same place");
+    // An arc on a circle 0.003 mm outside of them bows more, so theirs is good.
+    assert_eq!(part(at(0.003, 0.0), &pts, &p), [(0, 12)]);
+    // Not round the other way.
+    assert_eq!(part(RingArc { ccw: true, ..at(0.0, 0.0) }, &pts, &p), []);
+}
+
+#[test]
+fn no_new_arc_stands_off_its_lines_by_more_than_the_tolerance() {
+    // The bow is 0.00753 mm. Main's fit goes up to 1.5 times the tolerance where
+    // the vertices are off the circle; a new arc does not.
+    let pts = round(0.0, 12);
+    let ring = RingArc { center: Point2::new(0.0, 0.0), ccw: false, to: pts[12] };
+    assert_eq!(part(ring, &pts, &params(0.0076)), [(0, 12)]);
+    assert_eq!(part(ring, &pts, &params(0.0075)), []);
+}
+
+#[test]
+fn a_cut_is_one_height_and_one_feed_and_no_compensated_span() {
+    let pts = round(0.0, 6);
+    let path = cut(&pts, 0.0);
+    let ends = |t: &Toolpath| (0..t.moves.len()).map(|i| cut_end(t, i)).collect::<Vec<_>>();
+    assert_eq!(ends(&path), [0, 7, 7, 7, 7, 7, 7, 7], "the lines are one cut, the plunge and the retract none");
+    let with = |f: &dyn Fn(&mut Move)| {
+        let mut t = path.clone();
+        f(&mut t.moves[4]);
+        cut_end(&t, 1)
     };
-    let ko = at(60.0, 0.03).union(&at(180.0, 0.06)).expect("two parts");
-    let least = walk_gap(poly[0], &walk, &ko);
-    assert!((least - 0.03).abs() < 2e-3, "the arc is the nearest place, got {least}");
-    let out = refit(poly[0], &walk, &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, None, &|_, _| true).expect("the walk");
-    assert_eq!(out[0], arc, "the walk's own arc stays, also inside the margin");
-    let new = arc_gaps(poly[80], &out[1..], &ko, poly[320]);
-    assert!(!new.is_empty(), "the far chords become arcs");
-    assert!(new.iter().all(|&g| g >= least + 0.05 - 1e-6), "a new arc keeps the walk's own floor: {new:?}");
-    let beside = |q: &Point2| q.x < 0.0 && (q.y / q.x).abs() < 0.01;
-    assert!(out.iter().any(|s| matches!(s, Seg::Line(q) if q.iter().any(beside))), "the chords at 180° stay");
+    assert_eq!(with(&|m| m.feed = Some(400.0)), 4);
+    assert_eq!(with(&|m| (m.from.z, m.to.z) = (1.0, 1.0)), 4);
+    assert_eq!(with(&|m| m.to.z = 1.0), 4);
+    assert_eq!(with(&|m| m.kind = MoveKind::Rapid), 4);
+    assert_eq!(with(&|m| m.arc = m.with_arc(Point2::new(0.0, 0.0), false).arc), 4);
+    assert_eq!(with(&|m| m.axis = Some([0.0, 0.0, 1.0])), 4);
+    assert_eq!(with(&|m| m.rotary = Some(0.0)), 4);
+    let mut comp = path.clone();
+    comp.comps = vec![span(3, 5)];
+    assert_eq!(ends(&comp), [0, 3, 3, 3, 4, 5, 7, 7]);
+}
+
+fn span(first: usize, last: usize) -> CompSpan {
+    CompSpan { side: CompSide::Left, radius: 3.0, wear: false, first, last, programmed: vec![] }
+}
+
+#[test]
+fn the_rule_refuses_each_other_change_of_the_path() {
+    let mut path = cut(&round(0.0, 20), 0.0);
+    path.moves.push(Move::new(MoveKind::Rapid, path.moves[21].to, Point3::new(0.0, 0.0, 15.0), None));
+    path.comps = vec![span(22, 22)];
+    let zero = Point2::new(0.0, 0.0);
+    let arc = feed(xy(path.moves[4].from), xy(path.moves[12].to), 0.0).with_arc(zero, false);
+    let good = splice(&path, &[Swap { at: 4, end: 13, arc }]);
+    assert_eq!((good.moves.len(), good.comps[0].first), (15, 14), "nine lines are one arc");
+    assert!(holds(&path, &path, 0.01) && holds(&path, &good, 0.01));
+    let bad = |what: &str, f: &dyn Fn(&mut Toolpath)| {
+        let mut t = good.clone();
+        f(&mut t);
+        assert!(!holds(&path, &t, 0.01), "{what}");
+    };
+    bad("a line that moved", &|t| t.moves[2].to.x += 1e-9);
+    bad("a line with another feed", &|t| t.moves[2].feed = Some(801.0));
+    bad("a line less", &|t| t.moves.retain(|m| *m != path.moves[2]));
+    bad("a move more", &|t| t.moves.insert(2, t.moves[1]));
+    bad("no last move", &|t| t.moves.truncate(14));
+    bad("an arc to no vertex", &|t| t.moves[4].to.x += 1e-9);
+    bad("an arc from no vertex", &|t| t.moves[4].from.x += 1e-9);
+    bad("an arc with another feed", &|t| t.moves[4].feed = Some(801.0));
+    bad("an arc at another height", &|t| (t.moves[4].from.z, t.moves[4].to.z) = (1.0, 1.0));
+    bad("a helix", &|t| t.moves[4].to.z = 1.0);
+    bad("a rapid arc", &|t| t.moves[4].kind = MoveKind::Rapid);
+    bad("the way round the circle", &|t| t.moves[4] = t.moves[4].with_arc(zero, true));
+    bad("an arc off its lines", &|t| t.moves[4] = t.moves[4].with_arc(Point2::new(0.0, 1.0), false));
+    bad("an arc in another plane", &|t| t.moves[4] = t.moves[4].with_arc_in(zero, false, ArcPlane::Xz));
+    bad("a line for lines", &|t| t.moves[4].arc = None);
+    bad("a span that moved", &|t| t.comps[0].first -= 1);
+    bad("no span", &|t| t.comps.clear());
+    // The bow of this arc is 0.00753 mm.
+    assert!(!holds(&path, &good, 0.0075) && holds(&path, &good, 0.0076));
 }

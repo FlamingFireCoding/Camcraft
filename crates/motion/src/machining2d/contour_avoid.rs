@@ -41,7 +41,8 @@ pub(super) fn finish_avoid_contour(
         let padded = AvoidSpec { clearance: avoid.clearance + AVOID_PAD, ..avoid.clone() };
         lift.raise(&mut path, |legs| padded.hits_named(&Toolpath::new(legs.to_vec()), AVOID_VERIFY_TOL).map_or(true, |hits| !hits.is_empty()));
     }
-    Ok(path)
+    // #8664: last, on the complete path; each other move stays as it is (#8738).
+    Ok(super::contour_avoid_arcs::refit(path, &sink.rings, p, avoid))
 }
 
 /// [`contour`] with "Do not touch" protection across flutes, shank, and holder.
