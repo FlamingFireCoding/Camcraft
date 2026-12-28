@@ -67,7 +67,7 @@ fn typed(op: &Operation) -> Option<&'static str> {
 /// material alone for a kind of tool that has no values for each material.
 #[must_use]
 pub fn line(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
-    let cut = Cut::of(world, op.setup.as_deref(), &op.tool, tool);
+    let cut = Cut::of_op(world, op, &op.tool, tool);
     let label = cut.material.map_or("The stock has no material", WorkMaterial::label);
     // A lathe, a torch, a tap: their values are not kept for each material in this way.
     let Some((from, _)) = read(op, &cut) else { return Some(label.to_owned()) };
@@ -122,7 +122,7 @@ fn pair(rpm: f64, feed: f64, u: Unit) -> String {
 /// numbers as its own.
 #[must_use]
 pub fn missing(world: &World, op: &Operation, tool: &Tool) -> Option<Missing> {
-    let cut = Cut::of(world, op.setup.as_deref(), &op.tool, tool);
+    let cut = Cut::of_op(world, op, &op.tool, tool);
     let (from, material) = read(op, &cut)?;
     let material = material.filter(|_| matches!(from, From::Suggestion | From::Missing))?;
     if op.spindle_rpm.is_some() && !op.origins.held_speed && !shipped_start::feed_is_its(op) {

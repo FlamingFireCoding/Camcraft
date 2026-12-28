@@ -72,12 +72,12 @@ pub(super) fn source(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_a
 /// button.
 pub(super) fn recipe_rows(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
     let Some(tool) = model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t)) else { return };
-    if let Some(line) = recipe::line(&state.world, op, &tool) {
-        if super::layout::quiet_link(ui, line).on_hover_text("show the stock, which states the material").clicked() {
-            match camcraft_app::stock_material::source_setup(&state.world, op.setup.as_deref()) {
-                Some(s) => super::browser_pane::click(state, super::browser_tree::Leaf::Stock(s)),
-                None => crate::actions::target(state, crate::state::UiTarget::Stock),
-            }
+    if let Some(line) = recipe::line(&state.world, op, &tool)
+        && super::layout::quiet_link(ui, line).on_hover_text("show the stock, which states the material").clicked()
+    {
+        match camcraft_app::stock_material::source_setup(&state.world, op.setup.as_deref()) {
+            Some(s) => super::browser_pane::click(state, super::browser_tree::Leaf::Stock(s)),
+            None => crate::actions::target(state, crate::state::UiTarget::Stock),
         }
     }
     let Some(missing) = recipe::missing(&state.world, op, &tool) else { return };

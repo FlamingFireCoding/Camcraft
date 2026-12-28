@@ -137,20 +137,12 @@ fn the_table_of_a_tool_change() {
         let kept = kept.as_deref().map(|k| k.split(" \u{b7} ").filter(|w| !w.starts_with("the tool gives")).collect::<Vec<_>>().join(" \u{b7} "));
         assert_eq!(kept.as_deref().filter(|k| !k.is_empty()), r.says, "{}", r.what);
         assert_eq!(op.spindle_rpm.is_some(), r.speed.is_some(), "{}: a speed is stated only when one was typed", r.what);
-        // The command: the lower of these numbers and of those that stood there, at a speed
-        // that is no higher.
+        // The command gives the same numbers.
         let (op, words, w, mut h) = change(r.kind, &r.old, &r.new, None, r.max, typed);
         let by_command = numbers(&w, &op, &r.new);
         h.undo(&w);
         let back = model::find_by_name(&w, "Op").and_then(|e| model::operation_of(&w, &e)).expect("op");
-        let stood = numbers(&w, &back, &r.old);
-        assert_eq!(by_command.0, got.0.min(stood.0), "{}, the command", r.what);
-        assert!(by_command.1 <= got.1.min(stood.1) && by_command.2 <= got.2.min(stood.2), "{}, the command: {by_command:?}, the page {got:?}, before {stood:?}", r.what);
-        if by_command.0 == got.0 {
-            assert_eq!((by_command.1, by_command.2), (got.1.min(stood.1), got.2.min(stood.2)), "{}, the command", r.what);
-        } else {
-            assert!(words.is_some_and(|w| w.contains(&format!("the tool gives {:.0} rpm", got.0))), "{}", r.what);
-        }
+        assert_eq!(by_command, got, "{}, the command: {words:?}", r.what);
         assert_eq!((back.tool.as_str(), back.spindle_rpm), ("OLD", r.speed), "{}: one undo step", r.what);
     }
 }
@@ -303,16 +295,16 @@ fn a_typed_feed_never_goes_up_by_itself() {
         }
         (numbers(&w, &op(), &tool(way[way.len() - 1])), kept.unwrap_or_default())
     };
-    // The smaller, faster tool: both typed feeds stay, and the speed.
+    // The smaller, faster tool: both typed feeds stay, at its speed.
     let (got, words) = run(None, 2900.0, 700.0, &[10.0, 6.0], false);
-    assert_eq!(got, (5800.0, 2900.0, 700.0), "{words}");
-    assert_eq!(words, "the tool gives 9500 rpm (type it)");
+    assert_eq!(got, (9500.0, 2900.0, 700.0), "{words}");
+    assert_eq!(words, "F2900 kept, not raised to F4750 (0.125 mm/tooth)");
     // The larger, slower one: down, with the feed per tooth.
     assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0], false).0, (3000.0, 1500.0, 362.0));
-    assert_eq!(run(None, 500.0, 100.0, &[10.0, 6.0], false).0, (5800.0, 500.0, 100.0));
+    assert_eq!(run(None, 500.0, 100.0, &[10.0, 6.0], false).0, (9500.0, 500.0, 100.0));
     assert_eq!(run(None, 500.0, 100.0, &[10.0, 6.0, 10.0], false).0, (5800.0, 500.0, 100.0));
-    // F1500 on the 16 mm tool between them stays, at its S3000.
-    assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0, 6.0], false).0, (3000.0, 1500.0, 362.0));
+    // F1500 on the 16 mm tool between them stays, and it is the same there each time.
+    assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0, 6.0], false).0, (9500.0, 1500.0, 362.0));
     assert_eq!(run(None, 2900.0, 700.0, &[10.0, 16.0, 6.0, 16.0, 6.0, 16.0], false).0, (3000.0, 1500.0, 362.0));
     // A faster tool between them takes nothing.
     assert_eq!(run(None, 2900.0, 700.0, &[10.0, 6.0, 10.0], false).0, (5800.0, 2900.0, 700.0));
@@ -352,14 +344,14 @@ fn what_was_typed_before_ends_with_the_next_typed_number() {
         let OpParams::Contour { feed, finish_feed, .. } = op.params else { panic!("a contour") };
         (op.spindle_rpm, feed, finish_feed)
     };
-    assert_eq!(retyped(|_| {}), (Some(1500.0), 250.0, Some(150.0)), "F250 and F150 on the large tool, and back");
+    assert_eq!(retyped(|_| {}), (None, 250.0, Some(150.0)), "F250 and F150 on the large tool, and back");
     // Typed on the large tool: they do not go up on the faster one.
     let feeds = |op: &mut Operation| {
         if let OpParams::Contour { feed, finish_feed, .. } = &mut op.params {
             (*feed, *finish_feed) = (100.0, Some(80.0));
         }
     };
-    assert_eq!(retyped(feeds), (Some(1500.0), 100.0, Some(80.0)));
+    assert_eq!(retyped(feeds), (None, 100.0, Some(80.0)));
     // Half the speed takes half of each feed, and the smaller tool raises none.
     assert_eq!(retyped(|op| op.spindle_rpm = Some(750.0)), (Some(750.0), 125.0, Some(75.0)));
 }

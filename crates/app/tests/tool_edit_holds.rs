@@ -220,8 +220,7 @@ fn a_held_pair_over_the_table_still_refuses_the_edit() {
     assert_eq!(d.tool("T"), before);
     let mut d = Doc::new(&[("T", row(3000.0))], Some(ALU), Some(10000.0));
     d.add("2D Pocket", "T");
-    d.edit("T", |t| t.cutting[0].feed = 9000.0);
-    assert_eq!(d.feeds().0, 500.0, "the feed that lands is judged: the operation does not go up with its tool");
+    assert!(d.change("T", |t| t.cutting[0].feed = 9000.0).is_err(), "the operation would go up with its tool");
     d.edit("T", |t| t.shank_len += 5.0);
     assert_eq!(d.feeds().0, 500.0, "0.0125 is inside the table");
 }
@@ -337,7 +336,7 @@ fn a_tool_that_is_added_is_held_with_its_row() {
 }
 
 /// A tool states a speed and a feed per tooth: its speed alone, edited inside the limits,
-/// takes its feed along, up and down, in the tool and in a row. An operation follows down.
+/// takes its feed along, up and down, in the tool and in a row. An operation follows.
 #[test]
 fn the_speed_of_a_tool_alone_takes_its_feed_along() {
     let tool = with(mill(6.0, 2, 12000.0, 1200.0), &[CuttingRow::plain(Some(STEEL), 3000.0, 150.0)]);
@@ -345,7 +344,7 @@ fn the_speed_of_a_tool_alone_takes_its_feed_along() {
     d.add("2D Pocket", "T");
     for (rpm, feed) in [(6000.0, 600.0), (9000.0, 900.0)] {
         d.edit("T", |t| t.rpm = rpm);
-        assert_eq!((d.tool("T").feed, d.feeds()), (feed, (600.0, 150.0)), "S{rpm}");
+        assert_eq!((d.tool("T").feed, d.feeds()), (feed, (feed, feed / 4.0)), "S{rpm}");
     }
     d.material(Some(STEEL));
     d.edit("T", |t| t.cutting.iter_mut().filter(|r| r.material == Some(STEEL)).for_each(|r| r.rpm = 1500.0));

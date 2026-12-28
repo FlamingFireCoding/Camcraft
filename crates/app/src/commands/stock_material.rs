@@ -65,7 +65,7 @@ impl SetStockMaterial {
                 continue;
             };
             let prev_in_force = stock_material::in_force(world, op.setup.as_deref());
-            let cut = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
+            let cut = Cut::of_op(world, &op, &op.tool, &tool);
             let (moves, line) = follow_material(world, &name, &op, &Cut { material: prev_in_force, ..cut }, &Cut { material, ..cut })?;
             moved += usize::from(moves);
             typed.extend(super::follow::typed_pair(world, &name, &op, &tool));

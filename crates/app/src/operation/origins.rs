@@ -62,6 +62,17 @@ pub enum Origin {
     Given,
 }
 
+/// What a typed feed was typed for, where another tool or material runs more teeth a minute
+/// now and the feed did not go up with them. The next slower one counts from here, so steel,
+/// aluminium and steel again give the feed of the first steel. It only limits how far a feed
+/// goes down, and it counts only beside the feed that it was kept for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Chip {
+    pub feed: f64,
+    /// Teeth a minute: the speed x the teeth (1 for a drill).
+    pub teeth: f64,
+}
+
 /// The origin of each number of one operation.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NumberOrigins {
@@ -69,6 +80,8 @@ pub struct NumberOrigins {
     /// The operation's own speed is one of a tool: it stands because the tool gives a higher
     /// one now, and no number goes up by itself. A lower one of a tool ends it.
     pub(crate) held_speed: bool,
+    /// The chip of the typed feeds, where a faster speed runs above them.
+    pub(crate) chip: Option<Chip>,
     /// Of a copy that is not in a document: the speed that its tool gave it there.
     pub(crate) ran: Option<f64>,
 }
@@ -150,6 +163,10 @@ impl NumberOrigins {
             self.set(*n, Origin::Typed);
         }
         self.held_speed &= what != super::numbers::SPEED;
+        // A feed that is typed now is typed for the speed that runs now.
+        if what.contains("feed") {
+            self.chip = None;
+        }
     }
 }
 

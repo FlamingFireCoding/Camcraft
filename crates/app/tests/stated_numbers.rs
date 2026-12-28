@@ -118,7 +118,7 @@ fn the_number_of_before_that_is_typed_again_is_typed() {
             d.patch(json!({ "spindle_rpm": 8000.0, "feed": 1200.0 }));
         } else {
             d.patch(json!({ "spindle_rpm": 8000.0 }));
-            assert_eq!(d.feeds(), (1200.0, 300.0), "no feed goes up with a speed");
+            assert_eq!(d.feeds(), (2400.0, 600.0), "nobody typed the feed");
             d.patch(json!({ "feed": 1200.0 }));
         }
         assert_eq!((d.op().spindle_rpm, d.feeds()), (Some(8000.0), (1200.0, 300.0)), "together: {together}");
@@ -149,7 +149,7 @@ fn a_feed_of_the_program_is_never_over_the_maximum_chip_load_of_the_tool() {
         d
     };
     let mut d = start("T");
-    assert_eq!(d.feeds(), (1600.0, 750.0), "new: 0.040 mm for each of four teeth at S10000");
+    assert_eq!(d.feeds(), (1600.0, 400.0), "new: 0.040 mm for each of four teeth at S10000");
     assert!(d.chip().is_none(), "{:?}", d.chip());
     d.patch(json!({ "spindle_rpm": 6000.0 }));
     assert_eq!(d.feeds().0, 960.0, "a typed speed");
@@ -159,11 +159,11 @@ fn a_feed_of_the_program_is_never_over_the_maximum_chip_load_of_the_tool() {
     let mut d = start("A");
     assert_eq!(d.feeds(), (4000.0, 1000.0), "a tool without a maximum");
     d.take("P");
-    assert_eq!(d.feeds(), (1600.0, 1000.0), "another tool");
+    assert_eq!(d.feeds(), (1600.0, 400.0), "another tool");
     let mut d = start("P");
-    assert_eq!(d.feeds(), (1600.0, 1600.0), "and its plunge feed of 2250");
+    assert_eq!(d.feeds(), (1600.0, 400.0), "and a quarter of it down");
     d.edit("P", |t| t.max_chip_load = Some(0.02));
-    assert_eq!(d.feeds(), (800.0, 800.0), "an edit of the maximum");
+    assert_eq!(d.feeds(), (800.0, 200.0), "an edit of the maximum");
     d.edit("P", |t| t.max_chip_load = Some(0.005));
     d.material(Some(ALU));
     d.h.execute(&d.w, ApplyCuttingData::new(&d.w, "Op").expect("suggestion"));
@@ -251,10 +251,10 @@ fn a_limit_that_goes_raises_nothing() {
     assert_eq!(d.feeds().0, 100.0, "a quarter of the speed");
 }
 
-/// Generate takes the numbers that stand on the page. A machine that is loaded between two
-/// runs changes none of them, and the page says what the tool gives there.
+/// Generate takes the numbers that stand on the page, also after a machine that is loaded
+/// between two runs moved what nobody typed.
 #[test]
-fn a_machine_between_two_generates_changes_no_number() {
+fn a_machine_between_two_generates_moves_what_the_page_shows() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 10000.0, 3000.0))]);
     d.machine(None, Some(1200.0));
     d.add("2D Pocket", "T");
@@ -263,13 +263,12 @@ fn a_machine_between_two_generates_changes_no_number() {
     let run = |d: &mut Doc| d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("path"));
     run(&mut d);
     d.machine(None, Some(9000.0));
-    let words = camcraft_app::operation::feed_hold::words(&d.w, &d.op(), &d.tool("T"));
-    assert_eq!(words.as_deref(), Some("the tool gives feed 3000, plunge feed 750 mm/min (type it)"));
+    assert_eq!((d.feeds(), d.op().stamp), ((3000.0, 750.0), None), "the path is out of date");
     run(&mut d);
-    assert_eq!(d.feeds(), (1200.0, 300.0));
+    assert_eq!(d.feeds(), (3000.0, 750.0));
     let e = model::find_by_name(&d.w, "Op").expect("op");
     let top = model::toolpath_of(&d.w, &e).expect("path").path.moves.iter().filter_map(|m| m.feed).fold(0.0, f64::max);
-    assert_eq!(top, 1200.0, "the path runs what the page shows");
+    assert_eq!(top, 3000.0, "the path runs what the page shows");
 }
 
 /// A project of before, and a typed speed on another diameter: its surface speed stays, down.

@@ -164,6 +164,38 @@ fn hold_to_the_tool(op: &Operation, params: &OpParams, its: &OpParams, spindle: 
     }
 }
 
+/// The teeth that share the feed of `p`: 1 where it is a feed per revolution.
+fn teeth(p: &OpParams, tool: &Tool) -> f64 {
+    tool.flutes.filter(|z| *z > 0 && !matches!(p, OpParams::Drill { .. })).map_or(1.0, f64::from)
+}
+
+/// The typed feed of `op` that its [`origins::Chip`] speaks of: the main one, else the first.
+fn kept_feed<'a>(p: &OpParams, all: &'a [(&'static str, f64)], typed: impl Fn(&str) -> bool) -> Option<&'a (&'static str, f64)> {
+    let main = main_feed(p);
+    all.iter().find(|(what, _)| *what == main && typed(what)).or_else(|| all.iter().find(|(what, _)| typed(what)))
+}
+
+/// The speed that the typed feeds of `op` were typed for on `tool`, where the program runs
+/// `ran`: that speed, or a slower one that they had before.
+pub(crate) fn typed_at(op: &Operation, tool: &Tool, ran: Option<f64>) -> Option<f64> {
+    let kept = op.origins.chip.filter(|c| {
+        let all = feeds(&op.params);
+        kept_feed(&op.params, &all, |what| !super::numbers::is_given(op, what)).is_some_and(|(_, f)| origins::close(*f, c.feed))
+    });
+    let slower = kept.map(|c| c.teeth / teeth(&op.params, tool));
+    ran.map(|ran| slower.map_or(ran, |s| s.min(ran)))
+}
+
+/// What the typed feeds of `out` were typed for, where they did not go up with the speed or a
+/// limit holds them.
+pub(crate) fn chip_after(out: &Changed, tool: &Tool, p: &OpParams) -> Option<origins::Chip> {
+    let all: Vec<(&'static str, f64)> = out.feeds.iter().map(|m| (m.what, m.now)).collect();
+    let (what, _) = kept_feed(p, &all, |_| true)?;
+    let m = out.feeds.iter().find(|m| m.what == *what)?;
+    let limited = matches!(m.limit, Some(Limit::Typed | Limit::Machine | Limit::Rating)) && m.edges.0 == teeth(p, tool);
+    limited.then(|| origins::Chip { feed: m.now, teeth: m.now * m.edges.1 / m.per })
+}
+
 /// The marks of `op`, which stands on `at`, without the ones that its numbers do not bear out:
 /// a feed or a speed that the file says is the tool's, and that is not what its source gives
 /// there. Somebody changed it by hand, or another build wrote it. It counts as typed, so
@@ -211,12 +243,14 @@ pub(crate) fn land_copy(op: &Operation, to: &Cut<'_>) -> Changed {
 /// the file) was given by the change itself. `steps`: the tool or the material is another one.
 #[must_use]
 pub(crate) fn follow(was: &Operation, now: &Operation, from: &Cut<'_>, to: &Cut<'_>, steps: bool, stated: &[String]) -> Changed {
-    let same = Inputs::of(from) == Inputs::of(to);
+    // Another machine alone leaves what the user typed: the post names what is over (#1241).
+    let same = Inputs::of(from).but_the_machine() == Inputs::of(to).but_the_machine();
     moved(was, now, &proven(was, from), (from, to, same), steps, stated)
 }
 
-/// [`follow`], with the marks `sure` that `was` really has. `same`: nothing beside the
-/// operation changed, so a typed number stands at the speed that it had, also over a limit.
+/// [`follow`], with the marks `sure` that `was` really has. `same`: the tool and
+/// the material did not change, so a typed number stands at the speed that it had, also over
+/// a limit.
 fn moved(was: &Operation, now: &Operation, sure: &NumberOrigins, (from, to, same): (&Cut<'_>, &Cut<'_>, bool), steps: bool, stated: &[String]) -> Changed {
     let same_kind = was.params.kind() == now.params.kind();
     let mut given: Vec<String> = stated.to_vec();
@@ -230,6 +264,7 @@ fn moved(was: &Operation, now: &Operation, sure: &NumberOrigins, (from, to, same
         }
     }
     let ran = was.spindle_rpm.or(was.origins.ran).or_else(|| from.tool_speed());
+    let typed_at = typed_at(was, from.tool, ran);
     let speed_given = was.spindle_rpm != now.spindle_rpm || given.iter().any(|w| w == SPEED);
     let free = turns_freely(&op.params, to.tool) && !crate::cutting_turn::css_op(&op.params);
     let mut speed = None;
@@ -242,10 +277,13 @@ fn moved(was: &Operation, now: &Operation, sure: &NumberOrigins, (from, to, same
         spindle = speed.as_ref().map_or(Some(rpm), |m| Some(m.now));
     }
     let still = same && same_kind && spindle == was.spindle_rpm;
-    let stood = |_: &str| (!still).then_some(Stood { rpm: ran, tool: from.tool, away: from.name != to.name });
+    let stood = |_: &str| (!still).then_some(Stood { rpm: typed_at, tool: from.tool, away: from.name != to.name });
     let mut out = at(&op, spindle, to, (true, steps || !same_kind), &stood);
     out.speed = speed;
     (out.origins.ran, out.origins.held_speed) = (None, free && nobodys && spindle.is_some());
+    if !still {
+        out.origins.chip = chip_after(&out, to.tool, &op.params).filter(|_| !given.iter().any(|w| w.contains("feed")));
+    }
     origins::copy(&mut out.params, &now.params, Some(&given));
     // What is made from the cutting feed goes with the one that the change states.
     hold_to_share(&mut out.params, |n| op.origins.of(n) == Origin::Given);

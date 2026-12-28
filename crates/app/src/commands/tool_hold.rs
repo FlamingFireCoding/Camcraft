@@ -148,7 +148,7 @@ impl ChangeTool {
             }
             let upper = material.window(tool_material).fz10.1 * material.chip_scale(d);
             // The feed that lands goes with the held tool, typed or not.
-            let of = |tool| numbers::Cut::of(world, op.setup.as_deref(), name, tool);
+            let of = |tool| numbers::Cut::of_op(world, &op, name, tool);
             let stands = prev.unwrap_or(tool);
             let Some(feed) = crate::cutting::feed_of(&numbers::follow(&op, &op, &of(stands), &of(held), true, &[]).params) else { continue };
             if !(feed.is_finite() && feed > 0.0) {

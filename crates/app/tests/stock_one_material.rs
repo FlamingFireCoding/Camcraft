@@ -59,7 +59,7 @@ fn a_setup_that_takes_over_a_stock_has_its_material() {
         let (w, mut h) = doc(true);
         on(&w, &mut h, active);
         let cmd = SetStockMaterial::new(&w, STEEL).expect("steel");
-        assert_eq!((cmd.stock_name(), cmd.seeded()), ("Setup1/Stock", 2), "stated from {active}");
+        assert_eq!((cmd.stock_name(), cmd.seeded()), (camcraft_app::setup::stock_entity_name(&w, Some("Setup1")).as_str(), 2), "stated from {active}");
         h.execute(&w, cmd);
         assert_eq!(materials(&w), [STEEL, STEEL], "the file has it for each stock");
         assert_eq!([runs(&w, "InSetup1"), runs(&w, "InSetup2")], [(1500.0, 120.0); 2]);

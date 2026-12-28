@@ -39,7 +39,7 @@ pub(in crate::commands) fn follow_material(world: &World, name: &str, op: &Opera
 /// up ([`remember`]).
 pub(super) fn for_its_setup(world: &World, op: Operation) -> Operation {
     let Some(tool) = tool_named(world, &op.tool) else { return op };
-    let to = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
+    let to = Cut::of_op(world, &op, &op.tool, &tool);
     let changed = numbers::land_copy(&op, &to);
     Operation { params: changed.params, spindle_rpm: changed.spindle_rpm, origins: changed.origins, ..op }
 }
@@ -50,7 +50,7 @@ pub(super) fn for_its_setup(world: &World, op: Operation) -> Operation {
 pub fn remember(world: &World, op: &Operation) -> Operation {
     let mut op = op.clone();
     if let Some(tool) = tool_named(world, &op.tool) {
-        let here = Cut::of(world, op.setup.as_deref(), &op.tool, &tool);
+        let here = Cut::of_op(world, &op, &op.tool, &tool);
         op.origins = numbers::proven(&op, &here);
         op.origins.ran = here.tool_speed().filter(|_| op.spindle_rpm.is_none());
     }

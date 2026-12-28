@@ -26,8 +26,9 @@ up outside of the open page.
    over and those numbers stand.
 6. "Use suggestion" states the speed and the feed: in the row of the tool, or typed where
    the operation has its own speed.
-7. Another machine is a change too: its limits hold what nobody typed, up and down. A typed
-   number over a limit goes down. Generate takes the numbers that stand.
+7. Another machine is a change too: its limits hold what nobody typed, up and down. It leaves
+   what the user typed, and the post names what is over (#1241); the next change of the tool
+   or the material holds it. Generate takes the numbers that stand.
 8. A tool states a speed and a feed per tooth: where its speed alone is given, its feed
    follows, up and down. A speed and a feed that are given together are one pair. It is held
    as a pair to the machine of each setup that runs it. Where an edit leaves the feed as it was
@@ -56,6 +57,13 @@ up outside of the open page.
    each turn of the work and takes no number of the tool. A Slot Undercut takes no feed of its
    tool: both of its feeds are start values that the user sets, and it goes down beside the
    part. A retract is a rapid or a typed number.
+
+12. **A typed feed keeps what it was typed for.** Steel, aluminium and steel again give the same
+   feed in steel. In aluminium the speed goes up and the typed feed does not, so its feed per
+   tooth is lower there. The operation stores the teeth a minute that the feed was typed for
+   (`origins::Chip`), and the next slower speed counts from them. It only limits how far a feed
+   goes down, it is never a reason to raise one, and it counts only beside the feed that it was
+   stored with. F600 at S5800: S1500 F155, then S5800 F155, then S1500 F155, not F40.
 
 **Limits are ceilings.** The number that stands, the machine, what the tool of a Drill or a
 Thread states, and for a feed that was typed on another tool the chip table and the maximum
@@ -96,7 +104,8 @@ that states none, and the first pick writes it on the stock.
 - A typed number lands as it is typed, also over a limit, and the post names it, as before.
 - Under 1 mm/min nothing is made up: the edit of a tool is refused, also a speed alone, and
   the post names the operation.
-- A machine that does not run an operation (a lathe under a pocket) gives it no limit.
+- A machine that does not run an operation (a lathe under a pocket) gives it no limit; the post
+  refuses that pair of machine and operation by itself.
 - A tool that is held to the machine (#6878) keeps its feed per tooth, by the function that a
   tool from the catalog has (#6537, `held_feed`).
 - "Use suggestion" states the cutting feed: a plunge feed goes down with it and does not
@@ -108,7 +117,7 @@ that states none, and the first pick writes it on the stock.
 - The typed stepover of a Face is a share of the cutter and keeps that share on the page.
 - Each number of a cut recipe counts as typed: somebody saved it.
 
-**In the file:** nothing beside the marks of #8143. An older build posts the same numbers.
+**In the file:** the marks of #8143, and `chip` beside them (point 12). An older build ignores both and posts the same numbers.
 
 **Why:** the same rpm on another diameter is another cut, and the same mm/min with half the
 flutes is twice the chip. A mark alone cannot be trusted for a rise: seven times a door left a

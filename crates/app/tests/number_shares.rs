@@ -124,8 +124,8 @@ fn both(p: &OpParams) -> (f64, f64) {
     (feed.expect("a feed"), plunge_or_drill_feed(p).or(if let OpParams::Thread { plunge_feed, .. } = p { Some(*plunge_feed) } else { None }).expect("a plunge feed"))
 }
 
-/// The tool gives F3000 and F750 down. Each way to a lower cutting feed takes the plunge feed
-/// to a quarter of it, rounded down; a higher one brings nothing back; what was typed stays.
+/// The tool gives F3000 and F750 down. The plunge feed is a quarter of
+/// the cutting feed that runs, rounded down, up and down; what was typed stays.
 #[test]
 fn the_plunge_feed_is_a_quarter_of_the_feed_that_runs() {
     let ten = || mill(10.0, 4, 5800.0, 3000.0);
@@ -137,8 +137,7 @@ fn the_plunge_feed_is_a_quarter_of_the_feed_that_runs() {
     assert_eq!(d.feeds(), (3000.0, 750.0), "one undo step");
     d.h.redo(&d.w);
     d.patch(json!({ "feed": 3000.0 }));
-    assert_eq!(d.feeds(), (3000.0, 50.0), "nothing goes up by itself");
-    assert_eq!(d.words(), "the tool gives plunge feed 750 mm/min (type it)");
+    assert_eq!(d.feeds(), (3000.0, 750.0), "it follows up too");
     // A plunge feed that the user states is his, also over the cutting feed.
     d.patch(json!({ "feed": 200.0, "plunge_feed": 400.0 }));
     assert_eq!(d.feeds(), (200.0, 400.0));
@@ -208,7 +207,7 @@ fn the_return_feed_of_a_trochoidal_slot_follows_down() {
     d.patch(json!({ "spindle_rpm": 2000.0 }));
     assert_eq!((d.feeds(), back(&d)), ((378.0, 94.0), 756.0));
     d.patch(json!({ "spindle_rpm": 9500.0, "feed": 1800.0 }));
-    assert_eq!(back(&d), 756.0, "nothing goes up by itself");
+    assert_eq!(back(&d), 2400.0, "and up again");
     d.patch(json!({ "return_feed": 2000.0 }));
     d.patch(json!({ "feed": 100.0 }));
     assert_eq!(back(&d), 2000.0, "typed");
@@ -306,32 +305,30 @@ fn a_held_row_counts_from_the_edit() {
     assert_eq!((row.rpm, row.feed), (6000.0, 75.0), "S8000 F100 at S6000");
 }
 
-/// S1500 of the steel row stands when the material goes. Another tool on the page runs its
-/// own speed: nobody typed the one that stands.
+/// The suggested speed of a shipped tool in steel. Another tool on the page runs its own speed:
+/// nobody typed the one that stands.
 #[test]
-fn a_speed_that_stands_for_a_tool_gives_way_on_the_page() {
-    let mut d = Doc::new(&[("T", Tool { cutting: vec![CuttingRow::plain(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) }), ("U", mill(6.0, 4, 9500.0, 1800.0))]);
+fn a_suggested_speed_gives_way_on_the_page() {
+    let mut d = Doc::new(&[("T", shipped("EM-1000-4FL")), ("U", mill(6.0, 4, 9500.0, 1800.0))]);
     d.material(STEEL);
     d.add("2D Pocket", None).expect("made");
-    d.material(None);
     let op = d.op();
     let marks = serde_json::to_value(op.origins.to_file()).expect("json");
-    assert!(op.spindle_rpm == Some(1500.0) && marks["tool"].to_string().contains("speed"), "{marks}");
+    assert!(op.spindle_rpm == Some(5889.0) && marks["tool"].to_string().contains("speed"), "{marks}");
     let page = |tool: &str| on_page(&d.w, &op, &Default::default(), &Operation { tool: tool.into(), ..op.clone() });
     let tried = page("U");
     assert_eq!((tried.spindle_rpm, both(&tried.params)), (None, (1800.0, 450.0)));
     // The steps of the tool that is tried, and those of the first one again.
     let steps = |p: &OpParams| if let OpParams::Pocket { stepover, stepdown, .. } = p { (*stepover, *stepdown) } else { panic!("a pocket") };
     assert_eq!((steps(&op.params), steps(&tried.params), steps(&page("T").params)), ((5.0, 5.0), (3.0, 3.0), (5.0, 5.0)));
-    assert_eq!(page("T").spindle_rpm, Some(1500.0));
+    assert_eq!(page("T").spindle_rpm, Some(5889.0));
 }
 
-/// The document's material goes: the numbers that the tool ran for steel go, and that states
-/// no speed.
+/// The document's material comes and goes: the speed and the feeds go with it.
 #[test]
-fn the_material_of_the_document_states_no_speed() {
+fn the_material_of_the_document_is_followed_too() {
     let mut d = Doc::with(Tool { cutting: vec![CuttingRow::plain(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) }, "2D Pocket");
-    for (material, want) in [(STEEL, (1500.0, 120.0, 30.0)), (None, (1500.0, 120.0, 30.0))] {
+    for (material, want) in [(STEEL, (1500.0, 120.0, 30.0)), (None, (5800.0, 3000.0, 750.0))] {
         d.h.execute(&d.w, SetWorkMaterial::new(&d.w, material).expect("material"));
         let (feed, plunge) = d.feeds();
         assert_eq!((d.rpm(), feed, plunge), want, "{material:?}");

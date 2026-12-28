@@ -137,7 +137,7 @@ fn a_held_feed_still_follows_and_a_typed_one_is_held_at_the_next_change() {
     h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
     assert_eq!(pocket(&w), (2000.0, 400.0), "the steel row has F2600");
     h.execute(&w, EditOperationLinks::new(&w, "Op", Some("SLOW"), None).expect("tool"));
-    assert_eq!(pocket(&w), (852.0, 213.0), "nobody typed the 2000: F900 of S9500 at the S9000 that stands");
+    assert_eq!(pocket(&w), (900.0, 225.0), "nobody typed the 2000");
     let mut p = seeded(&w, "2D Pocket", &t);
     if let OpParams::Pocket { feed, .. } = &mut p {
         *feed = 2500.0;
@@ -234,7 +234,7 @@ fn a_kept_feed_is_made_for_the_speed_that_the_machine_runs() {
     add(&w, &mut h, "2D Pocket", "OLD", &old);
     type_feed(&w, &mut h, 700.0);
     h.execute(&w, EditOperationLinks::new(&w, "Op", Some("NEW"), None).expect("tool"));
-    assert_eq!((pocket(&w), op(&w).spindle_rpm), ((700.0, 175.0), Some(4000.0)), "the speed and the feeds that stand; the tool has S10000");
+    assert_eq!((pocket(&w), op(&w).spindle_rpm), ((700.0, 175.0), None), "the typed feed stands at the speed of the tool");
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn the_page_says_a_held_feed_until_another_one_is_typed() {
     type_feed(&w, &mut h, 1500.0);
     assert_eq!(words(&w).as_deref(), Some("the tool gives feed 2000, plunge feed 400 mm/min (type it)"));
     type_feed(&w, &mut h, 2000.0);
-    assert_eq!(words(&w).as_deref(), Some("the tool gives plunge feed 400 mm/min (type it)"), "the same number, typed: the plunge feed of F1500 stays");
+    assert_eq!(words(&w).as_deref(), Some("tool plunge feed 750 mm/min held to the machine's 400"), "the same number, typed");
     let slow = mill(900.0, &[]);
     let (w, mut h) = doc(&[("T", slow.clone())]);
     add(&w, &mut h, "2D Pocket", "T", &slow);
@@ -291,7 +291,7 @@ fn a_feed_per_tooth_over_the_tools_own_is_said() {
 fn a_typed_feed_on_a_smaller_tool_stays_and_is_said() {
     let base = |d: f64, rpm: f64, feed: f64| Tool { diameter: d, shank_d: d, rpm, ..mill(feed, &[]) };
     let (large, small) = (base(10.0, 5800.0, 3000.0), base(6.0, 9500.0, 1800.0));
-    for (from, to, typed, stays, note) in [(&large, &small, 2900.0, 2900.0, Some("0.125 mm/tooth, NEW states 0.047")), (&small, &large, 1700.0, 1037.0, None)] {
+    for (from, to, typed, stays, note) in [(&large, &small, 2900.0, 2900.0, Some("0.076 mm/tooth, NEW states 0.047")), (&small, &large, 1700.0, 1037.0, None)] {
         let (w, mut h) = (new_world(), History::default());
         h.execute(&w, AddTool::new(&w, "OLD", from.clone()).expect("old"));
         h.execute(&w, AddTool::new(&w, "NEW", to.clone()).expect("new"));
@@ -316,11 +316,10 @@ fn a_typed_feed_is_limited_by_the_feed_at_the_speed_of_the_machine() {
     assert_eq!(pocket(&w).0, 700.0, "700 x 5000 / 2000 is 1750, and a typed feed does not go up");
 }
 
-/// A lathe does not run a pocket: it moves no number of it, and the mill finds the
-/// path as it was. A slower mill after the lathe holds the feed. A move to a setup
-/// on a lathe is the same.
+/// A lathe does not run a pocket: its limits say nothing of it. A mill after it holds what
+/// nobody typed. A move to a setup on a lathe is the same.
 #[test]
-fn a_machine_that_does_not_run_the_operation_moves_no_number() {
+fn a_machine_that_does_not_run_the_operation_limits_nothing() {
     let t = mill(1800.0, &[]);
     let (w, mut h) = doc(&[("T", t.clone())]);
     add(&w, &mut h, "2D Pocket", "T", &t);
@@ -333,11 +332,11 @@ fn a_machine_that_does_not_run_the_operation_moves_no_number() {
         h.execute(&w, LoadMachine::new(&w, "n.mch".into(), Some(machine(kind, feed))).expect("machine"));
     };
     load(&mut h, "lathe", 300.0);
-    assert_eq!(op(&w).params, first.params, "on the lathe");
+    assert_eq!(pocket(&w), (1800.0, 450.0), "on the lathe");
     load(&mut h, "mill", 700.0);
-    assert_eq!(op(&w), first, "on a slower mill: the post names it");
+    assert_eq!(pocket(&w), (700.0, 175.0), "on a slower mill");
     load(&mut h, "mill", 2000.0);
-    assert_eq!(op(&w), first);
+    assert_eq!(pocket(&w), (1800.0, 450.0));
     for _ in 0..3 {
         h.undo(&w);
     }
@@ -345,7 +344,7 @@ fn a_machine_that_does_not_run_the_operation_moves_no_number() {
     use camcraft_app::commands::{CreateSetup, SetOperationSetup, SetSetupMachine};
     h.execute(&w, CreateSetup::new(&w, None, None).expect("setup"));
     h.execute(&w, CreateSetup::new(&w, None, Some("Setup1")).expect("setup"));
-    for (kind, feeds) in [("lathe", (1800.0, 400.0)), ("mill", (1800.0, 400.0))] {
+    for (kind, feeds) in [("lathe", (1800.0, 450.0)), ("mill", (300.0, 75.0))] {
         h.execute(&w, SetSetupMachine::new(&w, "Setup2", Some(("l.mch".into(), Some(machine(kind, 300.0))))).expect("mount"));
         h.execute(&w, SetOperationSetup::new(&w, "Op", Some("Setup2")).expect("move"));
         assert_eq!(pocket(&w), feeds, "moved to a {kind}");

@@ -184,12 +184,12 @@ fn a_move_and_a_paste_take_the_numbers_of_the_material_there() {
         assert_eq!(d.op(), before, "one undo step");
         d.h.redo(&d.w);
         d.h.execute(&d.w, SetOperationSetup::new(&d.w, "Op", Some("Setup1")).expect("move back"));
-        assert_eq!((d.feeds(), d.op().spindle_rpm), (there, Some(1500.0)), "and back, typed: {typed}: no number goes up by itself");
+        let back = if typed { (750.0, 187.0) } else { (3000.0, 750.0) };
+        assert_eq!((d.feeds(), d.op().spindle_rpm), (back, None), "and back, typed: {typed}: only what nobody typed goes up");
     }
 }
 
-/// A stated speed alone: the feeds go down with it, also one that nobody typed, and none
-/// comes back when the speed is cleared. A typed feed keeps its feed per tooth.
+/// A stated speed: a feed that nobody typed goes with it, up too; a typed one only down.
 #[test]
 fn a_feed_follows_a_stated_speed_down() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 5800.0, 3000.0))]);
@@ -197,7 +197,7 @@ fn a_feed_follows_a_stated_speed_down() {
     d.type_speed(Some(1500.0));
     assert_eq!(d.feeds(), (775.0, 193.0));
     d.type_speed(None);
-    assert_eq!(d.feeds(), (775.0, 193.0));
+    assert_eq!(d.feeds(), (3000.0, 750.0));
     d.type_feeds(Some(900.0), Some(750.0));
     d.type_speed(Some(2900.0));
     assert_eq!(d.feeds(), (450.0, 375.0), "half the speed");
@@ -231,7 +231,7 @@ fn an_edited_tool_and_another_machine_reach_their_operations() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 5800.0, 3000.0)), ("SAME", mill(10.0, 4, 5800.0, 1000.0))]);
     d.add("Face", "Op", "T");
     d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("generate"));
-    let (made, made_feeds) = (d.op(), d.feeds());
+    let made = d.op();
     assert!(made.stamp.is_some());
     d.edit("T", |t| t.feed = 1000.0);
     assert_eq!((d.feeds(), d.op().stamp), ((1000.0, 250.0), None), "follows, and out of date");
@@ -244,13 +244,12 @@ fn an_edited_tool_and_another_machine_reach_their_operations() {
     d.h.undo(&d.w);
     d.h.undo(&d.w);
     d.machine(None, 1000.0, 200.0);
-    assert_eq!(d.op(), made, "another machine stales no path");
+    assert_eq!((d.feeds(), d.op().stamp), ((1000.0, 200.0), None), "another machine too");
     d.h.execute(&d.w, GenerateOperation::new(&d.w, "Op").expect("generate"));
-    assert_eq!(d.feeds(), made_feeds, "Generate takes the numbers that stand");
+    assert_eq!(d.feeds(), (1000.0, 200.0), "Generate takes the numbers that stand");
     d.h.undo(&d.w);
     d.h.undo(&d.w);
     assert_eq!(d.op(), made);
-    // What gives no number changes none, and the path stays good.
     d.edit("T", |t| t.shank_len += 5.0);
     assert_eq!(d.op(), made, "the shank gives no number");
 }
@@ -332,10 +331,11 @@ fn a_typed_feed_is_held_to_the_axis_that_it_drives() {
     }
 }
 
-/// Several changes that land after each other: each one keeps the feed per tooth that stood
-/// before it, and none raises the speed or a feed.
+/// Several tools after each other: the speed that nobody typed is that of each tool. A typed
+/// feed counts from what it was typed for, so a fast tool between two slow ones takes nothing,
+/// and it never goes up.
 #[test]
-fn landed_changes_only_go_down() {
+fn a_typed_feed_through_several_tools_counts_from_what_it_was_typed_for() {
     let mut d = Doc::new(&[("A", mill(10.0, 2, 3000.0, 600.0)), ("B", mill(4.0, 4, 12000.0, 4000.0)), ("C", mill(6.0, 4, 6000.0, 500.0)), ("BIG", mill(20.0, 2, 1500.0, 400.0))]);
     d.add("2D Pocket", "Op", "A");
     d.type_feeds(Some(500.0), Some(100.0));
@@ -345,17 +345,16 @@ fn landed_changes_only_go_down() {
         let s = camcraft_app::posting::posted_rpm_in(&d.w, &d.op(), &d.tool(t));
         end.push((s, d.feeds().0));
     }
-    assert_eq!((end, d.feeds().1), (vec![(3000.0, 500.0), (3000.0, 500.0), (1500.0, 125.0), (1500.0, 125.0), (1500.0, 62.0)], 12.0));
-    // The speed of a tool that stood is no typed one: the file knows it.
+    assert_eq!((end, d.feeds().1), (vec![(12000.0, 500.0), (6000.0, 500.0), (1500.0, 250.0), (6000.0, 250.0), (3000.0, 250.0)], 50.0));
     let back = new_world();
     project::open(&back, &project::save_text(&d.w).expect("save")).expect("open");
     let mut d = Doc { w: back, h: History::default() };
     d.h.execute(&d.w, RenameTool::new(&d.w, "C", "SMALL").expect("name"));
     d.take("SMALL");
-    assert_eq!((d.op().spindle_rpm, d.feeds()), (Some(1500.0), (62.0, 12.0)));
+    assert_eq!((d.op().spindle_rpm, d.feeds()), (None, (250.0, 50.0)));
     d.edit("BIG", |t| (t.rpm, t.feed) = (1000.0, 200.0));
     d.take("BIG");
-    assert_eq!(d.op().spindle_rpm, None, "the speed of the tool again, where it is lower");
+    assert_eq!((d.op().spindle_rpm, d.feeds()), (None, (166.0, 33.0)), "2000 teeth a minute");
 }
 
 /// Two tools that are faster than the spindle: each change counts with the speed
@@ -383,7 +382,7 @@ fn the_plunge_feed_of_a_face_follows_beside_a_typed_feed() {
         d.add("Face", "Op", "T");
         d.type_feeds(Some(typed), None);
         d.take("S");
-        assert_eq!(d.feeds().1, 18.0, "typed F{typed}, another tool at the S5800 that stands");
+        assert_eq!(d.feeds().1, 30.0, "typed F{typed}, another tool: a quarter of it");
         d.h.undo(&d.w);
         d.material(Some(STEEL));
         assert_eq!(d.feeds(), (31.0, 7.0), "typed F{typed}, steel");

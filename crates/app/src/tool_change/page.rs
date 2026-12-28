@@ -96,8 +96,7 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
     let Some(new) = new else {
         return Changed { params: op.params, spindle_rpm: speed.map_or(stored.spindle_rpm, |g| g.spindle_rpm), origins: op.origins, kept: None };
     };
-    let setup = stored.setup.as_deref();
-    let to = Cut::of(world, setup, &page.tool, &new);
+    let to = Cut::of_op(world, stored, &page.tool, &new);
     // The tools as they are now, also one that a number was typed on.
     let names = typed.0.values().map(|g| g.tool.as_str()).chain([stored.tool.as_str()]);
     let tools: BTreeMap<&str, Tool> = names.filter_map(|name| Some((name, tool_named(world, name)?))).collect();
@@ -124,10 +123,18 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
         let (name, rpm) = beside(&numbers::key(what));
         // A number that was typed for just this tool and this speed stands as it is, also
         // over a limit: the post names it.
-        (name != page.tool || rpm != spindle).then(|| Stood { rpm: rpm.or_else(|| Cut::of(world, setup, name, on(name)).tool_speed()), tool: on(name), away: name != page.tool })
+        (name != page.tool || rpm != spindle).then(|| {
+            let ran = rpm.or_else(|| Cut::of_op(world, stored, name, on(name)).tool_speed());
+            // One of the document counts from what it was typed for.
+            let rpm = if typed.0.contains_key(&numbers::key(what)) { ran } else { numbers::typed_at(stored, on(name), ran) };
+            Stood { rpm, tool: on(name), away: name != page.tool }
+        })
     };
     let mut out = numbers::at(&op, spindle, &to, (follows, other_tool), &stood);
     out.speed = moved;
+    if !out.feeds.is_empty() {
+        out.origins.chip = numbers::chip_after(&out, &new, &op.params);
+    }
     hold_to_share(&mut out.params, |n| op.origins.of(n) == Origin::Given);
     let kept = if other_tool { line(&said(world, stored, &out, &to, gave_way)) } else { None };
     Changed { params: out.params, spindle_rpm: out.spindle_rpm, origins: out.origins, kept }
@@ -136,7 +143,7 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
 /// The marks of the operation, without those that its numbers do not bear out.
 fn stored_marks(world: &World, stored: &Operation) -> NumberOrigins {
     let Some(tool) = tool_named(world, &stored.tool) else { return stored.origins.clone() };
-    numbers::proven(stored, &Cut::of(world, stored.setup.as_deref(), &stored.tool, &tool))
+    numbers::proven(stored, &Cut::of_op(world, stored, &stored.tool, &tool))
 }
 
 impl Numbers<'_> {

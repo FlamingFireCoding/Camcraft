@@ -9,7 +9,7 @@
 //! - [`follow`] (`landing`): an existing operation after a change outside of its open page.
 //!   A typed speed keeps its surface speed, a typed feed its feed per tooth, and neither goes
 //!   above what was typed. What nobody typed is [`own`] again, up and down.
-//! - Another machine is such a change too. Generate takes the numbers that stand.
+//! - Another machine is such a change too, for what nobody typed. Generate takes the numbers that stand.
 //! - A feed that is made from another one is rounded down (`whole_down`). The ones that are
 //!   made from the cutting feed are at most their share of the one that runs, also where the
 //!   user typed that one (`cut_feeds::hold_to_share`).
@@ -25,7 +25,7 @@ use flecs_ecs::prelude::World;
 use super::{OpParams, chip_limit};
 use super::cut_feeds::hold_to_share;
 use super::feed_hold::FeedHold;
-pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, Stood, at, follow, land_copy, proven, speed_on};
+pub(crate) use super::landing::{Changed, Limit, Moved, MovedSpeed, Stood, at, chip_after, follow, land_copy, proven, speed_on, typed_at};
 use super::origins::{self, Number, Origin, Value};
 use crate::machining2d::Lead;
 use crate::schema::Operation;
@@ -43,6 +43,11 @@ pub(crate) struct Cut<'a> {
     /// (#2724).
     pub document: Option<WorkMaterial>,
     pub hold: FeedHold,
+}
+
+/// The kind of the machine of a setup; `None`: a part in the spindle, which takes each kind.
+pub(crate) fn machine_kind(world: &World, setup: Option<&str>) -> Option<crate::machine::Kind> {
+    (!crate::part_in_spindle::active(world, setup)).then(|| crate::machine::kind_of_setup(world, setup))
 }
 
 /// The name of the operation's own speed in the project file.
@@ -75,6 +80,15 @@ impl<'a> Cut<'a> {
     /// `tool`, named `name`, on `setup` as the document is now.
     pub(crate) fn of(world: &World, setup: Option<&str>, name: &'a str, tool: &'a Tool) -> Self {
         Self { name, tool, material: crate::stock_material::in_force(world, setup), document: cutting::material_of(world), hold: FeedHold::of(world, setup) }
+    }
+
+    /// `tool`, named `name`, for `op`. The limits of a machine that does not run the operation (a
+    /// lathe under a pocket) say nothing of it.
+    pub(crate) fn of_op(world: &World, op: &Operation, name: &'a str, tool: &'a Tool) -> Self {
+        let setup = op.setup.as_deref();
+        let runs = machine_kind(world, setup).is_none_or(|kind| op.params.kind().info().admits(kind));
+        let cut = Self::of(world, setup, name, tool);
+        if runs { cut } else { Self { hold: FeedHold::default(), ..cut } }
     }
 
     /// The speed of the tool for the material: its row, else its own.
@@ -191,7 +205,7 @@ pub(crate) fn after_edit(world: &World, before: &Operation, mut next: Operation,
         return next;
     }
     let Some(tool) = crate::model::find_by_name(world, &next.tool).and_then(|e| crate::model::tool_of(world, &e)) else { return next };
-    let cut = Cut::of(world, next.setup.as_deref(), &next.tool, &tool);
+    let cut = Cut::of_op(world, &next, &next.tool, &tool);
     let mut given = stated.to_vec();
     if before.spindle_rpm != next.spindle_rpm {
         next.origins.state(SPEED);
@@ -214,6 +228,11 @@ pub(crate) struct Inputs {
 }
 
 impl Inputs {
+    pub(crate) fn but_the_machine(mut self) -> Self {
+        self.hold = FeedHold::default();
+        self
+    }
+
     pub(crate) fn of(cut: &Cut<'_>) -> Self {
         let plain = Tool { material_group: String::new(), shank_d: 0.0, shank_len: 0.0, holder_d: 0.0, holder_len: 0.0, ..cut.tool.clone() };
         Self {

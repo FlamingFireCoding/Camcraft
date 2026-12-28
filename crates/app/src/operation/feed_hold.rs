@@ -117,7 +117,7 @@ impl FeedHold {
 #[must_use]
 pub fn words(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     let setup = op.setup.as_deref();
-    let cut = Cut::of(world, setup, &op.tool, tool);
+    let cut = Cut::of_op(world, op, &op.tool, tool);
     let with = |hold: FeedHold| numbers::own(&op.params, op.spindle_rpm, &Cut { hold, ..cut });
     let hold = if op.spindle_rpm.is_some() { FeedHold { spindle: None, ..cut.hold } } else { cut.hold };
     let whose = if cut.states_a_feed(&op.params) { "tool " } else { "start " };
@@ -209,7 +209,7 @@ pub(crate) fn left_behind(world: &World, asked: impl Fn(&str, &Operation) -> boo
     let of = |(name, e): (String, _)| {
         let op = crate::model::operation_of(world, &e).filter(|op| asked(&name, op))?;
         let tool = crate::tool_change::tool_named(world, &op.tool)?;
-        Some(format!("{name}: {}", gives_more(world, &op, &Cut::of(world, op.setup.as_deref(), &op.tool, &tool), units::of(world))?))
+        Some(format!("{name}: {}", gives_more(world, &op, &Cut::of_op(world, &op, &op.tool, &tool), units::of(world))?))
     };
     crate::model::named_entities(world).into_iter().filter_map(of).collect()
 }

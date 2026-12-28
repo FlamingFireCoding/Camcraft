@@ -89,8 +89,7 @@ pub(crate) fn made(world: &World, op: Operation) -> Operation {
         return op;
     }
     let Some(tool) = crate::tool_change::tool_named(world, &op.tool) else { return op };
-    let setup = op.setup.as_deref();
-    let cut = Cut::of(world, setup, &op.tool, &tool);
+    let cut = Cut::of_op(world, &op, &op.tool, &tool);
     let Some(rpm) = speed(&op.params, &cut) else { return op };
     let its = own(&op.params, Some(rpm), &cut);
     let mut op = Operation { spindle_rpm: Some(rpm), ..op };

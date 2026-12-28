@@ -5,7 +5,8 @@
 //!
 //! A number that nobody typed follows, up and down, and a typed one never goes up
 //! (`operation::landing::follow`). What the command itself states of the operation stands
-//! as stated. Another machine is such a change too.
+//! as stated. Another machine is such a change too, for what
+//! nobody typed.
 //!
 //! Where a number moves, the stamp drops: the operation reads out of date, as
 //! after an edit. It is one undo step with the command.
@@ -50,7 +51,7 @@ impl Beside {
             material: crate::stock_material::in_force(world, setup),
             document,
             hold: FeedHold::of(world, setup),
-            machine: (!crate::part_in_spindle::active(world, setup)).then(|| crate::machine::kind_of_setup(world, setup)),
+            machine: numbers::machine_kind(world, setup),
         }
     }
 }

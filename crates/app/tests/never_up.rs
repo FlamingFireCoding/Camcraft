@@ -115,6 +115,32 @@ fn slow(rpm: f64) -> Machine {
     Machine { model: format!("M{rpm}"), kind: Some("mill".into()), spindle_max: Some(rpm), ..Default::default() }
 }
 
+/// Steel, aluminium and steel again: a typed feed is the same in steel each time, also after
+/// the file was saved and opened.
+#[test]
+fn a_typed_feed_keeps_what_it_was_typed_for() {
+    let t = Tool { cutting: vec![row(STEEL, 1500.0, 120.0)], ..mill(10.0, 4, 5800.0, 3000.0) };
+    let mut d = Doc::new(&[("T", t)]);
+    d.add("2D Pocket", "T");
+    d.patch(json!({ "feed": 600.0 }));
+    for _ in 0..3 {
+        d.material(STEEL);
+        assert_eq!((d.runs("Op").0, d.runs("Op").1), (1500.0, 155.0));
+        d.material(Some(WorkMaterial::Aluminium6061));
+        assert_eq!((d.runs("Op").0, d.runs("Op").1), (5800.0, 155.0), "it does not go up");
+        d = d.reopened(|_| {});
+    }
+    // Typed again at S5800: now it is typed for that speed.
+    d.patch(json!({ "feed": 155.0 }));
+    d.material(STEEL);
+    assert_eq!(d.runs("Op").1, 40.0);
+    // Somebody changed the feed in the file: the note beside it does not speak of that one.
+    d.material(Some(WorkMaterial::Aluminium6061));
+    let mut e = d.reopened(|op| op["params"]["pocket"]["feed"] = json!(400.0));
+    e.material(STEEL);
+    assert_eq!(e.runs("Op").1, 103.0);
+}
+
 /// The tool, its row, the material, another tool, a move, a copy and the machine: the speed and
 /// the feeds that nobody typed are those of the source of now, up and down.
 #[test]
@@ -146,7 +172,7 @@ fn what_nobody_typed_follows_up_and_down() {
     assert_eq!(d.runs("Op"), (5800.0, 3000.0, 750.0), "the row goes");
     let mut d = start();
     d.h.execute(&d.w, EditOperationLinks::new(&d.w, "Op", Some("U"), None).expect("tool"));
-    assert_eq!(d.runs("Op"), (9000.0, 6000.0, 1500.0), "another tool");
+    assert_eq!(d.runs("Op"), (9000.0, 5000.0, 1250.0), "another tool; the default machine feeds at 5000");
     let mut d = start();
     let copy = remember(&d.w, &d.named("Op"));
     d.h.execute(&d.w, SetOperationSetup::new(&d.w, "Op", Some("Setup2")).expect("move"));
@@ -204,11 +230,11 @@ fn a_typed_number_never_goes_up() {
     d.patch(json!({ "spindle_rpm": 8000.0, "feed": 100.0 }));
     d.patch(json!({ "spindle_rpm": 9000.0 }));
     assert_eq!(d.runs("Op").1, 100.0);
-    // The machine does not raise one either.
+    // Another machine leaves what was typed: the post names what is over.
     let mut d = start(json!({ "spindle_rpm": 4000.0, "feed": 2000.0 }));
     for top in [2000.0, 20_000.0] {
         d.h.execute(&d.w, LoadMachine::new(&d.w, format!("{top}.mch"), Some(slow(top))).expect("machine"));
-        assert_eq!((d.runs("Op").0, d.runs("Op").1), (2000.0, 1000.0), "S{top}");
+        assert_eq!((d.runs("Op").0, d.runs("Op").1), (4000.0, 2000.0), "S{top}");
     }
 }
 

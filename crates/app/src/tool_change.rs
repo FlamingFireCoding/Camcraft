@@ -187,9 +187,8 @@ pub(crate) fn unmarked_words(op: &Operation, changed: &numbers::Changed, to: &Cu
 /// the command, outside of the open page. No number goes up.
 #[must_use]
 pub fn on_tool_change(world: &World, op: &Operation, old: Option<&Tool>, name: &str, new: &Tool) -> Changed {
-    let setup = op.setup.as_deref();
-    let to = Cut::of(world, setup, name, new);
-    let from = Cut::of(world, setup, &op.tool, old.unwrap_or(new));
+    let to = Cut::of_op(world, op, name, new);
+    let from = Cut::of_op(world, op, &op.tool, old.unwrap_or(new));
     // The steps first: how wide the tool cuts says how much feed per tooth it can take.
     let mut fitted = op.clone();
     let steps = fit_steps(&mut fitted, &|_| Some(old.unwrap_or(new)), &to, &numbers::own(&op.params, None, &to), units::of(world));

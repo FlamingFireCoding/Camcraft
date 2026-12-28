@@ -252,12 +252,11 @@ fn setting_a_new_tool_takes_its_feed_and_undo_restores_the_old_one() {
     c.ok("add_tool", json!({ "catalog": "DR-0300" }));
     let before = c.feeds("D");
     let out = c.ok("set_tool", json!({ "operation": "D", "tool": "DR-0300" }));
-    // DR-0300 states 420 mm/min: no feed goes up by itself, and the agent hears it.
-    assert_eq!((before, c.feeds("D")), ((115.0, 115.0), (115.0, 115.0)), "{out}");
-    assert!(out["kept"].as_str().is_some_and(|k| k.contains("the tool gives") && k.contains("feed 420")), "{out}");
+    // DR-0300 states 420 mm/min, and nobody typed the feed.
+    assert_eq!((before, c.feeds("D")), ((115.0, 115.0), (420.0, 420.0)), "{out}");
     c.ok("undo", json!({}));
     assert_eq!(c.feeds("D"), before);
-    // The same for typed feeds: the speed stays that of the Ø6 drill, and the feeds stay.
+    // Typed feeds stay, and the agent hears what the tool gives.
     c.ok("edit_operation", json!({ "name": "D", "params": { "feed": 90.0, "plunge_feed": 80.0 } }));
     let out = c.ok("set_tool", json!({ "operation": "D", "tool": "DR-0300" }));
     assert_eq!(c.feeds("D"), (90.0, 80.0), "{out}");

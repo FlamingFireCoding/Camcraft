@@ -76,8 +76,8 @@ impl SetWorkMaterial {
                 world,
                 name,
                 &op,
-                &Cut { material: prev_in_force, document: prev, ..Cut::of(world, op.setup.as_deref(), &op.tool, &tool) },
-                &Cut { material, document: next, ..Cut::of(world, op.setup.as_deref(), &op.tool, &running) },
+                &Cut { material: prev_in_force, document: prev, ..Cut::of_op(world, &op, &op.tool, &tool) },
+                &Cut { material, document: next, ..Cut::of_op(world, &op, &op.tool, &running) },
             )?;
             moved += usize::from(moves);
             kept.extend(line);
