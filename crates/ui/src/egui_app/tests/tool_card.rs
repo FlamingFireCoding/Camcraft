@@ -113,6 +113,19 @@ fn the_cutting_data_folds_and_its_header_has_the_suggestion() {
     assert!(h.query_by_role_and_label(Role::ComboBox, "Flutes").is_some());
 }
 
+/// The flutes are a fact of the tool: the row says how many operations an edit changes.
+#[test]
+fn the_flutes_say_how_many_operations_they_change() {
+    let mut h = card("2D Contour", "EM-1000-4FL");
+    assert!(h.query_by_label_contains("changes ").is_none(), "this one alone");
+    let st = &mut h.state_mut().state;
+    let op = model::find_by_name(&st.world, "Op").and_then(|e| model::operation_of(&st.world, &e)).expect("op");
+    st.history.execute(&st.world, CreateOperation::new(&st.world, "Op2", "EM-1000-4FL", op.src, op.params).expect("second"));
+    st.doc_version += 1;
+    h.run_steps(3);
+    assert!(h.query_by_label("changes 2 operations").is_some());
+}
+
 /// A whole feed has no decimals and one with a fraction shows it; a Drill has the feed per
 /// revolution beside its feed, at the speed of the page.
 #[test]

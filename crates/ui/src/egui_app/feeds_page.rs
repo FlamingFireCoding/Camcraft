@@ -156,6 +156,11 @@ pub(super) fn rest(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app
     }
     let z_refs: Vec<&str> = z_names.iter().map(String::as_str).collect();
     prop_row(ui, REST[1], |ui| combo(ui, "cut.flutes", &mut z_idx, &z_refs));
+    // An edit of the tool itself: how many operations it changes, where that is not this one alone.
+    let all = super::tool_library_dialog::help::users(state, &op.tool).all;
+    if all > 1 {
+        super::layout::consequence(ui, &format!("changes {all} operations"));
+    }
     let flutes = match z_idx {
         0 => None,
         i => z_names.get(i).and_then(|n| n.parse::<u32>().ok()),
