@@ -19,32 +19,47 @@ use camcraft_app::tools::ToolMaterial;
 use camcraft_app::units;
 
 use super::fields::combo;
-use super::layout::{button_enabled, group, hint, list_row, list_row_wrapped, prop_row, prop_row_hint};
+use super::layout::{button_enabled, group, list_row_wrapped, prop_row, prop_row_hint};
 use crate::state::{CommandKind, State};
 
 /// The flute counts the combo offers (a stated odd count outside it is
 /// shown as its own row, never rewritten).
 const FLUTES: [u32; 7] = [1, 2, 3, 4, 5, 6, 8];
 
+/// The rows of [`rest`] that a search or a fix can ask for.
+pub(super) const REST: [&str; 4] = ["Tool material", "Flutes", FZ, PLUNGE_FZ];
+const FZ: &str = "Feed per tooth (fz)";
+const PLUNGE_FZ: &str = "Plunge fz";
+
 /// Draw the group for the operation `name` (the live one; a page whose
-/// op is gone draws nothing).
+/// op is gone draws nothing), on a page of tabs. The page of groups has its own
+/// order of these parts (`op_page::tool_card`).
 pub(super) fn cutting_group(ui: &mut Ui, state: &mut State, name: &str) {
     let Some(op) = model::find_by_name(&state.world, name).and_then(|e| model::operation_of(&state.world, &e))
     else {
         return;
     };
-    group(ui, "Cutting data", None, |ui| body(ui, state, name, &op));
+    group(ui, "Cutting data", None, |ui| {
+        // The rows show the tool and the speed of the page.
+        let shown = state.drafted_operation(name, op.clone());
+        if let Some(tool) = tool_of(state, &shown) {
+            super::spindle_row::row(ui, state, &shown, &tool);
+        }
+        let shown = state.drafted_operation(name, op);
+        super::layout::end_rows(ui);
+        source(ui, state, name, &shown);
+        rest(ui, state, name, &shown);
+    });
 }
 
-fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
-    // The rows show the tool and the speed of the page; what is not applied
-    // yet holds the suggestion back.
-    let dirty = state.has_page_edits();
-    let shown = state.drafted_operation(name, op.clone());
-    let op = &shown;
-    let u = state.units();
-    let live = model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t));
-    // Which values run for the material of the stock: the one place that states it.
+fn tool_of(state: &State, op: &camcraft_app::schema::Operation) -> Option<camcraft_app::tools::Tool> {
+    model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t))
+}
+
+/// Which values run for the material of the stock (the one place that states it), and the
+/// warning where the tool has none; what the machine held. `op`: the operation of the page.
+pub(super) fn source(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
+    let live = tool_of(state, op);
     if let Some(line) = live.as_ref().and_then(|t| recipe::line(&state.world, op, t))
         && ui.add(egui::Label::new(egui::RichText::new(line).weak()).wrap().sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("show the stock, which states the material").clicked()
     {
@@ -53,111 +68,107 @@ fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::O
             None => crate::actions::target(state, crate::state::UiTarget::Stock),
         }
     }
-    let missing = live.as_ref().and_then(|t| recipe::warning(&state.world, op, t));
-    if let Some(why) = &missing {
+    if let Some(why) = live.as_ref().and_then(|t| recipe::warning(&state.world, op, t)) {
         ui.add(egui::Label::new(egui::RichText::new(why).color(super::theme::current().warn_ink)).wrap());
-        use_suggestion(ui, state, name, op, dirty);
+        use_suggestion(ui, state, name, op, state.has_page_edits());
     }
-
     for words in state.feed_notes(name, op) {
         list_row_wrapped(ui, words);
     }
+}
+
+/// The suggestion for the operation, where the page has no edit that is not applied: the
+/// table speaks for the operation as the document has it.
+fn suggestion(state: &State, name: &str) -> Result<cutting::Suggestion, String> {
+    if state.has_page_edits() {
+        return Err("the page has edits that are not applied: apply or revert them first".to_owned());
+    }
+    cutting::suggest(&state.world, name)
+}
+
+/// "S5889 \u{b7} F1413 mm/min".
+fn pair(s: &cutting::Suggestion, u: units::Unit) -> String {
+    format!("S{:.0} \u{b7} F{} {}", s.rpm, units::feed(s.feed, u), u.feed_suffix())
+}
+
+/// The one line of the group while it is folded.
+pub(super) fn summary(state: &State, name: &str, op: &camcraft_app::schema::Operation) -> String {
+    match suggestion(state, name) {
+        Ok(s) if runs_now(state, op, &s).2 => format!("the suggestion for {}", s.material.label().to_lowercase()),
+        Ok(s) => format!("suggests {}", pair(&s, state.units())),
+        Err(_) if state.has_page_edits() => String::new(),
+        Err(_) => "no suggestion".to_owned(),
+    }
+}
+
+/// The suggestion with its one explicit button, and the facts of the tool: its edge material
+/// and its flutes, and the feeds per tooth.
+pub(super) fn rest(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
+    let u = state.units();
+    let live = tool_of(state, op);
+    let missing = live.as_ref().is_some_and(|t| recipe::warning(&state.world, op, t).is_some());
+    match suggestion(state, name) {
+        Err(why) => {
+            ui.add(egui::Label::new(egui::RichText::new(format!("No suggestion: {why}")).weak()).wrap());
+        }
+        Ok(s) => {
+            use solidcraft_ui_kit::CheckStatus::{Ok as Runs, Warning};
+            let status = if runs_now(state, op, &s).2 { Runs } else { Warning };
+            let words = format!("Suggested {} ({})", pair(&s, u), s.material.label());
+            ui.scope(|ui| solidcraft_ui_kit::check_status_line(ui, "op-suggestion", &words, status)).response.on_hover_text(readout(&s, u));
+            if !missing {
+                use_suggestion(ui, state, name, op, false);
+            }
+        }
+    }
+    super::layout::end_rows(ui);
 
     // The op's tool: edge material and flutes, edited through ChangeTool
     // (the tool is shared by every op that names it - the hover says so).
-    let tool_name = op.tool.clone();
-    if let Some(tool) = model::find_by_name(&state.world, &tool_name).and_then(|t| model::tool_of(&state.world, &t)) {
-        prop_row_hint(ui, "Tool material", "a fact of the tool: it is set in the tool library", |ui| {
-            list_row_wrapped(ui, tool.tool_material.map_or("Not stated", ToolMaterial::label))
-        });
-        // A combo, not a drag: one discrete pick is one command.
-        let mut z_idx = tool.flutes.and_then(|z| FLUTES.iter().position(|f| *f == z)).map_or(0, |i| i + 1);
-        let z_names: Vec<String> = std::iter::once("Not stated".to_owned())
-            .chain(FLUTES.iter().map(u32::to_string))
-            .chain(tool.flutes.filter(|z| !FLUTES.contains(z)).map(|z| z.to_string()))
-            .collect();
-        if tool.flutes.is_some_and(|z| !FLUTES.contains(&z)) {
-            z_idx = z_names.len() - 1;
-        }
-        let z_refs: Vec<&str> = z_names.iter().map(String::as_str).collect();
-        prop_row(ui, "Flutes", |ui| combo(ui, "cut.flutes", &mut z_idx, &z_refs));
-        let flutes = match z_idx {
-            0 => None,
-            i => z_names.get(i).and_then(|n| n.parse::<u32>().ok()),
-        };
-        if flutes != tool.flutes {
-            state.pending.push_back(CommandKind::ChangeTool {
-                name: tool_name.clone(),
-                tool: camcraft_app::tools::Tool { flutes, ..tool.clone() },
-            });
-        } else {
-            // #225: the spindle speed, editable as rpm or surface speed.
-            // (Skipped on a frame that already queued a tool change, so
-            // two ChangeTools never race on one tool.)
-            super::spindle_row::row(ui, state, &tool_name, &tool, op);
-            // #8143: the speed that posts, not the tool's own, is what the op row names.
-            let posted = camcraft_app::cutting_rows::rpm_in(&state.world, op.setup.as_deref(), &tool);
-            super::spindle_row::op_row(ui, state, name, op, &camcraft_app::tools::Tool { rpm: posted, ..tool.clone() });
-            for note in cutting::spindle_override_notes(&state.world, op, &tool) {
-                hint(ui, &note);
-            }
-            // Vc and fz of this operation read the speed it runs at: its
-            // own spindle speed when set (#5172), else the tool's.
-            let op_tool = camcraft_app::tools::Tool { rpm: op.spindle_rpm.unwrap_or_else(|| camcraft_app::cutting_rows::rpm_in(&state.world, op.setup.as_deref(), &tool)), ..tool.clone() };
-            op_chip_load_rows(ui, state, &op_tool, u);
-        }
+    let Some(tool) = live else { return };
+    prop_row_hint(ui, REST[0], "a fact of the tool: it is set in the tool library", |ui| {
+        list_row_wrapped(ui, tool.tool_material.map_or("Not stated", ToolMaterial::label))
+    });
+    // A combo, not a drag: one discrete pick is one command.
+    let mut z_idx = tool.flutes.and_then(|z| FLUTES.iter().position(|f| *f == z)).map_or(0, |i| i + 1);
+    let z_names: Vec<String> = std::iter::once("Not stated".to_owned())
+        .chain(FLUTES.iter().map(u32::to_string))
+        .chain(tool.flutes.filter(|z| !FLUTES.contains(z)).map(|z| z.to_string()))
+        .collect();
+    if tool.flutes.is_some_and(|z| !FLUTES.contains(&z)) {
+        z_idx = z_names.len() - 1;
     }
+    let z_refs: Vec<&str> = z_names.iter().map(String::as_str).collect();
+    prop_row(ui, REST[1], |ui| combo(ui, "cut.flutes", &mut z_idx, &z_refs));
+    let flutes = match z_idx {
+        0 => None,
+        i => z_names.get(i).and_then(|n| n.parse::<u32>().ok()),
+    };
+    if flutes != tool.flutes {
+        state.pending.push_back(CommandKind::ChangeTool { name: op.tool.clone(), tool: camcraft_app::tools::Tool { flutes, ..tool } });
+    } else {
+        // The feeds per tooth are read at the speed that the operation runs.
+        let rpm = op.spindle_rpm.unwrap_or_else(|| camcraft_app::cutting_rows::rpm_in(&state.world, op.setup.as_deref(), &tool));
+        op_chip_load_rows(ui, state, &camcraft_app::tools::Tool { rpm, ..tool }, u);
+    }
+}
 
-    // The suggestion readout, then the one explicit Apply.
-    // The table speaks for the operation as the document has it: with edits on
-    // the page (another tool, another diameter) its numbers would be those of the
-    // tool that the page no longer shows.
-    let suggestion = if dirty { Err("the page has edits that are not applied: apply or revert them first".to_owned()) } else { cutting::suggest(&state.world, name) };
-    match suggestion {
-        Err(why) => {
-            list_row(ui, egui::RichText::new(format!("No suggestion: {why}")).weak());
-        }
-        Ok(s) => {
-            let thin = s.thinning.map_or(String::new(), |f| {
-                format!(", feed raised x{:.2} for radial chip thinning (hex = fz sin phi)", 1.0 / f)
-            });
-            // #891: a turning suggestion speaks surface speed and feed
-            // per REV, read at the stock's swing diameter.
-            // #897: a drill suggestion speaks feed per REV too, read at
-            // the diameter that bears the chip.
-            let per_rev_at = s.turning.map(|t| t.diameter).or(s.hole.map(|h| h.diameter));
-            let readout = match per_rev_at {
-                Some(dia) => format!(
-                    "Vc {:.0} m/min · f {} {}/rev at Ø {} {}",
-                    s.vc,
-                    units::len(s.fz, u, 3),
-                    u.suffix(),
-                    units::len(dia, u, 1),
-                    u.suffix()
-                ),
-                None => format!("Vc {:.0} m/min · fz {} {}", s.vc, units::len(s.fz, u, 3), u.suffix()),
-            };
-            prop_row_hint(
-                ui,
-                "Suggested",
-                &format!("{} ({}){thin}", s.material.label(), s.tool_material.label()),
-                |ui| list_row_wrapped(ui, readout),
-            );
-            let (feed_now, rpm_now, _) = runs_now(state, op, &s);
-            // #7529: a suggestion row says what it is. "Spindle" and "Feed"
-            // here repeated the group's own "Spindle speed" and "Feed" rows,
-            // so two rows of one group carried one label; a reader of the
-            // pane and a screen reader could not tell them apart.
-            prop_row(ui, "Suggested spindle speed", |ui| list_row_wrapped(ui, format!("{rpm_now:.0} -> {:.0} rpm", s.rpm)));
-            prop_row(ui, "Suggested feed", |ui| list_row_wrapped(ui, format!("{} -> {}", units::feed(feed_now, u), units::feed(s.feed, u))));
-            for n in &s.notes {
-                hint(ui, n);
-            }
-            if missing.is_none() {
-                use_suggestion(ui, state, name, op, dirty);
-            }
-        }
+/// What the suggestion was made from, and its notes, for the hover of its line.
+fn readout(s: &cutting::Suggestion, u: units::Unit) -> String {
+    let thin = s.thinning.map_or(String::new(), |f| format!(", feed raised x{:.2} for radial chip thinning (hex = fz sin phi)", 1.0 / f));
+    // #891: a turning suggestion speaks surface speed and feed per REV, read at the
+    // stock's swing diameter; #897: a drill one reads the diameter that bears the chip.
+    let per_rev_at = s.turning.map(|t| t.diameter).or(s.hole.map(|h| h.diameter));
+    let made = match per_rev_at {
+        Some(dia) => format!("Vc {:.0} m/min \u{b7} f {} {}/rev at \u{d8} {} {}", s.vc, units::len(s.fz, u, 3), u.suffix(), units::len(dia, u, 1), u.suffix()),
+        None => format!("Vc {:.0} m/min \u{b7} fz {} {}", s.vc, units::len(s.fz, u, 3), u.suffix()),
+    };
+    let mut out = format!("{made}\n{} ({}){thin}", s.material.label(), s.tool_material.label());
+    for n in &s.notes {
+        out.push('\n');
+        out.push_str(n);
     }
+    out
 }
 
 /// The feed and the speed that `op` runs, and are they those of the suggestion `s`?
@@ -198,11 +209,6 @@ fn use_suggestion(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app:
 
 fn op_chip_load_rows(ui: &mut Ui, state: &mut State, tool: &camcraft_app::tools::Tool, u: units::Unit) {
     use super::tool_library_dialog::{recipes_derived, recipes_fill, recipes_speeds};
-    let vc_line = recipes_fill::surface_speed(tool.diameter, tool.rpm).map_or_else(
-        || "not stated (needs tool diameter and spindle rpm)".to_owned(),
-        |vc| recipes_derived::vc_text(vc, u),
-    );
-    prop_row(ui, "Surface speed (Vc)", |ui| list_row(ui, vc_line));
     let refusal = recipes_speeds::fz_refusal(tool.rpm, tool.flutes);
     let (prec, speed) = match u {
         units::Unit::Millimeters => (3, 0.001),
@@ -211,9 +217,9 @@ fn op_chip_load_rows(ui: &mut Ui, state: &mut State, tool: &camcraft_app::tools:
     // A tap feeds at its pitch: a feed per tooth would write a feed that does
     // not post.
     let taps = super::holes_page::says::tap_feed(state).is_some();
-    let mut rows = vec![("feed", "Feed per tooth (fz)", "cutting feed", cutting::feed_of(state.op_ui.params()))];
+    let mut rows = vec![("feed", FZ, "cutting feed", cutting::feed_of(state.op_ui.params()))];
     if !taps {
-        rows.push(("plunge_feed", "Plunge fz", "plunge feed", camcraft_app::plunge_feed::plunge_or_drill_feed(state.op_ui.params())));
+        rows.push(("plunge_feed", PLUNGE_FZ, "plunge feed", camcraft_app::plunge_feed::plunge_or_drill_feed(state.op_ui.params())));
     }
     for (what, label, edits, feed) in rows {
         let Some(feed) = feed else { continue };

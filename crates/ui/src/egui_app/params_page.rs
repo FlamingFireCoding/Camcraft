@@ -27,6 +27,8 @@ pub(super) struct Cx<'a> {
     pub cycle_note: &'a Option<String>,
     /// The feed of a drill cycle that taps.
     pub tap: Option<super::holes_page::says::TapFeed>,
+    /// The speed that the draft posts, for the feed per revolution of a drill.
+    pub rpm: Option<f64>,
     pub engrave: bool,
     pub detect_holes: bool,
     /// #6099: one hole row's Remove button was clicked (0-based index).
@@ -105,6 +107,7 @@ fn fields_at(ui: &mut Ui, state: &mut State, tab: usize) {
     let op = model::find_by_name(&state.world, &nm)
         .as_ref()
         .and_then(|e| model::operation_of(&state.world, e));
+    let rpm = if tab == SEC_FEEDS { state.posted_speed() } else { None };
     // #5502: every reader of `side_note` sits under SEC_GEO, and a plan-B
     // page runs this once for each open group - read it for Geometry only.
     if tab == SEC_GEO
@@ -225,6 +228,7 @@ fn fields_at(ui: &mut Ui, state: &mut State, tab: usize) {
         auto_note: &auto_note,
         cycle_note: &cycle_note,
         tap,
+        rpm,
         engrave,
         detect_holes: false,
         remove_hole: None,

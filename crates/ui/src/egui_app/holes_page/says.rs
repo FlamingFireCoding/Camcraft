@@ -5,7 +5,7 @@
 //! motion kernel's drill cycles; no vendor material or text.
 
 use super::super::fields::*;
-use super::super::fields::numeric::typed_in;
+use super::super::fields::numeric::typed_while;
 use super::super::layout::list_row_wrapped;
 use camcraft_app::cl::CycleKind;
 use camcraft_app::drilling::{self, CycleChoice};
@@ -59,15 +59,20 @@ pub(in crate::egui_app) fn posted_feed(state: &State, plunge_feed: f64) -> f64 {
 
 /// The one feed of the page. Each cycle feeds down at the plunge feed and none
 /// reads `feed` (`cutting_hole::hole_feed`), so a typed number goes to both,
-/// also when it is the number that stood there. A tap has no field.
-pub(super) fn feed_row(ui: &mut Ui, u: Unit, tap: Option<TapFeed>, feed: &mut f64, plunge_feed: &mut f64) {
+/// also when it is the number that stood there. The feed per revolution at the
+/// speed `rpm` stands beside it. A tap has no field.
+pub(super) fn feed_row(ui: &mut Ui, u: Unit, (tap, rpm): (Option<TapFeed>, Option<f64>), feed: &mut f64, plunge_feed: &mut f64) {
     if let Some(tap) = tap {
         prop_row(ui, "Feed", |ui| list_row_wrapped(ui, units::feed(tap.feed(), u)));
         consequence(ui, &format!("a tap feeds at its pitch: {} per turn at {:.0} rpm. Change the speed or the tap to change it.", units::len(tap.pitch, u, 4), tap.rpm));
         return;
     }
     let was = *plunge_feed;
-    let typed = typed_in(ui, |ui| prop_row(ui, "Feed", |ui| num_feed(ui, u, plunge_feed)));
+    let (typed, field) = typed_while(ui, |ui| prop_row(ui, "Feed", |ui| num_feed_at(ui, u, plunge_feed)));
+    if let Some(rpm) = rpm.filter(|r| r.is_finite() && *r > 0.0) {
+        let per = format!("{} {}/rev", units::len(*plunge_feed / rpm, u, 3), u.suffix());
+        super::super::layout::beside(ui, &field, &per, "the feed per revolution at the speed of this page");
+    }
     if typed || was.to_bits() != plunge_feed.to_bits() {
         *feed = *plunge_feed;
     }

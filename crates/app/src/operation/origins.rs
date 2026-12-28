@@ -153,6 +153,12 @@ impl NumberOrigins {
     }
 }
 
+/// The speed that the user gave to `op`: its own one, where that is not the suggestion's.
+#[must_use]
+pub fn typed_rpm(op: &crate::schema::Operation) -> Option<f64> {
+    op.spindle_rpm.filter(|_| !op.origins.held_speed)
+}
+
 /// The numbers that a params patch names, by their names in the file: they were given,
 /// also with the value of before.
 pub(crate) fn named(patch: &serde_json::Value) -> Vec<String> {

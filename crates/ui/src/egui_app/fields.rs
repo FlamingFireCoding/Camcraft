@@ -182,7 +182,12 @@ pub(crate) fn num_by(ui: &mut Ui, u: Unit, v: &mut f64, label: egui::Id) {
 
 /// Feed rates (mm/min stored, in/min shown): same lens, coarser text.
 pub(crate) fn num_feed(ui: &mut Ui, u: Unit, v: &mut f64) {
-    num_prec(ui, u, v, 2, u.feed_suffix());
+    num_feed_at(ui, u, v);
+}
+
+/// [`num_feed`], with where it stands.
+pub(crate) fn num_feed_at(ui: &mut Ui, u: Unit, v: &mut f64) -> egui::Response {
+    num_prec(ui, u, v, 2, u.feed_suffix())
 }
 
 fn plain_drag(ui: &mut Ui, v: &mut f64) -> egui::Response {

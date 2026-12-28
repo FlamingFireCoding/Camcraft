@@ -19,6 +19,9 @@ mod form;
 mod auto_row;
 // The compact card of the operation pages.
 mod card;
+// What a card says beside its fields.
+mod card_facts;
+pub use card_facts::{beside, result, typed_dot, value_link};
 pub use card::{card, in_card, number_layout, number_size};
 pub use kit_row::end_rows;
 mod kit_row;

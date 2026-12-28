@@ -14,7 +14,22 @@ pub(crate) const CHOOSE: &str = "Choose from library\u{2026}";
 /// the tool half and the link half (#5502: the plan-B page puts each half
 /// in its own fold group).
 pub(super) fn header_rows(ui: &mut Ui, state: &mut State, target: &str, live: Option<&Operation>, exists: bool) {
-    prop_grid(ui, "op_header_tool", |ui| tool_rows(ui, state, live, exists));
+    prop_grid(ui, "op_header_tool", |ui| {
+        tool_row(ui, state, exists);
+        ui.end_row();
+        let setup = live.and_then(|o| o.setup.as_deref());
+        if state.op_ui.params.kind().info().mounts_tool() {
+            if let Some(words) = super::tool_card::tool_words(state, setup) {
+                labelled(ui, "", "", |ui| list_row(ui, egui::RichText::new(words).weak()));
+                ui.end_row();
+            }
+            if exists {
+                labelled(ui, "", "", |ui| library_door(ui, state));
+            }
+            ui.end_row();
+        }
+        coolant_row(ui, state, live);
+    });
     kept_line(ui, state);
     prop_grid(ui, "op_header_link", |ui| link_rows(ui, state, target, live));
 }
@@ -38,8 +53,8 @@ fn labelled<R>(ui: &mut Ui, label: &str, help: &str, add: impl FnOnce(&mut Ui) -
     named_by(ui, l.id, add)
 }
 
-/// The Tool and Coolant rows (call inside a property grid, or in a card).
-pub(super) fn tool_rows(ui: &mut Ui, state: &mut State, live: Option<&Operation>, exists: bool) {
+/// The Tool row (call inside a property grid, or in a card).
+pub(super) fn tool_row(ui: &mut Ui, state: &mut State, exists: bool) {
     // #535: a kind that mounts no library tool (the wire EDM's) has no
     // Tool row - and must not adopt the rack's first tool into its draft.
     let toolless = !state.op_ui.params.kind().info().mounts_tool();
@@ -76,18 +91,6 @@ pub(super) fn tool_rows(ui: &mut Ui, state: &mut State, live: Option<&Operation>
         {
             state.put_tool_in_draft(t);
         }
-    }
-    if !toolless {
-        ui.end_row();
-        if exists {
-            labelled(ui, "", "", |ui| library_door(ui, state));
-        }
-        ui.end_row();
-    }
-    // #535: a wire EDM flushes with dielectric, which no coolant code
-    // of the machine states - no coolant row (the post ignores it).
-    if state.op_ui.params.kind().info().family() != camcraft_app::operation::Family::WireEdm {
-        coolant_row(ui, state, live);
     }
 }
 
@@ -177,8 +180,10 @@ pub(super) fn link_rows(ui: &mut Ui, state: &mut State, target: &str, live: Opti
 /// switches on for this operation. An edit of the draft, as each row here. A committed operation only - a draft
 /// takes the default (Flood) at creation and offers the row once it
 /// exists, so the row never edits a value no command would carry.
-fn coolant_row(ui: &mut Ui, state: &mut State, live: Option<&Operation>) {
-    if live.is_none() {
+pub(super) fn coolant_row(ui: &mut Ui, state: &mut State, live: Option<&Operation>) {
+    // #535: a wire EDM flushes with dielectric, which no coolant code
+    // of the machine states - no coolant row (the post ignores it).
+    if live.is_none() || state.op_ui.params.kind().info().family() == camcraft_app::operation::Family::WireEdm {
         return;
     }
     use camcraft_app::operation::CoolantMode;

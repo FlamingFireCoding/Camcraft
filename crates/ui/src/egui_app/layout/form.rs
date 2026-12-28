@@ -143,11 +143,16 @@ pub fn hint(ui: &mut Ui, help: &str) {
     }
 }
 
+/// Where the control column of the rows drawn now starts, from their left edge.
+pub(super) fn consequence_indent(ui: &Ui) -> f32 {
+    super::card::label_width(ui, "", column(ui, CTRL_W)) + label_gap()
+}
+
 /// A dimmed caption under a row - the ONE consequence line a safety rule
 /// may keep visible (e.g. what stands in when an entry cannot fit).
 pub fn consequence(ui: &mut Ui, text: &str) {
     ui.horizontal(|ui| {
-        let indent = super::card::label_width(ui, "", column(ui, CTRL_W)) + label_gap();
+        let indent = consequence_indent(ui);
         ui.add_space(indent);
         ui.add(Label::new(RichText::new(text).small().weak()).wrap());
     });

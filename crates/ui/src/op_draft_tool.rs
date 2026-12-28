@@ -155,6 +155,12 @@ impl State {
         }
     }
 
+    /// The speed that a program commands for the page as it stands.
+    pub(crate) fn posted_speed(&self) -> Option<f64> {
+        let op = op_of(self, &self.op_ui.name).map(|op| self.drafted_operation(&self.op_ui.name, op))?;
+        self.tool_named(&op.tool).map(|t| camcraft_app::posting::posted_rpm_in(&self.world, &op, &t))
+    }
+
     /// The speed typed on the page, or cleared: the feeds of the draft that
     /// nobody typed follow it, as they will in the document.
     pub(crate) fn put_speed_in_draft(&mut self, rpm: Option<f64>) {
