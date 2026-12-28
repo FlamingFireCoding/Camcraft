@@ -48,7 +48,7 @@ fn meridian() -> Toolpath {
 
 /// One hole down the line through (`x`, `y`): rapid to R, the cycle's
 /// plunge, the exit. Reproduction (a) at (0, 0).
-fn hole(x: f64, y: f64) -> Toolpath {
+pub(super) fn hole(x: f64, y: f64) -> Toolpath {
     let mut t = Toolpath::new(vec![
         Move::new(MoveKind::Rapid, p(x, y, 30.0), p(x, y, 20.0), None),
         Move::new(MoveKind::Plunge, p(x, y, 20.0), p(x, y, 10.0), Some(100.0)),
@@ -237,7 +237,7 @@ fn a_drill_is_admitted_only_with_every_cut_on_the_spindle_axis_along_z() {
     assert_eq!(voice(&drill, &upright, ORIGIN), LatheVoice::WorkSpindle);
 }
 
-fn op_entity(world: &World, name: &str, ty: OpType, path: Toolpath) -> Entity {
+pub(super) fn op_entity(world: &World, name: &str, ty: OpType, path: Toolpath) -> Entity {
     let op = Operation {
         tool: "T".into(),
         src: crate::operation::SrcRef::Stock,

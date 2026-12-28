@@ -276,3 +276,7 @@ fn work_spindle_machine(world: &World, e: &Entity) -> Option<crate::machine::Kin
 #[cfg(test)]
 #[path = "lathe_voice_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "lathe_voice_setup_tests.rs"]
+mod setup_tests;

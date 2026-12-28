@@ -278,6 +278,15 @@ fn the_file_steps_only_when_a_retract_is_stated_and_reads_back_byte_for_byte() {
     let e = model::find_by_name(&world, "D1").expect("op");
     assert_ne!(camcraft_app::operation::status_of(&world, &e), OpStatus::Ok, "a stated retract makes the cached path stale");
 
+    // Stated and saved before it is generated: no cached cycle carries it, and the file steps.
+    let early = project::save_text(&world).expect("save");
+    assert_eq!(version(&early), u64::from(project::CHIP_BREAK_PROJECT_VERSION), "the operation alone steps the file");
+    let of_op = early.matches("\"chip_break_retract\"").count();
+    assert_eq!(of_op, 1, "the operation states it and the cached cycle does not");
+    let back = camcraft_app::world::new_world();
+    project::open(&back, &early).expect("open");
+    assert_eq!((retract_of(&back), project::save_text(&back).expect("save again")), (Some(0.2), early));
+
     let on_world = doc(&j, Some(0.2));
     let on = project::save_text(&on_world).expect("save on");
     assert_eq!(version(&on), u64::from(project::CHIP_BREAK_PROJECT_VERSION), "a stated retract steps the file");

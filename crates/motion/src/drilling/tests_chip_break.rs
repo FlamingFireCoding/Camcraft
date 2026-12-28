@@ -137,6 +137,9 @@ fn a_dwell_of_a_hole_that_is_posted_as_plain_moves_is_refused_by_name_with_a_way
     for words in ["hole 1: it stands on the axis of hole 2", "would lose its dwell at the bottom", "set the dwell to 0", "clear the chip-break retract", "drill hole 1 in an operation of its own"] {
         assert!(why.contains(words), "{words}: {why}");
     }
+    // Each hole is asked, not the first plain one alone: a pecked hole before the pair loses nothing.
+    let why = run(&[(30.0, 10.0, -4.0), shallow, deep], 0.5, Some(0.2)).expect_err("the dwell of hole 2").to_string();
+    assert!(why.contains("hole 2: it stands on the axis of hole 3"), "{why}");
     // The ways round, and the jobs that need none.
     let ok = |list: &[(f64, f64, f64)], dwell: f64, retract: Option<f64>| run(list, dwell, retract).map(|t| t.cycles.iter().map(|c| (c.kind, c.dwell)).collect::<Vec<_>>()).expect("a path");
     assert_eq!(ok(&[shallow, deep], 0.0, Some(0.2)), [(CycleKind::Drill, 0.0), (CycleKind::Peck, 0.0)], "no dwell");
