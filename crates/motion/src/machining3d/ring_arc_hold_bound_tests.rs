@@ -46,21 +46,22 @@ fn a_leave_that_is_not_a_number_is_still_read() {
     assert_eq!(put_back(&finish(&part, &foot, f64::NAN, 0.0), &area(0.0), &[pass], &[run]).1, 1);
 }
 
-/// A circle that is not a number is beside an edge, wherever its vertices
-/// stand: these are in the middle of the area, far from each edge.
+/// A circle whose centre is not finite is beside an edge, wherever its
+/// vertices stand: these are in the middle of the area, far from each edge.
 #[test]
-fn a_circle_that_is_not_a_number_is_beside_an_edge() {
-    let area = Region::new(vec![rect(-10.0, -10.0, 10.0, 10.0)]).unwrap();
+fn a_circle_that_is_not_finite_is_beside_an_edge() {
+    let wide = Region::new(vec![rect(-10.0, -10.0, 10.0, 10.0)]).unwrap();
     let run = [pt(-0.5, 0.0), pt(0.0, 0.0), pt(0.5, 0.0)];
-    assert!(!beside_edge(&area, run[0], &run[1..], pt(0.0, -9.0)), "a true circle there is not");
+    assert!(!beside_edge(&wide, run[0], &run[1..], pt(0.0, -9.0)), "a true circle there is not");
     for c in [pt(f64::NAN, 0.0), pt(0.0, f64::INFINITY)] {
-        assert!(beside_edge(&area, run[0], &run[1..], c), "{c:?}");
+        assert!(beside_edge(&wide, run[0], &run[1..], c), "{c:?}");
     }
 }
 
 /// The verdict is asked with the verifier's allowance of 0.01 mm and no
 /// more. On this arc the verifier reads about 0.001 mm more than the sag:
-/// it holds from a sag of 0.009, and with 0.011 it would from 0.0101.
+/// a sag of 0.009 is kept, by the test at leave 0 beside this one, and a
+/// little over it is held.
 #[test]
 fn the_verdict_is_asked_with_the_allowance_of_the_verifier() {
     let (part, foot) = (post(), footprint());
