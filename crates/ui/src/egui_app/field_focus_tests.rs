@@ -85,7 +85,7 @@ fn tab_and_shift_tab_walk_the_value_fields_and_wrap() {
 fn enter_commits_the_value_and_moves_to_the_next_field_of_its_group() {
     // Feeds: the feed and the plunge feed share one group.
     let mut h = on_tab(super::op_tabs::SEC_FEEDS);
-    click_field(&mut h, "800.0 mm/min");
+    click_field(&mut h, "800 mm/min");
     h.query_all_by(|n| n.is_focused()).next().expect("the feed field").type_text("750");
     h.run();
     key(&mut h, Key::Enter, Modifiers::NONE);
