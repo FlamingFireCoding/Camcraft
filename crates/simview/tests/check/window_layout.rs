@@ -18,6 +18,7 @@ use super::playback::loaded;
 use super::viewer::args;
 use super::window_cards::dives;
 use super::window_playback::{button, frame, frame_in, key, open, place, playback, thick, words};
+use super::window_tools::{row, row_id};
 use super::{program, tmp, tree_mch, TOOLS};
 
 /// The place of the 3D view. Between two frames egui gives the place of the
@@ -64,12 +65,16 @@ fn the_view_is_the_large_middle_with_the_listing_at_its_right_and_the_status_bar
 #[test]
 fn the_listing_is_as_high_as_the_window() {
     // A program with more lines than the listing shows. egui lays out one
-    // row more than it shows: the row before that one ends at the status bar.
+    // row more than it shows: the row before that one ends at the tool list,
+    // which ends at the status bar.
     let (ctx, mut window) = open(loaded("layout-high.nc", &"(x)\n".repeat(200)));
     frame(&ctx, &mut window, Vec::new());
     let (bar, lines) = (view(&ctx).bottom(), window.drawn_lines());
+    // The list starts 6 points over its head.
+    let list = place(&ctx, &mut window, "Tools").top() - 6.0;
+    assert!((row(&ctx, 1).bottom() - bar).abs() < 2.5, "the list ends at the bar: {:?}, {bar}", row(&ctx, 1));
     let last = ctx.read_response(Id::unique(("sim-line", lines.end - 1))).expect("the last row").rect;
-    assert!(lines.len() < 215 && last.top() < bar && last.bottom() > bar - last.height(), "{lines:?} {last:?}, the bar is at {bar}");
+    assert!(lines.len() < 215 && last.top() < list && last.bottom() > list - last.height(), "{lines:?} {last:?}, the list is at {list}");
 }
 
 #[test]
@@ -361,6 +366,8 @@ fn the_tab_key_reaches_the_ribbon_the_view_and_its_controls_before_the_lines_of_
     let ribbon = ["Toolpath", "Machine", "Findings", "Fit view"].map(|name| Id::unique(("sim-ribbon", name)));
     assert_eq!(before[..4], ribbon, "{before:?}");
     assert_eq!(before[4..6], [Id::unique("sim-picture"), Id::unique("sim-cube")], "{before:?}");
-    // Then Play, the two steps, the slider, the four speeds and the result.
-    assert_eq!(before.len(), 15, "{before:?}");
+    // Then Play, the two steps, the slider, the four speeds and the result,
+    // and the one row of the tool list.
+    assert_eq!(before.len(), 16, "{before:?}");
+    assert_eq!(before[15], row_id(1), "{before:?}");
 }

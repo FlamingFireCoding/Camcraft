@@ -61,6 +61,12 @@ impl Playback {
         self.said(self.transport.at()).map(|s| s.offset.as_str())
     }
 
+    /// The T number of the tool of the move at the playhead.
+    #[must_use]
+    pub fn tool(&self) -> Option<u32> {
+        self.said(self.transport.at()).map(|s| s.tool)
+    }
+
     /// The readout at the playhead; `None` for a program with no move.
     #[must_use]
     pub fn readout(&self) -> Option<Readout> {

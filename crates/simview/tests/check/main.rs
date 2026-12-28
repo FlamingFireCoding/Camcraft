@@ -28,6 +28,8 @@ mod playback;
 mod indexed_play;
 // #2587: the machine at the playhead.
 mod machine_pose;
+// #9456: the tools of a run as the window lists them, with no UI.
+mod tool_rows;
 // #9060: the tool length between the tip and the spindle nose.
 mod gauge;
 // #9456: what the window reads out at the playhead.
@@ -68,6 +70,15 @@ mod window_playback;
 mod window_ribbon;
 #[cfg(feature = "window")]
 mod window_machine;
+// #9456: the drawing of a tool in its pop-up.
+#[cfg(feature = "window")]
+mod window_tool_drawing;
+// #9456: the pop-up of a tool.
+#[cfg(feature = "window")]
+mod window_tool_popup;
+// #9456: the tool list of the window.
+#[cfg(feature = "window")]
+mod window_tools;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

@@ -1,6 +1,7 @@
 //! The window of `camcraft-sim` (#2587, feature `window`), in the layout of
 //! #9456: the top bar and the ribbon, the 3D view in the middle with its
-//! cards over it, the NC program at the right, and the status bar below.
+//! cards over it, the NC program at the right with the tool list under it,
+//! and the status bar below.
 //! Provenance: our own layout over egui's panels and virtual scroll area.
 
 use std::ops::Range;
@@ -18,6 +19,7 @@ mod program;
 mod ribbon;
 mod scene;
 mod status;
+mod tools;
 mod top;
 
 use look::ink;
@@ -49,6 +51,15 @@ struct View {
     checks: Option<bool>,
     /// The width of the listing at the last draw.
     side: Option<f32>,
+    /// The T number of the tool whose pop-up is open, and whether a click
+    /// opened it since the last draw.
+    tool: Option<u32>,
+    tool_new: bool,
+    /// The tool of the playhead at the last draw.
+    tool_at: Option<u32>,
+    /// The row of the tool list that takes the focus at the next draw: the
+    /// row whose pop-up closed.
+    tool_focus: Option<u32>,
 }
 
 /// The least width of the 3D view, and of the listing at its side.
@@ -212,9 +223,13 @@ fn checked(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
     let listing = egui::Panel::right("sim-program").default_size(side).min_size(SIDE_MIN).max_size(most).resizable(true);
     let shown = listing.show(ui, |ui| {
         follow(model, view);
+        // The tool list is under the listing. It comes first, so that the Tab
+        // key reaches the few tools before the many lines of the program.
+        tools::show(ui, model, view);
         program::show(ui, model, view);
     });
     view.side = Some(shown.response.rect.width());
+    tools::popup(ui.ctx(), model, view);
 }
 
 /// Whether the card of the findings is open over the 3D view. A finding that
@@ -258,6 +273,12 @@ fn scrolled(area: ScrollArea, ui: &Ui, row: usize, rows: usize, pitch: f32) -> S
     let height = ui.available_height();
     let max = (rows as f32 * pitch - height).max(0.0);
     area.vertical_scroll_offset((row as f32 * pitch - (height - pitch) * 0.5).clamp(0.0, max))
+}
+
+/// A length, a feed or an angle: three places at most, with no zero at its
+/// end. A feed in inches a minute is not a round number of mm.
+fn rounded(value: f64) -> String {
+    format!("{value:.3}").trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// The name of the file at `path`; `path` itself where it names no file.

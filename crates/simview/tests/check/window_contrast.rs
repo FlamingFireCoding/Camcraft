@@ -12,6 +12,11 @@ use camcraft_simview::viewer::{Job, Model};
 use camcraft_simview::window::{Window, look};
 use egui::{Color32, Id, Pos2, Rect, Shape, Theme};
 
+use super::window_path::{shapes, shapes_with};
+use super::window_playback::{button, place};
+use super::window_tool_popup::{open_tool, settle};
+use super::window_tools::{full, listed, mapped, row};
+
 fn luminance(c: Color32) -> f64 {
     let linear = |v: u8| {
         let v = f64::from(v) / 255.0;
@@ -266,6 +271,52 @@ fn each_text_of_the_window_reads_in_both_themes() {
         let stopped = ratio(t.form_error, note.ground);
         assert!(note.ground == t.panel && stopped >= 4.5, "{theme:?}: the note of a stopped playback reads {stopped:.2}:1 on {:?}", note.ground);
         for p in &all {
+            let read = ratio(p.ink, p.ground);
+            assert!(read >= 4.5, "{theme:?}: {:?} reads {read:.2}:1 ({:?} on {:?})", p.text, p.ink, p.ground);
+        }
+    }
+}
+
+/// #9456: the texts of the tool list, with a row under the pointer, and of
+/// the pop-up of a tool. The pop-up is over a backdrop, on its own ground.
+#[test]
+fn each_text_of_the_tool_list_and_of_the_pop_up_reads_in_both_themes() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let t = if theme == Theme::Dark { solidcraft_theme::Tokens::dark() } else { solidcraft_theme::Tokens::light() };
+        let (ctx, mut window) = listed(mapped("ink-tools.nc", &format!("{},T2=6", full(1)), ""));
+        look::install(&ctx);
+        ctx.set_theme(theme);
+        settle(&ctx, &mut window);
+        let seen = |window: &mut Window| read(&shapes(&ctx, window), ctx.global_style().visuals.panel_fill);
+        let top = place(&ctx, &mut window, "Tools").top();
+        let left = row(&ctx, 1).left();
+        let in_list = |p: &Painted| p.at.x >= left && p.at.y >= top;
+        let mut list: Vec<Painted> = seen(&mut window).into_iter().filter(in_list).collect();
+        let over = egui::Event::PointerMoved(row(&ctx, 2).center());
+        shapes_with(&ctx, &mut window, vec![over]);
+        list.extend(seen(&mut window).into_iter().filter(in_list));
+        for want in ["Tools", "2 stated, 1 not used", ">", "T1", "10 mm flat", "T2", "6 mm flat", "  not used"] {
+            assert!(list.iter().any(|p| p.text == want), "{theme:?}: {want:?} is not in the list");
+        }
+        assert!(list.iter().any(|p| p.ground == t.hover), "{theme:?}: no text of a row under the pointer is measured");
+        shapes_with(&ctx, &mut window, vec![egui::Event::PointerGone]);
+        let mut pop = Vec::new();
+        for n in [1, 2] {
+            open_tool(&ctx, &mut window, n);
+            let all = seen(&mut window);
+            let head = all.iter().position(|p| p.text == format!("Tool T{n}")).expect("the pop-up");
+            pop.extend(all.into_iter().skip(head));
+            button(&ctx, &mut window, "Close");
+            settle(&ctx, &mut window);
+        }
+        for want in ["Diameter", "6 mm", "not stated", "not used", "flutes", "holder", "gauge line", "length not stated", "Close"] {
+            assert!(pop.iter().any(|p| p.text == want), "{theme:?}: {want:?} is not in the pop-up");
+        }
+        // The button has a ground of its own.
+        for p in pop.iter().filter(|p| p.text != "Close") {
+            assert_eq!(p.ground, t.panel, "{theme:?}: the ground of {:?} in the pop-up", p.text);
+        }
+        for p in list.iter().chain(&pop) {
             let read = ratio(p.ink, p.ground);
             assert!(read >= 4.5, "{theme:?}: {:?} reads {read:.2}:1 ({:?} on {:?})", p.text, p.ink, p.ground);
         }

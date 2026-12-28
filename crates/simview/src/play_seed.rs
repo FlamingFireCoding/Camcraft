@@ -95,7 +95,15 @@ fn cuboid(lo: Point3, hi: Point3) -> Vec<Triangle> {
 /// The bad input of [`read_inputs`], and each move the seed cannot place,
 /// named by its NC lines.
 pub fn seed(a: &Args) -> Result<PlaySeed, String> {
-    let Inputs { program, job, machine, .. } = read_inputs(a)?;
+    seed_of(a, read_inputs(a)?)
+}
+
+/// The play seed of `inputs`, which the caller read for `a` ([`read_inputs`]).
+///
+/// # Errors
+/// Each move the seed cannot place, named by its NC lines.
+pub fn seed_of(a: &Args, inputs: Inputs) -> Result<PlaySeed, String> {
+    let Inputs { program, job, machine, .. } = inputs;
     let name = &a.program;
     // A sim job (#2588) gives the stock and the tools; a seed never plays the empty box.
     let (tools, stock_box) = match &job {

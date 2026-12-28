@@ -1,7 +1,7 @@
 //! #9456: what a screen reader gets of the window, in a plain egui context:
 //! the role, the name and the state of each control of the top bar, of the
 //! ribbon and of the 3D view, of each name of the status bar and of a line
-//! of the listing. Run with
+//! of the listing, of a row of the tool list and of its pop-up. Run with
 //! `cargo test -p camcraft-simview --features window`.
 //!
 //! Gate map: covers camcraft-simview src/window.rs and src/window.
@@ -16,6 +16,8 @@ use egui::{Pos2, RawInput, Rect, Role};
 use super::playback::loaded;
 use super::viewer::args;
 use super::window_playback::{button, open, open_as};
+use super::window_tool_popup::open_tool;
+use super::window_tools::{listed, mapped, two};
 use super::{program, tmp, tree_mch, TOOLS};
 
 /// What a screen reader gets of a control: its role, its name with each run
@@ -125,4 +127,31 @@ fn a_name_that_is_cut_says_what_it_is_and_the_findings_name_the_file() {
     // The card of the findings names the file, not its folders.
     let head = format!("{file} - 0 FAIL, 1 NOT JUDGED");
     assert!(all.iter().any(|(role, name, ..)| *role == Role::Label && *name == head), "{head:?}: {all:#?}");
+}
+
+#[test]
+fn each_row_of_the_tool_list_and_the_pop_up_of_a_tool_has_a_role_and_a_name() {
+    const ROW: &str = "Show the sizes of this tool";
+    let (ctx, mut window) = listed(mapped("names-tools.nc", &two(), ""));
+    let all = nodes(&ctx, &mut window);
+    for name in ["tool of the playhead, T1 10 mm flat", "T2 6 mm flat, not used by the program"] {
+        assert!(all.contains(&(Role::Button, name.to_owned(), None, ROW.to_owned())), "{name:?} is not in {all:#?}");
+    }
+    open_tool(&ctx, &mut window, 2);
+    let all = nodes(&ctx, &mut window);
+    for (role, name, about) in [
+        (Role::Label, "Tool T2", ""),
+        (Role::Image, "Side view of tool T2: 6 mm flat", ""),
+        (Role::Button, "Close", ""),
+        (Role::Label, "6 mm", "The diameter of the cutter."),
+        (Role::Label, "flat", "The end of the cutter. A tool that states no other end is cut as a flat end."),
+        (Role::Label, "20 mm", "The length of the flutes, from the tip up."),
+        (Role::Label, "none stated", "The shank between the flutes and the holder: its diameter and its length."),
+        (Role::Label, "40 x 50 mm", "The holder: its largest diameter and its length."),
+        (Role::Label, "70 mm", "From the tip to the gauge line. It is known where the flute length and the holder are stated."),
+        (Role::Label, "yes", "Whether the tool has an edge at its centre."),
+        (Role::Label, "not used", "The lines of the program that move this tool."),
+    ] {
+        assert!(all.iter().any(|(r, n, _, a)| *r == role && n == name && a == about), "{role:?} {name:?} {about:?} is not in {all:#?}");
+    }
 }

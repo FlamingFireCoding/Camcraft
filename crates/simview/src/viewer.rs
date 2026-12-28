@@ -8,13 +8,15 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::check::args::Args;
-use crate::check::judge;
 use crate::check::report::{Finding, Kind, NcLines, Report};
-use crate::play_seed::{PlaySeed, seed};
+use crate::check::{judge, read_inputs};
+use crate::play_seed::{PlaySeed, seed_of};
 use crate::playback::Playback;
 
 mod job;
+mod tools;
 pub use job::{Job, State};
+pub use tools::{Band, End, Part, ToolRow};
 
 /// The mark of one NC line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +70,9 @@ pub struct Model {
     /// The 3D playback, or why there is none; `None` for a model that was
     /// given no play seed.
     playback: Option<Result<Box<Playback>, String>>,
+    /// The tools that the caller or the job stated, by T number; none for a
+    /// model made with no command line.
+    tools: Vec<ToolRow>,
 }
 
 fn rank(kind: Kind) -> u8 {
@@ -123,7 +128,14 @@ impl Model {
             selected: None,
             selected_line: None,
             playback: None,
+            tools: Vec::new(),
         }
+    }
+
+    /// The tools of the run, by T number, as the checks read them (#9456).
+    #[must_use]
+    pub fn tools(&self) -> &[ToolRow] {
+        &self.tools
     }
 
     /// Play `seed`, or show why it was refused.
@@ -267,11 +279,18 @@ pub fn load(a: &Args) -> Result<Model, String> {
 pub fn load_with(a: &Args, check: impl FnOnce(&Args) -> Result<Report, String>) -> Result<Model, String> {
     let before = std::fs::read_to_string(&a.program);
     let report = check(a)?;
-    let played = catch_unwind(AssertUnwindSafe(|| seed(a))).unwrap_or_else(|_| Err("the play seed stopped with an internal error".to_owned()));
+    // One read of the inputs gives the tool list and the play seed.
+    let read = || match read_inputs(a) {
+        Ok(inputs) => (tools::rows(a, &inputs), seed_of(a, inputs)),
+        Err(why) => (Vec::new(), Err(why)),
+    };
+    let stopped = || (Vec::new(), Err("the play seed stopped with an internal error".to_owned()));
+    let (tools, played) = catch_unwind(AssertUnwindSafe(read)).unwrap_or_else(|_| stopped());
     match (before, std::fs::read_to_string(&a.program)) {
         (Ok(text), Ok(after)) if text == after => {
             let mut model = Model::new(&text, &report);
             model.set_seed(played);
+            model.tools = tools;
             model.stated = Stated::of(a);
             Ok(model)
         }

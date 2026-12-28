@@ -8,7 +8,7 @@
 use egui::text::LayoutJob;
 use egui::{Align, Button, Direction, Id, Layout, Margin, Rect, RichText, Role, Sense, Stroke, StrokeKind, TextFormat, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
-use super::super::{View, file_of, findings, ink, result_kind, weak};
+use super::super::{View, file_of, findings, ink, result_kind, rounded, weak};
 use super::{Notes, cube};
 use crate::playback::{FACTORS, Motion, Playback, SPEED};
 use crate::viewer::Model;
@@ -121,12 +121,6 @@ pub(super) fn show(ui: &mut Ui, area: Rect, path: &str, model: &mut Model, view:
 fn number(value: f64) -> String {
     let value = if value.abs() < 0.0005 { 0.0 } else { value };
     format!("{value:>10.3}")
-}
-
-/// A feed or a diameter: three places at most, with no zero at its end. A
-/// feed in inches a minute is not a round number of mm.
-fn rounded(value: f64) -> String {
-    format!("{value:.3}").trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// The card of the tool: where its tip is in the work offset of the move,

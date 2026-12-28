@@ -244,3 +244,43 @@ slices; each slice adds its choices here.
 - **Not in this slice:** a switch for the rapids alone, a click on the path
   that moves the playhead, and a setting for the colours. The tool list is
   slice 4.
+
+## Slice 4: the tool list and its pop-up
+
+- **The slice shows the tools, and it changes none.** A tool is stated with
+  `--tools` or in the job. To edit a tool in the window needs a model of
+  the setup that the window can change and check again. That model comes with
+  the setup page (#9040), so the edit moves to slice 5. The pop-up says how
+  to change a tool today.
+- **The list is under the listing**, in the same pane: each tool that the
+  caller or the job stated, by T number, with its diameter and its end. A
+  tool that no move uses is in the list also, with the words "not used". The
+  head has the two counts.
+- **The sizes are those that the checks read.** The window reads the inputs
+  one time for the list and for the playback. The list judges nothing, and no
+  check reads it. The whole length is the length to the gauge line of #9060.
+- **The tool of the playhead** has the mark and the frame that the line of
+  the playhead has in the listing. The state does not depend on a colour.
+- **At most four rows show**, and more tools scroll, so that the listing
+  keeps its room. The tool of the playhead comes into view when it changes.
+- **A row opens a pop-up over the window.** The playback pauses, since the
+  pop-up is over the view. The button "Close", the Escape key and a click
+  beside the pop-up close it. The focus goes to "Close" when the pop-up
+  opens, and back to the row when it closes. The button has the frame of the
+  focus that a button of the ribbon has.
+- **The drawing is to scale**: the cutter with its end, the shank, the
+  holder and the gauge line. A job states the segments of a holder, and
+  each one is drawn as the holder law reads it: a cylinder of its larger
+  diameter. A tool with no flute length has no known height of its parts, so
+  its cutter alone is drawn with an open top, and the drawing says that the
+  length is not stated. Slanted lines mark the flutes, so the cutting part
+  is not only a name. The gauge line goes past the holder at each side. The
+  edge of each part has its line in the middle, so equal diameters look
+  equal.
+- **A probe is not a flat end.** The checks give a tool with no stated end a
+  flat end. A probe cuts nothing, so the pop-up says "Probe: yes" there.
+- **"Not stated" is a value.** A size that is not stated is not left out and
+  not guessed. A check that needs it says NOT JUDGED, and the pop-up says so.
+- **The Tab key** reaches the few tools before the many lines of the program.
+- **Not in this slice:** the edit of a tool, and the name that a job gives a
+  tool.
