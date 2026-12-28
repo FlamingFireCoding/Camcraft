@@ -24,8 +24,9 @@ its hold. Better means all of these:
 - it leaves the same stock within the verifier's 0.01 mm, in Z and in XY, under
   every cut that only one of the paths has. The columns stand 1/32 of the tool
   radius apart (0.09 mm for a 6 mm tool), on a grid that is turned by 0.33 rad so
-  that no straight wall lies between two rows. A difference of less than about one
-  cell in area is not seen, for example a strip 0.02 mm wide and under 0.5 mm long.
+  that no straight wall lies between two rows. **Blind spot:** a difference whose
+  part past the 0.01 mm is less than about one cell in area can be missed (0.009
+  mm2 for a 6 mm tool: for example a strip 0.02 mm wide and under 1 mm long).
 
 A cancel is asked between the two plans. The arcs belong to one plan on one
 thread: every job starts with none, also a job that a thread of the pool takes
@@ -64,8 +65,8 @@ arc of that pass: `verify` read a Crossing and held the post. The spot is now
   its hold stay.
 - Multi-Axis Rough and Rotary Offset run the same ladder. The verifier's crossing
   law does not read their modes, so they are never held for this and keep `main`'s
-  path. No link of theirs across an arc was found in random jobs; the first form
-  moved an entry in a few of them all the same.
+  path. In 114 random Multi-Axis Rough jobs no link of `main` crossed an arc; the
+  first form moved the entry in 2 of them all the same.
 
 **Cache stamp.** None. No path that posts is changed, so no cached `Ok` path is
 stale. A saved held path stays held, which is the safe side, until the operation

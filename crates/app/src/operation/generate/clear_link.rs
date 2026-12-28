@@ -163,8 +163,8 @@ fn no_place(note: &str) -> String {
 /// tool stands upright, so where every column is the same the cutter was no nearer to anything either.
 ///
 /// The columns stand 1/32 of the tool radius apart (0.09 mm for a 6 mm tool; wider only where the cuts span over 1000 of
-/// them). What lies between columns is not seen: a difference of less than about one cell in area, for example a strip
-/// 0.02 mm wide and under 0.5 mm long.
+/// them). What lies between columns is not seen: a difference whose part past the tolerance is less than about one cell in
+/// area, for example a strip 0.02 mm wide and under 1 mm long.
 fn same_stock(first: &Toolpath, second: &Toolpath, tool: &Tool) -> bool {
     let (sin, cos) = GRID_TURN.sin_cos();
     let turned = |x: &mut f64, y: &mut f64| (*x, *y) = (*x * cos - *y * sin, *x * sin + *y * cos);

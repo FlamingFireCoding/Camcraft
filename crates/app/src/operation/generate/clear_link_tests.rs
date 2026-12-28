@@ -194,11 +194,20 @@ fn a_straight_wall_that_moves_two_hundredths_is_seen() {
         (p.moves[4].from.y, p.moves[4].to.y) = (y, y);
         p
     };
+    let at_z = |x: f64, y: f64| Point3::new(x, y, Z);
     for turn in [false, true] {
         let at = |y: f64| if turn { quarter(back(y)) } else { back(y) };
         for (y, same) in [(-0.009, true), (-0.02, false), (-0.05, false)] {
             assert_eq!(same_stock(&at(0.0), &at(y), &tool(6.0)), same, "the wall cut {y} deeper, turned {turn}");
             assert_eq!(same_stock(&at(y), &at(0.0), &tool(6.0)), same, "{y} left on the wall, turned {turn}");
         }
+        // Bent by 0.04 mm in its middle: no end of the strip shows it, and a grid along the wall has its first row past it.
+        let mut bent = back(0.0);
+        let mut second_half = bent.moves[4];
+        bent.moves[4].to = at_z(5.0, -0.04);
+        second_half.from = at_z(5.0, -0.04);
+        bent.moves.insert(5, second_half);
+        let bent = if turn { quarter(bent) } else { bent };
+        assert!(!same_stock(&at(0.0), &bent, &tool(6.0)) && !same_stock(&bent, &at(0.0), &tool(6.0)), "bent, turned {turn}");
     }
 }

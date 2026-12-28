@@ -236,17 +236,21 @@ fn a_job_held_for_a_link_across_an_arc_is_planned_off_it() {
 #[test]
 fn a_turned_work_offset_is_planned_off_the_arcs_in_its_own_frame() {
     // The part, its block and the work offset turned by a quarter about Z: the same job in the frame that it is planned in.
-    let j = HELD[0];
-    let (world, mut h) = empty(&j);
-    let turn = |p: Point3| Point3::new(-p.y, p.x, p.z);
-    let part = Mesh::from_facets(j.boss.mesh().facets.iter().map(|t| Triangle::new(turn(t.a), turn(t.b), turn(t.c))).collect());
-    let half = std::f64::consts::FRAC_1_SQRT_2;
-    h.execute(&world, SetWcsOrigin::new(&world, Location { pos: Point3::new(0.0, 0.0, 0.0), rot: [0.0, 0.0, half, half] }).expect("WCS"));
-    fill(&world, &mut h, &j, part, [j.boss.half[1], j.boss.half[0]]);
-    let (first, kept) = made(&world);
-    let (first, kept) = (first.expect("first"), kept.expect("kept"));
-    assert!(crossed_arcs(&first.0, &first.1).is_some(), "held for a link across an arc: {:?}", first.1);
-    assert!(!held(&kept.1), "{:?}", kept.1);
+    for j in HELD {
+        let (world, mut h) = empty(&j);
+        let turn = |p: Point3| Point3::new(-p.y, p.x, p.z);
+        let part = Mesh::from_facets(j.boss.mesh().facets.iter().map(|t| Triangle::new(turn(t.a), turn(t.b), turn(t.c))).collect());
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        h.execute(&world, SetWcsOrigin::new(&world, Location { pos: Point3::new(0.0, 0.0, 0.0), rot: [0.0, 0.0, half, half] }).expect("WCS"));
+        fill(&world, &mut h, &j, part, [j.boss.half[1], j.boss.half[0]]);
+        let (first, kept) = made(&world);
+        let (first, kept) = (first.expect("first"), kept.expect("kept"));
+        assert!(crossed_arcs(&first.0, &first.1).is_some(), "{j:?}: held for a link across an arc: {:?}", first.1);
+        assert!(!held(&kept.1), "{j:?}: {:?}", kept.1);
+        let plain = made(&self::world(&j).0).1.expect("the job as it was").0;
+        let same = |a: &Move, b: &Move| { let p = turn(a.to); (p.x - b.to.x).abs().max((p.y - b.to.y).abs()).max((p.z - b.to.z).abs()) < 1e-3 };
+        assert!(plain.moves.len() == kept.0.moves.len() && plain.moves.iter().zip(&kept.0.moves).all(|(a, b)| same(a, b)), "{j:?}: the same spot is taken");
+    }
 }
 
 #[test]
