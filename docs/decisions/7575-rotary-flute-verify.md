@@ -165,16 +165,28 @@ pre-review of this PR.
   A fail-closed `Unjudgeable` for these tools would block programs main
   posts; the fail-closed law covers a tool the law cannot model, not
   one it reads with fewer solids.
-- **Cuts into the edge of a slot or keyway, between two rays.** A cut
-  past the budget by less than one column pitch may fall between two rays,
-  as at a wall. The first form of the read held some programs with such a
-  cut for the slot beside it. They post now, as on main: at a tolerance of
-  0.1 mm, two programs with cuts of 0.208 mm and 0.163 mm into a keyway's
-  edge and one with cuts of 0.147 mm into a slot's edge. The same read on
-  rays 0.1 mm apart (0.05 mm for the one of 0.147 mm) names the cuts. In a
-  program that stays held (0.558 mm into the edge of its keyway) one move
-  is no longer named: it is 0.116 mm deep where the law samples it, and
+- **Cuts at an edge, between two rays.** A cut past the budget by less
+  than one pitch may fall between two rays, as at a wall. The first form
+  of the read held some programs with such a cut, for the slot beside it.
+  They post now, as on main. Three are known, all at a tolerance of
+  0.1 mm: two cut 0.208 mm and 0.163 mm into a keyway's edge, and one
+  cuts 0.147 mm into the edge of the bar's end, where a B with a stated
+  travel turns 180 degrees in one feed beside the pole. The same read on
+  rays 0.1 mm apart (0.05 mm for the third) names the cuts. In a program
+  that stays held (0.558 mm into the edge of its keyway) one move is no
+  longer named: it is 0.116 mm deep where the law samples it, and
   0.179 mm at its start, where the move before it is named.
+- **A rib thinner than one column pitch.** Of 20,400 random poses on 13
+  body shapes the first form held 69 truly too deep with a normal tool
+  that this one does not. The deepest is 1.2 mm, in such a rib: no ray
+  runs in it. The others are up to about 0.28 mm past the budget. Main
+  names none of them.
+- **A station whose crossings do not agree is not judged** by the flute
+  read: the part's mesh is open there (above). Main's laws still run.
+- **What a user can do.** The rays stay 0.25 mm apart at every tolerance.
+  A smaller tolerance lowers the budget only: at 0.05 mm both keyway
+  programs are held, with the same cut, and the third one is held at
+  0.02 mm. For an open mesh: repair the model.
 - Across a convex edge of the part the shrunk read is the depth of the
   deepest part point under the cut, which is the cut's distance from the
   model there.
