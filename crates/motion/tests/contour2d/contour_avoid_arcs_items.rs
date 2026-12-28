@@ -1,26 +1,26 @@
-//! #8738 (Fixes #8664): beside two "Do not touch" items, a kept arc must
-//! not come nearer to either item than main's all-chord walk did. Item A
-//! cuts a faceted ring; item B sits 0.2 mm clear of its keep-out on the
-//! far side. With one floor for both, the arcs beside B were held to A's
-//! least chord gap (about 0) and bowed up to the tolerance toward B.
+//! #8738 (Fixes #8664): beside two "Do not touch" items, an arc fitted again
+//! on the chords of a piece must not come nearer to either item than main's
+//! path did. Item A cuts a faceted ring; item B sits 0.2 mm clear of its
+//! keep-out on the far side. With one floor for both, the arcs beside B were
+//! held to A's least gap (about 0) and bowed up to the tolerance toward B.
 //!
 //! Input: circle R25 at 128 facets, Outside, 6 mm flat, clearance 1,
 //! tolerance 0.01, no lead, Top 10, Bottom 0, stepdown 4, both items
-//! Z -5..20. Each case is checked against main `d174416bd5`, measured with
-//! the same exact clearance below:
+//! Z -5..20. Each case is checked against main `987cc98bce` (with #8600:
+//! an arc that is clear stays), measured with the same exact clearance below:
 //! - "review": the item corners of the #8738 pre-review, climb, no blend,
-//!   no tabs. Main posts 749 moves, no arc; B's least clearance is
-//!   1.199998 mm on main, and was 1.193306 mm with one floor for both.
+//!   no tabs. Main posts 377 moves with 6 arcs; B's least clearance is
+//!   1.199998 mm, and was 1.193306 mm with one floor for both.
 //! - "cut": a pair from our own probe (full precision: rounding moves it),
-//!   conventional, 2 tabs, blend R3. Main posts 734 moves, no arc; B is
-//!   1.199999884 mm on main, and was 1.193278 mm with one floor.
+//!   conventional, 2 tabs, blend R3. Main posts 272 moves with 7 arcs, and one
+//!   of those arcs is beside B: its least clearance is 1.193278 mm.
 //!
 //! A second pin holds the per-Z rebuild of each item's keep-out: an item
 //! whose top is under the first level has no keep-out there, so a keep-out
 //! per item kept from the first level leaves it with no floor below.
 //!
 //! Gate map (#8738): covers camcraft_motion::machining2d (contour_avoid_arcs,
-//! contour_avoid_clip, contour_avoid_piece, contour_avoid_emit).
+//! contour_avoid_gap3, contour_avoid_clip, contour_avoid_piece, contour_avoid_emit).
 //! Provenance: the input of the #8738 pre-review and our own probe; no vendor material.
 
 use std::f64::consts::TAU;
@@ -205,10 +205,10 @@ fn an_arc_beside_a_second_item_comes_no_nearer_to_it_than_main() {
         .map(|a| Point2::new(25.0 * a.cos(), 25.0 * a.sin()))
         .collect();
     let part = Region::new(vec![Loop::new(ring).expect("ring")]).expect("part");
-    // (case, items, climb, tabs, blend, main's least clearance of A and of B)
+    // (case, items, climb, tabs, blend, main's least clearance of A and of B, its arcs)
     let cases = [
-        ("review", REVIEW, true, 0, false, (1.020451474, 1.199997965)),
-        ("cut", CUT, false, 2, true, (1.020187453, 1.199999884)),
+        ("review", REVIEW, true, 0, false, (1.020451474, 1.199997965, 6)),
+        ("cut", CUT, false, 2, true, (1.020187444, 1.193277773, 7)),
     ];
     for (name, (qa, qb), climb, tabs, blend, main) in cases {
         let (a, b) = (quad(qa), quad(qb));
@@ -231,7 +231,7 @@ fn an_arc_beside_a_second_item_comes_no_nearer_to_it_than_main() {
         let t = contour_avoid(&part, &params(climb, tabs, blend), &avoid).expect("the input generates");
         let arcs = t.moves.iter().filter(|m| m.arc.is_some()).count();
         let (ca, cb) = (clearance(&t, &a), clearance(&t, &b));
-        assert!(arcs > 0, "{name}: the ring away from both items stays arcs ({arcs} arcs)");
+        assert!(arcs > main.2, "{name}: more of the ring away from both items is arcs ({arcs}, main {})", main.2);
         assert!(ca >= main.0 - 1e-6, "{name}: item A {ca}, main {}", main.0);
         assert!(cb >= main.1 - 1e-6, "{name}: item B {cb}, main {}", main.1);
     }
@@ -256,13 +256,12 @@ fn rounded(h: f64, r: f64, n: usize) -> Vec<Point2> {
 /// 2 tabs, blend R3, Top 10, Bottom 0, stepdown 4 (levels Z6, Z2, Z0).
 /// Item A (Z -5..20) cuts the ring round the hole on every level. Item B
 /// (Z -5..4) sits in the web with its face 1.03 mm (clearance 1 + 0.03)
-/// clear of the tool on one flat facet of the ring, so main's chords keep
-/// exactly 1.03 mm from it on Z2 and Z0, and at Z6 B has no keep-out.
-/// Each item's keep-out must be built again on Z2 and Z0: with the ones
-/// of Z6 (only A) kept below, the arcs beside B have no floor of B and
-/// bow 0.0046 mm nearer to it than main (1.025384 mm). Corners: the
-/// pre-review's probe input `hole v0 Inside pos6 partial z4`, at full
-/// precision.
+/// clear of the tool on one flat facet of the ring. Main's own arcs there
+/// keep 1.025898 mm from it on Z2 and 1.025407 mm on Z0, and at Z6 B has no
+/// keep-out. Each item's keep-out must be built again on Z2 and Z0: with the
+/// ones of Z6 (only A) kept below, the arcs beside B have no floor of B.
+/// Corners: the pre-review's probe input `hole v0 Inside pos6 partial z4`,
+/// at full precision.
 #[test]
 fn an_item_under_the_first_level_keeps_its_own_floor_below_it() {
     const A: Quad = [
@@ -307,10 +306,10 @@ fn an_item_under_the_first_level_keeps_its_own_floor_below_it() {
     assert!(arcs > 0, "the ring away from both items stays arcs ({arcs} arcs)");
     let ca = clearance(&t, &a);
     assert!(ca >= 1.0, "item A {ca}, under the clearance 1");
-    for z in [2.0, 0.0] {
+    for (z, main) in [(2.0, 1.025898042), (0.0, 1.025406605)] {
         let flat = |m: &&Move| (m.from.z - z).abs() < 1e-9 && (m.to.z - z).abs() < 1e-9;
         assert!(t.moves.iter().any(|m| flat(&m)), "Z{z}: the path cuts this level");
         let cb = clearance_of(&t, &b, flat);
-        assert!(cb >= 1.03 - 1e-6, "Z{z}: item B {cb}, main's chords keep 1.03");
+        assert!(cb >= main - 1e-6, "Z{z}: item B {cb}, main {main}");
     }
 }

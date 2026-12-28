@@ -1,8 +1,8 @@
-//! Unit pins of `contour_avoid_arcs` (#8664): the far arcs of a cut piece
-//! stay, a kept arc keeps the margin over the least chord gap to each
-//! item's own keep-out (#8738), and an arc that dips into the keep-out goes
-//! to its chords. Each gap is sampled here independently of the exact gap
-//! under test.
+//! Unit pins of `contour_avoid_arcs` (#8664): the far chords of a cut piece
+//! become arcs, a new arc keeps the margin over the walk's least gap to each
+//! item's own keep-out (#8738), an arc that dips into the keep-out goes to its
+//! chords, and the arcs of the walk stay. Each gap is sampled here
+//! independently of the exact gap under test.
 //! Provenance: our own test geometry; no vendor material.
 
 use std::f64::consts::FRAC_PI_2;
@@ -28,6 +28,11 @@ fn arc_pts(c: Point2, r: f64, a0: f64, a1: f64, n: usize) -> Vec<Point2> {
         .map(|k| a0 + (a1 - a0) * k as f64 / n as f64)
         .map(|a| Point2::new(c.x + r * a.cos(), c.y + r * a.sin()))
         .collect()
+}
+
+/// The walk of `poly` along its chords only.
+fn chords(poly: &[Point2]) -> Vec<Seg> {
+    vec![Seg::Line(poly[1..].to_vec())]
 }
 
 /// The gap of a point to the edges of `ko`, by brute force.
@@ -84,7 +89,7 @@ fn a_circle_piece_cut_by_a_keep_out_keeps_its_far_arcs() {
     );
     for air_left in [Some(true), Some(false), None] {
         let walk =
-            keep_clear_arcs(&poly, &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left).expect("the walk follows the piece");
+            refit(poly[0], &chords(&poly), &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left, &|_, _| true).expect("the walk follows the piece");
         let gaps = arc_gaps(poly[0], &walk, &ko, poly[poly.len() - 1]);
         assert!(
             gaps.len() >= 2,
@@ -117,7 +122,7 @@ fn a_kept_arc_stays_the_margin_further_than_the_nearest_chord() {
     );
     for air_left in [Some(true), Some(false), None] {
         let walk =
-            keep_clear_arcs(&poly, &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left).expect("the walk follows the piece");
+            refit(poly[0], &chords(&poly), &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, air_left, &|_, _| true).expect("the walk follows the piece");
         let gaps = arc_gaps(poly[0], &walk, &ko, poly[poly.len() - 1]);
         assert!(!gaps.is_empty(), "{air_left:?}: the far ends stay arcs");
         for g in gaps {
@@ -173,12 +178,17 @@ fn an_arc_that_dips_into_or_near_the_keep_out_goes_to_its_chords() {
         to: poly[2],
     }];
     assert_eq!(
-        keep_arcs(&poly, &walk, &ko, std::slice::from_ref(&ko), &[0.0]),
+        keep_arcs(&poly, &walk, &ko, (std::slice::from_ref(&ko), &[0.0]), &|_, _| true),
         Some(vec![Seg::Line(poly[1..].to_vec())])
     );
     let far = rect(-1.0, 20.0, 1.0, 25.0);
     assert_eq!(
-        keep_arcs(&poly, &walk, &far, std::slice::from_ref(&far), &[0.0]),
+        keep_arcs(&poly, &walk, &far, (std::slice::from_ref(&far), &[0.0]), &|_, _| false),
+        Some(vec![Seg::Line(poly[1..].to_vec())]),
+        "an arc that fails the 3D test goes to its chords"
+    );
+    assert_eq!(
+        keep_arcs(&poly, &walk, &far, (std::slice::from_ref(&far), &[0.0]), &|_, _| true),
         Some(walk.to_vec()),
         "a clear arc stays"
     );
@@ -194,15 +204,15 @@ fn an_arc_that_dips_into_or_near_the_keep_out_goes_to_its_chords() {
     assert!((exact - sampled).abs() < 1e-6, "exact {exact}, sampled {sampled}");
     assert!((exact - 0.04).abs() < 0.01, "the arc clears it by {exact}");
     assert_eq!(
-        keep_arcs(&poly, &walk, &close, std::slice::from_ref(&close), &[0.3]),
+        keep_arcs(&poly, &walk, &close, (std::slice::from_ref(&close), &[0.3]), &|_, _| true),
         Some(vec![Seg::Line(poly[1..].to_vec())]),
         "a clear arc nearer than the floor goes to its chords"
     );
-    assert_eq!(keep_arcs(&poly, &walk, &close, std::slice::from_ref(&close), &[0.03]), Some(walk.to_vec()), "under the floor it stays");
+    assert_eq!(keep_arcs(&poly, &walk, &close, (std::slice::from_ref(&close), &[0.03]), &|_, _| true), Some(walk.to_vec()), "under the floor it stays");
     let chords = chain_gap(&poly, &close);
     assert!((chords - 0.38).abs() < 0.01, "the nearest chord point is inside a chord: {chords}");
     let short = [Seg::Line(vec![poly[1]])];
-    assert_eq!(keep_arcs(&poly, &short, &close, std::slice::from_ref(&close), &[0.0]), None, "a walk that stops short of the piece's end");
+    assert_eq!(keep_arcs(&poly, &short, &close, (std::slice::from_ref(&close), &[0.0]), &|_, _| true), None, "a walk that stops short of the piece's end");
 }
 
 #[test]
@@ -223,7 +233,7 @@ fn an_arc_beside_a_second_item_keeps_that_items_own_least_chord_gap() {
         assert_eq!(ko.loops().len(), 2 - n, "case {n}: loops of the union");
         let items = [a, b];
         for air_left in [Some(true), Some(false), None] {
-            let walk = keep_clear_arcs(&poly, &ko, (&items, GAP_MARGIN), TOL, air_left)
+            let walk = refit(poly[0], &chords(&poly), &ko, (&items, GAP_MARGIN), TOL, air_left, &|_, _| true)
                 .expect("the walk follows the piece");
             assert!(
                 walk.iter().any(|s| matches!(s, Seg::Arc { .. })),
@@ -268,7 +278,7 @@ fn an_arc_apex_under_a_long_keep_out_edge_reads_its_interior_gap() {
     assert!((exact - sampled).abs() < 1e-6, "exact {exact}, sampled {sampled}");
     assert!((chain_gap(&poly, &ko) - 0.5).abs() < 1e-3, "the chord clears it by 0.5 mm");
     assert_eq!(
-        keep_arcs(&poly, &walk, &ko, std::slice::from_ref(&ko), &[0.05]),
+        keep_arcs(&poly, &walk, &ko, (std::slice::from_ref(&ko), &[0.05]), &|_, _| true),
         Some(vec![Seg::Line(poly[1..].to_vec())]),
         "at a floor of 0.05 mm the arc goes to its chord"
     );
@@ -283,4 +293,31 @@ fn a_chain_inside_a_keep_out_has_no_gap_but_one_in_its_hole_does() {
     assert_eq!(chain_gap(&chain, &ko), 0.0, "inside the keep-out");
     let ring = ko.difference(&rect(-5.0, -5.0, 5.0, 5.0)).expect("a ring");
     assert!((chain_gap(&chain, &ring) - 4.0).abs() < 1e-9, "in the hole");
+}
+
+#[test]
+fn an_arc_of_the_walk_stays_and_counts_in_its_least_gap() {
+    // A ring of R5 whose walk has an arc from 20° to 100° and chords from
+    // there to 340°. One keep-out in two parts: 0.03 mm past the rim at 60°,
+    // beside that arc, and 0.06 mm past it at 180°, beside the chords. The
+    // floor is 0.03 + 0.05 mm, so the chords at 180° stay lines.
+    let c = Point2::new(0.0, 0.0);
+    let poly = arc_pts(c, 5.0, 20f64.to_radians(), 340f64.to_radians(), 320);
+    let arc = Seg::Arc { center: c, ccw: true, to: poly[80] };
+    let walk = vec![arc.clone(), Seg::Line(poly[81..].to_vec())];
+    let at = |deg: f64, gap: f64| {
+        let (r, a) = (5.0 + gap + 0.5, deg.to_radians());
+        let hull = arc_pts(Point2::new(r * a.cos(), r * a.sin()), 0.5, 0.0, TAU * 63.0 / 64.0, 63);
+        Region::new(vec![Loop::new(hull).expect("loop")]).expect("region")
+    };
+    let ko = at(60.0, 0.03).union(&at(180.0, 0.06)).expect("two parts");
+    let least = walk_gap(poly[0], &walk, &ko);
+    assert!((least - 0.03).abs() < 2e-3, "the arc is the nearest place, got {least}");
+    let out = refit(poly[0], &walk, &ko, (std::slice::from_ref(&ko), GAP_MARGIN), TOL, None, &|_, _| true).expect("the walk");
+    assert_eq!(out[0], arc, "the walk's own arc stays, also inside the margin");
+    let new = arc_gaps(poly[80], &out[1..], &ko, poly[320]);
+    assert!(!new.is_empty(), "the far chords become arcs");
+    assert!(new.iter().all(|&g| g >= least + 0.05 - 1e-6), "a new arc keeps the walk's own floor: {new:?}");
+    let beside = |q: &Point2| q.x < 0.0 && (q.y / q.x).abs() < 0.01;
+    assert!(out.iter().any(|s| matches!(s, Seg::Line(q) if q.iter().any(beside))), "the chords at 180° stay");
 }

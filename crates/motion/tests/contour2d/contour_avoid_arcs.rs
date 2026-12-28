@@ -1,14 +1,14 @@
-//! #8664: beside a "Do not touch" item, a 2D Contour piece keeps each fitted
-//! arc that stays clear of the keep-out. Before, one arc that touched the
-//! keep-out (the piece's ends lie on it) turned every arc of the piece into
-//! its chords, so a bowed wall was posted as 153 lines on each level.
+//! #8664: beside a "Do not touch" item, arcs are fitted again on the chords of
+//! an arc that touches the keep-out. The piece's ends lie on the keep-out, so
+//! the arc there touches it. Each level of a bowed wall was posted as 153 lines
+//! at first, and still as 78 lines since #8600 kept the arcs that are clear.
 //!
 //! The input of the issue's review: Inside, a plate 60 mm wide whose lower
 //! side bows out with R40, conventional, 2 tabs, blend radius 3, no lead,
 //! and an item on the bowed wall through all levels.
 //!
 //! Gate map (#8664): covers camcraft_motion::machining2d (contour_avoid_clip,
-//! contour_avoid_arcs, contour_avoid_piece).
+//! contour_avoid_arcs, contour_avoid_gap3, contour_avoid_piece).
 //! Provenance: the input of issue #8664, our own test; no vendor material.
 
 use camcraft_motion::cl::{MoveKind, Toolpath};
@@ -161,7 +161,7 @@ fn the_bowed_wall_beside_an_item_stays_arcs_on_each_level() {
         for (z, lines, short, arcs) in lv {
             assert!(
                 lines <= 5,
-                "tabs {tabs} blend {blend} Z{z}: {lines} lines (153 before #8664)"
+                "tabs {tabs} blend {blend} Z{z}: {lines} lines (78 before #8664)"
             );
             assert!(
                 short <= 2,

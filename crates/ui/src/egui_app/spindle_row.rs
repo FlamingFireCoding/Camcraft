@@ -102,7 +102,12 @@ pub(super) fn row(ui: &mut Ui, state: &mut State, name: &str, tool: &Tool, op: &
         let mut v = ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(shown);
         // #5038: the seam's commit policy - typed text waits for Enter, Tab
         // or focus loss, and focus without typing writes nothing.
-        let field = super::fields::numeric::Field { suffix, max_decimals: Some(1), ..super::fields::numeric::Field::new(10.0) };
+        let unit = if as_vc { "surface" } else { "rpm" };
+        // In a card the field leaves the unit switch its room.
+        let switch = ui.painter().layout_no_wrap(unit.to_owned(), egui::TextStyle::Button.resolve(ui.style()), ui.visuals().text_color()).size().x;
+        let after = switch.ceil() + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+        let size = super::layout::number_size(ui, after);
+        let field = super::fields::numeric::Field { suffix, max_decimals: Some(1), size, ..super::fields::numeric::Field::new(10.0) };
         let resp = super::fields::numeric::add(ui, &mut v, 0.0..=200_000.0, field);
         let resp = super::layout::name_by_row(ui, resp);
         if resp.dragged() || resp.has_focus() {
@@ -121,8 +126,7 @@ pub(super) fn row(ui: &mut Ui, state: &mut State, name: &str, tool: &Tool, op: &
             ui.data_mut(|d| d.remove::<f64>(id));
         }
         // Left to right (#5962): the field, then the unit toggle beside it.
-        let label = if as_vc { "surface" } else { "rpm" };
-        if ui.small_button(label).on_hover_text("show the speed as rpm or as surface (cutting) speed").clicked() {
+        if ui.small_button(unit).on_hover_text("show the speed as rpm or as surface (cutting) speed").clicked() {
             flip = true;
         }
     });
@@ -157,7 +161,8 @@ pub(super) fn op_shown_text(spindle_rpm: Option<f64>, as_vc: bool, d_mm: f64, u:
     }
 }
 
-/// Per-operation spindle speed override row (#5172): blank by default
+/// Per-operation spindle speed override row (#5172), an edit of the page's
+/// draft: `op` is the drafted operation. Blank by default
 /// (posts the tool's speed), accepts rpm or surface speed following the
 /// Feeds tab's `rpm` / `surface` switch, and clears back to blank.
 pub(super) fn op_row(ui: &mut Ui, state: &mut State, op_name: &str, op: &Operation, tool: &Tool) {
@@ -222,23 +227,13 @@ pub(super) fn op_row(ui: &mut Ui, state: &mut State, op_name: &str, op: &Operati
     });
     if clear_clicked {
         ui.data_mut(|d| d.remove::<String>(id));
-        state.pending.push_back(CommandKind::EditOperationSpindleRpm {
-            name: op_name.to_owned(),
-            spindle_rpm: None,
-            note: None,
-        });
+        state.op_ui.spindle_rpm = None;
         return;
     }
     if let Some(raw) = committed {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            if op.spindle_rpm.is_some() {
-                state.pending.push_back(CommandKind::EditOperationSpindleRpm {
-                    name: op_name.to_owned(),
-                    spindle_rpm: None,
-                    note: None,
-                });
-            }
+            state.op_ui.spindle_rpm = None;
             return;
         }
         let parsed = solidcraft_ui_kit::parse_number(trimmed);
@@ -253,12 +248,9 @@ pub(super) fn op_row(ui: &mut Ui, state: &mut State, op_name: &str, op: &Operati
             let (r, held) = hold_to_machine(r, spindle_max);
             let same = op.spindle_rpm.is_some_and(|cur| (r - cur).abs() < 1e-6);
             if !same {
-                state.pending.push_back(CommandKind::EditOperationSpindleRpm {
-                    name: op_name.to_owned(),
-                    spindle_rpm: Some(r),
-                    note: held.clone(),
-                });
+                state.op_ui.spindle_rpm = Some(r);
             }
+            state.op_page.speed_held = held.clone().map(|note| (r, note));
             if let Some(note) = held {
                 *state.status = note;
             }

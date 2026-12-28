@@ -9,7 +9,7 @@ use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::{Point2, Region};
 
 use super::arcs::{Seg, fit_arcs_sided};
-use super::contour_avoid_arcs::{ItemKeepouts, keep_clear_arcs};
+use super::contour_avoid_arcs::{ItemKeepouts, refit_chords};
 use super::contour_entry::flatten;
 use super::face::GenError;
 use super::fillet::Legal;
@@ -246,9 +246,12 @@ pub(super) fn segs_clear_of(from: Point2, segs: &[Seg], ko: &Region) -> bool {
     true
 }
 
-/// Fit arcs on `poly` and keep only those that stay outside `ko_cut`; each
-/// other arc becomes its chords (#8664: not the whole piece). `ko_items`:
-/// the parts of `ko_cut` per item of `avoid` (#8738), built only here.
+/// Fit arcs on `poly` and keep each one that stays outside `ko_cut`. The others
+/// run through the points of `poly` (#8600: one arc at the item does not turn
+/// the corners elsewhere on the piece into short lines). Then arcs are fitted
+/// again on the chords that this leaves, away from each item of `avoid`
+/// (#8664, [`refit_chords`]). `ko_items`: the parts of `ko_cut` per item, built
+/// only here.
 pub(super) fn safe_walk(
     poly: &[Point2],
     p: &ContourParams,
@@ -257,16 +260,38 @@ pub(super) fn safe_walk(
     (avoid, ko_items): (&AvoidSpec, &mut ItemKeepouts),
 ) -> Vec<Seg> {
     let walk = fit_arcs_sided(poly, p.tolerance, legal_cut.air_left);
-    if segs_clear_of(poly[0], &walk, ko_cut) {
-        walk
-    } else if poly.len() > 1 {
-        ko_items
-            .get(avoid)
-            .and_then(|parts| keep_clear_arcs(poly, ko_cut, parts, p.tolerance, legal_cut.air_left))
-            .unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())])
-    } else {
-        Vec::new()
+    if poly.len() < 2 {
+        return Vec::new();
     }
+    if segs_clear_of(poly[0], &walk, ko_cut) {
+        return walk;
+    }
+    let kept = clear_arcs(poly, walk, ko_cut).unwrap_or_else(|| vec![Seg::Line(poly[1..].to_vec())]);
+    let refit = ko_items.get(avoid).and_then(|parts| refit_chords(poly[0], &kept, ko_cut, parts, p.tolerance, legal_cut.air_left));
+    refit.unwrap_or(kept)
+}
+
+/// `walk`, a fit of `poly`, with its arcs that touch `ko_cut` as the points of
+/// `poly` below them. `None` when an end of a segment is no point of `poly`.
+fn clear_arcs(poly: &[Point2], walk: Vec<Seg>, ko_cut: &Region) -> Option<Vec<Seg>> {
+    let mut out: Vec<Seg> = Vec::new();
+    let mut s = 0;
+    for seg in walk {
+        let to = match &seg {
+            Seg::Arc { to, .. } => *to,
+            Seg::Line(pts) => *pts.last()?,
+        };
+        let e = (s + 1..poly.len()).find(|&i| poly[i].x == to.x && poly[i].y == to.y)?;
+        if matches!(seg, Seg::Arc { .. }) && segs_clear_of(poly[s], std::slice::from_ref(&seg), ko_cut) {
+            out.push(seg);
+        } else if let Some(Seg::Line(pts)) = out.last_mut() {
+            pts.extend_from_slice(&poly[s + 1..=e]);
+        } else {
+            out.push(Seg::Line(poly[s + 1..=e].to_vec()));
+        }
+        s = e;
+    }
+    (s + 1 == poly.len()).then_some(out)
 }
 
 /// True when `(from, segs)` properly crosses any chord in `prior` at a non-shared point.
@@ -328,3 +353,7 @@ pub(super) fn finalize_avoid(mut path: Toolpath, avoid: &AvoidSpec) -> Result<To
     }
     Ok(path)
 }
+
+#[cfg(test)]
+#[path = "contour_avoid_clip_tests.rs"]
+mod tests;

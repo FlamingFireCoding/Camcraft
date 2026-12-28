@@ -90,7 +90,7 @@ fn write_move(h: &mut impl Hasher, m: &Move) {
 
 /// The key of the body `chain` leaves: `None` when an input cannot be
 /// digested (then the body is never cached).
-fn key(world: &World, chain: &Chain, min_r: f64, through_consumer: bool) -> Option<u64> {
+pub(super) fn key(world: &World, chain: &Chain, min_r: f64, through_consumer: bool) -> Option<u64> {
     let mut h = std::hash::DefaultHasher::new();
     h.write(b"camcraft-carried-body-v1");
     let origin = crate::setup::effective(world, chain.origin());

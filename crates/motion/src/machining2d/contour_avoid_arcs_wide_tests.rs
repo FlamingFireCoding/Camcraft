@@ -7,9 +7,6 @@
 //! sampled, independent of the keep-out polygon.
 //! Provenance: our own test geometry; no vendor material.
 
-use super::super::contour_avoid_clip::safe_walk;
-use super::super::fillet::Legal;
-use super::super::{ContourParams, Lead, Side};
 use super::*;
 use crate::tools::ToolGeom;
 use camcraft_sim::verify::{AvoidItem, Cutter};
@@ -22,35 +19,6 @@ const TOL: f64 = 0.05;
 /// small, so the flat facet does not eat it) lets a margin just short of
 /// the bound fit the bump's arc at all.
 const SAG: f64 = 0.0499;
-
-fn params() -> ContourParams {
-    ContourParams {
-        tool_diameter: 6.0,
-        stock_to_leave: 0.0,
-        clearance_z: 80.0,
-        retract_z: 75.0,
-        top_z: 0.0,
-        bottom_z: 0.0,
-        stepdown: 5.0,
-        feed: 500.0,
-        plunge_feed: 100.0,
-        climb: true,
-        side: Side::Outside,
-        lead: Lead::None,
-        tolerance: TOL,
-        tab_count: 0,
-        tab_width: 0.0,
-        tab_height: 0.0,
-        entry: crate::entry::Entry3D::Plunge,
-        helix_radius: 1.0,
-        blend_turns: false,
-        blend_radius: None,
-        links: crate::links::Links::PLANAR,
-        picks: crate::path_picks::PathPicks::default(),
-        stock_footprint: None,
-        stock_solid: None,
-    }
-}
 
 /// The least true gap of each arc of `walk` from `from`, sampled at 1 µm.
 fn true_arc_gaps(from: Point2, walk: &[Seg], gap: impl Fn(Point2) -> f64) -> Vec<f64> {
@@ -139,8 +107,8 @@ fn wide_case(holder: f64, clearance: f64) {
     // The piece: a run 0.1 µm inside the flat side (true gap 0.0796),
     // then round, far out, to a bump (R0.5) that faces the facet's middle
     // with its apex 0.079 mm (true) from the item, under the run by
-    // 0.6 µm, and its chords SAG further, then away. Main posts chords:
-    // its least true gap is the run. A margin under the bound (0.0801)
+    // 0.6 µm, and its chords SAG further, then away. The walk of chords
+    // has its least true gap at the run. A margin under the bound (0.0801)
     // by about 1.6 µm or more fits and keeps the bump's arc.
     let mut poly: Vec<Point2> = (0..=20).map(|k| Point2::new(-25.0 + k as f64, side - 1e-4)).collect();
     poly.extend([Point2::new(0.0, reach + 40.0), Point2::new(reach + 40.0, reach + 40.0)]);
@@ -152,19 +120,21 @@ fn wide_case(holder: f64, clearance: f64) {
         Point2::new(c.x + rho * a.cos(), c.y + rho * a.sin())
     }));
     poly.extend([Point2::new(reach + 40.0, -reach - 40.0), Point2::new(0.0, -reach - 40.0)]);
-    let main = poly
+    let least = poly
         .windows(2)
         .flat_map(|w| sides.map(|(a, b)| seg_seg(w[0], w[1], a, b) - reach))
         .fold(f64::INFINITY, f64::min);
-    assert!((main - (side - reach - 1e-4)).abs() < 1e-6, "main's least true gap is the run's, got {main}");
-    assert!(apex < main && main - apex < 1e-3, "the bump's apex {apex} sits just under main's least {main}");
+    assert!((least - (side - reach - 1e-4)).abs() < 1e-6, "the walk's least true gap is the run's, got {least}");
+    assert!(apex < least && least - apex < 1e-3, "the bump's apex {apex} sits just under the walk's least {least}");
     let mut items = ItemKeepouts::default();
     items.at(0.0, pad);
+    let margin = items.get(&avoid).expect("the item").margin;
+    // The plane test alone, on the walk of chords: the margin must do it.
+    let chords = [Seg::Line(poly[1..].to_vec())];
     for air_left in [Some(true), Some(false), None] {
-        let legal = Legal { region: &ko, inside: false, air_left };
-        let walk = safe_walk(&poly, &params(), &legal, &ko, (&avoid, &mut items));
+        let walk = refit(poly[0], &chords, &ko, (std::slice::from_ref(&ko), margin), TOL, air_left, &|_, _| true).expect("the walk");
         for g in true_arc_gaps(poly[0], &walk, true_gap) {
-            assert!(g >= main - 1e-9, "{air_left:?}: a kept arc {g} mm (true) from the item, main's least {main}");
+            assert!(g >= least - 1e-9, "{air_left:?}: a kept arc {g} mm (true) from the item, the walk's least {least}");
         }
     }
 }

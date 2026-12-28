@@ -42,7 +42,8 @@ pub(crate) struct Interpreter<'a> {
     ended: Option<ProgramEnd>,
     pub(crate) tools: Vec<u32>,
     pub(crate) seen_tools: HashSet<u32>,
-    path_tolerances: Vec<crate::types::PathToleranceEvent>,
+    pub(crate) path_tolerances: Vec<crate::types::PathToleranceEvent>,
+    pub(crate) smoothing: Vec<crate::smoothing::SmoothingEvent>,
     pub(crate) comp: CompState,
 }
 
@@ -53,6 +54,7 @@ impl<'a> Interpreter<'a> {
         let wcs_table = crate::offset_data::wcs_table(&options.references);
         let mut current = SectionBuilder::new(0, pos, &modal);
         current.work_origin = wcs_table.known(modal.work_offset);
+        current.keep_nose_moves = options.keep_nose_moves;
         Self {
             options,
             max_moves,
@@ -75,6 +77,7 @@ impl<'a> Interpreter<'a> {
             tools: Vec::new(),
             seen_tools: HashSet::new(),
             path_tolerances: Vec::new(),
+            smoothing: Vec::new(),
             comp: CompState::default(),
         }
     }
@@ -91,7 +94,7 @@ impl<'a> Interpreter<'a> {
             .saturating_add(self.cycle_move_overhead)
     }
 
-    fn step_block(&mut self, b: &DecodedBlock) -> Result<(), GcodeError> {
+    pub(crate) fn step_block(&mut self, b: &DecodedBlock) -> Result<(), GcodeError> {
         let line = b.line;
         if self.ended.is_some() {
             if b.is_percent || !b.has_executable_words() {
@@ -115,6 +118,9 @@ impl<'a> Interpreter<'a> {
             return Ok(());
         }
 
+        if let Some(s) = &b.smoothing {
+            return self.apply_smoothing(line, s);
+        }
         self.apply_modal_setup(b)?;
         self.apply_tool_and_aux(b)?;
         self.comp_block(b)?;
@@ -275,6 +281,7 @@ impl<'a> Interpreter<'a> {
             final_modal: self.modal,
             index_turns: self.index_turns,
             path_tolerances: self.path_tolerances,
+            smoothing: self.smoothing,
         }
     }
 }
@@ -287,14 +294,7 @@ fn scale_rate(v: f64, unit: Unit) -> f64 {
 }
 
 pub fn interpret(program: &str, options: &ParseOptions) -> Result<ParsedProgram, GcodeError> {
-    check_options(options)?;
-    let lines = tokenize(program)?;
-    let mut interp = Interpreter::new(options, None);
-    for parsed in &lines {
-        interp.step_line(parsed)?;
-    }
-    interp.comp_end(lines.last().map_or(0, |l| l.line))?;
-    Ok(interp.finish())
+    run(program, options, None)
 }
 
 pub(crate) fn interpret_bounded(
@@ -302,16 +302,35 @@ pub(crate) fn interpret_bounded(
     options: &ParseOptions,
     max_moves: usize,
 ) -> Result<ParsedProgram, GcodeError> {
+    run(program, options, Some(max_moves))
+}
+
+fn run(
+    program: &str,
+    options: &ParseOptions,
+    max_moves: Option<usize>,
+) -> Result<ParsedProgram, GcodeError> {
     check_options(options)?;
-    let mut interp = Interpreter::new(options, Some(max_moves));
+    let mut interp = Interpreter::new(options, max_moves);
     let mut line = 0;
-    for (index, raw) in program.lines().enumerate() {
-        line = index + 1;
-        interp.step_line(&tokenize_line(line, raw)?)?;
-        check_move_budget(line, interp.move_work(), max_moves)?;
+    if crate::subprogram::needed(program, options) {
+        line = crate::subprogram::execute(&mut interp, program)?;
+    } else if let Some(limit) = max_moves {
+        for (index, raw) in program.lines().enumerate() {
+            line = index + 1;
+            interp.step_line(&tokenize_line(line, raw)?)?;
+            check_move_budget(line, interp.move_work(), limit)?;
+        }
+    } else {
+        for parsed in tokenize(program)? {
+            line = parsed.line;
+            interp.step_line(&parsed)?;
+        }
     }
     interp.comp_end(line)?;
-    check_move_budget(line, interp.move_work(), max_moves)?;
+    if let Some(limit) = interp.max_moves {
+        check_move_budget(line, interp.move_work(), limit)?;
+    }
     Ok(interp.finish())
 }
 
