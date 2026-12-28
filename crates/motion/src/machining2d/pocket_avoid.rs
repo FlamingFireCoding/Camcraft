@@ -152,6 +152,7 @@ pub(super) fn pocket_avoid_over_once(
     reliefs: &[ResolvedRelief],
     avoid: &AvoidSpec,
     src: AvoidSource<'_>,
+    kept: &super::arc_side::ring_arc_main::Kept,
 ) -> Result<Toolpath, GenError> {
     let strategy = match (&src, p.strategy) {
         (AvoidSource::Plain { region, .. }, PocketStrategy::Auto) => {
@@ -188,12 +189,10 @@ pub(super) fn pocket_avoid_over_once(
     crate::progress::expect(zs.len()); // #6956: one progress step per level
     for &z in &zs {
         crate::cancel::check()?; // #6956: a cancelled job stops at the next level
-        let ko = avoid.keepout_region(z, z, AVOID_PAD).map_err(GenError::Invalid)?;
         // Check overhead protected obstacles across the full descent/final-lift envelope up to clearance_z.
         let top_above = p.clearance_z.max(z);
-        let ko_entry = avoid
-            .keepout_region(z, top_above, AVOID_PAD)
-            .map_err(GenError::Invalid)?;
+        let regions = || Ok((avoid.keepout_region(z, z, AVOID_PAD)?, avoid.keepout_region(z, top_above, AVOID_PAD)?));
+        let (ko, ko_entry) = kept.regions.get(regions).map_err(GenError::Invalid)?;
         check_reliefs_avoid(reliefs, &ko, &ko_entry, avoid)?;
         let level_center = if ko.is_empty() { base_center.clone() } else { base_center.difference(&ko)? };
         let level_center = if ko_entry.is_empty() { level_center } else { level_center.difference(&ko_entry)? };
@@ -201,9 +200,10 @@ pub(super) fn pocket_avoid_over_once(
             blocked_levels.push(z);
             continue;
         }
-        let Some((passes, actual, room, joins, links_center)) =
-            plan_avoid_level(&src, &level_center, p, strategy, z, &mut notes)?
-        else {
+        let plan = || plan_avoid_level(&src, &level_center, p, strategy, z, &mut notes).map(|l| (l, std::mem::take(&mut notes)));
+        let (plan, so_far) = kept.plans.get(plan)?;
+        notes = so_far;
+        let Some((passes, actual, room, joins, links_center)) = plan else {
             blocked_levels.push(z);
             continue;
         };

@@ -6,6 +6,9 @@ use std::cell::Cell;
 use super::*;
 use crate::machining2d::fillet_tally::FilletTally;
 
+#[path = "ring_arc_main_path_tests.rs"]
+mod path;
+
 /// One run of [`or_main`] over an emitter that puts `held` ring arcs
 /// back to lines and has the crossing law act `ours` times with the
 /// fit of this change and `main` times with the fit of `main`. Gives
