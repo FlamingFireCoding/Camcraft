@@ -8,11 +8,11 @@
 //! Scope, read from the motion code: a flat turn goes in only where
 //! `contour_avoid_start::step_down` recorded a landing. Only
 //! `contour_avoid_emit` calls it (a contour with a "Do not touch" item), and
-//! it records only where the ring is cut on the bore side with the helix arm: the entry on the first engagement,
-//! `Links::arm(entry)` after it. The bore side is a side that is not
-//! Outside (Inside, or Auto that can resolve to it) or a chain row set to
-//! Inside, as for #8398. Each other contour and each other kind keeps its
-//! stamp.
+//! it records only where the ring is cut on the bore side with the helix arm:
+//! the entry on the first engagement, `Links::arm(entry)` after it. The bore
+//! side is a side that is not Outside (Inside, or Auto that can resolve to
+//! it) or a chain row set to Inside, as for #8398. Each other contour and
+//! each other kind keeps its stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the
 //! #8398 and #8529 pattern); no vendor material.
 

@@ -29,11 +29,11 @@ turn is left out, and main's helix stands there, in two cases:
   higher end.
 
 The version before this one checked each turn when its pass was posted,
-against the moves so far, and had no depth check. On random pockets (turned, rounded and
-L-shaped, one or two boxes) it cut up to 6.45 mm where main cuts 5 mm, and
-later levels crossed its turns. The probes before had only read an upright
-square, where a crossing by a later level does not occur. Where a turn stays
-out, the next level cuts what main cuts there (#8924).
+against the moves so far, and had no depth check. On random pockets (turned,
+rounded and L-shaped, one or two boxes) it cut up to 6.45 mm where main cuts
+5 mm, and later levels crossed its turns. The probes before had read only
+an upright square, and no crossing by a later level occurred there. Where a
+turn stays out, the next level cuts what main cuts there (#8924).
 
 **Why.** A helix lands on its plane with no flat turn. The floor under its
 orbit thus slopes up toward the plane above it: half a turn from the
