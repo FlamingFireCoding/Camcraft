@@ -102,6 +102,19 @@ fn a_form_mill_pilot_in_the_part_is_a_rotary_shank_hit() {
     a_buried_pilot_strikes_the_part("roundover", &Cutter::of(&t), 5.0);
 }
 
+/// The pilot does not carve on a feed either: it rubs 0.15 mm into
+/// standing stock clear of the part, under a face still in air. Carved
+/// as the cut's own kerf, that stock was gone before the check read it.
+/// Shallow on purpose: deeper, the rays near the pilot's rim leave its
+/// side below the skin, are never carved and convict either way.
+#[test]
+fn a_pilot_in_standing_stock_is_a_rotary_shank_hit() {
+    // The pilot over 9.85..13.85 (stock skin 10, part skin 6), then the face.
+    let c = Cutter { radius: 5.0, corner_r: 0.0, flute_len: 10.0, pilot: Some((2.0, 4.0)), ..cutter() };
+    let w = hits(9.85, &c);
+    assert!(matches!(w.as_slice(), [Warning::ShankHit { at: 0, part: false, .. }]), "{w:?}");
+}
+
 /// #3370 review: an outline frustum in the flute carves with its
 /// narrowest circle, as a bull nose carves with its flat: exact for a
 /// cylinder, never more than a slope cut. It is checked by its widest.
