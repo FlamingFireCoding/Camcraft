@@ -99,6 +99,8 @@ pub(super) struct Rest<'c, 'a> {
     /// plane, read by the posed rapid reading ([`super::rapids_posed`]);
     /// `None` is a failed slice, failing closed.
     overhead_cache: RefCell<HashMap<u64, Option<Rc<Region>>>>,
+    /// The active cutter profile for lowering cut columns (#9658).
+    cutter: super::Cutter,
 }
 
 /// The cuts one cutting move `m` (move index `i`) proves. A flat move
@@ -132,6 +134,7 @@ impl<'c, 'a> Rest<'c, 'a> {
     ) -> Self {
         // #1444: an undercut head cuts under a roof - no column is cleared.
         let clears = cx.mode != super::types::Mode::Undercut;
+        let cutter = super::Cutter::judged(cx.tool, cx.cutter);
         let mut cut: Vec<Cut> = path
             .moves
             .iter()
@@ -161,6 +164,7 @@ impl<'c, 'a> Rest<'c, 'a> {
             overhead_cache: RefCell::new(HashMap::new()),
             failed_slice: Cell::new(None),
             law_failed: Cell::new(false),
+            cutter,
         }
     }
 
@@ -313,15 +317,18 @@ impl<'c, 'a> Rest<'c, 'a> {
     /// q, where a law knows it better than the one top of the context (#9335).
     pub(super) fn surface_under(&self, q: Point2, upto: usize, top: f64) -> f64 {
         let lo = self.island_threshold(q);
-        // The upward test keeps the island clause: above the threshold
-        // it never fires (that is the threshold's meaning), so this is
-        // the old predicate restated, not an approximation of it. The
-        // walk is z-ascending, so the first hit is the deepest reach.
-        let cleared = self
-            .near(q, lo)
-            .find(|c| c.3 < upto && self.clears(c, q))
-            .map_or(f64::INFINITY, |c| c.2);
-        cleared.min(top)
+        // The walk is tip-z ascending and `lift_at >= 0`, so once `c.2 >= best`
+        // no later chord can lower the column further.
+        let mut best = top;
+        for c in self.near(q, lo) {
+            if c.2 >= best {
+                break;
+            }
+            if c.3 < upto && let Some(z) = self.clears_at(c, q) {
+                best = best.min(z);
+            }
+        }
+        best
     }
 
     /// `before` (q's surface after the completed moves, [`Steps::before`]
@@ -334,30 +341,29 @@ impl<'c, 'a> Rest<'c, 'a> {
     /// one.
     pub(super) fn less_partial(&self, q: Point2, before: f64, partial: Option<&[Cut]>) -> f64 {
         let cuts = partial.unwrap_or_default().iter();
-        cuts.fold(before, |acc, c| if self.clears(c, q) { acc.min(c.2) } else { acc })
+        cuts.fold(before, |acc, c| self.clears_at(c, q).map_or(acc, |z| acc.min(z)))
     }
 
     /// q's whole cut-order staircase (see [`Steps`]), for a reader that
     /// memoizes one column across many moves (law (c3)'s path-wide
-    /// memo). One upward walk: a clearing chord becomes a step when its
-    /// move comes before every step found so far - deeper chords were
-    /// seen first - so the heights descend as the indices ascend, and
-    /// [`Steps::before`] reads exactly what [`Self::surface_before`]
-    /// would answer for every `upto`.
+    /// memo). Collected and sorted ascending by move index with strictly
+    /// decreasing cleared Z so [`Steps::before`] agrees with
+    /// [`Self::surface_before`] for every `upto`.
     pub(super) fn surface_steps(&self, q: Point2) -> Steps {
         let lo = self.island_threshold(q);
+        let mut hits: Vec<(usize, f64)> = self
+            .near(q, lo)
+            .filter_map(|c| self.clears_at(c, q).map(|z| (c.3, z)))
+            .collect();
+        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
         let mut steps: Vec<(usize, f64)> = Vec::new();
-        let mut best = usize::MAX;
-        for c in self.near(q, lo) {
-            if c.3 < best && self.clears(c, q) {
-                steps.push((c.3, c.2));
-                best = c.3;
-                if best == 0 {
-                    break; // no move comes before the first
-                }
+        let mut min_z = self.cx.stock_top_z;
+        for (m, z) in hits {
+            if z < min_z {
+                steps.push((m, z));
+                min_z = z;
             }
         }
-        steps.reverse();
         Steps { steps, top: self.cx.stock_top_z }
     }
 
@@ -369,13 +375,18 @@ impl<'c, 'a> Rest<'c, 'a> {
 
     pub(super) fn near_capsule(&self, a: Point2, b: Point2, d: f64) -> Vec<usize> { self.index.near_capsule(a, b, d) }
 
-    /// Whether chord `c` cleared q's column: within the tool radius, and
-    /// (model-driven) on a plane whose section leaves q open.
-    pub(super) fn clears(&self, c: &Cut, q: Point2) -> bool {
+    /// Cleared surface Z at column `q` (`tip Z + cutter.lift_at(dist)`) when
+    /// chord `c` covers `q` within the tool radius and is not blocked by an
+    /// island on its own plane.
+    pub(super) fn clears_at(&self, c: &Cut, q: Point2) -> Option<f64> {
         let cx = self.cx;
         let r = cx.tool.radius;
         let r2 = (r + 1e-9) * (r + 1e-9);
-        dist2_seg(q, c.0, c.1) <= r2 && cx.model.is_none_or(|f| !self.island_holds(f, c.2, q, c.3))
+        let d2 = dist2_seg(q, c.0, c.1);
+        if d2 > r2 || cx.model.is_some_and(|f| self.island_holds(f, c.2, q, c.3)) {
+            return None;
+        }
+        Some(c.2 + self.cutter.lift_at(d2.sqrt().min(r)))
     }
 
     /// The first chord at or above q's island threshold. The island

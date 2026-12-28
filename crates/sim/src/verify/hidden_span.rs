@@ -122,11 +122,16 @@ impl<'a> Rest<'_, 'a> {
         // `Rest::uncut` at plane h: no clearing chord at or below
         // h + z_tol. The walk is deepest first, so the first clearing
         // chord is the lowest; every h under it less z_tol is uncut.
-        let cleared = self
-            .near(q, 0)
-            .find(|c| c.3 < upto && self.clears(c, q))
-            .map_or(f64::INFINITY, |c| c.2 - cx.z_tol);
-        Ok(Some(Column { gaps, limit: cleared.min(cx.stock_top_z) }))
+        let mut best = f64::INFINITY;
+        for c in self.near(q, 0) {
+            if c.2 >= best {
+                break;
+            }
+            if c.3 < upto && let Some(z) = self.clears_at(c, q) {
+                best = best.min(z);
+            }
+        }
+        Ok(Some(Column { gaps, limit: (best - cx.z_tol).min(cx.stock_top_z) }))
     }
 }
 

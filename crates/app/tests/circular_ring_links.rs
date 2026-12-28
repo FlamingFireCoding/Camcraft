@@ -32,7 +32,8 @@ use camcraft_app::operation::{OpParams, SrcRef};
 use camcraft_app::{posting, project};
 use camcraft_app::schema::{Location, Toolpath};
 use camcraft_app::stock::StockShape;
-use camcraft_app::tools::catalog;
+use camcraft_app::tools::{Tool, ToolKind, catalog};
+use camcraft_app::verify::Warning;
 use camcraft_app::world::new_world;
 
 const TOOL: &str = "EM-0600-4FL";
@@ -397,4 +398,68 @@ fn circular_inside_keeps_the_post_closed_on_a_shank_hit() {
         "the 8 mm shank reaches beyond the outer ring's cut: {:?}", t.warnings
     );
     assert!(posting::post_setup_unwritten(&world).is_err(), "the shank hit holds the program");
+}
+
+#[test]
+fn bull_nose_peak_retract_rapid_is_refused_and_controls_post() {
+    // #9658: Stock 60x60x10 (top Z10), Circular R12, stepdown 1.5, stepover 4,
+    // clearance Z20, retract Z7.2, top Z7, bottom Z4, Retract links.
+    // A D10 R5 full-radius bull nose (or D10 ball nose) leaves a peak at X0 Y0 up
+    // to Z8.0 after the R3 ring at Z7, so the retract rapid at Z7.2 passes 0.8 mm
+    // deep through metal and must not post.
+    let base = catalog().into_iter().find(|(n, _)| *n == "EM-1200-2FL").map(|(_, t)| t).expect("tool");
+    let run_case = |tool_name: &str, tool: Tool, top_z: f64, retract_z: f64| {
+        let world = new_world();
+        let mut h = History::default();
+        h.execute(&world, AddTool::new(&world, tool_name, tool).expect("tool"));
+        let stock = StockShape::Box { dx: 60.0, dy: 60.0, dz: 10.0 };
+        h.execute(&world, SetStock::new(&world, stock, Location::default()).expect("stock"));
+        let params = project::params_from_json(&json!({ "circular": {
+            "center": [0.0, 0.0],
+            "radius": 12.0,
+            "vault": false,
+            "stepover": 4.0,
+            "stock_to_leave": 0.0,
+            "clearance_z": 20.0,
+            "retract_z": retract_z,
+            "top_z": top_z,
+            "bottom_z": 4.0,
+            "stepdown": 1.5,
+            "feed": 1200.0,
+            "plunge_feed": 300.0,
+            "climb": true,
+            "entry": "plunge",
+            "links": { "level": "retract", "pass": "retract" }
+        } })).expect("Circular parameters");
+        h.execute(&world, CreateOperation::new(&world, "C1", tool_name, SrcRef::Stock, params).expect("create"));
+        h.execute(&world, GenerateOperation::new(&world, "C1").expect("generate"));
+        let e = model::find_by_name(&world, "C1").expect("op");
+        let tp = model::toolpath_of(&world, &e).expect("path");
+        let posted = posting::post_setup_unwritten(&world);
+        (tp.warnings, posted)
+    };
+
+    let full_bull = Tool { kind: ToolKind::BullNose, diameter: 10.0, corner_r: 5.0, shank_d: 10.0, ..base.clone() };
+    let small_bull = Tool { kind: ToolKind::BullNose, diameter: 10.0, corner_r: 1.0, shank_d: 10.0, ..base.clone() };
+    let flat = Tool { kind: ToolKind::EndMill, diameter: 10.0, corner_r: 0.0, shank_d: 10.0, ..base };
+
+    // Reported fault (full-radius bull nose D10 R5): must refuse and block post.
+    let (warns, posted) = run_case("full_bull", full_bull.clone(), 7.0, 7.2);
+    assert!(
+        warns.iter().any(|w| matches!(w, Warning::RapidInStock { .. })),
+        "full_bull: expected RapidInStock, got {warns:?}"
+    );
+    assert!(posted.is_err(), "full_bull: rapid through peak must not post");
+
+    // Four control cases that must post cleanly:
+    for (label, tool, top_z, retract_z) in [
+        ("corner_r_1", small_bull, 7.0, 7.2),
+        ("flat_end_mill", flat, 7.0, 7.2),
+        ("retract_over_peak", full_bull.clone(), 7.0, 8.05),
+        ("top_at_stock_top", full_bull, 10.0, 10.2),
+    ] {
+        let (warns, posted) = run_case(label, tool, top_z, retract_z);
+        assert!(warns.is_empty(), "{label}: expected clean, got {warns:?}");
+        assert!(posted.is_ok(), "{label}: expected post ok, got {:?}", posted.err());
+    }
 }

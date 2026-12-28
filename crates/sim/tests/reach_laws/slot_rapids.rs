@@ -9,9 +9,9 @@
 //! Gate map (#9318): covers camcraft_sim::verify (rapids, rapids_capsule).
 
 use super::sideways_rapids::{FLOOR, R, at, judge_in, judge_part, rect};
-use camcraft_sim::cl::{Move, MoveKind};
+use camcraft_sim::cl::{Move, MoveKind, Toolpath};
 use camcraft_sim::geometry::{Point3, Triangle, cube};
-use camcraft_sim::verify::Warning;
+use camcraft_sim::verify::{Cutter, Mode, ToolGeom, VerifyContext, Warning, verify};
 
 /// A slot in the direction `deg` from `-half` to `half`, cut in `feeds` equal
 /// feeds, and the rapid back through it at the floor, from 10 mm before one end to
@@ -100,4 +100,64 @@ fn a_long_rapid_between_the_walls_of_a_modeled_slot_is_clean() {
         let w = judge_part(&rect(far), Some(&part), moves);
         assert!(!w.contains(&Warning::RapidInStock { at: link }), "half {half}: {w:?}");
     }
+}
+
+#[test]
+fn a_sub_march_peak_between_two_bull_nose_passes_is_caught_in_capsule() {
+    // #9658: two passes at X = +-3.05 at Z 7.0 with R = 5, corner_r = 5 leave a peak
+    // at X = 0 up to Z 7 + 5 - sqrt(25 - 3.05^2) = Z 8.038, while at |X| >= 0.2 the
+    // cut stands below Z 7.892. A rapid at Z 7.95 steps past X = 0 between march
+    // stations, so only `rapids_capsule` catches the sub-step peak.
+    let stock = rect(30.0);
+    let mut moves = Vec::new();
+    for x in [-3.05, 3.05] {
+        moves.push(at(MoveKind::Rapid, (x, -20.0, 20.0), (x, -20.0, 11.0)));
+        moves.push(at(MoveKind::Plunge, (x, -20.0, 11.0), (x, -20.0, 7.0)));
+        moves.push(at(MoveKind::Feed, (x, -20.0, 7.0), (x, 20.0, 7.0)));
+        moves.push(at(MoveKind::Rapid, (x, 20.0, 7.0), (x, 20.0, 20.0)));
+    }
+    moves.push(at(MoveKind::Rapid, (-3.0, 0.0, 20.0), (-3.0, 0.0, 7.95)));
+    let link = moves.len();
+    moves.push(at(MoveKind::Rapid, (-3.0, 0.0, 7.95), (3.02, 0.0, 7.95)));
+    moves.push(at(MoveKind::Rapid, (3.02, 0.0, 7.95), (3.02, 0.0, 20.0)));
+
+    let tool = ToolGeom {
+        radius: 5.0,
+        nose_radius: 0.0,
+        flute_len: 30.0,
+        shank_radius: 5.0,
+        shank_len: 20.0,
+        holder_radius: 5.0,
+        holder_len: 1.0,
+    };
+    let check = |corner: Option<f64>, z_rapid: f64| {
+        let mut m = moves.clone();
+        m[link - 1].to.z = z_rapid;
+        m[link].from.z = z_rapid;
+        m[link].to.z = z_rapid;
+        m[link + 1].from.z = z_rapid;
+        let cutter = corner.map(|c| Cutter { corner_r: c, ..Cutter::flat(&tool) });
+        let cx = VerifyContext {
+            region: &stock,
+            stock: Some(&stock),
+            model: None,
+            tool: &tool,
+            cutter,
+            mode: Mode::Area,
+            stock_top_z: 10.0,
+            clearance_z: 20.0,
+            stock_to_leave: 0.0,
+            gouge_tol: 0.01,
+            z_tol: 1e-3,
+            finish_tol: None,
+            fixtures: &[],
+            spindle: None,
+            ..Default::default()
+        };
+        verify(&Toolpath { moves: m, ..Toolpath::default() }, &cx)
+    };
+    assert!(check(Some(5.0), 7.95).contains(&Warning::RapidInStock { at: link }), "full-radius bull at Z7.95");
+    assert!(check(Some(1.0), 7.95).is_empty(), "corner_r 1.0 at Z7.95");
+    assert!(check(Some(0.0), 7.95).is_empty(), "flat at Z7.95");
+    assert!(check(Some(5.0), 8.10).is_empty(), "full-radius bull at Z8.10 over peak");
 }

@@ -174,11 +174,12 @@ pub(super) fn uncut_in_capsule(
             continue;
         }
 
+        let tool_r = cx.tool.radius;
         let d_seg = d2_seg.sqrt();
         if d_seg <= d && in_stock {
             let tip = low + cutter.lift_at(d_seg);
             if tip < cx.stock_top_z {
-                let cleared = highest(cuts, &chords, p, tip, r2)
+                let cleared = highest(cuts, &chords, p, tip, r2, 0.0, cutter, tool_r)
                     .is_some_and(|c| cx.model.is_none_or(|f| !rest.island_holds(f, c.2, p, c.3)));
                 if rest.law_failed() {
                     return false;
@@ -197,8 +198,15 @@ pub(super) fn uncut_in_capsule(
         if min_tip >= cx.stock_top_z {
             continue;
         }
-        let whole = if r > hd { highest(cuts, &chords, p, min_tip, (r - hd) * (r - hd)) } else { None };
-        let cover = whole.or_else(|| along_cut(cuts, &chords, min_tip, piece_near(a, b, p, hd), r - d));
+        let whole = if r > hd {
+            highest(cuts, &chords, p, min_tip, (r - hd) * (r - hd), hd, cutter, tool_r)
+        } else {
+            None
+        };
+        let max_cut_rho = (d_seg + hd).min(d) + (r - d);
+        let cover = whole.or_else(|| {
+            along_cut(cuts, &chords, p, min_tip, piece_near(a, b, p, hd), r - d, hd, max_cut_rho, cutter, tool_r)
+        });
         let covered = cover.is_some_and(|c| clear_of_island(rest, c, p, hd, cap_box, &mut islands));
         if rest.law_failed() {
             return false;
@@ -258,8 +266,23 @@ fn walls_near(walls: &[Wall], c: Point2, reach: f64) -> Vec<Wall> {
 /// chords ascend in Z, and a part island only shrinks as Z rises, so where this
 /// cut leaves an island each deeper one does too. A 3D path has a plane of its
 /// own for almost each chord, and this reads one of them for each square.
-fn highest<'r>(cuts: &'r [Cut], chords: &[usize], p: Point2, tip: f64, reach2: f64) -> Option<&'r Cut> {
-    chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| c.2 <= tip && dist2_seg(p, c.0, c.1) <= reach2)
+/// Highest-tip cut chord reaching all points within `hd` of `p` (`d_seg <= reach`, `reach2 = reach^2`)
+/// whose lifted surface stays at or below `tip`.
+#[allow(clippy::too_many_arguments)]
+fn highest<'r>(
+    cuts: &'r [Cut],
+    chords: &[usize],
+    p: Point2,
+    tip: f64,
+    reach2: f64,
+    hd: f64,
+    cutter: &super::Cutter,
+    tool_r: f64,
+) -> Option<&'r Cut> {
+    chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| {
+        let d2 = dist2_seg(p, c.0, c.1);
+        d2 <= reach2 && c.2 + cutter.lift_at((d2.sqrt() + hd).min(tool_r)) <= tip
+    })
 }
 
 /// The piece of `a -> b` that holds the nearest point of each `q` with
@@ -280,12 +303,30 @@ fn piece_near(a: Point2, b: Point2, p: Point2, hd: f64) -> (Point2, Point2) {
 /// the whole `piece` of the rapid. The distance to a segment is convex, so the
 /// two ends decide. A point within `d` of the piece is then within `d + margin`
 /// of the cut: with `margin = r - d` the cut clears it.
-fn along_cut<'r>(cuts: &'r [Cut], chords: &[usize], tip: f64, piece: (Point2, Point2), margin: f64) -> Option<&'r Cut> {
+#[allow(clippy::too_many_arguments)]
+fn along_cut<'r>(
+    cuts: &'r [Cut],
+    chords: &[usize],
+    p: Point2,
+    tip: f64,
+    piece: (Point2, Point2),
+    margin: f64,
+    hd: f64,
+    max_cut_rho: f64,
+    cutter: &super::Cutter,
+    tool_r: f64,
+) -> Option<&'r Cut> {
     if margin <= 0.0 {
         return None;
     }
     let near = |c: &Cut, q: Point2| dist2_seg(q, c.0, c.1) <= margin * margin;
-    chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| c.2 <= tip && near(c, piece.0) && near(c, piece.1))
+    chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| {
+        if !near(c, piece.0) || !near(c, piece.1) {
+            return false;
+        }
+        let d_cut = (dist2_seg(p, c.0, c.1).sqrt() + hd).min(max_cut_rho).min(tool_r);
+        c.2 + cutter.lift_at(d_cut) <= tip
+    })
 }
 
 /// True when no part island at `c.2` intersects the disc of radius `hd` about `p`.

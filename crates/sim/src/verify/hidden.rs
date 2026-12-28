@@ -160,9 +160,12 @@ impl<'a> Rest<'_, 'a> {
             return false;
         }
         let top = h + cx.z_tol;
-        // Candidates walk deepest first, so the planes at or below h are
-        // a prefix of the walk.
-        !self.near(q, 0).take_while(|c| c.2 <= top).any(|c| c.3 < upto && self.clears(c, q))
+        // Candidates walk deepest tip first, so once `c.2 > top` every remaining
+        // chord has `c.2 + lift_at >= c.2 > top` too.
+        !self
+            .near(q, 0)
+            .take_while(|c| c.2 <= top)
+            .any(|c| c.3 < upto && self.clears_at(c, q).is_some_and(|z| z <= top))
     }
 
     /// The plane's hidden stock when it can stand within `reach` of the
@@ -233,9 +236,10 @@ impl<'a> Rest<'_, 'a> {
             .chain(hid.samples.iter().copied())
             .filter(in_ring)
             .any(|q| {
+                let top = h + self.cx().z_tol;
                 self.uncut(&hid, q, h, upto)
                     && !partial.is_some_and(|cuts| {
-                        cuts.iter().any(|c| c.2 <= h + self.cx().z_tol && self.clears(c, q))
+                        cuts.iter().any(|c| self.clears_at(c, q).is_some_and(|z| z <= top))
                     })
             })
     }
