@@ -10,11 +10,14 @@
 //! literature; the ray geometry is [`super::rotary_geom`]'s (sources
 //! cited there). Our own design; no vendor source consulted.
 
+use std::sync::Arc;
+
 use crate::geometry::{Point3, Triangle};
 
 use super::probe::Atom;
 use super::rotary::RotaryAxis;
 use super::rotary_geom::{add_s, cross, dot, p3, ray_tri, shapes, sub, unit, Shape, V3};
+use super::rotary_solid::{self, Solids};
 
 /// Field size cap: the cell grows until the grid fits.
 const MAX_CELLS: usize = 2_000_000;
@@ -74,7 +77,7 @@ impl Hit {
 
 /// The developed field: rows of stations, columns of azimuth.
 #[derive(Clone)]
-pub(super) struct Field {
+pub(super) struct Field<'a> {
     o: V3,
     u: V3,
     e1: V3,
@@ -87,11 +90,13 @@ pub(super) struct Field {
     cs: Vec<(f64, f64)>,
     m: Vec<f64>,
     p: Vec<f64>,
+    /// Which stretches of each ray stand in the part, out to `p` (#7667).
+    solid: Arc<Solids<'a>>,
     top: f64,
 }
 
-impl Field {
-    pub(super) fn build(ax: &RotaryAxis, stock: Option<&[Triangle]>, part: &[Triangle], cell: f64) -> Option<Self> {
+impl<'a> Field<'a> {
+    pub(super) fn build(ax: &RotaryAxis, stock: Option<&[Triangle]>, part: &'a [Triangle], cell: f64) -> Option<Self> {
         let u = unit(ax.dir)?;
         let o = p3(ax.origin);
         if !o.iter().all(|x| x.is_finite()) || !(cell.is_finite() && cell > 0.0) {
@@ -114,7 +119,7 @@ impl Field {
                 rmax = rmax.max(dot(add_s(d, u, -v), add_s(d, u, -v)).sqrt());
             }
         }
-        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), top: 0.0 };
+        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), solid: Arc::default(), top: 0.0 };
         if vhi < vlo || rmax <= 0.0 {
             return Some(f); // no material: nothing to meet
         }
@@ -134,7 +139,8 @@ impl Field {
         f.dth = std::f64::consts::TAU / nth as f64;
         f.cs = (0..nth).map(|j| ((j as f64 + 0.5) * f.dth).sin_cos()).collect();
         let stock_m = stock.map(|s| f.cast(s));
-        f.p = f.cast(part);
+        let (p, solid) = rotary_solid::cast(part, f.rows(part), nth, |iv, j| f.ray(iv, j), add_s(add_s(u, e1, 0.7), e2, 0.4));
+        (f.p, f.solid) = (p, Arc::new(solid));
         f.m = match stock_m {
             Some(s) => s.iter().zip(&f.p).map(|(a, b)| a.max(*b)).collect(),
             None => f.p.clone(),
@@ -150,9 +156,8 @@ impl Field {
         (add_s(self.o, self.u, v), d)
     }
 
-    /// The outermost radius each cell's ray meets the mesh at, 0 where
-    /// it meets nothing. Facets bucket by station row.
-    fn cast(&self, tris: &[Triangle]) -> Vec<f64> {
+    /// The facets that reach into each station row.
+    fn rows(&self, tris: &[Triangle]) -> Vec<Vec<usize>> {
         let mut rows: Vec<Vec<usize>> = vec![Vec::new(); self.nv];
         for (k, t) in tris.iter().enumerate() {
             let vs = [t.a, t.b, t.c].map(|q| dot(sub(p3(q), self.o), self.u));
@@ -162,8 +167,14 @@ impl Field {
                 row.push(k);
             }
         }
+        rows
+    }
+
+    /// The outermost radius each cell's ray meets the mesh at, 0 where
+    /// it meets nothing.
+    fn cast(&self, tris: &[Triangle]) -> Vec<f64> {
         let mut out = vec![0.0; self.nv * self.nth];
-        for (iv, row) in rows.iter().enumerate() {
+        for (iv, row) in self.rows(tris).iter().enumerate() {
             for j in 0..self.nth {
                 let (o, d) = self.ray(iv, j);
                 let mut best = 0.0f64;
@@ -181,6 +192,12 @@ impl Field {
     fn row(&self, v: f64) -> usize {
         let r = ((v - self.v0) / self.dv).floor();
         if r.is_finite() { r.clamp(0.0, (self.nv.max(1) - 1) as f64) as usize } else { 0 }
+    }
+
+    /// [`Solids::deeper`] on a ray of the field.
+    fn deeper(&self, by: f64, (o, d): (V3, V3), stretch: (f64, f64)) -> bool {
+        let v = dot(sub(o, self.o), self.u);
+        self.solid.deeper(by, (o, d), stretch, self.row(v - by)..=self.row(v + by))
     }
 
     /// The cells whose rays may meet `s`, or none when its nearest
@@ -241,18 +258,18 @@ impl Field {
     /// their intervals are merged before the carve rule reads them, so
     /// the ball's reach below the cylinder is never lost.
     ///
-    /// #7575: the flute is also read against the part's own radius
-    /// `P`, which no cut lowers: the flute SHRUNK by `allow`
-    /// ([`Shape::shrunk`]) entering below `P` on any ray is the flute
-    /// more than `allow` deep in the finished part, whatever face it
-    /// meets - exact where the part is solid from the axis out to `P`
-    /// (a plane at any angle to the ray, a 45 degree flank, a concave
-    /// corner, a wall normal to the axis that no ray reads: the ray past
-    /// the wall reads the higher step's top, never the wall), on the
-    /// rays the field casts. A piece too thin to shrink is read by its
-    /// radial depth on the rays it crosses (beside a wall that can
-    /// over-read; between rays it can miss). The read rides the walk of
-    /// the cells, in its order; the carve does not change.
+    /// #7575: the flute is also read against the part's own solid
+    /// stretches ([`Solids`], #7667), which no cut lowers: the
+    /// flute SHRUNK by `allow` ([`Shape::shrunk`]) meeting one on any ray
+    /// is the flute more than `allow` deep in the finished part, whatever
+    /// face it meets (a plane at any angle to the ray, a 45 degree flank,
+    /// a concave corner, a keyway's wall with the open slot before it, a
+    /// wall normal to the axis that no ray reads: the ray past the wall
+    /// reads the higher step's top, never the wall), on the rays the
+    /// field casts. A piece too thin to shrink is in the part where one
+    /// of its points on a ray stands more than `allow` from the skin.
+    /// Between rays both can miss. The read rides the walk of the cells,
+    /// in its order; the carve does not change.
     pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, (fl, pilot): (f64, f64), allow: f64) -> bool {
         let mut per: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
         let mut gouge = false;
@@ -271,9 +288,10 @@ impl Field {
                     // most cells stop at this subtraction.
                     let p = self.p[k];
                     if !gouge && (p - iv_.0 > allow || iv_.0 <= 0.0) {
-                        gouge = match inner {
-                            Some(sh) => sh.interval(o, d).is_some_and(|(lo, _)| lo < p),
-                            None => p - iv_.0 > allow,
+                        gouge = match inner.map(|sh| sh.interval(o, d)) {
+                            Some(None) => false,
+                            Some(Some((lo, hi))) => self.solid.on(k, p).any(|(a, b)| lo < b && hi > a),
+                            None => self.solid.on(k, p).any(|(a, b)| self.deeper(allow, (o, d), (iv_.0.max(a), iv_.1.min(b)))),
                         };
                     }
                     per.entry(k).or_default().push(iv_);

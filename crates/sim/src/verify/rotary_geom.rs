@@ -169,8 +169,14 @@ pub(super) fn shapes(atoms: &[Atom], tip: Point3, a: V3, fl: f64, pilot: f64) ->
     v
 }
 
-/// Möller-Trumbore: the ray parameter of a front-or-back hit, t > 0.
+/// The ray parameter of a front-or-back hit, t > 0.
 pub(super) fn ray_tri(o: V3, d: V3, t: &Triangle) -> Option<f64> {
+    ray_hit(o, d, t).map(|(tt, _)| tt).filter(|tt| *tt > 1e-12)
+}
+
+/// Möller-Trumbore: the parameter of the line's hit, behind the origin
+/// too, and how far inside the facet's rim it stands (barycentric).
+pub(super) fn ray_hit(o: V3, d: V3, t: &Triangle) -> Option<(f64, f64)> {
     let (a, b, c) = (p3(t.a), p3(t.b), p3(t.c));
     let (e1, e2) = (sub(b, a), sub(c, a));
     let h = cross(d, e2);
@@ -190,5 +196,5 @@ pub(super) fn ray_tri(o: V3, d: V3, t: &Triangle) -> Option<f64> {
         return None;
     }
     let tt = inv * dot(e2, q);
-    (tt > 1e-12 && tt.is_finite()).then_some(tt)
+    tt.is_finite().then(|| (tt, uu.min(vv).min(1.0 - uu - vv)))
 }

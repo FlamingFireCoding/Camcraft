@@ -22,9 +22,10 @@
 //! sample first CARVES: on every ray its flute (the ball, the flute
 //! cylinder above it) enters below `M` and leaves at or beyond it,
 //! `M` drops to where the flute entered - never below `P`. The same
-//! carve reads the flute against `P` itself (#7575): the flute shrunk
-//! by `flute_allow` entering the part on any ray - the flute more than
-//! `flute_allow` deep along the face's normal, whatever the face - is a
+//! carve reads the flute against the part itself (#7575): the flute
+//! shrunk by `flute_allow` meeting a stretch of a ray that stands in the
+//! part ([`super::rotary_solid`]: an open slot is air) - the flute more
+//! than `flute_allow` deep along the face's normal, whatever the face - is a
 //! [`Warning::Gouge`], whatever the pose (a lateral shift, a lean, a
 //! side contact). A flute
 //! buried along its ray (cut deeper than its length) carves nothing,
@@ -52,8 +53,8 @@
 //! the part, a wall is seen only where a ray falls inside the shrunk
 //! flute's reach past it (up to the budget plus one pitch is missed),
 //! a flute thinner than the budget plus half a pitch can pass between
-//! rays, and the off-diagonal pose sweep reads no flute (decision
-//! file 7575).
+//! rays, a station where the part's mesh is open is not judged, and the
+//! off-diagonal pose sweep reads no flute (decision file 7575).
 //!
 //! The field itself (cells, carve, conviction and the spot each
 //! conviction names) is [`super::rotary_field`].

@@ -326,9 +326,9 @@ fn a_flat_end_mills_bottom_is_read_by_its_depth_too() {
 }
 
 #[test]
-fn a_tool_no_wider_than_the_budget_keeps_the_radial_read() {
-    // A 0.08 mm ball at a 0.05 mm budget cannot be shrunk: its piece
-    // is read by its radial depth on the rays it crosses. Fed with its
+fn a_tool_no_wider_than_the_budget_is_read_by_its_distance_from_the_skin() {
+    // A 0.08 mm ball at a 0.05 mm budget cannot be shrunk: its points on
+    // the rays are read by their distance from the part's skin. Fed with its
     // samples on the row centres over the crown column, past the budget
     // it is a gouge, inside it silent.
     let tool = Cutter { radius: 0.04, corner_r: 0.04, flute_len: 10.0, shank_radius: 3.0, holder_radius: 5.0, ..cutter() };

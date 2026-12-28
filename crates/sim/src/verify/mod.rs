@@ -318,7 +318,7 @@ mod slice_refusal_tests;
 mod rotary;
 // #6716: the radial field the rotary law reads, and the spots it names.
 mod rotary_field;
-mod rotary_geom; mod rotary_pose; // #7667: the rotary words the law reads
+mod rotary_geom; mod rotary_pose; mod rotary_solid; // #7667: the rotary words the law reads, the part along a ray
 pub(crate) mod seat;
 mod shaped_rest;
 mod section;
