@@ -43,9 +43,9 @@ fn card(kind: &str, tool: &str) -> H {
 }
 
 /// The place of the text `words` in the Properties pane.
-fn row(h: &H, words: &str) -> egui::Rect {
+fn row(h: &H, words: &str) -> egui::Pos2 {
     let pane = h.get_by_role_and_label(Role::Pane, "Properties").rect();
-    let found = painted(h).into_iter().find(|(t, r)| t == words && pane.contains(r.center()));
+    let found = painted(h).into_iter().find(|(t, r)| t == words && pane.contains(*r));
     found.unwrap_or_else(|| panic!("no '{words}' in {:?}", painted(h).iter().map(|t| &t.0).collect::<Vec<_>>())).1
 }
 
@@ -59,7 +59,7 @@ fn layout_page_tool_card() {
         // The number is the document's; the seed has a tool of its own.
         let n = camcraft_app::tool_numbers::number_of(&h.state().state.world, tool).expect("a number");
         h.run_steps(1);
-        let tops: Vec<f32> = rows.iter().map(|r| row(&h, &r.replace("T1", &format!("T{n}"))).top()).collect();
+        let tops: Vec<f32> = rows.iter().map(|r| row(&h, &r.replace("T1", &format!("T{n}"))).y).collect();
         assert!(tops.windows(2).all(|w| w[0] < w[1]), "{kind}: {rows:?} at {tops:?}");
     }
 }

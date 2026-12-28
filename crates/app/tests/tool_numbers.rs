@@ -378,7 +378,7 @@ fn a_page_shows_the_number_that_posts_or_none() {
     let table = Machine { model: "Small".into(), kind: Some("mill".into()), max_tool_number: Some(10), ..Default::default() };
     h.execute(&w, LoadMachine::new(&w, "small.mch".into(), Some(table)).expect("machine"));
     assert_eq!((shown("EM-0400-2FL"), shown("EM-0600-4FL")), (number(&w, "EM-0400-2FL"), None), "T12 is past the table of 10");
-    let kept = camcraft_app::machine::ReservedTool { number: Some(12), name: None, usage: "tool_setter".into() };
+    let kept = camcraft_app::machine::reservations::ReservedTool { number: Some(12), name: None, usage: "tool_setter".into() };
     let setter = Machine { model: "Setter".into(), kind: Some("mill".into()), reserved_tools: vec![kept], ..Default::default() };
     h.execute(&w, LoadMachine::new(&w, "setter.mch".into(), Some(setter)).expect("machine"));
     assert_eq!((shown("EM-0400-2FL"), shown("EM-0600-4FL")), (number(&w, "EM-0400-2FL"), None), "the machine keeps T12");
