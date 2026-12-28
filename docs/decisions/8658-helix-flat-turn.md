@@ -55,7 +55,9 @@ such a job.
 The job gives its plans an object beside the items (`FlatTurns`). It says that
 a run has no turns, and a plan that makes a turn marks it. The closed chains of
 a sketch are planned on more than one thread (#6729), and a state of the
-thread did not reach them.
+thread did not reach them. `contour_avoid` with the items alone has the turns
+and marks nothing: a new caller in a job must hand over `FlatTurns::beside`, and
+the compiler does not ask for it.
 
 The version before this one checked each turn when its pass was posted,
 against the moves so far, and had no depth check. On random pockets (turned,
