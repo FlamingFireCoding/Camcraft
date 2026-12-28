@@ -64,7 +64,7 @@ pub(in crate::egui_app) fn posted_feed(state: &State, plunge_feed: f64) -> f64 {
 pub(super) fn feed_row(ui: &mut Ui, u: Unit, (tap, rpm): (Option<TapFeed>, Option<f64>), feed: &mut f64, plunge_feed: &mut f64) {
     if let Some(tap) = tap {
         prop_row(ui, "Feed", |ui| list_row_wrapped(ui, format!("{} {}", units::feed(tap.feed(), u), u.feed_suffix())));
-        super::super::layout::result(ui, &format!("Pitch {} {}/rev", units::len(tap.pitch, u, 3), u.suffix()));
+        super::super::layout::result(ui, &format!("pitch {} {}/rev", units::len(tap.pitch, u, 3), u.suffix()));
         return;
     }
     let was = *plunge_feed;
