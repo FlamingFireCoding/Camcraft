@@ -277,8 +277,10 @@ slices; each slice adds its choices here.
   is not only a name. The gauge line goes past the holder at each side. The
   edge of each part has its line in the middle, so equal diameters look
   equal.
-- **A probe is not a flat end.** The checks give a tool with no stated end a
-  flat end. A probe cuts nothing, so the pop-up says "Probe: yes" there.
+- **An end that is not stated** is cut as a flat end (#9519), and the pop-up
+  says both. A job states the corner radius of each tool, so its flat end is
+  stated.
+- **A probe is not a flat end.** A probe cuts nothing, so the pop-up says "Probe: yes" there.
 - **"Not stated" is a value.** A size that is not stated is not left out and
   not guessed. A check that needs it says NOT JUDGED, and the pop-up says so.
 - **The Tab key** reaches the few tools before the many lines of the program.

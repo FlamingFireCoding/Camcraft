@@ -23,6 +23,7 @@ fn sizes(row: &ToolRow) -> Vec<(&'static str, String, &'static str)> {
     let mm = |value: f64| format!("{} mm", rounded(value));
     let band = |band: Option<(f64, f64)>, none: &str| band.map_or_else(|| none.to_owned(), |(d, l)| format!("{} x {} mm", rounded(d), rounded(l)));
     let end = match row.end {
+        End::Flat if !row.end_stated => "not stated, cut as flat".to_owned(),
         End::Flat => "flat".to_owned(),
         End::Ball => "ball".to_owned(),
         End::Bull(corner) => format!("corner radius {}", mm(corner)),
@@ -41,7 +42,7 @@ fn sizes(row: &ToolRow) -> Vec<(&'static str, String, &'static str)> {
     };
     let mut sizes = vec![
         ("Diameter", mm(row.diameter), "The diameter of the cutter."),
-        ("End", end, "The end of the cutter. A tool that states no other end is cut as a flat end."),
+        ("End", end, "The end of the cutter. A tool that states no end is cut as a flat end."),
         ("Flute length", row.flute.map_or_else(|| NOT_STATED.to_owned(), mm), "The length of the flutes, from the tip up."),
         ("Shank", band(row.shank, "none stated"), "The shank between the flutes and the holder: its diameter and its length."),
         ("Holder", band(row.holder, NOT_STATED), "The holder: its largest diameter and its length."),
@@ -51,7 +52,7 @@ fn sizes(row: &ToolRow) -> Vec<(&'static str, String, &'static str)> {
     ];
     if row.probe {
         let probe = ("Probe", "yes".to_owned(), "A touch probe: it measures, and it cuts nothing.");
-        if row.end == End::Flat {
+        if !row.end_stated {
             // It states no end, and it is not cut as a flat end.
             sizes[1] = probe;
         } else {

@@ -47,8 +47,18 @@ fn the_rows_of_a_t_map_are_in_t_number_order_with_what_each_tool_states() {
         (4.0, End::Flat, true, None),
     ];
     assert_eq!(kinds, want);
+    // The T map states the end of T2 only.
+    let stated: Vec<bool> = model.tools().iter().map(|r| r.end_stated).collect();
+    assert_eq!(stated, [false, true, false, false, false, false]);
     let three = row(&model, 3);
     assert_eq!((three.flute, three.shank, three.holder), (Some(15.0), Some((6.0, 10.0)), Some((40.0, 50.0))));
+}
+
+#[test]
+fn a_t_map_states_a_flat_end_a_bull_corner_and_a_drill_point() {
+    let model = mapped("rows-ends.nc", "T1=10:flat:center-cut,T2=8:corner=1.5,T3=6:point=140", "");
+    let ends: Vec<(End, bool)> = model.tools().iter().map(|r| (r.end, r.end_stated)).collect();
+    assert_eq!(ends, [(End::Flat, true), (End::Bull(1.5), true), (End::Drill(140.0), true)]);
 }
 
 #[test]
@@ -120,7 +130,8 @@ fn the_rows_of_a_sim_job_have_its_ball_its_bull_corner_and_its_drill_point() {
     let ends: Vec<(u32, End)> = model.tools().iter().map(|r| (r.number, r.end)).collect();
     let [(1, End::Flat), (2, End::Ball), (3, End::Bull(corner)), (4, End::Drill(point)), (5, End::Flat)] = ends[..] else { panic!("{ends:?}") };
     assert_eq!(corner, 2.0);
-    assert!((point - 118.0).abs() < 1e-9, "{point}");
+    assert_eq!(point, 118.0);
+    assert!(model.tools().iter().all(|r| r.end_stated), "a job states the corner radius of each tool");
     assert_eq!(row(&model, 4).center_cut, Some(true));
     assert_eq!(row(&model, 1).center_cut, None);
     assert_eq!((row(&model, 1).lines, row(&model, 1).moves), (Some((6, 7)), 2));

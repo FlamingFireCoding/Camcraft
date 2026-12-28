@@ -141,7 +141,7 @@ fn the_keys_go_to_close_at_the_opening_and_back_to_the_row_after_the_closing() {
 
 #[test]
 fn the_pop_up_of_a_tool_that_is_stated_in_full_shows_each_size() {
-    let (ctx, mut window) = listed(mapped("popup-full.nc", &full(1), ""));
+    let (ctx, mut window) = listed(mapped("popup-full.nc", "T1=10:flat:flute=20:holder=40x50:center-cut", ""));
     open_tool(&ctx, &mut window, 1);
     let want = pairs(&[
         ("Diameter", "10 mm"),
@@ -162,7 +162,7 @@ fn the_pop_up_says_what_a_tool_does_not_state() {
     open_tool(&ctx, &mut window, 2);
     let want = pairs(&[
         ("Diameter", "6 mm"),
-        ("End", "flat"),
+        ("End", "not stated, cut as flat"),
         ("Flute length", "not stated"),
         ("Shank", "none stated"),
         ("Holder", "not stated"),

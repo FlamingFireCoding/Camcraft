@@ -90,8 +90,8 @@ pub struct UpdateModel {
     follow: super::update_model_follow::Follow,
     /// #6374: the modeled threads of each mesh, traded with the facets (`with_threads`).
     threads: crate::modeled_threads::Swap,
-    /// #8636: the pattern folders that a new shape asks to review, as after a turn.
-    folders: super::turn_places::Folders,
+    /// #8636, #8811: the pattern folders and the operations that a new shape asks to review.
+    asked: folders::Asked,
     wcs: super::wcs_follow_stock::WcsFollow, // #8281: origins anchored on a rewritten copy, moved with it
 }
 
@@ -145,7 +145,7 @@ impl UpdateModel {
         // Each copy gets its own snapshot (#7475): two setups can hold
         // copies of two different models that had this same name.
         let copies = stock_copies(world, name);
-        let folders = folders::asked(world, name, &entity, &copies, &mesh);
+        let asked = folders::Asked::of(world, name, &entity, &copies, &mesh);
         Ok(UpdateModel {
             wcs: super::wcs_follow_stock::WcsFollow::of_copies(world, &copies, &mesh.facets)?,
             name: name.to_string(),
@@ -178,7 +178,7 @@ impl UpdateModel {
             marks: super::stock_source_only::MarkDrops::of(world, name),
             follow: super::update_model_follow::Follow::snapshot(world, name),
             threads: crate::modeled_threads::Swap::of(world, &entity),
-            folders,
+            asked,
         })
     }
 
@@ -352,7 +352,7 @@ impl Command for UpdateModel {
         }
         self.marks.write(world, true);
         self.follow.write(world, true);
-        super::turn_places::write_folders(world, &self.folders, true);
+        self.asked.write(world, true);
         self.wcs.apply(world);
     }
 
@@ -385,6 +385,6 @@ impl Command for UpdateModel {
         self.restore_stock_copies(world);
         self.marks.write(world, false);
         self.follow.write(world, false);
-        super::turn_places::write_folders(world, &self.folders, false);
+        self.asked.write(world, false);
     }
 }

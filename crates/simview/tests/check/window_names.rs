@@ -144,7 +144,7 @@ fn each_row_of_the_tool_list_and_the_pop_up_of_a_tool_has_a_role_and_a_name() {
         (Role::Image, "Side view of tool T2: 6 mm flat", ""),
         (Role::Button, "Close", ""),
         (Role::Label, "6 mm", "The diameter of the cutter."),
-        (Role::Label, "flat", "The end of the cutter. A tool that states no other end is cut as a flat end."),
+        (Role::Label, "not stated, cut as flat", "The end of the cutter. A tool that states no end is cut as a flat end."),
         (Role::Label, "20 mm", "The length of the flutes, from the tip up."),
         (Role::Label, "none stated", "The shank between the flutes and the holder: its diameter and its length."),
         (Role::Label, "40 x 50 mm", "The holder: its largest diameter and its length."),

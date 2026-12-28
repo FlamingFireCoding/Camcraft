@@ -7,7 +7,6 @@
 use camcraft_sim::HolderBand;
 
 use crate::check::args::{Args, ToolSpec};
-use crate::check::job::Job;
 use crate::check::{Inputs, gauge};
 
 /// The end of a cutter, as the stock is cut with it.
@@ -49,6 +48,8 @@ pub struct ToolRow {
     /// The diameter of the cutter in mm.
     pub diameter: f64,
     pub end: End,
+    /// Whether the end is stated; a tool that states none is cut as a flat end.
+    pub end_stated: bool,
     /// A touch probe: it measures, and it cuts nothing.
     pub probe: bool,
     /// The length of the flutes in mm, where it is stated.
@@ -72,17 +73,12 @@ pub struct ToolRow {
     pub moves: usize,
 }
 
-/// The end of T`n`. A job states a bull corner and a drill point; a T map
-/// states a ball only.
-fn end(n: u32, tool: &ToolSpec, job: Option<&Job>) -> End {
+/// The end that `tool` is cut with.
+fn end(tool: &ToolSpec) -> End {
     if tool.ball {
         return End::Ball;
     }
-    if let Some(cot) = job.and_then(|j| j.point(n)) {
-        // The job keeps the cotangent of half of the point angle.
-        return End::Drill(2.0 * (1.0 / cot).atan().to_degrees());
-    }
-    job.and_then(|j| j.corner(n)).map_or(End::Flat, End::Bull)
+    tool.point.map(End::Drill).or(tool.corner.map(End::Bull)).unwrap_or(End::Flat)
 }
 
 /// The stack of `tool` from the tip up. `segments` are the holder segments
@@ -120,7 +116,9 @@ pub(super) fn rows(a: &Args, inputs: &Inputs) -> Vec<ToolRow> {
             ToolRow {
                 number: n,
                 diameter: tool.diameter,
-                end: end(n, tool, job),
+                end: end(tool),
+                // A job states the corner radius of each tool, so a flat end also.
+                end_stated: job.is_some() || tool.end_stated(),
                 probe: tool.probe,
                 flute: tool.flute,
                 shank: tool.shank,

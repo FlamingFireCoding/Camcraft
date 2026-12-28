@@ -304,6 +304,10 @@ mod turn_pattern_older_part;
 mod turn_review;
 #[path = "setup_align_hole_kinds/turn_version.rs"]
 mod turn_version;
+#[path = "setup_align_hole_kinds/version_places.rs"]
+mod version_places;
+#[path = "setup_align_hole_kinds/version_places_stock.rs"]
+mod version_places_stock;
 #[path = "setup_align_hole_kinds/turn_fixture.rs"]
 mod turn_fixture;
 #[path = "setup_align_hole_kinds/turn_fixture_aligned.rs"]

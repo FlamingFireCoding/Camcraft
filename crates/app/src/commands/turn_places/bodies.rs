@@ -324,6 +324,14 @@ pub(super) fn cuts(world: &World, op: &Operation, body: &str, stocks: &[String])
     sources(world, op).iter().any(|n| n == body || stocks.contains(n))
 }
 
+/// Whether the places of the operation can come from the part `body` (#8811): it
+/// cuts the body, or a stock that is made from it or from no model. A stock that is
+/// made from another model (a casting) counts when the body has a share of it.
+pub(super) fn places_from(world: &World, op: &Operation, body: &str) -> bool {
+    let holds = |stock: &str| made_from(world, stock).is_none_or(|source| source == body || shares(world, body, stock));
+    sources(world, op).iter().any(|n| n == body || (stock_at(world, n).is_some() && holds(n)))
+}
+
 /// Whether the operation cuts one of `stocks` ([`unnamed_stocks`]), and no other
 /// stock under it names its part. A block of the setup can name the wrong one of
 /// the bodies in the carried box (#8952). So the move of each of them asks, also
