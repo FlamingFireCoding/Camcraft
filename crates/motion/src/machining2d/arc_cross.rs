@@ -197,7 +197,6 @@ pub(super) fn crossing_arcs(path: &Toolpath, keys: &HashSet<Key>, blends: &HashS
 
 /// Hand every arc of `runs` keyed in `keys` back to its chords.
 pub(super) fn refuse(passes: &[Vec<Point2>], runs: &mut [Vec<Seg>], keys: &HashSet<Key>, tally: &mut ProofTally) {
-    super::arc_side::ring_arc_main::count_crossed(); // #9276: such a path keeps the fit of main
     for (pass, segs) in passes.iter().zip(runs.iter_mut()) {
         let judged = judge(pass, std::mem::take(segs), |_, group| {
             let cross = group.iter().any(|s| matches!(s, Seg::Arc { center, ccw, to } if keys.contains(&key(*to, *center, *ccw))));

@@ -114,7 +114,6 @@ pub(crate) fn ring_fit_held(
                             let read = proved(&walk, sided, &mut tally.refused, &mut |k, end| if end { ends.push(from + k) } else { held(from + k, Fitted::NoCorner) });
                             // An arc that went back to lines can leave pieces that stay arcs.
                             tally.pieces += (arcs(&read) + tally.refused - was).saturating_sub(fitted);
-                            ring_arc_main::count_held(tally.refused - was);
                             out.extend(read);
                         } else {
                             out.extend(sided);

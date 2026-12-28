@@ -369,25 +369,23 @@ fn the_seam_of_a_closed_pass_is_named_at_both_its_indexes() {
     }
 }
 
-// #9276: where the crossing law acts, the path keeps the fit of `main`.
-// A ring on a round wall of 80 chords, radius 10, bows 0.0077 mm: the emitter by
-// itself walks each of its arcs. A straight pass crosses the ring at
-// the same depth. With the fit of `main` the crossing law gives up the
-// arc that the pass crosses, and keeps the others. That is another
-// decision than on the walked ring, where it has no arc to read, so the
-// pocket emitter posts the path of `main`: its arcs, less the one that
-// crosses, and nothing "could not be proved".
+// #9276: where the crossing law acts. A ring on a round wall of 80 chords,
+// radius 10, bows 0.0077 mm: the emitter by itself walks each of its arcs.
+// A straight pass crosses the ring at the same depth. With the fit of
+// `main` the crossing law gives up the arc that the pass crosses, and
+// keeps the others; on the walked ring it has no arc to read. The path
+// with lines is then still `main` but for arcs cut as their own lines:
+// where the law gave the arc up, both have the same chords. It is posted.
 #[test]
-fn a_path_that_the_crossing_law_acts_on_keeps_the_fit_of_main() {
+fn a_path_that_the_crossing_law_acts_on_can_keep_its_lines() {
     let mut round: Vec<Point2> = (0..80).map(|k| std::f64::consts::TAU * k as f64 / 80.0).map(|t| p(10.0 * t.cos(), 10.0 * t.sin())).collect();
     let Ok(area) = Loop::new(round.clone()).and_then(|l| Region::new(vec![l])) else { panic!("region") };
     round.push(round[0]);
     let rings = vec![round, vec![p(0.0, 1.0), p(10.5, 1.0)]];
-    let alone = emit_all(rings.clone(), &area, &params(3.0, 0.0, false), None, Some(true));
-    assert_eq!(arc_moves(&alone), 0, "control: by itself the emitter walks the ring: {:?}", alone.notes);
+    let main = emit_all(rings.clone(), &area, &params(3.0, 0.3, false), None, Some(false));
+    assert!(arc_moves(&main) >= 2 && note(&main, "1 would cross another feed").is_some(), "control: at a leave of 0.3 mm nothing is read, and the law gives one arc up: {:?}", main.notes);
     let path = emit_all(rings.clone(), &area, &params(3.0, 0.0, false), None, Some(false));
-    let main = emit_all(rings, &area, &params(3.0, 0.3, false), None, Some(false));
-    assert!(arc_moves(&main) >= 2, "control: at a leave of 0.3 mm nothing is read: {:?}", main.notes);
-    assert_eq!(arc_moves(&path), arc_moves(&main), "the arcs of main: {:?}", path.notes);
-    assert!(note(&path, "0 could not be proved").is_some() && note(&path, "0 would cross").is_none(), "{:?}", path.notes);
+    let alone = emit_all(rings, &area, &params(3.0, 0.0, false), None, Some(true));
+    assert_eq!(arc_moves(&path), 0, "the ring is walked: {:?}", path.notes);
+    assert_eq!(path, alone, "as the emitter by itself walks it");
 }

@@ -73,11 +73,12 @@ use crate::cl::lattice;
 use crate::geo2d::Point2;
 
 use super::super::arcs::Seg;
+use super::ring_arc_main::line_for_arc;
 
 /// The most an arc may bow off a chord toward the wall, in mm. The
 /// verifier's allowance is 0.010 mm; its solid law widens an arc's
-/// chords by 0.002 mm, and the arc's centre stands on a lattice of
-/// 0.001 mm. What is left is this.
+/// chords by 0.002 mm, and 0.001 mm is kept for the rounding of a posted
+/// arc centre (three decimals in mm). What is left is this.
 pub(super) const WALL_BUDGET: f64 = 0.007;
 
 /// The largest sagitta, on the circle of the offset's radius, of a chord
@@ -147,6 +148,9 @@ pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mu
                         // One line for a chord that goes back; one arc to the end of a piece that stays.
                         let piece = line.iter().skip(k - start).position(|l| *l).unwrap_or(end - k);
                         k += piece.max(1);
+                        if let (0, Some(p), Some(q)) = (piece, run.get(k - 1), run.get(k)) {
+                            line_for_arc(*p, *q, *center, *ccw);
+                        }
                         out.extend(run.get(k).map(|q| if piece == 0 { Seg::Line(vec![*q]) } else { Seg::Arc { center: *center, ccw: *ccw, to: *q } }));
                     }
                     (start..=end).for_each(|k| vertex(k, k == start || k == end));

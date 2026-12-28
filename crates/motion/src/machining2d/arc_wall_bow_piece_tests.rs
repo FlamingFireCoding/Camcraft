@@ -180,6 +180,11 @@ fn a_piece_grows_to_the_next_vertex_on_the_circle() {
     assert_eq!(read(&run), ("LLLALL".into(), vec![run[6]], 1), "to the seventh vertex, past the one inside the circle");
     let run = walk(&halves(Some(6)), &[(7, 0.002)]);
     assert_eq!(read(&run), ("LLLLLLA".into(), vec![run[8]], 1), "to the arc's end");
+    // Past two vertices inside the circle, each way.
+    let run = walk(&halves(None), &[(2, -0.001), (3, -0.001), (4, 0.002)]);
+    assert_eq!(read(&run), ("LALLL".into(), vec![run[5]], 1), "from the second vertex");
+    let run = walk(&halves(None), &[(4, 0.002), (5, -0.001), (6, -0.001)]);
+    assert_eq!(read(&run), ("LLLAL".into(), vec![run[7]], 1), "to the eighth vertex");
 }
 
 // The arc's own end can be the vertex past the circle: the end with the
@@ -191,8 +196,12 @@ fn an_end_of_the_arc_past_the_circle_keeps_its_chord() {
     assert_eq!(read(&run), ("LLLLLLLA".into(), vec![run[8]], 1), "the last vertex is 0.002 mm farther out than the first");
     let mut first: Vec<f64> = halves(Some(1));
     first.swap(0, 3);
-    let run = walk(&first, &[(0, 0.002)]);
-    assert_eq!(read(&run), ("ALLLLLLL".into(), vec![run[1]], 1), "the first vertex is 0.002 mm farther out than the last");
+    for past in [0.002, 1.5e-6] {
+        let run = walk(&first, &[(0, past)]);
+        assert_eq!(read(&run), ("ALLLLLLL".into(), vec![run[1]], 1), "the first vertex is {past} mm farther out than the last");
+    }
+    let run = walk(&first, &[(0, 0.002), (1, -0.001)]);
+    assert_eq!(read(&run), ("ALLLLLL".into(), vec![run[2]], 1), "and the second is inside the circle");
 }
 
 // Lines take the bow away only where each chord over the budget is one
@@ -257,8 +266,8 @@ fn a_chord_past_the_circle_keeps_the_whole_arc_between_edges_too() {
 // The arc note counts an arc that went back to lines once, and its
 // pieces are no fitted arcs of their own: 12 arcs that stay, 2 that went
 // back and left 3 pieces between them are 14 fitted arcs. (The count of
-// the pieces by the fit is pinned by the job of the issue, in
-// `crates/app/tests/pocket2d_ring_arc_reading.rs`: 52 arcs of 14 fitted.)
+// the pieces by the fit is pinned below, and by the job of the issue in
+// `crates/app/tests/pocket2d_ring_arc_reading.rs`.)
 #[test]
 fn the_pieces_of_a_walked_arc_are_no_fitted_arcs_of_their_own() {
     let tally = ProofTally { arcs: 15, refused: 2, pieces: 3, ..ProofTally::default() };
@@ -275,14 +284,42 @@ fn a_path_with_an_arc_that_goes_back_in_part_is_made_twice() {
     let mut pass = walk(&halves(None), &[(4, 0.002)]);
     let Ok(area) = crate::geo2d::Loop::new(pass.clone()).and_then(|l| crate::geo2d::Region::new(vec![l])) else { panic!("region") };
     pass.push(pass[0]);
-    let runs = std::cell::Cell::new(0);
-    let (kept, held) = or_main(|| {
-        runs.set(runs.get() + 1);
+    let runs = std::cell::RefCell::new(Vec::new());
+    let path = or_main(|| {
         let mut tally = ProofTally::default();
         let segs = ring_fit_held(&pass, 0.01, &area, (3.0, 0.0), &mut tally, &mut |_, _| {});
-        (arcs(&segs), tally.refused)
+        runs.borrow_mut().push((arcs(&segs), tally.refused, tally.pieces));
+        let mut b = crate::cl::PathBuilder::new(crate::geometry::Point3::new(pass[0].x, pass[0].y, -1.0));
+        crate::machining2d::push_segs(&mut b, &segs, -1.0, 600.0);
+        Ok(b.finish())
     });
-    assert_eq!((kept, held, runs.get()), (1, 1, 2), "a piece that stays, an arc that went back, two runs");
+    assert_eq!(runs.into_inner(), [(1, 1, 1), (1, 0, 0)], "a piece that stays of an arc that went back; the arc");
+    assert!(path.is_ok_and(|t| t.arc_count() == 1 && t.len() > 1), "the path with lines round the piece");
+}
+
+// The point before a run is read where the run starts at the pass's
+// second point too. The first chord of the arc here is of join size: over
+// the budget as a chord of a round join, under it as an edge. It is an
+// edge where the pass turns toward the area at its start, and a join
+// chord where it turns toward the wall there.
+#[test]
+fn the_first_point_of_a_pass_is_read_before_an_arc_that_starts_at_the_second() {
+    let held = |first: Point2| {
+        let mut pass = vec![first, p(4.0, 0.0)];
+        let mut t = 0.0;
+        for half in [0.13, EDGE, EDGE, EDGE, EDGE, EDGE, EDGE, EDGE, EDGE] {
+            t += 2.0 * (half / 4.0_f64).asin();
+            pass.push(p(4.0 * t.cos(), 4.0 * t.sin()));
+        }
+        // The area is the sector of the arc.
+        let sector = [&[p(0.0, 0.0)], &pass[1..]].concat();
+        let Ok(area) = crate::geo2d::Loop::new(sector).and_then(|l| crate::geo2d::Region::new(vec![l])) else { panic!("region") };
+        let mut tally = ProofTally::default();
+        let segs = ring_fit_held(&pass, 0.01, &area, (3.0, 0.0), &mut tally, &mut |_, _| {});
+        (segs.len(), arcs(&segs), tally.refused)
+    };
+    assert_eq!(held(p(2.0, -1.0)), (2, 1, 0), "a turn toward the area: a line, and the arc");
+    assert_eq!(held(p(4.6, -1.0)), (10, 0, 1), "a turn toward the wall: lines");
 }
 
 // Only a closed pass runs on past its ends. An open pass on a hollow of

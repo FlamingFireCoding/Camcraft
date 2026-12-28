@@ -1,59 +1,66 @@
-//! #9276: a path keeps the fit of `main` as a whole where the crossing
-//! law acts on it.
+//! #9276: a path with ring arcs put back to lines is the path of `main`
+//! in every other move, or it is the path of `main`.
 //!
-//! The crossing law (`arc_cross`) runs after the ring fit and gives an
-//! arc that crosses another feed back to its chords. Where #9241 puts a
-//! ring arc back to lines (`arc_wall_bow`), the feeds that the law reads
-//! are other ones than on `main`, and it can decide in another way:
+//! #9241 puts a ring arc that bows past the wall back to the lines of its
+//! vertices (`arc_wall_bow`). Each such line lies inside the arc's circle,
+//! so it is no deeper than the arc. But laws that run after the fit read
+//! the walk, and with lines in it they can decide in another way:
 //!
-//! - it keeps an arc that `main` gives up. That arc bows past chords
-//!   that `main` posts as lines (measured: 0.0049 mm deeper at a wall
-//!   point, job `34142-0` of the round-4 comparison);
-//! - or it gives up an arc that `main` keeps, as a whole, with no reading
-//!   of which of its chords may be lines.
+//! - the crossing law (`arc_cross`) can keep an arc that `main` gives up,
+//!   and that arc bows past chords that `main` posts (measured: 0.0049 mm
+//!   deeper at a wall point, job `34142-0` of the round-4 comparison);
+//! - a corner of blended turns can stay sharp (0.0010 mm, `30306-0`), or
+//!   turn on a smaller arc. The arcs that meet there then run on farther
+//!   into the corner than on `main`, and one can bow past the wall there
+//!   (0.0038 mm, seed 1853 of our own search).
 //!
-//! Neither is proved to cut no deeper than `main`. The same holds for
-//! the corner arcs of blended turns: a corner that `main` rounds and
-//! that stays sharp on the walked arc is cut to its vertex, which can
-//! be a vertex of a round join (measured: 0.0010 mm deeper at a wall
-//! point, job `30306-0` of the round-4 comparison).
+//! No list of such causes is known to be whole. So the rule is a check on
+//! the path as it is made ([`lines_for_arcs`]). A path with an arc put
+//! back is made a second time with the fit of `main`, and it is posted
+//! only where its moves are the moves of `main`, each one equal and in
+//! the same order, but for arcs of `main` that are cut as the lines of
+//! their own vertices, from the same start to the same end. Everything
+//! else is the path of `main`.
 //!
-//! So a path with a ring arc put back to lines is made a second time
-//! with the fit of `main`. Where the crossing law gave an arc up in
-//! either of the two, or the two count their corners in different ways
-//! (the counts of each verdict, and the largest corner rest), the path of
-//! `main` is the one that is posted. The cost is a second run of the
-//! emitter for a path with such an arc, and of no other path. What the
-//! keep-out emitter plans before its ring fit is planned once ([`Kept`]).
+//! The cost is a second run of the emitter for a path with such an arc,
+//! and of no other path. What the keep-out emitter plans before its ring
+//! fit is planned once ([`Kept`]).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 
-use crate::cl::{PathBuilder, Toolpath};
-use crate::geo2d::Region;
+use crate::cl::{Move, PathBuilder, Toolpath, lattice};
+use crate::geo2d::{Point2, Region};
+use crate::geometry::Point3;
 use crate::verify::AvoidSpec;
 
 use super::super::corner_relief::ResolvedRelief;
-use super::super::fillet_tally::FilletTally;
 use super::super::pocket_avoid::{AvoidSource, pocket_avoid_over_once};
 use super::super::pocket_avoid_level::LevelPlan;
 use super::super::pocket_emit::{PocketWalks, emit_passes_once};
 use super::super::{GenError, PocketParams};
+use super::arc_wall_bow::VERTEX_PAST;
 
-/// What one thread's run of [`or_main`] knows: whether one runs,
-/// whether it runs the fit of `main`, the ring arcs put back to lines,
-/// the times the crossing law gave arcs up, and what the corner tallies
-/// of the path's notes come to.
-#[derive(Clone, Copy, Default)]
+/// A line that stands for a part of an arc: its two ends, and the arc's
+/// centre and hand as a move has them.
+type Chord = ([u64; 6], bool);
+
+fn chord(p: Point2, q: Point2, center: Point2, ccw: bool) -> Chord {
+    ([p.x, p.y, q.x, q.y, center.x, center.y].map(f64::to_bits), ccw)
+}
+
+/// What one thread's run of [`or_main`] knows: whether one runs, whether
+/// it runs the fit of `main`, and the lines that the fit put in the place
+/// of ring arcs.
+#[derive(Default)]
 struct Run {
     on: bool,
     main: bool,
-    held: usize,
-    crossed: usize,
-    corners: u64,
+    lines: HashSet<Chord>,
 }
 
 thread_local! {
-    static RUN: Cell<Run> = const { Cell::new(Run { on: false, main: false, held: 0, crossed: 0, corners: 0 }) };
+    static RUN: RefCell<Run> = RefCell::default();
 }
 
 /// Ends a run, also where the emitter panics.
@@ -61,56 +68,95 @@ struct End;
 
 impl Drop for End {
     fn drop(&mut self) {
-        RUN.set(Run::default());
+        RUN.take();
     }
 }
 
 /// Whether the ring fit is to be the one of `main`: no arc is read.
 pub(super) fn main_fit() -> bool {
-    RUN.get().main
+    RUN.with_borrow(|r| r.main)
 }
 
-/// `n` ring arcs went back to lines.
-pub(super) fn count_held(n: usize) {
-    let run = RUN.get();
-    RUN.set(Run { held: run.held + n, ..run });
+/// The fit puts the line `p` - `q` in the place of a part of the arc
+/// about `center`. Outside a run nobody asks for it.
+pub(super) fn line_for_arc(p: Point2, q: Point2, center: Point2, ccw: bool) {
+    RUN.with_borrow_mut(|r| {
+        if r.on {
+            r.lines.insert(chord(p, q, Point2::new(lattice(center.x), lattice(center.y)), ccw));
+        }
+    });
 }
 
-/// The crossing law gave arcs up.
-pub(in super::super) fn count_crossed() {
-    let run = RUN.get();
-    RUN.set(Run { crossed: run.crossed + 1, ..run });
-}
-
-/// A corner tally goes into the notes of a path: its counts by verdict
-/// and its largest corner rest. Two paths that round the same corners in
-/// the same way come to the same sum.
-pub(in super::super) fn count_corners(t: &FilletTally) {
-    let counts = [t.corners, t.rounded, t.toward_part, t.reversal, t.tiny, t.blocked, t.curved, t.seam, t.crossed];
-    let sum = counts.iter().fold(t.max_rest.to_bits(), |h, k| h.wrapping_mul(0x0100_0000_01b3).wrapping_add(*k as u64 + 1));
-    let run = RUN.get();
-    RUN.set(Run { corners: run.corners.wrapping_add(sum), ..run });
-}
-
-/// The path of `emit`; or, where it put a ring arc back to lines, and
-/// the crossing law gave an arc up in it or in the path with the fit of
-/// `main`, or the two tally their corners in different ways, that
-/// second path. A call inside a call is the outer one's.
-pub(super) fn or_main<T>(emit: impl Fn() -> T) -> T {
-    if RUN.get().on {
+/// The path of `emit`; or, where it put a ring arc back to lines and is
+/// not the path with the fit of `main` in every other move, that second
+/// path. A call inside a call is the outer one's.
+pub(super) fn or_main(emit: impl Fn() -> Result<Toolpath, GenError>) -> Result<Toolpath, GenError> {
+    if RUN.with_borrow(|r| r.on) {
         return emit();
     }
     let _end = End;
     RUN.set(Run { on: true, ..Run::default() });
     let ours = emit();
-    let first = RUN.get();
-    if first.held == 0 {
+    let lines = RUN.take().lines;
+    if lines.is_empty() {
         return ours;
     }
     RUN.set(Run { on: true, main: true, ..Run::default() });
     let main = emit();
-    let second = RUN.get();
-    if first.crossed + second.crossed > 0 || first.corners != second.corners { main } else { ours }
+    match (&ours, &main) {
+        (Ok(o), Ok(m)) if lines_for_arcs(o, m, &lines) => ours,
+        _ => main,
+    }
+}
+
+/// Whether `ours` is `main` but for arcs that are cut as lines of
+/// `lines` ([`line_for_arc`]): each move of `ours` is the next move of
+/// `main`, equal in all it has, or it is one of a chain that stands for
+/// the next move of `main` ([`chain`]). The notes are not read: they
+/// count the arcs of their own path.
+fn lines_for_arcs(ours: &Toolpath, main: &Toolpath, lines: &HashSet<Chord>) -> bool {
+    let mut rest = ours.moves.as_slice();
+    for m in &main.moves {
+        let n = if rest.first() == Some(m) { Some(1) } else { chain(rest, m, lines) };
+        let Some(after) = n.and_then(|n| rest.get(n..)) else {
+            return false;
+        };
+        rest = after;
+    }
+    let but_moves = |t: &Toolpath| Toolpath { moves: Vec::new(), notes: Vec::new(), ..t.clone() };
+    rest.is_empty() && but_moves(ours) == but_moves(main)
+}
+
+/// How many moves at the front of `ours` stand for the arc `m` of
+/// `main`: lines of `lines` that were put in the place of this arc, and
+/// pieces of the arc between them. They run from the start of `m` to its
+/// end, on its level and at its feed, each one farther along the arc
+/// than the one before, and no end of one is past the arc's circle. So
+/// they stay in the span that a corner arc on each side left of it.
+fn chain(ours: &[Move], m: &Move, lines: &HashSet<Chord>) -> Option<usize> {
+    let arc = m.arc?;
+    let xy = |p: Point3| Point2::new(p.x, p.y);
+    let off = |p: Point3| (p.x - arc.center.x).hypot(p.y - arc.center.y);
+    let angle = |p: Point3| (p.y - arc.center.y).atan2(p.x - arc.center.x);
+    let along = |p: Point3| (if arc.ccw { angle(p) - angle(m.from) } else { angle(m.from) - angle(p) }).rem_euclid(std::f64::consts::TAU);
+    let reach = off(m.from).max(off(m.to)) + VERTEX_PAST;
+    let (mut at, mut piece) = (m.from, false);
+    for (k, o) in ours.iter().enumerate() {
+        let was_piece = std::mem::replace(&mut piece, o.arc.is_some());
+        let stands = match o.arc {
+            None => lines.contains(&chord(xy(at), xy(o.to), arc.center, arc.ccw)),
+            Some(a) => a == arc && !was_piece,
+        };
+        let same = *o == Move { from: at, to: o.to, arc: o.arc, ..*m } && o.to.z == at.z;
+        if !(stands && same && off(o.to) <= reach && along(at) < along(o.to)) {
+            return None;
+        }
+        if o.to == m.to {
+            return Some(k + 1);
+        }
+        at = o.to;
+    }
+    None
 }
 
 /// The results of one planning step of the first run of [`or_main`], one

@@ -8,6 +8,7 @@ use std::cell::Cell;
 
 use super::*;
 use crate::geo2d::{Loop, Point2};
+use crate::cl::MoveKind;
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::level_rings::ring_plan;
 use crate::machining2d::pass_start::StartSide;
@@ -24,7 +25,7 @@ fn wavy(n: usize, k: f64, a: f64, r: f64) -> Region {
 }
 
 /// A 3 mm tool that cuts three levels, to Z -3.
-fn params(stepover: f64) -> PocketParams {
+pub(super) fn params(stepover: f64) -> PocketParams {
     PocketParams {
         tool_diameter: 3.0,
         stepover,
@@ -49,7 +50,8 @@ fn params(stepover: f64) -> PocketParams {
 
 /// A protected square post in the middle of the pocket, 2 mm wide to Z 0
 /// and 0.8 mm wider under Z -1.5: the levels have two keep-out regions.
-fn post() -> AvoidSpec {
+/// The tool has the diameter `d`.
+pub(super) fn post(d: f64) -> AvoidSpec {
     let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
     let mut tris = Vec::new();
     for (h, z0, z1) in [(1.0, -3.0, 0.0), (1.4, -3.0, -1.5)] {
@@ -59,7 +61,7 @@ fn post() -> AvoidSpec {
             tris.push(Triangle::new(p(u.0, u.1, z0), p(v.0, v.1, z1), p(u.0, u.1, z1)));
         }
     }
-    let cutter = Cutter::flat(&crate::tools::ToolGeom { radius: 1.5, nose_radius: 0.0, flute_len: 22.0, shank_radius: 1.5, shank_len: 40.0, holder_radius: 10.0, holder_len: 25.0 });
+    let cutter = Cutter::flat(&crate::tools::ToolGeom { radius: 0.5 * d, nose_radius: 0.0, flute_len: 22.0, shank_radius: 0.5 * d, shank_len: 40.0, holder_radius: 10.0, holder_len: 25.0 });
     AvoidSpec { items: vec![AvoidItem { label: "post".into(), tris, edges: vec![] }], cutter, clearance: 0.05 }
 }
 
@@ -69,25 +71,28 @@ fn alone(main: bool, once: impl FnOnce() -> Result<Toolpath, GenError>) -> (Tool
     let _end = End;
     RUN.set(Run { on: true, main, ..Run::default() });
     let Ok(path) = once() else { panic!("the emitter by itself") };
-    (path, RUN.get())
+    (path, RUN.take())
 }
 
-/// Checks a job in which arcs go back to lines and the crossing law acts:
-/// `posted` is the path that `once` makes with the fit of `main`.
+/// Checks a job in which arcs go back to lines and another move changes
+/// too: `posted` is the path that `once` makes with the fit of `main`.
 fn is_the_one_of_main(posted: Result<Toolpath, GenError>, once: impl Fn() -> Result<Toolpath, GenError>) {
-    let ((lines, first), (main, second)) = (alone(false, &once), alone(true, &once));
-    assert!(first.held > 0 && first.crossed + second.crossed > 0, "control: held {}, crossed {} and {}", first.held, first.crossed, second.crossed);
-    assert_ne!(lines.moves, main.moves, "control: the two fits make two paths");
+    let ((ours, run), (main, none)) = (alone(false, &once), alone(true, &once));
+    assert!(!run.lines.is_empty() && none.lines.is_empty(), "control: arcs went back to lines, and none with the fit of main");
+    assert!(!lines_for_arcs(&ours, &main, &run.lines), "control: another move changes too");
     let Ok(posted) = posted else { panic!("the path under or_main") };
     assert!(posted.moves == main.moves, "{} moves for the {} of main", posted.moves.len(), main.moves.len());
     assert_eq!((posted.notes, posted.cycles), (main.notes, main.cycles));
 }
 
-// A pocket: the second run gets the walks and the parameters of the first.
+// A pocket (seed 1853 of the random ones, blended, on three levels): the
+// second run gets the walks and the parameters of the first.
 #[test]
 fn the_pocket_path_of_main_is_the_one_that_main_makes() {
-    let (pocket, p, side) = (wavy(60, 4.0, 0.09, 7.0), params(0.9), StartSide::default());
-    let Ok(center) = non_sliver_center(&pocket, 1.5) else { panic!("center") };
+    let ((wall, p), side) = (super::set::job(1853), StartSide::default());
+    let p = PocketParams { bottom_z: -3.0, ..p };
+    let Some(pocket) = super::set::region(&wall) else { panic!("region") };
+    let Ok(center) = non_sliver_center(&pocket, 0.5 * p.tool_diameter) else { panic!("center") };
     let Ok((passes, _)) = ring_plan(&pocket, &center, &p, p.strategy, &side) else { panic!("rings") };
     let walks = PocketWalks {
         center: &center,
@@ -111,18 +116,20 @@ fn the_pocket_path_of_main_is_the_one_that_main_makes() {
     is_the_one_of_main(emit_pocket_passes(b(), &p, walks.clone()), || emit_passes_once(b(), &p, walks.clone()));
 }
 
-// The keep-out emitter: the second run gets the parameters of the first,
+// The keep-out emitter (seed 20): the second run gets the parameters of the first,
 // and what it takes from the first is what it plans by itself, level by
 // level (the two upper levels and the two lower ones keep out of two
 // regions).
 #[test]
 fn the_keep_out_path_of_main_is_the_one_that_main_makes() {
-    let (pocket, p, side, post) = (wavy(48, 5.0, 0.04, 8.0), params(0.9), StartSide::default(), post());
-    let Ok(center) = non_sliver_center(&pocket, 1.5) else { panic!("center") };
+    let ((wall, p), side) = (super::set::job(20), StartSide::default());
+    let (p, post) = (PocketParams { bottom_z: -3.0, ..p }, post(p.tool_diameter));
+    let Some(pocket) = super::set::region(&wall) else { panic!("region") };
+    let Ok(center) = non_sliver_center(&pocket, 0.5 * p.tool_diameter) else { panic!("center") };
     let src = AvoidSource::Plain { region: &pocket, side: &side, holes: &[], seam: LevelSeam::default() };
-    let notes = || vec!["a note before the first level".to_string()];
+    let notes = || vec!["a note before the first level".to_string(), "and another one".to_string()];
     let posted = pocket_avoid_over(&center, &p, notes(), false, &[], &post, src);
-    assert!(posted.as_ref().is_ok_and(|t| t.notes.first() == notes().first()), "the notes from before the levels stay");
+    assert!(posted.as_ref().is_ok_and(|t| t.notes.starts_with(&notes())), "the notes from before the levels stay");
     is_the_one_of_main(posted, || {
         pocket_avoid_over_once(&center, &p, notes(), false, &[], &post, src, &Kept::default())
     });
@@ -132,7 +139,7 @@ fn the_keep_out_path_of_main_is_the_one_that_main_makes() {
 // that it reached) is in the notes of the path.
 #[test]
 fn the_notes_of_a_level_plan_stay_in_the_path() {
-    let (pocket, side, post) = (wavy(48, 5.0, 0.04, 8.0), StartSide::default(), post());
+    let (pocket, side, post) = (wavy(48, 5.0, 0.04, 8.0), StartSide::default(), post(3.0));
     let p = PocketParams { strategy: PocketStrategy::Adaptive, bottom_z: -1.0, ..params(0.9) };
     let Ok(center) = non_sliver_center(&pocket, 1.5) else { panic!("center") };
     let src = AvoidSource::Plain { region: &pocket, side: &side, holes: &[], seam: LevelSeam::default() };
@@ -148,11 +155,13 @@ fn a_step_that_the_first_run_kept_is_not_planned_again() {
     let (once, planned) = (Once::<usize>::default(), Cell::new(0));
     let plan = || once.get(|| Ok::<_, ()>(planned.replace(planned.get() + 1)));
     let made = or_main(|| {
-        count_held(1);
-        count_crossed();
-        (main_fit(), [plan(), plan(), plan()])
+        line_for_arc(Point2::new(0.0, 0.0), Point2::new(1.0, 0.0), Point2::new(0.0, 0.0), true);
+        let turns = [plan(), plan(), plan()].map(|t| t.map_or(0.0, |k| k as f64));
+        let to = Point3::new(turns[0], turns[1], turns[2]);
+        Ok(Toolpath::new(vec![Move::new(MoveKind::Rapid, if main_fit() { to } else { Point3::new(9.0, 9.0, 9.0) }, to, None)]))
     });
-    assert_eq!((made, planned.get()), ((true, [Ok(0), Ok(1), Ok(2)]), 3), "the second run took the three of the first");
+    let Ok(made) = made else { panic!("path") };
+    assert!(made.moves[0].from == Point3::new(0.0, 1.0, 2.0) && planned.get() == 3, "the second run took the three of the first: {:?}", made.moves);
     RUN.set(Run { on: true, main: true, ..Run::default() });
     let more = [plan(), plan()];
     RUN.set(Run::default());
