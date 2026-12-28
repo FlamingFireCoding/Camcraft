@@ -1,6 +1,6 @@
 //! Pins of the 3D gap (#8738): the search against closed forms (a wall, a slope,
 //! an item under the cut, one over the holder), against a plain bisection on the
-//! whole item, and its two bounds.
+//! whole item, and its three bounds.
 //! Provenance: our own test geometry; no vendor material.
 
 use super::*;
@@ -187,6 +187,56 @@ fn an_arc_is_kept_up_to_the_gap_of_the_lines_to_each_item() {
             assert_eq!(items.keeps(&cut, &gaps), Some(want), "the arc at {d} from the wall at X {x0}");
         }
     }
+}
+
+#[test]
+fn the_bound_of_a_facet_is_its_gap_beside_a_flat_tool() {
+    // The parts of this tool are cylinders, so the bound is the gap itself. It may
+    // never be more: a facet that it shows to be far enough is not asked.
+    let mut s = 0x2545_f491_4f6c_dd1d;
+    let mut tight = 0;
+    for round in 0..12 {
+        let spec = spec(vec![random_item(&mut s)]);
+        let items = Items::of(&spec);
+        let from = [40.0 * rnd(&mut s) - 30.0, 8.0 * rnd(&mut s) - 4.0];
+        let to = [from[0] + 15.0 * rnd(&mut s), 8.0 * rnd(&mut s) - 4.0];
+        let l = line(from, to, 0.0);
+        for (k, part) in items.items[0].parts.iter().enumerate() {
+            let one = match spec.items[0].tris.get(k) {
+                Some(&t) => AvoidItem { label: "P".into(), tris: vec![t], edges: vec![] },
+                None => AvoidItem { tris: vec![], ..spec.items[0].clone() },
+            };
+            let gap = plain(&AvoidSpec { items: vec![one], ..spec.clone() }, 0, &l);
+            let bound = items.apart(&Cut::line(&l), part);
+            assert!(bound <= gap + 1e-6, "round {round}, part {k}: the bound {bound} is more than the gap {gap}");
+            tight += usize::from(bound > gap - 1e-3);
+        }
+    }
+    assert!(tight >= 270, "the bound is the gap for {tight} of 300 parts");
+}
+
+#[test]
+fn an_arc_reaches_each_facet_that_the_verifier_hits() {
+    // The verifier adds the sag of its chords to the clearance of an arc. A facet in
+    // that margin is a hit, so it must be asked.
+    let mut s = 0x9e37_79b9_7f4a_7c15;
+    let mut seen = [0, 0];
+    for _ in 0..30 {
+        let spec = spec(vec![random_item(&mut s)]);
+        let items = Items::of(&spec);
+        let (arc, chord) = bowed(4.0 * rnd(&mut s), 2.0);
+        let cut = Cut::arc(&arc, &[Cut::line(&chord)], 0.03);
+        for (part, &t) in items.items[0].parts.iter().zip(&spec.items[0].tris) {
+            let one = AvoidSpec { items: vec![AvoidItem { label: "P".into(), tris: vec![t], edges: vec![] }], ..spec.clone() };
+            for c in [plain(&one, 0, &arc), 0.5 + 60.0 * rnd(&mut s)] {
+                let ask = AvoidSpec { clearance: c, ..one.clone() }.hits_named(&Toolpath::new(vec![arc]), 0.0);
+                let hit = !ask.expect("a verdict").is_empty();
+                seen[usize::from(hit)] += 1;
+                assert!(!hit || items.far(&cut, &part.all) > c || items.reaches(&cut, part, c), "the hit at {c} is asked");
+            }
+        }
+    }
+    assert!(seen[0] > 200 && seen[1] > 200, "misses and hits: {seen:?}");
 }
 
 #[test]

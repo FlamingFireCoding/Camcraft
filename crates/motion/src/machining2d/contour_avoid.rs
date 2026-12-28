@@ -8,6 +8,7 @@ use crate::geo2d::{Loop, Region};
 use crate::geometry::{Point3, Triangle};
 
 use super::contour::{ContourParams, finish_plain, prepare_band};
+pub use super::contour_avoid_arcs::new_arcs;
 use super::contour_avoid_clip::finalize_avoid;
 use super::contour_avoid_emit::{AvoidSink, emit_band_avoid};
 use super::contour_comp;

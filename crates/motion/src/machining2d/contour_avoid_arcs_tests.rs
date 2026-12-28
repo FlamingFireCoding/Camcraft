@@ -56,7 +56,7 @@ pub(super) fn spec(items: Vec<AvoidItem>) -> AvoidSpec {
 
 /// `n + 1` points clockwise on the circle R25 about zero, from the angle `a` on in
 /// steps of 1/128 turn.
-fn round(a: f64, n: usize) -> Vec<Point2> {
+pub(super) fn round(a: f64, n: usize) -> Vec<Point2> {
     (0..=n).map(|k| a - TAU * k as f64 / 128.0).map(|a| Point2::new(25.0 * a.cos(), 25.0 * a.sin())).collect()
 }
 
@@ -65,7 +65,7 @@ fn feed(a: Point2, b: Point2, z: f64) -> Move {
 }
 
 /// A plunge to the first of `pts`, a line to each other one at `z`, and a retract.
-fn cut(pts: &[Point2], z: f64) -> Toolpath {
+pub(super) fn cut(pts: &[Point2], z: f64) -> Toolpath {
     let (a, b) = (pts[0], pts[pts.len() - 1]);
     let mut moves = vec![Move::new(MoveKind::Plunge, Point3::new(a.x, a.y, 15.0), Point3::new(a.x, a.y, z), Some(200.0))];
     moves.extend(pts.windows(2).map(|w| feed(w[0], w[1], z)));
@@ -74,7 +74,7 @@ fn cut(pts: &[Point2], z: f64) -> Toolpath {
 }
 
 /// The arcs of the whole ring R25 on the level `z`.
-fn rings(z: f64, p: &ContourParams) -> RingArcs {
+pub(super) fn rings(z: f64, p: &ContourParams) -> RingArcs {
     let mut rings = RingArcs::default();
     rings.read(z, &round(0.0, 128), p);
     rings
@@ -91,7 +91,7 @@ fn a_run_of_lines_is_the_arc_that_the_ring_has_there_without_the_items() {
     let path = cut(&round(0.0, 128)[20..=80], 0.0);
     let far = spec(vec![block([90.0, 0.0, -5.0], [95.0, 5.0, 20.0])]);
     let out = refit(path.clone(), &rings(0.0, &p), &p, &far);
-    assert!(holds(&path, &out, p.tolerance));
+    assert!(holds(&path, &out, &p));
     let lines = out.moves.iter().filter(|m| flat_line(m)).count();
     assert!((1..=3).contains(&arcs(&out).len()) && lines <= 2, "{} arcs, {lines} lines", arcs(&out).len());
     // On a level that was not read, and on one where the ring has lines without
@@ -127,7 +127,7 @@ fn lines_beside_an_item_stay_and_the_rest_are_arcs() {
     let split = arcs(&beside);
     assert!(split.iter().any(|m| m.to.y > 0.0) && split.iter().any(|m| m.from.y < 0.0), "an arc on each side: {split:?}");
     assert!(split.iter().all(|m| m.from.y.signum() == m.to.y.signum()), "and none past the item: {split:?}");
-    assert!(holds(&path, &beside, p.tolerance));
+    assert!(holds(&path, &beside, &p));
 }
 
 #[test]
@@ -136,11 +136,11 @@ fn the_path_stays_when_the_result_breaks_the_rule() {
     let path = cut(&round(0.0, 128)[20..=80], 0.0);
     let far = spec(vec![block([90.0, 0.0, -5.0], [95.0, 5.0, 20.0])]);
     let good = refit(path.clone(), &rings(0.0, &p), &p, &far);
-    assert_eq!(checked(path.clone(), good.clone(), 0.01, &far), good);
+    assert!(passes(&path, &good, &p, &far));
     let mut bad = good.clone();
     bad.moves[0].from.z += 1.0;
-    assert_eq!(checked(path.clone(), bad, 0.01, &far), path, "another plunge");
-    assert_eq!(checked(path.clone(), good, 0.0075, &far), path, "the arcs bow 0.00753 mm");
+    assert!(!passes(&path, &bad, &p, &far), "another plunge");
+    assert!(!passes(&path, &good, &params(0.0075), &far), "the arcs bow 0.00753 mm");
 }
 
 #[test]
@@ -161,11 +161,37 @@ fn part(ring: RingArc, pts: &[Point2], p: &ContourParams) -> Vec<(usize, usize)>
 }
 
 #[test]
+fn round_a_corner_the_last_whole_line_at_an_item_stays() {
+    // The tool is 6 mm: an arc of R3 goes round a sharp corner, one of R3.8 round a
+    // wall of R0.8, and one of R25 is no corner.
+    let p = params(0.01);
+    let zero = Point2::new(0.0, 0.0);
+    let on = |r: f64, a: f64| Point2::new(r * a.cos(), -r * a.sin());
+    // Points 0 to 10, 0.2 rad apart, and one 0.02 rad after point 1 and before 9.
+    let at = [0.0, 0.2, 0.22, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.78, 1.8, 2.0];
+    let free = |r: f64, from: usize, to: usize| {
+        let pts = at.map(|a| on(r, a));
+        let ring = RingArc { center: zero, ccw: false, from: pts[0], to: pts[12] };
+        let run: Vec<Move> = pts[from..=to].windows(2).map(|w| feed(w[0], w[1], 0.0)).collect();
+        let free = ring.free(&run, &p);
+        (from + free.start, from + free.end)
+    };
+    assert_eq!(free(3.0, 0, 12), (0, 12), "no item cuts the arc");
+    assert_eq!(free(3.0, 0, 9), (0, 8));
+    assert_eq!(free(3.0, 3, 12), (4, 12));
+    assert_eq!(free(3.0, 1, 11), (3, 9), "a short line does not count");
+    assert_eq!(free(3.0, 5, 6), (6, 6), "one line");
+    assert_eq!(free(3.7, 1, 11), (3, 9));
+    assert_eq!(free(3.8, 1, 11), (1, 11));
+    assert_eq!(free(25.0, 1, 11), (1, 11));
+}
+
+#[test]
 fn a_part_of_a_ring_arc_stands_off_its_lines_by_no_more_than_that_arc() {
     let p = params(0.01);
     let pts = round(0.0, 12);
     // R25 with facets of 1/128 turn: an arc through the points bows 0.00753 mm.
-    let at = |dr: f64, dx: f64| RingArc { center: Point2::new(dx, 0.0), ccw: false, to: Point2::new(dx + 25.0 + dr, 0.0) };
+    let at = |dr: f64, dx: f64| RingArc { center: Point2::new(dx, 0.0), ccw: false, from: pts[0], to: Point2::new(dx + 25.0 + dr, 0.0) };
     assert_eq!(part(at(0.0, 0.0), &pts, &p), [(0, 12)], "all the lines");
     // The ends of the lines that an item cut are off the circle: they stay lines.
     let mut cut = pts.clone();
@@ -182,11 +208,67 @@ fn a_part_of_a_ring_arc_stands_off_its_lines_by_no_more_than_that_arc() {
 }
 
 #[test]
+fn a_new_arc_goes_no_deeper_into_the_wall_than_half_a_posted_digit() {
+    let p = params(0.01);
+    let pts = round(0.0, 12);
+    let ring = |c: Point2, to: Point2| RingArc { center: c, ccw: false, from: pts[0], to };
+    let zero = Point2::new(0.0, 0.0);
+    // Clockwise and climb: the wall is on the side of the center, and an arc through
+    // the points is outside of their lines. With the wall on the other side, as in a
+    // hole, the same arc would cut 0.00753 mm deeper than the lines.
+    assert_eq!(part(ring(zero, pts[12]), &pts, &p), [(0, 12)]);
+    assert_eq!(part(ring(zero, pts[12]), &pts, &ContourParams { climb: false, ..params(0.1) }), []);
+    // Fine facets are no matter there: 0.0004 mm deeper is an arc, 0.0006 mm is not.
+    // And never more than the tolerance.
+    let up = |tol: f64| ContourParams { climb: false, ..params(tol) };
+    let hole = |deep: f64, tol: f64| {
+        let fine = facets(deep);
+        part(ring(zero, fine[48]), &fine, &up(tol))
+    };
+    assert_eq!((hole(4e-4, 0.1), hole(6e-4, 0.1)), (vec![(0, 48)], vec![]));
+    assert_eq!((hole(4e-4, 4.1e-4), hole(4e-4, 3.9e-4)), (vec![(0, 48)], vec![]));
+    // Point 6 is a little out of the circle. An arc about zero is deeper than that
+    // point by as much; over 0.0005 mm the arc has a center for which it goes through it.
+    let about = |out: f64| {
+        let mut off = pts.clone();
+        off[6] = Point2::new(off[6].x * (1.0 + out / 25.0), off[6].y * (1.0 + out / 25.0));
+        let run: Vec<Move> = off.windows(2).map(|w| feed(w[0], w[1], 0.0)).collect();
+        let wide = RingArc { center: zero, ccw: false, from: pts[0], to: Point2::new(25.003, 0.0) };
+        let c = under(wide, &run, zero, &params(0.02)).and_then(|m| m.arc).expect("an arc").center;
+        (dist(c, zero), dist(off[6], c) - dist(off[0], c))
+    };
+    assert_eq!(about(0.0004).0, 0.0);
+    let (moved, deep) = about(0.0006);
+    assert!(moved > 0.01 && deep.abs() < 1e-6, "{moved} mm from zero, {deep} mm deep");
+}
+
+/// 48 facets clockwise on the circle R25 about zero, each one `bow` mm deep.
+fn facets(bow: f64) -> Vec<Point2> {
+    let step = 2.0 * (1.0 - bow / 25.0).acos();
+    (0..=48).map(|k| -step * f64::from(k)).map(|a| Point2::new(25.0 * a.cos(), 25.0 * a.sin())).collect()
+}
+
+#[test]
+fn a_new_arc_leaves_no_more_stock_than_the_arc_of_the_ring() {
+    // A hole: the wall is outside of the circle. Point 6 stands 0.0004 mm out of it, so
+    // an arc about zero leaves that much there. Nothing else is against that arc.
+    let p = ContourParams { climb: false, ..params(0.1) };
+    let mut pts = facets(1e-4);
+    pts[6] = Point2::new(pts[6].x * (1.0 + 4e-4 / 25.0), pts[6].y * (1.0 + 4e-4 / 25.0));
+    let run: Vec<Move> = pts.windows(2).map(|w| feed(w[0], w[1], 0.0)).collect();
+    let zero = Point2::new(0.0, 0.0);
+    let on = |r: f64| under(RingArc { center: zero, ccw: false, from: pts[0], to: Point2::new(r, 0.0) }, &run, zero, &p).is_some();
+    assert!(on(25.0), "the arc of the ring leaves as much");
+    assert!(on(25.00009) && !on(25.00011), "0.0001 mm more counts as the same");
+    assert!(!on(25.0004), "the arc of the ring goes through that point");
+}
+
+#[test]
 fn no_new_arc_stands_off_its_lines_by_more_than_the_tolerance() {
     // The bow is 0.00753 mm. Main's fit goes up to 1.5 times the tolerance where
     // the vertices are off the circle; a new arc does not.
     let pts = round(0.0, 12);
-    let ring = RingArc { center: Point2::new(0.0, 0.0), ccw: false, to: pts[12] };
+    let ring = RingArc { center: Point2::new(0.0, 0.0), ccw: false, from: pts[0], to: pts[12] };
     assert_eq!(part(ring, &pts, &params(0.0076)), [(0, 12)]);
     assert_eq!(part(ring, &pts, &params(0.0075)), []);
 }
@@ -214,7 +296,7 @@ fn a_cut_is_one_height_and_one_feed_and_no_compensated_span() {
     assert_eq!(ends(&comp), [0, 3, 3, 3, 4, 5, 7, 7]);
 }
 
-fn span(first: usize, last: usize) -> CompSpan {
+pub(super) fn span(first: usize, last: usize) -> CompSpan {
     CompSpan { side: CompSide::Left, radius: 3.0, wear: false, first, last, programmed: vec![] }
 }
 
@@ -227,11 +309,12 @@ fn the_rule_refuses_each_other_change_of_the_path() {
     let arc = feed(xy(path.moves[4].from), xy(path.moves[12].to), 0.0).with_arc(zero, false);
     let good = splice(&path, &[Swap { at: 4, end: 13, arc }]);
     assert_eq!((good.moves.len(), good.comps[0].first), (15, 14), "nine lines are one arc");
-    assert!(holds(&path, &path, 0.01) && holds(&path, &good, 0.01));
+    let p = params(0.01);
+    assert!(holds(&path, &path, &p) && holds(&path, &good, &p));
     let bad = |what: &str, f: &dyn Fn(&mut Toolpath)| {
         let mut t = good.clone();
         f(&mut t);
-        assert!(!holds(&path, &t, 0.01), "{what}");
+        assert!(!holds(&path, &t, &p), "{what}");
     };
     bad("a line that moved", &|t| t.moves[2].to.x += 1e-9);
     bad("a line with another feed", &|t| t.moves[2].feed = Some(801.0));
@@ -251,5 +334,7 @@ fn the_rule_refuses_each_other_change_of_the_path() {
     bad("a span that moved", &|t| t.comps[0].first -= 1);
     bad("no span", &|t| t.comps.clear());
     // The bow of this arc is 0.00753 mm.
-    assert!(!holds(&path, &good, 0.0075) && holds(&path, &good, 0.0076));
+    assert!(!holds(&path, &good, &params(0.0075)) && holds(&path, &good, &params(0.0076)));
+    // With the wall on the other side the same arc cuts 0.00753 mm into it.
+    assert!(!holds(&path, &good, &ContourParams { climb: false, ..params(0.1) }));
 }

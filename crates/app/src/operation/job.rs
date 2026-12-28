@@ -25,7 +25,7 @@ mod setup_probe_aim;
 /// The world-touching precomputes ride as stored `Result`s, taken at
 /// their generation-time call sites, so a batch surfaces exactly the
 /// error the serial path surfaces, in the same precedence.
-pub struct GenJob {
+#[derive(Clone)] pub struct GenJob {
     /// The operation's own name, for the generation log (#163) - "" for
     /// a preview with no entity.
     pub(super) op_name: String,

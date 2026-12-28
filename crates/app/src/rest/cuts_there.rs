@@ -14,6 +14,7 @@ use super::copies::{MOST_MOVES, Placing, V, moved, reach, sub};
 use super::{atoms, nose_tips};
 use crate::stock_sim::{self, Dexel, SimOp};
 
+#[derive(Clone)]
 pub(crate) struct CutsThere {
     ops: Vec<Ahead>,
     placing: Placing,

@@ -1,11 +1,13 @@
 //! #8738: new arcs replace runs of lines in main's finished path, and each one is
-//! read in 3D against every item of the operation. Two inputs where an earlier
+//! read in 3D against every item of the operation. Three inputs where an earlier
 //! merge of this change lost something against main `987cc98bce`:
 //! - An item with its top under the last level, or over the holder, has no
 //!   keep-out at that level. An arc came 0.0022 mm nearer to it than main's lines.
 //! - The arcs were made before the blends. With Blend on, the corner arc grows with
 //!   the two moves at the corner, so a long new arc beside a corner left 0.107 mm
 //!   more stock on the wall than main does.
+//! - Round a corner that a clamp cuts, an arc in place of the last line left up to
+//!   0.0007 mm more stock on the wall past its end.
 //!
 //! Gate map (#8738): covers camcraft_motion::machining2d (contour_avoid,
 //! contour_avoid_arcs, contour_avoid_gap3, contour_avoid_emit, contour_avoid_piece).
@@ -92,6 +94,30 @@ fn an_item_under_the_last_level_or_over_the_holder_is_no_nearer_than_on_main() {
             // Main posts 86 lines at this level for climb, and 4 for conventional.
             assert!(lines(&t) <= 12, "{what}, climb {climb}: {} lines", lines(&t));
         }
+    }
+}
+
+#[test]
+fn the_line_at_an_item_round_a_corner_leaves_the_stock_of_main() {
+    // A 60 mm plate, its right wall bowed out with R100 (90 facets), at the tolerance
+    // 0.1 mm. A clamp on that wall cuts the arc round the lower right corner.
+    const CLAMP: Quad = [(39.32024, -35.18669), (45.12933, -29.68629), (36.87873, -20.97265), (31.06964, -26.47305)];
+    let half = 0.3f64.asin();
+    let mut ring = round((30.0 - 100.0 * half.cos(), 0.0), 100.0, -half, 2.0 * half, 91);
+    ring.extend([Point2::new(-30.0, 30.0), Point2::new(-30.0, -30.0)]);
+    // Two points of the wall 0.09 and 0.13 mm past the corner.
+    let near = [0.125, 0.1875].map(|t| Point2::new(30.0 + t * (ring[1].x - ring[0].x), -30.0 + t * (ring[1].y - ring[0].y)));
+    let part = Region::new(vec![Loop::new(ring).expect("ring")]).expect("part");
+    let avoid = items(&[(&quad(CLAMP), 0.0, 20.0)], R);
+    // Main posts 147 lines at this level for climb, and 8 for conventional.
+    for climb in [true, false] {
+        let p = ContourParams { stepdown: 5.0, tolerance: 0.1, ..params(climb, 0, false) };
+        let t = contour_avoid(&part, &p, &avoid).expect("the input generates");
+        for (q, main) in near.into_iter().zip([0.059433, 0.091649]) {
+            let left = at_the_last_level(&t, &[q]) - R;
+            assert!(left <= main + 1e-6, "climb {climb}: {left} mm of stock past the corner, {main} on main");
+        }
+        assert!(lines(&t) <= 12, "climb {climb}: {} lines", lines(&t));
     }
 }
 

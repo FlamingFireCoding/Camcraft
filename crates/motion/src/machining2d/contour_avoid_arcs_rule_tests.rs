@@ -2,9 +2,9 @@
 //! the path beside the items before and after the new arcs, and the path without
 //! the items. Each move is main's move or a new arc from vertex to vertex over a
 //! run of its lines. A new arc comes no nearer to an item than the lines of its
-//! cut, stands off its lines by no more than the tolerance, and by no more than
-//! the arc that the path without the items has there. Where that path has a line,
-//! there is no new arc.
+//! cut, goes no deeper into the wall than its lines, and leaves no more stock on
+//! them than the tolerance and than the arc that the path without the items has
+//! there. Where that path has a line, there is no new arc.
 //! Provenance: our own test geometry; no vendor material.
 
 use std::cell::Cell;
@@ -134,16 +134,19 @@ fn check(name: &str, part: &Region, p: &ContourParams, avoid: &AvoidSpec) -> usi
         let far = off(m, lines);
         assert!(far <= p.tolerance + 1e-9, "{name}: {far} mm off the lines at the tolerance {}", p.tolerance);
         // The path without the items at this height: no such line, and an arc over
-        // the same lines that stands off them as far, to either side.
+        // the same lines that leaves as much stock on them.
         let level: Vec<&Move> = free.moves.iter().filter(|f| f.kind == MoveKind::Feed && f.from.z == m.from.z && f.to.z == m.to.z).collect();
         assert!(!level.iter().any(|f| f.arc.is_none() && lines.iter().any(|l| (l.from, l.to) == (f.from, f.to))), "{name}: a line without the items is a new arc");
-        let (out, inward) = sides(arc.center, dist(xy(m.from), arc.center), lines);
+        // Into the wall, and away from it: for climb the wall is right of the travel.
+        let of_wall = |(out, inward): (f64, f64)| if p.climb == arc.ccw { (out, inward) } else { (inward, out) };
+        let (deep, left) = of_wall(sides(arc.center, dist(xy(m.from), arc.center), lines));
+        assert!(deep <= 5.01e-4, "{name}: a new arc goes {deep} mm deeper into the wall than its lines");
         let as_far = |f: &&Move| {
             let c = f.arc.expect("an arc");
-            let own = sides(c.center, dist(xy(f.from), c.center), lines);
-            c.ccw == arc.ccw && own.0 <= 1.51 * p.tolerance && own.1 <= p.tolerance && out <= own.0 + 1.01e-4 && inward <= own.1 + 1.01e-4
+            let own = of_wall(sides(c.center, dist(xy(f.from), c.center), lines));
+            c.ccw == arc.ccw && own.0.max(own.1) <= 1.51 * p.tolerance && left <= own.1 + 1.01e-4
         };
-        assert!(level.iter().filter(|f| f.arc.is_some()).any(as_far), "{name}: Z{} the new arc stands off its lines by {out} and {inward} mm, more than each arc without the items", m.from.z);
+        assert!(level.iter().filter(|f| f.arc.is_some()).any(as_far), "{name}: Z{} the new arc leaves {left} mm on its lines, more than each arc without the items", m.from.z);
         // The whole cut: the flat lines of one height and feed about these.
         let flat = |l: &&Move| l.kind == MoveKind::Feed && l.arc.is_none() && l.from.z == m.from.z && l.to.z == m.from.z && l.feed == m.feed;
         let before = old.moves[..at].iter().rev().take_while(flat).count();
@@ -176,13 +179,13 @@ fn nearer(name: &str, lines: &[Move], m: &Move, avoid: &AvoidSpec) {
 fn each_new_arc_keeps_the_rule_on_random_jobs() {
     let mut g = Rnd(0x2545_f491_4f6c_dd1d);
     let (mut jobs, mut arcs) = (0, 0);
-    for k in 0..120 {
+    for k in 0..200 {
         let wall = shape(&mut g);
         let part = Region::new(vec![Loop::new(wall.clone()).expect("the ring")]).expect("the part");
         let tabs = g.of(&[0, 2, 3]);
         let p = ContourParams {
             climb: g.of(&[true, false]),
-            side: g.of(&[Side::Outside, Side::Inside]),
+            side: g.of(&[Side::Outside, Side::Outside, Side::Inside]),
             lead: g.of(&[Lead::None, Lead::None, Lead::Arc { radius: 1.5 }]),
             tab_count: tabs,
             blend_turns: tabs == 0 && g.of(&[true, false]),

@@ -27,12 +27,14 @@ use super::rapid_stack::{self, RawStock, Span, TrueStock, share_a_point};
 pub(super) type V = [f64; 3];
 
 /// The stock of a path for the two readings.
+#[derive(Clone)]
 pub(super) struct Stock {
     pub first: TrueStock,
     copies: Copies,
 }
 
 /// The copies of a path that a pattern folder posts at more than its own place.
+#[derive(Clone)]
 struct Copies {
     /// Number and shift; empty for a path that is read at the first place only.
     places: Vec<(u32, V)>,

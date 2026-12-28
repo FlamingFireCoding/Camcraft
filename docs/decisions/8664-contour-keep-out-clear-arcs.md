@@ -18,48 +18,76 @@ arcs replace runs of lines. Each move of the result is a move of the finished
 path, unchanged, or a new arc from one vertex of that path to another over a run
 of its flat lines. A lead, a link, a blend, a tab, a rapid and each arc of the
 path never change. The rule is also a check on the result (`holds`): if the
-result breaks it, or the full-tool verifier refuses the result, the operation
-keeps the path without new arcs.
+result breaks it, or the full-tool verifier refuses one of the new arcs, the
+operation keeps the path without new arcs.
 
 **Which arc.** Only an arc that the contour has at the same place without the
 items, on the same level (`RingArcs`). Where the path without the items has lines,
 the path beside the item has lines. The new arc is the part of that arc between
 two vertices on its circle. Where such a part covers fewer lines, the contour's
-own fit on these lines is used, if it stands off them by no more than that arc
-does on the same lines, to either side.
+own fit on these lines is used. Both must keep the two limits at the wall.
 
-**The wall: a change that is made on purpose.** An arc is not at the same place
-as its chords. So beside an item the wall is now cut as it is cut without the
-item, and not as #8600 cut it with short lines:
+**The wall: two limits.** An arc is not at the same place as its chords, so beside
+an item the wall changes a little. The two sides of a wall are not the same:
 
-- A new arc goes past the wall, and leaves stock on it, by no more than the arc
-  of the path without the item does along the same lines, and never by more than
-  the tolerance off its lines. "No more" is not an exact 0. It has a slack of a
-  hundredth part of the tolerance, at most 0.0001 mm, which is a tenth of the
-  last digit that a post with 3 decimals writes. The largest excess that was
-  measured there is 0.000095 mm. Without the slack the bowed wall of the issue
-  goes back to 78 lines on each level, for a difference of 0.00002 mm.
-- Just past the end of a new arc, where the item stops the cut, a little more
-  stock can stay than before: the path ends at the same vertex, but the arc is
-  outside of its chord there. In 3 of the 1,814 changed jobs below this is the most
-  stock of the job, at most 0.0008 mm more (0.0841 mm before, 0.0849 mm now, at the
-  tolerance 0.05 mm).
-- The most over the same lines counts, not each single point. At one point of a
-  wall a new arc was up to 0.36 of the tolerance worse than both of the other paths.
-- Beside an item the wall thus changes inside the tolerance. The largest cut past
-  the wall and the most stock left on it, both in parts of the tolerance, on 800
-  jobs with a clamp and a pin near a corner (the wall is the polygon that the
-  contour reads):
+- **Into the wall: at most 0.0005 mm deeper than the lines that the arc replaces**
+  (`DEEPER`), and never more than the tolerance. That is half of the last digit that
+  a post in mm writes. It does not follow the tolerance, because the gouge check of
+  the app does not follow it: that check permits 0.01 mm. An earlier head of #8738
+  permitted what the path without the item has there, up to the tolerance. In a round
+  hole of 64 facets, at the tolerance 0.05 mm, the new arcs went 0.018 mm past the
+  facets, and the app refused a program that `main` posts. So in a hole with coarse
+  facets the lines stay. The deepest new arc that was measured is 0.000487 mm deeper.
+- **Stock left: no more than the arc of the path without the item leaves on the same
+  lines**, and never more than the tolerance off them. "No more" has a slack of a
+  hundredth part of the tolerance, at most 0.0001 mm, a tenth of the last digit of a
+  post. Without the slack the bowed wall of the issue goes back to 78 lines on each
+  level, for a difference of 0.00002 mm. None of the jobs below leaves more
+  than both paths of `main` by over 0.000095 mm. Where `main` is within the tolerance
+  the new path is too, with one exception in 26,000 jobs: at a corner with Blend, where
+  `main` itself leaves 0.0097 mm at the tolerance 0.005 mm, a point beside the corner
+  has 0.0056 mm for 0.0039 mm. The path without the item leaves the same there.
+- With only 0.000001 mm into the wall, for rounding, the issue's wall has 78 lines on
+  each level again (its facets are 0.00033 to 0.00043 mm deep). 0.001 mm is a whole
+  digit, so a program can say it. Half a digit gives the issue its arcs and stays
+  under that.
+- Round a corner of the wall, the last whole line at an item stays a line. The
+  center of such an arc is at the corner or near it, so all of the arc is about as
+  far from the wall beside the corner. There a line, which cuts nearer to the wall
+  than an arc, counts also past its end. An arc in its place left up to 0.0007 mm
+  more stock there (0.0849 mm for 0.0841 mm at the tolerance 0.05 mm), in 3 of the
+  jobs below. An arc goes round a corner if its radius is under 1.25 times the
+  distance from the center of the tool to the wall.
+- The most over the same lines counts, not each single point: "the same piece of
+  the wall" is the wall along these lines. At one point of a wall a new arc was up
+  to 0.36 of the tolerance worse than both of the other paths.
+- The largest cut past the wall and the most stock left on it, both in parts of the
+  tolerance. These are the 80, 20 and 23 jobs with new arcs of 800 jobs with a clamp
+  and a pin near a corner (the wall is the polygon that the contour reads):
 
   | Tolerance | With the item, before | Without the item | With the item, now |
   |---|---|---|---|
-  | 0.001 mm | 0.88 / 2.98 | 0.96 / 344 | 0.96 / 2.98 |
-  | 0.01 mm | 0.26 / 0.02 | 0.29 / 30.9 | 0.29 / 0.83 |
-  | 0.1 mm | 0.66 / 0.22 | 0.70 / 1.30 | 0.70 / 0.98 |
+  | 0.001 mm | 0.23 / 2.98 | 0.45 / 382 | 0.32 / 2.98 |
+  | 0.01 mm | 0.26 / 0.01 | 0.21 / 30.9 | 0.21 / 0.83 |
+  | 0.1 mm | 0.05 / 0.00 | 0.02 / 1.30 | 0.05 / 0.98 |
 
-  (Without the item, 344 and 30.9 are the stock beside a corner with a larger
-  blend. Beside the item that blend is smaller, before and now, and at these
-  places now less than 0.0003 mm stays.)
+  (Without the item, 382 and 30.9 are the stock beside a corner with a larger
+  blend. Beside the item that blend is smaller, before and now.)
+
+**The laws of the app have the last word** (`new_arc_choice.rs`). The planner cannot
+know each law that reads its path. The gouge check permits 0.01 mm less the known
+error of a coarse mesh, so on a mesh with 0.0097 mm of such an error an arc that is
+0.0004 mm deep is a gouge, and the lines are none. So:
+
+- The arcs go into the path after all steps that plan (`new_arcs::given`). The app
+  reads the stock along a path and plans again with it, and an arc is read a little
+  wider than its lines. The plan is thus always the plan with the lines.
+- Where the job with new arcs is refused, or has a finding or a note on a move, the
+  job runs once more without them. The arcs stay only where that run says the same of
+  the same moves. Else its answer is the answer, a refusal too. So the new arcs can
+  take away no program that `main` posts.
+- A path with nothing to say is not made again, so a normal job costs no more time. A
+  cancelled job stays cancelled, in the second run too.
 
 **Never nearer to an item, in 3D.** Each new arc is read with the full-tool
 verifier (`AvoidSpec::hits_named`) against every item of the operation, on each
@@ -72,20 +100,24 @@ follows from the rule, and it was measured too (below).
 An item counts also where it has no keep-out: with its top just under the level,
 or just over the holder. (An earlier head of #8738 tested only the items with a
 keep-out at the level. A bolt head 1.65 mm under the level came 0.0022 mm nearer.)
-An item is left out of the reading only by a proved bound: the distance from the
-box of the cut, wide by the radius of each part of the tool, to the box of the
-item is more than the gap that is asked for.
+A facet is left out of the reading only by a proved bound: the part of the tool on
+the cut and the facet are apart by more than the gap that is asked for, along one
+direction (`Items::apart`).
 
 **Measured** against `main` `987cc98bce`, on random jobs (each shape, side,
 direction, tab, blend, lead, link and tool of the contour; upright, leaned and
 round items; items with the top just under a level and items just over the
-holder), 23,000 jobs, 16,569 of them with a path, 1,814 of these with new arcs:
+holder), 23,000 jobs, 16,569 of them with a path, 1,502 of these with new arcs:
 
 - moves that break the rule 0, items nearer to the tool 0 (over the whole path, and
   over each cut), changed verdicts and notes 0. The gap of the shank alone was at
-  most 0.00006 mm less on 3 jobs, where another part of the tool is the nearest;
-- flat lines in the changed paths 241,351 before and 98,075 after, with 5,147 new
+  most 0.00006 mm less on 2 jobs, where another part of the tool is the nearest;
+- flat lines in the changed paths 208,118 before and 79,563 after, with 4,321 new
   arcs;
+- 3,000 more jobs at coarse round walls (24 to 120 facets, tolerance 0.002 to 0.1 mm,
+  both directions of the cut): changed verdicts 0, items nearer 0, and no new arc is
+  deeper into the wall than its lines. 84 of 1,310 bosses have new arcs, and only 3 of
+  1,690 holes, because an arc in a coarse hole goes past the facets;
 - the check on the result refused 0 results. So it is a guard and not a normal
   way: a new arc is already tested against each item before it is used. Two unit
   tests hold the guard (`the_path_stays_when_the_result_breaks_the_rule` and
@@ -99,14 +131,15 @@ reason is met by the rule above. The rest of #8600 stays, also its rule for save
 paths (last paragraph).
 
 **Cost.** The least gap of a cut is read only where the wall has an arc over its
-lines, and only on the lines whose box is nearer than the least gap so far. The
-gap is a bisection on the verifier's clearance, to 0.000001 mm. The verifier is
-slow for a facet that is nearer than the clearance, so the search starts at the
-gap to the nearest facet alone. Time on one core (release build, before and after
-this change): a bowed plate with 4 clamps of 96 facets 0.36 s and 0.46 s, with 6
-sloped clamps of 100 facets 0.47 s and 0.62 s; a plate with 6 to 8 clamps and no
-new arc the same. With 24 items of 800 to 1,596 facets and 10 levels it is 35 to
-64 s before and 79 to 207 s after.
+lines. The gap is a bisection on the verifier's clearance, to 0.000001 mm. The
+verifier is slow, so it is asked only for the facets that can be nearer than the
+least gap so far, one by one, the nearest one first. Time on one core (release
+build, before and after this change):
+a bowed plate with 4 clamps of 96 facets 0.34 s and 0.39 s, with 6 sloped clamps
+of 100 facets 0.47 s both; a plate with 6 to 8 clamps and no new arc the same. With
+24 items of 800 to 1,596 facets and 10 levels it is 35 to 65 s before and 38 to
+69 s after, and at the most 1.25 times the time before (a round part, sloped items:
+41 s and 52 s).
 
 **Dropped.**
 
@@ -133,5 +166,8 @@ Contour beside an item keeps its short lines until the user generates it again.
 
 **Cost to change later.** Low. The rule is in `contour_avoid_arcs.rs` and
 `contour_avoid_gap3.rs`. `finish_avoid_contour` calls it once, as its last step.
+In the app, `contour_new_arcs.rs` holds the arcs until the plan is complete, and
+`new_arc_choice.rs` is one call in `run_job`. A pocket has a choice of its own for its
+arcs (#9241), inside the run of each member. The two never act on the same operation.
 `AvoidSink` carries the arcs of the rings, and `contour_avoid_emit.rs` and
 `contour_avoid_piece.rs` read them before an item cuts a ring.
