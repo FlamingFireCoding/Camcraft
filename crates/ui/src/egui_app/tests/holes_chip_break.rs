@@ -211,7 +211,7 @@ fn a_dwell_beside_a_stated_retract_marks_the_row_and_the_text_is_hover_text() {
         if let OpParams::Drill { dwell, chip_break, .. } = &mut h.state_mut().state.op_ui.params {
             (*dwell, chip_break.retract) = (seconds, stated);
         }
-        set_cycle(&mut h, cycle.clone());
+        set_cycle(&mut h, cycle);
         assert!(!says(&h), "{at}: no text on the page");
         let marks = h.query_all_by_role_and_label(Role::Label, MARK).count();
         assert_eq!(marks, usize::from(want), "{at}: {:?}", structural::painted(&h));
