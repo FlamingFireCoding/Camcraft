@@ -27,7 +27,11 @@ type Made = Result<(Toolpath, Vec<Warning>), GenError>;
 /// # Errors
 /// The refusal of [`member::run_job`], of the job without the flat turns where it was made.
 pub fn run_job(job: GenJob) -> Made {
-    settled(job, member::run_job)
+    #[cfg(test)]
+    let made = |job| tests::heard(member::run_job(job));
+    #[cfg(not(test))]
+    let made = member::run_job;
+    settled(job, made)
 }
 
 /// `run` on `job`, or `run` on it without the flat turns.

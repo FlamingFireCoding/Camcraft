@@ -228,6 +228,20 @@ fn answer(job: &GenJob, says: impl Fn(bool, Toolpath) -> Made) -> (Made, usize) 
     (made, runs.get())
 }
 
+type Law = fn(Made) -> Made;
+
+thread_local! {
+    /// What [`run_job`] hears of each of its runs, where a test sets it.
+    static LAW: Cell<Option<Law>> = const { Cell::new(None) };
+}
+
+pub(super) fn heard(made: Made) -> Made {
+    match LAW.get() {
+        Some(law) => law(made),
+        None => made,
+    }
+}
+
 fn without(job: &GenJob) -> GenJob {
     with(job.clone(), &FlatTurns::none())
 }
@@ -353,4 +367,23 @@ fn both_paths_of_a_member_have_no_turn_in_the_run_without_them() {
     one.alone = Some(Box::new(one.clone()));
     let alone = member::run_job(*without(&one).alone.expect("the job in no folder")).expect("a path").0;
     assert_eq!(turns(&alone), 0);
+}
+
+/// No real job is known where a law says more of a turn. So this one hears of a finding, and
+/// [`run_job`] itself must ask for the other path.
+#[test]
+fn run_job_makes_the_path_without_the_turns_where_a_law_says_more_of_them() {
+    thread_local!(static RUNS: Cell<usize> = const { Cell::new(0) });
+    let one = Bench::new(TURN, 1, &[]).job();
+    let main = member::run_job(without(&one)).expect("a path");
+    LAW.set(Some(|made| {
+        RUNS.set(RUNS.get() + 1);
+        made.map(|(t, mut found)| {
+            found.extend((turns(&t) > 0).then_some(Warning::Gouge { at: 0 }));
+            (t, found)
+        })
+    }));
+    let made = run_job(one);
+    LAW.set(None);
+    assert_eq!((RUNS.get(), made), (2, Ok(main)));
 }
