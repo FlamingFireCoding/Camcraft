@@ -198,12 +198,12 @@ fn a_feed_follows_a_stated_speed_down() {
     assert_eq!(d.feeds(), (775.0, 193.0));
     d.type_speed(None);
     assert_eq!(d.feeds(), (3000.0, 750.0));
-    d.type_feeds(Some(900.0), Some(750.0));
+    d.type_feeds(Some(900.0), Some(700.0));
     d.type_speed(Some(2900.0));
-    assert_eq!(d.feeds(), (450.0, 375.0), "half the speed");
+    assert_eq!(d.feeds(), (450.0, 350.0), "half the speed");
     d.type_feeds(Some(800.0), None);
     d.type_speed(Some(1450.0));
-    assert_eq!(d.feeds(), (400.0, 187.0), "typed for S2900");
+    assert_eq!(d.feeds(), (400.0, 175.0), "typed for S2900");
 }
 
 /// A patch that names the speed and the feed states both, also a feed that is

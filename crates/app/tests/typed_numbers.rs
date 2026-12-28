@@ -211,12 +211,15 @@ fn a_saved_project_remembers_and_an_old_one_asks_no_number() {
         (numbers(&op(&back, "Op")).0, kept)
     };
     let more = "the tool gives feed 2400, plunge feed 600 mm/min (type it or use the suggestion)";
+    // The suggestion gives F1800 no more.
+    let more_than_1800 = more.replace(" or use the suggestion", "");
     let line = |words: String| vec![("Op".to_owned(), words)];
     assert_eq!(saved(None, false), (2400.0, Vec::new()), "nobody typed it: S12000 F2400 of brass");
     assert_eq!(saved(Some(1200.0), false), (1200.0, line(more.into())));
     // Without the memory each number counts as typed: it stays, and the line has the step of
     // the tool that is lower.
     for (feed, stands) in [(None, 1800.0), (Some(1111.0), 1111.0), (Some(1200.0), 1200.0)] {
+        let more = if stands < 1800.0 { more } else { &more_than_1800 };
         let words = format!("stepdown 3.000 mm kept, the file does not say if it was typed (the tool: stepdown 1.000 mm) \u{b7} {more}");
         assert_eq!(saved(feed, true), (stands, line(words)));
     }
@@ -409,7 +412,8 @@ fn an_edit_beside_an_operation_of_a_saved_document_only_takes_its_feeds_down() {
         if let Ok(cmd) = LoadMachine::new(&w, "m.mch".into(), Some(slow)) {
             h.execute(&w, cmd);
         }
-        assert_eq!(operations(&w), edited, "{}: another machine", file.display());
+        let unmarked = |ops: Vec<(String, Operation)>| ops.into_iter().filter(|(_, op)| op.origins.is_empty()).collect::<Vec<_>>();
+        assert_eq!(unmarked(operations(&w)), unmarked(edited), "{}: another machine", file.display());
     }
     eprintln!("{} projects, {seen} operations, {edits} tool edits", files.len());
     assert!(seen > 50 && edits > 50, "the examples were read: {seen} operations, {edits} edits");

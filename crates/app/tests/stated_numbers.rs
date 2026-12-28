@@ -234,7 +234,7 @@ fn the_numbers_of_a_file_stand() {
 }
 
 /// A limit holds a typed feed at the next change, and nothing takes it up again when the
-/// limit goes. Another machine alone moves no number.
+/// limit goes. Another machine alone leaves it.
 #[test]
 fn a_limit_that_goes_raises_nothing() {
     let mut d = Doc::new(&[("T", mill(10.0, 4, 4000.0, 1200.0)), ("U", mill(10.0, 2, 4000.0, 1200.0))]);
@@ -248,7 +248,7 @@ fn a_limit_that_goes_raises_nothing() {
     d.take("T");
     assert_eq!(d.feeds().0, 400.0, "four teeth, and no more than what stands");
     d.edit("T", |t| (t.rpm, t.feed) = (1000.0, 300.0));
-    assert_eq!(d.feeds().0, 100.0, "a quarter of the speed");
+    assert_eq!(d.feeds().0, 250.0, "0.0625 mm for each tooth, as it was typed");
 }
 
 /// Generate takes the numbers that stand on the page, also after a machine that is loaded

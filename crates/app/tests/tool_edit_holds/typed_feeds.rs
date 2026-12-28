@@ -83,7 +83,7 @@ fn each_typed_feed_goes_down_with_a_speed_that_the_program_lowers() {
     assert_eq!(typed(&d)[0], 400.0);
     d.machine(Some(6000.0));
     d.edit("T", |t| t.shank_len += 1.0);
-    assert_eq!(typed(&d)[0], 200.0);
+    assert_eq!(typed(&d)[0], 300.0, "0.025 mm for each tooth, as it was typed");
     let mut d = start();
     d.edit("T", |t| t.rpm = 6000.0);
     assert_eq!(typed(&d), half, "a speed that the user types");
@@ -197,7 +197,7 @@ fn a_feed_that_gave_way_is_the_one_of_the_tool() {
     d.edit("D3", |t| t.cutting[0].rpm = 6000.0);
     assert_eq!(d.feeds().0, 24.0);
     d.edit("D3", |t| t.cutting[0].rpm = 1500.0);
-    assert_eq!(d.feeds().0, 6.0, "0.004 mm at S6000 stays");
+    assert_eq!(d.feeds().0, 15.0, "its own 0.010 mm, also after the faster S6000");
 }
 
 /// A suggestion states its speed also where that number stands already: another tool

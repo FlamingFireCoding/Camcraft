@@ -174,7 +174,7 @@ fn what_nobody_typed_follows_up_and_down() {
     d.h.execute(&d.w, EditOperationLinks::new(&d.w, "Op", Some("U"), None).expect("tool"));
     assert_eq!(d.runs("Op"), (9000.0, 5000.0, 1250.0), "another tool; the default machine feeds at 5000");
     let mut d = start();
-    let copy = remember(&d.w, &d.named("Op"));
+    let copy = Operation { setup: Some("Setup2".into()), ..remember(&d.w, &d.named("Op")) };
     d.h.execute(&d.w, SetOperationSetup::new(&d.w, "Op", Some("Setup2")).expect("move"));
     assert_eq!(d.runs("Op"), (5800.0, 3000.0, 750.0), "a setup without a material");
     d.on("Setup2");

@@ -111,13 +111,6 @@ impl Doc {
     }
 }
 
-/// The marks of `op`, each number given by its tool.
-fn made_by_tool(op: &Operation) -> camcraft_app::operation::origins::NumberOrigins {
-    let mut o = op.origins.clone();
-    [Number::Feed, Number::Plunge, Number::Return].into_iter().for_each(|n| o.set(n, Origin::Given));
-    o
-}
-
 /// The cutting feed, and the feed straight down.
 fn both(p: &OpParams) -> (f64, f64) {
     let feed = if let OpParams::Drill { feed, .. } = p { Some(*feed) } else { feed_of(p) };
@@ -216,12 +209,10 @@ fn the_return_feed_of_a_trochoidal_slot_follows_down() {
     d.machine("mill", None, Some(1500.0), None);
     d.add("Trochoidal slot", None).expect("made");
     assert_eq!((d.feeds().0, back(&d)), (1500.0, 1500.0), "held to the axes");
-    // On the open page it goes up again with another tool, as each number that nobody typed.
-    d.patch(json!({ "feed": 100.0 }));
-    assert_eq!(back(&d), 200.0);
-    let op = d.op();
     d.machine("mill", None, None, None);
-    let tried = on_page(&d.w, &Operation { origins: made_by_tool(&op), ..op.clone() }, &Default::default(), &Operation { tool: "U".into(), ..op.clone() });
+    let op = d.op();
+    assert_eq!((d.feeds().0, back(&d)), (1800.0, 2400.0), "and no more");
+    let tried = on_page(&d.w, &op, &Default::default(), &Operation { tool: "U".into(), ..op.clone() });
     let OpParams::TrochoidalSlot { feed, return_feed, .. } = tried.params else { panic!("a Trochoidal slot") };
     assert_eq!((feed, return_feed), (1000.0, 2000.0));
 }

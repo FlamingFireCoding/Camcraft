@@ -165,7 +165,7 @@ fn a_kept_feed_per_tooth_is_held_to_the_machine() {
     let words = cmd.kept().map(str::to_owned).unwrap_or_default();
     h.execute(&w, cmd);
     assert_eq!(pocket(&w).0, 2000.0, "the typed 2500 is over the machine: {words}");
-    assert!(words.contains("needs F2500: held to the machine's 2000"), "{words}");
+    assert!(words.contains("needs F7500: held to the machine's 2000"), "{words}");
 }
 
 /// The tool runs S10000 F2000; the machine takes S5000. The feed keeps the
