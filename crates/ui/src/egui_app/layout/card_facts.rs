@@ -10,17 +10,20 @@ use egui::{Align, Label, Layout, Rect, RichText, Sense, Ui, UiBuilder};
 use super::{CTRL_W, consequence_indent, prop_row};
 
 /// `text`, dim, at the right end inside the number field `field`, with `help` on hover.
-/// Nothing while the field has the keys: the typing needs the room.
-pub fn beside(ui: &mut Ui, field: &egui::Response, text: &str, help: &str) {
-    if field.has_focus() {
-        return;
-    }
+/// Where the text `own` of the field needs the room, and while the field has the keys, it is
+/// in the hover of the row.
+pub fn beside(ui: &mut Ui, field: &egui::Response, own: &str, text: &str, help: &str) {
     let t = solidcraft_theme::Tokens::get();
     let at = field.rect;
-    let room = Rect::from_min_max(egui::pos2(at.center().x, at.top()), egui::pos2(at.right() - 6.0, at.bottom()));
+    let wide = |words: &str, size: f32| ui.painter().layout_no_wrap(words.to_owned(), egui::FontId::proportional(size), t.form_dim).size().x;
+    if field.has_focus() || wide(own, t.font_label) + wide(text, t.font_small) + 24.0 > at.width() {
+        super::hint(ui, text);
+        return;
+    }
+    let room = Rect::from_min_max(egui::pos2(at.left() + 12.0, at.top()), egui::pos2(at.right() - 6.0, at.bottom()));
     let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::right_to_left(Align::Center)));
     // Hover only: a click there is one in the field.
-    child.add(Label::new(RichText::new(text).size(t.font_small).color(t.form_dim)).truncate().selectable(false).sense(Sense::hover())).on_hover_text(help);
+    child.add(Label::new(RichText::new(text).size(t.font_small).color(t.form_dim)).selectable(false).sense(Sense::hover())).on_hover_text(help);
 }
 
 /// The result line "= text" under the row above, in the field column. It wraps.

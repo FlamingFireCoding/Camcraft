@@ -24,18 +24,33 @@ fn show(h: &mut H, section: usize) {
     h.run_steps(3);
 }
 
-/// The suggestion is of the stored operation, so another tool on the
-/// page takes it away until it is applied.
+/// The suggestion is for the tool that the page shows, also before it is applied; its button
+/// waits for the apply.
 #[test]
-fn no_suggestion_stands_beside_a_tool_that_is_not_applied() {
+fn the_suggestion_is_for_the_tool_on_the_page() {
+    use camcraft_app::cutting::{suggest, suggest_op};
+    use camcraft_app::tools::{Tool, WorkMaterial, catalog};
     let mut h = shell_harness();
     show(&mut h, SEC_FEEDS);
-    assert!(h.query_by_label_contains("the page has edits that are not applied").is_none());
-    h.state_mut().state.op_ui.tool = "another".into();
+    let st = &mut h.state_mut().state;
+    st.pending.push_back(CommandKind::SetStockMaterial(Some(WorkMaterial::MildSteel)));
+    st.drain_actions();
+    // A tool of the user with values for steel, so that no warning takes the place of the line.
+    let base = catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
+    let row = camcraft_app::tool_cutting_rows::CuttingRow::plain(Some(WorkMaterial::MildSteel), 1500.0, 120.0);
+    let add = camcraft_app::commands::AddTool::new(&st.world, "Mine", Tool { cutting: vec![row], ..base }).expect("add");
+    st.history.execute(&st.world, add);
+    st.put_tool_in_draft("Mine");
     h.run_steps(3);
-    assert!(h.state().state.has_page_edits());
-    assert!(h.query_by_label_contains("the page has edits that are not applied").is_some());
-    assert!(h.query_by_label_contains("Suggested S").is_none());
+    let st = &h.state().state;
+    assert!(st.has_page_edits());
+    let stored = camcraft_app::model::find_by_name(&st.world, OP).and_then(|e| camcraft_app::model::operation_of(&st.world, &e)).expect("op");
+    let mine = suggest_op(&st.world, &st.drafted_operation(OP, stored)).expect("a suggestion");
+    let old = suggest(&st.world, OP).expect("one for the stored tool");
+    assert_ne!((mine.rpm, mine.feed), (old.rpm, old.feed), "the two tools differ");
+    assert!(h.query_by_label_contains(&format!("Suggested S{:.0} ", mine.rpm)).is_some());
+    assert!(h.query_by_label_contains(&format!("Suggested S{:.0} ", old.rpm)).is_none());
+    assert!(h.get_by_role_and_label(egui::accesskit::Role::Button, "Use suggestion").accesskit_node().is_disabled());
 }
 
 /// The recipe has the numbers of the page.

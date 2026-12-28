@@ -124,7 +124,7 @@ fn tap_row(ui: &mut Ui, state: &mut State, op: &Operation, tool: &Tool) {
         crate::actions::target(state, UiTarget::Tool(op.tool.clone()));
     }
     let u = state.units();
-    layout::result(ui, &format!("Vc {:.0} {}. A tap runs the speed that its tool states.", surface_speed(rpm, tool.diameter, u), vc_unit(u)));
+    layout::result(ui, &format!("Vc {:.0}, set on the tool", surface_speed(rpm, tool.diameter, u)));
     if op.spindle_rpm.is_some() && layout::value_link(ui, "", "A tap takes no speed of the operation", BACK) {
         state.put_speed_in_draft(None);
     }
@@ -193,7 +193,7 @@ fn field_row(ui: &mut Ui, state: &mut State, op: &Operation, tool: &Tool) {
     }
     let other = if as_vc { Some(format!("S {rpm:.0}")) } else { diameter.map(|d| format!("Vc {:.0}", surface_speed(rpm, d, u))) };
     if let Some(words) = other {
-        layout::beside(ui, &field, &words, &source);
+        layout::beside(ui, &field, &format!("{v:.0}{suffix}"), &words, &source);
     }
     let unit = if as_vc { SHOW_RPM } else { SHOW_VC };
     let items = [solidcraft_ui_kit::Item::action(BACK, BACK, "").on_if(typed), solidcraft_ui_kit::Item::action(unit, unit, "").on_if(diameter.is_some())];

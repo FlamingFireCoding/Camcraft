@@ -38,7 +38,7 @@ const KIND: OpType = OpType::Contour;
 
 /// The two fields whose labels the read-outs of the suggestion once repeated (the
 /// suggestion is one line without a label now), a read-out row and a row under the fold.
-const WANTED: [&str; 4] = ["Feed", "Spindle speed", "Tool material", "Feed per tooth (fz)"];
+const WANTED: [&str; 4] = ["Feed", "Spindle speed", "Tool material", "Feed per tooth"];
 
 /// The labels of the rows of the group "Tool and cutting data", with the
 /// top of the row each one labels.
