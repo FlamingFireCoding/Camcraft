@@ -121,14 +121,27 @@ pub use op_spindle_version::OP_SPINDLE_RPM_PROJECT_VERSION;
 // #7127: the manual-load tool step (v102).
 mod manual_load_version;
 pub use manual_load_version::MANUAL_LOAD_PROJECT_VERSION;
+// #5447: the ramp-limit step (v112).
+mod ramp_limit_version;
+pub use ramp_limit_version::RAMP_LIMIT_PROJECT_VERSION;
 mod max_chip_load_version;
+mod proposed_stock_version;
+pub use proposed_stock_version::PROPOSED_STOCK_PROJECT_VERSION;
 pub use max_chip_load_version::MAX_CHIP_LOAD_PROJECT_VERSION;
 // #7882: the contour tab position step (v104).
 mod contour_tab_version;
 pub use contour_tab_version::CONTOUR_TAB_PROJECT_VERSION;
+// #4095: the deep-hole pecking group and its step (v108).
+mod deep_peck_dto;
+pub use deep_peck_dto::DeepPeckDto;
+mod deep_peck_version;
+pub use deep_peck_version::DEEP_PECK_PROJECT_VERSION;
 mod pick_dto;
 mod post_source_dto;
 mod wcs_flip_dto;
+// #8281: a WCS origin anchored on a stock point.
+mod wcs_stock_anchor_dto;
+pub use wcs_stock_anchor_dto::WcsStockAnchorDto;
 pub use wcs_flip_dto::WcsFlipDto;
 pub use post_source_dto::PostDto;
 pub use pick_dto::*;
@@ -136,6 +149,8 @@ mod params;
 pub use params::*;
 mod pass_start_dto;
 pub use pass_start_dto::PassStartDto;
+mod rotary_lead_dto;
+pub use rotary_lead_dto::RotaryLeadDto;
 mod path_picks_dto;
 pub use path_picks_dto::{migrate_legacy_patch, PathPickDto, PathPicksDto};
 mod entity;
@@ -148,6 +163,9 @@ mod source_faces_dto;
 mod brep_faces_dto;
 // #6374: the modeled threads of a STEP model (no version step).
 mod modeled_threads_dto;
+// #6374: the threads that were replaced with a bore (v109).
+mod thread_callouts_dto;
+pub use thread_callouts_dto::THREAD_CALLOUT_PROJECT_VERSION;
 // #1339: who vouched for a mesh of unknown fidelity.
 mod vouch_dto;
 pub use vouch_dto::VouchDto;
@@ -177,9 +195,12 @@ pub use thread_dto::{
 mod touch_dto;
 pub use touch_dto::ProbeTouchDto;
 mod params_impl;
-// #6509: the Trace's edge-follow record and its v98 step.
+// #6509: the Trace's edge-follow record and its v100 step.
 mod edge_follow_dto;
 pub use edge_follow_dto::EDGE_FOLLOW_PROJECT_VERSION;
+// #6645: setup-managed Probe work offset conditional v110 step.
+mod setup_probe_wire;
+pub use setup_probe_wire::SETUP_PROBE_PROJECT_VERSION;
 // #108: the Probe operation's file mirror.
 mod probe_dto;
 pub use probe_dto::*;
@@ -281,6 +302,8 @@ mod validate_spindle;
 mod cross_checks;
 // #4779: placement and unique names, over all rows.
 mod row_checks;
+// #8984: one shown name for each row of the operation list.
+mod row_labels;
 mod wcs_migrate;
 // #342: the v53 -> v54 one-WCS-per-setup rung.
 mod wcs_one;

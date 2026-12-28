@@ -218,14 +218,14 @@ fn thread_grant(job: &super::GenJob) -> Vec<crate::verify::ThreadBore> {
         retract: job.hs.retract.map(|v| v - oz),
     };
     let facets = job.frame.as_ref().map_or_else(|| job.material.facets.clone(), |f| f.local_facets(&job.material.facets));
-    super::thread_op::grant_of(&facets, &job.tool, &job.params, &hl)
+    job.thread_walls.on(super::thread_op::grant_of(&facets, &job.tool, &job.params, &hl))
 }
 
 /// A posted (world) path back in a 3+2 frame's local coordinates: every
 /// move as its 3-D chords at the arc-fit tolerance (a tilted path is
 /// already chords; an upright one's arcs give way to chords within the
 /// same tolerance the verifier measures arcs by).
-fn local_path(f: &crate::cl::TiltedFrame, path: &Toolpath) -> Toolpath {
+pub(super) fn local_path(f: &crate::cl::TiltedFrame, path: &Toolpath) -> Toolpath {
     let moves = path
         .moves
         .iter()

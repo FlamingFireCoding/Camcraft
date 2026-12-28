@@ -21,6 +21,7 @@ fn full(stepdown: Option<f64>, max_passes: Option<u32>) -> OpParams {
         lead_deg: 1.0,
         lag_deg: 1.0,
         max_tilt_deg: 60.0,
+        pass_lead: crate::multiaxis::RotaryLead::None,
         stated_axis: Some([1.0, 0.0, 0.0]),
         stock_to_leave: 0.2,
         stepdown,

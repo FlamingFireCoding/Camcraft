@@ -15,10 +15,14 @@ use serde_json::{json, Value};
 pub enum GateProblemKind {
     /// #864: a model imported too coarsely to verify against.
     ModelFidelity,
+    /// #8206: an operation whose setup reference gives it no frame.
+    MissingSetup,
     /// #1517: an operation that still carries migration review notes.
     MigrationReview,
     /// The waterjet clause.
     Waterjet,
+    /// #6374: a replaced modeled thread that no operation cuts as the model shows it.
+    ThreadCallout,
     /// The stock simulation (a gouge, or a program that it cannot judge).
     StockSim,
     /// #672: the plasma through-cut laws.
@@ -43,12 +47,18 @@ pub enum GateProblemKind {
     PartInSpindle,
     /// #319: a feed move into carried material outside the declared stock.
     CarriedStock,
+    /// #8078: a setup on an unedited copy of a stock that is larger now.
+    CopiedStock,
+    /// A setup whose stock is only proposed by the window, not stated.
+    ProposedStock,
     /// M2.3 D, #388: a machine limit that the program outruns.
     MachineLimits,
     /// #2598: a hole operation that feeds above its tool's stated feed.
     FeedRating,
     /// #5172: a spindle override on an operation whose feed follows the rpm.
     SyncedFeed,
+    /// #8143: a feed and the speed that posts, outside the cutting-data table.
+    ChipLoad,
     /// #804: the retracted tool against what an A index sweeps.
     IndexSwing,
     /// #5455: a swing about a WCS origin that is not on the pivot.
@@ -57,31 +67,38 @@ pub enum GateProblemKind {
     SwingStanding,
     /// M3.2 B: a live collision with the workholding.
     Fixture,
+    /// #9034: a fixture drawn inside the part or the uncut stock of its setup.
+    FixtureInWork,
     /// #321: a carried setup's fixtures against the body it is entered with.
     CarriedFixture,
+    /// #8329: a fixture modelled with a gap over the one that it stands on.
+    FixtureStack,
     /// M5.3 D: a probe ask that the program's cuts cannot measure to.
     Probe,
     /// "Do not touch" geometry, in the mounted and in an explicit script's order.
     DoNotTouch,
     /// #3012: a shifted copy of a pattern folder.
     PatternCopy,
-    /// #1232: a post that does not serve the machine kind (added by each post).
+    /// #8551: the post's own plan refuses the program (a gap, a tool number, a family).
+    ProgramPlan,
+    /// #1232: a post that does not serve the machine kind (added by each post, and by verify: #8606).
     PostServes,
-    /// #196: one offset register for two placements (added by each post).
+    /// #196: one offset register for two placements (added by each post, and by verify: #8606).
     SharedOffsetWord,
     /// #5855: no operation in the program (the verify gate only).
     EmptyProgram,
 }
 
 impl GateProblemKind {
-    /// Every kind, in the order of the gate's clauses.
-    pub const ALL: [Self; 29] = [
-        Self::ModelFidelity, Self::MigrationReview, Self::Waterjet, Self::StockSim, Self::Plasma,
+    /// Every kind, in the order of the gate's clauses (#5859 I2 pins the
+    /// names and their order).
+    pub const ALL: [Self; 37] = [
+        Self::ModelFidelity, Self::MissingSetup, Self::MigrationReview, Self::Waterjet, Self::ThreadCallout, Self::StockSim, Self::Plasma,
         Self::Wire, Self::SuppressedCut, Self::RotatedWcs, Self::WcsFlip, Self::OffsetRange,
         Self::PostOptions, Self::WorkholdingRpm, Self::SheetJob, Self::PartInSpindle,
-        Self::CarriedStock, Self::MachineLimits, Self::FeedRating, Self::SyncedFeed,
-        Self::IndexSwing, Self::SwingPivot, Self::SwingStanding, Self::Fixture,
-        Self::CarriedFixture, Self::Probe, Self::DoNotTouch, Self::PatternCopy, Self::PostServes,
+        Self::CarriedStock, Self::CopiedStock, Self::ProposedStock, Self::MachineLimits, Self::FeedRating, Self::SyncedFeed,
+        Self::ChipLoad, Self::IndexSwing, Self::SwingPivot, Self::SwingStanding,
+        Self::Fixture, Self::FixtureInWork, Self::CarriedFixture, Self::FixtureStack, Self::Probe, Self::DoNotTouch, Self::PatternCopy, Self::ProgramPlan, Self::PostServes,
         Self::SharedOffsetWord, Self::EmptyProgram,
     ];
 
@@ -90,8 +107,10 @@ impl GateProblemKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::ModelFidelity => "model_fidelity",
+            Self::MissingSetup => "missing_setup",
             Self::MigrationReview => "migration_review",
             Self::Waterjet => "waterjet",
+            Self::ThreadCallout => "thread_callout",
             Self::StockSim => "stock_sim",
             Self::Plasma => "plasma",
             Self::Wire => "wire",
@@ -104,17 +123,23 @@ impl GateProblemKind {
             Self::SheetJob => "sheet_job",
             Self::PartInSpindle => "part_in_spindle",
             Self::CarriedStock => "carried_stock",
+            Self::CopiedStock => "copied_stock",
+            Self::ProposedStock => "proposed_stock",
             Self::MachineLimits => "machine_limits",
             Self::FeedRating => "feed_rating",
             Self::SyncedFeed => "synced_feed",
+            Self::ChipLoad => "chip_load",
             Self::IndexSwing => "index_swing",
             Self::SwingPivot => "swing_pivot",
             Self::SwingStanding => "swing_standing",
             Self::Fixture => "fixture",
+            Self::FixtureInWork => "fixture_in_work",
             Self::CarriedFixture => "carried_fixture",
+            Self::FixtureStack => "fixture_stack",
             Self::Probe => "probe",
             Self::DoNotTouch => "do_not_touch",
             Self::PatternCopy => "pattern_copy",
+            Self::ProgramPlan => "program_plan",
             Self::PostServes => "post_serves",
             Self::SharedOffsetWord => "shared_offset_word",
             Self::EmptyProgram => "empty_program",
@@ -130,6 +155,12 @@ pub struct GateReport {
     pub problems: Vec<String>,
     pub not_judged: Option<String>,
     pub warnings: Vec<GateWarning>,
+    /// #8467: the carried fixtures whose real faces judged the verdict
+    /// the post accepted, each named with its recorded mesh error. One
+    /// scan of `fixture_carried` gives these and the `CarriedFixture`
+    /// problems together; a post file reads its own setups through
+    /// [`crate::posting_mesh_judged::texts`].
+    pub mesh_judged: Vec<crate::fixture_carried::MeshJudged>,
     pub problem_ops: Vec<(usize, Vec<String>)>, // #4812: the op keys a problem names, by its index; `problems` only grows
     /// #5859: the kind of each problem, in the order of `problems`. Read
     /// through [`GateReport::kind_of`]: a problem pushed to `problems`
@@ -209,6 +240,26 @@ pub fn gate_finding(gate_kind: Option<&str>, message: &str) -> Value {
     json!({ "op": null, "move": null, "kind": "post_gate", "gate_kind": gate_kind, "message": message, "blocks_post": true })
 }
 
+/// [`gate_finding`] for a problem that names the operations `ops` (their
+/// labels): `ops` lists them, and `op` is that operation only when it is
+/// the one named - never a guess among several. No `ops` when it names none.
+pub(crate) fn gate_finding_of(gate_kind: Option<&str>, message: &str, ops: &[String]) -> Value {
+    let mut f = gate_finding(gate_kind, message);
+    if let [one] = ops {
+        f["op"] = json!(one);
+    }
+    if !ops.is_empty() {
+        f["ops"] = json!(ops);
+    }
+    f
+}
+
+/// A non-blocking warning as a verify finding: no op, no move, and it
+/// holds nothing. `kind` is null for a text with no known kind.
+pub(crate) fn warning_finding(kind: Option<PostWarningKind>, message: &str) -> Value {
+    json!({ "op": null, "move": null, "kind": kind.map(PostWarningKind::name), "message": message, "blocks_post": false })
+}
+
 /// The kind of a non-blocking warning of a written post.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PostWarningKind {
@@ -218,11 +269,36 @@ pub enum PostWarningKind {
     ExampleCondition,
     /// #6771: a turned work offset baked into table axes.
     YawBake,
+    /// #8143: a feed and posted speed over the chip table, up to twice its limit.
+    ChipLoad,
+    /// #8305: the seat of a fixture that nobody could judge.
+    FixtureSeat,
+    /// #7223: a tool or holder clears a fixture by less than the warning threshold.
+    FixtureClearance,
+    /// #8467: a fixture the real faces judged; the warning names its recorded mesh error.
+    FixtureMeshError,
+    /// A keyless drill chuck holds a tool that cuts sideways.
+    DrillChuck,
+    /// #8830: a work-offset probe expects a stated stock above the stock that its setup was made from.
+    StatedStock,
+    /// #9357: a path goes under or into the block of an earlier setup with no operation.
+    EmptySetupBlock,
 }
 
 impl PostWarningKind {
     /// Every kind, in the order a post reports them.
-    pub const ALL: [Self; 3] = [Self::PostMismatch, Self::ExampleCondition, Self::YawBake];
+    pub const ALL: [Self; 10] = [
+        Self::PostMismatch,
+        Self::ExampleCondition,
+        Self::YawBake,
+        Self::ChipLoad,
+        Self::FixtureSeat,
+        Self::FixtureClearance,
+        Self::FixtureMeshError,
+        Self::DrillChuck,
+        Self::StatedStock,
+        Self::EmptySetupBlock,
+    ];
 
     /// The stable name that a client reads (`kind`).
     #[must_use]
@@ -231,20 +307,49 @@ impl PostWarningKind {
             Self::PostMismatch => "post_mismatch",
             Self::ExampleCondition => "example_condition",
             Self::YawBake => "yaw_bake",
+            Self::ChipLoad => "chip_load",
+            Self::FixtureSeat => "fixture_seat_not_checked",
+            Self::FixtureClearance => "fixture_clearance",
+            Self::FixtureMeshError => crate::fixture_carried::MESH_JUDGED_KIND,
+            Self::DrillChuck => "drill_chuck",
+            Self::StatedStock => crate::setup_stock_copy::STATED_STOCK,
+            Self::EmptySetupBlock => crate::operation::empty_block::EMPTY_SETUP_BLOCK,
         }
     }
 }
 
 /// The non-blocking warnings of one written file and the kind of each, in
 /// the order that every post reports them: the post that differs from the
-/// machine's, the EXAMPLE condition rows, the baked yaw of each setup.
+/// machine's, the EXAMPLE condition rows, the baked yaw of each setup, the
+/// chip load pairs (#8143), the seats that were not checked (#8305), any
+/// fixture clearance below threshold (#7223), the fixtures the real
+/// faces judged, named with their recorded mesh error (#8467), the
+/// drill chucks, the probes on a stated stock (#8830), and the paths at the
+/// block of a setup with no operation (#9357).
+#[allow(clippy::too_many_arguments)] // one list per warning kind; the order is the order every post reports them
 pub(super) fn posted_warnings(
     mismatch: Option<String>,
     notices: Vec<String>,
     bake: Vec<String>,
+    chip: Vec<String>,
+    seat: Vec<String>,
+    clearance: Vec<String>,
+    mesh: Vec<String>,
+    [chucks, stated, empty]: [Vec<String>; 3],
 ) -> (Vec<String>, Vec<PostWarningKind>) {
     let mut out = (Vec::new(), Vec::new());
-    let parts = [(PostWarningKind::PostMismatch, mismatch.into_iter().collect()), (PostWarningKind::ExampleCondition, notices), (PostWarningKind::YawBake, bake)];
+    let parts = [
+        (PostWarningKind::PostMismatch, mismatch.into_iter().collect()),
+        (PostWarningKind::ExampleCondition, notices),
+        (PostWarningKind::YawBake, bake),
+        (PostWarningKind::ChipLoad, chip),
+        (PostWarningKind::FixtureSeat, seat),
+        (PostWarningKind::FixtureClearance, clearance),
+        (PostWarningKind::FixtureMeshError, mesh),
+        (PostWarningKind::DrillChuck, chucks),
+        (PostWarningKind::StatedStock, stated),
+        (PostWarningKind::EmptySetupBlock, empty),
+    ];
     for (kind, texts) in parts {
         for text in texts {
             out.0.push(text);
@@ -271,7 +376,7 @@ impl Posted {
         self.warnings
             .iter()
             .enumerate()
-            .map(|(i, w)| json!({ "op": null, "move": null, "kind": self.warning_kind(i).map(PostWarningKind::name), "message": w, "blocks_post": false }))
+            .map(|(i, w)| warning_finding(self.warning_kind(i), w))
             .collect()
     }
 }

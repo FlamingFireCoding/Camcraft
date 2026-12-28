@@ -7,8 +7,46 @@
 //! ends, retract only to cross), our own law; no vendor material.
 
 use super::ContourParams;
+use super::arcs::{Seg, push_segs};
+use crate::cl::PathBuilder;
 use crate::entry::Entry3D;
+use crate::geo2d::Point2;
 use crate::links::{DEFAULT_RAMP_ANGLE, Link};
+
+/// The lead-out of a closed ring at level `z`, from the seam `end`. Where
+/// the ring stays down for the next level (`stays`), the tool feeds back
+/// along the same moves to the seam. Thus each level cuts the stock beside
+/// the ring one step down, and the last lead-out is no deeper than the
+/// stepdown (#8250).
+pub(super) fn push_lead_out(b: &mut PathBuilder, end: Option<Point2>, lead_off: &[Seg], z: f64, feed: f64, stays: bool) {
+    push_segs(b, lead_off, z, feed);
+    if let (true, Some(end)) = (stays, end) {
+        push_segs(b, &reversed(end, lead_off), z, feed);
+    }
+}
+
+/// `segs`, which start at `start`, walked from their end back to `start`.
+fn reversed(start: Point2, segs: &[Seg]) -> Vec<Seg> {
+    let mut at = start;
+    let mut back = Vec::with_capacity(segs.len());
+    for seg in segs {
+        match seg {
+            Seg::Line(points) => {
+                let Some(&last) = points.last() else { continue };
+                let mut line: Vec<Point2> = points.iter().rev().skip(1).copied().collect();
+                line.push(at);
+                back.push(Seg::Line(line));
+                at = last;
+            }
+            Seg::Arc { center, ccw, to } => {
+                back.push(Seg::Arc { center: *center, ccw: !ccw, to: at });
+                at = *to;
+            }
+        }
+    }
+    back.reverse();
+    back
+}
 
 /// The params with the level link kept down, when the op asks for it
 /// (`Approach::stay_down_closed`), states `Clearance`, and no other choice
@@ -34,7 +72,8 @@ pub(super) fn promote(p: &ContourParams, exit_picked: bool, rings: usize) -> Opt
         return None;
     }
 
-    let stock_top = a.stock_top.unwrap_or(p.top_z);
+    // #7370: the read over the whole box, where the level list took a lower one.
+    let stock_top = a.stay_down_top.or(a.stock_top).unwrap_or(p.top_z);
     let span = p.entry_top().max(stock_top) - p.bottom_z;
     // The keep-down proof covers the cutter, not the shank above its flutes.
     if !stock_top.is_finite()

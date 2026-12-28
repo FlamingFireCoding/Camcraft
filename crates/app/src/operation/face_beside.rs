@@ -1,10 +1,11 @@
 //! What stands in and beside a Face's rows, read from the document's
 //! solids: the islands in its holes (M13.11, #2437) and the zones beside
-//! its two Y edges, which decide how far a bull-nose runs past each edge
-//! (#7115). Split from `generate` along the domain seam (400-line law).
+//! its two Y edges, which decide how far a bull-nose or a mill with a lead
+//! angle runs past each edge (#7115, #8127). Split from `generate` along the
+//! domain seam (400-line law).
 //!
-//! Provenance: our own; a bull-nose's flat is its radius less its corner
-//! radius (plain cutter geometry). No vendor material consulted.
+//! Provenance: our own; the flat at a cutter's tip is `Tool::face_width`
+//! (plain cutter geometry). No vendor material consulted.
 
 use super::boundary_turn::turn_region;
 use super::*;
@@ -100,16 +101,19 @@ impl Beside<'_> {
 }
 
 /// #7115: how far the outer rows of a Face run the cutter's edge past the
-/// laid region's low and high Y edge. A bull-nose runs its corner radius
-/// past a free edge, so its flat reaches the edge and no ridge stays. An
-/// edge with something beside it (a boundary's forbidden side, a part or a
-/// fixture that the cutter, the shank or the holder would meet, a protected
-/// item) keeps the tangent row: 0. So does a square or ball cutter, and
-/// every edge when the zones cannot be read.
+/// laid region's low and high Y edge. A tool whose flat at the tip
+/// (`width`, `Tool::face_width`) is narrower than its diameter runs half the
+/// difference past a free edge, so the flat reaches the edge and no material
+/// stays: a bull-nose its corner radius, a mill with a lead angle also what
+/// its edge leans out (#8127). An edge with something beside it (a
+/// boundary's forbidden side, a part or a fixture that the cutter, the shank
+/// or the holder would meet, a protected item) keeps the tangent row: 0. So
+/// does a square or ball cutter, and every edge when the zones cannot be
+/// read.
 pub(super) fn edge_over(
     laid: &Region,
     p: &machining2d::FaceParams,
-    corner_r: f64,
+    width: f64,
     turn: f64,
     beside: &Beside<'_>,
 ) -> Result<[f64; 2], GenError> {
@@ -117,13 +121,14 @@ pub(super) fn edge_over(
         return Ok([0.0; 2]); // the facing law refuses an empty footprint by name
     };
     let d = p.tool_diameter;
-    if !(corner_r > 0.0 && corner_r < d * 0.5) {
+    if !(width > 0.0 && width < d) {
         return Ok([0.0; 2]);
     }
+    let past = (d - width) * 0.5;
     let Some(zones) = beside.zones(p.cut_z, d * 0.5, turn)? else { return Ok([0.0; 2]) };
     let free = |low: bool| -> Result<bool, GenError> {
         for (zone, reach) in &zones {
-            let (mx, my) = (d + p.stepover.max(0.0) * 0.5 + reach, corner_r + reach + CLEAR);
+            let (mx, my) = (d + p.stepover.max(0.0) * 0.5 + reach, past + reach + CLEAR);
             let (y0, y1) = if low { (lo.y - my, lo.y) } else { (hi.y, hi.y + my) };
             let strip = Region::new(vec![Loop::new(vec![
                 Point2::new(lo.x - mx, y0),
@@ -137,6 +142,42 @@ pub(super) fn edge_over(
         }
         Ok(true)
     };
-    let over = |free: bool| if free { corner_r } else { 0.0 };
+    let over = |free: bool| if free { past } else { 0.0 };
     Ok([over(free(true)?), over(free(false)?)])
+}
+
+/// A ridge or a band this small is not stated, mm: under each tolerance of
+/// a face, and over the rounding of a stock edge.
+const REST_EPS: f64 = 1e-3;
+
+/// #8127, #8271: says what the flat of the tool leaves above Cut Z: along an
+/// edge that it does not reach (a wall, or one row wider than the flat) and
+/// beside a bridged hole. A mill with a lead angle leaves a band, a corner
+/// radius a ridge of the stated height. The notes are lost coverage: such a
+/// Face reads incomplete, never `ok`.
+pub(super) fn with_flat_rest(mut path: Toolpath, rest: &machining2d::FlatRest, tool: &crate::tools::Tool) -> Toolpath {
+    let (d, width, corner) = (tool.diameter, tool.face_width(), tool.tip_corner_r());
+    let leans = (d - width) * 0.5 > corner + 1e-9;
+    let (why, instead) = if leans { ("its lead angle", "a 90 degree mill") } else { ("its corner radius", "a flat end mill") };
+    let band = rest.edges[0].max(rest.edges[1]);
+    // The corner circle stands this high over the face, `band` past the flat.
+    let ridge = corner - (corner * corner - band * band).max(0.0).sqrt();
+    let mut lost = Vec::new();
+    if leans && band > REST_EPS {
+        lost.push(format!(
+            "a band up to {band:.2} mm wide stays above Cut Z beside an edge of the face that is not free: the {d:.2} mm tool cuts only {width:.2} mm wide at its tip ({why}) - use {instead} there"
+        ));
+    } else if !leans && ridge > REST_EPS {
+        lost.push(format!(
+            "a ridge up to {ridge:.3} mm high and {band:.2} mm wide stays above Cut Z along an edge of the face: the {d:.2} mm tool cuts only {width:.2} mm wide at its tip ({why}) - use {instead} there"
+        ));
+    }
+    if let Some(area) = rest.holes {
+        lost.push(format!(
+            "{area:.2} mm^2 beside the bridged holes stays above Cut Z: the {d:.2} mm tool cuts only {width:.2} mm wide at its tip ({why}) - use {instead} there"
+        ));
+    }
+    path.notes.extend(lost.iter().cloned());
+    path.take_lost(lost);
+    path
 }

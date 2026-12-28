@@ -28,6 +28,7 @@ impl Approach {
         approach_distance: DEFAULT_APPROACH_DISTANCE,
         stock_top: None,
         rapid_at_stock_cap: false,
+        tab_lift_held: None,
         equal_steps: false,
         typed_hole: None,
         ramp_feed: 0.0,
@@ -49,6 +50,7 @@ impl Approach {
         tool_flute: f64::INFINITY,
         material_top: None,
         stay_down_closed: false,
+        stay_down_top: None,
     };
 
     /// The material's top over the first level (#1559): the top of the
@@ -60,13 +62,6 @@ impl Approach {
             Some(m) if m.is_finite() && m > top_z => m,
             _ => top_z,
         }
-    }
-
-    /// Does the first descent feed through stock above the top of the
-    /// cut (#1559)?
-    #[must_use]
-    pub fn carries_stock(&self, top_z: f64) -> bool {
-        self.entry_top(top_z) > top_z
     }
 
     #[must_use]

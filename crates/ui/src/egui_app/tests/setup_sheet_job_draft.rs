@@ -21,11 +21,15 @@ fn run(h: &mut H, action: CommandKind) {
 fn new_document(h: &mut H) {
     h.state_mut().state.history.mark_clean();
     run(h, CommandKind::NewDocument);
-    assert_eq!(h.state().state.status, "new document");
+    assert!(h.state().state.status.starts_with("new document"), "{}", h.state().state.status);
 }
 
+/// The setup of a new document (it starts with one), or a new one where the
+/// document has none.
 fn new_setup(h: &mut H) {
-    run(h, CommandKind::CreateSetup { name: None, datum_from: None });
+    if camcraft_app::setup::names(&h.state().state.world).is_empty() {
+        run(h, CommandKind::CreateSetup { name: None, datum_from: None });
+    }
     assert_eq!(camcraft_app::setup::names(&h.state().state.world), ["Setup1"], "the same name again");
 }
 
@@ -110,10 +114,42 @@ fn typed_text_does_not_cross_into_a_new_document() {
 #[test]
 fn a_setup_made_again_under_the_same_name_asks_again() {
     let mut h = stated(true);
+    // A document keeps one setup, so a second one stands in while the first goes.
+    run(&mut h, CommandKind::CreateSetup { name: None, datum_from: None });
     run(&mut h, CommandKind::DeleteSetup("Setup1".into()));
-    assert!(camcraft_app::setup::names(&h.state().state.world).is_empty(), "{}", h.state().state.status);
-    new_setup(&mut h);
+    assert_eq!(camcraft_app::setup::names(&h.state().state.world), ["Setup2"], "{}", h.state().state.status);
+    run(&mut h, CommandKind::CreateSetup { name: Some("Setup1".into()), datum_from: None });
+    run(&mut h, CommandKind::ActivateSetup(Some("Setup1".into())));
     assert_unstated(&mut h, "the setup made again");
+}
+
+/// #8205: Escape drops the typed text and states nothing, a legal number
+/// and one past the limit alike. The field then takes a new answer.
+#[test]
+fn escape_in_the_empty_allowance_field_states_nothing() {
+    for typed in ["2", "9"] {
+        let mut h = setups(1, "Setup1");
+        open(&mut h, "Setup1");
+        let id = h
+            .query_all_by_label(ALLOWANCE_LABEL)
+            .find(|n| n.accesskit_node().role() == egui::accesskit::Role::TextInput)
+            .expect("an empty allowance field")
+            .accesskit_node()
+            .id();
+        h.get_by(|n| n.id() == id).click();
+        h.run_steps(2);
+        h.get_by(|n| n.id() == id).type_text(typed);
+        h.run_steps(2);
+        assert!(!asks_for_the_allowance(&h), "{typed} is in the field");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("Enter a number from 0 to 5 mm").is_none(), "{typed}: no text is left to refuse");
+        assert_unstated(&mut h, &format!("Escape after {typed}"));
+        state_allowance(&mut h, "3");
+        apply(&mut h);
+        let job = sheet_job::of(&h.state().state.world, "Setup1");
+        assert_eq!(job.map(|j| j.allowance), Some(3.0), "{typed}: {}", h.state().state.status);
+    }
 }
 
 /// The draft still lives as long as its own setup: leaving the page and

@@ -104,7 +104,7 @@ struct Shell {
 
 impl Shell {
     fn new(pick: gpu::GpuPick, want: Option<String>) -> Self {
-        // M-d: startup is a plain State::new() - byte-identical in shape to
+        // M-d: startup is a State::new() and its first setup - the shape of
         // imgui's App::new. The demo seed left the window path; world::seed
         // is what the harnesses and the headless proof call directly now.
         // File work is the real thing: New/Model/Project/Save/Save As on the ribbon
@@ -120,6 +120,9 @@ impl Shell {
         state.load_view();
         // #877: the user's theme and colour-vision mode, read once.
         state.load_prefs();
+        // Flow slice 5: the window opens on a document with a setup, on the
+        // default machine that the preferences name.
+        state.start_with_setup_quietly();
         // #2339: the saved panel setups, read once; the dock starts as the
         // last one saved or loaded when the user keeps auto-load on.
         state.load_panel_setups();
@@ -214,7 +217,7 @@ impl Shell {
                 .map_err(|_| "viewport3d pipeline creation aborted".to_string())
         };
         let gpu_init::Bring { surface, adapter, device, queue, config, built: mut view } =
-            match gpu_init::bring_up(&window, &self.gpu_pick, self.gpu_want.as_deref(), build) {
+            match gpu_init::bring_up(&window, el.owned_display_handle(), &self.gpu_pick, self.gpu_want.as_deref(), build) {
                 Ok(b) => b,
                 Err(err) => {
                     refuse_dialog(&err);
@@ -318,6 +321,8 @@ fn refuse_dialog(err: &str) {
 
 impl Shell {
     fn shutdown(&mut self) {
+        // #7841: the panes as they stand open the next start.
+        super::workspace::keep_at_close(&mut self.state, &self.dock_state);
         // Surface/renderer first, window last (see the field-order note);
         // `state` (and its world) drops after all GPU objects.
         // #183: the MCP listener stops (and its thread is joined) first,

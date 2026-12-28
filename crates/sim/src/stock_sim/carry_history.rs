@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::carry_exact::{Frame, box_span};
 use super::carry_profile::Profile;
-use super::carry_spans::{intersect_with_span, joined, minus};
+use super::carry_spans::{cylinder_span, intersect_with_span, joined, minus};
 use super::cut::SimOp;
 use super::cut_reach_index::ReachCache;
 use super::dexel::Dexel;
@@ -21,6 +21,11 @@ use crate::geometry::Point3;
 pub(super) const RAY_SPENT: &str = "exact side-on carry exhausted its ray budget";
 
 pub(super) use super::carry_cut::{Cut, Shape};
+
+/// A stock mesh is read along an axis only (`steel_on_axis_line`): a
+/// slanted line is refused by name, and the tilted carry takes the
+/// column hull (#5435).
+pub(super) const SLANTED_MESH: &str = "exact carry reads a stock mesh along an axis only - not along a slanted line";
 
 pub(super) type Span = (f64, f64);
 const RAY_BUDGET: usize = 100_000;
@@ -42,6 +47,10 @@ pub(super) struct History {
     pub(super) lo: Point3,
     pub(super) hi: Point3,
     pub(super) cylinder: Option<(f64, f64, f64)>,
+    /// A laid bar's analytic section, in stock coordinates (#8363): the
+    /// round side of a lying bar stays exact for a later setup, as a
+    /// standing bar's does. The frame carries any turn.
+    pub(super) laid: Option<super::laid_cylinder::LaidCylinder>,
     pub(super) mesh: Option<Arc<FixtureMesh>>,
     pub(super) cell: f64,
     pub(super) cuts: Vec<Cut>,
@@ -53,6 +62,11 @@ pub(super) struct History {
     pub(super) entry: Option<Arc<History>>,
     /// XY reach index of `cuts`. Empty after a clone and after each change of `cuts`.
     pub(super) reach_cache: ReachCache,
+    /// A same-setup prior keeps no cut records (#8212): its grid tiles carry
+    /// the result of each cut. A history without records answers no exact
+    /// read - it acts as no history, and the readers fall back to the column
+    /// tops. `add_ops` still runs every refusal, but stores no cut.
+    pub(super) record: bool,
 }
 
 impl History {
@@ -62,6 +76,7 @@ impl History {
             lo: Point3::new(x0, y0, f64::NEG_INFINITY),
             hi: Point3::new(x1, y1, top),
             cylinder: None,
+            laid: None,
             mesh: None,
             cell,
             cuts: Vec::new(),
@@ -70,6 +85,7 @@ impl History {
             side_hull: false,
             entry: None,
             reach_cache: ReachCache::default(),
+            record: true,
         }
     }
 
@@ -79,6 +95,7 @@ impl History {
             lo,
             hi,
             cylinder: None,
+            laid: None,
             mesh: Some(mesh),
             cell,
             cuts: Vec::new(),
@@ -87,7 +104,17 @@ impl History {
             side_hull: false,
             entry: None,
             reach_cache: ReachCache::default(),
+            record: true,
         }
+    }
+
+    /// True only while this history is still recording and has neither
+    /// cuts, clips nor an active carry state: a grid whose records were
+    /// dropped (#8212) has an empty `cuts` list even after cuts, so it
+    /// is never treated as uncut.
+    #[must_use]
+    pub(super) fn is_uncut(&self) -> bool {
+        self.record && !self.active && self.cuts.is_empty() && self.clips.is_empty()
     }
 
     pub(super) fn add_ops(&mut self, ops: &[SimOp]) -> Result<(), String> {
@@ -111,6 +138,11 @@ impl History {
                 let length = (m.to.x - m.from.x).hypot(m.to.y - m.from.y).hypot(m.to.z - m.from.z);
                 if !(op.radius * op.radius).is_finite() || !(length * length).is_finite() {
                     return Err("exact side-on carry tool coordinates exceed finite geometric arithmetic".into());
+                }
+                // A record-free prior (#8212) validates each move and stores
+                // nothing: its tiles already carry the cut result.
+                if !self.record {
+                    continue;
                 }
                 let profile = Arc::new(Profile::new(op, *m, chord_tol));
                 if let Some(cot) = op.cone {
@@ -175,8 +207,21 @@ impl History {
                 return Ok(Vec::new());
             }
         }
+        if let Some(laid) = &self.laid {
+            let Some((cl, ch)) = laid.ray_span(self.frame, x, y) else {
+                return Ok(Vec::new());
+            };
+            lo = lo.max(cl);
+            hi = hi.min(ch);
+            if lo > hi {
+                return Ok(Vec::new());
+            }
+        }
         let mut spans = if let Some(mesh) = &self.mesh {
             let (a, d) = self.frame.ray(x, y);
+            if d.iter().filter(|v| **v != 0.0).count() != 1 {
+                return Err(SLANTED_MESH.into());
+            }
             let mut mesh_budget = MESH_RAY_BUDGET;
             let raw = mesh
                 .steel_on_axis_line(a, d, &mut mesh_budget)
@@ -254,23 +299,4 @@ impl History {
         }
         Ok(spans)
     }
-}
-
-fn cylinder_span(frame: Frame, cx: f64, cy: f64, r: f64, x: f64, y: f64) -> Option<Span> {
-    let (a, d) = frame.ray(x, y);
-    if d[2] != 0.0 {
-        return ((a.x - cx).hypot(a.y - cy) <= r).then_some((f64::NEG_INFINITY, f64::INFINITY));
-    }
-    let (perp, axis_a, axis_d) = if d[0] != 0.0 {
-        (a.y - cy, a.x - cx, d[0])
-    } else {
-        (a.x - cx, a.y - cy, d[1])
-    };
-    let rest = r * r - perp * perp;
-    if rest < 0.0 {
-        return None;
-    }
-    let half = rest.sqrt();
-    let (u, v) = ((-half - axis_a) / axis_d, (half - axis_a) / axis_d);
-    Some((u.min(v), u.max(v)))
 }

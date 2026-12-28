@@ -90,14 +90,27 @@ pub(super) fn stage_generation(world: &World, name: &str) -> Result<Staged, Comm
     };
     let prev_operation = model::operation_of(world, &entity)
         .ok_or_else(|| CommandError::Invalid(format!("'{name}' is not an operation")))?;
+    // #8206: a setup reference that gives no frame to generate in.
+    if let Some(why) = crate::posting::missing_setup_problem(world, name, &entity) {
+        return Err(CommandError::Machining(why));
+    }
+    // #8206: a profile source of a gone setup cuts in the frame of
+    // nothing - the generation refuses by name before it stages.
+    if let Some(why) = crate::posting::profile_source_problem(world, &prev_operation) {
+        return Err(CommandError::Machining(why));
+    }
     // M10.1 C: a tool gone or of the wrong family blocks generation by
     // name, before the generator runs - the generators' shape doors stay
     // the backstop behind this one, never the first word.
     if let Some(why) = operation::tool_gate::tool_problem(world, name, &prev_operation) {
         return Err(CommandError::Machining(why));
     }
+    // A stock that nobody confirmed starts no cut (`stock_proposal`).
+    if let Some(why) = crate::stock_proposal::problem(world, prev_operation.setup.as_deref()) {
+        return Err(CommandError::Machining(format!("{name}: {why}")));
+    }
     let prev_cache = model::toolpath_of(world, &entity);
-    let job = operation::collect_job(world, &prev_operation, name).map_err(|e| machining(name, &e))?;
+    let job = operation::collect_generating(world, &prev_operation, name).map_err(|e| machining(name, &e))?;
     let stamp = operation::op_stamp(world, &prev_operation, name);
     Ok(Staged {
         name: name.to_string(),

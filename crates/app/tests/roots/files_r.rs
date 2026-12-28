@@ -83,6 +83,10 @@ mod f0_rotary_letter;
 mod f0_rotary_parallel_flat_tool;
 #[path = "../rotary_parallel_keyway.rs"]
 mod f0_rotary_parallel_keyway;
+#[path = "../rotary_pass_lead.rs"]
+mod f0_rotary_pass_lead;
+#[path = "../rotary_pass_lead_combos.rs"]
+mod f0_rotary_pass_lead_combos;
 #[path = "../rotary_parallel_stepdown.rs"]
 mod f0_rotary_parallel_stepdown;
 #[path = "../rotary_rings_about_y.rs"]
@@ -93,6 +97,8 @@ mod f0_rotary_stated_axis;
 mod f0_rotary_subplate;
 #[path = "../rotary_subplate_standing.rs"]
 mod f0_rotary_subplate_standing;
+#[path = "../rotary_time_9099.rs"]
+mod f0_rotary_time_9099;
 #[path = "../rotary_verify.rs"]
 mod f0_rotary_verify;
 #[path = "../rotated_wcs.rs"]

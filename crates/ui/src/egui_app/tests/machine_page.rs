@@ -93,10 +93,12 @@ fn the_machine_page_is_laid_out_in_groups_like_the_wcs_page() {
     open_machine(&mut h, Some("Tormach 770MX"));
     assert_stacked(&h, &GROUPS);
     // Which machine: the own / document choice sits under its title.
-    let own = rect(&h, "This setup has its own machine");
+    let own = rect(&h, "A machine for this setup only");
     assert!(own.top() > top(&h, GROUPS[0]) && own.top() < top(&h, GROUPS[1]), "ownership under 'Which machine'");
-    assert!(h.query_by_label_contains("Use the document's machine").is_some());
-    assert!(h.query_by_label_contains("Setups with different machines post one at a time").is_some());
+    assert!(h.query_by_label_contains("Same machine for every setup").is_some());
+    // The walk of 22 Dec: the one-at-a-time line waits for a second setup.
+    let many = camcraft_app::setup::names(&h.state().state.world).len() > 1;
+    assert_eq!(h.query_by_label_contains("Setups with different machines post one at a time").is_some(), many);
     // Machine file: helper line, then the Library row, then the overview.
     assert_stacked(&h, &[GROUPS[1], FILE_HELP, "Library"]);
     assert!(top(&h, "Library") < top(&h, "Kind") && top(&h, "Source") < top(&h, GROUPS[2]));
@@ -154,8 +156,8 @@ fn the_machine_page_keeps_its_message_and_load_button_with_no_machine() {
     open_machine(&mut h, None);
     assert!(rows_of(&h).is_empty(), "no machine is loaded");
     assert_stacked(&h, &[GROUPS[0], GROUPS[1], FILE_HELP, "Library", NO_MACHINE, GROUPS[2], "Load machine (.mch)"]);
-    assert!(h.query_by_label_contains("Use the document's machine").is_some());
-    assert!(has_left(&h, "This setup has its own machine"));
+    assert!(h.query_by_label_contains("Same machine for every setup").is_some());
+    assert!(has_left(&h, "A machine for this setup only"));
     for gone in ["Kind", "Spindle", "Axes", "Source", "Load other", "Edit", "Clear"] {
         assert!(!has_left(&h, gone), "{gone} is drawn only with a machine");
     }
@@ -218,7 +220,8 @@ fn the_post_page_without_setups_has_no_extra_separator() {
     let hint = one("A document without setups uses the document's machine and post.");
     let post = h.query_all_by_label("Post").map(|n| n.rect()).filter(|r| r.top() > hint.bottom()).fold(None::<egui::Rect>, |a, r| a.map_or(Some(r), |b| Some(if r.top() < b.top() { r } else { b }))).expect("the Post caption under the hint");
     let gap = post.top() - hint.bottom();
-    assert!(gap < 6.0, "hint and post rows sit one item spacing apart, got {gap}");
+    // #6571: the post line is a kit row (28 pt, its text 7 pt in); a separator would add 8 pt and more.
+    assert!(gap < 14.0, "hint and post rows sit one item spacing apart, got {gap}");
 }
 
 /// A rotary machine's raised-rotary rows still come last, under the
@@ -256,4 +259,22 @@ fn the_machine_page_names_every_input() {
     let (bad, seen) = super::super::fixture_plate_tests::unnamed_inputs(&h);
     assert!(seen >= 1, "only {seen} inputs found on the machine page");
     assert!(bad.is_empty(), "unnamed inputs on machine page: {bad:?}");
+}
+
+/// The walk of 22 Dec: at 1366 x 768 the Machines window shows its Load
+/// other / Edit / Clear row whole above the footer, with no scroll, and the
+/// page says in shop words what no machine means.
+#[test]
+fn the_change_machine_row_shows_whole_at_768_px() {
+    let mut h = shell_harness();
+    h.set_size(Vec2::new(1366.0, 768.0));
+    open_machine(&mut h, Some("Fehlmann Picomax 55 (iTNC 530)"));
+    h.run_steps(3);
+    let t = solidcraft_theme::Tokens::get();
+    let bottom = crate::egui_app::machines_window::card(h.ctx.content_rect()).bottom() - t.form_footer_height;
+    for label in ["Load other", "Edit", "Clear"] {
+        let r = rect(&h, label);
+        assert!(r.bottom() <= bottom + 0.5, "{label} {r:?} whole above the footer at {bottom}");
+    }
+    assert_eq!(NO_MACHINE, "No machine chosen: the travel and fixture checks cannot run.");
 }

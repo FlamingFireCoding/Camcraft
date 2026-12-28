@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use camcraft_app::posting::agie::{SeparationInputs, separation_gap_of, separation_inputs};
 
-use super::rows::{Fix, IssueRow, Level};
+use super::rows::{Fix, IssueRow, Level, Say};
 use crate::state::State;
 
 /// The gap of the current inputs: one slot, replaced when they change.
@@ -61,10 +61,11 @@ pub(crate) fn gap(state: &State) -> Option<Arc<IssueRow>> {
     cache.built.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let g = separation_gap_of(&state.world, &inputs).map(|g| {
         Arc::new(IssueRow {
-            level: Level::Note,
+            level: Level::Failed,
             cause: g.cause,
             fix: Fix::SetSeparation(g.setup),
             op: None,
+            say: Say::stops(),
         })
     });
     *slot = Some((inputs, g.clone()));
@@ -78,11 +79,10 @@ pub(crate) fn collect(state: &State, out: &mut Vec<IssueRow>) {
 
 /// The Post pane's name row: the post's label, and the state word beside it while the chosen post
 /// would refuse the job for its separation. The reason is the Issues row, not this pane.
-pub(crate) fn post_row(ui: &mut egui::Ui, state: &State) {
-    ui.label(camcraft_app::posting::post_label(&state.world));
+pub(crate) fn post_row(ui: &mut egui::Ui, state: &State, words: &str) {
+    solidcraft_ui_kit::value_row(ui, "Post", words);
     if gap(state).is_some() {
-        let warn = crate::egui_app::colorvision::text_inks(ui, &state.session_prefs).warn;
-        ui.label(egui::RichText::new(NEEDS_SEPARATION).color(warn));
+        solidcraft_ui_kit::status_line(ui, NEEDS_SEPARATION, solidcraft_ui_kit::StatusTone::Warning);
     }
 }
 

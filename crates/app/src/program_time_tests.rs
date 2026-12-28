@@ -59,7 +59,7 @@ fn a_drill_cycle_dwell_is_cutting_time_and_is_also_listed_apart() {
         entry_z: 0.0,
         peck: 0.0,
         dwell: 0.75,
-        first_move: 0,
+        first_move: 0, deep: None,
     }];
     let t = time_of(ClPath { moves, cycles, ..Default::default() });
     assert!((t.dwell_s - 0.75).abs() < 1e-9, "{t:?}");
@@ -72,7 +72,7 @@ fn a_drill_cycle_dwell_is_cutting_time_and_is_also_listed_apart() {
 
 #[test]
 fn an_operation_with_no_time_is_listed_and_left_out_of_the_totals() {
-    let t = OpTime { cut_mm: 100.0, rapid_mm: 20.0, cut_s: 30.0, rapid_s: 10.0, dwell_s: 0.0 };
+    let t = OpTime { cut_mm: 100.0, rapid_mm: 20.0, cut_s: 30.0, rapid_s: 10.0, dwell_s: 0.0, rotary_rate_missing: false };
     let p = ProgramTime { ops: vec![op("F1", Some(t)), op("F2", None)], tool_changes: 2 };
     assert_eq!(p.not_current(), vec!["F2"]);
     assert_eq!(p.share(&p.ops[1]), None);

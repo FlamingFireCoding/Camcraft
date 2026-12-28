@@ -74,6 +74,8 @@ mod f0_setup_reorder;
 mod f0_setup_sheet;
 #[path = "../setup_stock_carried.rs"]
 mod f0_setup_stock_carried;
+#[path = "../setup_stock_copy.rs"]
+mod f0_setup_stock_copy;
 #[path = "../setup_stock_source.rs"]
 mod f0_setup_stock_source;
 #[path = "../setup_stock_view.rs"]
@@ -192,6 +194,10 @@ mod f0_stage_trace;
 mod f0_stock_axis;
 #[path = "../stock_copy_hole.rs"]
 mod f0_stock_copy_hole;
+#[path = "../stock_corner_left.rs"]
+mod f0_stock_corner_left;
+#[path = "../stock_corner_left_cmd.rs"]
+mod f0_stock_corner_left_cmd;
 #[path = "../stock_engine_agreement.rs"]
 mod f0_stock_engine_agreement;
 #[path = "../stock_export.rs"]
@@ -206,6 +212,8 @@ mod f0_stock_play_cost_bench;
 mod f0_stock_play_picture;
 #[path = "../stock_play_stop.rs"]
 mod f0_stock_play_stop;
+#[path = "../stock_material_in_force.rs"]
+mod f0_stock_material_in_force;
 #[path = "../stock_shape_stream.rs"]
 mod f0_stock_shape_stream;
 #[path = "../stock_sim_document.rs"]

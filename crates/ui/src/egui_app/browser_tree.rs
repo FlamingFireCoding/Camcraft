@@ -24,8 +24,6 @@ use super::op_icons::op_icon;
 use super::tree_rows;
 pub(crate) use super::tree_state::row_state;
 use super::tree_state::{RowState, Tone};
-#[cfg(test)]
-pub(crate) use super::tree_state::row_tag;
 pub(crate) use super::tree_state::setup_hint_shown;
 
 /// The tree's collapsible top-level sections.
@@ -86,7 +84,7 @@ pub(super) fn push_row(
     depth: usize,
     leaf: Leaf,
 ) {
-    rows.push(tree_rows::Row { label, suffix, kind, icon, state: None, live: None, selected, hidden, depth });
+    rows.push(tree_rows::Row { label, suffix, kind, icon, state: None, live: None, mark: None, selected, hidden, depth });
     leaves.push(leaf);
 }
 
@@ -190,7 +188,23 @@ pub(crate) fn browser_rows(state: &State) -> (Vec<tree_rows::Row>, Vec<Leaf>) {
     // every one of them, so a 15-tool project cannot eat the Browser, and
     // the Tools cell and the View menu's "Tool library…" stay its doors.
     super::browser_live::mark_live(state, &mut rows, &leaves);
+    mark_held(state, &mut rows, &leaves);
     (rows, leaves)
+}
+
+/// The warning mark on an operation whose cut the stock simulation refuses:
+/// its path is current, so its own state word is a quiet one.
+fn mark_held(state: &State, rows: &mut [tree_rows::Row], leaves: &[Leaf]) {
+    let Some(held) = super::issues_card::sim_rows::held_operation(state) else { return };
+    for (row, leaf) in rows.iter_mut().zip(leaves) {
+        if matches!(leaf, Leaf::Op(name) if *name == held)
+            && let Some(st) = &mut row.state
+            && st.tone == Tone::Quiet
+        {
+            st.tone = Tone::Warn;
+            row.suffix = format!("{}  see Issues", row.suffix).trim_start().to_owned();
+        }
+    }
 }
 
 /// One setup's children at `depth` (`name` `""` - the implicit setup).
@@ -258,6 +272,7 @@ fn setup_children(
         row.state = Some(RowState {
             word: "not set",
             tone: Tone::Warn,
+            glyph: None,
             hover: "Not set - see Issues".to_owned(), // #6300: the reason is an Issues row (setup_rows)
         });
     }
@@ -333,29 +348,30 @@ fn op_row(
         t if t.is_empty() => t,
         t => format!("  {t}"),
     };
-    // #110: a suppressed op and a stop / home after it say so on the row.
+    // #110: a stop / home after the operation says so on the row; that it is
+    // suppressed is its state word.
     let flow = model::operation_of(w, entity).map_or_else(String::new, |op| {
         let mut s = String::new();
-        if op.suppressed {
-            s.push_str("  SUPPRESSED");
-        }
         if !op.after.is_default() {
             s.push_str("  then ");
             s.push_str(op.after.label());
         }
         s
     });
-    let meta = model::operation_meta_of(w, entity);
-    let review = if meta.needs_review.is_empty() { "" } else { "  needs review" };
+    let review = if camcraft_app::commands::turn_places::review_notes(w, entity).is_empty() { "" } else { "  needs review" };
+    // #8179: the V2 planner made this path - the one test of the post hold.
+    let v2_path = camcraft_app::operation::planner_choice::is_v2_path(w, entity);
+    let v2 = if v2_path { EXPERIMENTAL_SUFFIX } else { "" };
     // The kind word left the row (#5498): it rides the hover text, the icon
     // says it too. The state is the fixed column, not part of the suffix.
     // #6108: a current op's estimated time; a state row shows it on its tooltip (row_tip).
     let est = crate::operation_state::estimate_text(w, entity, op_state.word).map_or_else(String::new, |t| format!("  {t}"));
-    let suffix = format!("{review}{warn_text}{flow}{est}").trim_start().to_owned();
+    let suffix = format!("{v2}{review}{warn_text}{flow}{est}").trim_start().to_owned();
     let mut state_col = row_state(op_state.word, &kind);
     // #661 section 7: warnings or a review ask mark a quiet row too.
     if state_col.tone == Tone::Quiet && (op_state.warnings > 0 || !review.is_empty()) {
         state_col.tone = Tone::Warn;
+        state_col.glyph = None; // the kit's warning mark says it
     }
     let hidden = state.hidden_paths.iter().any(|p| p == name);
     let selected = matches!(t, UiTarget::Operation(n) if n == name);
@@ -363,5 +379,15 @@ fn op_row(
     push_row(rows, leaves, label, suffix, tree_rows::Kind::Op, Some(icon), selected, hidden, depth, Leaf::Op(name.to_owned()));
     if let Some(row) = rows.last_mut() {
         row.state = Some(state_col);
+        // #8179: the mark stands on the row, also where a refused row has no word.
+        row.mark = v2_path.then_some(V2_ROW_MARK);
     }
 }
+
+/// The suffix of an operation whose path the V2 planner made (#8179): the
+/// row's tooltip reads it.
+pub(crate) const EXPERIMENTAL_SUFFIX: &str = "  experimental";
+
+/// The short mark in the place of the state word of such a row (#8179):
+/// at the Browser's width "experimental" would be cut to "exp...".
+pub(crate) const V2_ROW_MARK: &str = "V2";

@@ -50,6 +50,15 @@ unstated capability into existence.
   lathe view shows the turning plane from there), `"-Y"` (the front) for
   each other kind. Any other word REFUSES the file by name. Display
   only: no check and no post reads it.
+- `general.pallet_changer` (#5556, optional boolean): true when the machine
+  has a two-pallet shuttle. Absent is false. A top-level `pallet_changer`,
+  or a value that is not true or false, refuses the file by name. The
+  mirror writes the same key, and the script reads `machine.palletChanger`.
+  The LinuxCNC post (it declares `palletChange`) writes M60 only after a
+  retract, and only for a change between the two named pallets. A third
+  name, or a program that names a pallet on only some sections, is refused
+  by name in the post. A script that does not declare `palletChange` gets
+  a named engine warning for a stated `PARAM Pallet`.
 - `wire_edm` / `sinker_edm` (#530, part of #290) are DECLARED only: no
   axis inventory infers an EDM. A wire machine needs X and Y (U and V,
   the upper guide, add taper); a sinker needs Z. Neither has a spindle
@@ -262,7 +271,10 @@ unstated capability into existence.
     and `controller.rtcp` (#1970); an empty field removes the key. `ac-trunnion-mach4.mch` is the
     shipped XYZAC example for the Mach4 post: every number in it is invented and its description
     starts EXAMPLE, so the user replaces them with measured values. Invalid vectors, types, or rotary
-    keys on linear parts refuse by name.
+    keys on linear parts refuse by name. A B about Y that rides on a table A about X, with no
+    `travel` and an explicit `rollover: false`, is an endless multi-turn axis (#7522): the shared
+    tilt-chain solver gives it the stream's B plus the whole turns nearest to the held B, so a cut
+    across B 180 does not turn back; `horizontal-ab-5axis-g550style.mch` states it.
   - `type: "head"` parts carry the spindle and station, first match
     wins: `spindle { min_speed, max_speed }` rpm, `power` kW (stated,
     not judged — the sheet renders it, no model consumes it),

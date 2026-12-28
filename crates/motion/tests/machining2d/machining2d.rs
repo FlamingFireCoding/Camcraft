@@ -918,7 +918,7 @@ fn contour_refuses_bad_input() {
         },
     ];
     for p in cases {
-        assert!(matches!(contour(&sq, &p), Err(GenError::Invalid(_))), "{p:?}");
+        assert!(matches!(contour(&sq, &p), Err(GenError::Invalid(_) | GenError::Field { .. })), "{p:?}");
     }
     assert!(matches!(
         contour(&Region::empty(), &cp()),
@@ -1715,7 +1715,7 @@ fn pocket_refuses_bad_input() {
         },
     ];
     for p in cases {
-        assert!(matches!(pocket(&sq, &p), Err(GenError::Invalid(_))), "{p:?}");
+        assert!(matches!(pocket(&sq, &p), Err(GenError::Invalid(_) | GenError::Field { .. })), "{p:?}");
     }
     // The same numbers zigzag accepts.
     let mut ok = pp();
@@ -1903,24 +1903,24 @@ fn retract_inside_material_refuses() {
     {
         let mut p = pp();
         p.retract_z = Some(-1.0); // below top_z 0.0
-        assert!(matches!(pocket(&region, &p), Err(GenError::Invalid(r)) if r.contains("retract")));
+        assert!(matches!(pocket(&region, &p), Err(e) if e.field() == Some(GenError::RETRACT_FIELD) && e.to_string().contains("retract")));
     }
     {
         let mut c = cp();
         c.retract_z = -1.0;
-        assert!(matches!(contour(&region, &c), Err(GenError::Invalid(r)) if r.contains("retract")));
+        assert!(matches!(contour(&region, &c), Err(e) if e.field() == Some(GenError::RETRACT_FIELD) && e.to_string().contains("retract")));
     }
     {
         let mut s = sp();
         s.retract_z = Some(-1.0);
         assert!(
-            matches!(slot(Point2::new(-10.0, 0.0), Point2::new(10.0, 0.0), &s), Err(GenError::Invalid(r)) if r.contains("retract"))
+            matches!(slot(Point2::new(-10.0, 0.0), Point2::new(10.0, 0.0), &s), Err(e) if e.field() == Some(GenError::RETRACT_FIELD) && e.to_string().contains("retract"))
         );
     }
     {
         let mut tr = tp();
         tr.retract_z = Some(-1.0);
-        assert!(matches!(trace(&region, &tr), Err(GenError::Invalid(r)) if r.contains("retract")));
+        assert!(matches!(trace(&region, &tr), Err(e) if e.field() == Some(GenError::RETRACT_FIELD) && e.to_string().contains("retract")));
     }
 }
 
@@ -2179,16 +2179,16 @@ fn slot_refuses_bad_input() {
     ];
     for (name, p) in cases {
         assert!(
-            matches!(slot(a, b, &p), Err(GenError::Invalid(_))),
+            matches!(slot(a, b, &p), Err(GenError::Invalid(_) | GenError::Field { .. })),
             "{name}: expected a clean refusal"
         );
     }
     assert!(
-        matches!(slot(a, a, &sp()), Err(GenError::Invalid(_))),
+        matches!(slot(a, a, &sp()), Err(GenError::Invalid(_) | GenError::Field { .. })),
         "coincident endpoints"
     );
     assert!(
-        matches!(slot(a, Point2::new(f64::INFINITY, 0.0), &sp()), Err(GenError::Invalid(_))),
+        matches!(slot(a, Point2::new(f64::INFINITY, 0.0), &sp()), Err(GenError::Invalid(_) | GenError::Field { .. })),
         "non-finite endpoints"
     );
 }
@@ -2451,7 +2451,7 @@ fn trace_refuses_bad_input() {
         ("zero plunge feed", TraceParams { plunge_feed: 0.0, ..tp() }),
     ];
     for (name, p) in cases {
-        assert!(matches!(trace(&r, &p), Err(GenError::Invalid(_))), "{name}");
+        assert!(matches!(trace(&r, &p), Err(GenError::Invalid(_) | GenError::Field { .. })), "{name}");
     }
 }
 
@@ -2792,4 +2792,76 @@ fn the_plunge_entry_posts_the_plain_ladder() {
         }),
         "a Plunge pocket has no diagonal feeds"
     );
+}
+
+/// A Face refusal's text, or `Ok` with the row count.
+fn faced(d: f64, stepover: f64, corner_r: f64, region: &Region) -> Result<usize, String> {
+    let p = FaceParams { tool_diameter: d, stepover, edge_over: [corner_r; 2], ..params() };
+    camcraft_motion::machining2d::face_stepover_clears(region, &p, d - 2.0 * corner_r).map_err(|e| e.to_string())?;
+    face(region, &p).map(|t| rows(&t).len()).map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_face_refuses_a_stepover_its_tool_does_not_clear() {
+    // #8127: the issue's 40 x 30 mm face.
+    let part = rect(0.0, 0.0, 40.0, 30.0);
+    for (d, step, most) in [(2.0, 3.0, "2.000"), (6.0, 7.0, "6.000"), (6.0, 6.001, "6.000")] {
+        let want = format!("stepover {step:.3} mm leaves bands the tool cannot reach (at most {most} mm for this tool)");
+        // The kernel refuses it alone too, with no caller's check ahead.
+        let p = FaceParams { tool_diameter: d, stepover: step, ..params() };
+        for why in [faced(d, step, 0.0, &part).expect_err("ribs"), face(&part, &p).expect_err("ribs").to_string()] {
+            assert!(why.contains(&want), "{d} mm at {step}: {why}");
+        }
+    }
+    // At the limit, and the issue's controls.
+    for (d, step) in [(2.0, 2.0), (3.0, 3.0), (6.0, 3.0), (6.0, 6.0)] {
+        assert!(faced(d, step, 0.0, &part).expect("clears") > 1, "{d} mm at {step}");
+    }
+}
+
+#[test]
+fn a_bull_nose_face_steps_no_wider_than_its_flat() {
+    // #8127: 10 mm with a 1 mm corner radius: the flat is 8 mm.
+    let part = rect(0.0, 0.0, 40.0, 30.0);
+    assert!(faced(10.0, 8.0, 1.0, &part).expect("the flats meet") > 1);
+    let why = faced(10.0, 8.5, 1.0, &part).expect_err("ridges of the corner radius");
+    assert!(why.contains("stepover 8.500 mm") && why.contains("at most 8.000 mm") && why.contains("only the flat at the tip"), "{why}");
+    // No flat at all: the refusal names the way out, not a limit of 0.
+    let why = faced(6.0, 1.0, 3.0, &part).expect_err("no flat");
+    assert!(why.contains("no flat to face with") && why.contains("smaller corner radius"), "{why}");
+}
+
+#[test]
+fn the_limit_a_face_refusal_names_is_accepted() {
+    // A 4.7625 mm (3/16 in) tool: the text rounds its limit down.
+    let part = rect(0.0, 0.0, 40.0, 30.0);
+    let why = faced(4.7625, 5.0, 0.0, &part).expect_err("ribs");
+    assert!(why.contains("at most 4.762 mm"), "{why}");
+    assert!(faced(4.7625, 4.762, 0.0, &part).is_ok());
+}
+
+#[test]
+fn a_face_of_one_centred_row_reads_no_stepover() {
+    // #8127: a band no wider than the tool has no second row to leave a rib.
+    for width in [1.5, 2.0] {
+        assert_eq!(faced(2.0, 3.0, 0.0, &rect(0.0, 0.0, 40.0, width)), Ok(1), "{width} mm wide");
+    }
+    assert!(faced(2.0, 3.0, 0.0, &rect(0.0, 0.0, 40.0, 2.1)).is_err(), "two rows");
+}
+
+#[test]
+fn one_row_puts_its_flat_on_the_one_free_edge() {
+    // #8127: DC 50 under a 45 degree lead angle sweeps 60 at the top of its
+    // cut: the flat is 50 wide, each free edge takes 5 mm of overrun. A 53 mm
+    // band fits one row; centred, its flat would leave 1.5 mm at the free edge.
+    let band = rect(0.0, 0.0, 80.0, 53.0);
+    for (over, at) in [([5.0, 0.0], 25.0), ([0.0, 5.0], 28.0), ([0.0, 0.0], 26.5)] {
+        let p = FaceParams { tool_diameter: 60.0, stepover: 40.0, edge_over: over, ..params() };
+        let rs = rows(&face(&band, &p).expect("one row"));
+        assert!(rs.len() == 1 && (rs[0].0 - at).abs() < 1e-9, "{over:?} wants {at}: {rs:?}");
+    }
+    // Both edges free: two rows, a flat on each edge.
+    let p = FaceParams { tool_diameter: 60.0, stepover: 40.0, edge_over: [5.0; 2], ..params() };
+    let ys: Vec<f64> = rows(&face(&band, &p).expect("two rows")).iter().map(|r| r.0).collect();
+    assert!(ys.len() == 2 && (ys[0] - 25.0).abs() < 1e-9 && (ys[1] - 28.0).abs() < 1e-9, "{ys:?}");
 }

@@ -142,6 +142,38 @@ the spoilboard and the clamp clearance. Fixtures are
 steel to avoid, so a screw or a clamp can be modelled as an imported or
 accessory fixture, and nothing holds the sheet for you.
 
+## When the stock changes
+
+A fixture is fitted to the stock one time. It does not move when you change
+the size or the place of the stock later. If a vise, parallels, a plate, a
+block or a chuck then stands off the stock or in it, the Issues card says which
+one and by how much, and the post is held. Press **Seat on the stock**, or
+**Part hangs here** if nothing carries the part and the jaws hold it. When the
+stock moved right out of the only vise or off the only block, the row gives the
+distance: fit the fixture to the stock again, or move it there. A chuck that
+cannot close on the new stock, as on a rectangular block, holds the post too:
+use a chuck or a stock that fits, or show the real jaws with an imported fixture. The seat
+of an imported or drawn fixture is not checked here: check it yourself.
+
+## Fixtures that stand on each other
+
+On the machine a block or a vise stands on what is under it. When the model
+shows a gap between a fixture under the part and the fixture below it, the
+lower one is higher on the machine than in the model, and a cut could reach
+it. The post is then held: "is modelled 2.000 mm over fixture ... and stands
+on nothing". **Issues** shows the same line. Correct the heights with
+**Place…**. If the gap is there on the machine too, press **Gap is right**.
+That answer is for this distance only: another gap asks again. When a mesh has
+too many faces to read, the message names each fixture that was not judged:
+compare those heights with the machine before you confirm. The lowest
+fixture stands on the table and needs no answer. A pin, a bolt or a nut that
+only hangs in the plate carries nothing: the message then says that the
+fixture "rests only on" it, "which is not shown to stand". Only a flat, level
+contact counts. A round bar, a V-block or a wedge "touches ... on a line or a
+slope only" or shows a distance, also when its height is right: compare it with
+the machine and press **Gap is right**. A clamp with air
+under it is not judged. MCP: `confirm_fixture_gap`.
+
 ## Second setups
 
 **New setup** with **Carry stock and WCS over** ticked copies the stock and
@@ -150,6 +182,41 @@ stock source is what the earlier setup left reads its fixtures against that
 carried body. A vise jaw or clamp sitting inside material the earlier setup
 left standing is refused: the setup's fixture "stands inside the stock
 carried from" the earlier setup, so move the fixture or re-check the hold.
+
+**Fit to the stock**, **Open to stock** and the parallels, chuck and mod vise
+fits use that carried body too. When the first setup faced the top and the
+second one turns the part over, the vise stands under the faced side and the
+jaws close on what stands between them. If an operation of the earlier setup
+is out of date, the fit is refused by name: generate it first, or place the
+vise by position.
+
+A built-in vise in such a setup must stand at that stock. The part must lie
+on the vise floor, or on parallels that stand on the floor, and both jaws must
+touch it. If not, the Issues card says what is wrong and by how much, the
+Fixture check does not pass, and the post is held. There are two answers:
+
+- **Seat on the stock** moves the vise with its parallels and closes the
+  jaws, in one undo step. Nothing moves before you press it.
+- **Part hangs here** says that nothing carries the part and the jaws hold it
+  at this height, for example because you took the parallels out. It covers the
+  height only. When the stock, the jaws, the parallels or the vise change,
+  CamCraft asks again.
+
+A part that lies on a plate, a block or parallels without a vise must touch
+one of them. A clamp or a stop on the plate does not change that. The nest
+floor of a soft jaw counts too. CamCraft does not check yet what the fixtures
+stand on: when a vise or a block stands over a plate with a gap, the post tells
+you to check those heights.
+
+When the earlier setup cut the part free from its frame, only the piece with
+the part is held. The frame is still in the stock of the setup: give the setup
+its own stock to clamp where the frame stood. The seat of an imported vise is
+not checked, and the post says so. Compare the model with the machine and press
+**I checked the seat**: the line goes until the stock, a part or a fixture
+changes. A round bar that lies and was cut in an earlier setup has the same
+answer, because its round sides are known to about half a millimetre only. What
+is further off is held with its distance. MCP: `seat_fixture`.
+
 Soft jaws for op 2 are an accessory in the second setup. See
 [Setups](@/guide/set-up/setups.md).
 
@@ -160,7 +227,13 @@ Soft jaws for op 2 are an accessory in the second setup. See
 | A tool or holder reaches a fixture | the gate's problem line `<operation>: <hit>` naming the move and the struck steel | move the fixture, or change the toolpath or tool |
 | A fixture cannot be judged (an open mesh) | the fixture is judged by its bounding box, which errs toward a hit | repair the mesh, or accept the box |
 | Placed a fixture inside the part or stock | warning: the part "would sit inside the fixture", or the stock "would sink into the fixture" | re-place it or re-mate |
+| Posted with a fixture drawn in the part or in the uncut stock | fixture "is drawn inside" the part or the stock, with a point | put the fixture where it stands on the machine, or correct its size, the model or the stock |
+| Fixture of a later setup drawn in stock that an earlier setup can have cut | "not checked for steel inside the work", with the fixture and the stock | make sure that the fixture stands where the stock is cut away |
 | Chuck jaw inside a carried setup's stock | fixture "stands inside the stock carried from" the earlier setup | move the fixture |
+| A fixture is modelled over a gap | fixture "is modelled N mm over fixture ... and stands on nothing" | correct the heights, or press **Gap is right** in Issues |
+| Vise fitted before the earlier setup faced its seat side | "the stock that 'NAME' leaves starts N mm over its floor" | **Seat on the stock** on its row in Issues |
+| Changed the stock after you fitted the vise | "the stock starts N mm over the parallels", or "a jaw stands N mm off the stock" | **Seat on the stock** on its row in Issues |
+| Fit in a setup whose earlier operations are out of date | the stock that the earlier setup leaves "is not known" | generate that operation, then fit again |
 | G97 over the chuck's rating | "turns the work at N rpm (G97), over setup 'NAME''s workholding maximum of M rpm" | lower the tool's rpm, or state the chuck's real rating |
 | C-axis turning over the rating, or no C rate stated | "turns the work on the C axis ... over setup 'NAME''s workholding maximum", or "the machine states no C rate" | state the chuck's real rating or the machine's C rate |
 | Edited the opening of an imported fixture | "is not a built-in vise (an imported fixture has a fixed shape)" | model the opening you will use, or use a built-in vise |

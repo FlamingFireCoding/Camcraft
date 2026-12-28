@@ -153,7 +153,8 @@ fn the_stepdown_is_within_the_proof_on_the_part_and_on_every_floor() {
 /// Over the flatted bar each level is seated under its own law: a floor
 /// level on the station radials, the last level square to each flat (a
 /// seat under the other law refuses "a cut pose off the radial"), and a
-/// turn of the joined program past the letters' pole is cut there.
+/// turn of the joined program that ends on the letters' pole stops 1e-8 rad
+/// short of it (#8554), and a move that does not travel turns the rest.
 #[test]
 fn a_stepdown_over_the_flatted_bar_seats_each_level_under_its_own_law() {
     let st: &dyn Fn(f64, usize) -> Point3 = &stadium;
@@ -168,8 +169,8 @@ fn a_stepdown_over_the_flatted_bar_seats_each_level_under_its_own_law() {
             .unwrap_or_else(|e| panic!("{what}: the flatted bar's ladder: {e}"));
         let pose = |m: &camcraft_motion::cl::Move| m.axis.map(|a| p3(a[0], a[1], a[2])).expect("posed");
         let ang = |a: Point3, b: Point3| a.cross(b).dot(a.cross(b)).sqrt().atan2(a.dot(b));
-        let flips = path.moves.windows(2).filter(|w| w[1].from == w[1].to && pose(&w[1]).y.abs() > 1.0 - 1e-9 && (1e-13..1e-9).contains(&ang(pose(&w[0]), pose(&w[1])))).count();
-        assert!(flips > 0, "{what}: a turn past the letters' pole is cut there");
+        let flips = path.moves.windows(2).filter(|w| w[1].from == w[1].to && pose(&w[1]).y.abs() > 1.0 - 1e-9 && (0.9e-8..1.1e-8).contains(&ang(pose(&w[0]), pose(&w[1])))).count();
+        assert!(flips > 0, "{what}: a turn onto the letters' pole is cut there");
     }
 }
 

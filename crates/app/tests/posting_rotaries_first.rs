@@ -81,6 +81,16 @@ fn the_haas_post_turns_a_at_safe_z_before_each_first_xy_traverse() {
     turns_a_first("Haas VF-2 + HRT210", "Haas");
 }
 
+/// #8377: the two tests above once posted to one temp name. A folder now
+/// holds that name, and the check still posts into a folder of its own.
+#[test]
+fn the_rotaries_first_check_posts_to_a_file_that_no_other_test_names() {
+    let shared = std::env::temp_dir().join(format!("camcraft_3100_{}.nc", std::process::id()));
+    std::fs::create_dir_all(&shared).expect("hold the old shared name");
+    turns_a_first("Tormach 770MX + microARC 4", "Tormach PathPilot");
+    let _ = std::fs::remove_dir(&shared);
+}
+
 fn turns_a_first(machine: &str, post: &str) {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
@@ -102,9 +112,10 @@ fn turns_a_first(machine: &str, post: &str) {
         h.execute(&world, CreateOperation::new(&world, name, TOOL, SrcRef::Stock, slot(a)).expect(name));
         h.execute(&world, GenerateOperation::new(&world, name).expect("generate"));
     }
-    let out = std::env::temp_dir().join(format!("camcraft_3100_{}.nc", std::process::id()));
-    let posted = posting::post_setup(&world, &out).unwrap_or_else(|e| panic!("posts on the {machine}: {e}"));
-    let _ = std::fs::remove_file(&out);
+    // #8377: a folder of this call's own; two tests of one process call this.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let posted = posting::post_setup(&world, &dir.path().join("post.nc"))
+        .unwrap_or_else(|e| panic!("posts on the {machine}: {e}"));
     let sections: Vec<&str> = posted.program.split("(OPERATION: ").skip(1).collect();
     assert_eq!(sections.len(), 3, "{}", posted.program);
     for section in sections {
@@ -119,16 +130,22 @@ fn turns_a_first(machine: &str, post: &str) {
 
 #[test]
 fn grblhal_posts_a_generated_index_after_the_setup_states_its_swing_clearance() {
-    posts_a_generated_index("grblHAL 4-axis", "grblHAL");
+    posts_a_generated_index("grblHAL 4-axis", "grblHAL", "Z0");
 }
 
 /// #8076: the Grbl 1.1 post on its 4-axis machine, the same generated slot.
 #[test]
 fn grbl_posts_a_generated_index_after_the_setup_states_its_swing_clearance() {
-    posts_a_generated_index("Grbl 4-axis", "Grbl 1.1");
+    posts_a_generated_index("Grbl 4-axis", "Grbl 1.1", "Z0");
 }
 
-fn posts_a_generated_index(machine: &str, post: &str) {
+/// #8076 slice 4: the FluidNC post on its 4-axis machine, the same generated slot.
+#[test]
+fn fluidnc_posts_a_generated_index_after_the_setup_states_its_swing_clearance() {
+    posts_a_generated_index("FluidNC 4-axis", "FluidNC", "Z-1");
+}
+
+fn posts_a_generated_index(machine: &str, post: &str, safe_z: &str) {
     use camcraft_app::commands::SetSetupNoseToAxis;
 
     let world = camcraft_app::world::new_world();
@@ -156,6 +173,6 @@ fn posts_a_generated_index(machine: &str, post: &str) {
     h.execute(&world, SetSetupNoseToAxis::new(&world, "Setup1", Some(250.0)).expect("test setup measurement"));
     let posted = posting::post_setup(&world, &out).expect("verified setup posts");
     let _ = std::fs::remove_file(out);
-    assert!(posted.program.contains("G53 G0 Z0\nG0 A30\nG0 X"), "{}", posted.program);
+    assert!(posted.program.contains(&format!("G53 G0 {safe_z}\nG0 A30\nG0 X")), "{}", posted.program);
     assert!(posted.program.contains("G1 X") && posted.program.contains("F400"), "{}", posted.program);
 }

@@ -42,9 +42,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
-use crate::prefs_library::LibraryDisk;
+use crate::prefs_disk::{OnDisk, ThemeOnDisk};
 use crate::schema::{ColorVision, ThemeRef};
 
 pub use crate::prefs_library::LibraryPrefs;
@@ -105,6 +103,7 @@ pub struct ViewPrefs {
     /// #7549: the mouse mapping's id, as the UI crate names them. `None`:
     /// the default mapping. The UI crate checks the id when it reads it.
     pub mouse_mapping: Option<String>,
+    /// #7558: the mouse wheel settings of Settings > Navigation.
     pub wheel: WheelPrefs,
     /// #6721: after a linked model's file changes and is imported again,
     /// regenerate the operations that the update left Stale. Off by default.
@@ -117,6 +116,15 @@ pub struct ViewPrefs {
     /// #7534: "DEBUG Operation graph" - the hidden read-only stage graph pane.
     /// Off by default; the pane is not built while it is off.
     pub debug_op_graph: bool,
+    /// #853 Part 2: the interface language, a BCP 47 tag (`en`, `zh-CN` ...).
+    /// `None`: follow the system locale. A malformed tag is refused by name
+    /// and keeps the rest of the file. A deliberate pick sets
+    /// `language_pinned` and is written back; an environment override
+    /// (`CAMCRAFT_LANG`) never erases a stored tag.
+    pub language: Option<String>,
+    /// #853 Part 2: true when the person deliberately picked a language.
+    /// An unrelated save never clears it; an environment override never sets it.
+    pub language_pinned: bool,
 }
 
 impl Default for ViewPrefs {
@@ -141,75 +149,10 @@ impl Default for ViewPrefs {
             library: LibraryPrefs::default(),
             debug_v2_paths: false,
             debug_op_graph: false,
+            language: None,
+            language_pinned: false,
         }
     }
-}
-
-/// The theme as the file spells it: a built-in name or a path, never one
-/// string standing for both (the old project file's `ThemeDto` shape).
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum ThemeOnDisk {
-    Named(String),
-    File(String),
-}
-
-/// The file layout. Unknown keys are ignored so a newer build's file
-/// still reads; an absent key is that preference's default.
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OnDisk {
-    format: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    theme: Option<ThemeOnDisk>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    color_vision: Option<String>,
-    /// #889: written only when false (holders left out of an import).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    import_tool_holders: Option<bool>,
-    /// #1945: written only when true (offline-only AI chat).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    ai_offline_only: Option<bool>,
-    /// #1873: written only when set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    cadmpeg_path: Option<String>,
-    /// #5396: written only when set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    component_library_dir: Option<String>,
-    /// #2428: written only when false (update checks default to on).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    check_for_updates: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    show_start_tip: Option<bool>,
-    /// #7552: written only when false (reopen last project defaults to on).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reopen_last_project: Option<bool>,
-    /// #2428: written only when set (epoch seconds).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    last_update_check_utc: Option<serde_json::Value>,
-    /// #3812: written only when there is one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    external_mcp_servers: Option<serde_json::Value>,
-    /// #5892: written only when the person changed the toolbar.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    viewport_toolbar: Option<Vec<String>>,
-    /// #7549: written only when the person chose a mouse mapping.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    mouse_mapping: Option<String>,
-    #[serde(default, skip_serializing_if = "WheelPrefs::is_default")]
-    wheel: WheelPrefs,
-    /// #6721: written only when true (regenerate after a linked change).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    regenerate_linked_models: Option<bool>,
-    /// #6570: the libraries' marks; each key is written only when it holds one.
-    #[serde(flatten)]
-    library: LibraryDisk,
-    /// #7382: written only when true (the v2 path planner).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    debug_v2_paths: Option<bool>,
-    /// #7534: written only when true (the operation graph pane).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    debug_op_graph: Option<bool>,
 }
 
 fn vision_word(c: ColorVision) -> &'static str {
@@ -261,6 +204,8 @@ impl ViewPrefs {
             library: self.library.to_disk(),
             debug_v2_paths: self.debug_v2_paths.then_some(true),
             debug_op_graph: self.debug_op_graph.then_some(true),
+            language: self.language.clone(),
+            language_pinned: self.language_pinned.then_some(true),
         };
         serde_json::to_string_pretty(&disk).unwrap_or_else(|e| {
             tracing::warn!("preferences not serialised: {e}");
@@ -323,6 +268,15 @@ impl ViewPrefs {
                 }
             },
         };
+        // #853 Part 2: a malformed language tag is a status note, not an
+        // unreadable preferences file. The stated text is kept so the file is
+        // never silently rewritten; `camcraft_i18n::Lang::from_tag` then
+        // refuses an unknown tag when the language is applied.
+        if let Some(tag) = disk.language.as_deref()
+            && !is_bcp47_like(tag)
+        {
+            notes.push(format!("language '{tag}' is not a BCP 47 tag - following the system locale"));
+        }
         let external_mcp_servers_stated = disk.external_mcp_servers.filter(|v| !v.is_null());
         let external_mcp_servers = crate::prefs_mcp::from_value(external_mcp_servers_stated.clone(), &mut notes);
         Ok((
@@ -346,10 +300,24 @@ impl ViewPrefs {
                 library: LibraryPrefs::from_disk(disk.library),
                 debug_v2_paths: disk.debug_v2_paths == Some(true),
                 debug_op_graph: disk.debug_op_graph == Some(true),
+                language: disk.language.clone(),
+                language_pinned: disk.language_pinned == Some(true),
             },
             notes,
         ))
     }
+}
+
+/// A BCP 47 tag (or a POSIX locale with a codeset/modifier) contains only
+/// ASCII letters, digits and the tag separators; anything else is a malformed
+/// tag. The app layer keeps this syntax-only check so it needs no dependency
+/// on `camcraft-i18n`.
+fn is_bcp47_like(tag: &str) -> bool {
+    let tag = tag.trim();
+    !tag.is_empty()
+        && tag.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'@')
+        })
 }
 
 /// This process's preferences file, if a config folder resolves.
@@ -402,31 +370,4 @@ pub use crate::prefs_setups::{
     PanelSetups, SETUP_NAME_MAX, SETUPS_FILE_NAME, SETUPS_FORMAT, SavedSetup, load_setups,
     save_setups, setup_name, setups_path,
 };
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct WheelPrefs {
-    /// Flip the zoom direction of the wheel, pinch and drag zoom.
-    pub zoom_reverse: bool,
-    /// Zoom about the cursor (on) or the view centre (off).
-    pub zoom_to_cursor: bool,
-    /// Wheel notch multiplier, 0.25 to 4.0.
-    pub wheel_zoom_speed: f32,
-    /// Spread each wheel notch over later frames (on).
-    pub smooth_wheel_zoom: bool,
-}
-impl Default for WheelPrefs {
-    fn default() -> Self {
-        Self { zoom_reverse: false, zoom_to_cursor: true, wheel_zoom_speed: 1.0, smooth_wheel_zoom: true }
-    }
-}
-impl WheelPrefs {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-    pub fn clamped(self) -> Self {
-        Self { wheel_zoom_speed: clamp_wheel_speed(self.wheel_zoom_speed), ..self }
-    }
-}
-pub fn clamp_wheel_speed(speed: f32) -> f32 {
-    if speed.is_nan() { 1.0 } else { speed.clamp(0.25, 4.0) }
-}
+pub use crate::prefs_wheel::{WheelPrefs, clamp_wheel_speed};

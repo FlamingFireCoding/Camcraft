@@ -19,7 +19,9 @@ use crate::modeled_threads::ModeledThreads;
 use crate::operation::planner_choice::PlannerChoice;
 use crate::operation::ProbeResults;
 use crate::post_source::{PostRef, PostSource};
+use crate::fixture_clearance::FixtureClearanceThreshold;
 use crate::schema::*;
+use crate::stock_proposal::ProposedStock;
 
 /// How a copy made through the project file holds a component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,10 +147,12 @@ pub fn rows() -> Vec<Row> {
             e.entity_view(w).try_get::<&StockSourceOnly>(|v| format!("{v:?}"))
         }))),
         row!(StockMaterial, entity),
+        row!(ProposedStock, tag),
         row!(GeomPrintMemo, derived),
         row!(Wcs, tag),
         row!(Sketch, entity),
         row!(WcsFlip, entity),
+        row!(WcsStockAnchor, entity),
         row!(ToolDef, entity),
         row!(ToolPickerRevisions, session),
         row!(FirstTraverseCache, derived),
@@ -178,6 +182,7 @@ pub fn rows() -> Vec<Row> {
         row!(SetupDef, entity),
         row!(ActiveSetup, singleton),
         row!(FixtureDef, entity),
+        row!(FixtureClearanceThreshold, singleton),
         row!(ModeledThreads, entity),
         row!(PlannerChoice, SessionOnly, Some(PLANNER), None),
     ]

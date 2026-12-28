@@ -1,66 +1,107 @@
-//! #6549: the stock top a staged Face reads, over every place its final path cuts.
-//! Provenance: our own rule; the reading is #5641's remaining-stock maximum over a box.
+//! #6549: the stock top a staged Face reads, under every place its final path cuts.
+//! Provenance: our own rule; the reading is #5641's remaining-stock maximum over a
+//! region, read over the disc swept by the tool (the Minkowski sum of `Region::sweep`).
 
-use super::super::{GenError, Loop, Point2, Region};
+use super::super::{GenError, Point2, Region};
+use super::face_floor::{Floors, FLANK};
 use crate::cl::{MoveKind, Toolpath};
 
 /// How many times the Face is staged again before it refuses.
 const SETTLE_TRIES: usize = 4;
 
-/// The box of the facer's own (turned) region grown by twice the tool
-/// diameter, turned back: where the rows, their overrun and their turns
-/// stand. A run-on to air can leave it; [`settle`] reads that too.
-pub(in crate::operation) fn face_reach(laid: &Region, turn: f64, d: f64) -> Result<Region, GenError> {
-    let Some((lo, hi)) = laid.bounds() else { return Ok(Region::empty()) };
-    super::super::boundary_turn::turn_region(&rect(lo, hi, 2.0 * d)?, -turn)
+/// The chord tolerance (mm) of the arcs of the path when it is swept. A
+/// chord lies inside its arc by at most this, so the sweep radius grows by
+/// it too: the swept region never misses a place the tool reaches.
+const CHORD_TOL: f64 = 0.005;
+
+/// The facer's own (turned) region, turned back: where the first try reads
+/// the stock (#8152). Rows, overrun, turns and a run-on to air that leave
+/// it are read by [`settle`] over the path itself.
+pub(in crate::operation) fn face_seed(laid: &Region, turn: f64) -> Result<Region, GenError> {
+    super::super::boundary_turn::turn_region(laid, -turn)
 }
 
-fn rect(lo: Point2, hi: Point2, g: f64) -> Result<Region, GenError> {
-    let corners = vec![
-        Point2::new(lo.x - g, lo.y - g),
-        Point2::new(hi.x + g, lo.y - g),
-        Point2::new(hi.x + g, hi.y + g),
-        Point2::new(lo.x - g, hi.y + g),
-    ];
-    Ok(Region::new(vec![Loop::new(corners)?])?)
-}
-
-/// Where `path` can meet material, grown by `g`: the box of every move
-/// that is not a rapid, and of every rapid that goes down. `None` for a
-/// path with no such move.
-fn swept(path: &Toolpath, g: f64) -> Result<Option<Region>, GenError> {
-    let mut b: Option<(Point2, Point2)> = None;
+/// Where `path` can meet material: the disc of radius `r` swept along
+/// every move that is not a rapid, and along every rapid that goes down
+/// (#8152: the tool's own footprint, not a box round it, so stock that
+/// stands beside the path and that the tool never reaches is not read).
+/// `None` for a path with no such move.
+fn swept(path: &Toolpath, r: f64) -> Result<Option<Region>, GenError> {
+    let mut runs: Vec<Vec<Point2>> = Vec::new();
+    let mut last: Option<Point2> = None;
     for m in path.moves.iter().filter(|m| m.kind != MoveKind::Rapid || m.to.z < m.from.z) {
-        for p in [m.from, m.to] {
-            let (lo, hi) = b.get_or_insert((Point2::new(p.x, p.y), Point2::new(p.x, p.y)));
-            *lo = Point2::new(lo.x.min(p.x), lo.y.min(p.y));
-            *hi = Point2::new(hi.x.max(p.x), hi.y.max(p.y));
+        for (a, b) in m.chords(CHORD_TOL) {
+            match runs.last_mut() {
+                Some(run) if last == Some(a) => run.push(b),
+                _ => runs.push(vec![a, b]),
+            }
+            last = Some(b);
         }
     }
-    b.map(|(lo, hi)| rect(lo, hi, g)).transpose()
+    if runs.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Region::sweep(&runs, r + CHORD_TOL)?))
 }
 
 /// The staged Face (#6549 review): `face(top)` is the whole Face, run-on
 /// to air included, staged from stock top `top`. The first try reads the
-/// stock that earlier operations left over `reach` (`read`; `None` reads
-/// as the raw top `raw`). The stock is then read again over every place
-/// the final path cuts, grown by `grow`; when that stands higher, the Face
-/// is staged again from it. So no level bites deeper than the stepdown
-/// into stock that the earlier operations left beside the region.
+/// stock that earlier operations left over `seed` (`read`; `None` reads
+/// as the raw top `raw`). The stock is then read again under every place
+/// the final path cuts: the disc of the tool radius `r` swept along it;
+/// when that stands higher, the Face is staged again from it. So no level
+/// bites deeper than the stepdown into stock that the tool meets, and
+/// stock beside the path that the tool never meets refuses nothing (#8152).
+///
+/// When that refuses the Face and `floors` (the floors the cuts ahead
+/// cleared) are given, the Face is staged again from the floor under
+/// `seed`, and kept only when the floors prove every stock top under the
+/// final path that the grid read put over its top ([`Floors::proved`]).
+/// Otherwise the first refusal stands. A Face that the grid read stages
+/// keeps its path byte for byte.
 pub(in crate::operation) fn settle(
-    reach: &Region,
-    grow: f64,
+    seed: &Region,
+    r: f64,
     raw: Option<f64>,
     mut read: impl FnMut(&Region) -> Option<f64>,
+    floors: Option<&Floors>,
     mut face: impl FnMut(Option<f64>) -> Result<Toolpath, GenError>,
 ) -> Result<Toolpath, GenError> {
-    let mut top = read(reach).or(raw);
+    let refused = match stage(read(seed).or(raw), r, raw, &mut read, None, &mut face) {
+        Ok(path) => return Ok(path),
+        Err(e) => e,
+    };
+    let Some(floors) = floors else { return Err(refused) };
+    let first = match seed.offset(-FLANK).map(|inner| floors.under(&inner)) {
+        Ok(Ok(Some(z))) => read(seed).or(raw).map_or(z, |top| top.min(z)),
+        _ => return Err(refused),
+    };
+    let mut path = stage(Some(first), r, raw, &mut read, Some(floors), &mut face).map_err(|_| refused)?;
+    path.notes.push(crate::rest::ahead::FACE_FLOOR_NOTE.to_owned());
+    Ok(path)
+}
+
+/// [`settle`] from the stock top `top`, the floors read only by a retry.
+fn stage(
+    mut top: Option<f64>,
+    r: f64,
+    raw: Option<f64>,
+    read: &mut impl FnMut(&Region) -> Option<f64>,
+    floors: Option<&Floors>,
+    face: &mut impl FnMut(Option<f64>) -> Result<Toolpath, GenError>,
+) -> Result<Toolpath, GenError> {
     for _ in 0..SETTLE_TRIES {
         let path = face(top)?;
-        let Some(cut) = swept(&path, grow)? else { return Ok(path) };
-        let over = read(&cut.union(reach)?).or(raw);
+        let Some(cut) = swept(&path, r)? else { return Ok(path) };
+        let mut over = read(&cut).or(raw);
         if over.is_none() && top.is_some() {
             return Err(GenError::Invalid("Face cannot read the stock top under its entry run-on".into()));
+        }
+        if over > top
+            && let Some(f) = floors
+            && let Some(z) = f.proved(&path, r, raw, read)?
+        {
+            over = over.map(|o| o.min(z));
         }
         // `None` (no stock top known) is the lowest: a known top restages.
         if over <= top {

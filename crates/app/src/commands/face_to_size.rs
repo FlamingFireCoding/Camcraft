@@ -191,6 +191,8 @@ impl FaceToSizeSpec {
 pub struct FaceToSize {
     operation: String,
     stock_set: bool,
+    /// #8281: the posted words of the origins its new box held fixed.
+    origins_fixed: Vec<String>,
     batch: BatchCommand,
 }
 
@@ -240,15 +242,18 @@ fn check_numbers(s: &FaceToSizeSpec) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The tool must be a document tool at least as wide as the stepover:
-/// a wider stepover leaves ribs standing between the rows.
+/// The tool must be a document tool that clears the stepover in one row
+/// (the Face's own limit, #8127): a wider one leaves ribs between the rows.
 fn check_tool(world: &World, s: &FaceToSizeSpec) -> Result<(), CommandError> {
     let entity = model::find_by_name(world, &s.tool).ok_or_else(|| CommandError::NotFound(s.tool.clone()))?;
     let tool = model::tool_of(world, &entity).ok_or_else(|| invalid(format!("'{}' is not a tool", s.tool)))?;
-    if s.stepover > tool.diameter {
+    let limit = tool.face_width();
+    if s.stepover > limit + 1e-9 {
         return Err(invalid(format!(
-            "the stepover {} is wider than the tool '{}' ({} mm): ribs would stand between the rows",
-            s.stepover, s.tool, tool.diameter
+            "the stepover {} is wider than the tool '{}' clears in one row ({:.3} mm): ribs would stand between the rows",
+            s.stepover,
+            s.tool,
+            camcraft_motion::machining2d::stated_reach(limit)
         )));
     }
     Ok(())
@@ -261,7 +266,7 @@ fn op_name(world: &World, asked: Option<&str>) -> String {
     }
     (1..)
         .map(|i| if i == 1 { DEFAULT_NAME.to_owned() } else { format!("{DEFAULT_NAME} {i}") })
-        .find(|n| model::name_is_free(world, n))
+        .find(|n| crate::row_names::is_free(world, n))
         .unwrap_or_else(|| DEFAULT_NAME.to_owned())
 }
 
@@ -333,7 +338,8 @@ impl FaceToSize {
                 let (cx, cy) = model::stock_world_aabb_for(world, setup.as_deref())
                     .map_or((zero[0], zero[1]), |b| ((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0));
                 let at = Location { pos: crate::geometry::Point3 { x: cx, y: cy, z: top - dz }, ..Location::default() };
-                Some(SetStock::new(world, StockShape::Box { dx, dy, dz }, at)?)
+                // #8281: an anchored origin keeps its Z, so program Z holds.
+                Some(SetStock::new(world, StockShape::Box { dx, dy, dz }, at)?.holding_program_z(world)?)
             }
             None => {
                 let b = model::stock_world_aabb_for(world, setup.as_deref()).ok_or_else(|| {
@@ -354,12 +360,14 @@ impl FaceToSize {
         }
         let op = op?;
         let stock_set = stock.is_some();
+        let fixed = stock.iter().flat_map(|s| s.origin_follow().fixed().map(|w| crate::wcs_stock_anchor::posted_word(world, w)));
+        let origins_fixed = fixed.collect();
         let mut steps: Vec<Box<dyn Command>> = Vec::with_capacity(2);
         if let Some(s) = stock {
             steps.push(Box::new(s));
         }
         steps.push(Box::new(op));
-        Ok(Self { operation: name, stock_set, batch: BatchCommand::new("Face to size", steps) })
+        Ok(Self { operation: name, stock_set, origins_fixed, batch: BatchCommand::new("Face to size", steps) })
     }
 
     /// The operation this step creates.
@@ -372,6 +380,12 @@ impl FaceToSize {
     #[must_use]
     pub fn stock_set(&self) -> bool {
         self.stock_set
+    }
+
+    /// The origins anchored on the stock that stay where they are (#8281).
+    #[must_use]
+    pub fn origins_fixed(&self) -> &[String] {
+        &self.origins_fixed
     }
 }
 

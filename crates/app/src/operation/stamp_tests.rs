@@ -219,7 +219,7 @@ fn the_5766_salt_moves_an_upright_drill_stamp_only() {
     let drill = |cross: Vec<CrossHole>| OpParams::Drill {
         clearance_z: Height::fixed(60.0), retract_z: None, top_z: Height::fixed(30.0), bottom_z: None,
         cycle: CycleChoice::Drill, peck: 0.0, dwell: 0.0, feed: 300.0, plunge_feed: 90.0,
-        holes: vec![], cross, break_through: None, break_through_from: Default::default(), picks: Default::default(),
+        holes: vec![], cross, break_through: None, break_through_from: Default::default(), picks: Default::default(), deep_peck: None,
     };
     let cross = vec![CrossHole { origin: Point3::new(10.0, 0.0, 0.0), dir: Point3::new(-1.0, 0.0, 0.0), radius: 2.0, entry_d: 0.0, floor_d: -6.0, through: false }];
     let face = OpParams::Face {
@@ -285,8 +285,12 @@ fn closed_chamfer_fixture_stamps_separate_sketch_law_at_version_two() {
         let entity = crate::model::find_by_name(&world, "Break").expect("saved operation");
         let op = crate::model::operation_of(&world, &entity).expect("operation");
         let saved = op.stamp.expect("fixture retains its published stamp");
-        let at_two = stamp_at(&world, &op.tool, &op.src, &op.params, "Break", op.setup.as_deref(), 2)
-            .expect("fixture inputs digest at their saved generator version");
+        // The scoped salts of #9000 and #9318 came later than these files, as a version bump does.
+        let skip = [&crate::operation::stamp_9000::SKIP_WIDE_BAND_SALT, &crate::operation::stamp_9318::SKIP_THIN_CORE_SALT];
+        skip.iter().for_each(|s| s.with(|c| c.set(true)));
+        let at_two = stamp_at(&world, &op.tool, &op.src, &op.params, "Break", op.setup.as_deref(), 2);
+        skip.iter().for_each(|s| s.with(|c| c.set(false)));
+        let at_two = at_two.expect("fixture inputs digest at their saved generator version");
         if sketch {
             assert_ne!(at_two, saved, "{file}: the sketch law itself moves the saved stamp");
         } else {
