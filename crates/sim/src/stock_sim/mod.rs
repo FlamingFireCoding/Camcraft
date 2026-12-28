@@ -65,6 +65,7 @@ mod arc_true;
 // #6555: the stock at the start of one operation, and the first-level law.
 mod at_start;
 mod at_start_level;
+mod swept_top;
 mod backend;
 mod backend_build;
 mod backend_edit;
@@ -85,7 +86,10 @@ mod carry_cut;
 mod cut_reach_index;
 // #5435: what a carried body held before a turn bounds what it holds after.
 mod carry_memory;
+// #9319: a body that meets itself when it is moved is one part.
+pub mod carry_overlap;
 mod carry_profile;
+mod carry_round_cut;
 mod carry_capsule;
 // #874: the side-on quarter turns.
 mod carry_side;
@@ -97,6 +101,7 @@ mod columns;
 mod cut;
 mod dexel;
 mod laid_cylinder;
+mod laid_outline;
 mod dexel_ball;
 mod dexel_arc;
 // #541: the sinker electrode's box atom.
@@ -105,6 +110,8 @@ mod dexel_bull;
 mod dexel_tip;
 // #1152: the sinker body electrode's outline atom.
 mod dexel_outline;
+mod declared_gaps;
+mod declared_layers;
 mod deviate;
 // #7192: how far a convicted gouge reaches into the part.
 mod overcut;
@@ -182,6 +189,10 @@ mod scan_reach;
 mod scan_turned;
 // #6224: the sure cut, a column grid that bounds each whole cell from above.
 mod sure;
+mod lay; // #9212
+// #9175: the stock that stands beside the own block of a setup.
+mod standing_rim;
+mod standing_rim_shape;
 mod taper_tip;
 mod tiles;
 mod wall_slack;
@@ -201,13 +212,18 @@ pub use carry_side::{CarryTurn, SideTurn, FIELD_SIDE_CARRY_REFUSAL};
 pub use carry_tilt::{TiltTurn, FIELD_TILT_CARRY_REFUSAL};
 pub use at_start::{first_level_top, region_top, ProgramAhead, StockAtStart};
 pub use at_start_level::{LevelTop, Unproven, STOCK_AT_START_NOTE};
+pub use swept_top::{swept_top, Capsule, SweptTop};
 pub use columns::Columns;
 pub use partial::{clamp_frac, partial_move, PartialCut};
 pub use cut::{auto_cell, first_posed, simulate, SimOp, POSED_REFUSAL};
 pub(crate) use cut::{check_ops, subtract_moves};
+pub use standing_rim::{Rim, RimMet, RimPass, RimTool};
+pub use standing_rim_shape::OwnBlock;
 pub use sure::{cap_finite_top, simulate_sure, sure_box_top, sure_top};
+pub use declared_gaps::DeclaredGaps;
 pub use deviate::{color_classes, deviate, off_part, Deviation, OffPart, DEV_TOL, ProgramSim, SimSurface};
 pub use dexel::{reach, Dexel};
+pub use laid_outline::LaidBar;
 pub use taper_tip::{TaperTip, FIELD_TIP_REFUSAL};
 pub use overcut::{overcut, Overcut};
 pub use dexel_box::{simulate_box, BOX_ARC_REFUSAL};
@@ -241,6 +257,7 @@ pub use field_lathe::{LatheAxis, MERIDIAN_TOL};
 pub use lathe_plan::LathePlan;
 pub use rotary_slice::{rotary_pose_tol, simulate_rotary_slice};
 pub use field_rotary::{rotary_chords, rotary_chords_law, ChordLaw, RotaryChordStats, MAX_SUBCHORDS, ROTARY_COLUMN_REFUSAL};
+pub(crate) use gouge::dist_pt_tri;
 pub use gouge::dist_seg_tri;
 pub use kernel::{cells_across, measure, part_surface, StockError, StockReport};
 pub use preview::{preview, Preview, PreviewCamera};

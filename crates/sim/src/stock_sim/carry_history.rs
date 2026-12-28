@@ -62,6 +62,11 @@ pub(super) struct History {
     pub(super) entry: Option<Arc<History>>,
     /// XY reach index of `cuts`. Empty after a clone and after each change of `cuts`.
     pub(super) reach_cache: ReachCache,
+    /// A same-setup prior keeps no cut records (#8212): its grid tiles carry
+    /// the result of each cut. A history without records answers no exact
+    /// read - it acts as no history, and the readers fall back to the column
+    /// tops. `add_ops` still runs every refusal, but stores no cut.
+    pub(super) record: bool,
 }
 
 impl History {
@@ -80,6 +85,7 @@ impl History {
             side_hull: false,
             entry: None,
             reach_cache: ReachCache::default(),
+            record: true,
         }
     }
 
@@ -98,7 +104,17 @@ impl History {
             side_hull: false,
             entry: None,
             reach_cache: ReachCache::default(),
+            record: true,
         }
+    }
+
+    /// True only while this history is still recording and has neither
+    /// cuts, clips nor an active carry state: a grid whose records were
+    /// dropped (#8212) has an empty `cuts` list even after cuts, so it
+    /// is never treated as uncut.
+    #[must_use]
+    pub(super) fn is_uncut(&self) -> bool {
+        self.record && !self.active && self.cuts.is_empty() && self.clips.is_empty()
     }
 
     pub(super) fn add_ops(&mut self, ops: &[SimOp]) -> Result<(), String> {
@@ -122,6 +138,11 @@ impl History {
                 let length = (m.to.x - m.from.x).hypot(m.to.y - m.from.y).hypot(m.to.z - m.from.z);
                 if !(op.radius * op.radius).is_finite() || !(length * length).is_finite() {
                     return Err("exact side-on carry tool coordinates exceed finite geometric arithmetic".into());
+                }
+                // A record-free prior (#8212) validates each move and stores
+                // nothing: its tiles already carry the cut result.
+                if !self.record {
+                    continue;
                 }
                 let profile = Arc::new(Profile::new(op, *m, chord_tol));
                 if let Some(cot) = op.cone {
@@ -277,5 +298,49 @@ impl History {
             }
         }
         Ok(spans)
+    }
+
+    /// Attach `mesh` (`mlo..=mhi`) to `prior` without discarding recorded cuts,
+    /// clips or a `!record` state (#9266).
+    pub(super) fn attach_mesh(
+        prior: Option<std::sync::Arc<Self>>,
+        mlo: Point3,
+        mhi: Point3,
+        cell: f64,
+        mesh: std::sync::Arc<crate::fixture_mesh::FixtureMesh>,
+    ) -> Self {
+        let intersect = |h: &Self| {
+            (
+                Point3::new(
+                    h.lo.x.max(mlo.x),
+                    h.lo.y.max(mlo.y),
+                    if h.lo.z.is_finite() { h.lo.z.max(mlo.z) } else { mlo.z },
+                ),
+                Point3::new(h.hi.x.min(mhi.x), h.hi.y.min(mhi.y), h.hi.z.min(mhi.z)),
+            )
+        };
+        match prior {
+            Some(arc) if arc.is_uncut() => {
+                let (lo, hi) = intersect(&arc);
+                Self::with_mesh(lo, hi, cell, mesh)
+            }
+            Some(arc)
+                if arc.record
+                    && arc.frame.is_identity()
+                    && !arc.active
+                    && arc.cylinder.is_none()
+                    && arc.laid.is_none() =>
+            {
+                let (lo, hi) = intersect(&arc);
+                let mut h = std::sync::Arc::try_unwrap(arc).unwrap_or_else(|a| (*a).clone());
+                h.lo = lo;
+                h.hi = hi;
+                h.cell = cell;
+                h.mesh = Some(mesh);
+                h
+            }
+            Some(_) => Self { record: false, ..Self::with_mesh(mlo, mhi, cell, mesh) },
+            None => Self::with_mesh(mlo, mhi, cell, mesh),
+        }
     }
 }

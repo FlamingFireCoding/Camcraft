@@ -52,6 +52,21 @@ fn over_item(t: &Toolpath, x: f64, y: f64) -> usize {
     t.moves.iter().filter(|m| comes(m)).count()
 }
 
+/// #8658: the extra pass's helix (radius 10 mm) leaves a sloped floor, and
+/// the next level's helix must not cut under it deeper than a stepdown:
+/// at plunge heights 0 to 3 mm. The box at each place is
+/// pinned below (some places keep main's helix, #8807).
+#[test]
+fn the_helix_after_an_extra_pass_cuts_one_stepdown() {
+    for plunge_height in [0.0, 1.0, 2.0, 3.0] {
+        let mut p = params(Entry3D::Helix, Lead::Linear { length: 3.0 }, Link::Clearance);
+        p.helix_radius = 10.0;
+        p.links.approach.plunge_height = plunge_height;
+        let t = contour_avoid(&square(20.0), &p, &item(-11.0, -10.0, -5.0)).expect("the input of issue #8658");
+        assert_safe(&t, STEP, &format!("plunge height {plunge_height}"));
+    }
+}
+
 /// The issue's case where the pass has gone on from its orbit to the
 /// lead-in before the turn: the flat turn once flew back over the box
 /// to the orbit (two more crossings than main, #8807's review). Now it

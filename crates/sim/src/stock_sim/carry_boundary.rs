@@ -118,6 +118,13 @@ impl Body {
         self.dex.history.is_some()
     }
 
+    /// Whether the columns are only a hull of the stock: no history, or a side-on turn
+    /// that was not read exactly (a stock mesh, or past the budget of the read).
+    #[must_use]
+    pub fn is_hull(&self) -> bool {
+        self.dex.history.as_ref().is_none_or(|h| h.side_hull && !h.active)
+    }
+
     /// Whether grid column `k` needs continuous history rather than the
     /// rasterized column (for open-mesh/cylinder stocks, padded edge
     /// columns, or side turns including the budget fallback).
@@ -139,12 +146,13 @@ impl Body {
     }
 
     /// Material Z intervals at `(x, y)` in the current frame, reading
-    /// continuous history when retained.
+    /// continuous history when retained. A record-free prior (#8212)
+    /// keeps no receipts: it acts as no history, and the columns answer.
     ///
     /// # Errors
     /// Continuous history ray errors or exhausted budgets.
     pub fn continuous_spans_at(&self, x: f64, y: f64) -> Result<Vec<(f64, f64)>, String> {
-        if let Some(h) = &self.dex.history {
+        if let Some(h) = self.dex.history.as_ref().filter(|h| h.record) {
             return h.spans(x, y);
         }
         Ok(match self.dex.col(Point2::new(x, y)) {
@@ -329,9 +337,11 @@ impl Body {
             if chi.x < x.0 - xy_tol || clo.x > x.1 + xy_tol || chi.y < y.0 - xy_tol || clo.y > y.1 + xy_tol || chi.z <= active_z.0 || clo.z >= active_z.1 {
                 continue;
             }
-            match cut_effect(cut, x, y, active_z, xy_tol, z_tol, &offsets) {
+            let effect = cut_effect(cut, x, y, active_z, xy_tol, z_tol, &offsets);
+            straddles |= matches!(effect, CutRegion::RemovesOver(..));
+            match effect {
                 CutRegion::RemovesAll => return RegionStock::Empty,
-                CutRegion::UniformRemove(u0, u1) => {
+                CutRegion::UniformRemove(u0, u1) | CutRegion::RemovesOver(u0, u1) => {
                     spans = subtract_span(&spans, u0, u1);
                     (max_reach, active_z) = span_z_overlap(&spans, z_keep);
                     if max_reach <= z_tol {

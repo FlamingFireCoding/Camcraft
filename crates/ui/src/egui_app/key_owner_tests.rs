@@ -7,6 +7,8 @@
 //!
 //! Gate map: covers ui::egui_app::panes::key_owner.
 
+use std::path::PathBuf;
+
 use egui::{Event, Key, Modifiers, Vec2};
 
 use camcraft_app::commands::ImportModel;
@@ -16,7 +18,7 @@ use camcraft_app::machine_modes::SwitchFindings;
 use camcraft_app::model;
 
 use crate::egui_app::test_harness::Harness;
-use crate::state::{CommandKind, DxfSource, DxfUnitsPrompt, State};
+use crate::state::{CommandKind, DxfSource, DxfUnitsPrompt, State, StepUnitsAsk};
 
 /// One model, imported and selected, as a Browser click leaves it.
 fn with_block() -> State {
@@ -89,6 +91,42 @@ fn delete_with_no_window_open_still_deletes_the_selection() {
     assert!(!has_block(harness.state()), "Delete with no window on top deletes the selected model");
 }
 
+// #8747: the two prompts the shell tracks in `kit_prompt` but `HOLDERS` did
+// not list held the scene keys behind them like every holder window.
+#[test]
+fn delete_with_the_step_units_prompt_open_keeps_the_model_behind_it() {
+    let mut state = with_block();
+    state.step_units_ask = Some(StepUnitsAsk { path: PathBuf::from("part.step"), as_fixture: None });
+    assert!(state.step_units_ask.is_some(), "the STEP units prompt opens");
+
+    let harness = press_delete(state);
+    let st = harness.state();
+    assert!(has_block(st), "Delete behind the STEP units prompt removed Block");
+    assert!(st.step_units_ask.is_some(), "the prompt stays open");
+    let status = st.status.to_string();
+    assert!(
+        status.contains("Del did nothing") && status.contains("STEP units"),
+        "the held key says why on the status line: {status}"
+    );
+}
+
+#[test]
+fn delete_with_the_overwrite_prompt_open_keeps_the_model_behind_it() {
+    let mut state = with_block();
+    state.save_guard.held = Some(PathBuf::from("part.camproj"));
+    assert!(state.save_guard.held.is_some(), "the Overwrite prompt opens");
+
+    let harness = press_delete(state);
+    let st = harness.state();
+    assert!(has_block(st), "Delete behind the Overwrite prompt removed Block");
+    assert!(st.save_guard.held.is_some(), "the prompt stays open");
+    let status = st.status.to_string();
+    assert!(
+        status.contains("Del did nothing") && status.contains("Overwrite"),
+        "the held key says why on the status line: {status}"
+    );
+}
+
 #[test]
 fn ctrl_s_still_queues_save_with_the_tool_library_open() {
     let mut state = with_block();
@@ -101,13 +139,12 @@ fn ctrl_s_still_queues_save_with_the_tool_library_open() {
 }
 
 /// A holder title and how its window opens in a test.
-type Opener = (&'static str, fn(&mut State));
+pub(crate) type Opener = (&'static str, fn(&mut State));
 
 /// How each holder window opens in a test, by its title in `HOLDERS`.
-const OPENERS: [Opener; 14] = [
+pub(crate) const OPENERS: [Opener; 13] = [
     ("Tool library", |s| s.open_tool_library()),
     ("Tool shape", |s| s.tool_shape_editor = Some("Block".into())),
-    ("New tool", |s| s.guided_tool = Some(crate::state::guided_tool::GuidedTool::new(s))),
     ("Fixture library", |s| s.open_profile_fixture_dialog("Setup1".into())),
     ("Machine editor", |s| {
         s.machine_editor = Some(crate::egui_app::machine_editor::MachineEditor {

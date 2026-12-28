@@ -22,6 +22,9 @@ pub(super) struct Gated {
     pub records: Vec<cnc::Record>,
     pub not_judged: Option<String>,
     pub setup: Option<String>,
+    /// #8467: the fixtures the real faces judged and the post accepted,
+    /// as warning text for the post's warning channel.
+    pub mesh_judged: Vec<String>,
 }
 
 /// The gate of a single-file post through the script `cps` (`label`
@@ -71,8 +74,7 @@ pub(super) fn gate(
     // word from different placements refuse here - per-op files are exempt.
     // An options error is the post's to name; here it reads as not indexed.
     let setup = mount.setups.first().cloned().or_else(|| crate::setup::active(world));
-    let indexed = super::program_options_for_script(world, cps, Some(post.unwrap_or(&mount.post)), setup.as_deref(), extra)
-        .is_ok_and(|o| o.get("trunnionSetups").and_then(Value::as_str) == Some("index"));
+    let indexed = indexes(world, cps, post.unwrap_or(&mount.post), setup.as_deref(), extra);
     report.add(K::SharedOffsetWord, wcs_slot::shared_word_problems(world, indexed));
     if !report.problems.is_empty() {
         return Err(Refusal::by_gate("post blocked", &report));
@@ -80,7 +82,17 @@ pub(super) fn gate(
     camcraft_post::watch::enter(camcraft_post::watch::Stage::Mount { at: 1, of: 1 })?; // #7054
     // #5769: the live first-traverse recheck reads the order of THIS script.
     let records = prepared.build_joined(world, &|_| Some(cps.to_owned()))?;
-    Ok(Gated { mount, records, not_judged: report.not_judged, setup })
+    // #8467: the mesh-judged warnings of the accepted post ride the gate's
+    // own run - one scan, no second history read.
+    let mesh_judged = crate::posting_mesh_judged::texts(world, &report, &mount.setups);
+    Ok(Gated { mount, records, not_judged: report.not_judged, setup, mesh_judged })
+}
+
+/// Whether the post indexes a trunnion to each setup, so that one work
+/// offset serves the turned setups (module header of `wcs_slot`).
+pub(super) fn indexes(world: &World, cps: &str, post: &PostRef, setup: Option<&str>, extra: Option<&BTreeMap<String, OptionValue>>) -> bool {
+    super::program_options_for_script(world, cps, Some(post), setup, extra)
+        .is_ok_and(|o| o.get("trunnionSetups").and_then(Value::as_str) == Some("index"))
 }
 
 /// #7054: the setups that disagree on the program-wide post options,

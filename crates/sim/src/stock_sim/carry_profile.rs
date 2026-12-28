@@ -22,6 +22,13 @@ impl Profile {
         !self.ball && self.cone.is_none() && self.corner.is_none()
     }
 
+    /// The corner radius of a bull or ball mill; `None` for each other cutter, and for a
+    /// corner larger than the cutter.
+    pub(super) fn round_corner(&self) -> Option<f64> {
+        let corner = self.corner.or(self.ball.then_some(self.radius))?;
+        (self.cone.is_none() && corner > 0.0 && corner <= self.radius).then_some(corner)
+    }
+
     pub(super) fn straight_flat(&self) -> bool {
         self.motion.arc.is_none() && self.flat_endmill()
     }

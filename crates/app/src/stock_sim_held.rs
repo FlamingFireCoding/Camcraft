@@ -183,6 +183,19 @@ pub(crate) fn first_carried(world: &World, setup: Option<&str>, min_r: f64) -> R
     first_held(world, setup, min_r)?.into_carried(world, setup)
 }
 
+/// Initial held stock for a walk that may cross setups: a model stock begins
+/// mesh-backed so cuts before the first carry record into its history like
+/// box and cylinder stocks do (#9266).
+pub(crate) fn first_held_for_carry(world: &World, setup: Option<&str>, min_r: f64) -> Result<Held, String> {
+    if matches!(
+        crate::setup::stock_entity(world, setup).and_then(|e| crate::model::stock_def_of(world, &e)),
+        Some(crate::stock::StockShape::FromModel { .. })
+    ) {
+        return first_carried(world, setup, min_r).map(Held::Carried);
+    }
+    first_held(world, setup, min_r)
+}
+
 /// What a sinker electrode sweeps: its face's half sizes (the box atom,
 /// #541) or, when the tool states one, its outline about the burn point
 /// (the outline atom, #1152), and the condition's spark gap.

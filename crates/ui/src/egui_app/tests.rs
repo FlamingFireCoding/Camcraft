@@ -109,7 +109,7 @@ mod stock_fit_sides;
 mod raw_stock_row;
 mod layout;
 mod pane_fold;
-mod operation_state; mod adaptive_fallback_notes;
+mod operation_state; mod adaptive_fallback_notes; mod suppressed_state;
 mod fold_card;
 mod fold_shots;
 mod rest_adaptive_shots;
@@ -198,7 +198,7 @@ mod page_layout_setup;
 mod pocket_climb;
 // #4601: Contour Feeds -> Climb milling through the kit checkbox.
 mod contour_climb;
-mod contour_page;
+mod contour_page; mod op_page_edits;
 mod page_layout_contour;
 // #7195: the Engrave page with its text form open.
 mod page_layout_engrave;
@@ -242,7 +242,7 @@ mod tool_library_indexable;
 mod tool_library_holders_ui;
 // #4338 (U12 of #3663): the holder search and the holder form.
 mod tool_library_holder_form;
-mod tool_library_holder_rail;
+mod tool_library_whole;
 // #4455: the holder form's largest diameter and an Apply with no edit.
 mod tool_library_holder_largest;
 // #4389: the Holders page's holder files.
@@ -388,7 +388,6 @@ mod tool_undercut;
 // #2397: the new-tool flow in Properties and the shape window it opens.
 mod tool_shape_window;
 mod tool_shape_size;
-mod guided_tool;
 // #441: the Theme ribbon door; the Stock page shows stock only.
 mod theme_door;
 mod recent_door;
@@ -410,6 +409,7 @@ mod browser_kit_menus;
 // library window is the tools' one door (open, edit, delete).
 mod browser_tool_rows;
 mod model_groups;
+mod model_group_transform;
 mod model_groups_picker;
 // #1450: a model file dropped on the window.
 mod file_drop;
@@ -437,12 +437,12 @@ mod two_point_marks;
 // #979: the viewport box select.
 mod box_select;
 mod edge_click_modifiers;
-mod first_ctrl_click;
+mod first_ctrl_click; mod left_page_names;
 // #1104: the Setups page lists setups only.
 mod setups_declutter;
 // #870: the WCS page's footer and its origin in words.
 mod wcs_footer;
-// #8276: the Stock page's footer and draft reset on close.
+// #8276: a stock edit lands when the page is left, and a gone stock resets the draft.
 mod stock_footer;
 // #1206: each setup's own Machine and Post pages pick its own mount.
 mod setup_mount_pages;
@@ -456,6 +456,7 @@ mod ribbon_accesskit;
 mod ribbon_fold;
 mod ribbon_search;
 mod ribbon_tabs;
+mod ribbon_pins; // the pins of the mutation runs of the one-row ribbon
 // #4484: the one command table, the menu bar and its layout test.
 mod command_table;
 // #3393: saved cut recipes on the operation menus.
@@ -465,6 +466,7 @@ mod menu_set;
 mod menu_shots;
 // #5959: each kind of app bar menu row, and the title hover switch.
 mod menu_acts;
+mod menu_ways; // the bar without the five menus: each command keeps another way in
 // #5232: the kit's application bar, its document tab and quick actions.
 mod app_bar;
 mod app_bar_caption;
@@ -504,8 +506,8 @@ struct ShellUi {
 }
 
 impl ShellUi {
-    /// The birth `Shell::new` has since M-d: a plain empty document, no
-    /// seed, no startup command - the window's real shape, rendered.
+    /// An empty document that names no setup: the shape of an older project,
+    /// and what a script makes. No seed, no startup command.
     fn blank() -> Self {
         let mut state = State::new();
         // #2358: the Setup page lists the user machines folder too; a
@@ -595,13 +597,11 @@ fn shell_harness() -> Harness<'static, ShellUi> {
         .build_ui_state(frame, ShellUi::seeded())
 }
 
-/// #5500: a 1024-point shell on its 2D tab, where the tab is too narrow
-/// for every kind (#5889: the Create group's label opens all of them).
-fn narrow_2d_harness(sh: ShellUi) -> Harness<'static, ShellUi> {
+/// A 1024-point shell, where the 2D family has no room for every kind
+/// (#5889: the group's label opens all of them).
+fn narrow_harness(sh: ShellUi) -> Harness<'static, ShellUi> {
     let mut h = Harness::builder().with_size(Vec2::new(1024.0, 720.0)).build_ui_state(frame, sh);
     h.run();
-    panes::select_tab(&mut h.state_mut().state, crate::ribbon_tabs::WorkTab::Ops(camcraft_app::operation::Section::Mill2D));
-    h.run_steps(2);
     h
 }
 
@@ -879,7 +879,7 @@ fn file_ops_round_trip_through_commands() {
         st.status
     );
     assert!(!st.history.can_undo(), "New must retire the timeline");
-    assert_eq!(st.status, "new document");
+    assert!(st.status.starts_with("new document"), "{}", st.status);
     assert_eq!(st.project_path, None);
     assert_eq!(st.window_title(), "CamCraft - Untitled");
 
@@ -917,8 +917,6 @@ fn post_cell_queues_and_the_file_arm_runs_the_gate() {
         .with_size(Vec2::new(1280.0, 720.0))
         .build_ui_state(frame_undrained, ShellUi::seeded());
     harness.run();
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Post);
-    harness.run_steps(2);
     harness
         .get_by_role_and_label(egui::accesskit::Role::Button, "Post")
         .click();
@@ -1103,7 +1101,7 @@ fn drag_and_type_edit_the_same_staged_number() {
     // helper still pins the DragValue by its field label's row, and the
     // scroll brings it on screen before measuring.
     let st = &mut harness.state_mut().state; // #5502: open only the Passes group
-    st.op_groups.show_only(camcraft_app::operation::OpType::Contour, super::op_tabs::SEC_PASSES);
+    (st.op_tab, _) = (super::op_tabs::SEC_PASSES, st.op_groups.show_only(camcraft_app::operation::OpType::Contour, super::op_tabs::SEC_PASSES));
     harness.run();
     harness.get_by_label("Stock to leave").scroll_to_me();
     harness.run();
@@ -1205,7 +1203,7 @@ fn drag_and_type_edit_the_same_staged_number() {
 /// `every_registry_kind_gets_its_tab_bar`.
 #[test]
 fn every_field_lives_on_exactly_one_section() {
-    let mut harness = shell_harness();
+    let mut harness = shell_harness(); crate::egui_app::op_page::advanced::open_all(&harness.ctx); // a row behind "Advanced" is on its tab too
     let all = super::op_tabs::SECTIONS;
     // Kind order == KindInfo::ALL table order == the ribbon's TYPES;
     // `retype` points at the app's retype law, which both doors run (#6882).
@@ -1551,9 +1549,10 @@ fn every_field_lives_on_exactly_one_section() {
 fn tab_click_navigates_and_queues_nothing() {
     let mut harness = shell_harness();
     harness.run();
-    // #5502: the Contour draws fold groups; the tab bar is a Pocket's.
+    // #5502: the kinds of the page table draw fold groups; the tab bar is a Multi-Axis Rough's.
+    let at = |label: &str| camcraft_app::operation::KindInfo::ALL.iter().position(|k| k.label == label).unwrap_or_default();
     let cur = harness.state().state.op_ui.params.clone();
-    harness.state_mut().state.op_ui.params = crate::operations::retype(&cur, 2);
+    harness.state_mut().state.op_ui.params = crate::operations::retype(&cur, at("Multi-Axis Rough"));
     harness.run();
     assert!(harness.query_by_label("Click selects:").is_some(), "Geometry opens by default");
     assert!(harness.query_by_label("Clearance Z").is_none(), "Heights waits behind its tab");
@@ -1573,16 +1572,16 @@ fn tab_click_navigates_and_queues_nothing() {
     assert_eq!(harness.state().state.op_tab, 1, "a resync must not reset the open tab");
     assert!(harness.query_by_label("Clearance Z").is_some());
 
-    // Lead in / Lead out is the level-ladder kinds': open it on the Pocket, then show
-    // a Face (no ladder to link) - the tab falls back to Geometry; Heights stays.
+    // Lead in / Lead out is the level-ladder kinds': open it on the rough, then show
+    // a Swarf (no ladder to link) - the tab falls back to Geometry; Heights stays.
     harness.get_by_label("Lead in / Lead out").click();
     harness.run();
     assert_eq!(harness.state().state.op_tab, 3);
     let cur = harness.state().state.op_ui.params.clone();
-    harness.state_mut().state.op_ui.params = crate::operations::retype(&cur, 0);
+    harness.state_mut().state.op_ui.params = crate::operations::retype(&cur, at("Swarf"));
     harness.run();
     assert_eq!(harness.state().state.op_tab, 0, "a missing section falls back to the first tab");
-    assert!(harness.query_by_label("Lead in / Lead out").is_none(), "Face has no Lead tab");
+    assert!(harness.query_by_label("Lead in / Lead out").is_none(), "Swarf has no Lead tab");
     harness.get_by_label("Heights").click();
     harness.run();
     let cur = harness.state().state.op_ui.params.clone();
@@ -2060,6 +2059,8 @@ fn face_mode_click_replaces_geometry_of_the_open_op() {
 #[test]
 fn anchor_click_queues_setwcs() {
     let mut harness = shell_harness();
+    crate::actions::target(&mut harness.state_mut().state, UiTarget::Wcs);
+    harness.run();
     let slot = "G54";
     let pos0 = {
         let e = model::find_by_name(&harness.state().state.world, slot).expect("seed sets G54");
@@ -2090,16 +2091,14 @@ fn anchor_click_queues_setwcs() {
     assert!(
         !st.pending
             .iter()
-            .any(|c| matches!(c, CommandKind::SetWcs { .. })),
+            .any(|c| matches!(c.placed(), CommandKind::SetWcs { .. })),
         "the queued command outlived the drain"
     );
     let e = model::find_by_name(&st.world, slot).expect("G54 exists");
     let q = model::transform_of(&st.world, &e).unwrap_or_default().pos;
     let pos = [q.x, q.y, q.z];
     assert!(
-        (pos[0] - want[0]).abs() < 1e-6
-            && (pos[1] - want[1]).abs() < 1e-6
-            && (pos[2] - want[2]).abs() < 1e-6,
+        (0..3).all(|i| (pos[i] - want[i]).abs() < 1e-6),
         "the anchor click did not place {slot} at the marker (got {pos:?}, wanted {want:?})"
     );
 }
@@ -2120,12 +2119,12 @@ fn origin_page_shows_the_anchor_grid_and_arms_pick_mode() {
     let mut harness = shell_harness();
     harness.state_mut().state.ui_target = UiTarget::Wcs;
     harness.run();
-    // The draft default highlight is center (anchor_xy 4), so that cell
-    // already reads bracketed - imgui's law, pinned here too.
+    // #8281 done means 4: the bracket is the live cell's, so before a
+    // cell placed the origin no cell reads bracketed (the old draft
+    // default bracketed C wherever the origin was).
     for name in ["NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"] {
-        let label = if name == "C" { "[C]" } else { name };
         assert!(
-            harness.query_by_label(label).is_some(),
+            harness.query_by_label(name).is_some() && harness.query_by_label(&format!("[{name}]")).is_none(),
             "the compass cell {name} must be on the Origin page"
         );
     }
@@ -2303,21 +2302,12 @@ fn tool_settings_edit_live_and_the_shape_editor_follows_its_tool() {
         harness.state().state.tool_shape_editor.as_deref(),
         Some("EM-0600-4FL")
     );
-    assert!(library_window(&harness).query_by_label("Apply holder").is_some(), "the tool library window holds the holder library");
-    assert!(harness.query_all_by_label("Apply holder").count() == 1, "the shape window has none");
+    let holder = |n: &egui_kittest::Node<'_>| ["Holder gauge length", "Stick-out (tip to holder)"].iter().any(|l| n.query_by_label(l).is_some());
+    assert!(holder(&library_window(&harness)), "the tool library window holds the holder library");
     assert!(harness.query_all_by_label("Diameter").next().is_some(), "the settings stay in view");
     // Ghost law: deleting the tool from the library closes the shape window.
-    let pane_top = harness
-        .state()
-        .dock
-        .body_of(&Tab::Properties)
-        .map(|r| r.top())
-        .expect("the properties leaf");
-    harness
-        .get_all_by_role_and_label(egui::accesskit::Role::Button, "Delete")
-        .find(|n| n.rect().center().y >= pane_top)
-        .expect("Tools page Delete button")
-        .click();
+    click_window_button(&mut harness, crate::egui_app::tool_library_dialog::item_actions::REMOVE);
+    harness.get_by_label("Delete EM-0600-4FL").click();
     harness.run();
     harness.run();
     assert!(
@@ -2492,17 +2482,15 @@ fn bare_p_flips_projection_without_a_command() {
     );
 }
 
-/// Save As has its own ribbon command, so it can ask for a fresh filename
+/// Save As is its own command, so it can ask for a fresh filename
 /// even after an ordinary Save has established the current project path.
 #[test]
-fn save_as_ribbon_cell_queues_its_own_dialog() {
+fn save_as_queues_its_own_dialog() {
     let mut harness = Harness::builder()
         .with_size(Vec2::new(1280.0, 720.0))
         .build_ui_state(frame_undrained, ShellUi::seeded());
     harness.run();
-    harness
-        .get_by_role_and_label(egui::accesskit::Role::Button, "Save As")
-        .click();
+    menu_acts::pick(&mut harness, "File", None, "Save As\u{2026}");
     harness.run_steps(2);
     let pending = &harness.state().state.pending;
     assert_eq!(pending.len(), 1, "Save As queued {pending:?}");
@@ -2523,9 +2511,7 @@ fn ribbon_click_creates_through_the_actions_law() {
     // the app's own seam and click the cell the live ribbon draws.
     camcraft_app::ribbon::pinned_set(&harness.state().state.world, &[2]);
     harness.run();
-    // #5500: the kind stands on its section's tab.
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Ops(camcraft_app::operation::Section::Mill2D));
-    harness.run_steps(2);
+    // The kind stands in its section's group on the ribbon row.
     harness
         .get_by_role_and_label(egui::accesskit::Role::Button, "Pocket")
         .click();
@@ -2561,9 +2547,9 @@ fn op_count(state: &State) -> usize {
 fn the_dropdown_reaches_a_folded_kind() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::NodeT;
-    let mut harness = narrow_2d_harness(ShellUi::seeded());
+    let mut harness = narrow_harness(ShellUi::seeded());
     let ops_before = op_count(&harness.state().state);
-    harness.get_by_role_and_label(Role::Button, &panes::group_name(panes::CREATE)).click();
+    harness.get_by_role_and_label(Role::Button, &panes::group_name("2D")).click();
     harness.run_steps(2);
     assert_eq!(
         harness.state().state.ribbon_more,
@@ -2627,8 +2613,8 @@ fn the_dropdown_reaches_a_folded_kind() {
 #[test]
 fn a_gated_dropdown_row_click_answers_and_closes() {
     use egui::accesskit::Role;
-    let mut harness = narrow_2d_harness(ShellUi::blank());
-    harness.get_by_role_and_label(Role::Button, &panes::group_name(panes::CREATE)).click();
+    let mut harness = narrow_harness(ShellUi::blank());
+    harness.get_by_role_and_label(Role::Button, &panes::group_name("2D")).click();
     harness.run_steps(2);
     assert_eq!(
         harness.state().state.ribbon_more,
@@ -2661,10 +2647,8 @@ fn right_click_pins_and_undo_takes_the_pin_back() {
     use egui::accesskit::Role;
     let mut harness = shell_harness();
     harness.run();
-    // Cut first, through the 2D tab's inline cell (#5500: the kinds stand
-    // on their tab), so there is history to replay under the pin.
-    crate::egui_app::panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Ops(camcraft_app::operation::Section::Mill2D));
-    harness.run_steps(2);
+    // Cut first, through the ribbon's button, so there is history to
+    // replay under the pin.
     harness.get_by_role_and_label(Role::Button, "Pocket").click();
     harness.run_steps(2);
     assert!(
@@ -2787,10 +2771,10 @@ fn the_pinned_group_leads_and_respects_the_machine() {
 fn changing_the_machine_heals_a_stale_door() {
     use camcraft_app::machine::Kind;
     use camcraft_app::operation::Section;
-    let mut harness = narrow_2d_harness(ShellUi::seeded());
+    let mut harness = narrow_harness(ShellUi::seeded());
     let section = Section::Mill2D;
     harness
-        .get_by_role_and_label(egui::accesskit::Role::Button, &panes::group_name(panes::CREATE))
+        .get_by_role_and_label(egui::accesskit::Role::Button, &panes::group_name("2D"))
         .click();
     harness.run_steps(2);
     assert_eq!(
@@ -2829,6 +2813,7 @@ fn the_workspace_tabs_switch_workspaces_and_ride_undo() {
     use camcraft_app::machine::Kind;
     use egui::accesskit::Role;
     let mut harness = shell_harness();
+    harness.state_mut().state.session_prefs.library.show_machine_type = true; // 43c: the button is a preference
     harness.run();
     // #5500: the modes are a list under the machine-mode button.
     let open_list = |harness: &mut Harness<'static, ShellUi>, caption: &str| {
@@ -2904,6 +2889,14 @@ fn the_workspace_tabs_switch_workspaces_and_ride_undo() {
 /// itself because the cell answers to it.
 #[test]
 fn tips_match_the_imgui_table() {
+    // What a greyed kind needs, in shop words.
+    let needs = |i: usize| {
+        let k = &camcraft_app::operation::KindInfo::ALL[i];
+        let tools = camcraft_app::operation::tool_gate::kinds_phrase(k.tool_kinds);
+        let a = if "aeiou".contains(&tools[..1]) { "an" } else { "a" };
+        format!("{} needs {a} {tools}; add one in Tools", k.caption)
+    };
+    assert_eq!(needs(camcraft_app::operation::OpType::Chamfer2D as usize), "Chamfer needs a chamfer mill or spot drill; add one in Tools");
     let with_tool = ShellUi::seeded().state;
     let empty = State::new();
     use camcraft_app::operation::Section;
@@ -2927,7 +2920,7 @@ fn tips_match_the_imgui_table() {
         (Cmd::Save, save.as_str()),
         (Cmd::SaveAs, save_as.as_str()),
         (Cmd::Post, post.as_str()),
-        (Cmd::Setups, "Setups: create, activate and delete the document's setups"),
+        (Cmd::Setups, "The page of the active setup: machine, stock, work zero, tools and workholding"),
         (Cmd::Stock, "Stock definition"),
         (Cmd::Origin, "Work offset (WCS)"),
         (Cmd::Tools, "Tool library"),
@@ -2939,11 +2932,8 @@ fn tips_match_the_imgui_table() {
         (Cmd::Paths, "Show every cached toolpath"),
         (Cmd::Simulate, &sim_tip),
         (Cmd::Deviate, "Judge the program's stock against the model (deviation map)"),
-        (
-            Cmd::View,
-            "Show or hide the browser, properties and machines panes, or reset the layout",
-        ),
-        (Cmd::Theme, "Pick the document's theme and colour-vision mode (undoable)"),
+        (Cmd::View, "Show or hide the panels, or reset the layout"),
+        (Cmd::Theme, "Pick the theme and the colour-vision mode"),
     ];
     for (c, want) in rows {
         assert_eq!(&panes::tip_of(*c, &with_tool), want, "tip drifted for {c:?}");
@@ -2959,7 +2949,8 @@ fn tips_match_the_imgui_table() {
         let tool_law = camcraft_app::operation::tool_gate::create_refusal(
             &with_tool.world,
             &camcraft_app::operation::KindInfo::ALL[i],
-        );
+        )
+        .map(|_| needs(i));
         let is_plasma = camcraft_app::operation::KindInfo::ALL[i].family()
             == camcraft_app::operation::Family::Plasma;
         let is_wire = camcraft_app::operation::KindInfo::ALL[i].family()
@@ -3005,16 +2996,17 @@ fn tips_match_the_imgui_table() {
     for s in Section::ORDER {
         assert_eq!(
             panes::tip_of(Cmd::More(s), &with_tool),
-            format!("The rest of the {} kinds", s.label()),
+            format!("The other {} operations", crate::ribbon_tabs::section_word(s)),
             "door tip drifted for {s:?}"
         );
     }
-    // Every Create button shares the swap while the tool list is empty.
-    for i in 0..panes::TYPES.len() {
+    // Every Create button says what it needs while the tool list is empty.
+    for (i, k) in camcraft_app::operation::KindInfo::ALL.iter().enumerate().filter(|(_, k)| k.mounts_tool()) {
+        assert!(needs(i).starts_with(k.caption), "{}", k.label);
         assert_eq!(
             panes::tip_of(Cmd::Create(i), &empty),
-            "No tool yet - add one (Setup > Tools)",
-            "the no-tool tip must name the fix (Create({i}))"
+            needs(i),
+            "the no-tool tip must name the tool and the fix (Create({i}))"
         );
     }
 }
@@ -3036,13 +3028,13 @@ fn units_radio_flips_the_lens_and_undo_puts_it_back() {
     assert_eq!(
         units::of(&harness.state().state.world),
         Unit::Inches,
-        "the click must reach the world through SetUnits"
+        "SetUnits reaches the world"
     );
 
-    // A second click on the already-shown choice queues nothing: a no-op
-    // does not belong in the history (SetUnits validates at construction).
+    // The same unit again changes nothing: a no-op does not belong in the
+    // history (SetUnits validates at construction).
     let before = harness.state().state.history.can_redo();
-    harness.pick_choice("Program units", "Inches");
+    harness.state_mut().state.pending.push_back(CommandKind::SetUnits(Unit::Inches));
     harness.run();
     assert_eq!(harness.state().state.history.can_redo(), before, "no-op must be inert");
 
@@ -3305,8 +3297,6 @@ fn ribbon_drill_cell_creates_a_drill_operation() {
     camcraft_app::ribbon::pinned_set(&harness.state().state.world, &[kind]);
     rack(&mut harness.state_mut().state, &["DR-0400"]);
     harness.run();
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Ops(camcraft_app::operation::Section::Drilling));
-    harness.run_steps(2);
     harness
         .get_all_by_role_and_label(Role::Button, "Drill")
         .find(|n| {
@@ -3331,41 +3321,35 @@ fn ribbon_drill_cell_creates_a_drill_operation() {
     assert_eq!(*cycle, camcraft_app::drilling::CycleChoice::Auto);
 }
 
-/// M10.1 B/D, the ribbon half of the tool law: the seeded demo racks
-/// one flat end mill, so the Drill cell DARKENS - it stays on the bar
-/// (darken, not hide: the fix is one library click away), its tip says
-/// which tool kind the setup lacks, and a click anyway creates nothing
-/// and says why. Racking a drill lights it again.
+/// The ribbon half of the tool law: the seeded demo racks one flat end mill
+/// and no drill. The Drill cell is live all the same: its tip says which tool
+/// it needs, and a click makes no operation and leads to the tool.
 #[test]
-fn a_create_cell_darkens_with_the_tool_laws_reason() {
+fn a_kind_without_its_tool_is_live_and_leads_to_the_tool() {
     let mut harness = shell_harness();
     let kind = camcraft_app::operation::OpType::Drill as usize;
     camcraft_app::ribbon::pinned_set(&harness.state().state.world, &[kind]);
     harness.run();
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Ops(camcraft_app::operation::Section::Drilling));
-    harness.run_steps(2);
     let label = camcraft_app::operation::KindInfo::ALL[kind].label;
-    let reason = format!(
-        "No drill, tap, boring bar, reamer, counterbore, spot drill, center drill or chamfer mill in the setup's tools - a {label} operation cuts with one; add it to the tool library - add 'DR-0600' (6 mm drill) from the catalog?"
-    );
     {
         let st = &harness.state().state;
-        assert!(!st.tool_names().is_empty(), "the darkening is the tool law, not an empty rack");
-        assert!(!panes::enabled(Cmd::Create(kind), st), "no fitting tool: the cell is dark");
-        assert_eq!(panes::tip_of(Cmd::Create(kind), st), reason, "the tip names the missing kind");
+        assert!(!st.tool_names().is_empty(), "it is the tool law, not an empty rack");
+        assert!(panes::enabled(Cmd::Create(kind), st), "no fitting tool: the click leads to one");
+        let tip = panes::tip_of(Cmd::Create(kind), st);
+        assert!(tip.starts_with("Drill needs a drill, tap") && tip.ends_with("; add one in Tools"), "the tip names the missing tool: {tip}");
     }
     use egui::accesskit::Role;
     use egui_kittest::kittest::NodeT;
     harness
         .get_all_by_role_and_label(Role::Button, "Drill")
-        .find(|n| n.accesskit_node().is_disabled())
-        .expect("darkened, not hidden: the Drill cell still stands on the bar")
+        .find(|n| !n.accesskit_node().is_disabled())
+        .expect("the Drill cell is live")
         .click();
     harness.run_steps(2);
     {
         let st = &harness.state().state;
-        assert!(model::find_by_name(&st.world, "Drill1").is_none(), "a dark cell creates nothing");
-        assert!(st.status.contains(&reason), "the click answers with the reason: {}", st.status);
+        assert!(model::find_by_name(&st.world, "Drill1").is_none(), "no operation without a tool");
+        assert!(st.status.starts_with(&format!("Choose a tool for the new {label}")), "the click says what to do: {}", st.status);
         // #191: and takes the user to the fix - the tool library.
         // #3892: the tool library is its own window.
         assert!(st.tool_library.is_some(), "the click opens the tool library window");
@@ -3374,7 +3358,7 @@ fn a_create_cell_darkens_with_the_tool_laws_reason() {
     rack(&mut harness.state_mut().state, &["DR-0400"]);
     harness.run();
     let st = &harness.state().state;
-    assert!(panes::enabled(Cmd::Create(kind), st), "a racked drill lights the cell");
+    assert!(panes::enabled(Cmd::Create(kind), st), "a racked drill makes the operation");
     assert_eq!(
         panes::tip_of(Cmd::Create(kind), st),
         format!("Add a {label} operation\tRight-click to pin/unpin")
@@ -3605,8 +3589,6 @@ fn ribbon_pocket3d_cell_creates_a_3d_pocket_operation() {
     // default-parameter proof rides the live cell.
     camcraft_app::ribbon::pinned_set(&harness.state().state.world, &[kind]);
     harness.run();
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Ops(camcraft_app::operation::Section::Mill3D));
-    harness.run_steps(2);
     harness
         .get_by_role_and_label(egui::accesskit::Role::Button, "3D Pocket")
         .click();
@@ -3645,8 +3627,6 @@ fn ribbon_finish3d_cell_creates_a_3d_finish_operation() {
     camcraft_app::ribbon::pinned_set(&harness.state().state.world, &[kind]);
     rack(&mut harness.state_mut().state, &["BN-0600"]);
     harness.run();
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Ops(camcraft_app::operation::Section::Mill3D));
-    harness.run_steps(2);
     harness
         .get_by_role_and_label(egui::accesskit::Role::Button, "3D Finish")
         .click();
@@ -3724,10 +3704,7 @@ fn finish3d_pattern_and_stepover_apply_through_commands() {
             "staging must not queue - only Apply speaks"
         );
     }
-    harness.get_by_label("Apply").scroll_to_me();
-    harness.run();
-    harness.get_by_label("Apply").click();
-    harness.run();
+    fit_rule::scroll_and_click(&mut harness, "Apply");
     let st = &harness.state().state;
     let op = model::find_by_name(&st.world, "3D Finish1")
         .and_then(|e| model::operation_of(&st.world, &e));
@@ -3780,10 +3757,7 @@ fn finish3d_pattern_and_stepover_apply_through_commands() {
         }
     }
     harness.run();
-    harness.get_by_label("Apply").scroll_to_me();
-    harness.run();
-    harness.get_by_label("Apply").click();
-    harness.run();
+    fit_rule::scroll_and_click(&mut harness, "Apply");
     let st = &harness.state().state;
     let op = model::find_by_name(&st.world, "3D Finish1")
         .and_then(|e| model::operation_of(&st.world, &e))
@@ -3825,10 +3799,7 @@ fn finish3d_pattern_and_stepover_apply_through_commands() {
     // shown - Waterline would hide it). Stage by click, apply, undo.
     harness.state_mut().state.sync_ops_ui();
     harness.run();
-    harness.get_by_label("Ramp between lines").scroll_to_me();
-    harness.run();
-    harness.get_by_label("Ramp between lines").click();
-    harness.run();
+    fit_rule::scroll_and_click(&mut harness, "Ramp between lines");
     harness.get_by_label("Apply").scroll_to_me();
     harness.run();
     harness.get_by_label("Apply").click();
@@ -3987,10 +3958,11 @@ fn finish3d_waterlines_radio_consequence_apply_undo_and_status_note() {
     assert!(line.starts_with("Incomplete"), "uncut steep flanks are lost coverage (#7072): {line}");
     let off = camcraft_app::finishing3d::WATERLINES_OFF_NOTE;
     assert!(details.iter().any(|d| d.starts_with("warning: ") && d.contains(off)), "status details must expose uncut steep flanks: {details:?}");
-    harness.get_by_label_contains(&line).scroll_to_me();
+    // The band's details link opens the warning.
+    harness.get_by_label_contains("details").scroll_to_me();
     harness.run();
     let before = harness.query_all_by_label_contains(off).count();
-    harness.get_by_label_contains(&line).click();
+    harness.get_by_label_contains("details").click();
     harness.run();
     assert!(
         !line.contains(off) && harness.query_all_by_label_contains(off).count() == before + 1,
@@ -4059,10 +4031,15 @@ fn finish3d_waterlines_pattern_switch_resets_and_stays_visible_when_off() {
         harness.run();
         assert!(matches!(harness.state().state.op_ui.params, OpParams::Finish3D { waterlines: false, .. }));
 
-        harness.get_by(|n| n.role() == egui::accesskit::Role::ComboBox && n.value().as_deref() == Some("Parallel")).scroll_to_me();
-        harness.run();
-        harness.get_by(|n| n.role() == egui::accesskit::Role::ComboBox && n.value().as_deref() == Some("Parallel")).click();
-        harness.run_steps(2);
+        // Flow slice 17: Blend and Morph sit under "More patterns".
+        if target_pat != FinishPattern::Waterline && harness.query_by_label(pat_label).is_none() {
+            fit_rule::scroll_and_click(&mut harness, "More patterns");
+        }
+        for click in [false, true].into_iter().filter(|_| target_pat == FinishPattern::Waterline) {
+            let door = harness.get_by(|n| n.role() == egui::accesskit::Role::ComboBox && n.value().as_deref() == Some("Parallel"));
+            if click { door.click() } else { door.scroll_to_me() }
+            harness.run();
+        }
         harness.get_by_label(pat_label).scroll_to_me();
         harness.run();
         harness.get_by_label(pat_label).click();
@@ -4413,8 +4390,6 @@ fn playhead_advance_law() {
 fn simulate_cell_arms_transport_and_stop_disarms() {
     let mut harness = shell_harness();
     harness.run();
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Simulate);
-    harness.run_steps(2);
     assert!(
         panes::enabled(Cmd::Simulate, &harness.state().state),
         "the seeded doc has a generated op - the cell must be live"
@@ -4567,8 +4542,6 @@ fn deviate_readout_rides_the_units_lens() {
 fn deviate_cell_stores_the_verdict_as_view_state() {
     let mut harness = shell_harness();
     harness.run();
-    panes::select_tab(&mut harness.state_mut().state, crate::ribbon_tabs::WorkTab::Simulate);
-    harness.run_steps(2);
     assert!(
         panes::enabled(Cmd::Deviate, &harness.state().state),
         "the seeded doc has a generated op - the cell must be live"
@@ -4577,9 +4550,7 @@ fn deviate_cell_stores_the_verdict_as_view_state() {
         !panes::enabled(Cmd::Deviate, &State::new()),
         "nothing to judge on an empty document"
     );
-    harness
-        .get_by_role_and_label(egui::accesskit::Role::Button, "Deviate")
-        .click();
+    ribbon_kit_row::pick_run(&mut harness, "Deviate");
     harness.run_steps(2);
     {
         let st = &harness.state().state;
@@ -4590,9 +4561,7 @@ fn deviate_cell_stores_the_verdict_as_view_state() {
         // The command law: judging the program writes no world state.
         assert!(st.pending.is_empty());
     }
-    harness
-        .get_by_role_and_label(egui::accesskit::Role::Button, "Deviate")
-        .click();
+    ribbon_kit_row::pick_run(&mut harness, "Deviate");
     harness.run_steps(2);
     let st = &harness.state().state;
     assert!(st.program_sim.is_none(), "the second click disarms");
@@ -5135,7 +5104,7 @@ fn operation_type_menu_requires_confirmation() {
     assert_eq!(harness.state().state.tree_menu,
         Some(TreeMenuTarget::Operation("Contour1".into())));
 
-    harness.get_by_label("Face").click();
+    harness.query_all_by_label("Face").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).expect("the menu's Face, under the ribbon's").click();
     harness.run();
     let entity = model::find_by_name(&harness.state().state.world, "Contour1").unwrap();
     assert_eq!(model::operation_of(&harness.state().state.world, &entity).unwrap().params.kind(),
@@ -5317,7 +5286,7 @@ fn vertex_mode_hover_lights_a_corner_and_the_click_is_refused() {
     click_viewport(&mut harness, p);
     let st = &harness.state().state;
     assert_eq!(st.status, "geometry selection updated for Deburr1");
-    harness.get_by_label("Set origin").click();
+    crate::origin_pick::arm(&mut harness.state_mut().state, "Setup"); harness.run_steps(2); harness.get_by_label("Set origin").click(); // the walk of 22 Dec: origin acts in an origin pick
     harness.run_steps(2);
     let st = &harness.state().state;
     let g54 = model::find_by_name(&st.world, "G54").expect("G54");
@@ -5342,6 +5311,10 @@ mod kit_windows;
 mod chord_row;
 mod post_picker;
 mod stepdown_row;
+// #5447: before/after evidence of the tool library editor's Details tab.
+mod tool_editor_shots;
 mod holder_tilt_row;
 mod post_offer;
 mod op_missing_setup;
+mod card_layout;
+mod drill_feed_posted;

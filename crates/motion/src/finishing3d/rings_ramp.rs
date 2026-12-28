@@ -5,9 +5,10 @@
 //! a certified diagonal.
 //! #8417: on vertical or near-vertical walls (`-0.05 <= n.z <= 0.25`), the
 //! contact normal is horizontal so no outward normal lift exists; instead the
-//! ball ramps continuously along the ring polyline from the approach plane down
-//! to `z_tip` at `min(ramp_angle, 45°)`, with every 3D ramp segment certified
-//! clear of every model facet by exact swept-ball distance (`dist_seg_tri`).
+//! ball ramps continuously along the ring polyline down to `z_tip` at
+//! `min(ramp_angle, 45°)`, from the level already cut above it or from the
+//! approach plane (#8583, `along`), with every 3D ramp move certified clear
+//! of every model facet by exact swept-ball distance (`dist_seg_tri`).
 //! Downward-facing contacts (`n.z < -0.05`) and obstructed ramps still refuse
 //! by name.
 //!
@@ -15,16 +16,17 @@
 //! practice and exact segment-triangle swept-sphere clearance; no vendor
 //! material consulted.
 
-use crate::cl::{MoveKind, PathBuilder};
+use crate::cl::{Move, MoveKind, PathBuilder};
 use crate::geo2d::Point2;
 use crate::geometry::{Point3, Triangle};
+use crate::machining2d::GenError;
 use crate::stock_sim::dist_seg_tri;
 
 use super::super::params::{Finish3DParams, SPLIT_MZ};
 use super::super::support::closest_pt_tri;
 
-/// Maximum helical laps or zig-zag legs permitted for a ring ramp entry.
-const MAX_RAMP_LAPS: f64 = 64.0;
+#[path = "rings_ramp_along.rs"]
+mod along;
 
 /// Contact normals below this Z face downward (overhang/undercut) and cannot
 /// accept a vertical-wall ring ramp.
@@ -39,8 +41,8 @@ pub(super) enum RampEntry {
     Gentle,
     /// Outward normal diagonal from `cs` down to `entry` (M8.2 B).
     Normal { cs: Point3, approach_z: f64 },
-    /// Helical or zig-zag ramp along the ring polyline from `approach_z` to `z_tip`.
-    AlongRing { approach_z: f64, points: Vec<Point3> },
+    /// Helical or zig-zag ramp along the ring polyline down to `z_tip`.
+    AlongRing(along::RingRamp),
 }
 
 /// Minimum `|n · facet_normal|` for a vertical-wall contact (`0.25` covers flat
@@ -153,134 +155,123 @@ fn seg_clears_exact(facets: &[Triangle], a: Point3, b: Point3, r: f64, tol: f64)
         .all(|f| dist_seg_tri(a, b, f) >= limit)
 }
 
-/// Build the XY polyline of length `need` ending at `poly[0]`.
-/// Closed rings wrap backwards around `poly[0..n]` (then reverse for forward
-/// helical descent); open runs zig-zag along `poly` and end at `poly[0]`.
-fn ring_ramp_xy(poly: &[Point2], closed: bool, need: f64) -> Result<Vec<Point2>, String> {
-    let seg_count = poly.len().saturating_sub(1);
-    if seg_count == 0 {
-        return Err("the ring is too short for a ramp entry".into());
-    }
-    let mut lengths = Vec::with_capacity(seg_count);
-    let mut total = 0.0;
-    for i in 0..seg_count {
-        let d = (poly[i + 1].x - poly[i].x).hypot(poly[i + 1].y - poly[i].y);
-        lengths.push(d);
-        total += d;
-    }
-    if !(total.is_finite() && total > 1e-6) {
-        return Err("the ring is too short for a ramp entry".into());
-    }
-    if need / total > MAX_RAMP_LAPS {
-        return Err("the ring ramp exceeds the lap cap".into());
-    }
-    let mut rev = vec![poly[0]];
-    let mut rem = need;
-    if closed {
-        // Walk backwards around the closed cycle from `poly[seg_count] == poly[0]`.
-        let mut idx = seg_count;
-        while rem > 1e-9 {
-            let prev = if idx == 0 { seg_count - 1 } else { idx - 1 };
-            let seg_len = lengths[prev];
-            if seg_len <= 1e-12 {
-                idx = prev;
-                continue;
-            }
-            if seg_len <= rem + 1e-9 {
-                rev.push(poly[prev]);
-                rem = (rem - seg_len).max(0.0);
-                idx = prev;
-            } else {
-                let t = (rem / seg_len).clamp(0.0, 1.0);
-                let a = poly[prev + 1];
-                let b = poly[prev];
-                rev.push(Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
-                rem = 0.0;
-            }
-        }
+/// Reason a ring ramp entry could not be planned.
+#[derive(Debug)]
+pub(super) enum PlanError {
+    /// An open run (after splitting/trimming) is too short for the lap cap;
+    /// caller skips it and reports it as rest (#8584).
+    RunTooShort,
+    /// Any other refusal (overhang, open edge, wall collision, zero angle).
+    Refused(String),
+}
+
+fn too_short(closed: bool, msg: &'static str) -> PlanError {
+    if closed { PlanError::Refused(msg.into()) } else { PlanError::RunTooShort }
+}
+
+fn fmt_angle(a: f64) -> String {
+    if a == 0.0 || a.abs() >= 0.1 {
+        format!("{a:.1}")
+    } else if a.abs() >= 0.001 {
+        format!("{a:.4}").trim_end_matches('0').trim_end_matches('.').to_string()
     } else {
-        // Zig-zag backwards from `poly[0]`, starting forward along `0 -> seg_count`.
-        let mut idx = 0usize;
-        let mut forward = true;
-        while rem > 1e-9 {
-            let (seg_idx, next_idx) = if forward { (idx, idx + 1) } else { (idx - 1, idx - 1) };
-            let seg_len = lengths[seg_idx];
-            if seg_len > 1e-12 {
-                if seg_len <= rem + 1e-9 {
-                    rev.push(poly[next_idx]);
-                    rem = (rem - seg_len).max(0.0);
-                } else {
-                    let t = (rem / seg_len).clamp(0.0, 1.0);
-                    let a = poly[idx];
-                    let b = poly[next_idx];
-                    rev.push(Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
-                    break;
-                }
-            }
-            idx = next_idx;
-            if idx == seg_count {
-                forward = false;
-            } else if idx == 0 {
-                forward = true;
-            }
-        }
+        format!("{a:.6}").trim_end_matches('0').trim_end_matches('.').to_string()
     }
-    rev.reverse();
-    Ok(rev)
 }
 
-/// Build and certify a helical/zig-zag ramp along `poly` from `approach_z` to `z_tip`.
-fn build_along_ring(
-    facets: &[Triangle],
-    poly: &[Point2],
-    closed: bool,
-    z_tip: f64,
-    approach_z: f64,
-    r: f64,
-    p: &Finish3DParams,
-) -> Result<Vec<Point3>, String> {
-    let dz = approach_z - z_tip;
-    if dz <= 1e-9 {
-        let p0 = Point3::new(poly[0].x, poly[0].y, approach_z);
-        return Ok(vec![p0]);
-    }
-    if !(p.ramp_angle.is_finite() && p.ramp_angle > 0.0) {
-        return Err("ramp angle must be positive for a ring ramp entry".into());
-    }
-    // Cap at 45° so every ramp move stays well outside `plunge_law`'s 30° axial cone.
-    let theta = p.ramp_angle.min(45.0).to_radians();
-    let need = dz / theta.tan();
-    let xy = ring_ramp_xy(poly, closed, need)?;
-    let mut total_xy = 0.0;
-    for w in xy.windows(2) {
-        total_xy += (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
-    }
-    if !(total_xy.is_finite() && total_xy > 1e-9) {
-        return Err("the ring is too short for a ramp entry".into());
-    }
-    let mut pts = Vec::with_capacity(xy.len());
-    let mut acc = 0.0;
-    pts.push(Point3::new(xy[0].x, xy[0].y, approach_z));
-    for i in 1..xy.len() {
-        acc += (xy[i].x - xy[i - 1].x).hypot(xy[i].y - xy[i - 1].y);
-        let z = if i + 1 == xy.len() {
-            z_tip
-        } else {
-            approach_z - dz * (acc / total_xy).clamp(0.0, 1.0)
-        };
-        pts.push(Point3::new(xy[i].x, xy[i].y, z));
-    }
-    for w in pts.windows(2) {
-        let ca = Point3::new(w[0].x, w[0].y, w[0].z + r);
-        let cb = Point3::new(w[1].x, w[1].y, w[1].z + r);
-        if !seg_clears_exact(facets, ca, cb, r, p.tolerance) {
-            return Err("the ring ramp bites the wall".into());
-        }
-    }
-    Ok(pts)
+fn dist2_pt2(a: Point2, b: Point2) -> f64 {
+    let (dx, dy) = (a.x - b.x, a.y - b.y);
+    dx * dx + dy * dy
 }
 
-/// Plan a certified ramp entry for `poly` at `z_tip`.
+fn dist2_pt_seg2(p: Point2, a: Point2, b: Point2) -> f64 {
+    let (abx, aby) = (b.x - a.x, b.y - a.y);
+    let len2 = abx * abx + aby * aby;
+    if len2 <= 1e-18 {
+        return dist2_pt2(p, a);
+    }
+    let t = (((p.x - a.x) * abx + (p.y - a.y) * aby) / len2).clamp(0.0, 1.0);
+    dist2_pt2(p, Point2::new(a.x + abx * t, a.y + aby * t))
+}
+
+/// Short open runs skipped for the lap cap, tracked so a later straight plunge
+/// below a skipped level near its remaining stock refuses like `main` (#8584).
+#[derive(Default)]
+pub(super) struct SkippedRuns {
+    runs: Vec<(f64, Vec<Point2>)>,
+}
+
+impl SkippedRuns {
+    pub(super) fn record(&mut self, z_tip: f64, poly: &[Point2]) {
+        self.runs.push((z_tip, poly.to_vec()));
+    }
+
+    pub(super) fn first_z(&self) -> Option<f64> {
+        self.runs.first().map(|(z, _)| *z)
+    }
+
+    pub(super) fn guard_plunge(&self, b: &mut PathBuilder, entry: Point2, z_tip: f64, margin: f64) -> bool {
+        let m2 = margin * margin;
+        let hit = self.runs.iter().find(|(skip_z, poly)| {
+            z_tip < skip_z - 1e-6
+                && (poly.windows(2).any(|w| dist2_pt_seg2(entry, w[0], w[1]) <= m2)
+                    || poly.first().is_some_and(|p| dist2_pt2(entry, *p) <= m2))
+        });
+        if let Some((skip_z, _)) = hit {
+            b.note(format!(
+                "ramp entry at z {skip_z:.4} refused: straight plunge at z {z_tip:.4} crosses stock left by skipped short open run"
+            ));
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn guard_normal(&self, b: &mut PathBuilder, plan: &RampEntry, r: f64, tol: f64) -> bool {
+        match plan {
+            RampEntry::Normal { cs, .. } => self.guard_plunge(b, Point2::new(cs.x, cs.y), cs.z - r, 2.0 * r + tol),
+            _ => false,
+        }
+    }
+}
+
+/// Report refused plunge columns and skipped short open ring runs, or refuse
+/// with the lap-cap reason when no move was emitted at all (#8584).
+pub(super) fn finish_ring_notes(
+    b: &mut PathBuilder,
+    any: bool,
+    refused: usize,
+    skipped: &SkippedRuns,
+    ramp_angle: f64,
+) -> Result<(), GenError> {
+    if refused > 0 {
+        b.note_lost(format!(
+            "rings: {refused} ring entries refused - their plunge column from the approach plane crosses the solid; what hides there stands as rest, reported not cut"
+        ));
+    }
+    let skipped_short = skipped.runs.len();
+    if skipped_short == 0 {
+        return Ok(());
+    }
+    let z = skipped.runs.first().map_or(0.0, |(z, _)| *z);
+    let angle = fmt_angle(ramp_angle);
+    if !any && !b.moves().iter().any(|m| m.kind != MoveKind::Rapid) {
+        if refused > 0 {
+            return Err(GenError::Invalid(format!(
+                "ramp entry at z {z:.4} refused: {refused} ring entries refused and all {skipped_short} short open ring runs exceed the lap cap (ramp angle {angle} deg); use a larger ramp angle or a lower clearance plane"
+            )));
+        }
+        return Err(GenError::Invalid(format!(
+            "ramp entry at z {z:.4} refused: all {skipped_short} short open ring runs exceed the lap cap (ramp angle {angle} deg); use a larger ramp angle or a lower clearance plane"
+        )));
+    }
+    b.note_lost(format!(
+        "rings: {skipped_short} short open ring runs skipped (from z {z:.4}, ramp angle {angle} deg) - too short for a certified ramp entry within the lap cap; a steeper ramp or lower clearance plane brings them back; what hides there stands as rest, reported not cut"
+    ));
+    Ok(())
+}
+
+/// Plan a certified ramp entry for `poly` at `z_tip`. `cut` is the path laid
+/// down so far, or `None` when the tool tilts later ([`along::plan`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan_entry(
     facets: &[Triangle],
@@ -290,33 +281,26 @@ pub(super) fn plan_entry(
     r: f64,
     p: &Finish3DParams,
     approach_z_at: &impl Fn(f64, f64) -> f64,
-) -> Result<RampEntry, String> {
+    cut: Option<&[Move]>,
+) -> Result<RampEntry, PlanError> {
     let entry = poly[0];
     let c = Point3::new(entry.x, entry.y, z_tip + r);
     let Some((n, along)) = contact_normal(facets, c) else {
-        return Err("no contact direction at the ring entry".into());
+        return Err(PlanError::Refused("no contact direction at the ring entry".into()));
     };
     let tilt = (n.x * n.x + n.y * n.y).sqrt();
     if n.z < DOWNWARD_NZ {
-        return Err(
+        return Err(PlanError::Refused(
             "the contact faces down; no ramp entry can lift clear of an overhang".into(),
-        );
+        ));
     }
     if n.z <= NORMAL_RAMP_NZ {
         if along < WALL_ALONG_MIN {
-            return Err(
+            return Err(PlanError::Refused(
                 "the contact sits on an open edge rather than a wall; no ramp entry can lift off it".into(),
-            );
+            ));
         }
-        let mut approach_z = approach_z_at(entry.x, entry.y);
-        let mut points = build_along_ring(facets, poly, closed, z_tip, approach_z, r, p)?;
-        let start = points[0];
-        let lifted = approach_z_at(start.x, start.y);
-        if lifted > approach_z + 1e-9 {
-            approach_z = lifted;
-            points = build_along_ring(facets, poly, closed, z_tip, approach_z, r, p)?;
-        }
-        return Ok(RampEntry::AlongRing { approach_z, points });
+        return along::plan(facets, poly, closed, z_tip, r, p, approach_z_at, cut).map(RampEntry::AlongRing);
     }
     if tilt < SPLIT_MZ {
         return Ok(RampEntry::Gentle);
@@ -324,13 +308,13 @@ pub(super) fn plan_entry(
     let cs = Point3::new(c.x + r * n.x, c.y + r * n.y, c.z + r * n.z);
     let approach_z = approach_z_at(cs.x, cs.y);
     if cs.z > approach_z + r {
-        return Err("the ramp start sits above the approach plane".into());
+        return Err(PlanError::Refused("the ramp start sits above the approach plane".into()));
     }
     if !leg_clears(facets, Point3::new(cs.x, cs.y, approach_z + r), cs, r, p.tolerance) {
-        return Err("the vertical approach bites the wall".into());
+        return Err(PlanError::Refused("the vertical approach bites the wall".into()));
     }
     if !leg_clears(facets, cs, c, r, p.tolerance) {
-        return Err("the diagonal bites the wall".into());
+        return Err(PlanError::Refused("the diagonal bites the wall".into()));
     }
     Ok(RampEntry::Normal { cs, approach_z })
 }
@@ -377,13 +361,33 @@ pub(super) fn emit_entry(
             );
             true
         }
-        RampEntry::AlongRing { approach_z, points } => {
-            let start = points[0];
-            push_air(b, start.x, start.y, approach_z);
-            for &pt in points.iter().skip(1) {
-                b.push(MoveKind::Feed, pt, Some(p.plunge_feed));
-            }
+        RampEntry::AlongRing(ramp) => {
+            push_air(b, ramp.start.x, ramp.start.y, ramp.approach_z);
+            ramp.emit(b, p.plunge_feed);
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guard_plunge_checks_margin_and_level_and_normal_entry() {
+        let mut s = SkippedRuns::default();
+        s.record(5.0, &[Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)]);
+        let (r, tol) = (2.0, 0.03);
+        let margin = 2.0 * r + tol;
+        let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 20.0));
+        // Inside 2r + tol (at 1.5r): must refuse (kills margin = r mutation).
+        assert!(s.guard_plunge(&mut b, Point2::new(5.0, 1.5 * r), 4.0, margin));
+        // Outside 2r + tol: must allow (kills margin = 1e9 mutation).
+        assert!(!s.guard_plunge(&mut b, Point2::new(5.0, margin + 0.1), 4.0, margin));
+        // Above skipped level: must allow (kills removing z_tip < skip_z check).
+        assert!(!s.guard_plunge(&mut b, Point2::new(5.0, 0.0), 5.1, margin));
+        // Certified Normal entry whose vertical plunge lands below skip_z within margin.
+        let plan = RampEntry::Normal { cs: Point3::new(5.0, 1.5 * r, 4.0 + r), approach_z: 10.0 };
+        assert!(s.guard_normal(&mut b, &plan, r, tol));
     }
 }

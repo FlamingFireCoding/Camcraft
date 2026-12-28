@@ -28,6 +28,8 @@ mod f0_opframe_picks;
 mod f0_opframe_seam;
 #[path = "../orient_dropdowns.rs"]
 mod f0_orient_dropdowns;
+#[path = "../parallels_in_vise.rs"]
+mod f0_parallels_in_vise;
 #[path = "../part_off_saved_before_3452.rs"]
 mod f0_part_off_saved_before_3452;
 #[path = "../per_op_files.rs"]
@@ -102,6 +104,8 @@ mod f0_post_serves_plasma;
 mod f0_post_source;
 #[path = "../post_spindle_rule_all.rs"]
 mod f0_post_spindle_rule_all;
+#[path = "../pattern_ahead.rs"]
+mod f0_pattern_ahead;
 #[path = "../post_unit_word.rs"]
 mod f0_post_unit_word;
 #[path = "../posting.rs"]

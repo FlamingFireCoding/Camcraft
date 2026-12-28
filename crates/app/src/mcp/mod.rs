@@ -21,6 +21,7 @@ pub mod catalog;
 pub mod tips;
 mod provider_calls;
 mod fallback;
+mod origin_answer;
 // #3425: the system prompt of a Native chat turn.
 mod native_system;
 // #6883: the nested-key checks live with the operation commands' params patch.
@@ -77,6 +78,7 @@ mod tilt_face_tools;
 mod model_tools;
 // #4596: persistent Browser groups over ordinary part models.
 mod model_group_tools;
+mod model_group_transform_tools;
 // #1862: DXF profiles placed on a setup's stock.
 mod sketch_tools;
 mod sketch_recipe_tools;
@@ -131,6 +133,7 @@ mod tools;
 mod wcs_circle;
 mod measure_tools;
 mod vise_tools;
+mod stack_tools;
 mod accessory_tools;
 mod plate_tools;
 mod modvise_tools;
@@ -335,6 +338,7 @@ impl Server {
         // Backstop only: no tool path panics by law, but a bug in a
         // generator must still come back as a refusal, not kill the
         // session the agent is driving.
+        // #8281: `tools::call` names the origins its call carried.
         let env = &mut self.env;
         env.refused.clear();
         let headless = self.headless;

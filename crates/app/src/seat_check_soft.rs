@@ -78,14 +78,20 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[
     if up != 0.0 {
         let on = if nests.is_empty() { "where it lies in the vise" } else { "the nest of its soft jaws" };
         what.push(if up > 0.0 {
-            format!("the stock that '{}' leaves starts {up:.3} mm over {on}", s.held.from)
+            format!("{} starts {up:.3} mm over {on}", s.held.words())
         } else {
-            format!("the stock that '{}' leaves reaches {:.3} mm under {on}", s.held.from, -up)
+            format!("{} reaches {:.3} mm under {on}", s.held.words(), -up)
         });
     }
     for t in shims.iter().filter(|t| t.over.abs() > TOL) {
         what.push(t.off_the_floor());
         f.refusal = Some(format!("set the {} on its floor", t.word()));
+    }
+    // #9461: a pair whose bar stands in the jaw steel cannot carry the part
+    // where it is, also not behind soft jaws: the post is held and named.
+    for t in shims.iter().filter(|t| t.jaw > TOL) {
+        what.push(format!("the parallels '{}' stand {:.3} mm in a jaw", t.steel.name, t.jaw));
+        f.refusal = Some("place the parallels between the jaws again".into());
     }
     let mut touch = true;
     // Each side of the grip, with the vise `up` higher than it stands.

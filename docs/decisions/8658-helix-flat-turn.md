@@ -48,12 +48,13 @@ with a flight back over the orbit (the first version of #8807): when the
 pass had gone on to the lead-in, the tool crossed the "Do not touch" item
 two more times than before (#8807's review, 174 probe paths).
 
+**Also in the extra passes of #8835.** A Ramp or Plunge entry with a Helix
+transition into a new column beside the item is cut one stepdown at a time
+since #8835. Those extra passes go through `step_down` too, so each of them
+now ends on the flat turn as well, with the same crossing check.
+
 **Not changed here.** The stand-in's flatter helix after a normal level
-with no extra pass (no case found in this issue's input). The Arc entry
-(#8537). A Ramp or Plunge entry with a Helix transition beside the item:
-a later level's helix cuts 8.0 mm with a 4 mm stepdown, the same before
-and after this fix (found by #8807's review; #8835). The orbit there was never
-opened, so it is not the sloped floor of this issue.
+with no extra pass (no case found in this issue's input).
 
 **Saved projects.** The scoped salt `stamp_8658` takes a 2D Contour with a
 "Do not touch" item whose rings can be entered by a helix on the bore side
@@ -62,7 +63,8 @@ row set to Inside). A cache of such a path made before this fix reads Stale
 once. Each other operation keeps its stamp.
 
 **Cost to change later.** Low. The flat turn is `flat_turn` in
-`contour_avoid_start.rs`, and only `step_down` calls it.
+`contour_avoid_flat_turn.rs`, and only `contour_avoid_start::step_down`
+calls it.
 `PathBuilder::splice_after` (`crates/cl/src/cl/path_splice.rs`) refuses
 where a cycle or a compensated span reads a later move, where the
 last cycle spans move `i` itself, or where `more` pushes a cycle or a
