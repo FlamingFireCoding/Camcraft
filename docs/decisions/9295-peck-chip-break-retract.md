@@ -17,8 +17,9 @@ a machine parameter. A post can therefore not state the retract in a G73 block. 
 for each post: the control's cycle where it does the stated hop, plain moves, or a refusal by name. No shipped
 post has a cycle word for the hop, so one rule serves all of them: plain moves. No shipped mill post refuses
 a hole for its stated retract: the audit `chip_break_chain.rs` pins the list of refusing posts as empty for one
-hole, and `mixed_chain.rs` and the application suite `chip_break_9295/mixed.rs` pin that a post which writes a
-mixed Auto job with no retract stated writes it with one. A post that refuses the document for another reason
+hole, and `mixed_chain.rs`, `shared_axis.rs` and the application suites `chip_break_9295/mixed.rs` and
+`coaxial.rs` pin, for the hole lists they hold, that a post which writes an Auto job with no retract stated
+writes it with one and cuts each of its holes. A post that refuses the document for another reason
 (a lathe or EDM post on a mill job, a post with no manual tool change on the Picomax) refuses it either way.
 
 **The hole boundary in a mixed section (found by the pre-review of the PR).** With Auto, one operation can hold
@@ -32,11 +33,43 @@ a canned hole's chain also ends at the first cutting move outside its own column
 read exactly as before, so no document without a chain hole can change. The same fault existed for the
 deep-hole pecking group of #4095 at the level of the post engine (a hand-built stream with a canned hole before
 a deep-group hole is refused by the HEIDENHAIN post on `main` too); no document reaches it there, because the
-group needs cycle Deep for every hole of its operation. The fix closes both. Dropped: a new word on the `CYCLE`
+group needs cycle Deep for every hole of its operation. This boundary closes it for holes in different columns
+only; holes on one axis need the rule of the next section. Dropped: a new word on the `CYCLE`
 record that states where its chain ends (it changes the stream text of every program and the 1189 lines of
-`cnc.rs`); loosening the two posts' depth checks (a guard is not loosened to pass a job). Known limit: two
-holes at the same XY in one marked section still read as one chain, which can only refuse, never post a wrong
-depth.
+`cnc.rs`); loosening the two posts' depth checks (a guard is not loosened to pass a job).
+
+**Holes on one axis (found by the second pre-review of the PR).** An earlier text of this file said that two
+holes at the same XY can only be refused, never posted wrong. That was false. A post that has written a canned
+cycle writes no move of that hole's column at or below R, because the control makes them. With the retract plane
+at R nothing leaves the column between two holes on one axis, and a chain hole has no cycle record, so 12 of the
+19 mill posts left the whole second hole out of the program with no message (the upper and the lower eye of a
+bracket: a Drill, then a Peck with a stated retract). The two HEIDENHAIN posts refused the job at every retract
+plane. Two eyes whose fitted centres differ by less than the stream's 0.001 mm were lost in the same way.
+Decided: no hole is ever lost, and the rule is in one place, `camcraft_cl::cl::plain_holes`:
+
+- A canned hole is posted as the plain moves of its chain too (its cycle record is withheld as well) when the
+  hole right after it in the program is posted so and stands in the same column. It is read from the last hole
+  back, so a run of canned holes on the axis is plain as a whole.
+- A canned hole after the chain hole keeps its cycle: its own record tells the post that a new hole starts.
+- One column is an XY less than two steps of the stream (0.002 mm) apart. Too wide costs nothing (the hole is
+  posted as the moves its path shows), too narrow loses a hole.
+
+What is lost by it, checked for each cycle that can stand beside a chain hole in one operation (one tool, so
+only Drill and Deep): a Drill hole's moves are its cycle's, at the same feed. A Deep hole's chain feeds down from
+R at each peck, where the control's G83 goes back at rapid: the cut and the full retracts are the same and it
+takes longer; the two HEIDENHAIN posts and the five posts with no canned cycles write every Deep hole so on
+`main`. The time estimate counts that feed. A dwell at the bottom IS lost, so a canned hole with a dwell in that
+place is refused by name in the generator, with three ways round (dwell 0, no retract, an operation of its own),
+and the page and the guide say so. The post dump holds the same check as a counted warning that refuses the
+program, because the copies of a pattern can put two holes on one axis that one copy does not have, and for a
+stream that puts another cycle (a tap) there. Dropped: an end-of-hole record that closes the canned group (a new
+word in the stream and an edit in every shipped and every user post); withholding every canned hole of the axis,
+also after the chain hole (nothing is lost there, so it would refuse a dwell for nothing); refusing the job (a
+job that can be written needs no refusal).
+
+The pins do not look for a depth anywhere in the program. `hole_reader.rs` reads the program back as the points
+its cuts reach and takes the holes off that list one by one, so a depth of the deeper hole cannot stand in for
+the missing one.
 
 **Why an optional value and not a number with the default 1.0.** With a plain number, 1.0 would have to mean
 "the control's cycle" to keep every old program, and then the page would state a 1 mm hop that the control does
@@ -67,7 +100,10 @@ another chain's hop. `cross.rs` keeps its fixed hop; no lathe post is audited to
 does not generate. Chosen over refusing the file at open (`stored_refusal`): the other bad stored values of
 this record (zero, negative, too long, a wrong cycle) already open and are refused at generation. A machine
 change makes no operation stale (with or without a retract), so a path generated on a mill stays cached after
-the machine is changed to a lathe, as on `main`; the generator refuses at the next generation.
+the machine is changed to a lathe, as on `main`; the generator refuses at the next generation. Such a path does
+not reach a lathe post: `lathe_voice::at_post`, the door that every post, preview and `verify` asks, refuses a
+cached path with a stated retract on a lathe with the same words. With none stated the path posts there as on
+`main`. The machine decides, not the post: a mill-turn's generator takes a stated retract, so its path posts.
 
 **Dwell.** The Peck cycle makes no dwell at the bottom: on `main` a Peck hole with a dwell posts `G73` with no
 dwell word and its time estimate counts no dwell. A stated retract does not change that: the plain moves carry

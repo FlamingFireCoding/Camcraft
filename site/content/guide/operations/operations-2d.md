@@ -1834,12 +1834,20 @@ group on and state the retract to get that hop on every control: the
 toolpath makes it, and each post writes the hole as plain rapid and feed
 moves and not as a canned cycle. With Auto, only the holes that get the
 Peck cycle read the retract; a hole that Auto drills in one plunge or
-with the full-retract peck keeps its canned cycle. A retract is refused
+with the full-retract peck keeps its canned cycle. The exception is a
+hole on the same axis right before a pecked one (the upper eye of a
+two-eye bracket): it is posted as plain moves too, because a control
+runs a canned cycle alone and would not make the moves of the next hole
+on that axis. Plain moves make no dwell, so when that hole has a dwell
+the operation is refused by name: set the dwell to 0, clear the retract,
+or drill that hole in an operation of its own. A retract is refused
 by name when it is zero or negative, under the program's resolution
 (0.001 mm, or 0.0001 in in an inch document), not less than the travel
 from the R plane to the bottom of a hole, on another cycle, on radial
-(cross) holes, and on a lathe. A stated retract does not add a dwell: a
-Peck hole makes no dwell at the bottom with or without it.
+(cross) holes, and on a lathe. A path that was made on a mill does not
+post on a lathe after the machine is changed: clear the retract and
+generate it again. A stated retract does not add a dwell: a Peck hole
+makes no dwell at the bottom with or without it.
 
 Choose **Tap (rigid, chip break)** (`chip_break_tap` in MCP) for a tap
 that must break its chip in a deep hole or a stringy material. The tap
