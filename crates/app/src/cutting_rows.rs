@@ -108,12 +108,6 @@ pub fn follow_running(prev: &Tool, next: &mut Tool, material: Option<WorkMateria
     }
 }
 
-/// The speed that the tool of `op` gives it on its setup.
-#[must_use]
-pub(crate) fn rpm_of(world: &World, op: &crate::schema::Operation) -> Option<f64> {
-    crate::tool_change::tool_named(world, &op.tool).map(|t| rpm_in(world, op.setup.as_deref(), &t))
-}
-
 /// #8143: `tool` with the row in force for `material` stating speed `rpm`
 /// (and `feed` when given): the row naming the material, else the `Unknown`
 /// row (stored on the way, and the tool's own speed with it) - the row

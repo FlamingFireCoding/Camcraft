@@ -63,11 +63,14 @@ fn typed(op: &Operation) -> Option<&'static str> {
 }
 
 /// "Mild steel \u{b7} values from the tool", "Mild steel \u{b7} speed typed by you" or "Mild steel
-/// \u{b7} suggested values". `None`: a kind of tool that has no values for each material.
+/// \u{b7} suggested values". The
+/// material alone for a kind of tool that has no values for each material.
 #[must_use]
 pub fn line(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
-    let (from, m) = read(op, &Cut::of(world, op.setup.as_deref(), &op.tool, tool))?;
-    let label = m.map_or("The stock has no material", WorkMaterial::label);
+    let cut = Cut::of(world, op.setup.as_deref(), &op.tool, tool);
+    let label = cut.material.map_or("The stock has no material", WorkMaterial::label);
+    // A lathe, a torch, a tap: their values are not kept for each material in this way.
+    let Some((from, _)) = read(op, &cut) else { return Some(label.to_owned()) };
     if let Some(what) = typed(op) {
         return Some(format!("{label} \u{b7} {what} typed by you"));
     }

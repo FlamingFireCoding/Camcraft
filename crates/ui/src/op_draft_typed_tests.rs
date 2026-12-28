@@ -356,3 +356,21 @@ fn the_return_feed_follows_on_the_page() {
     state.sync_ops_ui();
     assert_eq!(numbers(&state), (80.0, 20.0, 160.0));
 }
+
+/// A shipped tool that is tried on steel runs the suggestion. A feed that is typed there stands
+/// as it is typed, beside that speed.
+#[test]
+fn a_feed_typed_beside_a_suggested_speed_leaves_it() {
+    let em = catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool");
+    let mut state = page(OpType::Pocket, &[("OWN", mill(8.0, 4, 4000.0, 1200.0)), ("EM", em)]);
+    state.pending.push_back(crate::state::CommandKind::SetStockMaterial(Some(camcraft_app::tools::WorkMaterial::MildSteel)));
+    state.drain_actions();
+    state.sync_ops_ui();
+    state.put_tool_in_draft("EM");
+    assert_eq!((state.op_ui.spindle_rpm, feeds(&state.op_ui.params)), (Some(5889.0), (1413.0, 353.0)));
+    type_in(&mut state, "Feed", 1000.0);
+    state.sync_ops_ui();
+    assert_eq!((state.op_ui.spindle_rpm, feeds(&state.op_ui.params)), (Some(5889.0), (1000.0, 250.0)));
+    let op = apply(&mut state);
+    assert_eq!((op.spindle_rpm, feeds(&op.params)), (Some(5889.0), (1000.0, 250.0)));
+}

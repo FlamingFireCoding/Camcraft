@@ -119,29 +119,33 @@ pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn 
     command.apply(world);
     let command: Box<dyn Command> = Box::new(command);
     let stocks = take_over(world, &took);
-    let operations: Vec<_> = stands(world)
-        .into_iter()
-        .filter_map(|(name, now)| {
-            let next = followed(before.get(&name)?, &now)?;
-            Some((name, now.op, next))
-        })
-        .collect();
+    let u = crate::units::of(world);
+    let (mut operations, mut said) = (Vec::new(), Vec::new());
+    for (name, now) in stands(world) {
+        let Some(was) = before.get(&name).filter(|was| was.op.tool == now.op.tool && Inputs::of(&was.cut()) != Inputs::of(&now.cut())) else { continue };
+        let next = followed(was, &now);
+        // Also where the operation itself stays: the speed of the tool is another one.
+        said.extend(moved(world, &name, was, next.as_ref().unwrap_or(&now.op), &now, u));
+        operations.extend(next.map(|next| (name, now.op, next)));
+    }
     if operations.is_empty() && stocks.is_empty() {
-        return (command, Vec::new());
+        return (command, said);
     }
     set(world, &operations, true);
-    let u = crate::units::of(world);
-    let said = operations
-        .iter()
-        .filter_map(|(name, _, next)| {
-            let was = before.get(name)?;
-            let from = pair(&was.op.params, was.op.spindle_rpm.or_else(|| was.cut().tool_speed())?, u);
-            let to = pair(&next.params, next.spindle_rpm.or_else(|| crate::cutting_rows::rpm_of(world, next))?, u);
-            let typed_feed = was.op.origins.of(main(&was.op.params)) == Origin::Typed;
-            (from != to).then(|| Move { name: label(world, name), from, to, typed_feed, had_path: was.op.stamp.is_some() })
-        })
-        .collect();
     (Box::new(WithFollowers { command, stocks, operations }), said)
+}
+
+/// What the program runs of `next` that it did not of `was`.
+fn moved(world: &World, name: &str, was: &Stand, next: &Operation, now: &Stand, u: crate::units::Unit) -> Option<Move> {
+    if !crate::posting::spins_spindle(now.tool.kind) {
+        return None;
+    }
+    let from = pair(&was.op.params, was.op.spindle_rpm.or_else(|| was.cut().tool_speed())?, u);
+    let to = pair(&next.params, next.spindle_rpm.or_else(|| now.cut().tool_speed())?, u);
+    let down = |p: &OpParams| cut_feeds::feeds(p).into_iter().find(|(what, _)| *what == "plunge feed").map(|(_, f)| crate::units::feed(f, u).to_string());
+    let plunge = down(&was.op.params).zip(down(&next.params)).filter(|(a, b)| from == to && a != b);
+    let typed_feed = was.op.origins.of(main(&was.op.params)) == Origin::Typed;
+    (from != to || plunge.is_some()).then(|| Move { name: label(world, name), from, to, plunge, typed_feed, had_path: was.op.stamp.is_some() && next.stamp.is_none() })
 }
 
 fn label(world: &World, name: &str) -> String {
@@ -176,14 +180,19 @@ pub struct Move {
     /// The speed and the feed that the program runs, before and after.
     pub from: (String, String),
     pub to: (String, String),
+    /// The feed straight down, where it moved alone.
+    pub plunge: Option<(String, String)>,
     /// The user typed that feed.
     pub typed_feed: bool,
-    /// It had a path of the numbers of before.
+    /// Its path is of the numbers of before, and out of date now.
     pub had_path: bool,
 }
 
 impl std::fmt::Display for Move {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some((from, to)) = &self.plunge {
+            return write!(f, "{} plunge F{from} to F{to}", self.name);
+        }
         write!(f, "{} S{} F{} to S{} F{}", self.name, self.from.0, self.from.1, self.to.0, self.to.1)
     }
 }

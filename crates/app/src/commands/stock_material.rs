@@ -106,7 +106,9 @@ impl SetStockMaterial {
             out.push(many(others.len()));
         }
         out.extend(his.iter().take(2).map(|m| {
-            if m.from.1 == m.to.1 { format!("{}: the speed went from S{} to S{}, and your F{} stays.", m.name, m.from.0, m.to.0, m.to.1) } else { format!("{}: your feed went from F{} to F{} for {label}.", m.name, m.from.1, m.to.1) }
+            if let Some((a, b)) = &m.plunge {
+                format!("{}: the plunge feed went from F{a} to F{b}, and your F{} stays.", m.name, m.to.1)
+            } else if m.from.1 == m.to.1 { format!("{}: the speed went from S{} to S{}, and your F{} stays.", m.name, m.from.0, m.to.0, m.to.1) } else { format!("{}: your feed went from F{} to F{} for {label}.", m.name, m.from.1, m.to.1) }
         }));
         let old = moved.iter().filter(|m| m.had_path).count();
         if old > 0 {

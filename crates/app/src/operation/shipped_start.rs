@@ -49,7 +49,7 @@ pub(crate) fn is_shipped(tool: &Tool, max: Option<f64>) -> bool {
 }
 
 /// The suggestion for the material of `cut`, as the row that its shipped tool does not have;
-/// without the limits of the machine. `None`: another source gives the numbers of `p`.
+/// inside the limits of the spindle. `None`: another source gives the numbers of `p`.
 pub(super) fn row_for(p: &OpParams, cut: &Cut<'_>) -> Option<CuttingRow> {
     let (tool, material) = (cut.tool, cut.material?);
     let edge = tool.tool_material?;
@@ -62,14 +62,14 @@ pub(super) fn row_for(p: &OpParams, cut: &Cut<'_>) -> Option<CuttingRow> {
     if cutting_rows::row_in(tool, Some(material)).is_some_and(|r| r.material.is_some()) || !is_shipped(tool, cut.hold.spindle) {
         return None;
     }
-    let s = if drills { cutting_hole::compute(cut.name, tool, edge, material, None) } else { cutting::compute(cut.name, tool, tool.flutes?, edge, material, None, None) }.ok()?;
+    let spindle = crate::machine::Machine { spindle_max: cut.hold.spindle, spindle_min: cut.hold.least, ..Default::default() };
+    let s = if drills { cutting_hole::compute(cut.name, tool, edge, material, Some(&spindle)) } else { cutting::compute(cut.name, tool, tool.flutes?, edge, material, None, Some(&spindle)) }.ok()?;
     Some(CuttingRow::plain(Some(material), usable(s.rpm)?, usable(s.feed)?))
 }
 
-/// The speed of [`row_for`], inside the limits of the machine.
+/// The speed of [`row_for`].
 pub(super) fn speed(p: &OpParams, cut: &Cut<'_>) -> Option<f64> {
-    let row = row_for(p, cut)?;
-    Some(cut.hold.spindle.map_or(row.rpm, |top| row.rpm.min(top)).max(cut.hold.least.unwrap_or(0.0)))
+    row_for(p, cut).map(|row| row.rpm)
 }
 
 /// Did nobody type the feed that `op` runs? Its speed can come from the suggestion then: the

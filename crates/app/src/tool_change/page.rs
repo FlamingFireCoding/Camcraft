@@ -111,7 +111,10 @@ pub fn on_page(world: &World, stored: &Operation, typed: &Typed, page: &Operatio
     let spindle = moved.as_ref().map_or(rpm, |m| Some(m.now)).filter(|_| crate::posting::spins_spindle(new.kind));
     // Nobody typed a speed: that of the suggestion, where the tool on the page has no values.
     let nobodys = if speed.is_some() { spindle.is_none() } else { other_tool && spindle.is_none() };
-    let suggested = nobodys.then(|| numbers::suggested_speed(&op, &to)).flatten();
+    // A feed that was typed beside it leaves it.
+    let main = if matches!(op.params, OpParams::Drill { .. }) { Number::Plunge } else { Number::Feed };
+    let beside_it = stored.origins.held_speed || typed.0.get(main.name()).is_some_and(|g| g.spindle_rpm.is_some());
+    let suggested = nobodys.then(|| numbers::suggested_speed(&op, &to, beside_it)).flatten();
     let spindle = suggested.or(spindle);
     op.origins.held_speed |= suggested.is_some();
     let typed_on = |n: Number| Some(beside(n.name()).0).filter(|name| *name != page.tool).map(on);

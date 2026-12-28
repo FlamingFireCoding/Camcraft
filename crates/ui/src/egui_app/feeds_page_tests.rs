@@ -166,13 +166,13 @@ fn the_page_has_one_line_on_the_material_and_a_click_shows_the_stock() {
     assert!(harness.query_by_label("Material").is_none() && harness.query_by_label("Open Stock page").is_none());
     let picks = harness.query_all_by(|n| n.role() == egui::accesskit::Role::ComboBox && n.label().is_some_and(|l| l == "Tool material")).count();
     assert_eq!(picks, 0, "a fact of the tool");
-    assert!(harness.query_by_label_contains("Mild steel \u{b7} ").is_some());
+    assert!(harness.query_by_label("Mild steel").is_some());
 
     let st = harness.state_mut();
     st.pending.push_back(CommandKind::SetStockMaterial(Some(WorkMaterial::Brass)));
     st.drain_actions();
     harness.run();
-    harness.get_by_label_contains("Brass \u{b7} ").click();
+    harness.get_by_label("Brass").click();
     harness.run();
     let target = harness.state().ui_target.clone();
     assert!(matches!(target, crate::state::UiTarget::Stock), "{target:?}");

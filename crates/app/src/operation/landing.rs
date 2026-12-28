@@ -185,6 +185,10 @@ pub(crate) fn proven(op: &Operation, at: &Cut<'_>) -> NumberOrigins {
     let is = |its: &OpParams, n| origins::number(&op.params, n).zip(origins::number(its, n)).is_some_and(|(now, its)| origins::close(now, its));
     if marks.of(main) == Origin::Given && !is(&its, main) {
         marks.set(main, Origin::Unknown);
+        // A Drill has one feed, in two numbers.
+        if main == Number::Plunge {
+            marks.set(Number::Feed, Origin::Unknown);
+        }
         origins::put(&mut its, main, &op.params);
     }
     hold_to_share(&mut its, |_| true);
@@ -232,7 +236,7 @@ fn moved(was: &Operation, now: &Operation, sure: &NumberOrigins, (from, to, same
     let mut spindle = now.spindle_rpm.filter(|_| posting::spins_spindle(to.tool.kind));
     let nobodys = spindle.is_none() || (!speed_given && now.origins.held_speed && sure.held_speed);
     if free && nobodys {
-        spindle = shipped_start::speed(&op.params, to).filter(|_| was.origins.held_speed || shipped_start::feed_is_its(&op));
+        spindle = super::numbers::suggested_speed(&op, to, was.origins.held_speed);
     } else if let Some(rpm) = spindle.filter(|_| free && !same && !speed_given && !feeds(&op.params).is_empty()) {
         speed = speed_on(rpm, from.tool.diameter, to);
         spindle = speed.as_ref().map_or(Some(rpm), |m| Some(m.now));

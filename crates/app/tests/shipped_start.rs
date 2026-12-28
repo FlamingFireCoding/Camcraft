@@ -240,3 +240,20 @@ fn an_agent_hears_where_the_numbers_come_from() {
     let made = call("add_operation", json!({ "kind": "2D Pocket", "tool": "EM-1000-4FL" }));
     assert_eq!((&made["spindle_rpm"], &made["values_from"]), (&json!(2865.0), &json!("Stainless 304 · suggested values")), "{made}");
 }
+
+/// The one feed of a drill stands in two numbers of the file: where somebody changed the one
+/// that posts, neither goes up.
+#[test]
+fn a_doubtful_feed_of_a_drill_is_both_of_its_numbers() {
+    let mut d = Doc::new(shipped("DR-0600"), None);
+    d.add("Drill", None).expect("a drill");
+    let mut file: Value = serde_json::from_str(&project::save_text(&d.w).expect("save")).expect("json");
+    let op = file["entities"].as_array_mut().expect("entities").iter_mut().find(|e| e["name"] == json!("Op")).expect("the drill");
+    op["operation"]["params"]["drill"]["plunge_feed"] = json!(160.0);
+    let w = new_world();
+    project::open(&w, &file.to_string()).expect("open");
+    let mut d = Doc { w, h: History::default() };
+    let faster = Tool { feed: 900.0, ..d.tool() };
+    d.h.execute(&d.w, ChangeTool::new(&d.w, "T", faster).expect("edit"));
+    assert_eq!(d.runs(), (None, 620.0, 160.0));
+}

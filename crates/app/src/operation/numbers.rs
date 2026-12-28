@@ -169,8 +169,9 @@ pub(crate) fn own(params: &OpParams, speed: Option<f64>, cut: &Cut<'_>) -> OpPar
 }
 
 /// The speed of the suggestion, where it is the source of the numbers of `op` on `cut`.
-pub(crate) fn suggested_speed(op: &Operation, cut: &Cut<'_>) -> Option<f64> {
-    super::shipped_start::speed(&op.params, cut).filter(|_| super::shipped_start::feed_is_its(op))
+/// `ran`: the operation ran one already, so a feed that was typed beside it leaves it.
+pub(crate) fn suggested_speed(op: &Operation, cut: &Cut<'_>, ran: bool) -> Option<f64> {
+    super::shipped_start::speed(&op.params, cut).filter(|_| ran || super::shipped_start::feed_is_its(op))
 }
 
 /// `f`, and for a Drill and a Thread at most what the tool states.
