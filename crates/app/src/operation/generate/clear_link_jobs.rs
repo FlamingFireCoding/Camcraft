@@ -92,7 +92,7 @@ const H: Boss = Boss { half: [22.257, 25.182], top: 6.0, zb: 4.473, n: 48, c: [0
 const LOST: [Job; 4] = [
     Job { boss: G, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::Waterline, step: 3.819, stepdown: 2.056, leave: 0.3, entry: Entry3D::Ramp, helix: 4.4, limit: Some(0.67) },
     Job { boss: G, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::Waterline, step: 3.8, stepdown: 1.4, leave: 0.4, entry: Entry3D::Ramp, helix: 4.4, limit: Some(0.5) },
-    Job { boss: Boss { c: [1.301, 0.452], ..G }, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::OffsetRings, step: 0.167, stepdown: 1.865, leave: 0.3, entry: Entry3D::Ramp, helix: 2.199, limit: Some(0.31) },
+    Job { boss: Boss { c: [1.301, 0.452], r: 5.527, ..G }, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::OffsetRings, step: 0.167, stepdown: 1.865, leave: 0.3, entry: Entry3D::Ramp, helix: 2.199, limit: Some(0.31) },
     Job { boss: H, over: 2.0, from: TopOfStock, d: 8.0, corner: 0.8, center_cutting: false, strategy: PocketStrategy::Waterline, step: 2.801, stepdown: 1.55, leave: 0.0, entry: Entry3D::Arc, helix: 4.0, limit: Some(0.53) },
 ];
 
