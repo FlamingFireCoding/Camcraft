@@ -96,6 +96,8 @@ error of a coarse mesh, so on a mesh with 0.0097 mm of such an error an arc that
   program depended on the number of threads. A cut gets its arcs only where each plan
   with the same lines says the same arcs, so the order of the plans does not count, and
   the first plan of a chain gives nothing to its second one.
+  `contour_avoid` with the items alone gives the arcs at once: a new caller in a job
+  must hand over `NewArcs::beside`, and the compiler does not ask for it.
 - A path with nothing to say is not made again, so a normal job costs no more time. A
   job with new arcs that is refused, or that has a finding or a note on a move, is made
   twice and takes about twice the time (5.4 s for 2.7 s). A cancelled job stays

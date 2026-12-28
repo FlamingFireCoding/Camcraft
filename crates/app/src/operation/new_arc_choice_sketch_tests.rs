@@ -22,6 +22,10 @@ struct With<'a> {
     plates: Option<f64>,
     script: Option<&'a Script>,
     tilt: Option<Tilt>,
+    /// How far (mm) the stock stands over the Top.
+    over: f64,
+    /// The side is Auto, which is the outside of one chain.
+    outside: bool,
 }
 
 fn job(tag: &str, n: usize) -> GenJob {
@@ -50,7 +54,8 @@ fn collected(tag: &str, n: usize, more: With) -> Result<GenJob, GenError> {
     let (a0, a1) = ((-y).atan2(-30.0), (-y).atan2(30.0));
     let mut hole: Ring = (0..=200).map(|k| a0 + (a1 - a0) * f64::from(k) / 200.0).map(|a| [40.0 * a.cos(), y + 40.0 * a.sin()]).collect();
     hole.extend([[30.0, 40.0], [0.0, 40.0], [-30.0, 40.0]]);
-    let cells: Vec<Cell> = (0..n).map(|_| Cell { hole: hole.clone(), posts: vec![(vec![[-35.0, -17.0], [3.0, -17.0], [3.0, 5.0], [-35.0, 5.0]], (-5.0, 20.0))] }).collect();
+    let ([x0, y0], [x1, y1]) = if more.outside { ([-25.4, -20.7], [-11.4, -14.7]) } else { ([-35.0, -17.0], [3.0, 5.0]) };
+    let cells: Vec<Cell> = (0..n).map(|_| Cell { hole: hole.clone(), posts: vec![(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], (-5.0, 20.0))] }).collect();
     let plates = more.plates.map(|inset| {
         let bow = 1.0 - inset / 40.0;
         let inner: Ring = hole.iter().enumerate().map(|(i, &[x, h])| if i > 200 { [x, h] } else { [bow * x, y + bow * (h - y)] }).collect();
@@ -142,10 +147,11 @@ fn document(tag: &str, cells: &[Cell], plates: Option<&[Ring]>, part: Option<Opt
     assert_eq!(src.len(), n);
     let mut params = seed_params(OpType::Contour.ordinal());
     let OpParams::Contour { side, top_z, bottom_z, retract_z, clearance_z, stepdown, tolerance, stock_to_leave, climb, tab_count, lead, entry, links, tilt, .. } = &mut params else { panic!("a contour") };
-    (*side, *stepdown, *tolerance, *stock_to_leave, *climb, *tab_count) = (Side::Inside, 5.0, 0.01, 0.0, part.is_some(), 0);
+    let at_side = if more.outside { Side::Auto } else { Side::Inside };
+    (*side, *stepdown, *tolerance, *stock_to_leave, *climb, *tab_count) = (at_side, 5.0, 0.01, 0.0, part.is_some(), 0);
     *tilt = more.tilt;
     (*lead, *entry, *links) = (machining2d::Lead::None, crate::machining3d::Entry3D::Plunge, Links::PLANAR);
-    for (z, at) in [(top_z, 10.0), (bottom_z, 0.0), (retract_z, 12.0), (clearance_z, 35.0)] {
+    for (z, at) in [(top_z, 10.0 - more.over), (bottom_z, 0.0), (retract_z, 12.0), (clearance_z, 35.0)] {
         *z = Height::of(HeightReference::Fixed, at);
     }
     let area = AreaControls { do_not_touch: DoNotTouch { clearance: 1.0, picks }, ..Default::default() };
@@ -264,4 +270,28 @@ fn both_paths_of_a_member_have_the_lines_in_a_run_without_new_arcs() {
     let old = lines(&one).0;
     assert!(arcs(&run_job(one).expect("a path").0) > arcs(&old), "control: there are new arcs");
     assert_eq!(alone.moves, old.moves);
+}
+
+/// The stock stands over the Top. So each chain is planned a second time, on the thread of
+/// the job, and that plan has the choice of the job too. A chain that is cut on its outside
+/// is planned with no part thread.
+#[test]
+fn a_chain_that_is_planned_again_has_the_choice_too() {
+    for (n, outside, over) in [(4, false, 5.0), (1, true, 5.0), (1, true, 0.0)] {
+        let one = collected(&format!("again{n}-{over}"), n, With { over, outside, ..With::default() }).expect("a job");
+        let old = lines(&one);
+        let ours = run_job(one.clone()).expect("a path").0;
+        let high = old.0.moves.iter().any(|m| m.kind != crate::cl::MoveKind::Rapid && m.from.z > 10.5 - over);
+        assert!(over == 0.0 || high, "control: the entry knows the stock");
+        assert!(arcs(&ours) > arcs(&old.0), "control: there are new arcs");
+        let says = |job| settled(job, |j| {
+            let (t, _) = run_both(j)?;
+            let found = if arcs(&t) > arcs(&old.0) { vec![Warning::Gouge { at: 0 }] } else { vec![] };
+            Ok((t, found))
+        });
+        for made in each_way(&one, says) {
+            let (t, found) = made.expect("a path");
+            assert!(found.is_empty() && t.moves == old.0.moves, "{} arcs for {}", arcs(&t), arcs(&old.0));
+        }
+    }
 }
