@@ -70,9 +70,34 @@ word in the stream and an edit in every shipped and every user post); withholdin
 also after the chain hole (nothing is lost there, so it would refuse a dwell for nothing); refusing the job (a
 job that can be written needs no refusal).
 
+**The way to the first hole (found by the third pre-review of the PR).** A post writes where a move ends, not
+where it starts. With the clearance plane at R or under it, the generator's rapid down to R had no length and the
+path builder dropped it, so the first block of the operation was the feed of the first peck. A canned cycle hides
+that (its block states X, Y and R); plain moves do not. The Centroid mill post, a user's own post and five of the
+six lathe posts then fed the tool slantwise into the part, out of the hole before or out of the tool change place,
+and `verify` said ok. The other mill posts were right only because each writes a rapid to the start of the first
+cut itself. Decided: the repair is in the path, so that it holds for every post, a user's own one too. When a
+retract is stated and the first hole is posted as plain moves, the path opens with a rapid that ends over that
+hole on R, also where the rapid has no length: the approach law that the 2.5D generators have had since #697
+(`PathBuilder::approached`). The copies of a pattern and each setup carry it with them. Dropped: a seat in
+`centroid-mill.cps` (it repairs one post, and no user's copy of it); the rapid in every drill path (it would change
+programs with nothing stated).
+
+- **The deep-hole pecking group of #4095** has the same want on `main`. This PR leaves its programs byte for byte
+  as they are; the same line repairs it in #9651, with the condition on a stated retract taken away.
+- **Lathe posts** (a mill-turn machine). `main` refuses the canned cycle at such a clearance plane on Fanuc, Haas and
+  Doosan Puma ("a face cycle is its section's first motion - approach the hole first") and on Tormach ("a feed move
+  is the first motion after G30"), because nothing tells them where the tool stands. The path now makes the
+  approach that they ask for. Sinumerik refuses for a word of its cycle (RTP not above RFP), and plain moves have no
+  cycle. So all six post a stated retract. The approach is, block for block, the one that the same operation has
+  with its clearance plane over R, which is `main`'s own: one G00 block to X0 and R from the index place on Fanuc,
+  Haas, Centroid, Sinumerik and Puma, Z and then X on Tormach. No other approach was invented, and `entry.rs` pins the
+  equality.
+
 The pins do not look for a depth anywhere in the program. `hole_reader.rs` reads the program back as the points
 its cuts reach and takes the holes off that list one by one, so a depth of the deeper hole cannot stand in for
-the missing one.
+the missing one. A hole posted as plain moves must also be entered from a rapid over it: its first feed starts at its
+own XY on R, and a place that the program has not stated since the last tool change or reference move is an error.
 
 **Why an optional value and not a number with the default 1.0.** With a plain number, 1.0 would have to mean
 "the control's cycle" to keep every old program, and then the page would state a 1 mm hop that the control does
