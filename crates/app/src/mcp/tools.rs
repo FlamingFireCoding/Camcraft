@@ -95,6 +95,7 @@ pub(super) fn all(headless: bool) -> impl Iterator<Item = &'static Tool> {
         .chain(super::body_tools::TOOLS)
         .chain(super::plate_tools::TOOLS)
         .chain(super::modvise_tools::TOOLS)
+        .chain(super::stack_tools::TOOLS)
         .chain(super::units_tools::TOOLS).chain(super::planner_tools::TOOLS)
         .chain(super::stock_fit_tools::TOOLS)
         .chain(super::box_pick::TOOLS)
@@ -146,8 +147,11 @@ pub(crate) fn call_from_script(env: &mut Env, name: &str, args: &Value) -> Resul
     call(env, name, args, false)
 }
 
+/// Each caller runs a tool with this one, which names the origins it carried (#8281).
+pub(super) use super::origin_answer::call;
+
 /// Run one tool by name. An unknown name is a refusal like any other.
-pub(super) fn call(env: &mut Env, name: &str, args: &Value, headless: bool) -> Result<Value, String> {
+pub(super) fn dispatch(env: &mut Env, name: &str, args: &Value, headless: bool) -> Result<Value, String> {
     if !headless && name == super::nc_sim_tools::TOOL.name {
         return Err(super::nc_sim_tools::HEADLESS_ONLY.into());
     }

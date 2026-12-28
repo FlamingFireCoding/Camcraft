@@ -7,7 +7,10 @@
 `op_streams_by` call below it) now pass their error through
 `Refusal::of_walk(world, why)`, the same wrapper the mounts, per-op and
 preview doors use. A missing setup in an Agie job is therefore refused with
-the `missing_setup` gate problem attached, like every other post door.
+the `missing_setup` gate problem attached, like every other post door. Of the
+two wrapped calls, the `program_ops` one is the one that gives it: it refuses
+a missing setup before the `op_streams_by` call below it runs, so that wrap
+cannot give the finding today (#8829).
 
 **Why.** The issue was found in the review of #8081: the Agie door called the
 walk without `of_walk`, so its refusals went through `From<String> for

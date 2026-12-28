@@ -37,7 +37,10 @@ fn parallels_that_are_lifted_off_the_vise_floor_do_not_hide_the_gap() {
     h.execute(&world, cmd);
     op(&world, &mut h, "Outline", part(), contour(27.0, 19.0));
     let lines = held_lines(&world);
-    assert!(lines.len() == 1 && lines[0].contains("2.000 mm off its floor"), "{lines:?}");
+    // #8329: the stack check holds the gap by name beside the seat check.
+    let stack = lines.iter().any(|l| l.contains("stands on nothing"));
+    let seat = lines.iter().any(|l| l.contains("2.000 mm off its floor"));
+    assert!(lines.len() == 2 && stack && seat, "{lines:?}");
     assert!(posting::post_setup_unwritten(&world).is_err());
     let why = refusal(ConfirmHang::new(&world, &vise));
     assert!(why.contains("covers only a gap"), "loose parallels are no height: {why}");
@@ -181,7 +184,7 @@ fn a_tilted_vise_and_a_part_that_tips_are_not_passed_over() {
     let found = holds(&world);
     assert!(found.len() == 1 && found[0].what.contains("tilted") && !found[0].seats(), "{found:?}");
     // The flat test of the fit is the one of "seat again".
-    let (world, mut h) = on_a_strip(false);
+    let (world, mut h) = tips::on_a_strip(false);
     let all = held_stock::box_to_hold(&world, Some("Setup2"), "the vise to").expect("known");
     let name = insert_vise(&world, &mut h, &low_vise(12.0).with_opening(53.72), at(0.0, 26.86, all.min.z - 2.0));
     let why = refusal(SeatFixture::new(&world, &name));

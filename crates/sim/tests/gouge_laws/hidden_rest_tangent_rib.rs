@@ -80,6 +80,7 @@ fn judge(t: &Toolpath, model: &[Triangle], stock: &[Triangle]) -> Vec<Warning> {
         lathe_axis: None,
         region: &region,
         stock: None,
+        stock_outline: None,
         model: Some(model),
         stock_model: Some(stock),
         finish_scope: None,
@@ -107,6 +108,8 @@ fn judge(t: &Toolpath, model: &[Triangle], stock: &[Triangle]) -> Vec<Warning> {
         level_stepdown: None,
         thin_stock: None,
         cap_solids: &[],
+        analytic_stock: false,
+        round_bar: None,
         open_centerline: false,
     };
     verify_finish_envelope(t, &cx)

@@ -125,6 +125,8 @@ pub use manual_load_version::MANUAL_LOAD_PROJECT_VERSION;
 mod ramp_limit_version;
 pub use ramp_limit_version::RAMP_LIMIT_PROJECT_VERSION;
 mod max_chip_load_version;
+mod proposed_stock_version;
+pub use proposed_stock_version::PROPOSED_STOCK_PROJECT_VERSION;
 pub use max_chip_load_version::MAX_CHIP_LOAD_PROJECT_VERSION;
 // #7882: the contour tab position step (v104).
 mod contour_tab_version;
@@ -137,6 +139,9 @@ pub use deep_peck_version::DEEP_PECK_PROJECT_VERSION;
 mod pick_dto;
 mod post_source_dto;
 mod wcs_flip_dto;
+// #8281: a WCS origin anchored on a stock point.
+mod wcs_stock_anchor_dto;
+pub use wcs_stock_anchor_dto::WcsStockAnchorDto;
 pub use wcs_flip_dto::WcsFlipDto;
 pub use post_source_dto::PostDto;
 pub use pick_dto::*;
@@ -297,6 +302,8 @@ mod validate_spindle;
 mod cross_checks;
 // #4779: placement and unique names, over all rows.
 mod row_checks;
+// #8984: one shown name for each row of the operation list.
+mod row_labels;
 mod wcs_migrate;
 // #342: the v53 -> v54 one-WCS-per-setup rung.
 mod wcs_one;
