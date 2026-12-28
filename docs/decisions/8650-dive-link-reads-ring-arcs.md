@@ -63,6 +63,10 @@ arc of that pass: `verify` read a Crossing and held the post. The spot is now
   (ramps of a rest leg against its coarse leg, #7122): held as before.
 - A second plan that is refused or held for something else: the first path and
   its hold stay.
+- A ball or bull nose leaves other cusps where it goes down at another spot, if
+  no later pass covers it. The compare then sends the second path back, and the
+  hold stays: 5 of 35 second plans in 3,199 random jobs, with 0.03 to 0.13 mm of
+  difference on such a spot.
 - Multi-Axis Rough and Rotary Offset run the same ladder. The verifier's crossing
   law does not read their modes, so they are never held for this and keep `main`'s
   path. In 114 random Multi-Axis Rough jobs no link of `main` crossed an arc; the
