@@ -78,9 +78,13 @@ that (its block states X, Y and R); plain moves do not. The Centroid mill post, 
 six lathe posts then fed the tool slantwise into the part, out of the hole before or out of the tool change place,
 and `verify` said ok. The other mill posts were right only because each writes a rapid to the start of the first
 cut itself. Decided: the repair is in the path, so that it holds for every post, a user's own one too. When a
-retract is stated and the first hole is posted as plain moves, the path opens with a rapid that ends over that
-hole on R, also where the rapid has no length: the approach law that the 2.5D generators have had since #697
-(`PathBuilder::approached`). The copies of a pattern and each setup carry it with them. Dropped: a seat in
+retract is stated, the path opens with a rapid that ends over the first hole on R, also where the rapid has no
+length: the approach law that the 2.5D generators have had since #697 (`PathBuilder::approached`). The copies of a
+pattern and each setup carry it with them. A first repair wrote it only when the first hole is posted as plain
+moves. That was not enough: with a canned first hole (Auto) the Centroid mill post with `cycleRetract = G98` goes
+back to the height it had before the cycle, which was the tool change height, and fed the next hole's first peck
+down from there. A post of one's own with no canned cycles fed the first hole itself so. A sweep of random jobs
+found both. Dropped: a seat in
 `centroid-mill.cps` (it repairs one post, and no user's copy of it); the rapid in every drill path (it would change
 programs with nothing stated).
 
@@ -94,6 +98,10 @@ programs with nothing stated).
   with its clearance plane over R, which is `main`'s own: one G00 block to X0 and R from the index place on Fanuc,
   Haas, Centroid, Sinumerik and Puma, Z and then X on Tormach. No other approach was invented, and `entry.rs` pins the
   equality.
+- **TinyG** with R and the clearance plane both exactly on the stock top: `main` refuses the job with nothing stated
+  ("the first cutting move must start above the stock after the tool change; provide a safe rapid approach"), and the
+  stated job posts, because the path now has that rapid. `main`'s TinyG post writes the same approach for a 2D
+  Contour whose clearance plane is on the stock top.
 
 The pins do not look for a depth anywhere in the program. `hole_reader.rs` reads the program back as the points
 its cuts reach and takes the holes off that list one by one, so a depth of the deeper hole cannot stand in for
@@ -134,8 +142,9 @@ not reach a lathe post: `lathe_voice::at_post`, the door that every post, previe
 cached path with a stated retract on a lathe with the same words. With none stated the path posts there as on
 `main`. The machine decides, not the post: a mill-turn's generator takes a stated retract, so its path posts.
 
-**Path blending, not tested on a control.** Five posts write a blending mode by default: LinuxCNC `G64 P0.025`,
-Tormach PathPilot `G64 P0.001`, and Mach3, Mach4 and TinyG `G64` with no tolerance. As plain moves the bottom of each peck is a reversal between a
+**Path blending, not tested on a control.** Five mill posts write a blending mode by default: LinuxCNC
+`G64 P0.025`, Tormach PathPilot `G64 P0.001` (its lathe post too), and Mach3, Mach4 and TinyG `G64` with no
+tolerance. As plain moves the bottom of each peck is a reversal between a
 feed and a rapid under that mode, and no run on a control shows how far it rounds the reversal. `main`'s deep-hole
 pecking group is posted in the same way.
 
