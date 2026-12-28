@@ -54,3 +54,42 @@ fn crosses(moves: &[Move], t: usize) -> bool {
     let ours = |i: usize| i == t || i == t + 1;
     crate::verify::crossed_pairs(&path, super::super::arcs::ARC_FIT_TOL).iter().any(|&[i, j]| ours(i) || ours(j))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry::helix_about;
+
+    /// One turn of a helix, radius 5 mm about the origin, from Z0 onto Z-4,
+    /// then the pass's link away from the orbit.
+    fn pass() -> PathBuilder {
+        let start = Point2::new(5.0, 0.0);
+        let mut b = PathBuilder::new(Point3::new(5.0, 0.0, 0.0));
+        helix_about(&mut b, start, Point2::new(0.0, 0.0), 0.0, -4.0, 1.0, 200.0, true);
+        b.push(MoveKind::Feed, Point3::new(12.0, 0.0, -4.0), Some(200.0));
+        b
+    }
+
+    #[test]
+    fn a_turn_the_builder_takes_goes_in_at_the_landing_and_says_nothing() {
+        let (mut b, mut notes) = (pass(), Vec::new());
+        flat_turn(&mut b, 0, -4.0, &mut notes);
+        assert_eq!((b.moves_len(), notes.len()), (5, 0));
+        let landing = Point3::new(5.0, 0.0, -4.0);
+        assert_eq!((b.moves()[1].to, b.moves()[3].to), (landing, landing));
+        assert_eq!(b.moves()[2].to, Point3::new(-5.0, 0.0, -4.0));
+    }
+
+    /// The pose said after the landing is not the one the helix holds, so
+    /// the builder refuses the turn: the path stays, and the notes say it.
+    #[test]
+    fn a_turn_the_builder_refuses_leaves_the_path_and_is_said() {
+        let (mut b, mut notes) = (pass(), Vec::new());
+        let before = b.moves().to_vec();
+        b.set_axis(Some([0.0, 0.0, 1.0]));
+        flat_turn(&mut b, 0, -4.0, &mut notes);
+        assert_eq!(b.moves(), &before[..]);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("the flat turn of the helix onto Z -4.000 at (5.000, 0.000) could not go in"), "{}", notes[0]);
+    }
+}
