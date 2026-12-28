@@ -25,9 +25,9 @@ operation keeps the path without new arcs.
 items, on the same level (`RingArcs`). Where the path without the items has lines,
 the path beside the item has lines. The new arc is the part of that arc between
 two vertices on its circle. Where such a part covers fewer lines, the contour's
-own fit on these lines is used. Both must keep the two limits at the wall.
+own fit on these lines is used. Both must keep the limits at the wall.
 
-**The wall: two limits.** An arc is not at the same place as its chords, so beside
+**The wall: the limits.** An arc is not at the same place as its chords, so beside
 an item the wall changes a little. The two sides of a wall are not the same:
 
 - **Into the wall: at most 0.0005 mm deeper than the lines that the arc replaces**
@@ -43,10 +43,13 @@ an item the wall changes a little. The two sides of a wall are not the same:
   hundredth part of the tolerance, at most 0.0001 mm, a tenth of the last digit of a
   post. Without the slack the bowed wall of the issue goes back to 78 lines on each
   level, for a difference of 0.00002 mm. None of the jobs below leaves more
-  than both paths of `main` by over 0.000095 mm. Where `main` is within the tolerance
-  the new path is too, with one exception in 26,000 jobs: at a corner with Blend, where
-  `main` itself leaves 0.0097 mm at the tolerance 0.005 mm, a point beside the corner
-  has 0.0056 mm for 0.0039 mm. The path without the item leaves the same there.
+  than both paths of `main` by over 0.000095 mm.
+- **In a corner of the wall: no more than the tolerance, or no more than the lines leave
+  there** (`contour_new_arc_corners.rs`). A round tool leaves stock in a corner on lines
+  too, and more of it with Blend. So an arc in the tolerance off its lines can leave
+  more than the tolerance on the wall: 0.0118 mm for 0.0097 mm at the tolerance
+  0.005 mm. This limit gives back 3 of the 4,603 new arcs of the jobs below, in 2 jobs.
+  With it the new path is within the tolerance wherever `main` is.
 - With only 0.000001 mm into the wall, for rounding, the issue's wall has 78 lines on
   each level again (its facets are 0.00033 to 0.00043 mm deep). 0.001 mm is a whole
   digit, so a program can say it. Half a digit gives the issue its arcs and stays
@@ -89,6 +92,26 @@ error of a coarse mesh, so on a mesh with 0.0097 mm of such an error an arc that
 - A path with nothing to say is not made again, so a normal job costs no more time. A
   cancelled job stays cancelled, in the second run too.
 
+**Only where the arcs reach the machine as arcs** (`stamp_8738.rs`, `chorded`). Two
+readers after the choice above make chords of each arc. The chords do not end at the
+points of the wall, and they stand up to 0.01 mm inside the arc, also where the
+tolerance of the operation is smaller:
+
+- a tilted plane has no G2/G3, so `TiltedFrame::world_path` posts the arcs as chords;
+- a post script can state `linearizeArcs`. No script for a mill that we ship does.
+
+Beside a rounded corner in a side plane the chords of a new arc were 0.0096 mm in the
+wall, at a point that `main` clears by 0.0004 mm. So in a tilted plane, and under a
+script that names `linearizeArcs`, the job has no new arcs: its path is the one of
+`main`, move for move. The name is enough, because a script may set it in `onOpen`
+from an option that only the post knows. A plane that stands upright (A 0 B 0) keeps
+its arcs. 64 jobs in tilted planes, half of them in a pattern folder, are the same as on
+`main`; without this rule 25 of them are not.
+
+Not covered: a script that is given only at the time of the post, in the place of the
+script of the setup. Its chords are up to its `chordTolerance` (0.01 mm if it states
+none) off a new arc, as they are off each arc of `main`.
+
 **Never nearer to an item, in 3D.** Each new arc is read with the full-tool
 verifier (`AvoidSpec::hits_named`) against every item of the operation, on each
 level. It may come no nearer to any item than the lines of the cut that it is in
@@ -107,16 +130,16 @@ direction (`Items::apart`).
 **Measured** against `main` `987cc98bce`, on random jobs (each shape, side,
 direction, tab, blend, lead, link and tool of the contour; upright, leaned and
 round items; items with the top just under a level and items just over the
-holder), 23,000 jobs, 16,569 of them with a path, 1,502 of these with new arcs:
+holder), 23,000 jobs, 16,569 of them with a path, 1,501 of these with new arcs:
 
 - moves that break the rule 0, items nearer to the tool 0 (over the whole path, and
   over each cut), changed verdicts and notes 0. The gap of the shank alone was at
   most 0.00006 mm less on 2 jobs, where another part of the tool is the nearest;
-- flat lines in the changed paths 208,118 before and 79,563 after, with 4,321 new
+- flat lines in the changed paths 207,115 before and 78,580 after, with 4,320 new
   arcs;
 - 3,000 more jobs at coarse round walls (24 to 120 facets, tolerance 0.002 to 0.1 mm,
   both directions of the cut): changed verdicts 0, items nearer 0, and no new arc is
-  deeper into the wall than its lines. 84 of 1,310 bosses have new arcs, and only 3 of
+  deeper into the wall than its lines. 84 of 1,310 bosses have new arcs, and only 2 of
   1,690 holes, because an arc in a coarse hole goes past the facets;
 - the check on the result refused 0 results. So it is a guard and not a normal
   way: a new arc is already tested against each item before it is used. Two unit
@@ -163,11 +186,14 @@ of 100 facets 0.47 s both; a plate with 6 to 8 clamps and no new arc the same. W
 **Saved paths.** No stamp salt, as #8600 decided for the same arcs (#8889): the
 old path is in tolerance and clear of the item, and only longer. A saved 2D
 Contour beside an item keeps its short lines until the user generates it again.
+Only under a script that names `linearizeArcs` the stamp has a word more. So a path
+with new arcs reads Stale when its setup gets such a script, and also when it loses it.
 
 **Cost to change later.** Low. The rule is in `contour_avoid_arcs.rs` and
 `contour_avoid_gap3.rs`. `finish_avoid_contour` calls it once, as its last step.
-In the app, `contour_new_arcs.rs` holds the arcs until the plan is complete, and
-`new_arc_choice.rs` is one call in `run_job`. A pocket has a choice of its own for its
-arcs (#9241), inside the run of each member. The two never act on the same operation.
-`AvoidSink` carries the arcs of the rings, and `contour_avoid_emit.rs` and
-`contour_avoid_piece.rs` read them before an item cuts a ring.
+`prepare_band` gives the corners of the wall. In the app, `contour_new_arcs.rs` holds
+the arcs until the plan is complete, and `new_arc_choice.rs` is one call in `run_job`.
+A pocket has a choice of its own for its arcs (#9241), inside the run of each member.
+The two never act on the same operation. `AvoidSink` carries the arcs of the rings,
+and `contour_avoid_emit.rs` and `contour_avoid_piece.rs` read them before an item cuts
+a ring.

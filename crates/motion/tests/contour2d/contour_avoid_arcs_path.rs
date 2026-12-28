@@ -1,6 +1,6 @@
 //! #8738: new arcs replace runs of lines in main's finished path, and each one is
-//! read in 3D against every item of the operation. Three inputs where an earlier
-//! merge of this change lost something against main `987cc98bce`:
+//! read in 3D against every item of the operation. Four inputs where an earlier
+//! form of this change lost something against main `987cc98bce`:
 //! - An item with its top under the last level, or over the holder, has no
 //!   keep-out at that level. An arc came 0.0022 mm nearer to it than main's lines.
 //! - The arcs were made before the blends. With Blend on, the corner arc grows with
@@ -8,16 +8,19 @@
 //!   more stock on the wall than main does.
 //! - Round a corner that a clamp cuts, an arc in place of the last line left up to
 //!   0.0007 mm more stock on the wall past its end.
+//! - In a corner with Blend, an arc in place of the lines of the blend left more than
+//!   the tolerance where main is within it.
 //!
 //! Gate map (#8738): covers camcraft_motion::machining2d (contour_avoid,
-//! contour_avoid_arcs, contour_avoid_gap3, contour_avoid_emit, contour_avoid_piece).
+//! contour_avoid_arcs, contour_new_arc_corners, contour_avoid_gap3,
+//! contour_avoid_emit, contour_avoid_piece).
 //! Provenance: our own test geometry; no vendor material.
 
 use std::f64::consts::TAU;
 
 use camcraft_motion::cl::Toolpath;
 use camcraft_motion::geo2d::{Loop, Point2, Region};
-use camcraft_motion::machining2d::{ContourParams, contour_avoid};
+use camcraft_motion::machining2d::{ContourParams, Side, contour_avoid};
 use camcraft_motion::tools::ToolGeom;
 use camcraft_motion::verify::{AvoidItem, AvoidSpec, Cutter};
 
@@ -55,7 +58,12 @@ fn items(list: &[(&[Point2], f64, f64)], radius: f64) -> AvoidSpec {
 
 /// The least XY distance from the flat moves at Z 0 to `q`.
 fn at_the_last_level(t: &Toolpath, q: &[Point2]) -> f64 {
-    let flat = t.moves.iter().filter(|m| m.from.z == 0.0 && m.to.z == 0.0);
+    at_level(t, 0.0, q)
+}
+
+/// The least XY distance from the flat moves at the height `z` to `q`.
+fn at_level(t: &Toolpath, z: f64, q: &[Point2]) -> f64 {
+    let flat = t.moves.iter().filter(|m| m.from.z == z && m.to.z == z);
     flat.map(|m| {
         let (a, b) = (Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y));
         m.arc.map_or_else(|| seg_gap(a, b, q), |c| arc_gap(a, b, c.center, c.ccw, q))
@@ -150,4 +158,29 @@ fn a_blend_beside_a_new_arc_is_the_one_of_main() {
         }
         assert!(lines(&t) <= most, "climb {climb}: {} lines", lines(&t));
     }
+}
+
+#[test]
+fn a_new_arc_in_a_corner_leaves_no_more_than_main() {
+    // A hole R30 of 72 facets, 10 mm flat end mill, Blend and 2 tabs, tolerance
+    // 0.005 mm. Two pins cut the ring. At one corner of two facets main leaves
+    // 0.009719 mm; an arc in place of the 5 lines of its blend left 0.011816 mm.
+    const PIN: (f64, f64) = (-16.034968880855835, 20.2509978277793);
+    let ring = round((0.0, 0.0), 30.0, 1.2634003349094074, TAU * 71.0 / 72.0, 72);
+    let part = Region::new(vec![Loop::new(ring.clone()).expect("ring")]).expect("part");
+    let (a, b) = (disc(PIN, 1.5, 20), disc((-PIN.0, -PIN.1), 1.5, 20));
+    let avoid = AvoidSpec { clearance: 0.5, ..items(&[(&a, -12.0, 20.0), (&b, -12.0, 20.0)], 5.0) };
+    let p = ContourParams {
+        side: Side::Inside,
+        tool_diameter: 10.0,
+        stepdown: 5.0,
+        clearance_z: 35.0,
+        tolerance: 0.005,
+        tab_height: 1.0,
+        blend_radius: None,
+        ..params(false, 2, true)
+    };
+    let t = contour_avoid(&part, &p, &avoid).expect("the input generates");
+    let left = at_level(&t, 5.0, &ring[55..=55]) - 5.0;
+    assert!(left <= 0.009720, "{left} mm of stock in the corner, 0.009719 on main");
 }

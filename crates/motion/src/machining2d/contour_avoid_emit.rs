@@ -61,6 +61,7 @@ pub(super) fn emit_band_avoid(
     let mut unclipped_last: Vec<bool> = vec![false; band.loops.len()];
     let mut last_arc: Vec<Option<OpenedArc>> = vec![None; band.loops.len()];
 
+    sink.rings.wall.extend(&band.wall);
     let mut whole = super::tab_leads::CutLeads::default();
     let is_tabbed = |z: f64| p.tab_count > 0 && z < p.bottom_z + p.tab_height;
     let legal_base_only = Legal { region: base_legal, inside, air_left: Some(p.climb) };

@@ -8,21 +8,27 @@ use std::fmt::Write as _;
 use super::super::{collect_job, run_both, run_job};
 use super::*;
 use crate::cl::MoveKind;
-use crate::commands::{History, ImportModel};
+use crate::commands::{GenerateOperation, History, ImportModel};
+use crate::geometry::Point3;
+use crate::operation::{OpStatus, status_of};
+use crate::schema::PostRef;
 use crate::{model, world::new_world};
+use flecs_ecs::prelude::World;
 use serde_json::{Value, json};
 
 type P = [f64; 3];
 
 /// The solid from `z0` to `z1` between two rings, point by point. A ring of one point
-/// gives a full solid.
-fn between(out: &[[f64; 2]], hole: &[[f64; 2]], (z0, z1): (f64, f64)) -> String {
+/// gives a full solid. The solid stands in the plane of `tilt`.
+fn between(out: &[[f64; 2]], hole: &[[f64; 2]], (z0, z1): (f64, f64), tilt: Option<Tilt>) -> String {
+    let plane = tilt.map(|t| t.frame().expect("a plane"));
+    let world = |[x, y, z]: P| plane.map_or([x, y, z], |f| { let q = f.to_world(Point3::new(x, y, z)); [q.x, q.y, q.z] });
     let mut s = String::from("solid part\n");
     let n = out.len();
     let at = |ring: &[[f64; 2]], k: usize, z: f64| { let [x, y] = ring[k % ring.len()]; [x, y, z] };
     let mut quad = |a: P, b: P, c: P, d: P| {
         for t in [[a, b, c], [a, c, d]].into_iter().filter(|[a, b, c]| a != b && b != c && c != a) {
-            let v: String = t.iter().map(|[x, y, z]| format!("vertex {x:.6} {y:.6} {z}\n")).collect();
+            let v: String = t.iter().map(|&q| world(q)).map(|[x, y, z]| format!("vertex {x:.6} {y:.6} {z:.6}\n")).collect();
             write!(s, "facet normal 0 0 0\nouter loop\n{v}endloop\nendfacet\n").expect("text");
         }
     };
@@ -39,6 +45,17 @@ fn between(out: &[[f64; 2]], hole: &[[f64; 2]], (z0, z1): (f64, f64)) -> String 
 /// with R40, in 200 facets that are 0.0004 mm deep. A box stands on that side. The mesh
 /// has the known chord error `chord` (mm), and the contour the start point `start`.
 fn job(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>) -> GenJob {
+    collected(&bench(tag, chord, start, None).0)
+}
+
+/// The job of the operation as the document is now.
+fn collected(world: &World) -> GenJob {
+    let op = model::operation_of(world, &model::find_by_name(world, "C").expect("the operation")).expect("the operation");
+    collect_job(world, &op, "C").expect("a job")
+}
+
+/// The document of [`job`], or of all contours of that plate in the plane of `tilt`.
+fn bench(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>, tilt: Option<Tilt>) -> (World, History) {
     let y = (40.0f64 * 40.0 - 30.0 * 30.0).sqrt();
     let (a0, a1) = ((-y).atan2(-30.0), (-y).atan2(30.0));
     let mut hole: Vec<[f64; 2]> = (0..=200).map(|k| a0 + (a1 - a0) * f64::from(k) / 200.0).map(|a| [40.0 * a.cos(), y + 40.0 * a.sin()]).collect();
@@ -47,7 +64,7 @@ fn job(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>) -> GenJob {
     let out: Vec<[f64; 2]> = hole.iter().map(|[x, y]| (*x, y - 13.0)).map(|(x, y)| (x, y, 60.0 / x.abs().max(y.abs()))).map(|(x, y, k)| [k * x, 13.0 + k * y]).collect();
     let (world, mut h) = (new_world(), History::default());
     let box_of = [[-35.0, -17.0], [3.0, -17.0], [3.0, 5.0], [-35.0, 5.0]];
-    for (name, chord, text) in [("part", chord, between(&out, &hole, (0.0, 10.0))), ("item", None, between(&box_of, &[[-16.0, -6.0]], (-5.0, 20.0)))] {
+    for (name, chord, text) in [("part", chord, between(&out, &hole, (0.0, 10.0), tilt)), ("item", None, between(&box_of, &[[-16.0, -6.0]], (-5.0, 20.0), tilt))] {
         let file = std::env::temp_dir().join(format!("camcraft-8738-{}-{tag}-{name}.stl", std::process::id()));
         std::fs::write(&file, text).expect("the model");
         h.execute(&world, ImportModel::new(&file).expect("the model reads").renamed(name).with_fidelity(chord));
@@ -65,17 +82,19 @@ fn job(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>) -> GenJob {
     call("add_operation", json!({ "kind": "2D Contour", "tool": "t", "source": "part", "name": "C", "params": {
         "stock_to_leave": 0.0, "stepdown": 5.0, "climb": false, "tolerance": 0.01, "tab_count": 0, "lead": "none", "entry": "plunge",
         "picks": { "start": start.into_iter().collect::<Vec<_>>() },
+        "tilt": tilt.map(|t| json!({ "a_deg": t.a_deg, "b_deg": t.b_deg, "origin": t.origin })),
         "top_z": z(10.0), "bottom_z": z(0.0), "retract_z": z(12.0), "clearance_z": z(35.0) } }));
     // Only the hole: an arc round a corner of the outline is a gouge on such a mesh.
     let chains = call("list_features", json!({ "model": "part", "kinds": ["chains"], "limit": 100 }));
     let of_hole = |c: &&Value| c["bounds"]["min"][2] == json!(10.0) && c["bounds"]["max"][1].as_f64().is_some_and(|y| (0.0..=40.0).contains(&y)) && c["bounds"]["max"][0].as_f64().is_some_and(|x| x.abs() <= 30.0);
     let rim: Vec<Value> = chains["chains"].as_array().expect("chains").iter().filter(of_hole).map(|c| json!({ "model": "part", "id": c["id"] })).collect();
-    call("set_operation_geometry", json!({ "operation": "C", "picks": rim }));
+    if tilt.is_none() {
+        call("set_operation_geometry", json!({ "operation": "C", "picks": rim }));
+    }
     let faces = call("list_features", json!({ "model": "item", "kinds": ["faces"], "limit": 100 }));
     let picks: Vec<Value> = faces["faces"].as_array().expect("faces").iter().map(|f| json!({ "model": "item", "id": f["id"] })).collect();
     call("set_operation_do_not_touch", json!({ "operation": "C", "clearance": 1.0, "picks": picks }));
-    let op = model::operation_of(&world, &model::find_by_name(&world, "C").expect("the operation")).expect("the operation");
-    collect_job(&world, &op, "C").expect("a job")
+    (world, h)
 }
 
 fn arcs(t: &Toolpath) -> usize {
@@ -208,4 +227,46 @@ fn a_cancelled_job_stays_cancelled() {
     assert_eq!(answer(&one, |_, _| Err(GenError::Cancelled)), (Err(GenError::Cancelled), 1));
     let (made, runs) = answer(&one, |new, _| if new { refused("arcs") } else { Err(GenError::Cancelled) });
     assert_eq!((made, runs), (Err(GenError::Cancelled), 2));
+}
+
+/// The job has the path of the lines, made once, and with the arcs it would have another.
+fn has_the_lines(one: &GenJob) {
+    let lines = new_arcs::without(|| run_job(one.clone()));
+    let mut with = one.clone();
+    with.chorded = false;
+    assert_ne!(run_job(with).expect("a path").0.moves, lines.as_ref().expect("a path").0.moves, "control: the arcs change the path");
+    let (made, runs) = answer(one, |_, t| Ok((t, vec![Warning::Gouge { at: 0 }])));
+    assert!(runs == 1 && made.is_ok());
+    assert_eq!(run_job(one.clone()), lines);
+}
+
+#[test]
+fn a_tilted_plane_has_no_new_arc() {
+    let plane = |a_deg, b_deg| Some(Tilt { basis_version: 1, a_deg, b_deg, origin: [0.0; 3] });
+    for (tag, tilt) in [("side", plane(90.0, 0.0)), ("lean", plane(5.0, 0.0)), ("under", plane(0.0, 180.0))] {
+        has_the_lines(&collected(&bench(tag, None, None, tilt).0));
+    }
+    // A plane that stands upright posts its arcs, the new ones too.
+    let level = collected(&bench("level", None, None, plane(0.0, 0.0)).0);
+    let lines = new_arcs::without(|| run_job(level.clone())).expect("a path").0;
+    assert!(arcs(&run_job(level).expect("a path").0) > arcs(&lines));
+}
+
+#[test]
+fn a_script_that_can_post_chords_has_no_new_arc() {
+    let (world, mut h) = bench("script", None, None, None);
+    h.execute(&world, GenerateOperation::new(&world, "C").expect("a path"));
+    let status = || status_of(&world, &model::find_by_name(&world, "C").expect("the operation"));
+    assert_eq!(status(), OpStatus::Ok);
+    let file = std::env::temp_dir().join(format!("camcraft-8738-{}-chords.cps", std::process::id()));
+    world.set(PostRef::File(file.display().to_string()));
+    // Any other script changes nothing.
+    std::fs::write(&file, "function onSection() {}").expect("the script");
+    assert!(status() == OpStatus::Ok && arcs(&run_job(collected(&world)).expect("a path").0) > PLAIN);
+    // The script may choose in `onOpen`, so its name for it is enough.
+    std::fs::write(&file, "function onOpen() { linearizeArcs = getProperty(\"lines\"); }").expect("the script");
+    let (now, one) = (status(), collected(&world));
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(now, OpStatus::Stale);
+    has_the_lines(&one);
 }

@@ -40,6 +40,8 @@ use super::ring::{Ring, dist};
 #[path = "contour_avoid_gap3.rs"]
 mod gap3;
 use gap3::{Cut, Items};
+#[path = "contour_new_arc_corners.rs"]
+mod wall_corners;
 #[path = "contour_new_arcs.rs"]
 pub mod new_arcs;
 
@@ -77,6 +79,8 @@ pub(super) struct RingArcs {
     /// Each ring read so far with the arc over each of its chords: a ring is on
     /// many levels.
     read: Vec<(Vec<Point2>, Vec<Option<RingArc>>)>,
+    /// The corners of the wall ([`wall_corners`]).
+    pub(super) wall: Vec<Point2>,
 }
 
 impl RingArcs {
@@ -222,6 +226,7 @@ fn arcs_on(cut: &[Move], at: usize, rings: &RingArcs, p: &ContourParams, items: 
         }
         a += run.len();
     }
+    out.retain(|s| !wall_corners::leaves_more(&rings.wall, &s.arc, &cut[s.at..s.end], p));
     out.iter_mut().for_each(|s| (s.at, s.end) = (s.at + at, s.end + at));
     Some(out)
 }

@@ -9,6 +9,11 @@
 //! first run is refused, or has a finding or a note on a move. The arcs stay only where
 //! the second run says the same of the same moves; else its answer is the answer.
 //!
+//! Where the arcs of the path do not reach the machine as arcs, the job runs once,
+//! without the new arcs (`stamp_8738::chorded`): in a tilted plane, and for a post
+//! script that can state `linearizeArcs`. There each arc goes to chords of its own
+//! after all these steps, up to 0.01 mm deeper than the lines of the wall.
+//!
 //! A path with nothing to say is not made again. A cancelled job stays cancelled.
 //!
 //! Provenance: our own rule; no vendor material consulted.
@@ -22,6 +27,9 @@ type Made = Result<(Toolpath, Vec<Warning>), GenError>;
 pub(super) fn settled(job: GenJob, run: impl Fn(GenJob) -> Made) -> Made {
     if job.avoid.is_none() || !matches!(job.params, OpParams::Contour { .. }) {
         return run(job);
+    }
+    if job.chorded {
+        return new_arcs::without(|| run(job));
     }
     let again = job.clone();
     let (ours, arcs) = new_arcs::watched(|| run(job));

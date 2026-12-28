@@ -116,7 +116,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         wcs_yaw,
         spindle_note: _,
         part_off_side,
-        post_order,
+        post_order, chorded: _,
         posed_turn_refusal,
         carried_overhang: _,
         floor_note: _, over_note: _,
