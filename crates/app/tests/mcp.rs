@@ -29,6 +29,8 @@ mod tips;
 // #985 / #6876: the external thread over the tools, and its recorded refusal.
 #[path = "mcp/thread_external.rs"]
 mod thread_external;
+#[path = "mcp/thread_shallow.rs"] mod thread_shallow; // #9122: a thread with no turn below its top
+#[path = "mcp/thread_exit.rs"] mod thread_exit; // #9142: a through thread is cut to its exit
 // #1511: stock soft-jaw presets, by command, MCP and script.
 #[path = "mcp/soft_jaw_presets.rs"]
 mod soft_jaw_presets;
@@ -206,6 +208,9 @@ mod nc_fixture_mesh;
 mod op_time;
 #[path = "mcp/probe_rect.rs"]
 mod probe_rect;
+// #8609: delete_profile over DeleteEntity.
+#[path = "mcp/profile_delete.rs"]
+mod profile_delete;
 
 use camcraft_app::mcp::{self, Server};
 

@@ -1,17 +1,18 @@
 //! DeleteEntity: snapshot the named entity's persistent state at
 //! construction, destruct on apply, recreate identically on invert.
 
+use flecs_ecs::core::EntityViewGet;
 use flecs_ecs::prelude::World;
 
 use crate::commands::{Command, CommandError};
 use crate::geometry::Triangle;
 use crate::model;
-use crate::schema::{FixtureDef, Location, ModelGroupDef, Operation, OperationMeta, ProgramEntry, StockDef, Toolpath, Wcs};
+use crate::schema::{FixtureDef, Location, ModelGroupDef, Operation, OperationMeta, ProgramEntry, SetupDef, StockDef, Toolpath, Wcs};
 use crate::stock::StockShape;
 use super::tool::ToolRecords;
 
 mod refs;
-pub use refs::{user_of, ModelUser};
+pub use refs::{last_part_loss, user_of, ModelUser};
 
 pub struct DeleteEntity {
     name: String,
@@ -49,9 +50,15 @@ pub struct DeleteEntity {
     sketch: Option<crate::schema::Sketch>,
     /// #2015: a stock's workpiece material, restored with it.
     stock_material: Option<crate::tools::WorkMaterial>,
+    /// A deleted proposal is a proposal again after undo (`stock_proposal`).
+    stock_proposed: bool,
+    /// An untouched datum copy must not turn into declared stock on undo.
+    stock_copied: bool,
     wcs: bool,
     /// #1720: a deleted WCS's flipped axes come back with its undo.
     wcs_flip: [bool; 3],
+    /// #8281: and its stock anchor.
+    wcs_anchor: Option<crate::wcs_stock_anchor::WcsStockAnchor>,
     /// A deleted tool's records (number, body, cutter, component stack):
     /// the one list `DeleteTool` keeps too (#4201 review).
     tool: Option<ToolRecords>,
@@ -82,6 +89,9 @@ pub struct DeleteEntity {
     /// #4480: the failure record of an operation, restored with it, so an
     /// undo of the delete never makes a refused old cache current.
     failure: Option<crate::operation::GenFailure>,
+    /// #7729: the imported probe measurements come back with their operation,
+    /// as they do in `DeleteOperation`.
+    probe_results: Option<crate::operation::ProbeResults>,
     /// #819: a plate deleted from the tree lets go of its riders, the
     /// way `DeleteFixture` does.
     riders: crate::plate::mount::Unmounts,
@@ -97,6 +107,11 @@ impl DeleteEntity {
         let Some(entity) = model::find_by_name(world, name) else {
             return Err(CommandError::NotFound(name.to_string()));
         };
+        if entity.entity_view(world).try_get::<&SetupDef>(|_| ()).is_some() {
+            return Err(CommandError::Invalid(format!(
+                "'{name}' is a setup - use DeleteSetup instead"
+            )));
+        }
         Ok(DeleteEntity {
             name: name.to_string(),
             location: model::transform_of(world, &entity).unwrap_or_default(),
@@ -117,8 +132,11 @@ impl DeleteEntity {
             stock: model::stock_def_of(world, &entity),
             sketch: crate::sketch::sketch_of(world, &entity),
             stock_material: crate::stock_material::of_entity(world, &entity),
+            stock_proposed: crate::stock_proposal::is_proposed(world, &entity),
+            stock_copied: entity.entity_view(world).has(crate::schema::CopiedStock),
             wcs: model::is_wcs(world, &entity),
             wcs_flip: crate::setup_wcs_flip::of_entity(world, &entity),
+            wcs_anchor: crate::wcs_stock_anchor::of_entity(world, &entity),
             tool: ToolRecords::for_delete(world, &entity, name)?,
             operation: model::operation_of(world, &entity),
             operation_meta: crate::program_entry::is_sequenced(world, &entity)
@@ -131,6 +149,7 @@ impl DeleteEntity {
             shared_geometry: crate::shared_geometry::definition_of(world, &entity),
             path: model::toolpath_of(world, &entity),
             failure: crate::operation::failure_of(world, &entity),
+            probe_results: crate::operation::probe_results_of(world, &entity),
             fixture: crate::fixture::def_of(world, &entity),
             riders: crate::plate::mount::Unmounts::of(world, name),
             marks: super::stock_source_only::MarkDrops::of(world, name),
@@ -169,7 +188,7 @@ impl Command for DeleteEntity {
             return; // already restored (idempotent redo path)
         }
         let entity = model::spawn(world, &self.name);
-        model::set_transform(world, &entity, self.location);
+        model::restore_transform(world, &entity, self.location);
         if let Some(tris) = &self.facets {
             model::set_facets(world, &entity, tris.clone());
         }
@@ -189,10 +208,15 @@ impl Command for DeleteEntity {
                 .entity_view(world)
                 .set(StockDef { shape: shape.clone() });
             crate::stock_material::land_entity(world, &entity, self.stock_material);
+            crate::stock_proposal::land_entity(world, &entity, self.stock_proposed);
+            if self.stock_copied {
+                entity.entity_view(world).add(crate::schema::CopiedStock);
+            }
         }
         if self.wcs {
             entity.entity_view(world).add(Wcs);
             crate::setup_wcs_flip::set(world, &entity, self.wcs_flip);
+            crate::wcs_stock_anchor::set(world, &entity, self.wcs_anchor.as_ref());
         }
         if let Some(sketch) = &self.sketch {
             entity.entity_view(world).set(sketch.clone());
@@ -223,6 +247,9 @@ impl Command for DeleteEntity {
         }
         if let Some(failure) = &self.failure {
             entity.entity_view(world).set(failure.clone());
+        }
+        if let Some(results) = &self.probe_results {
+            entity.entity_view(world).set(results.clone());
         }
         if let Some(fixture) = &self.fixture {
             entity.entity_view(world).set(fixture.clone());
