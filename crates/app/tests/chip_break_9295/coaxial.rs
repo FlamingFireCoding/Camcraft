@@ -9,10 +9,9 @@
 //!
 //! Provenance: our own fixtures (common::solid_part). No vendor material.
 
-use super::common::solid_part::{cap, circle, rect, walls};
+use super::common::solid_part::{cap, circle, plate, plate_cell, rect, walls};
 use super::grid::{params, post, posts, world_of, world_on, Job};
 use super::hole_reader::each_hole_is_cut;
-use super::mixed::{world_with, CELL};
 use super::{holes_of, path};
 use camcraft_app::cl::{ChipBreak, CycleKind};
 use camcraft_app::commands::{CreatePatternFolder, GenerateOperation, History};
@@ -131,7 +130,7 @@ fn each_hole_of_one_axis_is_in_every_program_in_every_order() {
 /// The plate of [`world_of`] with a long-series drill: the catalog's jobber does not reach 30 mm.
 fn long_drill(j: &Job, p: OpParams, picomax: bool) -> Result<World, String> {
     let mut f = Vec::new();
-    super::common::solid_part::plate(&rect(-30.0, -30.0, 30.0, 30.0), Some((&circle((0.0, 0.0), 4.0, 48), 0.0)), 0.0, j.thick, &mut f);
+    plate(&rect(-30.0, -30.0, 30.0, 30.0), Some((&circle((0.0, 0.0), 4.0, 48), 0.0)), 0.0, j.thick, &mut f);
     world_on(j, p, picomax, f, 60.0, Some(45.0))
 }
 
@@ -154,16 +153,28 @@ fn a_dwell_that_the_program_would_lose_is_refused_by_the_generator_by_name() {
 }
 
 /// The copies of a pattern can put two holes on one axis that one copy does not have, and the
-/// generator sees one copy: a pecked hole and then a shallow one, copied by the distance between
-/// them, so the pecked hole of copy 2 follows the shallow hole of copy 1 on its axis. Each hole
-/// of both copies is in every program; the shallow hole's dwell, which would be lost, is refused
-/// by name at the post, with the way round.
+/// generator sees one copy. The part has three through holes in a row; the operation pecks the
+/// first one and drills the second one a short way, and the copy is one hole on, so the pecked
+/// hole of copy 2 follows the shallow hole of copy 1 on its axis (and cuts no metal that the
+/// drawn part keeps). Each hole of both copies is in every program; the shallow hole's dwell,
+/// which would be lost, is refused by name at the post, with the way round.
 #[test]
 fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
+    const PITCH: f64 = 20.0;
+    let j = job(40.0);
+    let list = [(-PITCH, 15.0), (0.0, 4.0)].map(|(x, d)| Hole { xy: Point2::new(x, 0.0), radius: 4.0, entry_z: 40.0, floor_z: 40.0 - d, through: false, stepped: false });
     let patterned = |retract: Option<f64>, seconds: f64, picomax: bool| {
-        let world = world_with(&[15.0, 4.0], retract, seconds, picomax);
+        // The outer wall carries the corners of the cells, so the caps meet it vertex to vertex.
+        let edge = [-30.0, -10.0, 10.0, 30.0];
+        let outer: Vec<_> = edge.iter().map(|x| (*x, -30.0)).chain(edge.iter().rev().map(|x| (*x, 30.0))).collect();
+        let mut f = Vec::new();
+        walls(&outer, 0.0, j.thick, true, &mut f);
+        for x in [-PITCH, 0.0, PITCH] {
+            plate_cell(&rect(x - 10.0, -30.0, x + 10.0, 30.0), Some((&circle((x, 0.0), 4.0, 48), 0.0)), 0.0, j.thick, &mut f);
+        }
+        let world = world_on(&j, auto(&j, &list, Some(2.0), retract, seconds), picomax, f, 60.0, Some(45.0)).unwrap_or_else(|e| panic!("{e}"));
         let mut h = History::default();
-        let row = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: CELL };
+        let row = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: PITCH };
         h.execute(&world, CreatePatternFolder::new(&world, &row, Default::default(), &["D1".to_owned()]).expect("folder"));
         h.execute(&world, GenerateOperation::new(&world, "D1").expect("generate"));
         world
@@ -171,7 +182,7 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
     for seconds in [0.0, 0.5] {
         let [plain, stated] = [None, Some(RETRACT)].map(|r| [patterned(r, seconds, false), patterned(r, seconds, true)]);
         let one = holes_of(&path(&plain[0]));
-        let copy = one.iter().map(|h| super::hole_reader::Hole { xy: [h.xy[0] + CELL, h.xy[1]], zs: h.zs.clone() });
+        let copy = one.iter().map(|h| super::hole_reader::Hole { xy: [h.xy[0] + PITCH, h.xy[1]], zs: h.zs.clone() });
         let both: Vec<_> = one.iter().cloned().chain(copy).collect();
         assert_eq!(both[1].xy, both[2].xy, "copy 2 starts on the axis that copy 1 ends on");
         let mut wrote = 0;

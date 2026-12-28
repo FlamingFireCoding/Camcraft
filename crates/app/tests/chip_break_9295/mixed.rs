@@ -29,7 +29,7 @@ const DIA: f64 = 6.0;
 const PECK: f64 = 2.0;
 const RETRACT: f64 = 0.2;
 /// The width of the cell of one hole.
-pub const CELL: f64 = 20.0;
+const CELL: f64 = 20.0;
 /// Depths below the top that Auto gives, to a 6 mm drill, the Drill, Peck and Deep cycle.
 const DRILL: f64 = 4.0;
 const PECKED: f64 = 15.0;
@@ -48,11 +48,6 @@ fn x_of(i: usize, n: usize) -> f64 {
 /// The document: a plate with one blind hole for each depth, in a row, and the Auto operation
 /// over them in that order.
 fn world(depths: &[f64], retract: Option<f64>, picomax: bool) -> World {
-    world_with(depths, retract, 0.0, picomax)
-}
-
-/// [`world`] with a dwell at the bottom of the holes; the holes stand [`CELL`] apart along X.
-pub fn world_with(depths: &[f64], retract: Option<f64>, seconds: f64, picomax: bool) -> World {
     let n = depths.len();
     let half = n as f64 * CELL / 2.0;
     // The outer wall carries the cell corners, so the cells' caps meet it vertex to vertex.
@@ -66,8 +61,8 @@ pub fn world_with(depths: &[f64], retract: Option<f64>, seconds: f64, picomax: b
     }
     let j = job();
     let mut p = params(&j);
-    if let OpParams::Drill { bottom_z, dwell, holes, chip_break, .. } = &mut p {
-        (*bottom_z, *dwell) = (None, seconds);
+    if let OpParams::Drill { bottom_z, holes, chip_break, .. } = &mut p {
+        *bottom_z = None;
         *holes = depths.iter().enumerate().map(|(i, d)| Hole { xy: Point2::new(x_of(i, n), 0.0), radius: DIA / 2.0 + 1.0, entry_z: THICK, floor_z: THICK - d, through: false, stepped: false }).collect();
         *chip_break = ChipBreak { retract };
     }
