@@ -82,6 +82,12 @@ impl Cut {
         out
     }
 
+    /// How far [`Cut::keep`] can leave stock that this cut takes, on a ray that
+    /// is not along its axis: a helix is sampled (#9432).
+    pub(super) fn residual(&self) -> f64 {
+        self.distance(self.profile.motion.from).1
+    }
+
     fn distance(&self, p: Point3) -> (f64, f64) {
         match &self.shape {
             Shape::Sweep(s) => (s.dist([0.0, 0.0, 1.0], p), s.residual()),

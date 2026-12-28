@@ -34,17 +34,11 @@ Setup1 cut lower, and it does not hold a rib that Setup1 cut away.
   (https://github.com/NeoTech/Camcraft/pull/9384#issuecomment-8115552663), and
   `a_cut_of_a_turned_setup_still_counts_as_stock` pins it. The repair, a second record
   from the turned mesh with the cuts after the turn, is #9398.
-- After such a turn each cell is asked, because the columns after the turn have other
-  centres.
 - A stock whose mesh is not closed has no record. Its facets count as not cut where
   no column has them, which is the safe side too.
-- Only the cells whose centre a facet does not cover are asked. A thin wall that the
-  CUTS leave of a wide face, between two centres, is still in no column. A piece of
-  a facet inside one cell is asked in its middle first, so a cut that takes the
-  middle of it and leaves an edge can be missed too.
-- A fine mesh whose whole top was cut away costs time: 125,000 facets take about 8 s
-  one time in a debug build. The answer is kept, so the next reads cost nothing more.
-  A cancel stops the read.
+- What a cut leaves of a facet inside one cell, and a facet with a slope:
+  `9406-strip-of-a-post.md` has the way it is asked now, its limits and its time. The
+  answer is kept, so the next reads cost nothing more. A cancel stops the read.
 - Each stored path that takes a model from an earlier setup reads out of date one
   time.
 

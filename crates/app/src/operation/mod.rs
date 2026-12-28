@@ -298,6 +298,7 @@ pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_p
 mod chamfer_edge_z;
 mod chamfer_sketch;
 pub(crate) use chamfer_sketch::is_sketch_chamfer;
+mod plasma_outline;
 mod plasma_sketch;
 pub(crate) mod area_sketch;
 mod finish_clip;
@@ -396,7 +397,7 @@ mod clearance_stock; mod exact_loop; pub mod exact_ride; mod exact_words; // #65
 mod prior_reread;
 mod first_traverse;
 mod first_traverse_entry;
-mod first_traverse_live; mod carried_top; mod on_standing_top; mod standing_top; pub(crate) use standing_top::StandingCorners; // #9164
+mod first_traverse_live; mod carried_top; mod on_standing_top; mod standing_top; pub(crate) use standing_top::{StandingCorners, corners_of, first_entered, upright_box}; // #9164
 mod first_traverse_script_cache;
 // #7469: the words a post refusal gives.
 mod plunge_text;
@@ -413,9 +414,9 @@ mod tilted_top;
 mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
 // #5611: a contour tab's height counts from the stock's bottom under a through cut.
 mod tab_stock; mod tab_lift_last;
-mod stock_top_law;
+mod stock_top_law; mod round_top;
 // #9001: the shank and the holder on a lateral rapid.
-mod plunge_copies; mod prism_stock; mod rapid_copies; mod rapid_stack; mod round_cover;
+mod plunge_copies; mod prism_stock; mod rapid_clip; mod rapid_copies; mod rapid_stack; mod round_cover;
 // #266: a tap judged at its thread's core.
 mod tap_core;
 pub mod tap_pair;

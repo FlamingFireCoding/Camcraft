@@ -241,6 +241,7 @@ fn stamp_full(
     super::stamp_8367::write(params, &mut h); // #8367: the ridge under a vertical lead-in height
     super::stamp_8368::write(params, &mut h); // #8368: a 2D Contour's lower-level depth (Keep down ring link, bore-side stand-in dive)
     super::stamp_8596::write(params, &mut h); // #8596: Keep down ring link on the second level under carried stock
+    super::plasma_outline::stamp_salt(world, src, params, &mut h); // #9556: a plasma cut of a broken outline
     super::stamp_6124::write(src, params, &mut h); // #6124: whole-model 3D roughs
     super::stamp_6548::write(params, &mut h); // #6548: closed-ring stay-down
     super::stamp_6168::write(params, &mut h); // #6168: Rotary Offset uncut stock
@@ -288,6 +289,7 @@ fn stamp_full(
     super::stamp_9001::write(world, (op_name, tool_name), setup, src, params, &mut h); // #9001: the shank and the holder on a rapid beside or over standing stock
     super::stamp_9289::write(world, setup, src, params, &mut h); // #9289: the cutter on a rapid in the true circle of a round stock
     super::stamp_9335::write(world, setup, src, params, &mut h); // #9335: the same for a round that lies on its side
+    super::stamp_9360::write(world, setup, src, params, &mut h); // #9360: the cutter on a rapid in metal that the slices of the stock miss
     super::stamp_8959::write(world, setup, src, params, &mut h); // #8959: the shank and the holder on a rapid over cut stock
     super::stamp_9000::write(world, tool_name, setup, src, params, &mut h); // #9000: a wide shank or holder in open stock on a feed
     super::stamp_9073::write(world, op_name, setup, &mut h); // #9073: a declared block over the carried stock
@@ -361,6 +363,7 @@ fn stamp_full(
     // the v1 stamp is the stamp of before, and other kinds do not change.
     if super::planner_choice::Planner::of(world).plans_v2(params) {
         h.write(b"planner-v2-8181"); if matches!(params, OpParams::Bore { .. } | OpParams::Circular { .. }) { crate::rest::opened::write(world, op_name, setup, &mut h); }
+        super::stamp_8831::write(params, &mut h); // #8831: one floor for each wall edge
     }
     setup_frame::write(world, setup, params, &mut h);
     source::write(world, setup, src, params, op_name, sketch_chamfer, &mut h)?;
