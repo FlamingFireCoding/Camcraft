@@ -141,6 +141,51 @@ fn conventional_milling_is_a_setting_that_v2_plans() {
     assert!(!pocket_v2_settings(&rows, &CornerRelief::default()), "the rows stay refused");
 }
 
+fn disc_at(x: f64, r: f64) -> Vec<Point2> {
+    (0..128).map(|i| f64::from(i) * std::f64::consts::TAU / 128.0).map(|a| Point2::new(x + r * a.cos(), r * a.sin())).collect()
+}
+
+/// #7791 plans islands by circles and laps that run the climb way only. A
+/// conventional pocket with an island is refused by name, with and without a
+/// stock to leave, also where it stands beside a pocket with no island: it is
+/// never cut the climb way without a word.
+#[test]
+fn a_conventional_pocket_with_an_island_is_refused_by_name() {
+    let ring = |pts: Vec<Point2>| Ring::new(pts).expect("loop");
+    let island = || ring(disc_at(0.0, 4.0).into_iter().rev().collect());
+    let one = Region::new(vec![ring(disc_at(0.0, WALL)), island()]).expect("region");
+    let beside = Region::new(vec![ring(disc_at(-40.0, WALL)), ring(disc_at(0.0, WALL)), island()]).expect("region");
+    for walls in [&one, &beside] {
+        for leave in [0.0, 0.3] {
+            pocket_v2(&params(true, leave), walls, &CornerRelief::default()).expect("climb is planned");
+            let e = pocket_v2(&params(false, leave), walls, &CornerRelief::default()).expect_err("refused").to_string();
+            assert!(e.contains("V2 pocket does not plan conventional milling of a pocket with islands yet"), "{e}");
+        }
+    }
+}
+
+/// Two pockets (#7791): each one runs clockwise, as one pocket alone does.
+#[test]
+fn each_of_two_conventional_pockets_runs_clockwise() {
+    let walls = Region::new(vec![Ring::new(disc_at(-20.0, WALL)).expect("loop"), Ring::new(disc_at(20.0, WALL)).expect("loop")]).expect("region");
+    for (climb, way) in [(true, 1.0), (false, -1.0)] {
+        let path = pocket_v2(&params(climb, 0.0), &walls, &CornerRelief::default()).expect("plans");
+        for x in [-20.0, 20.0] {
+            let mut own = path.clone();
+            own.moves.retain(|m| [m.from, m.to].iter().all(|q| (q.x - x).abs() < 20.0));
+            for m in &mut own.moves {
+                m.from.x -= x;
+                m.to.x -= x;
+                if let Some(a) = &mut m.arc {
+                    a.center.x -= x;
+                }
+            }
+            let turned = way * turn(&own, 2.0);
+            assert!(turned > 6.0 * std::f64::consts::TAU, "climb {climb}, the pocket at X{x}: {turned}");
+        }
+    }
+}
+
 /// #7795: each ring that the adapter cuts is the cut that the recipe read
 /// (`plan.cuts`, the ring closed by its first point), without that closing
 /// point and from any start of the same ring: the adapter adds no point and

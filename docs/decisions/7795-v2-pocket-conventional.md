@@ -21,6 +21,17 @@
   their start points, so the hops do not change (pinned). The guide is not
   changed: `Fill::Rings` keeps the rings as the guide made them. No shared
   stage changes; the adapter still proves its own links on the cuts.
+- **A pocket with an island stays refused by name.** #7791 (merged to `main`
+  after this work began) clears such a pocket by circles along its centre
+  line, and its circles and laps run the climb way only. Without the refusal
+  a conventional pocket with an island would be cut climb and no text would
+  say it. Several pockets without islands are planned: each one is planned
+  alone, so each one runs conventional.
+- **2D Offset follows.** It is the 2D Pocket's rings (`offset_v2`, #4884, no
+  geometry and no setting check of its own), so conventional milling is
+  planned there too, with the same refusal round an island in its own name.
+  Its cache needs no salt: the #8181 digest marks it, because
+  `offset_v2_settings` reads `pocket_v2_settings`.
 - **The zigzag rows refuse conventional milling by name**
   (`RECIPE_ROWS_DIRECTION`): rows run both ways in turn. The V2 pocket
   refuses the rows before the recipe (#7790), so no job reaches it.
@@ -57,6 +68,11 @@ pins in its own PR.
 
 **Dropped.**
 
+- The circles round an island mirrored for conventional milling: it is a new
+  plan with its own load reading and proofs, not a change of direction of the
+  rings. It is open in #7795.
+- A refusal of conventional milling in 2D Offset: the two kinds cut the same
+  rings, and the old planner cuts both conventional.
 - A reversed `LimitedRings` in the guide stage: a change of a shared stage
   for a permutation that the recipe can make.
 - A clockwise helix for conventional milling: the entry stage tries the
