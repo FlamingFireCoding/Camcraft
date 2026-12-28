@@ -19,21 +19,26 @@
 //!    posted as plain moves too ([`crate::cl::plain_holes`]). Plain moves make
 //!    no dwell, so with a stated dwell that hole is refused by name: the dwell
 //!    is never dropped, and neither is a hole.
-//! 5. With a retract stated the path opens with a rapid that ends over its
-//!    first hole on R, also when the clearance plane is not over R and the
-//!    rapid has no length (the approach law of #697,
-//!    [`crate::cl::PathBuilder::approached`]). A post writes where a move ends:
-//!    with no such rapid the first block of the operation would be the feed of
-//!    the first peck, slantwise out of the place where the tool stands. A first
-//!    hole that keeps its canned cycle needs it too: a control that returns to
-//!    the initial level (G98) returns to that place, and the next hole's plain
-//!    moves would begin there and not on R.
+//! 5. With a retract stated the path opens with three rapids over its first
+//!    hole: down to R (the builder's own, stated also where it has no length,
+//!    [`crate::cl::PathBuilder::approached`]), up to a height over R, and back
+//!    down to R. The first is the approach that the path has with no retract
+//!    stated, so the way to the hole does not change. The other two are for the
+//!    post: it writes where a move ends and leaves out a word that repeats the
+//!    height it believes the tool has. After a canned cycle that returns to the
+//!    initial level (G98) out of a height that the program never stated, a post
+//!    can believe R while the tool stands at the tool change height, and one
+//!    rapid to R loses its Z word: the first peck would be fed from up there.
+//!    After the first rapid each post believes R, so it writes the height and
+//!    then R. The height is the clearance plane, or R + [`HOP_OVER`] where that
+//!    is higher; under the top of the machine's Z travel it is what fits, and
+//!    when nothing fits the operation is refused by name.
 
 use super::hole::{CycleChoice, CycleParams};
 use crate::cl::{plain_holes, ChipBreak, Move, MoveKind, Toolpath};
 use crate::geometry::Point3;
 use crate::machining2d::GenError;
-use crate::units::Unit;
+use crate::units::{self, Unit};
 
 /// The generator's own door for the stated retract (law 2).
 pub(super) fn door(p: &CycleParams, unit: Unit) -> Result<(), GenError> {
@@ -75,14 +80,60 @@ pub(super) fn nothing_lost(t: &Toolpath) -> Result<(), GenError> {
     Ok(())
 }
 
-/// Law 5 over the finished path `t`. With no retract stated the path stays as it is: `main`'s paths
-/// have the same want of an approach (#9651).
-pub(super) fn open_over_the_hole(p: &CycleParams, t: &mut Toolpath) {
-    let start = t.moves.first().filter(|m| p.chip_break.stated() && m.kind != MoveKind::Rapid).map(|m| m.from);
-    if let Some(start) = start {
-        t.moves.insert(0, Move::new(MoveKind::Rapid, start, start, None));
-        for c in &mut t.cycles {
-            c.first_move += 1;
+/// How far over R the middle one of the opening rapids ends when the clearance plane is not that
+/// far over it (law 5), mm.
+pub(super) const HOP_OVER: f64 = 1.0;
+
+/// How high a path may go on the machine, mm; `None` where the machine does not say it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ZRoom {
+    /// The highest Z of the tip, in the path's frame.
+    pub top: Option<f64>,
+    /// The length of the Z slide: the highest less the lowest Z of the path.
+    pub slide: Option<f64>,
+}
+
+impl ZRoom {
+    /// The highest Z for a path whose lowest Z is `low`; infinite where the machine says nothing.
+    #[must_use]
+    pub fn end(&self, low: f64) -> f64 {
+        self.slide.map_or(f64::INFINITY, |s| low + s).min(self.top.unwrap_or(f64::INFINITY))
+    }
+}
+
+/// Law 5 over the finished path `t`. With no retract stated the path stays as it is: `main`'s
+/// paths have the same want of an approach (#9651).
+pub(super) fn open_over_the_hole(p: &CycleParams, unit: Unit, room: ZRoom, t: &mut Toolpath) -> Result<(), GenError> {
+    let Some(first) = t.moves.first().filter(|_| p.chip_break.stated()).copied() else { return Ok(()) };
+    let (r, start) = (p.r_z, first.from);
+    let at = |z: f64| Point3::new(start.x, start.y, z);
+    let mut high = start.z;
+    if high < r + HOP_OVER {
+        let low = t.moves.iter().map(|m| m.to.z).fold(r, f64::min);
+        let end = room.end(low);
+        // A hair under the end: the machine check adds the origin back, and compares exactly.
+        high = (r + HOP_OVER).min(end - 1e-6).max(high);
+        // Ten posted steps: a word of its own on each post.
+        let least = 10.0 * ChipBreak::floor(unit);
+        if high - r < least - 1e-5 {
+            let l = |v: f64| format!("{} {}", units::len(v, unit, 3), unit.suffix());
+            return Err(GenError::invalid_at(
+                format!(
+                    "a stated chip-break retract opens with a rapid of at least {} over the R plane (Top Z), and the machine's Z \
+                     travel ends {} over it - lower the R plane, or clear the chip-break retract",
+                    l(least),
+                    l((end - r).max(0.0)),
+                ),
+                at(r),
+            ));
         }
     }
+    let rapid = |from: Point3, to: Point3| Move::new(MoveKind::Rapid, from, to, None);
+    // The builder's own rapid to R; it drops one that has no length.
+    let own = usize::from(first.kind == MoveKind::Rapid);
+    t.moves.splice(..own, [rapid(start, at(r)), rapid(at(r), at(high)), rapid(at(high), at(r))]);
+    for c in &mut t.cycles {
+        c.first_move += 3 - own;
+    }
+    Ok(())
 }

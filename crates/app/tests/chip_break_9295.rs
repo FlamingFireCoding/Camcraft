@@ -20,6 +20,8 @@ mod cross_support;
 mod coaxial;
 #[path = "chip_break_9295/entry.rs"]
 mod entry;
+#[path = "chip_break_9295/entry_machine.rs"]
+mod entry_machine;
 #[path = "chip_break_9295/grid.rs"]
 mod grid;
 #[path = "../../post/tests/script_cycles/hole_reader.rs"]
@@ -313,11 +315,29 @@ fn auto_states_the_retract_for_the_holes_it_pecks() {
     let j = job(CycleChoice::Auto, 2.0);
     let t = path(&doc(&j, Some(0.4)));
     assert_eq!((t.cycles[0].kind, t.cycles[0].chip_break.retract), (CycleKind::Peck, Some(0.4)));
-    // 4 mm deep is a plain drill: the retract is read by no chain and the hole keeps its G81.
+    // 4 mm deep is a plain drill: the retract is read by no chain and the hole keeps its G81. Only
+    // the way to the first hole is the one of a stated retract.
     let shallow = Job { bottom: 6.0, ..job(CycleChoice::Auto, 2.0) };
     let world = doc(&shallow, Some(0.4));
     assert_eq!((path(&world).cycles[0].kind, path(&world).cycles[0].chip_break), (CycleKind::Drill, ChipBreak::default()));
-    assert_eq!(post(&world, &linuxcnc(), "auto-drill").expect("posts"), post(&doc(&shallow, None), &linuxcnc(), "auto-plain").expect("posts"));
+    let [now, before] = [&world, &doc(&shallow, None)].map(|w| post(w, &linuxcnc(), "auto-drill").expect("posts"));
+    only_the_opening_is_new(&now, &before).unwrap_or_else(|e| panic!("{e}\n{now}"));
+}
+
+/// `now` is `before` with two blocks more, one after the other: the rapid over R and the rapid
+/// back that open a path with a stated retract. Block numbers are left out.
+fn only_the_opening_is_new(now: &str, before: &str) -> Result<(), String> {
+    let bare = |t: &str| -> Vec<String> {
+        t.lines().map(|l| l.strip_prefix('N').unwrap_or(l).trim_start_matches(|c: char| c.is_ascii_digit()).trim_start().to_owned()).collect()
+    };
+    let (mut new, old) = (bare(now), bare(before));
+    let at = new.iter().zip(&old).take_while(|(a, b)| a == b).count();
+    if new.len() != old.len() + 2 {
+        return Err(format!("{} blocks for {}", new.len(), old.len()));
+    }
+    let two: Vec<_> = new.drain(at..at + 2).collect();
+    let rapid = |b: &String| b.contains('Z') && (b.contains("FMAX") || b.starts_with("G0") && !b.starts_with("G01"));
+    (new == old && two.iter().all(rapid)).then_some(()).ok_or_else(|| format!("other blocks changed; the two are {two:?}"))
 }
 
 /// The generation stamp reads the stated retract: a changed value makes the cached path stale.

@@ -48,13 +48,18 @@ fn a_stated_retract_is_the_hop_of_every_chip_break() {
     assert_eq!(t.moves[c.first_move..].iter().rfind(|m| m.kind == MoveKind::Plunge).map(|m| m.to.z), Some(2.0));
 }
 
+/// The moves of a path with a stated retract without the two rapids that law 5 adds after the first.
+fn without_the_opening(t: &Toolpath) -> Vec<crate::cl::Move> {
+    [&t.moves[..1], &t.moves[3..]].concat()
+}
+
 #[test]
 fn none_stated_keeps_the_chain_that_main_made_and_a_stated_millimetre_is_the_same_chain() {
     let old = peck(2.0, None, 2.0);
     assert_eq!(hops(&old), vec![(8.0, 9.0), (6.0, 7.0), (4.0, 5.0)], "the 1 mm hop");
     assert_eq!(old.cycles[0].chip_break, ChipBreak::default(), "none stated: the canned cycle");
     let stated = peck(2.0, Some(CHIP_BREAK), 2.0);
-    assert_eq!(stated.moves, old.moves, "the same moves");
+    assert_eq!(without_the_opening(&stated), old.moves, "the same moves");
     assert!(stated.cycles[0].chip_break.stated(), "stated: plain moves at the post");
 }
 
@@ -115,7 +120,7 @@ fn auto_uses_the_stated_retract_on_the_holes_it_pecks_and_on_no_other() {
     assert!(hops(&pecked).iter().all(|(at, up)| (up - at - 0.4).abs() < 1e-9), "{:?}", hops(&pecked));
     let plain = run(CycleChoice::Auto, 1.5, Some(0.4), 6.0, Unit::Millimeters).expect("auto");
     assert_eq!((plain.cycles[0].kind, plain.cycles[0].chip_break), (CycleKind::Drill, ChipBreak::default()));
-    assert_eq!(plain.moves, run(CycleChoice::Auto, 1.5, None, 6.0, Unit::Millimeters).expect("auto").moves);
+    assert_eq!(without_the_opening(&plain), run(CycleChoice::Auto, 1.5, None, 6.0, Unit::Millimeters).expect("auto").moves);
 }
 
 /// Two holes on one axis (law 4): the shallow Drill hole right before the pecked one is posted as
@@ -150,10 +155,10 @@ fn a_dwell_of_a_hole_that_is_posted_as_plain_moves_is_refused_by_name_with_a_way
     assert_eq!(ok(&[shallow, (30.0, 10.0, -4.0)], 0.5, Some(0.2)), [(CycleKind::Drill, 0.5), (CycleKind::Peck, 0.0)], "another axis along X");
 }
 
-/// Law 5: the first block of a path with a stated retract is the rapid over its first hole, whatever
-/// the clearance plane and whatever the first hole is posted as.
+/// Law 5: a path with a stated retract opens with three rapids over its first hole, to R, over R
+/// and to R, whatever the clearance plane and whatever the first hole is posted as.
 #[test]
-fn a_path_with_a_stated_retract_opens_with_a_rapid_over_its_first_hole() {
+fn a_path_with_a_stated_retract_opens_with_three_rapids_over_its_first_hole() {
     let tool = drill_tool(6.0);
     let group = crate::cl::DeepPeck { decrement: 0.0, min_peck: 1.0, chip_break_depth: 1.0, chip_break_retract: 0.2, advance_stop: 0.5, start_depth: 0.0, preposition_feed: None };
     let run = |list: &[(f64, f64)], clearance: f64, retract: Option<f64>, deep: bool| {
@@ -175,24 +180,61 @@ fn a_path_with_a_stated_retract_opens_with_a_rapid_over_its_first_hole() {
         &[(10.0, shallow)],
         &[(10.0, deepest), (40.0, shallow)],
     ];
-    for (clearance, top) in [(25.0, 25.0), (R + 0.001, R + 0.001), (R, R), (R - 3.0, R)] {
+    // The clearance plane, where the path starts, and the height over R: the clearance plane from 1 mm on.
+    for (clearance, top, over) in [(25.0, 25.0, 25.0), (R + 1.0, R + 1.0, R + 1.0), (R + 0.999, R + 0.999, R + 1.0), (R + 0.001, R + 0.001, R + 1.0), (R, R, R + 1.0), (R - 3.0, R, R + 1.0)] {
         for list in lists {
             let t = run(list, clearance, Some(0.2), false);
-            let m = t.moves[0];
-            assert_eq!((m.kind, m.from.z, m.to.z, t.cycles[0].first_move), (MoveKind::Rapid, top, R, 1), "{list:?}, clearance {clearance}");
-            assert!(m.to.x == 10.0 && m.to.y == 20.0 && m.feed.is_none() && t.is_chained());
-            assert_eq!(t.moves.iter().take_while(|m| m.kind == MoveKind::Rapid).count(), 1, "one rapid, not two");
-            // The rapid is all that the law adds.
+            let open: Vec<_> = t.moves.iter().take_while(|m| m.kind == MoveKind::Rapid).map(|m| (m.from.z, m.to.z)).collect();
+            assert_eq!(open, [(top, R), (R, over), (over, R)], "{list:?}, clearance {clearance}");
+            assert!(t.moves[..3].iter().all(|m| [m.from.x, m.from.y, m.to.x, m.to.y] == [10.0, 20.0, 10.0, 20.0] && m.feed.is_none()));
+            assert!(t.cycles[0].first_move == 3 && t.is_chained());
+            // The rapids are all that the law adds.
             let plain = run(list, clearance, None, false);
             let cuts = |t: &Toolpath| t.moves.iter().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.to.z).collect::<Vec<_>>();
             assert_eq!(cuts(&t), cuts(&plain));
             for (a, b) in t.cycles.iter().zip(&plain.cycles) {
                 assert_eq!(t.moves[a.first_move].to, plain.moves[b.first_move].to, "each record stands at its own chain");
             }
-            assert_eq!(plain.moves[0].kind == MoveKind::Rapid, clearance > R, "none stated: the path of main");
+            let own = usize::from(clearance > R);
+            assert_eq!((plain.cycles[0].first_move, &plain.moves[..own]), (own, &t.moves[..own]), "none stated: the path of main, whose approach stands first");
         }
         // `main`'s deep-hole pecking group (#9651) states no retract of this kind.
         let group = run(&[(10.0, deepest)], clearance, None, true);
-        assert_eq!(group.moves[0].kind == MoveKind::Rapid, clearance > R, "clearance {clearance}");
+        assert_eq!(group.cycles[0].first_move, usize::from(clearance > R), "clearance {clearance}");
     }
+}
+
+/// Law 5 on a machine: the height over R is what fits under the top of the Z travel. With less
+/// than ten posted steps left the operation is refused by name, in the document's unit.
+#[test]
+fn the_rapid_over_r_stays_under_the_top_of_the_z_travel() {
+    let tool = drill_tool(6.0);
+    let hs = [hole((10.0, 20.0), 3.0, 10.0, 0.0, false)];
+    let run = |clearance: f64, ceiling: f64, unit: Unit, retract: Option<f64>| {
+        let mut p = params(&tool, &hs);
+        (p.cycle, p.peck, p.clearance_z, p.chip_break) = (CycleChoice::Peck, 2.0, clearance, ChipBreak { retract });
+        super::drill_under(ZRoom { top: Some(ceiling), slide: None }, &p, unit).map(|t| t.moves[1].to.z - R).map_err(|e| e.to_string())
+    };
+    let (mm, inch) = (Unit::Millimeters, Unit::Inches);
+    for (clearance, left, unit, over) in [(R, 9.0, mm, 1.0), (R, 0.4, mm, 0.4), (R, 0.01, mm, 0.01), (R, 0.0254, inch, 0.0254), (R + 0.5, 0.7, mm, 0.7), (R + 5.0, 5.0, mm, 5.0)] {
+        let got = run(clearance, R + left, unit, Some(0.2)).unwrap_or_else(|e| panic!("{left} mm left: {e}"));
+        assert!(got <= left && (got - over).abs() < 2e-6, "{left} mm left, clearance {clearance}: {got}");
+    }
+    // A clearance plane over the travel is `main`'s own refusal, at the machine check: nothing moves here.
+    assert!(run(R + 5.0, R + 2.0, mm, Some(0.2)).is_ok_and(|z| z == 5.0) && run(R + 0.5, R + 0.2, mm, Some(0.2)).is_ok_and(|z| z == 0.5));
+    for (left, unit, least, says) in [(0.009, mm, "0.010 mm", "0.009 mm"), (0.0, mm, "0.010 mm", "0.000 mm"), (-3.0, mm, "0.010 mm", "0.000 mm"), (0.02, inch, "0.00100 in", "0.00079 in")] {
+        let why = run(R, R + left, unit, Some(0.2)).unwrap_err();
+        assert!(why.contains(&format!("at least {least} over the R plane")) && why.contains(&format!("ends {says} over it")) && why.contains("clear the chip-break retract"), "{why}");
+        assert!(run(R, R + left, unit, None).is_ok(), "none stated: the path of main");
+    }
+    // The length of the slide counts from the lowest point of the path, here Z0, 10 mm under R.
+    let slide = |length: f64, top: Option<f64>| {
+        let mut p = params(&tool, &hs);
+        (p.cycle, p.peck, p.clearance_z, p.chip_break) = (CycleChoice::Peck, 2.0, R, ChipBreak { retract: Some(0.2) });
+        super::drill_under(ZRoom { top, slide: Some(length) }, &p, mm).map(|t| t.moves[1].to.z - R).map_err(|e| e.to_string())
+    };
+    for (length, top, over) in [(50.0, None, 1.0), (10.4, None, 0.4), (10.4, Some(R + 0.3), 0.3), (10.2, Some(R + 0.3), 0.2)] {
+        assert!(slide(length, top).is_ok_and(|z| (z - over).abs() < 2e-6 && z <= over), "a slide of {length} mm, travel to {top:?}");
+    }
+    assert!(slide(10.0, None).is_err_and(|why| why.contains("ends 0.000 mm over it")));
 }

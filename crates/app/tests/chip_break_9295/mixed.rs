@@ -162,10 +162,10 @@ fn audit(depths: &[f64], all: &[(String, String)]) -> Vec<String> {
             assert!(holds_run(&zs, want), "{stem}, {depths:?}: the program does not make the chain {want:?}\n{program}");
         }
         // The canned holes beside the chain are still drilled, and the holes with no Peck
-        // cycle post as they did.
+        // cycle post as they did, after the opening of a stated retract.
         each_hole_is_cut(&program, &holes_of(&t)).unwrap_or_else(|e| panic!("{stem}, {depths:?}: {e}\n{program}"));
         if chains.is_empty() {
-            assert_eq!(program, before, "{stem}, {depths:?}: no hole reads the retract, the program is the old one");
+            super::only_the_opening_is_new(&program, &before).unwrap_or_else(|e| panic!("{stem}, {depths:?}: no hole reads the retract, and {e}\n{program}"));
         }
         wrote.push(stem.clone());
     }

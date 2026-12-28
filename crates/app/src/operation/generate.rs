@@ -97,7 +97,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         fixtures,
         fixture_names,
         unread_steel,
-        z_ceiling,
+        z_ceiling, opening_room,
         z_stroke,
         workholding,
         fixture_meshes,
@@ -3886,7 +3886,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 } else {
                     Vec::new()
                 };
-                drilling::drill_in(&drilling::CycleParams {
+                drilling::drill_under(opening_room, &drilling::CycleParams {
                     material_top: &tops,
                     through_clear: run,
                     break_through_from: tip_from,

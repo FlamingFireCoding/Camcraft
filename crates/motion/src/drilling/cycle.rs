@@ -22,6 +22,12 @@ pub fn drill(p: &CycleParams) -> Result<Toolpath, GenError> {
 /// [`drill`] whose deep-hole pecking refusals speak the document's `unit`
 /// (#740; stored values and the error location stay millimetres).
 pub fn drill_in(p: &CycleParams, unit: Unit) -> Result<Toolpath, GenError> {
+    drill_under(super::ZRoom::default(), p, unit)
+}
+
+/// [`drill_in`] on a machine with this `room` in Z: the opening of a stated chip-break retract
+/// (#9295) stays in it.
+pub fn drill_under(room: super::ZRoom, p: &CycleParams, unit: Unit) -> Result<Toolpath, GenError> {
     let d = p.tool.diameter;
     if !(d.is_finite() && d > 0.0) || !p.r_z.is_finite() || !p.clearance_z.is_finite() {
         return Err(GenError::Invalid("drill tool or heights not usable".into()));
@@ -297,7 +303,7 @@ pub fn drill_in(p: &CycleParams, unit: Unit) -> Result<Toolpath, GenError> {
     let last = hs[hs.len() - 1];
     b.push(MoveKind::Rapid, Point3::new(last.xy.x, last.xy.y, start_z), None);
     let mut t = b.finish();
-    super::chip_break::open_over_the_hole(p, &mut t); // #9295
+    super::chip_break::open_over_the_hole(p, unit, room, &mut t)?; // #9295
     if !t.is_chained() || !t.all_finite() {
         // The builder cannot produce this; if it ever did, the path is
         // not fit to leave this function.
