@@ -101,6 +101,34 @@ fn the_switch_says_what_off_and_on_mean() {
     assert!(h.query_by_label(tip).is_some(), "the switch's tip; {:?}", structural::painted(&h));
 }
 
+/// Auto can drill a hole in one plunge right before a pecked one on its axis; with a stated
+/// retract that hole makes no dwell and the generator refuses the operation. The page says so in
+/// a visible line while a dwell is stated, and in the hover text of the row while none is.
+#[test]
+fn a_dwell_beside_a_stated_retract_says_what_the_generator_refuses() {
+    let _g = snapshot_guard();
+    let text = super::super::holes_page::chip_break::AXIS_HINT;
+    assert!(text.contains("on the same axis") && text.contains("no dwell") && text.contains("set its dwell to 0") && text.contains("an operation of its own"), "{text}");
+    let mut h = page();
+    let state = |h: &mut Harness<'static, ShellUi>, cycle: CycleChoice, seconds: f64, stated: Option<f64>| {
+        if let OpParams::Drill { dwell, chip_break, .. } = &mut h.state_mut().state.op_ui.params {
+            (*dwell, chip_break.retract) = (seconds, stated);
+        }
+        set_cycle(h, cycle);
+        h.query_by_label_contains(text).is_some()
+    };
+    assert!(!state(&mut h, CycleChoice::Auto, 0.5, None), "no retract: nothing is lost");
+    assert!(!state(&mut h, CycleChoice::Peck, 0.5, Some(0.2)), "Peck: every hole is pecked");
+    assert!(!state(&mut h, CycleChoice::Auto, 0.0, Some(0.2)), "no dwell: no line on the page");
+    h.get_by_role_and_label(egui::accesskit::Role::Label, ROW).hover();
+    h.run_steps(90);
+    assert!(h.query_by_label_contains(text).is_some(), "no dwell: the row's hover text; {:?}", structural::painted(&h));
+    h.remove_cursor();
+    h.run_steps(30);
+    assert!(state(&mut h, CycleChoice::Auto, 0.5, Some(0.2)), "a dwell: the line stands on the page; {:?}", structural::painted(&h));
+    shot(&mut h, "auto-retract-stated-dwell");
+}
+
 /// An inch document: the stated hop is shown in inches (the 1 mm seed is 0.0394 in).
 #[test]
 fn an_inch_document_shows_the_retract_in_inches() {

@@ -302,6 +302,7 @@ pub fn drill_in(p: &CycleParams, unit: Unit) -> Result<Toolpath, GenError> {
         // not fit to leave this function.
         return Err(GenError::Invalid("drill chain self-check failed".into()));
     }
+    super::chip_break::nothing_lost(&t)?; // #9295
     Ok(t)
 }
 

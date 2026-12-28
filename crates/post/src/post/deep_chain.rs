@@ -1,31 +1,38 @@
-//! The deep-hole pecking chain of a toolpath (#4095): its holes post as the plain moves of
-//! the chain, so no cycle record of theirs reaches a post, and the dump marks the section so
-//! that a post may allow its drill the axial feed that the chain makes outside a cycle.
+//! The holes of a toolpath that post as the plain moves of their chain (#4095, #9295;
+//! [`crate::cl::plain_holes`] says which): no cycle record of theirs reaches a post, and the
+//! dump marks the section so that a post may allow its drill the axial feed that the chain
+//! makes outside a cycle.
 //!
 //! Provenance: our own design (a section parameter beside the existing comment parameters).
 
 use super::cnc::{CycleRec, Record};
-use crate::cl::{MoveKind, Toolpath};
+use crate::cl::{plain_holes, MoveKind, Toolpath};
 use serde_json::json;
 
-/// A hole whose chain no canned cycle makes: the deep-hole pecking group (#4095), or a Peck
-/// cycle with a stated chip-break retract (#9295: a control's G73 takes its back-off from a
-/// machine parameter or fixes it, so the program cannot state it).
-fn chain_only(c: &crate::cl::Cycle) -> bool {
-    c.deep.is_some() || c.chip_break.stated()
-}
-
-/// `PARAM DeepPeckChain true` when any cycle of `t` is such a hole.
+/// `PARAM DeepPeckChain true` when any hole of `t` posts as plain moves. A canned hole that
+/// the rule makes plain and that would lose something by it is a counted warning, so the
+/// program is refused by name: the generator has refused it already, but the copies of a
+/// pattern can put two holes on one axis that one copy of the operation does not.
 pub(super) fn mark(t: &Toolpath, out: &mut Vec<Record>) {
-    if t.cycles.iter().any(chain_only) {
-        out.push(Record::Param { name: "DeepPeckChain".into(), value: json!(true) });
+    let plain = plain_holes(&t.cycles);
+    if !plain.contains(&true) {
+        return;
+    }
+    out.push(Record::Param { name: "DeepPeckChain".into(), value: json!(true) });
+    for (c, _) in t.cycles.iter().zip(plain).filter(|(_, p)| *p) {
+        if let Some(what) = c.lost_as_plain() {
+            out.push(Record::warn(format!(
+                "drilling: the hole at X{:.3} Y{:.3} to Z{:.3} stands on the axis of the hole after it, which is posted as plain moves, and plain moves lose {what} - refused",
+                c.xy.x, c.xy.y, c.bottom_z
+            )));
+        }
     }
 }
 
-/// The cycle records of `owned` that a post sees: not those of a chain hole.
-pub(super) fn plain_cycles<'a>(t: &Toolpath, owned: &'a [CycleRec]) -> Vec<&'a CycleRec> {
-    let chain_only: std::collections::BTreeSet<usize> = t.cycles.iter().filter(|c| chain_only(c)).map(|c| c.first_move).collect();
-    owned.iter().filter(|c| !chain_only.contains(&c.first_move)).collect()
+/// The cycle records of `owned` that a post sees: not those of a hole that posts as plain moves.
+pub(super) fn canned_cycles<'a>(t: &Toolpath, owned: &'a [CycleRec]) -> Vec<&'a CycleRec> {
+    let plain: std::collections::BTreeSet<usize> = t.cycles.iter().zip(plain_holes(&t.cycles)).filter(|(_, p)| *p).map(|(c, _)| c.first_move).collect();
+    owned.iter().filter(|c| !plain.contains(&c.first_move)).collect()
 }
 
 /// The records after the cycle record `records[i]` that its chain properties are read from
@@ -34,7 +41,8 @@ pub(super) fn plain_cycles<'a>(t: &Toolpath, owned: &'a [CycleRec]) -> Vec<&'a C
 /// withheld: there the chain also ends at the first cutting move outside the hole's own
 /// column (the same strict test as `hop_z`), or the canned hole would be given the bottom of
 /// the hole after it and a post that checks its depth against the chain would refuse the
-/// section (#9295). A section with no mark is read as it always was.
+/// section (#9295). A chain hole IN the column never follows a canned one: the rule of
+/// [`plain_holes`] has withheld both records. A section with no mark is read as it always was.
 pub(super) fn after<'a>(records: &'a [Record], i: usize, c: &CycleRec) -> &'a [Record] {
     let rest = records.get(i + 1..).unwrap_or_default();
     let before = records.get(..i).unwrap_or_default();
@@ -128,5 +136,45 @@ mod tests {
         // A fine-bore shape: cut, a lateral rapid off the axis, the rapid out, a second cut in the column.
         r.extend([mv(MoveKind::Feed, 5.0, -3.0), mv(MoveKind::Rapid, 5.2, -3.0), mv(MoveKind::Rapid, 5.2, 1.0), mv(MoveKind::Rapid, 5.0, 1.0), mv(MoveKind::Feed, 5.0, -3.0)]);
         assert_eq!(after(&r, 2, &cycle()).len(), 5);
+    }
+
+    /// The column is the hole's own XY in both axes, as narrow as the posts read it: a cut one
+    /// step of the stream (0.001 mm) beside it, along X or along Y, is another hole's.
+    #[test]
+    fn the_column_is_the_holes_xy_in_x_and_in_y() {
+        let len = |x: f64, y: f64| {
+            let mut cut = mv(MoveKind::Plunge, x, -12.0);
+            if let Record::Move(m) = &mut cut {
+                m.y = y;
+            }
+            let r = [mark_rec(true), Record::Section { begin: true }, Record::Cycle(cycle()), mv(MoveKind::Plunge, 5.0, -3.0), cut];
+            after(&r, 2, &cycle()).len()
+        };
+        for (x, y) in [(5.001, 5.0), (4.999, 5.0), (5.0, 5.001), (5.0, 4.999), (5.0, 25.0), (25.0, 5.0)] {
+            assert_eq!(len(x, y), 1, "a cut at X{x} Y{y} is another hole's");
+        }
+        // Rounding noise of a turned frame is not a step beside the hole.
+        for (x, y) in [(5.0, 5.0), (5.0 + 1e-9, 5.0), (5.0, 5.0 - 1e-9)] {
+            assert_eq!(len(x, y), 2, "a cut at X{x} Y{y} is the hole's own");
+        }
+    }
+
+    /// The canned hole at X5 before a chain hole on its own axis: no cycle record is left for a
+    /// post, and one that would lose its dwell is a warning that names it.
+    #[test]
+    fn a_canned_hole_before_a_chain_hole_of_its_axis_hands_no_record_to_a_post() {
+        let hole = |kind: CycleKind, y: f64, dwell: f64, at: usize, retract: Option<f64>| crate::cl::Cycle {
+            kind, xy: crate::geo2d::Point2::new(5.0, y), r_z: 1.0, bottom_z: -3.0, entry_z: 0.0, peck: 0.0, dwell, first_move: at, deep: None, chip_break: crate::cl::ChipBreak { retract },
+        };
+        let read = |y: f64, dwell: f64| {
+            let t = Toolpath { cycles: vec![hole(CycleKind::Drill, 5.0, dwell, 0, None), hole(CycleKind::Peck, y, 0.0, 4, Some(0.2))], ..Toolpath::default() };
+            let owned: Vec<CycleRec> = [0, 4].map(|first_move| CycleRec { first_move, ..cycle() }).to_vec();
+            let mut out = Vec::new();
+            mark(&t, &mut out);
+            (canned_cycles(&t, &owned).len(), out.len())
+        };
+        assert_eq!(read(5.0, 0.0), (0, 1), "one axis: both are plain, the mark and no warning");
+        assert_eq!(read(5.0, 0.5), (0, 2), "one axis: the dwell is a warning");
+        assert_eq!(read(25.0, 0.5), (1, 1), "another axis along Y: the canned hole keeps its cycle and its dwell");
     }
 }

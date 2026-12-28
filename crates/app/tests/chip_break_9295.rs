@@ -8,15 +8,20 @@
 //! Gate map (#9295): covers camcraft_app::operation (generate, types::chip_break, types::sane,
 //! params::holes), camcraft_app::project (chip_break_version, entity, params_impl),
 //! camcraft_app::posting, camcraft_motion::drilling (chip_break, cycle), camcraft_cl::cl
-//! (chip_break, text), camcraft_post::post::deep_chain, assets/posts/*.cps.
+//! (chip_break, plain_hole, text), camcraft_post::post::deep_chain, camcraft_app::lathe_voice,
+//! assets/posts/*.cps.
 //!
 //! Provenance: our own fixtures (common::solid_part); the chip-break peck of the public RS-274
 //! vocabulary (G73). No vendor material.
 
 mod common;
 mod cross_support;
+#[path = "chip_break_9295/coaxial.rs"]
+mod coaxial;
 #[path = "chip_break_9295/grid.rs"]
 mod grid;
+#[path = "../../post/tests/script_cycles/hole_reader.rs"]
+mod hole_reader;
 #[path = "chip_break_9295/mixed.rs"]
 mod mixed;
 #[path = "chip_break_9295/stored.rs"]
@@ -57,6 +62,15 @@ fn path(world: &World) -> Toolpath {
     let e = model::find_by_name(world, "D1").expect("op");
     assert_eq!(camcraft_app::operation::status_of(world, &e), OpStatus::Ok);
     model::toolpath_of(world, &e).expect("cached path").path.clone()
+}
+
+/// The holes of a path as it cuts them, in program order (what `hole_reader` looks for).
+fn holes_of(t: &Toolpath) -> Vec<hole_reader::Hole> {
+    let mut cycles: Vec<_> = t.cycles.iter().collect();
+    cycles.sort_by_key(|c| c.first_move);
+    let ends = cycles.iter().skip(1).map(|c| c.first_move).chain([t.moves.len()]);
+    let cuts = |from: usize, to: usize| t.moves[from..to].iter().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.to.z).collect();
+    cycles.iter().zip(ends).map(|(c, end)| hole_reader::Hole { xy: [c.xy.x, c.xy.y], zs: cuts(c.first_move, end) }).collect()
 }
 
 fn params_of(world: &World) -> OpParams {

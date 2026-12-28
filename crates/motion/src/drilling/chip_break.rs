@@ -15,9 +15,13 @@
 //! 3. A stated H that is not less than the hole's travel from R to the
 //!    bottom is refused at that hole: every hop would end at R, which is
 //!    the Deep cycle.
+//! 4. A canned hole right before a hole with a stated H on the same axis is
+//!    posted as plain moves too ([`crate::cl::plain_holes`]). Plain moves make
+//!    no dwell, so with a stated dwell that hole is refused by name: the dwell
+//!    is never dropped, and neither is a hole.
 
 use super::hole::{CycleChoice, CycleParams};
-use crate::cl::ChipBreak;
+use crate::cl::{plain_holes, ChipBreak, Toolpath};
 use crate::geometry::Point3;
 use crate::machining2d::GenError;
 use crate::units::Unit;
@@ -41,4 +45,23 @@ pub(super) fn fits(cb: &ChipBreak, r_z: f64, bottom: f64, n: usize, mouth: Point
 /// Law 1: where the hop after a peck to `t` ends.
 pub(super) fn hop_to(cb: &ChipBreak, t: f64, r_z: f64) -> f64 {
     (t + cb.hop()).min(r_z)
+}
+
+/// Law 4 over the finished path `t`: nothing is lost by a hole that is posted as plain moves.
+pub(super) fn nothing_lost(t: &Toolpath) -> Result<(), GenError> {
+    for (i, (c, _)) in t.cycles.iter().zip(plain_holes(&t.cycles)).enumerate().filter(|(_, (_, plain))| *plain) {
+        if let Some(what) = c.lost_as_plain() {
+            return Err(GenError::invalid_at(
+                format!(
+                    "hole {n}: it stands on the axis of hole {next}, whose stated chip-break retract is posted as plain moves, \
+                     so hole {n} is posted as plain moves too and would lose {what} - set the dwell to 0, clear the chip-break \
+                     retract, or drill hole {n} in an operation of its own",
+                    n = i + 1,
+                    next = i + 2,
+                ),
+                Point3::new(c.xy.x, c.xy.y, c.entry_z),
+            ));
+        }
+    }
+    Ok(())
 }

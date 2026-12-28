@@ -164,6 +164,12 @@ mod tests {
         assert!(r(0.00253999, Unit::Inches).contains("chip-break retract 0.0000999996 in is under the posted resolution 0.00010 in"), "{}", r(0.00253999, Unit::Inches));
         // A number too long to read is a power of ten.
         assert!(r(-1e300, Unit::Millimeters).contains("chip-break retract -1.000e300 mm must be above zero"), "{}", r(-1e300, Unit::Millimeters));
+        // ... and it is one only from 1e9 of the document's unit on: 2e10 mm is 787 million inches.
+        assert!(r(-1234.5, Unit::Millimeters).contains("chip-break retract -1234.500 mm must"), "{}", r(-1234.5, Unit::Millimeters));
+        assert!(r(-9.9e8, Unit::Millimeters).contains("chip-break retract -990000000.000 mm must"), "{}", r(-9.9e8, Unit::Millimeters));
+        assert!(r(-2e10, Unit::Millimeters).contains("chip-break retract -2.000e10 mm must"), "{}", r(-2e10, Unit::Millimeters));
+        assert!(r(-2e10, Unit::Inches).contains("chip-break retract -787401574.80315 in must"), "{}", r(-2e10, Unit::Inches));
+        assert!(r(-2.54e11, Unit::Inches).contains("chip-break retract -1.000e10 in must"), "{}", r(-2.54e11, Unit::Inches));
         // An inch program holds four decimals: 0.0001 in = 0.00254 mm.
         assert!(r(0.002, Unit::Inches).contains("under the posted resolution 0.00010 in"), "{}", r(0.002, Unit::Inches));
         assert_eq!(r(0.00254, Unit::Inches), "");

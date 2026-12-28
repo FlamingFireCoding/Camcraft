@@ -14,6 +14,8 @@
 
 use super::common::solid_part::{circle, plate_cell, rect, walls};
 use super::grid::{params, post, posts, world_on, Job};
+use super::hole_reader::each_hole_is_cut;
+use super::holes_of;
 use camcraft_app::cl::{ChipBreak, CycleKind, MoveKind, Toolpath};
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
@@ -159,8 +161,9 @@ fn audit(depths: &[f64], all: &[(String, String)]) -> Vec<String> {
         for want in &chains {
             assert!(holds_run(&zs, want), "{stem}, {depths:?}: the program does not make the chain {want:?}\n{program}");
         }
-        // The canned holes beside the chain are still drilled: the program is longer than
-        // the chain alone, and the holes with no Peck cycle post as they did.
+        // The canned holes beside the chain are still drilled, and the holes with no Peck
+        // cycle post as they did.
+        each_hole_is_cut(&program, &holes_of(&t)).unwrap_or_else(|e| panic!("{stem}, {depths:?}: {e}\n{program}"));
         if chains.is_empty() {
             assert_eq!(program, before, "{stem}, {depths:?}: no hole reads the retract, the program is the old one");
         }

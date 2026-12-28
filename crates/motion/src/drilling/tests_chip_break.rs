@@ -117,3 +117,32 @@ fn auto_uses_the_stated_retract_on_the_holes_it_pecks_and_on_no_other() {
     assert_eq!((plain.cycles[0].kind, plain.cycles[0].chip_break), (CycleKind::Drill, ChipBreak::default()));
     assert_eq!(plain.moves, run(CycleChoice::Auto, 1.5, None, 6.0, Unit::Millimeters).expect("auto").moves);
 }
+
+/// Two holes on one axis (law 4): the shallow Drill hole right before the pecked one is posted as
+/// plain moves, which make no dwell. A stated dwell is refused by name at that hole, and each way
+/// round that the message names makes a path.
+#[test]
+fn a_dwell_of_a_hole_that_is_posted_as_plain_moves_is_refused_by_name_with_a_way_round() {
+    let tool = drill_tool(6.0);
+    let run = |list: &[(f64, f64, f64)], dwell: f64, retract: Option<f64>| {
+        let hs: Vec<_> = list.iter().map(|&(x, y, floor)| hole((x, y), 3.0, 10.0, floor, false)).collect();
+        let mut p = params(&tool, &hs);
+        (p.cycle, p.peck, p.dwell, p.chip_break) = (CycleChoice::Auto, 2.0, dwell, ChipBreak { retract });
+        drill_in(&p, Unit::Millimeters)
+    };
+    let (shallow, deep) = ((10.0, 10.0, 6.0), (10.0, 10.0, -4.0));
+    let why = run(&[shallow, deep], 0.5, Some(0.2)).expect_err("the dwell would be lost");
+    assert!(matches!(&why, crate::machining2d::GenError::At { at, .. } if (at.x, at.y, at.z) == (10.0, 10.0, 10.0)), "at the hole's mouth: {why:?}");
+    let why = why.to_string();
+    for words in ["hole 1: it stands on the axis of hole 2", "would lose its dwell at the bottom", "set the dwell to 0", "clear the chip-break retract", "drill hole 1 in an operation of its own"] {
+        assert!(why.contains(words), "{words}: {why}");
+    }
+    // The ways round, and the jobs that need none.
+    let ok = |list: &[(f64, f64, f64)], dwell: f64, retract: Option<f64>| run(list, dwell, retract).map(|t| t.cycles.iter().map(|c| (c.kind, c.dwell)).collect::<Vec<_>>()).expect("a path");
+    assert_eq!(ok(&[shallow, deep], 0.0, Some(0.2)), [(CycleKind::Drill, 0.0), (CycleKind::Peck, 0.0)], "no dwell");
+    assert_eq!(ok(&[shallow, deep], 0.5, None), [(CycleKind::Drill, 0.5), (CycleKind::Peck, 0.0)], "no retract");
+    assert_eq!(ok(&[shallow], 0.5, Some(0.2)), [(CycleKind::Drill, 0.5)], "an operation of its own");
+    assert_eq!(ok(&[deep, shallow], 0.5, Some(0.2)), [(CycleKind::Peck, 0.0), (CycleKind::Drill, 0.5)], "after the pecked hole it keeps its cycle");
+    assert_eq!(ok(&[shallow, (10.0, 30.0, -4.0)], 0.5, Some(0.2)), [(CycleKind::Drill, 0.5), (CycleKind::Peck, 0.0)], "another axis along Y");
+    assert_eq!(ok(&[shallow, (30.0, 10.0, -4.0)], 0.5, Some(0.2)), [(CycleKind::Drill, 0.5), (CycleKind::Peck, 0.0)], "another axis along X");
+}
