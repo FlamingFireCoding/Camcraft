@@ -134,12 +134,20 @@ mod tests {
 
     /// An operation "R1" of `params` on a block.
     fn saved(params: &OpParams) -> World {
-        use crate::commands::{AddTool, CreateOperation, ImportModel, SetStock};
+        saved_in(params, &[])
+    }
+
+    /// [`saved`] in the last of some setups.
+    fn saved_in(params: &OpParams, setups: &[&str]) -> World {
+        use crate::commands::{AddTool, CreateOperation, CreateSetup, ImportModel, SetStock};
         use crate::geometry::{Point3, cube};
         const TOOL: &str = "EM-1000-4FL";
         let world = crate::world::new_world();
         let mut h = History::default();
         h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-30.0, -30.0, 0.0), Point3::new(30.0, 30.0, 20.0))));
+        for name in setups {
+            h.execute(&world, CreateSetup::new(&world, Some(name), None).expect("setup"));
+        }
         let stock = crate::stock::StockShape::Box { dx: 90.0, dy: 90.0, dz: 20.0 };
         h.execute(&world, SetStock::new(&world, stock, Default::default()).expect("stock"));
         let tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
@@ -181,22 +189,67 @@ mod tests {
         assert_eq!(now, before, "a contour keeps its status");
     }
 
+    /// A post script of the user in a file: the LinuxCNC script that we
+    /// ship, with the word that lets it write chords or without.
+    struct Script(std::path::PathBuf);
+
+    impl Script {
+        fn new(tag: &str, chords: bool) -> Self {
+            let s = Self(std::env::temp_dir().join(format!("camcraft-9276-{}-{tag}.cps", std::process::id())));
+            s.write(chords);
+            s
+        }
+
+        fn write(&self, chords: bool) {
+            let word = if chords { "\nfunction later() { linearizeArcs = true; }\n" } else { "" };
+            let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
+            std::fs::write(&self.0, format!("{ours}{word}")).expect("the script");
+        }
+
+        fn post(&self) -> crate::schema::PostRef {
+            crate::schema::PostRef::File(self.0.display().to_string())
+        }
+    }
+
+    impl Drop for Script {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
     // #9276: the user's own post script gets the word that lets it write
-    // chords, under an operation that is generated already: Stale, where
-    // the arcs of the path can differ.
+    // chords, or loses it, under an operation that is generated already:
+    // Stale, where the arcs of the path can differ.
     #[test]
     fn a_script_that_can_write_chords_moves_the_stamp_with_a_small_leave_only() {
-        let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
-        let file = std::env::temp_dir().join(format!("camcraft-9276-{}.cps", std::process::id()));
         for (leave, moves) in [(0.0, true), (0.3, false)] {
             let world = saved(&op(OpType::Offset2D, leave));
-            std::fs::write(&file, ours).expect("the script");
-            let post = crate::schema::PostRef::File(file.display().to_string());
-            History::default().execute(&world, crate::commands::SelectPost::new(&world, post).expect("a post"));
+            let script = Script::new("document", false);
+            History::default().execute(&world, crate::commands::SelectPost::new(&world, script.post()).expect("a post"));
             let arcs = read(&world);
-            std::fs::write(&file, format!("{ours}\nfunction later() {{ linearizeArcs = true; }}\n")).expect("the script");
-            assert_eq!(read(&world) != arcs, moves, "stock to leave {leave}");
+            script.write(true);
+            let chords = read(&world);
+            assert_eq!(chords != arcs, moves, "stock to leave {leave}: it gets the word");
+            script.write(false);
+            assert_eq!(read(&world), arcs, "stock to leave {leave}: it loses the word");
         }
-        let _ = std::fs::remove_file(&file);
+    }
+
+    // The script is the one that the setup of the operation posts through:
+    // where that setup has a post of its own, the one of the document says
+    // nothing.
+    #[test]
+    fn the_script_of_the_setup_itself_moves_the_stamp_and_the_one_of_the_document_does_not() {
+        use crate::commands::{SelectPost, SetSetupPost};
+        let world = saved_in(&op(OpType::Offset2D, 0.0), &["First", "Second"]);
+        let (document, own) = (Script::new("under-own", false), Script::new("own", false));
+        let mut h = History::default();
+        h.execute(&world, SelectPost::new(&world, document.post()).expect("a post"));
+        h.execute(&world, SetSetupPost::new(&world, "Second", Some(own.post())).expect("a post of its own"));
+        let arcs = read(&world);
+        document.write(true);
+        assert_eq!(read(&world), arcs, "the script of the document");
+        own.write(true);
+        assert_ne!(read(&world), arcs, "the script of the setup");
     }
 }

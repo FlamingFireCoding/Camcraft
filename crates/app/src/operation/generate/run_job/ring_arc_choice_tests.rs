@@ -8,7 +8,7 @@ use std::cell::Cell;
 
 use super::super::{run_job, run_settled};
 use super::*;
-use crate::commands::{History, ImportModel, SelectPost};
+use crate::commands::{History, ImportModel, SelectPost, SetSetupPost};
 use crate::operation::{Tilt, collect_job};
 use crate::schema::PostRef;
 use crate::verify::FallbackCause;
@@ -65,21 +65,24 @@ fn stl(of: Of, plane: Tilt) -> String {
 
 /// The job of a 2D Offset on the floor of the pocket.
 fn job(tag: &str) -> GenJob {
-    job_in(tag, OFFSET, None, None)
+    job_in(tag, OFFSET, None, [None; 2])
 }
 
 /// The job of a kind on that floor; in a plane, round and in the whole
-/// part. The setup posts through `script` where there is one.
-fn job_in(tag: &str, of: Of, plane: Option<Tilt>, script: Option<&str>) -> GenJob {
+/// part. The scripts are the post of the document and the setup's own.
+fn job_in(tag: &str, of: Of, plane: Option<Tilt>, [document, own]: [Option<&str>; 2]) -> GenJob {
     let file = std::env::temp_dir().join(format!("camcraft-9276-{}-{tag}.stl", std::process::id()));
     std::fs::write(&file, stl(of, plane.unwrap_or(Tilt { basis_version: 1, a_deg: 0.0, b_deg: 0.0, origin: [0.0; 3] }))).expect("the part");
     let (world, mut h) = (new_world(), History::default());
     h.execute(&world, ImportModel::new(&file).expect("the part reads").renamed("part"));
     let _ = std::fs::remove_file(&file);
-    let post = file.with_extension("cps");
-    if let Some(text) = script {
+    let script = |name: &str, text: &str| {
+        let post = file.with_extension(name);
         std::fs::write(&post, text).expect("the script");
-        h.execute(&world, SelectPost::new(&world, PostRef::File(post.display().to_string())).expect("a post"));
+        PostRef::File(post.display().to_string())
+    };
+    if let Some(text) = document {
+        h.execute(&world, SelectPost::new(&world, script("cps", text)).expect("a post"));
     }
     let mut call = |name: &str, args: Value| {
         let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }).to_string();
@@ -87,6 +90,9 @@ fn job_in(tag: &str, of: Of, plane: Option<Tilt>, script: Option<&str>) -> GenJo
         assert_eq!(reply["result"]["isError"].as_bool(), Some(false), "{name}: {reply}");
         reply["result"]["structuredContent"].clone()
     };
+    if own.is_some() {
+        call("add_setup", json!({ "name": "First" })); // an operation without a setup would read this one
+    }
     call("add_setup", json!({ "name": "Top" }));
     call("fit_stock", json!({ "sides": [1.0, 1.0, 1.0, 1.0, 0.0, 0.0] }));
     call("add_tool", json!({ "name": "t", "definition": { "kind": "end_mill", "diameter": 2.0, "corner_r": 0.0, "flutes": 2, "flute_len": 22.0, "shank_d": 2.0, "shank_len": 40.0, "rpm": 12000.0, "feed": 1000.0, "material_group": "wood", "tool_material": "carbide", "holder_d": 20.0, "holder_len": 25.0 } }));
@@ -112,9 +118,14 @@ fn job_in(tag: &str, of: Of, plane: Option<Tilt>, script: Option<&str>) -> GenJo
         let floor: Vec<Value> = faces["faces"].as_array().expect("faces").iter().filter(floor).map(|f| json!({ "model": "part", "id": f["id"] })).collect();
         call("set_operation_geometry", json!({ "operation": "R", "picks": floor }));
     }
+    if let Some(text) = own {
+        h.execute(&world, SetSetupPost::new(&world, "Top", Some(script("own.cps", text))).expect("a post of its own"));
+    }
     let op = model::operation_of(&world, &model::find_by_name(&world, "R").expect("the operation")).expect("the operation");
     let job = collect_job(&world, &op, "R").expect("a job");
-    let _ = std::fs::remove_file(&post);
+    for name in ["cps", "own.cps"] {
+        let _ = std::fs::remove_file(file.with_extension(name));
+    }
     job
 }
 
@@ -250,7 +261,7 @@ fn both(job: &GenJob) -> (Toolpath, Toolpath) {
 #[test]
 fn each_kind_with_lines_runs_again_when_it_is_refused() {
     for of in KINDS {
-        let one = job_in(of.kind, of, plane(0.0), None);
+        let one = job_in(of.kind, of, plane(0.0), [None; 2]);
         let (lines, main) = both(&one);
         assert_ne!(lines, main, "{}: control: it has lines", of.kind);
         assert_eq!(runs_of(one, &main), (Ok((main, vec![])), 2), "{}", of.kind);
@@ -263,12 +274,12 @@ fn each_kind_with_lines_runs_again_when_it_is_refused() {
 #[test]
 fn a_tilted_plane_has_the_path_of_main() {
     for of in KINDS {
-        let tilted = job_in(&format!("tilted-{}", of.kind), of, plane(of.lean), None);
+        let tilted = job_in(&format!("tilted-{}", of.kind), of, plane(of.lean), [None; 2]);
         let (lines, main) = both(&tilted);
         assert!(lines != main && lines.moves.iter().all(|m| m.arc.is_none()), "{}: control: other chords", of.kind);
         assert_eq!(runs_of(tilted, &main), (Ok((main, vec![])), 1), "{}", of.kind);
     }
-    let upright = job_in("upright", OFFSET, plane(0.0), None);
+    let upright = job_in("upright", OFFSET, plane(0.0), [None; 2]);
     let (lines, main) = both(&upright);
     assert!(lines != main && run_job(upright).is_ok_and(|(t, _)| t == lines));
 }
@@ -279,10 +290,35 @@ fn a_tilted_plane_has_the_path_of_main() {
 #[test]
 fn a_script_that_writes_chords_has_the_path_of_main() {
     let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
-    let chords = job_in("chords", OFFSET, None, Some(&format!("{ours}\nlinearizeArcs = true;\n")));
+    let chords = job_in("chords", OFFSET, None, [Some(&format!("{ours}\nlinearizeArcs = true;\n")), None]);
     let (lines, main) = both(&chords);
     assert!(!of_main(&lines) && of_main(&main), "control: it has lines");
     assert_eq!(runs_of(chords.clone(), &main), (Ok((main.clone(), vec![])), 1));
     assert!(run_job(chords).is_ok_and(|(t, _)| t == main));
-    assert!(run_job(job_in("arcs", OFFSET, None, Some(ours))).is_ok_and(|(t, _)| t == lines));
+    assert!(run_job(job_in("arcs", OFFSET, None, [Some(ours), None])).is_ok_and(|(t, _)| t == lines));
+}
+
+// The script that counts is the one that the setup posts through: its own
+// post where it has one, whatever the post of the document says.
+#[test]
+fn the_post_of_the_setup_itself_decides_before_the_one_of_the_document() {
+    let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
+    let chords = format!("{ours}\nlinearizeArcs = true;\n");
+    let own = job_in("own-chords", OFFSET, None, [Some(ours), Some(&chords)]);
+    let (lines, main) = both(&own);
+    assert_ne!(lines, main, "control: it has lines");
+    assert!(run_job(own).is_ok_and(|(t, _)| t == main), "the setup's own script writes chords");
+    let own = job_in("own-arcs", OFFSET, None, [Some(&chords), Some(ours)]);
+    assert!(run_job(own).is_ok_and(|(t, _)| t == lines), "the setup's own script writes arcs");
+}
+
+// The name alone is enough, in a comment or set to false: what the script
+// makes of it is known only when it runs.
+#[test]
+fn a_script_that_only_names_the_chords_counts_as_one_that_writes_them() {
+    let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
+    assert!(!job_in("no-name", OFFSET, None, [Some(ours), None]).chorded, "control: the script as we ship it");
+    for (tag, line) in [("comment", "// linearizeArcs"), ("false", "linearizeArcs = false;")] {
+        assert!(job_in(tag, OFFSET, None, [Some(&format!("{ours}\n{line}\n")), None]).chorded, "{line}");
+    }
 }

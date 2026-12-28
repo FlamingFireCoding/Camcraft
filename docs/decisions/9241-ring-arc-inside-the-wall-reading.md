@@ -88,8 +88,11 @@ rule is in `machining2d/arc_wall_bow.rs`:
   of a piece of an arc end at other points than those of the whole arc, and
   between them the cutter came nearer to the wall than on `main`. Our own check
   of head `ccb0e731e5` found it: by up to 0.0050 mm in 13 of 60 tilted jobs, and
-  by up to 0.0061 mm in 133 of 526 programs of a LinuxCNC script with that
-  word. No tilted job had gained a post from the lines. A plane that stands
+  by up to 0.0040 mm in 1 of the 13 jobs that posted on both sides through a
+  copy of the LinuxCNC script with that word (83 jobs run; 68 are refused on
+  both, because the post cannot hold its chord tolerance). With the arcs read as
+  chords of 0.01 mm, without a post, it was up to 0.0061 mm in 133 of 526 jobs.
+  No tilted job had gained a post from the lines. A plane that stands
   upright (A 0, B 0) keeps its arcs, and so the lines too. In a script the name
   `linearizeArcs` is enough: a script can set it in `onOpen` from an option of
   the post. No script for a mill that we ship has it.
