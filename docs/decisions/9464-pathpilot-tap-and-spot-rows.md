@@ -18,3 +18,24 @@ it loses the tool and its number.
 
 **Cost to change later:** small. A reader of stated pitches goes into
 `tool_table_pathpilot_desc.rs`, for taps and thread mills together.
+
+## #9469 - a PathPilot spot drill row, and its point angle
+
+**Decided:** "spot drill", "spotting drill", "spotdrill" and "NC spot" give
+the kind `spot_drill`. The words must stand together, and "after", "for",
+"no" and like words before them speak of a different tool. One angle in
+degrees from 60 to 150 is read. Without it the tool gets 120 degrees, and
+the answer says that this is a guess.
+
+**Why:** the angle sets the posted depth. Of the two usual angles, 90 and
+120, the guess of 120 gives the smaller depth: a 90 degree tool then makes
+a spot that is too small, which can be cut again. The guess of 90 with a
+120 degree tool makes a spot that is too wide.
+
+**Dropped:** 90 degrees, the start value of the tool page, for that reason.
+118 degrees, the twist drill value: it is no usual spot drill angle. A hold
+like that of the tap: the issue asks for a message, and the wrong angle here
+is on the shallow side.
+
+**Cost to change later:** one constant, `GUESSED_ANGLE`. A name without an
+angle exports only with that value, as a "drill" does with 118 degrees.

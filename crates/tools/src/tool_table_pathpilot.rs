@@ -8,6 +8,7 @@ use camcraft_geometry::geometry::units::Unit;
 
 use crate::tool_table::{ToolTableEntry, ToolTableExportRow, from_mm, to_mm};
 use crate::tool_table_pathpilot_desc::tool_from_description;
+use crate::tool_table_pathpilot_spot::stated_angle;
 use crate::tools::{Tool, ToolKind};
 
 /// PathPilot mill tool table accepts tool numbers 1-1000.
@@ -163,16 +164,20 @@ fn parse_data_row(
     if let Some(why) = tool.why_not_sane_with_the_pitch_unknown() {
         return Err(format!("PathPilot row {line_no} tool '{name}': {why}"));
     }
-    let notes = unstated(&tool);
+    let notes = unstated(&name, &tool);
     Ok(Some(ToolTableEntry { number, name, tool, notes }))
 }
 
 /// What the row of `tool` does not state and the user must set or check.
-fn unstated(tool: &Tool) -> Vec<String> {
+fn unstated(name: &str, tool: &Tool) -> Vec<String> {
     match tool.kind {
         ToolKind::Tap => vec![
             "the table has no thread pitch: set the pitch on the tool, no operation uses the tap before that".into(),
         ],
+        ToolKind::SpotDrill if stated_angle(&name.to_ascii_lowercase()).is_none() => vec![format!(
+            "the table states no point angle: {} degrees is a guess and sets the depth of a spot, check it on the tool",
+            tool.tip_angle
+        )],
         _ => Vec::new(),
     }
 }
@@ -271,6 +276,7 @@ fn is_mill_table_kind(kind: ToolKind) -> bool {
             | ToolKind::BallNose
             | ToolKind::BullNose
             | ToolKind::Drill
+            | ToolKind::SpotDrill
             | ToolKind::Tap
             | ToolKind::Bore
             | ToolKind::Taper

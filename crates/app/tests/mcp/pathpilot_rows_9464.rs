@@ -163,3 +163,41 @@ fn a_tap_without_a_pitch_names_no_tapped_hole_and_leaves_no_unreadable_library()
     assert_eq!(answer["notes"], json!([]), "{answer}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const SPOT_ROWS: &str = "1,12 mm Spot Drill,0.0,12.0,0.0,0.0,0.0\n\
+2,12 mm spotting drill 90 deg,0.0,12.0,0.0,0.0,0.0\n\
+3,5 mm drill,0.0,5.0,0.0,0.0,0.0\n";
+
+#[test]
+fn spot_drill_rows_land_as_spot_drills_and_a_guessed_angle_is_named() {
+    let dir = tmp_dir("pathpilot-spot");
+    let csv = table(&dir, "spot.csv", SPOT_ROWS);
+    let mut c = client();
+    disc(&mut c, &dir);
+    let answer = import(&mut c, &csv, "add");
+    let mut read = |name: &str| {
+        let d = definition(&mut c, name);
+        (d["kind"].as_str().expect("kind").to_owned(), d["tip_angle"].as_f64().expect("angle"))
+    };
+    assert_eq!(read("12 mm Spot Drill"), ("spot_drill".into(), 120.0));
+    assert_eq!(read("12 mm spotting drill 90 deg"), ("spot_drill".into(), 90.0));
+    assert_eq!(read("5 mm drill"), ("drill".into(), 118.0));
+    let said = notes(&answer);
+    assert_eq!(said.len(), 1, "only the angle that the table does not state: {said:?}");
+    assert!(said[0].contains("'12 mm Spot Drill'") && said[0].contains("120") && said[0].contains("guess"), "{said:?}");
+
+    // The posted depth of a 3 mm mouth from the Z10 top: 1.5 / tan(half the angle).
+    for (op, tool, angle) in [("S1", "12 mm Spot Drill", 120.0_f64), ("S2", "12 mm spotting drill 90 deg", 90.0)] {
+        hole_op(&mut c, op, tool, json!({ "cycle": { "spot_to": { "mouth": 3.0 } } }));
+        c.ok("generate", json!({ "name": op }));
+        let nc = dir.join(format!("{op}.nc"));
+        c.ok("post", json!({ "output": nc.display().to_string(), "post": "Tormach PathPilot" }));
+        let text = std::fs::read_to_string(&nc).expect("program");
+        let cycle = text.lines().find(|l| l.contains("G81") || l.contains("G82")).unwrap_or_else(|| panic!("no spot: {text}"));
+        let z: f64 = cycle.split_whitespace().find_map(|w| w.strip_prefix('Z')).and_then(|z| z.parse().ok()).expect("a Z word");
+        let want = 10.0 - 1.5 / (angle.to_radians() / 2.0).tan();
+        assert!((z - want).abs() < 1e-3, "{op}: Z{z}, not Z{want:.3}: {cycle}");
+        c.ok("delete_operation", json!({ "name": op }));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

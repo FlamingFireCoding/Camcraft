@@ -1,5 +1,5 @@
 //! PathPilot tool-description parser (#2566): extracts optional tool
-//! kind, corner radius `R:`, length of cut `loc:`, flute count `<n>FL`,
+//! kind, a spot drill's point angle, corner radius `R:`, length of cut `loc:`, flute count `<n>FL`,
 //! tool material, and Tormach `[part]` number from a PathPilot CSV
 //! Description string.
 
@@ -8,6 +8,7 @@ use camcraft_geometry::geometry::units::Unit;
 use crate::catalog_fields::MAX_SHORT;
 use crate::cutting::ToolMaterial;
 use crate::tool_table::{base_tool, to_mm};
+use crate::tool_table_pathpilot_spot::{GUESSED_ANGLE, is_spot_drill, stated_angle};
 use crate::tools::{Tool, ToolKind};
 
 pub(crate) fn tool_from_description(
@@ -24,6 +25,9 @@ pub(crate) fn tool_from_description(
     let (mut kind, center_cutting) = infer_kind(&lower);
     let mut tool = base_tool(kind, diameter_mm);
     tool.center_cutting = center_cutting;
+    if kind == ToolKind::SpotDrill {
+        tool.tip_angle = stated_angle(&lower).unwrap_or(GUESSED_ANGLE);
+    }
 
     // Negative Max RPM (such as -2.0 on T99 probes) is a PathPilot marker, not a speed.
     if max_rpm.is_finite() && max_rpm > 0.0 {
@@ -74,6 +78,9 @@ pub(crate) fn tool_from_description(
 fn infer_kind(lower: &str) -> (ToolKind, bool) {
     if lower.contains("probe") {
         (ToolKind::Probe, false)
+    } else if is_spot_drill(lower) {
+        // #9469: before the words for a use of the tool ("chamfer", "tap").
+        (ToolKind::SpotDrill, true)
     } else if lower.contains("ball") {
         (ToolKind::BallNose, true)
     } else if lower.contains("bull") {

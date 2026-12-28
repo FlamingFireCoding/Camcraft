@@ -544,6 +544,11 @@ that needs a look:
 - A **tap** lands with its pitch not set, also when its description has a
   thread size. No operation and no post takes the tap until you set the
   thread pitch on the tool.
+- A description with "spot drill", "spotting drill" or "NC spot" gives a
+  **spot drill**. A point angle in the description, such as `90 deg` or
+  `120°`, is read (60 to 150 degrees). Without one, the tool gets 120
+  degrees, and the answer says that this is a guess. The point angle sets
+  the depth of a spot to a diameter, so check it on the tool.
 
 **Send CamCraft tools to PathPilot Hub or the machine:**
 
