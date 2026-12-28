@@ -98,7 +98,7 @@ fn only_the_2d_pocket_moves_and_a_degenerate_tool_leaves_the_seed() {
         let mut p = seed_params(OpType::Pocket.ordinal());
         let t = Tool { diameter: d, ..tool.clone() };
         seed_pocket2d_stepover_for_tool(&mut p, &t);
-        assert!(stepover_of(&p) == 3.0 || check(&t, &p).is_ok(), "diameter {d}: {}", stepover_of(&p));
+        assert_eq!(stepover_of(&p), 3.0, "diameter {d}");
     }
 }
 

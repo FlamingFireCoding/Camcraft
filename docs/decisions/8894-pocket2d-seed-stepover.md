@@ -9,8 +9,8 @@
 planner's reach for Auto; `EM-0200-2FL` passes `check` at 3.0 mm but the
 planner refuses it), the seed capped at the row limit, the seed capped at the ring limit (and at half the diameter).
 Capped values are rounded down to the micrometre. If none is accepted (a
-tool with no usable diameter), the seed stays and generation refuses it by
-name as before. `BB-0600-R1` starts at 2.000 mm; `EM-0600-4FL` stays 3.0 mm.
+tool with no usable diameter is not asked), the seed stays and generation
+refuses it by name as before. `BB-0600-R1` starts at 2.000 mm; `EM-0600-4FL` stays 3.0 mm.
 
 **Why.** Under Auto the limit depends on the stepover itself (rings at half
 the diameter and under, rows above it), so a clamp to the row limit can put
@@ -24,13 +24,17 @@ stamp is added, because the seed only runs where an operation is made for a
 tool. #8540's refusal text and limits are untouched. Set stepovers plan as
 before (`a_set_stepover_plans_as_it_did`).
 
-**Relation to #8860.** #8860 is merged. It clamps the 3D Pocket, Rotary
-Offset and Multi-Axis Rough seed in `waterline_reach.rs` and returns early
-for the 2D Pocket. This one covers the 2D Pocket only, in its own file, and
-shares only `limit` (now `pub(super)`) and the call line in `seed_for_tool`.
-At refresh, the `seed.rs` conflict keeps both calls (#8860's first, then
-this one); since #8860 returns early for a 2D Pocket, there is no double
-clamp.
+**Relation to #8860.** #8860 clamps the 3D Pocket, Rotary Offset and
+Multi-Axis Rough seed in `waterline_reach.rs` and returns early for the 2D
+Pocket. This one covers the 2D Pocket only, in its own file, and shares
+`limit`, `floor_um` and `check`. `seed_for_tool` calls #8860's first, then
+this one, so no seed is clamped twice.
+
+**The seed reads the kind's own start: Auto, rest machining off.** It runs
+before the caller's own values. An MCP `add_operation` that gives a strategy
+and no stepover can thus still be refused by name: a flat 4 mm mill starts at
+3.0 mm, and Waterline takes 2.0 mm at most. `main` does the same. The refusal
+names the limit, and nothing unsafe posts.
 
 **Considered and dropped.** Clamping to a fixed number per tool (drifts from
 the check); changing `seed_params` to a smaller start for every tool (moves

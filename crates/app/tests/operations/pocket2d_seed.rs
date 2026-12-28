@@ -18,7 +18,6 @@ use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::model;
 use flecs_ecs::prelude::World;
-use std::hash::{Hash, Hasher};
 
 fn params(how: PocketStrategy, step: Option<f64>) -> OpParams {
     let mut p = seed_params(OpType::Pocket.ordinal());
@@ -49,19 +48,17 @@ fn job(tool: &str, mut p: OpParams, seed: bool) -> (World, History) {
     (world, h)
 }
 
-/// The outcome of a generate: the refusal text, or a fingerprint of the path.
-fn outcome(world: &World, h: &mut History) -> String {
-    match GenerateOperation::new(world, "O") {
-        Err(e) => format!("refused: {e}"),
-        Ok(cmd) => {
-            h.execute(world, cmd);
-            let e = model::find_by_name(world, "O").expect("op");
-            let path = model::toolpath_of(world, &e).expect("a path is cached");
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            format!("{:?}", path.path.moves).hash(&mut h);
-            format!("path {} moves, hash {:016x}", path.path.moves.len(), h.finish())
-        }
-    }
+/// The outcome of a generate: the number of moves and their length end to end,
+/// mm, or the refusal text.
+type Outcome<Text> = Result<(usize, f64), Text>;
+
+fn outcome(world: &World, h: &mut History) -> Outcome<String> {
+    let cmd = GenerateOperation::new(world, "O").map_err(|e| e.to_string())?;
+    h.execute(world, cmd);
+    let e = model::find_by_name(world, "O").expect("op");
+    let path = model::toolpath_of(world, &e).expect("a path is cached");
+    let ends = |m: &camcraft_app::cl::Move| (m.to.x - m.from.x).hypot(m.to.y - m.from.y).hypot(m.to.z - m.from.z);
+    Ok((path.path.moves.len(), path.path.moves.iter().map(ends).sum()))
 }
 
 /// The issue's repro: a new 2D Pocket (Auto, the seeded start) with
@@ -70,33 +67,39 @@ fn outcome(world: &World, h: &mut History) -> String {
 fn a_new_pocket2d_with_the_6_mm_bull_nose_generates() {
     let (w, mut h) = job("BB-0600-R1", params(PocketStrategy::Auto, None), true);
     let o = outcome(&w, &mut h);
-    assert!(o.starts_with("path "), "the seeded pocket generates: {o}");
+    assert!(o.is_ok(), "the seeded pocket generates: {o:?}");
     let (w, mut h) = job("BB-0600-R1", params(PocketStrategy::Auto, None), false);
-    assert!(outcome(&w, &mut h).contains("at most 2.000 mm for the Auto strategy"), "the 3.0 mm start is still refused by name");
+    let o = outcome(&w, &mut h);
+    assert!(o.as_ref().is_err_and(|e| e.contains("at most 2.000 mm for the Auto strategy")), "the 3.0 mm start is still refused by name: {o:?}");
 }
 
-/// Before/after of the planner on stepovers a user set: the seed reaches
-/// only a new operation, so a set value plans as it did. Each line below was
-/// taken on `origin/main` and on this branch, and is the same on both: the
-/// refusal text, or the move count and a hash of the moves.
+/// A stepover that the user set is no seed: the operation keeps it, and the
+/// planner answers it as it did before #8894. Each row was read on `main` and
+/// on the change, with the same moves on both: the refusal, or the number of
+/// moves and their length. The length has a tolerance, so the last digit of a
+/// sine on another system does not turn it red.
 #[test]
 fn a_set_stepover_plans_as_it_did() {
-    let cases: [(&str, PocketStrategy, f64, &str); 6] = [
-        ("BB-0600-R1", PocketStrategy::Auto, 1.5, "path 51 moves, hash e9ea692ec49104f6"),
-        ("BB-0600-R1", PocketStrategy::Auto, 3.0, "refused: could not generate the toolpath: O: invalid machining parameters: stepover 3.000 mm leaves bands the tool cannot reach (at most 2.000 mm for the Auto strategy, and Auto lays the rings of Waterline at half the diameter and under: half the 4.000 mm flat at the tip of the 6.000 mm tool)"),
-        ("BB-0600-R1", PocketStrategy::Waterline, 2.0, "path 38 moves, hash 989ab756cab21836"),
-        ("BB-0600-R1", PocketStrategy::Zigzag, 4.0, "path 31 moves, hash 005e46b6b7117c0d"),
-        ("EM-0600-4FL", PocketStrategy::Auto, 3.0, "path 35 moves, hash 80ffbdde78f1acf6"),
-        ("EM-0600-4FL", PocketStrategy::Zigzag, 6.0, "path 27 moves, hash c106d3399f09d2d6"),
+    let refusal = "stepover 3.000 mm leaves bands the tool cannot reach (at most 2.000 mm for the Auto strategy, and Auto lays the rings of Waterline at half the diameter and under: half the 4.000 mm flat at the tip of the 6.000 mm tool)";
+    let cases: [(&str, PocketStrategy, f64, Outcome<&str>); 6] = [
+        ("BB-0600-R1", PocketStrategy::Auto, 1.5, Ok((51, 829.719))),
+        ("BB-0600-R1", PocketStrategy::Auto, 3.0, Err(refusal)),
+        ("BB-0600-R1", PocketStrategy::Waterline, 2.0, Ok((38, 517.5585))),
+        ("BB-0600-R1", PocketStrategy::Zigzag, 4.0, Ok((31, 489.919))),
+        ("EM-0600-4FL", PocketStrategy::Auto, 3.0, Ok((35, 557.879))),
+        ("EM-0600-4FL", PocketStrategy::Zigzag, 6.0, Ok((27, 421.959))),
     ];
     for (tool, how, step, want) in cases {
-        // A set value is built without the seed: the operation keeps the
-        // stepover it was created with, and the planner answers as before.
+        // A set value is built without the seed.
         let (world, mut h) = job(tool, params(how, Some(step)), false);
         let e = model::find_by_name(&world, "O").expect("op");
         let kept = model::operation_of(&world, &e).map(|o| o.params);
         assert!(matches!(kept, Some(OpParams::Pocket { stepover, .. }) if stepover == step), "{tool} {how:?} {step}");
-        assert_eq!(outcome(&world, &mut h), want, "{tool} {how:?} {step}");
+        match (outcome(&world, &mut h), want) {
+            (Ok((n, len)), Ok((moves, length))) => assert!(n == moves && (len - length).abs() < 1e-3, "{tool} {how:?} {step}: {n} moves, {len:.4} mm"),
+            (Err(e), Err(text)) => assert!(e.contains(text), "{tool} {how:?} {step}: {e}"),
+            (got, _) => panic!("{tool} {how:?} {step}: {got:?}"),
+        }
     }
 }
 
@@ -115,7 +118,7 @@ fn a_new_pocket2d_generates_for_every_catalog_tool_the_kind_accepts() {
         seen += 1;
         let (w, mut h) = job(name, params(PocketStrategy::Auto, None), true);
         let o = outcome(&w, &mut h);
-        assert!(o.starts_with("path "), "{name}: a new seeded 2D Pocket must generate: {o}");
+        assert!(o.is_ok(), "{name}: a new seeded 2D Pocket must generate: {o:?}");
     }
     assert!(seen > 10, "the catalog holds the tools the kind takes ({seen})");
 }

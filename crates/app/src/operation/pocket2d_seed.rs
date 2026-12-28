@@ -16,15 +16,9 @@
 //! Provenance: our own rule over `waterline_reach`; the idea of clamping at
 //! seed time is #8860's `seed_stepover_for_tool` for the 3D kinds.
 
-use super::waterline_reach::{check, limit};
-use super::OpParams;
+use crate::operation::waterline_reach::{check, floor_um, limit};
+use crate::operation::OpParams;
 use crate::tools::Tool;
-
-/// Rounded down to the micrometre, as the refusal text rounds its limit, so
-/// the value is never over the limit it was taken from.
-fn floor_um(v: f64) -> f64 {
-    (v * 1e3 + 1e-6).floor() * 1e-3
-}
 
 /// Seeds the stepover of a new 2D Pocket to one that its `tool` accepts.
 /// A no-op for every other kind, and when the seed is already accepted
@@ -32,8 +26,11 @@ fn floor_um(v: f64) -> f64 {
 pub fn seed_pocket2d_stepover_for_tool(params: &mut OpParams, tool: &Tool) {
     let OpParams::Pocket { stepover, .. } = params else { return };
     let seed = *stepover;
-    let l = limit(tool);
     let d = tool.diameter;
+    if !(d.is_finite() && d > 0.0) {
+        return;
+    }
+    let l = limit(tool);
     let candidates = [seed.min(d), seed.min(l * 2.0).min(d), seed.min(l).min(d * 0.5)];
     for c in candidates {
         let c = if c == seed { c } else { floor_um(c) };

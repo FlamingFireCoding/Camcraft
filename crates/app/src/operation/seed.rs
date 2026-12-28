@@ -9,7 +9,6 @@
 
 use super::finish3d_tool::seed_finish3d_for_tool;
 use super::kinds::seed_helix_for_tool;
-use super::pocket2d_seed::seed_pocket2d_stepover_for_tool;
 use super::slot_pick::seed_slot_for_tool;
 use super::waterline_reach::seed_stepover_for_tool;
 use super::{retype_params, Height, HeightReference, OpParams};
@@ -27,6 +26,11 @@ pub use naming::{free_name, free_name_avoiding};
 #[path = "seed_source.rs"]
 mod seed_source;
 pub use seed_source::seed_source;
+
+// #8894: the stepover of a new 2D Pocket.
+#[path = "pocket2d_seed.rs"]
+mod pocket2d_seed;
+use pocket2d_seed::seed_pocket2d_stepover_for_tool;
 
 /// The seed params of operation kind `kind` (an index into `KindInfo::ALL`).
 #[must_use]
