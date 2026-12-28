@@ -110,6 +110,12 @@ fn a_file_with_a_lathe_axial_drill_and_a_stated_retract_is_refused_by_the_genera
     // stale, with or without a retract); the refusal is the generator's, at the next generation.
     let (why, _) = refusal_from_file(&text, "D1");
     assert!(why.contains("a chip-break retract is for the mill's Z holes: the setup's machine is a lathe"), "{why}");
+    // ... and until then the path does not reach a lathe post: refused by name at the post and
+    // in `verify`. With none stated it posts there as on `main`.
+    for (stem, cps) in super::posts().into_iter().filter(|(s, _)| ["fanuc-lathe", "haas-lathe", "tormach-lathe", "centroid-lathe"].contains(&s.as_str())) {
+        let why = super::post(&world, &cps, &format!("lathe-{stem}")).expect_err("a mill's chain on a lathe post");
+        assert!(why.contains("a chip-break retract is for the mill's Z holes: the setup's machine is a lathe") && why.contains("generate the operation again"), "{stem}: {why}");
+    }
 }
 
 /// A hand-edited file: the cycle moved off Peck with the retract left in place.

@@ -361,3 +361,36 @@ fn an_undeclared_script_is_held_to_the_door_on_a_machine_with_a_work_spindle() {
     op_entity(&bare, "face", OpType::Face, meridian());
     assert_eq!(at_post(&bare, ["face"], UNDECLARED, None), Ok(()));
 }
+
+/// #9295: a path with a stated chip-break retract was made for a mill. On a lathe each turning
+/// post refuses it by name, with the way round; the same hole with none stated posts as before,
+/// and the machine is what decides (a mill-turn's generator takes a stated retract).
+#[test]
+fn a_cached_chip_break_retract_is_refused_by_name_at_the_lathe_posts() {
+    let world = crate::world::new_world();
+    let mut stated = hole(0.0, 0.0);
+    stated.cycles[0].kind = CycleKind::Peck;
+    stated.cycles[0].chip_break = crate::cl::ChipBreak { retract: Some(0.2) };
+    op_entity(&world, "pecked", OpType::Drill, stated);
+    op_entity(&world, "plain", OpType::Drill, hole(0.0, 0.0));
+    for (post, cps) in crate::posting::shipped_posts().expect("the shipped posts read") {
+        let lathe = crate::posting::LATHE_POSTS.contains(post);
+        mount(&world, "lathe");
+        let got = at_post(&world, ["plain", "pecked"], cps, None);
+        let silent = |got: &Result<(), String>| !got.as_ref().is_err_and(|why| why.contains("chip-break"));
+        if lathe {
+            let why = got.expect_err("a chain of plain moves on a lathe post");
+            assert!(why.starts_with("pecked: a chip-break retract is for the mill's Z holes") && why.contains("is a lathe"), "{post}: {why}");
+            assert!(why.ends_with("clear it, and generate the operation again"), "{post}: the way round: {why}");
+        } else {
+            // The other doors speak there: `posting_serves` keeps a milling post off a lathe,
+            // and a post that names no dialect is refused for that.
+            assert!(silent(&got), "{post}: {got:?}");
+        }
+        let plain = at_post(&world, ["plain"], cps, None);
+        assert!(silent(&plain) && (!lathe || plain.is_ok()), "{post}: none stated: {plain:?}");
+        mount(&world, "mill-turn");
+        let turned = at_post(&world, ["pecked"], cps, None);
+        assert!(silent(&turned) && (!lathe || turned.is_ok()), "{post}: a mill-turn: {turned:?}");
+    }
+}

@@ -13,6 +13,19 @@ use crate::machine::Kind;
 use crate::operation::types::params::OpParams;
 use crate::units::Unit;
 
+/// Why a lathe takes no stated retract: no lathe post is audited to write an
+/// axial drill as a chain of plain moves.
+const ON_A_LATHE: &str =
+    "a chip-break retract is for the mill's Z holes: the setup's machine is a lathe, whose axial drill is not posted as a chain of plain moves - clear it";
+
+/// The door at the post for a cached `path` on a machine of `kind`: the refusal
+/// of a path that holds a stated retract on a lathe, or `None`. The commands and
+/// the generator refuse it, but a path that was made on a mill keeps its state
+/// when the machine is changed to a lathe after it.
+pub(crate) fn path_refusal(path: &crate::cl::Toolpath, kind: Kind) -> Option<String> {
+    (kind == Kind::Lathe && path.cycles.iter().any(|c| c.chip_break.stated())).then(|| format!("{ON_A_LATHE}, and generate the operation again"))
+}
+
 impl OpParams {
     /// The by-name refusal of a stated retract that stands where no chain
     /// reads it: on a cycle other than Peck or Auto, or beside radial
@@ -59,11 +72,6 @@ impl OpParams {
         let OpParams::Drill { chip_break, .. } = self else {
             return None;
         };
-        self.chip_break_place_refusal().or_else(|| {
-            (chip_break.stated() && kind == Kind::Lathe).then(|| {
-                "a chip-break retract is for the mill's Z holes: the setup's machine is a lathe, whose axial drill is not posted as a chain of plain moves - clear it"
-                    .into()
-            })
-        })
+        self.chip_break_place_refusal().or_else(|| (chip_break.stated() && kind == Kind::Lathe).then(|| ON_A_LATHE.into()))
     }
 }
