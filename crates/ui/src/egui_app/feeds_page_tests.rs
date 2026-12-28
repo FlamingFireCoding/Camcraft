@@ -108,7 +108,7 @@ fn apply_suggestion_is_off_when_an_overridden_turning_op_already_matches() {
     let before = tool(harness.state());
     {
         let st = harness.state_mut();
-        let apply = ApplyCuttingData::new(&st.world, "Op").expect("apply");
+        let apply = ApplyCuttingData::own(&st.world, "Op").expect("apply");
         st.history.execute(&st.world, apply);
         mirror(st);
     }

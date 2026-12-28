@@ -111,7 +111,7 @@ fn a_new_operation_of_a_shipped_tool_starts_with_the_suggestion() {
     let missing = recipe::missing(&d.w, &d.op(), &d.tool()).expect("a warning");
     assert_eq!((missing.text().as_str(), missing.remedy), ("T has no values for stainless 304. The suggestion runs: S2865 F516.", recipe::Remedy::SaveInTool));
     // "Save in the tool": the same numbers, from its row now.
-    d.h.execute(&d.w, ApplyCuttingData::new(&d.w, "Op").expect("saved"));
+    d.h.execute(&d.w, ApplyCuttingData::in_tool(&d.w, "Op").expect("saved"));
     assert_eq!((d.runs(), posting::posted_rpm_in(&d.w, &d.op(), &d.tool()), d.words().as_str()), ((None, 516.0, 129.0), 2865.0, "Stainless 304 · values from the tool"));
     d.h.undo(&d.w);
     assert_eq!((d.runs(), d.tool()), (SUGGESTED, shipped("EM-1000-4FL")));

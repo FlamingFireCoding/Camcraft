@@ -24,8 +24,13 @@ up outside of the open page.
    what was typed on the page, and the document of now (tools, rows, machine). Nothing of an
    earlier try is kept. When something else gives the operation other numbers, the tries are
    over and those numbers stand.
-6. "Use suggestion" states the speed and the feed: in the row of the tool, or typed where
-   the operation has its own speed.
+6. "Use suggestion" gives the speed and the feed to this operation alone, in one undo step.
+   They count as typed. The tool and its other operations keep their values. "Save in the
+   tool" is the only button that writes the tool; its operations then follow it by rule 1.
+   A turning operation takes its surface speed from the tool (G96), so without a speed of its
+   own it has only "Save in the tool". The suggested feed of a hole cycle is held to the feed
+   that its tool states, because the post refuses more; the page shows that feed, and a note
+   names the whole one. The MCP tool `apply_cutting_data` writes the tool, as before.
 7. Another machine is a change too: its limits hold what nobody typed, up and down. It leaves
    what the user typed, and the post names what is over (#1241); the next change of the tool
    or the material holds it. Generate takes the numbers that stand.
@@ -108,8 +113,8 @@ that states none, and the first pick writes it on the stock.
   refuses that pair of machine and operation by itself.
 - A tool that is held to the machine (#6878) keeps its feed per tooth, by the function that a
   tool from the catalog has (#6537, `held_feed`).
-- "Use suggestion" states the cutting feed: a plunge feed goes down with it and does not
-  go up. The words name the suggestion only where it raises a number that they list; else
+- "Use suggestion" states the cutting feed: a plunge feed that nobody typed is a quarter of
+  it, and a typed plunge, ramp or entry feed above it comes down to it. The words name the suggestion only where it raises a number that they list; else
   they say "(type it)".
 - The other feeds that an operation states (ramp, entry plunge, finish, boundary) follow the
   rule of a typed feed. Retract and "Auto" feeds do not move.

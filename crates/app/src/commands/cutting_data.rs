@@ -121,7 +121,8 @@ impl Command for SetWorkMaterial {
 }
 
 /// The suggestion, applied: either half may be absent when that number
-/// already matches, never both.
+/// already matches, never both. [`ApplyCuttingData::own`] ("Use suggestion") writes the
+/// operation alone, [`ApplyCuttingData::in_tool`] ("Save in the tool") the row of the tool.
 pub struct ApplyCuttingData {
     edit: Option<EditOperationParams>,
     tool: Option<ChangeTool>,
@@ -138,7 +139,66 @@ fn with_row_of(tool: &Tool, s: &Suggestion) -> Tool {
     next
 }
 
+fn already_runs(world: &World, name: &str, s: &Suggestion) -> CommandError {
+    let u = crate::units::of(world);
+    CommandError::Invalid(format!("{name} already runs the suggestion ({:.0} rpm, {} {})", s.rpm, crate::units::feed(s.feed, u), u.feed_suffix()))
+}
+
 impl ApplyCuttingData {
+    /// "Use suggestion": the speed and the feeds of this operation, as numbers that the user
+    /// gave. The tool and its other operations keep theirs. A plunge or an entry feed that
+    /// somebody typed above the suggested feed comes down to it.
+    pub fn own(world: &World, name: &str) -> Result<Self, CommandError> {
+        let s = cutting::suggest_own(world, name).map_err(CommandError::Invalid)?;
+        let op = model::find_by_name(world, name).and_then(|e| model::operation_of(world, &e)).ok_or_else(|| CommandError::NotFound(name.to_owned()))?;
+        let tool = crate::tool_change::tool_named(world, &op.tool).ok_or_else(|| CommandError::NotFound(op.tool.clone()))?;
+        if s.turning.is_some() && op.spindle_rpm.is_none() {
+            return Err(CommandError::Invalid(format!("a turning operation takes its surface speed from {}: save the suggestion in the tool", op.tool)));
+        }
+        let mut params = op.params.clone();
+        let mut stated = vec![crate::operation::numbers::SPEED.to_owned(), "feed".to_owned()];
+        if let (Some(plan), Some((feed, plunge))) = (s.turning, crate::cutting_turn::turn_feeds_mut(&mut params)) {
+            (*feed, *plunge) = (s.feed, plan.plunge_feed);
+        } else if let Some((feed, plunge)) = crate::cutting_hole::hole_feeds_mut(&mut params) {
+            (*feed, *plunge) = (s.feed, s.feed);
+            stated.push("plunge_feed".to_owned());
+        } else {
+            *cutting::feed_mut(&mut params).ok_or_else(|| CommandError::Invalid(format!("a {} operation has no milling feed to suggest", op.params.kind())))? = s.feed;
+            crate::operation::cut_feeds::each_feed(&mut params, |what, v| {
+                if matches!(what, "plunge feed" | "ramp entry feed" | "entry plunge feed") && !crate::operation::numbers::is_given(&op, what) {
+                    *v = v.min(s.feed);
+                }
+            });
+        }
+        let runs = op.spindle_rpm.unwrap_or_else(|| cutting_rows::rpm_in(world, op.setup.as_deref(), &tool));
+        if runs == s.rpm && params == op.params {
+            return Err(already_runs(world, name, &s));
+        }
+        let edit = EditOperationParams::own_suggestion(world, name, params, s.rpm, &stated)?;
+        Ok(Self { edit: Some(edit), tool: None, suggestion: s })
+    }
+
+    /// "Save in the tool": the suggestion in the row of the tool for the material, and nothing
+    /// else. Each operation there follows its tool (`commands::follow`): what nobody typed
+    /// takes the new values, what somebody typed stays. A turning operation takes its feeds
+    /// here, because they do not follow.
+    pub fn in_tool(world: &World, name: &str) -> Result<Self, CommandError> {
+        let op = model::find_by_name(world, name).and_then(|e| model::operation_of(world, &e)).ok_or_else(|| CommandError::NotFound(name.to_owned()))?;
+        let s = cutting::suggest(world, name).map_err(CommandError::Invalid)?;
+        let tool = crate::tool_change::tool_named(world, &op.tool).ok_or_else(|| CommandError::NotFound(op.tool.clone()))?;
+        if s.turning.is_some() {
+            return if op.spindle_rpm.is_none() { Self::new(world, name) } else { Err(CommandError::Invalid(format!("{name} has its own speed: clear it to save the suggestion in the tool"))) };
+        }
+        let material = crate::stock_material::in_force(world, op.setup.as_deref());
+        let next = cutting_rows::with_row_speed(&with_row_of(&tool, &s), material, s.rpm, Some(s.feed));
+        if next == tool {
+            return Err(CommandError::Invalid(format!("{} has the suggested values already", op.tool)));
+        }
+        Ok(Self { edit: None, tool: Some(ChangeTool::judged(world, &op.tool, next, true)?), suggestion: s })
+    }
+
+    /// The suggestion in the tool's row and in the operation that runs it, or in the operation
+    /// alone where it has its own speed (the answer to an agent).
     pub fn new(world: &World, name: &str) -> Result<Self, CommandError> {
         let s = cutting::suggest(world, name).map_err(CommandError::Invalid)?;
         let op = model::find_by_name(world, name)
@@ -224,13 +284,7 @@ impl ApplyCuttingData {
         // maximum. One machine judges the pair the suggestion states.
         let change = if next == tool { None } else { Some(ChangeTool::judged(world, &op.tool, next, true)?) };
         if edit.is_none() && change.is_none() {
-            let u = crate::units::of(world);
-            return Err(CommandError::Invalid(format!(
-                "{name} already runs the suggestion ({:.0} rpm, {} {})",
-                s.rpm,
-                crate::units::feed(s.feed, u),
-                u.feed_suffix()
-            )));
+            return Err(already_runs(world, name, &s));
         }
         Ok(Self { edit, tool: change, suggestion: s })
     }

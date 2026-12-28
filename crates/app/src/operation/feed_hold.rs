@@ -167,10 +167,13 @@ pub(crate) const MORE: &str = "the tool gives ";
 /// The speed and the feeds that the tool of `cut` gives there and that are higher than those
 /// of `op`: no change by itself raises them. "the tool gives 5800 rpm, feed 3000 mm/min (type
 /// it or use the suggestion)"; without the suggestion where that raises none of them. `None`
-/// where the operation has them.
+/// where the operation has them, and where the user took the suggestion.
 #[must_use]
 pub(crate) fn gives_more(world: &World, op: &Operation, cut: &Cut<'_>, u: Unit) -> Option<String> {
     if !crate::posting::spins_spindle(cut.tool.kind) || crate::posting::feed_depends_on_spindle(&op.params, Some(cut.tool.kind)) {
+        return None;
+    }
+    if super::recipe::is_own_suggestion(world, op, cut) {
         return None;
     }
     // The general speed of a shipped tool is none for a material that it has no values for.
@@ -193,7 +196,7 @@ pub(crate) fn gives_more(world: &World, op: &Operation, cut: &Cut<'_>, u: Unit) 
     }
     // Only the material of the suggestion is needed here, so a change that is not made yet
     // reads it for the material that it brings.
-    let suggested = cut.material.and_then(|m| crate::cutting::suggest_for(world, op, cut.tool, m).ok());
+    let suggested = cut.material.and_then(|m| crate::cutting::suggest_for(world, op, cut.tool, m).ok()).map(|s| crate::cutting_hole::held_to_tool(world, op, cut.tool, s));
     let raises = suggested.is_some_and(|s| {
         slower.is_some_and(|now| s.feed >= now + 1.0) || faster.is_some() && op.spindle_rpm.is_some_and(|now| s.rpm >= now + 1.0)
     });

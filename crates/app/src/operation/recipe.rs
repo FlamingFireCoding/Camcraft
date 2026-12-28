@@ -62,6 +62,14 @@ fn typed(op: &Operation) -> Option<&'static str> {
     }
 }
 
+/// Does `op` run the numbers that "Use suggestion" states?
+pub(super) fn is_own_suggestion(world: &World, op: &Operation, cut: &Cut<'_>) -> bool {
+    let Some(s) = cut.material.and_then(|m| cutting::suggest_for(world, op, cut.tool, m).ok()) else { return false };
+    let s = cutting_hole::held_to_tool(world, op, cut.tool, s);
+    let main = cut_feeds::main_feed(&op.params);
+    op.spindle_rpm == Some(s.rpm) && cut_feeds::feeds(&op.params).contains(&(main, s.feed))
+}
+
 /// "Mild steel \u{b7} values from the tool", "Mild steel \u{b7} speed typed by you" or "Mild steel
 /// \u{b7} suggested values". The
 /// material alone for a kind of tool that has no values for each material.
@@ -72,7 +80,8 @@ pub fn line(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     // A lathe, a torch, a tap: their values are not kept for each material in this way.
     let Some((from, _)) = read(op, &cut) else { return Some(label.to_owned()) };
     if let Some(what) = typed(op) {
-        return Some(format!("{label} \u{b7} {what} typed by you"));
+        let words = if what == "speed and feed" && is_own_suggestion(world, op, &cut) { "the suggestion, in this operation only".to_owned() } else { format!("{what} typed by you") };
+        return Some(format!("{label} \u{b7} {words}"));
     }
     // A project of before does not say who gave its feed.
     let words = match from {
@@ -138,7 +147,7 @@ pub fn missing(world: &World, op: &Operation, tool: &Tool) -> Option<Missing> {
         return Some(Missing { head, rest: format!("The suggestion runs: {runs}."), remedy: Remedy::SaveInTool });
     }
     let its = if typed(op).is_none() && op.spindle_rpm.is_none() && shipped_start::feed_is_its(op) { "its general values: " } else { "" };
-    match cutting::suggest_for(world, op, tool, material) {
+    match cutting::suggest_for(world, op, tool, material).map(|s| cutting_hole::held_to_tool(world, op, tool, s)) {
         Ok(s) if s.rpm == rpm && s.feed == feed => None,
         Ok(s) => Some(Missing { head, rest: format!("It runs {its}{runs}. Suggested: {}.", pair(s.rpm, s.feed, u)), remedy: Remedy::UseSuggestion }),
         Err(why) => {

@@ -28,7 +28,7 @@ fn show(h: &mut H, section: usize) {
 /// waits for the apply.
 #[test]
 fn the_suggestion_is_for_the_tool_on_the_page() {
-    use camcraft_app::cutting::{suggest, suggest_op};
+    use camcraft_app::cutting::{suggest_own, suggest_own_op};
     use camcraft_app::tools::{Tool, WorkMaterial, catalog};
     let mut h = shell_harness();
     show(&mut h, SEC_FEEDS);
@@ -45,8 +45,8 @@ fn the_suggestion_is_for_the_tool_on_the_page() {
     let st = &h.state().state;
     assert!(st.has_page_edits());
     let stored = camcraft_app::model::find_by_name(&st.world, OP).and_then(|e| camcraft_app::model::operation_of(&st.world, &e)).expect("op");
-    let mine = suggest_op(&st.world, &st.drafted_operation(OP, stored)).expect("a suggestion");
-    let old = suggest(&st.world, OP).expect("one for the stored tool");
+    let mine = suggest_own_op(&st.world, &st.drafted_operation(OP, stored)).expect("a suggestion");
+    let old = suggest_own(&st.world, OP).expect("one for the stored tool");
     assert_ne!((mine.rpm, mine.feed), (old.rpm, old.feed), "the two tools differ");
     assert!(h.query_by_label_contains(&format!("Suggested S{:.0} ", mine.rpm)).is_some());
     assert!(h.query_by_label_contains(&format!("Suggested S{:.0} ", old.rpm)).is_none());

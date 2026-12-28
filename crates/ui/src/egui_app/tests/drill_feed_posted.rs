@@ -151,7 +151,31 @@ fn the_feed_a_hole_page_shows_is_the_f_its_cycle_posts() {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
-/// The suggestion path ("Use suggestion", `ApplyCuttingData`): the Feed the
+/// "Use suggestion" of an own drill that states less than the table: the suggested feed on the
+/// page is the one that posts, and the tool stays as it is.
+#[test]
+fn the_suggested_feed_that_the_drill_page_shows_is_the_f_that_posts() {
+    let mut st = job("DR-0600");
+    let mut own = model::find_by_name(&st.world, "DR-0600").and_then(|e| model::tool_of(&st.world, &e)).expect("tool");
+    (own.feed, own.cutting) = (115.0, Vec::new());
+    st.history.execute(&st.world, camcraft_app::commands::ChangeTool::new(&st.world, "DR-0600", own).expect("own tool"));
+    st.history.execute(&st.world, camcraft_app::commands::SetStockMaterial::new(&st.world, Some(camcraft_app::tools::WorkMaterial::Aluminium6061)).expect("material"));
+    let mut h = page_of(st, "Drill", "DR-0600");
+    let s = camcraft_app::cutting::suggest_own(&h.state().world, "Op").expect("a suggestion");
+    assert!(h.query_by_label_contains(&format!("Suggested: S{:.0} F{:.0}.", s.rpm, s.feed)).is_some(), "the page shows it");
+    assert!(h.query_by_label_contains(&format!("Suggested S{:.0} \u{b7} F{:.0} ", s.rpm, s.feed)).is_some(), "the line under the numbers too");
+    let tool = |st: &State| model::find_by_name(&st.world, "DR-0600").and_then(|e| model::tool_of(&st.world, &e));
+    let before = tool(h.state());
+    h.get_by_role_and_label(Role::Button, "Use suggestion").click();
+    h.run_steps(3);
+    let st = h.state_mut();
+    st.drain_actions();
+    st.history.execute(&st.world, GenerateOperation::new(&st.world, "Op").expect("generate"));
+    assert_eq!(tool(st), before);
+    assert_eq!(posted_f(st).expect("the post"), [s.feed]);
+}
+
+/// The suggestion path ("Save in the tool", `ApplyCuttingData::in_tool`): the Feed the
 /// Drill card shows after it is the F the cycle posts.
 #[test]
 fn after_use_suggestion_the_drill_card_shows_the_f_its_cycle_posts() {

@@ -2,7 +2,7 @@
 //! which values run for the material of the stock (a click shows the stock), the warning
 //! where the tool has none for it, the tool's edge material (read only) and flute count, and the "Suggest feeds & speeds" readout with its one
 //! explicit Apply. Every write is a command -
-//! `ChangeTool`, `ApplyCuttingData` - so undo puts each back; nothing
+//! `ChangeTool`, `UseSuggestion` (this operation alone), `SaveSuggestionInTool` - so undo puts each back; nothing
 //! here overwrites a number on its own, and the Apply waits until the
 //! page's own draft is applied (a suggestion never clobbers typing).
 //!
@@ -81,14 +81,15 @@ pub(super) fn recipe_rows(ui: &mut Ui, state: &mut State, name: &str, op: &camcr
         }
     }
     let Some(missing) = recipe::missing(&state.world, op, &tool) else { return };
-    list_row_wrapped(ui, egui::RichText::new(format!("\u{26a0} {}", missing.text())).color(super::theme::current().warn_ink));
+    // The warning ink for text: it reads on a light ground too (#655).
+    let ink = super::colorvision::text_inks(ui, &state.session_prefs).warn;
+    list_row_wrapped(ui, egui::RichText::new(format!("\u{26a0} {}", missing.text())).color(ink));
     let dirty = state.has_page_edits();
     match missing.remedy {
         recipe::Remedy::UseSuggestion => use_suggestion(ui, state, name, op, dirty),
         recipe::Remedy::SaveInTool => {
-            let help = format!("each operation of {} on this material runs them then", op.tool);
-            if button_enabled(ui, !dirty, "Save in the tool").on_hover_text(help).on_disabled_hover_text("apply or revert the page's own edits first").clicked() {
-                state.pending.push_back(CommandKind::ApplyCuttingData(name.to_owned()));
+            if button_enabled(ui, !dirty, SAVE).on_hover_text(save_help(state, name, &op.tool)).on_disabled_hover_text(EDITS_FIRST).clicked() {
+                state.pending.push_back(CommandKind::SaveSuggestionInTool(name.to_owned()));
             }
         }
         recipe::Remedy::OpenTool => {
@@ -107,7 +108,7 @@ fn pair(s: &cutting::Suggestion, u: units::Unit) -> String {
 /// The one line of the group while it is folded. The suggestion is the one for the operation
 /// `op` as the page shows it, with its tool.
 pub(super) fn summary(state: &State, op: &camcraft_app::schema::Operation) -> String {
-    match cutting::suggest_op(&state.world, op) {
+    match cutting::suggest_own_op(&state.world, op) {
         Ok(s) if runs_now(state, op, &s) => format!("the suggestion for {}", s.material.label().to_lowercase()),
         Ok(s) => format!("suggests {}", pair(&s, state.units())),
         Err(_) => "no suggestion".to_owned(),
@@ -121,7 +122,7 @@ pub(super) fn rest(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app
     let live = tool_of(state, op);
     let missing = live.as_ref().is_some_and(|t| recipe::missing(&state.world, op, t).is_some());
     use solidcraft_ui_kit::CheckStatus::{Ok as Runs, Warning};
-    match cutting::suggest_op(&state.world, op) {
+    match cutting::suggest_own_op(&state.world, op) {
         // The warning above has said it: there is none, or it runs already.
         Err(_) if missing => {}
         Ok(s) if missing && runs_now(state, op, &s) => {}
@@ -210,21 +211,55 @@ fn runs_now(state: &State, op: &camcraft_app::schema::Operation, s: &cutting::Su
     data_same && (feed_now - s.feed).abs() < 1e-9 && (rpm_now - s.rpm).abs() < 1e-9
 }
 
-/// "Use suggestion", where there is one that the operation does not run: in the warning, or
-/// under the suggested numbers.
+const SAVE: &str = "Save in the tool";
+const EDITS_FIRST: &str = "apply or revert the page's own edits first - a suggestion never overwrites typing";
+
+/// What "Save in the tool" does, with the number of the other operations on the tool: those
+/// follow it.
+fn save_help(state: &State, name: &str, tool: &str) -> String {
+    let others = model::named_entities(&state.world).into_iter().filter(|(n, e)| n != name && model::operation_of(&state.world, e).is_some_and(|op| op.tool == tool)).count();
+    let who = match others {
+        0 => "no other operation uses it".to_owned(),
+        1 => "1 other operation uses it and follows it".to_owned(),
+        n => format!("{n} other operations use it and follow it"),
+    };
+    format!("write the suggested speed and feed in {tool} for this material: {who}")
+}
+
+/// Has the tool of `op` the suggested values for the material already?
+fn in_the_tool(state: &State, name: &str, op: &camcraft_app::schema::Operation) -> bool {
+    let tool = model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t));
+    cutting::suggest(&state.world, name).ok().zip(tool).is_none_or(|(s, tool)| {
+        camcraft_app::cutting_rows::row_in(&tool, Some(s.material)).is_some_and(|r| r.material.is_some() && r.rpm == s.rpm && r.feed == s.feed)
+    })
+}
+
+/// "Use suggestion" (this operation alone), where there is one that it does not run, and the
+/// quiet "Save in the tool": in the warning, or under the suggested numbers. A turning
+/// operation takes its surface speed from the tool, so without its own speed it has only
+/// "Save in the tool".
 fn use_suggestion(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation, dirty: bool) {
-    let same = match cutting::suggest(&state.world, name) {
-        Ok(s) => runs_now(state, op, &s),
-        Err(_) if dirty => false,
+    let (same, turning) = match cutting::suggest_own(&state.world, name) {
+        Ok(s) => (runs_now(state, op, &s), s.turning.is_some()),
+        Err(_) if dirty => (false, false),
         Err(_) => return,
     };
-    let why = if dirty { "apply or revert the page's own edits first - a suggestion never overwrites typing" } else { "the operation already runs the suggestion" };
+    let why = if dirty { EDITS_FIRST } else { "the operation already runs the suggestion" };
+    if turning && op.spindle_rpm.is_none() {
+        if button_enabled(ui, !dirty && !same, SAVE).on_hover_text(save_help(state, name, &op.tool)).on_disabled_hover_text(why).clicked() {
+            state.pending.push_back(CommandKind::SaveSuggestionInTool(name.to_owned()));
+        }
+        return;
+    }
     let clicked = button_enabled(ui, !dirty && !same, "Use suggestion")
-        .on_hover_text("write the suggested spindle and feed (one undoable command)")
+        .on_hover_text("the suggested speed and feed for this operation only, one undo step: the tool and its other operations keep theirs")
         .on_disabled_hover_text(why)
         .clicked();
     if clicked {
-        state.pending.push_back(CommandKind::ApplyCuttingData(name.to_owned()));
+        state.pending.push_back(CommandKind::UseSuggestion(name.to_owned()));
+    }
+    if !dirty && !turning && !in_the_tool(state, name, op) && super::layout::quiet_link(ui, SAVE).on_hover_text(save_help(state, name, &op.tool)).clicked() {
+        state.pending.push_back(CommandKind::SaveSuggestionInTool(name.to_owned()));
     }
 }
 

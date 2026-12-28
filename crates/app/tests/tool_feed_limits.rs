@@ -333,6 +333,12 @@ fn a_machine_that_does_not_run_the_operation_limits_nothing() {
     };
     load(&mut h, "lathe", 300.0);
     assert_eq!(pocket(&w), (1800.0, 450.0), "on the lathe");
+    for rpm in [Some(1000.0), None] {
+        h.execute(&w, camcraft_app::commands::EditOperationParams::with_spindle_rpm(&w, "Op", rpm).expect("a speed"));
+    }
+    assert_eq!(pocket(&w), (1800.0, 450.0), "an edit there");
+    h.undo(&w);
+    h.undo(&w);
     load(&mut h, "mill", 700.0);
     assert_eq!(pocket(&w), (700.0, 175.0), "on a slower mill");
     load(&mut h, "mill", 2000.0);

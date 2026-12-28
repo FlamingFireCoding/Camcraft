@@ -104,6 +104,12 @@ impl EditOperationParams {
         self.next != self.prev
     }
 
+    /// The speed `rpm` and the feeds of `params` that `stated` names are the operation's own:
+    /// the user took them with "Use suggestion".
+    pub(in crate::commands) fn own_suggestion(world: &World, name: &str, params: crate::operation::OpParams, rpm: f64, stated: &[String]) -> Result<Self, CommandError> {
+        Self::edit(world, name, params, None, Some(Some(rpm)), false, stated)
+    }
+
     /// A suggestion stated the numbers `what`: with the row of the tool (`by_tool`) they
     /// are the tool's, else they are typed.
     pub(in crate::commands) fn suggested(mut self, by_tool: bool, what: &[(Number, f64)]) -> Self {

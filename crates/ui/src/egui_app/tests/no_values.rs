@@ -12,6 +12,8 @@ use camcraft_app::stock::StockShape;
 use camcraft_app::tools::{Tool, WorkMaterial, catalog};
 
 use super::super::super::dialog_tests::page;
+use crate::egui_app::theme;
+use camcraft_ui_kit::contrast;
 use super::*;
 
 const STEEL: Option<WorkMaterial> = Some(WorkMaterial::MildSteel);
@@ -72,16 +74,16 @@ fn issues_has_one_row_for_each_tool_without_values() {
 /// Each button does what its warning says, and the warning goes.
 #[test]
 fn the_button_of_the_warning_helps() {
-    for (tool, button, line) in [
-        (Tool { feed: 2000.0, ..mill() }, "Use suggestion", "Mild steel \u{b7} values from the tool"),
-        (mill(), "Save in the tool", "Mild steel \u{b7} values from the tool"),
+    for (tool, button, line, speed) in [
+        (Tool { feed: 2000.0, ..mill() }, "Use suggestion", "Mild steel \u{b7} the suggestion, in this operation only", Some(5889.0)),
+        (mill(), "Save in the tool", "Mild steel \u{b7} values from the tool", None),
     ] {
         let mut h = open(doc(&[("T", tool)], &[("A", "T")]), "A");
         assert!(h.query_by_label_contains("T has no values for mild steel").is_some(), "{button}");
         click(&mut h, button);
         assert!(h.query_by_label_contains("T has no values").is_none() && h.query_by_label(line).is_some(), "{button}: {}", *h.state().status);
         let op = model::find_by_name(&h.state().world, "A").and_then(|e| model::operation_of(&h.state().world, &e)).expect("op");
-        assert_eq!((op.spindle_rpm, camcraft_app::cutting::feed_of(&op.params)), (None, Some(1413.0)), "{button}");
+        assert_eq!((op.spindle_rpm, camcraft_app::cutting::feed_of(&op.params)), (speed, Some(1413.0)), "{button}");
     }
     let mut h = open(doc(&[("T", Tool { tool_material: None, ..mill() })], &[("A", "T")]), "A");
     assert!(h.query_by_label_contains("there is no suggestion: the tool does not say HSS or carbide").is_some());
@@ -109,4 +111,41 @@ fn the_stock_page_of_a_taken_stock_reads_its_material() {
     let mut st = doc(&[("T", mill())], &[]);
     st.ui_target = UiTarget::Stock;
     assert_eq!(picks(st).0, 1, "the stock itself states it");
+}
+
+/// The warning is body text: it reads at 4.5:1 or more on the panel, dark and light. The orange
+/// of the marks is 2:1 on the light panel.
+#[test]
+fn the_warning_reads_in_both_themes() {
+    for (name, t) in [("dark", theme::Tokens::DARK), ("light", theme::Tokens::LIGHT)] {
+        theme::set_current(&t);
+        let mut h = open(doc(&[("T", Tool { feed: 2000.0, ..mill() })], &[("A", "T")]), "A");
+        theme::apply(&h.ctx);
+        h.run_steps(3);
+        let ink = super::super::theme_strong_ink::texts(&h).into_iter().find(|(s, _, _)| s.contains("T has no values")).map(|(_, _, ink)| ink);
+        theme::set_current(&theme::Tokens::DARK);
+        let ink = ink.unwrap_or_else(|| panic!("{name}: the warning is painted"));
+        let r = [t.ink, t.ink_alt].map(|ground| contrast::ratio(ink, ground));
+        eprintln!("{name}: the warning {ink:?} reads {:.2}:1 and {:.2}:1; the mark ink {:.2}:1", r[0], r[1], contrast::ratio(t.warn_ink, t.ink));
+        assert!(r.iter().all(|r| *r >= contrast::BODY), "{name}: {r:?}");
+    }
+}
+
+/// "Use suggestion" leaves the other operation of the tool alone, and "Save in the tool" beside
+/// it moves both.
+#[test]
+fn use_suggestion_and_save_in_the_tool_stand_beside_each_other() {
+    let mut h = open(doc(&[("T", Tool { feed: 2000.0, ..mill() })], &[("A", "T"), ("B", "T")]), "A");
+    let feed = |h: &Harness<'static, State>, name: &str| {
+        let w = &h.state().world;
+        model::find_by_name(w, name).and_then(|e| model::operation_of(w, &e)).and_then(|op| camcraft_app::cutting::feed_of(&op.params))
+    };
+    click(&mut h, "Use suggestion");
+    assert_eq!((feed(&h, "A"), feed(&h, "B")), (Some(1413.0), Some(2000.0)));
+    assert_eq!(*h.state().status, "A runs the suggestion S5889 F1413. T keeps its values");
+    h.get_by_label("Save in the tool").click();
+    h.run_steps(3);
+    h.state_mut().drain_actions();
+    assert_eq!((feed(&h, "A"), feed(&h, "B")), (Some(1413.0), Some(1413.0)));
+    assert_eq!(*h.state().status, "S5889 F1413 saved in T: B S5800 F2000 to S5889 F1413");
 }
