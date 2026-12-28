@@ -10,6 +10,8 @@ use super::*;
 mod kept;
 #[path = "spindle_doors.rs"]
 mod doors;
+#[path = "tool_card.rs"]
+mod card;
 
 const SPINDLE: &str = "Spindle speed";
 

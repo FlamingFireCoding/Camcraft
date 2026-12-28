@@ -12,8 +12,8 @@ use camcraft_app::commands::{AddTool, CreateOperation, SetStockMaterial, SetTool
 use camcraft_app::operation::{KindInfo, seed_for_tool, seed_params};
 use camcraft_app::tools::{WorkMaterial, catalog};
 
-use super::super::op_tabs::SEC_FEEDS;
-use super::structural::painted;
+use super::super::super::op_tabs::SEC_FEEDS;
+use super::super::structural::painted;
 use super::*;
 
 type H = Harness<'static, ShellUi>;
