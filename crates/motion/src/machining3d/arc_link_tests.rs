@@ -57,6 +57,7 @@ fn on_level<T>(end: Point2, on_arcs: bool, f: impl FnOnce(&LevelCtx) -> T) -> T 
         field: None,
         rest: None,
         rest_whole: false,
+        now: None,
         tz: 2.0,
         kept: false,
         settle: std::cell::Cell::new(0.0),

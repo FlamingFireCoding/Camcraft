@@ -9,9 +9,17 @@ use std::hash::Hasher;
 use super::OpParams;
 
 /// Write the #8152 salt into `h` for a Face, with or without a stepdown
-/// (the rapid stop of a Face without one reads the same stock top).
+/// (the rapid stop of a Face without one reads the same stock top). The
+/// #6549 salt of a Face (its feed height) goes ahead of it.
 pub(super) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
-    if matches!(params, OpParams::Face { .. }) {
+    let face = matches!(params, OpParams::Face { .. });
+    let feed = face;
+    #[cfg(test)]
+    let feed = feed && !super::face_feed_tests::skip_salt();
+    if feed {
+        h.write(b"face-feed-height-stage-6549");
+    }
+    if face {
         h.write(b"face-swept-disc-stock-8152");
     }
 }

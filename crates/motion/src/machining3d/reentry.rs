@@ -355,6 +355,7 @@ mod tests {
                 field: None,
                 rest: None,
                 rest_whole: false,
+                now: None,
                 tz: 2.0,
                 kept: false,
                 settle: std::cell::Cell::new(0.0),

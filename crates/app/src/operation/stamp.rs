@@ -252,13 +252,7 @@ fn stamp_full(
     super::stamp_9043::write(params, &mut h); // #9043: a stay-down arc's chord on the second level under carried stock
     super::stamp_7342::write(params, &mut h); // #7342: lean and shift
     super::stamp_7346::write(params, &mut h); // #7346: contour travel reach
-    let stamp_face = matches!(params, OpParams::Face { .. });
-    #[cfg(test)]
-    let stamp_face = stamp_face && !face_feed_tests::skip_salt();
-    if stamp_face {
-        h.write(b"face-feed-height-stage-6549");
-    }
-    face_sweep::write(params, &mut h); // #8152: a Face reads the stock under its tool's swept disc
+    face_sweep::write(params, &mut h); // #6549, #8152: a Face's feed height, and the stock under its tool's swept disc
     super::stamp_8398::write(params, &mut h); // #8398: the bore side's straight Ramp chord meets at most one step of stock
     super::stamp_9374::write(params, &mut h); // #9374: a ramp to depth after another entry starts over the top
     super::stamp_9133::write(params, &mut h); // #9133: the bore side of a Contour under stock that only `stock_top` states
