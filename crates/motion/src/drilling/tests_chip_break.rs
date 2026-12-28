@@ -146,3 +146,41 @@ fn a_dwell_of_a_hole_that_is_posted_as_plain_moves_is_refused_by_name_with_a_way
     assert_eq!(ok(&[shallow, (10.0, 30.0, -4.0)], 0.5, Some(0.2)), [(CycleKind::Drill, 0.5), (CycleKind::Peck, 0.0)], "another axis along Y");
     assert_eq!(ok(&[shallow, (30.0, 10.0, -4.0)], 0.5, Some(0.2)), [(CycleKind::Drill, 0.5), (CycleKind::Peck, 0.0)], "another axis along X");
 }
+
+/// Law 5: the first block of a path is the rapid over its first hole, whatever the clearance plane.
+/// `(kind, from Z, to Z)` of the first move, and where the first chain begins.
+#[test]
+fn a_path_whose_first_hole_is_plain_moves_opens_with_a_rapid_over_it() {
+    let tool = drill_tool(6.0);
+    let group = crate::cl::DeepPeck { decrement: 0.0, min_peck: 1.0, chip_break_depth: 1.0, chip_break_retract: 0.2, advance_stop: 0.5, start_depth: 0.0, preposition_feed: None };
+    let run = |floors: &[f64], clearance: f64, retract: Option<f64>, deep: bool| {
+        let hs: Vec<_> = floors.iter().map(|f| hole((10.0, 20.0), 3.0, 10.0, *f, false)).collect();
+        let mut p = params(&tool, &hs);
+        (p.cycle, p.peck, p.clearance_z, p.chip_break) = (if deep { CycleChoice::Deep } else { CycleChoice::Auto }, 2.0, clearance, ChipBreak { retract });
+        p.deep = deep.then_some(group);
+        drill_in(&p, Unit::Millimeters).expect("a path")
+    };
+    let first = |t: &Toolpath| (t.moves[0].kind, t.moves[0].from.z, t.moves[0].to.z, t.cycles[0].first_move);
+    // Auto on a 6 mm drill: 4 mm deep is the Drill, 8 mm the Peck, 30 mm the Deep cycle.
+    let (shallow, pecked, deepest) = (6.0, 2.0, -20.0);
+    for (clearance, top) in [(25.0, 25.0), (R + 0.001, R + 0.001), (R, R), (R - 3.0, R)] {
+        for floors in [&[pecked][..], &[shallow, pecked], &[pecked, shallow]] {
+            let t = run(floors, clearance, Some(0.2), false);
+            assert_eq!(first(&t), (MoveKind::Rapid, top, R, 1), "{floors:?}, clearance {clearance}");
+            assert!(t.moves[0].to.x == 10.0 && t.moves[0].to.y == 20.0 && t.moves[0].feed.is_none() && t.is_chained());
+            assert_eq!(t.moves.iter().take_while(|m| m.kind == MoveKind::Rapid).count(), 1, "one rapid, not two");
+            // The rapid is all that the law adds.
+            let plain = run(floors, clearance, None, false);
+            let cuts = |t: &Toolpath| t.moves.iter().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.to.z).collect::<Vec<_>>();
+            assert_eq!(cuts(&t), cuts(&plain));
+            for (a, b) in t.cycles.iter().zip(&plain.cycles) {
+                assert_eq!(t.moves[a.first_move].to, plain.moves[b.first_move].to, "each record stands at its own chain");
+            }
+            assert_eq!(first(&plain).0 == MoveKind::Rapid, clearance > R, "none stated: the path of main");
+        }
+        // The first hole keeps its canned cycle, or it is the group's (#9651): the path of main.
+        for t in [run(&[shallow], clearance, Some(0.2), false), run(&[deepest, shallow], clearance, Some(0.2), false), run(&[deepest], clearance, None, true)] {
+            assert_eq!(first(&t).0 == MoveKind::Rapid, clearance > R, "clearance {clearance}");
+        }
+    }
+}
