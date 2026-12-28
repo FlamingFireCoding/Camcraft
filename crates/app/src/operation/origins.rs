@@ -77,8 +77,8 @@ pub(crate) struct Chip {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NumberOrigins {
     marks: [Origin; NUMBERS.len()],
-    /// The operation's own speed is one of a tool: it stands because the tool gives a higher
-    /// one now, and no number goes up by itself. A lower one of a tool ends it.
+    /// The operation's own speed is that of a suggestion, and nobody typed it: it follows the
+    /// tool, the material and the machine.
     pub(crate) held_speed: bool,
     /// The chip of the typed feeds, where a faster speed runs above them.
     pub(crate) chip: Option<Chip>,

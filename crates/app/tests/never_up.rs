@@ -1,7 +1,8 @@
 //! A number that nobody typed follows the tool, the material of the stock and the machine, up
 //! and down, S and F from one source. A typed one never goes up by itself, and any doubt who
-//! gave a number counts as typed: no mark, two marks, a mark of a file that somebody changed. What a tool states is held to the machine of each setup that
-//! uses it, and the maximum chip load is judged by the feed that runs.
+//! gave a number counts as typed: no mark, two marks, a mark of a file that somebody changed.
+//! What a tool states is held to the machine of each setup that uses it, and the maximum chip
+//! load is judged by the feed that runs.
 //!
 //! Gate map: covers app::operation (landing, numbers, origins_file, chip_limit, feed_hold),
 //! app::commands (follow, ChangeTool, SetStockMaterial, SetOperationSetup, PasteOperation,

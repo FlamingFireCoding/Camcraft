@@ -149,8 +149,8 @@ impl ApplyCuttingData {
             .ok_or_else(|| CommandError::NotFound(op.tool.clone()))?;
         let mut params = op.params.clone();
         let mut next = tool.clone();
-        // A speed that only stands because no number goes up by itself is one of the tool: the
-        // suggestion goes in the tool's row, and the operation runs that again.
+        // The speed of a suggestion that the operation holds is not a typed one: the suggestion
+        // goes in the tool's row, and the operation runs that again.
         let held = op.origins.held_speed;
         let override_rpm = op.spindle_rpm.is_some() && !held;
         // #8143: the speed the operation runs is its tool's row for the

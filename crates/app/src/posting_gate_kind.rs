@@ -6,8 +6,6 @@
 //! `op`, `move`, `kind`, `message`, `blocks_post`.
 //! Provenance: our own names for our own gate clauses (issue #5859).
 
-use flecs_ecs::prelude::World;
-
 use super::{GateWarning, Posted};
 use serde_json::{json, Value};
 
@@ -363,7 +361,7 @@ pub(super) fn posted_warnings(
 
 /// [`posted_warnings`] of the program in one file, for the post and for its preview.
 pub(crate) fn of_one_file(
-    world: &World,
+    world: &flecs_ecs::prelude::World,
     setups: &[String],
     mismatch: Option<String>,
     notices: Vec<String>,

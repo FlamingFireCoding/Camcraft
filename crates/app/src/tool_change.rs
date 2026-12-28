@@ -184,7 +184,7 @@ pub(crate) fn unmarked_words(op: &Operation, changed: &numbers::Changed, to: &Cu
 }
 
 /// `op` (as it stands with the tool `old`) with `new` in its place, the tool named `name`:
-/// the command, outside of the open page. No number goes up.
+/// the command, outside of the open page. No typed number goes up.
 #[must_use]
 pub fn on_tool_change(world: &World, op: &Operation, old: Option<&Tool>, name: &str, new: &Tool) -> Changed {
     let to = Cut::of_op(world, op, name, new);

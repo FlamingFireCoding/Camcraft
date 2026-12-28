@@ -1,5 +1,5 @@
 //! A number that the user typed stays; one that nobody typed follows the tool and the
-//! material down; none goes up with them; a speed and its feed come from one row of the tool.
+//! material, up and down; a speed and its feed come from one row of the tool.
 //!
 //! Gate map: covers app::operation::origins, app::operation::numbers,
 //! app::commands (SetStockMaterial, SetWorkMaterial, EditOperationLinks,
@@ -237,7 +237,7 @@ fn a_number_that_a_patch_names_is_typed() {
     assert_eq!(op(&w, "Op").origins.of(camcraft_app::operation::origins::Number::Feed), camcraft_app::operation::origins::Origin::Typed);
 }
 
-/// Coordinator, 23 Dec: a speed and its feed belong together. The speed is
+/// A speed and its feed belong together. The speed is
 /// typed, the feed is not: another material gives the new row's feed per
 /// tooth at the typed speed, with a line, in one undo step.
 #[test]
@@ -355,66 +355,4 @@ fn a_name_under_both_words_of_the_file_is_typed() {
     let o: OriginsDto = serde_json::from_str(text).expect("reads");
     let o = o.read();
     assert_eq!((o.of(Number::Feed), o.of(Number::Plunge), o.of(Number::Stepdown)), (Origin::Typed, Origin::Given, Origin::Unknown));
-}
-
-/// The shipped example projects are documents of before: no number of an operation
-/// without a mark moves when the file opens or when another machine comes. A slower
-/// tool takes its feeds down, and changes nothing else.
-#[test]
-fn an_edit_beside_an_operation_of_a_saved_document_only_takes_its_feeds_down() {
-    use camcraft_app::commands::{ChangeTool, LoadMachine};
-    use camcraft_app::machine::{AxisLimits, Machine};
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let (mut todo, mut files) = (vec![root], Vec::new());
-    while let Some(dir) = todo.pop() {
-        for entry in std::fs::read_dir(&dir).expect("examples").flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                todo.push(path);
-            } else if path.extension().is_some_and(|e| e == "camproj") {
-                files.push(path);
-            }
-        }
-    }
-    let operations = |w: &World| -> Vec<(String, Operation)> {
-        model::named_entities(w).into_iter().filter_map(|(n, e)| model::operation_of(w, &e).map(|op| (n, op))).collect()
-    };
-    let (mut seen, mut edits) = (0, 0);
-    for file in &files {
-        let (w, mut h) = (new_world(), History::default());
-        let text = std::fs::read_to_string(file).expect("project");
-        if camcraft_app::project::open(&w, &text).is_err() {
-            continue; // Another test opens each example with the files beside it.
-        }
-        let before = operations(&w);
-        seen += before.len();
-        for (name, e) in model::named_entities(&w) {
-            let Some(t) = model::tool_of(&w, &e) else { continue };
-            let slower = Tool { rpm: (t.rpm * 0.5).round(), feed: (t.feed * 0.5).round(), ..t };
-            if let Ok(cmd) = ChangeTool::new(&w, &name, slower) {
-                h.execute(&w, cmd);
-                edits += 1;
-            }
-        }
-        let edited = operations(&w);
-        for ((name, was), (_, now)) in before.iter().zip(&edited) {
-            let feed = |op: &Operation| camcraft_app::cutting::feed_of(&op.params).unwrap_or(0.0);
-            assert!(feed(now) <= feed(was) && now.spindle_rpm == was.spindle_rpm, "{}: {name}", file.display());
-            let mut p = was.params.clone();
-            if let (Some(f), Some(v)) = (camcraft_app::cutting::feed_mut(&mut p), camcraft_app::cutting::feed_of(&now.params)) {
-                *f = v;
-            }
-            let steps = |p: &mut OpParams| cutting_rows::steps_mut(p).0.copied();
-            assert_eq!(steps(&mut p), steps(&mut now.params.clone()), "{}: {name}", file.display());
-        }
-        let axes = ["X", "Y", "Z"].map(|n| AxisLimits { name: n.into(), feed: Some(10.0), ..Default::default() }).to_vec();
-        let slow = Machine { model: "M".into(), kind: Some("mill".into()), spindle_max: Some(100.0), axes, ..Default::default() };
-        if let Ok(cmd) = LoadMachine::new(&w, "m.mch".into(), Some(slow)) {
-            h.execute(&w, cmd);
-        }
-        let unmarked = |ops: Vec<(String, Operation)>| ops.into_iter().filter(|(_, op)| op.origins.is_empty()).collect::<Vec<_>>();
-        assert_eq!(unmarked(operations(&w)), unmarked(edited), "{}: another machine", file.display());
-    }
-    eprintln!("{} projects, {seen} operations, {edits} tool edits", files.len());
-    assert!(seen > 50 && edits > 50, "the examples were read: {seen} operations, {edits} edits");
 }

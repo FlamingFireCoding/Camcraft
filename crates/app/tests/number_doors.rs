@@ -1,6 +1,5 @@
-//! Every door that changes what an operation is made for gives the same
-//! numbers: another tool, another material, another setup, a paste, a typed
-//! speed, an edit of the tool, a suggestion, another machine.
+//! Every door that changes what an operation is made for gives the same numbers: another tool,
+//! material, setup or machine, a paste, a typed speed, an edit of the tool, a suggestion.
 //!
 //! Gate map: covers app::operation (numbers, origins, feed_hold), app::commands
 //! (follow, SetOperationSetup, PasteOperation, EditOperationParams,
