@@ -17,6 +17,10 @@ use crate::cl::{Toolpath, normalize_axis};
 use crate::geo2d::{Point2, Region};
 use crate::geometry::{Point3, Triangle};
 
+#[path = "avoid_near.rs"]
+mod near;
+pub use near::ItemGaps;
+
 /// Generator standoff padding beyond requested clearance (mm) so chord/arc
 /// discretization never crosses inside the verification tolerance.
 pub const AVOID_PAD: f64 = 0.02;

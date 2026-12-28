@@ -10,7 +10,7 @@ use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{Lead, contour_avoid};
 
-use camcraft_motion::verify::verify_crossed_pairs;
+use camcraft_motion::verify::{AvoidSpec, avoid_hits, verify_crossed_pairs};
 
 use super::{LEAD, R, STEP, assert_safe, fault, item, params, places, square};
 
@@ -210,4 +210,34 @@ fn a_flat_turn_is_crossed_by_no_feed_of_a_later_level() {
         let t = contour_avoid(&pocket, &p, &item(x, y, -5.4)).expect("a turned pocket with a box in it");
         assert_eq!(verify_crossed_pairs(&t, 0.01), Vec::<[usize; 2]>::new(), "{level:?}, box at ({x}, {y})");
     }
+}
+
+/// #8807: the top of the second box is 2 mm under the plane of the extra
+/// pass, so it has no keep-out there. The flat turn came to 2.24 mm of it,
+/// over the clearance of 0.5 mm, but main's path keeps 2.87 mm. That pass
+/// keeps main's helix, though main comes to 1 mm of the first box. With the
+/// first box alone the turn stays.
+#[test]
+fn a_flat_turn_comes_no_nearer_to_an_item_than_mains_path() {
+    let mut p = params(Entry3D::Helix, Lead::Linear { length: 3.0 }, Link::Clearance);
+    (p.helix_radius, p.bottom_z) = (6.0, -6.0);
+    let (one, low) = (item(-2.0, -13.0, -5.0), item(-6.0, 0.0, -6.0));
+    let both = AvoidSpec { items: [one.items.clone(), low.items.clone()].concat(), ..one.clone() };
+    let path = |s: &AvoidSpec| contour_avoid(&square(20.0), &p, s).expect("the helix with a straight lead");
+    assert_eq!([&one, &both].map(|s| flat_turns(&path(s)).len()), [1, 0]);
+    let hits = |clearance: f64| avoid_hits(&path(&both), &AvoidSpec { clearance, ..low.clone() }, 1e-4).map(|h| h.len());
+    assert_eq!(hits(2.8), Ok(0), "the path keeps 2.8 mm from the second box");
+}
+
+/// #8807: a gap is compared item by item. Main's ring passes a second box
+/// at 0.6 mm, nearer than any move comes to the first one: that takes no
+/// turn away.
+#[test]
+fn a_flat_turn_stays_though_main_is_nearer_to_another_item() {
+    let mut p = params(Entry3D::Helix, Lead::Linear { length: 3.0 }, Link::Clearance);
+    p.helix_radius = 6.0;
+    let one = item(-5.0, -13.0, -5.0);
+    let both = AvoidSpec { items: [one.items.clone(), item(9.4, 0.0, 2.0).items].concat(), ..one.clone() };
+    let turns = [one, both].map(|s| flat_turns(&contour_avoid(&square(20.0), &p, &s).expect("the helix with a straight lead")).len());
+    assert!(turns[0] > 0 && turns[0] == turns[1], "{turns:?}");
 }

@@ -3,6 +3,8 @@
 //! Provenance: our own plunge law for the orbit of `entry::helix_about`; no
 //! vendor material consulted.
 
+use camcraft_sim::verify::{AVOID_PAD, AvoidSpec, elevate_rapid_links};
+
 use crate::cl::{Move, MoveKind, PathBuilder, Toolpath, lattice};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
@@ -51,13 +53,17 @@ fn lay(b: &mut PathBuilder, k: usize) -> bool {
 /// turns that are safe in it. A turn is left out, and main's helix stands,
 /// - where a turn left out before leaves its own slope standing, so that
 ///   this one would cut deeper than a stepdown ([`one_step`]);
+/// - where it comes nearer to a "Do not touch" item than the whole path with
+///   no turn does ([`AvoidSpec::gaps`], [`posted`]): over an item whose top is
+///   under the plane, or under the holder, the sloped helix was higher. The
+///   turn keeps the clearance there too, but the path with no turn keeps more;
 /// - where it crosses another feed by law (a) ([`crossed`]). Two flat feeds
 ///   at one Z can cross where the sloped helix only grazed the plane, and a
 ///   later level's extra passes come back to the planes of the ones before.
 ///
 /// A turn that the builder refuses is said in `notes`, never dropped
 /// silently.
-pub(in crate::machining2d) fn fly_flat(b: &mut PathBuilder, landings: &[usize], p: &ContourParams, notes: &mut Vec<String>) {
+pub(in crate::machining2d) fn fly_flat(b: &mut PathBuilder, landings: &[usize], p: &ContourParams, avoid: &AvoidSpec, notes: &mut Vec<String>) {
     let (mut all, mut turns) = (b.clone(), Vec::new());
     for &k in landings.iter().rev() {
         if lay(&mut all, k) {
@@ -78,6 +84,7 @@ pub(in crate::machining2d) fn fly_flat(b: &mut PathBuilder, landings: &[usize], 
         owner.iter_mut().skip(k + 1 + 2 * n).take(2).for_each(|o| *o = Some(n));
     }
     let (mut flown, mut opened) = (Vec::with_capacity(all.len()), Opened::default());
+    let gaps = avoid.gaps(&posted(b, p, avoid));
     let mut keep = vec![false; turns.len()];
     let mut moves = all.iter().zip(&owner);
     while let Some((&m, o)) = moves.next() {
@@ -87,7 +94,8 @@ pub(in crate::machining2d) fn fly_flat(b: &mut PathBuilder, landings: &[usize], 
         };
         let arcs: Vec<Move> = std::iter::once(m).chain(moves.next().map(|(&m, _)| m)).collect();
         opened.read(&flown);
-        if one_step(&opened, &arcs, p) && !crossed(n, &pairs, &owner, &keep) {
+        let nearer = gaps.as_ref().is_none_or(|g| g.nearer(&arcs));
+        if !nearer && one_step(&opened, &arcs, p) && !crossed(n, &pairs, &owner, &keep) {
             flown.extend(arcs);
             keep[n] = true;
         }
@@ -95,6 +103,18 @@ pub(in crate::machining2d) fn fly_flat(b: &mut PathBuilder, landings: &[usize], 
     for (&k, _) in turns.iter().zip(&keep).rev().filter(|&(_, &kept)| kept) {
         lay(b, k);
     }
+}
+
+/// The moves that set the gaps of the path with no turn: from its first cut
+/// on, the rapids raised over the items as `finalize_avoid` raises them. With
+/// tabs only the cuts, since the tab lift raises more rapids after that.
+fn posted(b: &PathBuilder, p: &ContourParams, avoid: &AvoidSpec) -> Vec<Move> {
+    let mut path = Toolpath::new(b.moves().iter().skip_while(|m| m.kind == MoveKind::Rapid).copied().collect());
+    if p.tab_count > 0 {
+        path.moves.retain(|m| m.kind != MoveKind::Rapid);
+    }
+    let _ = elevate_rapid_links(&mut path, avoid, None, AVOID_PAD);
+    path.moves
 }
 
 /// Does the turn cut at most one stepdown into the stock that the path
@@ -122,6 +142,8 @@ mod tests {
     use super::*;
     use crate::entry::{Entry3D, helix_about};
     use crate::links::Links;
+    use crate::geometry::Triangle;
+    use camcraft_sim::verify::{AvoidItem, Cutter, ToolGeom};
 
     /// Tool radius 3 mm, stepdown 4 mm, the stock's top at Z0.
     fn params() -> ContourParams {
@@ -153,6 +175,20 @@ mod tests {
         }
     }
 
+    /// One item for each `(low corner, high corner)`: an upright box, as its
+    /// lid's two facets and its four upright edges. The tool has a radius
+    /// of 3 mm and a holder of 14 mm from 70 mm up.
+    fn spec(boxes: &[([f64; 3], [f64; 3])]) -> AvoidSpec {
+        let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 40.0, shank_radius: 3.0, shank_len: 30.0, holder_radius: 14.0, holder_len: 20.0 };
+        let items = boxes.iter().map(|&(lo, hi)| {
+            let at = |x: f64, y: f64| Point3::new(x, y, hi[2]);
+            let c = [at(lo[0], lo[1]), at(hi[0], lo[1]), at(hi[0], hi[1]), at(lo[0], hi[1])];
+            let tris = vec![Triangle::new(c[0], c[1], c[2]), Triangle::new(c[0], c[2], c[3])];
+            AvoidItem { label: "item".into(), tris, edges: c.iter().map(|p| ([p.x, p.y, lo[2]], [p.x, p.y, p.z])).collect() }
+        });
+        AvoidSpec { items: items.collect(), cutter: Cutter::flat(&tool), clearance: 0.5 }
+    }
+
     const OUT: Point2 = Point2 { x: 12.0, y: 0.0 };
     const THROUGH: Point2 = Point2 { x: -12.0, y: 1.0 };
 
@@ -180,7 +216,7 @@ mod tests {
     fn a_turn_goes_in_at_each_landing_and_says_nothing() {
         let (mut b, at) = path(&[(0.0, -4.0, OUT), (-1.0, -8.0, OUT)]);
         let (before, mut notes) = (b.moves().to_vec(), Vec::new());
-        fly_flat(&mut b, &at, &params(), &mut notes);
+        fly_flat(&mut b, &at, &params(), &spec(&[]), &mut notes);
         assert_eq!((at.len(), b.moves_len(), notes.len()), (2, before.len() + 4, 0));
         for (n, z) in [(0, -4.0), (1, -8.0)] {
             let k = at[n] + 2 * n;
@@ -196,7 +232,7 @@ mod tests {
     fn no_turn_cuts_through_the_slope_of_a_pass_that_kept_none() {
         let (mut b, at) = path(&[(0.0, -4.0, THROUGH), (-1.0, -8.0, OUT)]);
         let before = b.moves().to_vec();
-        fly_flat(&mut b, &at, &params(), &mut Vec::new());
+        fly_flat(&mut b, &at, &params(), &spec(&[]), &mut Vec::new());
         assert_eq!((at.len(), b.moves()), (2, &before[..]));
     }
 
@@ -208,7 +244,7 @@ mod tests {
             b.push(kind, Point3::new(x, if x < 0.0 { 1.0 } else { b.at().y }, z), Some(200.0));
         }
         let before = b.moves().to_vec();
-        fly_flat(&mut b, &at, &params(), &mut Vec::new());
+        fly_flat(&mut b, &at, &params(), &spec(&[]), &mut Vec::new());
         assert_eq!((at.len(), b.moves()), (1, &before[..]));
     }
 
@@ -220,9 +256,84 @@ mod tests {
         let (mut b, mut at) = path(&[(0.0, -4.0, THROUGH)]);
         at.extend(pass(&mut b, 8.0, (0.0, -4.0), Point2::new(12.0, 8.0)));
         let (before, k) = (b.moves().to_vec(), at[1]);
-        fly_flat(&mut b, &at, &params(), &mut Vec::new());
+        fly_flat(&mut b, &at, &params(), &spec(&[]), &mut Vec::new());
         assert_eq!((b.moves_len(), &b.moves()[..=k]), (before.len() + 2, &before[..=k]));
         assert_eq!([b.moves()[k + 1].to, b.moves()[k + 2].to], [Point3::new(-5.0, 8.0, -4.0), Point3::new(5.0, 8.0, -4.0)]);
+    }
+
+    /// An item under the far side of the orbit of a pass, its top at Z-5: a
+    /// flat turn is 1 mm over it, where main's sloped helix is 2.4 mm.
+    const LOW: ([f64; 3], [f64; 3]) = ([-6.0, -1.0, -30.0], [-4.0, 1.0, -5.0]);
+
+    /// Main's path is 0.5 mm beside a second item, nearer than the turn is
+    /// to the first one. The turn comes nearer to the first one all the same.
+    #[test]
+    fn a_turn_nearer_to_an_item_than_main_is_left_out_and_says_nothing() {
+        for items in [vec![LOW], vec![([15.5, -1.0, -30.0], [18.0, 1.0, 2.0]), LOW]] {
+            let (mut b, at) = path(&[(0.0, -4.0, OUT)]);
+            let (before, mut notes) = (b.moves().to_vec(), Vec::new());
+            fly_flat(&mut b, &at, &params(), &spec(&items), &mut notes);
+            assert_eq!((at.len(), b.moves(), notes.len()), (1, &before[..], 0), "{items:?}");
+        }
+    }
+
+    /// The holder's face is 1 mm over the first item on the turn, and 2 mm on
+    /// the helix. The second item is only beside the flutes.
+    #[test]
+    fn a_turn_whose_holder_comes_nearer_to_an_item_is_left_out() {
+        for (top, turns) in [(65.0, 0), (30.0, 1)] {
+            let (mut b, at) = path(&[(0.0, -4.0, OUT)]);
+            let before = b.moves_len();
+            fly_flat(&mut b, &at, &params(), &spec(&[([-16.0, -1.0, 20.0], [-14.0, 1.0, top])]), &mut Vec::new());
+            assert_eq!(b.moves_len(), before + 2 * turns, "an item up to Z{top}");
+        }
+    }
+
+    /// The turn is 1 mm over the item where the helix was higher. But main
+    /// feeds over that same item 1 mm above it on its way out, so the turn
+    /// makes nothing worse. The second item lies far from the turn, and main
+    /// comes to 0.5 mm of it.
+    #[test]
+    fn a_turn_stays_where_main_comes_as_near_to_the_item_elsewhere() {
+        let near = ([-1.0, 4.0, -30.0], [10.0, 6.0, -5.0]);
+        let (mut b, at) = path(&[(0.0, -4.0, Point2::new(7.0, 5.0))]);
+        b.push(MoveKind::Feed, Point3::new(12.0, 5.0, -4.0), Some(200.0));
+        let before = b.moves_len();
+        fly_flat(&mut b, &at, &params(), &spec(&[near, ([15.5, 4.0, -30.0], [18.0, 6.0, 2.0])]), &mut Vec::new());
+        assert_eq!((at.len(), b.moves_len()), (1, before + 2));
+    }
+
+    /// Main's path flies over the item at `z` after its cut, or from a place
+    /// over it before its first cut. How many turns stay?
+    fn beside_a_flight(z: f64, before: bool, tabs: u32) -> usize {
+        let mut b = PathBuilder::new(Point3::new(-5.0, 0.0, if before { z } else { 15.0 }));
+        let at = Vec::from_iter(pass(&mut b, 0.0, (0.0, -4.0), OUT));
+        if !before {
+            b.push(MoveKind::Rapid, Point3::new(12.0, 0.0, z), None);
+            b.push(MoveKind::Rapid, Point3::new(-12.0, 0.0, z), None);
+        }
+        let moves = b.moves_len();
+        fly_flat(&mut b, &at, &ContourParams { tab_count: tabs, ..params() }, &spec(&[LOW]), &mut Vec::new());
+        (b.moves_len() - moves) / 2
+    }
+
+    /// The turn is 1 mm over the item. A flight 0.8 mm over it stays as it
+    /// is. One 0.3 mm over it is raised later to 1.02 mm, and with tabs each
+    /// flight can be raised. The way to the first cut is no part of the post.
+    #[test]
+    fn a_turn_is_compared_with_the_flights_that_main_posts() {
+        assert_eq!(beside_a_flight(-4.2, false, 0), 1, "0.8 mm over the item");
+        assert_eq!(beside_a_flight(-4.7, false, 0), 0, "raised to 1.02 mm over it");
+        assert_eq!(beside_a_flight(-4.2, false, 3), 0, "with tabs");
+        assert_eq!(beside_a_flight(-4.2, true, 0), 0, "before the first cut");
+    }
+
+    #[test]
+    fn a_turn_is_left_out_where_a_gap_cannot_be_read() {
+        let (mut b, at) = path(&[(0.0, -4.0, OUT)]);
+        let before = b.moves_len();
+        fly_flat(&mut b, &at, &params(), &spec(&[([30.0, 0.0, -30.0], [31.0, 1.0, f64::NAN])]), &mut Vec::new());
+        assert_eq!((at.len(), b.moves_len()), (1, before));
     }
 
     /// The pose said after the landing is not the one the helix holds, so
@@ -232,7 +343,7 @@ mod tests {
         let (mut b, at) = path(&[(0.0, -4.0, OUT)]);
         let (before, mut notes) = (b.moves().to_vec(), Vec::new());
         b.set_axis(Some([0.0, 0.0, 1.0]));
-        fly_flat(&mut b, &at, &params(), &mut notes);
+        fly_flat(&mut b, &at, &params(), &spec(&[]), &mut notes);
         assert_eq!(b.moves(), &before[..]);
         assert_eq!(notes.len(), 1);
         assert!(notes[0].contains("the flat turn of the helix onto Z -4.000 at (5.000, 0.000) could not go in"), "{}", notes[0]);

@@ -35,7 +35,7 @@ pub(super) fn finish_avoid_contour(
         );
     }
     sink.lifted.say(&mut b, "ring-to-ring");
-    fly_flat(&mut b, &sink.landings, p, &mut sink.lead_notes);
+    fly_flat(&mut b, &sink.landings, p, avoid, &mut sink.lead_notes);
     let path = finish_plain(b, sink.lead_notes, &sink.tally, p)?;
     let mut path = finalize_avoid(path, avoid)?;
     // #8648: after the links over the items and their refusals, never before.
