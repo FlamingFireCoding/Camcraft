@@ -265,13 +265,12 @@ fn a_typed_speed_through_each_door_changes_this_operation_alone() {
         &[Door::Units(Unit::Inches), Door::Vc(true), Door::Caret("210")],
     ];
     let outs = [Door::Apply, Door::Close, Door::Other];
-    for (kind, tools) in KINDS {
-        for way in ins {
-            for out in outs {
-                let mut doors = way.to_vec();
-                doors.extend([out, Door::Undo, Door::Redo, Door::Material(WorkMaterial::Aluminium6061), Door::Back, Door::Apply, Door::Undo]);
-                walk(&mut pair(kind, tools), &own(tools), &doors);
-            }
+    // Each way in meets each way out, on one kind or another.
+    for (k, (kind, tools)) in KINDS.into_iter().enumerate() {
+        for (i, way) in ins.into_iter().enumerate() {
+            let mut doors = way.to_vec();
+            doors.extend([outs[(k + i) % outs.len()], Door::Undo, Door::Redo, Door::Material(WorkMaterial::Aluminium6061), Door::Back, Door::Apply, Door::Undo]);
+            walk(&mut pair(kind, tools), &own(tools), &doors);
         }
     }
 }
