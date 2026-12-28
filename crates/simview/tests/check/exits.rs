@@ -124,7 +124,8 @@ fn check_help_names_the_word_and_each_input_that_exit_0_needs() {
         zero,
         "each check ran and passed. This needs --start, --machine, a --wcs for each work offset of the program, and --post (a post, or `none`). \
          With no --job it needs also --fixture or --no-fixture, and `flute=` and `holder=` for each tool of the program. \
-         A check that did not run names what it needs"
+         A check that did not run names what it needs. \
+         No check compares the cut stock with a part: exit 0 does not say that the program makes the part or spares it"
     );
     // The help of the program sends the reader to this text.
     let o = Command::new(env!("CARGO_BIN_EXE_camcraft-sim")).arg("--help").output().expect("spawn");

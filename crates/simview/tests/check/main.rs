@@ -108,5 +108,8 @@ mod entry;
 // #9516: the fixture law of a run that states no fixture.
 mod no_fixture;
 
+// #9523: the note of a run with no sim job, which has no part model.
+mod no_part;
+
 // #2587: the play seed of a posted program (no world, no UI).
 mod play_seed;

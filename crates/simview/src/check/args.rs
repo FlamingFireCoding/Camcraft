@@ -73,7 +73,8 @@ EXIT:
     0  each check ran and passed. This needs --start, --machine, a --wcs for each work
        offset of the program, and --post (a post, or `none`). With no --job it needs also
        --fixture or --no-fixture, and `flute=` and `holder=` for each tool of the program.
-       A check that did not run names what it needs
+       A check that did not run names what it needs. No check compares the cut stock with
+       a part: exit 0 does not say that the program makes the part or spares it
     1  bad input (a file that cannot be read, a malformed value, a word the slice refuses)
     2  a check failed (each finding names its NC line)
     3  one or more checks were not judged (each is named)

@@ -364,6 +364,11 @@ a `--wcs` for each work offset that the program uses, and `--post`. When no
 and `holder=` for each tool that the program uses. A check that did not run
 is named as not judged, and its line says what it needs.
 
+**What exit code 0 does not say.** No check compares the cut stock with a
+part. Exit code 0 does not say that the program makes the part, or that it
+spares the part: the checks do not find a program that cuts the wrong shape
+or cuts too deep. A note of each report says so.
+
 **A program that no CamCraft post wrote.** `--post <file.cps>` names the post
 that wrote the program: the check compares the units and the work offsets of
 the program with those that the post states. For a program of other CAM

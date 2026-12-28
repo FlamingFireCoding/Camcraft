@@ -35,6 +35,11 @@ use report::Report;
 
 const POST: &str = "post";
 
+/// The note of a run with no sim job (#9523). No check of this command
+/// compares the cut stock with a part, so the note says what no result of the
+/// run says. The note of a job says the same of its part model (`job::notes`).
+const NO_PART: &str = "no part model is given, and the cut stock is NOT compared with a part: no result here says that the program makes the part or spares it";
+
 /// Run the subcommand with its arguments (the word `check` removed).
 #[must_use]
 pub fn run(raw: &[String]) -> u8 {
@@ -134,8 +139,11 @@ pub fn judge(a: &Args) -> Result<Report, String> {
     let mut r = Report::default();
     r.note(&format!("program: {} ({} sections, dialect {dialect_name})", a.program, program.sections.len()));
     header(&mut r, post.as_ref(), machine.as_ref());
-    if let Some(j) = &job {
-        j.notes(&mut r);
+    match &job {
+        Some(j) => j.notes(&mut r),
+        // A note, as that of a job is: it belongs to no check, and a NOT JUDGED
+        // line would make exit code 0 impossible for each run.
+        None => r.note(NO_PART),
     }
     if let Some((line, why)) = program.first_sweep {
         r.not_judged(
