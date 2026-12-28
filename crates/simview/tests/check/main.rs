@@ -24,12 +24,20 @@ mod urdf_mill;
 mod viewer;
 // #2587: the 3D playback, with no UI and in the window.
 mod playback;
+// #2587: the sections cut at an A index.
+mod indexed_play;
+// #2587: the machine at the playhead.
+mod machine_pose;
+// #9060: the tool length between the tip and the spindle nose.
+mod gauge;
 #[cfg(feature = "window")]
 mod window;
 #[cfg(feature = "window")]
 mod window_contrast;
 #[cfg(feature = "window")]
 mod window_playback;
+#[cfg(feature = "window")]
+mod window_machine;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -81,6 +89,9 @@ pub const TOOLS: &str = "T1=10:flute=20:holder=40x50:center-cut";
 
 // #4723: the `--passive-m` flag.
 mod passive_m;
+
+// #9044: the corner smoothing words in the report.
+mod smoothing;
 
 // #5091: the `--indexed-a` flag.
 mod indexed_a;

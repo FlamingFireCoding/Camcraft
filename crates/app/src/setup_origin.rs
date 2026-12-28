@@ -40,12 +40,16 @@ pub fn origin_words_with(world: &World, ctx: Option<&str>, found: &crate::stock_
                 && !w.starts_with("not known")
                 && !crate::stock_corner::has_material(world, ctx, b, pos)
             {
-                "off the stock: no material stands at that point".to_owned()
+                if w.contains("corner") {
+                    "off the stock: no material stands at that point".to_owned()
+                } else {
+                    format!("{w}: no material stands at that point")
+                }
             } else {
                 w
             }
         }
-        crate::stock_corner::Read::NoStock => match setup_align::solid_aabb_in(world, ctx) {
+        crate::stock_corner::Read::NoStock => match setup_align::part_aabb_in(world, ctx) {
             Some(b) => words_on(pos, &b, "model", len),
             None => "no stock or model to place it against".to_owned(),
         },

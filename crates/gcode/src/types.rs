@@ -54,7 +54,7 @@ pub enum PathControlMode {
     Continuous { tolerance_mm: Option<f64> },
 }
 
-/// One path-control statement of the program (`G61`, `G64`), on its 1-based line (#5763).
+/// One path-control statement of the program (`G61`, `G64`, `G187`, `G5.1`), on its 1-based line (#5763).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PathToleranceEvent {
     pub line: usize,
@@ -284,6 +284,10 @@ pub struct ParsedSection {
     pub toolpath: Toolpath,
     /// 1-based NC line number aligned 1-to-1 with `toolpath.moves`.
     pub move_lines: Vec<usize>,
+    /// For each move, whether the Z of its start and of its end is a place that `G28`, `G30` or
+    /// `G53` gave (#9060), or an increment from one. The length compensation (`G43`) does not act
+    /// on these codes: such a Z is the place of the spindle nose, each other Z is one of the tip.
+    pub machine_z: Vec<[bool; 2]>,
     /// The A index (degrees) of an indexed 4th axis (#5091) while the section ran, when it is
     /// not 0. Its moves are then stated in the part frame, with `Move::axis` set.
     pub index_a: Option<f64>,
@@ -305,8 +309,11 @@ pub struct ParsedProgram {
     /// Each turn of an indexed A axis (#5091), in program order: the block's line and the
     /// index before and after it. A turn moves no tool point, so no section move carries it.
     pub index_turns: Vec<IndexTurn>,
-    /// Each `G61` and `G64` statement in program order (#5763). Empty for a Klartext program.
+    /// Each `G61`, `G64` and smoothing statement in program order (#5763, #9044). Empty for a
+    /// Klartext program.
     pub path_tolerances: Vec<PathToleranceEvent>,
+    /// Each corner smoothing block (`G187`, `G5.1`) in program order (#9044).
+    pub smoothing: Vec<crate::smoothing::SmoothingEvent>,
 }
 
 /// One turn of an indexed A axis (#5091): an A block that changed the index.

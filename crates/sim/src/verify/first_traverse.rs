@@ -17,6 +17,21 @@ use crate::cl::Toolpath;
 use crate::fixture::FixtureBox;
 use crate::geometry::Point3;
 
+/// #9272: how far a posted height can be under the height of the document, mm.
+/// A program in inches states 0.0001 in: that digit alone rounds by up to
+/// 0.00127 mm, and 0.00136 mm was measured in a posted program.
+pub const POSTED_ROUNDING: f64 = 0.002;
+
+/// #9272: the step over a stock top that the text of a finding asks for, mm. It
+/// is more than [`POSTED_ROUNDING`] and the last digit of the text.
+pub const STEP_OVER_TOP: f64 = 0.01;
+
+/// #9272: whether a first rapid at `height` is on the top `top`, not under it.
+#[must_use]
+pub fn is_on_top(height: f64, top: f64) -> bool {
+    height >= top - 1e-6
+}
+
 /// The highest point of `b` along the frame's height `z_of` (the
 /// largest of its eight corners: an affine map takes its max there).
 #[must_use]
@@ -231,6 +246,22 @@ mod tests {
         );
         let json = serde_json::to_string(&w).expect("serializes");
         assert_eq!(serde_json::from_str::<Warning>(&json).expect("round trip"), w);
+    }
+
+    /// #9272: a start on the top is not under it, and the raise that the text
+    /// asks for is over the rounding of the posted number.
+    #[test]
+    fn a_start_on_the_top_says_so_and_asks_for_a_step_over_it() {
+        let on = |height_mm, tilted| Warning::FirstTraverseLow { at: 0, height_mm, top_mm: 80.0, fixture: false, tilted }.to_string();
+        for (height, named) in [(80.0, "Z80.000"), (80.001, "Z80.001")] {
+            let text = on(height, false);
+            assert!(text.contains(&format!("clearance height {named}, on the stock top at Z80.000")), "{text}");
+            assert!(text.ends_with("raise the clearance height to Z80.010 or over"), "{text}");
+        }
+        let text = on(80.0, true);
+        assert!(text.contains("80.000 mm, on the stock top at 80.000 mm") && text.ends_with("by at least 0.010 mm"), "{text}");
+        assert!(on(79.99, false).contains("under the stock top"), "{}", on(79.99, false));
+        const { assert!(STEP_OVER_TOP > POSTED_ROUNDING + 0.0005) };
     }
 
     /// #2965: a 40 x 40 square bar along X, turned about the X axis.

@@ -42,7 +42,8 @@ pub(crate) struct Interpreter<'a> {
     ended: Option<ProgramEnd>,
     pub(crate) tools: Vec<u32>,
     pub(crate) seen_tools: HashSet<u32>,
-    path_tolerances: Vec<crate::types::PathToleranceEvent>,
+    pub(crate) path_tolerances: Vec<crate::types::PathToleranceEvent>,
+    pub(crate) smoothing: Vec<crate::smoothing::SmoothingEvent>,
     pub(crate) comp: CompState,
 }
 
@@ -53,6 +54,7 @@ impl<'a> Interpreter<'a> {
         let wcs_table = crate::offset_data::wcs_table(&options.references);
         let mut current = SectionBuilder::new(0, pos, &modal);
         current.work_origin = wcs_table.known(modal.work_offset);
+        current.keep_nose_moves = options.keep_nose_moves;
         Self {
             options,
             max_moves,
@@ -75,6 +77,7 @@ impl<'a> Interpreter<'a> {
             tools: Vec::new(),
             seen_tools: HashSet::new(),
             path_tolerances: Vec::new(),
+            smoothing: Vec::new(),
             comp: CompState::default(),
         }
     }
@@ -115,6 +118,9 @@ impl<'a> Interpreter<'a> {
             return Ok(());
         }
 
+        if let Some(s) = &b.smoothing {
+            return self.apply_smoothing(line, s);
+        }
         self.apply_modal_setup(b)?;
         self.apply_tool_and_aux(b)?;
         self.comp_block(b)?;
@@ -275,6 +281,7 @@ impl<'a> Interpreter<'a> {
             final_modal: self.modal,
             index_turns: self.index_turns,
             path_tolerances: self.path_tolerances,
+            smoothing: self.smoothing,
         }
     }
 }
