@@ -20,7 +20,7 @@ use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::Triangle;
 use camcraft_app::operation::{self, Height, OpParams, SrcRef};
 use camcraft_app::posting::verify_report;
-use camcraft_app::schema::PatternKind;
+use camcraft_app::schema::{PatternKind, PatternOrder};
 use flecs_ecs::prelude::World;
 
 const RETRACT: f64 = 0.2;
@@ -164,7 +164,7 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
     const PITCH: f64 = 20.0;
     let j = job(40.0);
     let list = [(-PITCH, 15.0), (0.0, 4.0)].map(|(x, d)| Hole { xy: Point2::new(x, 0.0), radius: 4.0, entry_z: 40.0, floor_z: 40.0 - d, through: false, stepped: false });
-    let patterned = |retract: Option<f64>, seconds: f64, picomax: bool| {
+    let patterned = |order: PatternOrder, retract: Option<f64>, seconds: f64, picomax: bool| {
         // The outer wall carries the corners of the cells, so the caps meet it vertex to vertex.
         let edge = [-30.0, -10.0, 10.0, 30.0];
         let outer: Vec<_> = edge.iter().map(|x| (*x, -30.0)).chain(edge.iter().rev().map(|x| (*x, 30.0))).collect();
@@ -176,21 +176,23 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
         let world = world_on(&j, auto(&j, &list, Some(2.0), retract, seconds), picomax, f, 60.0, Some(45.0)).unwrap_or_else(|e| panic!("{e}"));
         let mut h = History::default();
         let row = PatternKind::Linear { dir: [1.0, 0.0, 0.0], count: 2, spacing: PITCH };
-        h.execute(&world, CreatePatternFolder::new(&world, &row, Default::default(), &["D1".to_owned()]).expect("folder"));
+        h.execute(&world, CreatePatternFolder::new(&world, &row, order, &["D1".to_owned()]).expect("folder"));
         h.execute(&world, GenerateOperation::new(&world, "D1").expect("generate"));
         world
     };
-    for seconds in [0.0, 0.5] {
-        let [plain, stated] = [None, Some(RETRACT)].map(|r| [patterned(r, seconds, false), patterned(r, seconds, true)]);
+    // By part, each copy is a section of its own, and a section keeps its canned hole and its dwell.
+    for (order, seconds) in [(PatternOrder::ByTool, 0.0), (PatternOrder::ByTool, 0.5), (PatternOrder::ByPart, 0.5)] {
+        let loses = seconds > 0.0 && order == PatternOrder::ByTool;
+        let [plain, stated] = [None, Some(RETRACT)].map(|r| [patterned(order, r, seconds, false), patterned(order, r, seconds, true)]);
         let one = holes_of(&path(&plain[0]));
         let copy = one.iter().map(|h| super::hole_reader::Hole { xy: [h.xy[0] + PITCH, h.xy[1]], r: h.r, zs: h.zs.clone() });
         let both: Vec<_> = one.iter().cloned().chain(copy).collect();
         assert_eq!(both[1].xy, both[2].xy, "copy 2 starts on the axis that copy 1 ends on");
         // `verify` says what every post refuses, once, and nothing where nothing is lost.
-        for (worlds, lost) in [(&plain, false), (&stated, seconds > 0.0)] {
+        for (worlds, lost) in [(&plain, false), (&stated, loses)] {
             for w in worlds {
                 let said: Vec<_> = verify_report(w).problems.into_iter().filter(|p| p.contains("plain moves lose")).collect();
-                assert_eq!(said.len(), usize::from(lost), "dwell {seconds}: {said:?}");
+                assert_eq!(said.len(), usize::from(lost), "{order:?}, dwell {seconds}: {said:?}");
                 assert!(said.iter().all(|p| p.starts_with("D1 (") && p.contains("the hole at X0.000 Y0.000 to Z36.000") && p.contains("lose its dwell at the bottom")), "{said:?}");
             }
         }
@@ -201,7 +203,7 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
             // The hop alone differs between the two paths, and the reader looks at the cuts.
             each_hole_is_cut(&before, &both).unwrap_or_else(|e| panic!("{stem}, none stated: {e}\n{before}"));
             let after = post(&stated[which], &cps, &format!("copies-stated-{stem}"));
-            if seconds > 0.0 {
+            if loses {
                 let why = after.expect_err("the dwell of copy 1's shallow hole");
                 assert!(why.contains("lose its dwell at the bottom - refused: drill that hole in an operation of its own, set the dwell to 0"), "{stem}: {why}");
             } else {
@@ -210,6 +212,6 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
             }
             wrote += 1;
         }
-        assert_eq!(wrote, 19, "dwell {seconds}: the shipped mill posts");
+        assert_eq!(wrote, 19, "{order:?}, dwell {seconds}: the shipped mill posts");
     }
 }
