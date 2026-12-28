@@ -111,13 +111,22 @@ impl ZRoom {
 
 /// The least height over R of the middle one of the opening rapids: ten posted steps, a word of its
 /// own on each post, mm.
-#[must_use]
-pub fn least_over_r(unit: Unit) -> f64 {
+fn least_over_r(unit: Unit) -> f64 {
     10.0 * ChipBreak::floor(unit)
 }
 
+/// The two lengths of the refusal where that height does not fit: the least height, and the `free`
+/// mm over R, rounded down, so that a length that is too short does not read as the least height.
+#[must_use]
+pub fn too_little_over_r(free: f64, unit: Unit) -> [String; 2] {
+    // The last digit that `units::len` writes here.
+    let step = if unit == Unit::Inches { 1e-5 * units::MM_PER_INCH } else { 1e-3 };
+    let down = (free.max(0.0) / step + 1e-6).floor() * step;
+    [least_over_r(unit), down].map(|v| format!("{} {}", units::len(v, unit, 3), unit.suffix()))
+}
+
 /// Where the middle one of the opening rapids ends (law 5), for a path that starts at `start` and
-/// may go up to `end`; `None` when less than [`least_over_r`] is left over `r`.
+/// may go up to `end`; `None` when less than ten posted steps are left over `r`.
 #[must_use]
 pub fn height_over_r(start: f64, r: f64, end: f64, unit: Unit) -> Option<f64> {
     // A hair under the end: the machine check adds the origin back, and compares exactly.
@@ -135,13 +144,11 @@ pub(super) fn open_over_the_hole(p: &CycleParams, unit: Unit, room: ZRoom, t: &m
     let at = |z: f64| Point3::new(start.x, start.y, z);
     let low = t.moves.iter().map(|m| m.to.z).fold(r, f64::min);
     let high = height_over_r(start.z, r, room.on_both(low), unit).or_else(|| height_over_r(start.z, r, room.on_travel(), unit)).ok_or_else(|| {
-        let l = |v: f64| format!("{} {}", units::len(v, unit, 3), unit.suffix());
+        let [least, free] = too_little_over_r(room.on_travel() - r, unit);
         GenError::invalid_at(
             format!(
-                "a stated chip-break retract opens with a rapid of at least {} over the R plane (Top Z), and the machine's Z travel \
-                 ends {} over it - lower the R plane, or clear the chip-break retract",
-                l(least_over_r(unit)),
-                l((room.on_travel() - r).max(0.0)),
+                "a stated chip-break retract opens with a rapid of at least {least} over the R plane (Top Z), and the machine's Z travel \
+                 ends {free} over it - lower the R plane, or clear the chip-break retract"
             ),
             at(r),
         )

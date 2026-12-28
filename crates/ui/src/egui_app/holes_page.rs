@@ -114,7 +114,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 says::peck_row(ui, u, cycle, peck);
                 prop_row(ui, "Dwell at bottom", |ui| num_unit(ui, dwell, "s"));
                 hint(ui, "seconds held at the bottom; honored on the cycles that dwell");
-                deep_peck::rows(ui, u, kind, cycle, deep_peck); chip_break::rows(ui, u, cycle, *dwell, chip_break);
+                chip_break::row(ui, u, kind, cycle, *dwell, chip_break); deep_peck::rows(ui, u, kind, cycle, deep_peck);
             }
             if tab == SEC_FEEDS {
                 says::feed_row(ui, u, cx.tap, feed, plunge_feed);

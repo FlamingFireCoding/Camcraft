@@ -595,7 +595,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         .and_then(|m| m.axis(2))
         .and_then(crate::machine::AxisLimits::program_travel)
         .map(|(lo, hi)| wcs_origin[2] + lo.max(hi));
-    let opening_room = super::opening_room::of(world, op, op_name, mounted.as_ref(), z_ceiling);
+    let opening_room = super::types::chip_break::opening_room::of(world, op, op_name, mounted.as_ref(), z_ceiling);
     let z_stroke = mounted
         .as_ref()
         .and_then(|m| m.axis(2))

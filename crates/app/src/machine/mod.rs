@@ -277,7 +277,7 @@ pub fn check_ops(world: &World, machine: &Machine, program: &[(String, flecs_ecs
         let lathe_judged = lathe_stroke::judge(&mut out, name, &op.params, &op.tool, &tool, &cache.path, machine, origin);
 
         // #9295: a limit that only a path from before this machine passes says so first.
-        if let Some(why) = crate::operation::opening_room::outgrown(world, &op, name, machine, origin, &cache.path) {
+        if let Some(why) = crate::operation::types::chip_break::opening_room::outgrown(world, &op, name, machine, origin, &cache.path) {
             say(&mut out, why);
         }
 

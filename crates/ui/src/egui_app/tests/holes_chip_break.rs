@@ -1,16 +1,23 @@
-//! #9295: the Drill page's "Chip-break retract" group: drawn for the Peck cycle and for Auto (or
-//! while a retract is stated), off by default, its header switch writes the hop that the path
-//! has always shown into the page draft, and turning the switch off writes none back. The value
-//! then edits through the operation command, which refuses by name what makes no chain.
+//! #9295: the Drill page's "Chip-break retract" row: drawn for the Peck cycle and for Auto (or
+//! while a retract is stated). With none stated the row says that the control sets the hop; a
+//! click there writes the hop that the path has always shown into the page draft, and the way
+//! back writes none. The value then edits through the operation command, which refuses by name
+//! what makes no chain.
 use super::*;
 use camcraft_app::drilling::CycleChoice;
 
-const TITLE: &str = super::super::holes_page::chip_break::TITLE;
-const ROW: &str = super::super::holes_page::chip_break::ROW;
+use super::super::holes_page::chip_break::{AXIS_HINT, DERIVED, LABEL, TIP, TOGGLE};
+use super::super::op_tabs::SEC_PASSES;
+use egui::accesskit::{Role, Toggled};
+use egui_kittest::kittest::NodeT;
 
 fn page() -> Harness<'static, ShellUi> {
+    page_at(Vec2::new(1600.0, 1100.0))
+}
+
+fn page_at(size: Vec2) -> Harness<'static, ShellUi> {
     let mut h = Harness::builder()
-        .with_size(Vec2::new(1600.0, 1100.0))
+        .with_size(size)
         .build_ui_state(frame, ShellUi::seeded());
     let st = &mut h.state_mut().state;
     rack(st, &["DR-0400"]);
@@ -23,7 +30,7 @@ fn page() -> Harness<'static, ShellUi> {
     });
     st.drain_actions();
     crate::actions::target(st, UiTarget::Operation("Drill".into()));
-    st.op_tab = super::super::op_tabs::SEC_PASSES;
+    st.op_tab = SEC_PASSES;
     h.run_steps(3);
     h
 }
@@ -52,53 +59,136 @@ fn retract(h: &Harness<'static, ShellUi>) -> Option<f64> {
     }
 }
 
+/// The switch of the row: on while the control sets the hop. `None` while the row is not drawn.
+fn control(h: &Harness<'static, ShellUi>) -> Option<bool> {
+    let n = h.query_by_role_and_label(Role::CheckBox, TOGGLE)?;
+    Some(n.accesskit_node().toggled() == Some(Toggled::True))
+}
+
+fn flip(h: &mut Harness<'static, ShellUi>) {
+    h.get_by_role_and_label(Role::CheckBox, TOGGLE).click();
+    h.run_steps(3);
+}
+
+/// The texts that are painted cut off with an ellipsis.
+fn cut(h: &Harness<'static, ShellUi>) -> Vec<String> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.elided => out.push(t.galley.text().to_owned()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|s| walk(&s.shape, &mut out));
+    out
+}
+
 #[test]
-fn the_group_shows_for_peck_and_auto_only_and_states_nothing_by_default() {
+fn the_row_shows_for_peck_and_auto_only_and_states_nothing_by_default() {
     let _g = snapshot_guard();
     let mut h = page();
-    assert!(h.query_by_label(TITLE).is_some(), "Auto: the group; {:?}", structural::painted(&h));
+    assert_eq!(control(&h), Some(true), "Auto: the row, and the control sets the hop; {:?}", structural::painted(&h));
     assert_eq!(retract(&h), None, "none stated by default");
-    assert!(h.query_by_label(ROW).is_none(), "no field while none is stated");
     for c in [CycleChoice::Drill, CycleChoice::Deep, CycleChoice::Tap] {
         set_cycle(&mut h, c);
-        assert!(h.query_by_label(TITLE).is_none(), "{c:?}: no group");
+        assert!(control(&h).is_none() && h.query_by_label(LABEL).is_none(), "{c:?}: no row");
     }
     set_cycle(&mut h, CycleChoice::Peck);
-    assert!(h.query_by_label(TITLE).is_some(), "Peck: the group; {:?}", structural::painted(&h));
+    assert_eq!(control(&h), Some(true), "Peck: the row; {:?}", structural::painted(&h));
+    let says = format!("{TOGGLE} \u{b7} {DERIVED}");
+    let texts = structural::painted(&h);
+    let (row, dwell) = (structural::at(&texts, LABEL), structural::at(&texts, "Dwell at bottom"));
+    assert!((structural::at(&texts, &says).y - row.y).abs() < 12.0, "what stands in the field's place: {texts:?}");
+    assert!(row.y > dwell.y && row.y - dwell.y < 60.0, "the row under the dwell: {row:?} {dwell:?}");
     shot(&mut h, "peck-none-stated");
 }
 
 #[test]
-fn the_header_switch_states_the_shown_hop_and_off_states_none() {
+fn a_click_states_the_hop_that_the_path_shows_and_the_way_back_states_none() {
     let _g = snapshot_guard();
     let mut h = page();
     set_cycle(&mut h, CycleChoice::Peck);
-    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, &format!("Use {TITLE}")).click();
-    h.run_steps(3);
-    assert_eq!(retract(&h), Some(camcraft_app::cl::CHIP_BREAK_DEFAULT_RETRACT), "on: the hop that the path has always shown");
-    assert!(h.query_by_label(ROW).is_some(), "the field; {:?}", structural::painted(&h));
+    flip(&mut h);
+    assert_eq!(retract(&h), Some(camcraft_app::cl::CHIP_BREAK_DEFAULT_RETRACT), "stated: the hop that the path has always shown");
+    assert_eq!(control(&h), Some(false));
+    assert!(h.query_by_role_and_label(Role::SpinButton, LABEL).is_some(), "the field; {:?}", structural::painted(&h));
     shot(&mut h, "peck-retract-stated");
-    // The group stays drawn while a retract is stated, even if the cycle is moved off Peck.
-    set_cycle(&mut h, CycleChoice::Drill);
-    assert!(h.query_by_label(TITLE).is_some(), "stated: it can still be cleared");
-    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, &format!("Use {TITLE}")).click();
-    h.run_steps(3);
-    assert_eq!(retract(&h), None, "off: none is kept");
+    // The row stays drawn while a retract is stated, so that it can be cleared, whatever the cycle.
+    for c in [CycleChoice::Drill, CycleChoice::Deep] {
+        h.state_mut().state.op_ui.params = {
+            let mut p = h.state().state.op_ui.params.clone();
+            if let OpParams::Drill { chip_break, .. } = &mut p {
+                chip_break.retract = Some(0.2);
+            }
+            p
+        };
+        set_cycle(&mut h, c);
+        assert_eq!(control(&h), Some(false), "{c:?}, stated: it can still be cleared");
+        flip(&mut h);
+        assert_eq!(retract(&h), None, "{c:?}: none is kept");
+        assert!(control(&h).is_none(), "{c:?}: cleared, the row goes");
+    }
 }
 
-/// The body of a switched group is not drawn while its switch is off, so what "off" means is
-/// said by the switch itself: its tip (pre-review of #9508).
+/// What each of the two states means for the program is the row's hover text.
 #[test]
-fn the_switch_says_what_off_and_on_mean() {
+fn the_row_says_what_the_two_states_mean() {
     let _g = snapshot_guard();
+    assert!(TIP.contains("Set by the control: the hole is posted as the control's own chip-break cycle") && TIP.contains("posted as plain moves"), "{TIP}");
     let mut h = page();
     set_cycle(&mut h, CycleChoice::Peck);
-    let tip = super::super::holes_page::chip_break::SWITCH_TIP;
-    assert!(tip.starts_with("off: the control's own chip-break cycle") && tip.contains("on: the hole is posted as plain moves"), "{tip}");
-    assert!(h.query_by_label(tip).is_none(), "no tip before the pointer is on the switch");
-    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, &format!("Use {TITLE}")).hover();
-    h.run_steps(90);
-    assert!(h.query_by_label(tip).is_some(), "the switch's tip; {:?}", structural::painted(&h));
+    for stated in [false, true] {
+        if stated {
+            flip(&mut h);
+        }
+        assert!(h.query_by_label_contains(TIP).is_none(), "stated {stated}: no text before the pointer is on the row");
+        h.get_by_role_and_label(Role::Label, LABEL).hover();
+        h.run_steps(90);
+        assert!(h.query_by_label_contains(TIP).is_some(), "stated {stated}: the row's hover text; {:?}", structural::painted(&h));
+        h.remove_cursor();
+        h.run_steps(30);
+    }
+}
+
+/// The fact line of the folded card says a stated retract, in the row's words. In the narrowest
+/// pane neither that line nor a text of the row is cut, once the values are applied (before that the
+/// line begins with "1 not applied").
+#[test]
+fn the_folded_card_says_a_stated_retract_and_nothing_is_cut_at_the_compact_width() {
+    let _g = snapshot_guard();
+    let kind = camcraft_app::operation::OpType::Drill;
+    let long = "Cycle Auto: from the tool and each hole's depth";
+    for size in [Vec2::new(1280.0, 1100.0), Vec2::new(730.0, 1100.0)] {
+        for (cycle, stated, want) in [
+            (CycleChoice::Peck, None, "Cycle Peck"),
+            (CycleChoice::Peck, Some(12.345), "Cycle Peck \u{b7} chip-break retract 12.345"),
+            (CycleChoice::Auto, None, long),
+            (CycleChoice::Auto, Some(12.345), "Cycle Auto \u{b7} chip-break retract 12.345"),
+        ] {
+            let at = format!("{size:?}, {cycle:?} {stated:?}");
+            let mut h = page_at(size);
+            if let OpParams::Drill { chip_break, .. } = &mut h.state_mut().state.op_ui.params {
+                chip_break.retract = stated;
+            }
+            set_cycle(&mut h, cycle);
+            let row = [LABEL.to_owned(), TOGGLE.to_owned(), format!("{TOGGLE} \u{b7} {DERIVED}")];
+            let texts = structural::painted(&h);
+            assert!(texts.iter().any(|(t, _)| *t == row[0]) && texts.iter().any(|(t, _)| *t == row[1 + usize::from(stated.is_none())]), "{at}: {texts:?}");
+            let gone = cut(&h);
+            assert!(!gone.iter().any(|t| row.contains(t)), "{at}: a text of the row is cut: {gone:?}");
+            h.state_mut().state.apply_operation_params("Drill");
+            h.state_mut().state.op_groups.set_open(kind, SEC_PASSES, false);
+            h.run_steps(3);
+            let texts = structural::painted(&h);
+            assert!(texts.iter().any(|(t, _)| t == want), "{at}: the folded card says {want:?}: {texts:?}");
+            if size.x > 1000.0 && stated.is_some() && matches!(cycle, CycleChoice::Peck) {
+                shot(&mut h, "peck-retract-stated-folded");
+            }
+            // `main`'s long line is cut here: the measure sees a cut line.
+            assert_eq!(cut(&h).iter().any(|t| t == want), want == long, "{at}: {:?}", cut(&h));
+        }
+    }
 }
 
 /// Auto can drill a hole in one plunge right before a pecked one on its axis; with a stated
@@ -107,8 +197,8 @@ fn the_switch_says_what_off_and_on_mean() {
 #[test]
 fn a_dwell_beside_a_stated_retract_says_what_the_generator_refuses() {
     let _g = snapshot_guard();
-    let text = super::super::holes_page::chip_break::AXIS_HINT;
-    assert!(text.contains("on the same axis") && text.contains("no dwell") && text.contains("set its dwell to 0") && text.contains("an operation of its own"), "{text}");
+    let text = AXIS_HINT;
+    assert!(text.contains("on the same axis") && text.contains("no dwell") && text.contains("set the dwell to 0") && text.contains("clear the chip-break retract") && text.contains("an operation of its own"), "{text}");
     let mut h = page();
     let state = |h: &mut Harness<'static, ShellUi>, cycle: CycleChoice, seconds: f64, stated: Option<f64>| {
         if let OpParams::Drill { dwell, chip_break, .. } = &mut h.state_mut().state.op_ui.params {
@@ -120,7 +210,7 @@ fn a_dwell_beside_a_stated_retract_says_what_the_generator_refuses() {
     assert!(!state(&mut h, CycleChoice::Auto, 0.5, None), "no retract: nothing is lost");
     assert!(!state(&mut h, CycleChoice::Peck, 0.5, Some(0.2)), "Peck: every hole is pecked");
     assert!(!state(&mut h, CycleChoice::Auto, 0.0, Some(0.2)), "no dwell: no line on the page");
-    h.get_by_role_and_label(egui::accesskit::Role::Label, ROW).hover();
+    h.get_by_role_and_label(Role::Label, LABEL).hover();
     h.run_steps(90);
     assert!(h.query_by_label_contains(text).is_some(), "no dwell: the row's hover text; {:?}", structural::painted(&h));
     h.remove_cursor();
@@ -137,10 +227,9 @@ fn an_inch_document_shows_the_retract_in_inches() {
     h.state_mut().state.run(CommandKind::SetUnits(camcraft_app::units::Unit::Inches));
     h.run_steps(3);
     set_cycle(&mut h, CycleChoice::Peck);
-    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, &format!("Use {TITLE}")).click();
-    h.run_steps(3);
+    flip(&mut h);
     assert_eq!(retract(&h), Some(camcraft_app::cl::CHIP_BREAK_DEFAULT_RETRACT), "the stored value stays millimetres");
-    let field = h.get_by_label(ROW);
+    let field = h.get_by_role_and_label(Role::SpinButton, LABEL);
     assert_eq!(field.value().as_deref(), Some("0.0394 in"), "the field reads in the document's unit");
     shot(&mut h, "peck-retract-stated-inch");
 }

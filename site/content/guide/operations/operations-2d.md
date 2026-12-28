@@ -1805,7 +1805,7 @@ starts empty and refuses to generate until it has holes.
 | Passes | Cycle | Auto: the tool decides (a tap taps, a boring bar bores, a drill chooses by the depth in material against its diameter); or Spot, Drill, Peck, Tap (rigid), Bore, Back bore, Tap (floating holder), Ream, Fine bore, Deep peck (full retract), Tap (rigid, chip break) |
 | Passes | Peck depth | Auto (by the cycle) |
 | Passes | Dwell at bottom | 0 s |
-| Passes | Chip-break retract (cycle Peck, and Auto for the holes it pecks; `chip_break_retract` in MCP) | off: the control's own chip-break cycle |
+| Passes | Chip-break retract (cycle Peck, and Auto for the holes it pecks; `chip_break_retract` in MCP) | Control: set by the control, in its own chip-break cycle |
 | Passes | Deep-hole pecking (cycle Deep peck only; `deep_peck` in MCP) | off |
 
 Tools: drill, tap or boring bar.
@@ -1826,13 +1826,14 @@ Drill cycle (`G81`) to one diameter of material, the chip-break Peck
 Choose **Deep peck (full retract)** to get `G83` on any hole, for example
 in a gummy material that packs chips.
 
-With **Chip-break retract** off, a Peck hole is posted as the control's
-own chip-break cycle (`G73` where the post has it). The control then
-decides how far the tool backs off at each chip break: a fixed distance
-or a machine parameter, not the 1 mm that the toolpath shows. Turn the
-group on and state the retract to get that hop on every control: the
-toolpath makes it, and each post writes the hole as plain rapid and feed
-moves and not as a canned cycle. With Auto, only the holes that get the
+While **Chip-break retract** is set by the control, a Peck hole is
+posted as the control's own chip-break cycle (`G73` where the post has
+it). The control then decides how far the tool backs off at each chip
+break: a fixed distance or a machine parameter, not the 1 mm that the
+toolpath shows. Click the row to state the retract and get that hop on
+every control: the toolpath makes it, and each post writes the hole as
+plain rapid and feed moves and not as a canned cycle. **Control** at the
+row clears it again. With Auto, only the holes that get the
 Peck cycle read the retract; a hole that Auto drills in one plunge or
 with the full-retract peck keeps its canned cycle. The exception is a
 hole on the same axis right before a pecked one (the upper eye of a

@@ -8,6 +8,8 @@
 //! Provenance: our own validate-early law (AGENTS.md Prime Directive) over
 //! the chip-break peck of the public RS-274 vocabulary (G73).
 
+pub(crate) mod opening_room;
+
 use crate::drilling::CycleChoice;
 use crate::machine::Kind;
 use crate::operation::types::params::OpParams;

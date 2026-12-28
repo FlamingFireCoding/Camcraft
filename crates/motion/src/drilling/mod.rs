@@ -117,7 +117,7 @@ pub use boss::recognize_bosses;
 pub use bottom_note::bottom_opening_note;
 pub use counterbore::{recognize_counterbores, Counterbore};
 pub use cross::{cross_drill, cross_drill_with_mesh_entry, CrossParams};
-pub use chip_break::{height_over_r, least_over_r, ZRoom};
+pub use chip_break::{height_over_r, too_little_over_r, ZRoom};
 pub use cycle::{drill, drill_in, drill_under};
 pub use fine_bore::FINE_BORE_MAX_SHIFT_UM;
 pub use floor::{floor_state, FloorState};

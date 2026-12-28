@@ -222,7 +222,7 @@ fn the_rapid_over_r_stays_under_the_top_of_the_z_travel() {
     }
     // A clearance plane over the travel is `main`'s own refusal, at the machine check: nothing moves here.
     assert!(run(R + 5.0, R + 2.0, mm, Some(0.2)).is_ok_and(|z| z == 5.0) && run(R + 0.5, R + 0.2, mm, Some(0.2)).is_ok_and(|z| z == 0.5));
-    for (left, unit, least, says) in [(0.009, mm, "0.010 mm", "0.009 mm"), (0.0, mm, "0.010 mm", "0.000 mm"), (-3.0, mm, "0.010 mm", "0.000 mm"), (0.02, inch, "0.00100 in", "0.00079 in")] {
+    for (left, unit, least, says) in [(0.009, mm, "0.010 mm", "0.009 mm"), (0.0099, mm, "0.010 mm", "0.009 mm"), (0.0, mm, "0.010 mm", "0.000 mm"), (-3.0, mm, "0.010 mm", "0.000 mm"), (0.0253, inch, "0.00100 in", "0.00099 in")] {
         let why = run(R, R + left, unit, Some(0.2)).unwrap_err();
         assert!(why.contains(&format!("at least {least} over the R plane")) && why.contains(&format!("ends {says} over it")) && why.contains("clear the chip-break retract"), "{why}");
         assert!(run(R, R + left, unit, None).is_ok(), "none stated: the path of main");

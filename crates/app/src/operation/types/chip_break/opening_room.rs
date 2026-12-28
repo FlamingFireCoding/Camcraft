@@ -14,7 +14,7 @@
 //! Provenance: CamCraft's own machine check; no vendor material.
 
 use crate::cl::{MoveKind, Toolpath};
-use crate::drilling::{height_over_r, least_over_r, ZRoom};
+use crate::drilling::{height_over_r, too_little_over_r, ZRoom};
 use crate::machine::{kind, Kind, Machine};
 use crate::operation::OpParams;
 use crate::schema::Operation;
@@ -28,9 +28,9 @@ fn stated(op: &Operation) -> bool {
 
 /// The room of `op`, named `name`, in world Z. `ceiling` is the highest tip Z of the travel. The
 /// other operations of the setup count with the path that they have now. It can be out of date, so
-/// the generator refuses nothing for the slide. A lathe's slide is not judged by its length.
-pub(super) fn of(world: &World, op: &Operation, name: &str, machine: Option<&Machine>, ceiling: Option<f64>) -> ZRoom {
-    let Some(slide) = machine.filter(|m| stated(op) && kind(Some(m)) != Kind::Lathe).and_then(|m| m.axis(2)).and_then(|z| z.stroke) else {
+/// the generator refuses nothing for the slide.
+pub(crate) fn of(world: &World, op: &Operation, name: &str, machine: Option<&Machine>, ceiling: Option<f64>) -> ZRoom {
+    let Some(slide) = machine.filter(|_| stated(op)).and_then(|m| m.axis(2)).and_then(|z| z.stroke) else {
         return ZRoom { top: ceiling, ..ZRoom::default() };
     };
     // The gauge line over the tip, as the machine check measures it.
@@ -55,7 +55,8 @@ pub(super) fn of(world: &World, op: &Operation, name: &str, machine: Option<&Mac
 /// `main`'s path, which has no such height, fits: what to do. `origin` is the work offset's origin.
 pub(crate) fn outgrown(world: &World, op: &Operation, name: &str, machine: &Machine, origin: [f64; 3], path: &Toolpath) -> Option<String> {
     let [down, up, back, ..] = path.moves.as_slice() else { return None };
-    if !stated(op) || [down, up, back].iter().any(|m| m.kind != MoveKind::Rapid) {
+    // A lathe takes no stated retract at all: the post says that, and a new path is no way out.
+    if !stated(op) || kind(Some(machine)) == Kind::Lathe || [down, up, back].iter().any(|m| m.kind != MoveKind::Rapid) {
         return None;
     }
     let ceiling = machine.axis(2).and_then(|z| z.program_travel()).map(|(lo, hi)| origin[2] + lo.max(hi));
@@ -66,18 +67,18 @@ pub(crate) fn outgrown(world: &World, op: &Operation, name: &str, machine: &Mach
         return None;
     }
     let unit = units::of(world);
+    // The name that the user reads in the list of operations.
+    let label = model::find_by_name(world, name).map_or_else(|| name.to_owned(), |e| model::operation_label(world, name, &e));
     Some(if height_over_r(start, r, end, unit).is_some() {
         format!(
-            "{name}: the path was generated for more room over the R plane than this machine has now (the short rapid over the \
-             first hole that a stated chip-break retract opens with) - generate {name} again"
+            "{label}: the path was generated for more room over the R plane than this machine has now (the short rapid over the \
+             first hole that a stated chip-break retract opens with) - generate {label} again"
         )
     } else {
-        let l = |v: f64| format!("{} {}", units::len(v, unit, 3), unit.suffix());
+        let [least, free] = too_little_over_r(end - r, unit);
         format!(
-            "{name}: a stated chip-break retract opens with a rapid of at least {} over the R plane (Top Z), and this machine has \
-             {} left over it in Z - lower the R plane, or clear the chip-break retract",
-            l(least_over_r(unit)),
-            l((end - r).max(0.0)),
+            "{label}: a stated chip-break retract opens with a rapid of at least {least} over the R plane (Top Z), and this machine has \
+             {free} left over it in Z - lower the R plane, or clear the chip-break retract"
         )
     })
 }

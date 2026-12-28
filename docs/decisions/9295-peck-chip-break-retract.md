@@ -99,9 +99,10 @@ believed before. The copies of a pattern and each setup carry the three rapids w
   wrong, and also when Auto pecks no hole of it. They stand only at the start of the operation, not at each hole:
   inside it the height before each cycle is one that the program has stated.
 - **The limits of the machine.** The height over R stays inside the two Z limits of the machine check: the end of
-  the travel, and the length of the slide with the tool lengths of the whole setup (`operation::opening_room`). So a
-  job is not refused for these rapids as long as 0.01 mm (0.001 in) is left over R. When the travel leaves less, the
-  generator refuses the operation by name: lower the R plane, or clear the retract.
+  the travel, and the length of the slide with the tool lengths of the whole setup
+  (`operation::types::chip_break::opening_room`). So a job is not refused for these rapids as long as 0.01 mm (0.001
+  in) is left over R. When the travel leaves less, the generator refuses the operation by name: lower the R plane,
+  or clear the retract.
 - **The slide refuses nothing at the generation.** Its limit depends on the paths of the other operations of the
   setup, and one of them can be out of date: a hole that was drilled too deep and is corrected already must not hold
   the first operation. Where the slide leaves less than 0.01 mm it sets no limit to the path, and the machine check
@@ -113,7 +114,8 @@ believed before. The copies of a pattern and each setup carry the three rapids w
   and names the way: generate the operation again, or the two ways above where a new path does not fit either. It
   says so only where this height is what does not fit. The operation is not marked out of date instead: the slide
   depends on the other paths, and a stamp that takes the machine's limits would also mark each path that has room
-  enough.
+  enough. Where `main` refuses the program for the slide too, the span that the check names is up to 1 mm longer than
+  on `main`, because it counts this height.
 - **Not covered:** a post that writes its moves as increments (G91). It writes the difference to the height it
   believes, so a wrong belief stays wrong. The shipped posts use G91 only to retract to a reference point, for a
   probe's move and for the helix of the Heidenhain post.
@@ -200,12 +202,14 @@ version 115, a conditional step above every other one, so that an older build re
 and never drops the retract and posts the canned cycle in its place. A document that states none keeps the
 version and the bytes it had. If another PR takes 115 first, the later one renumbers.
 
-**Page.** A group "Chip-break retract" with a header switch in Passes, drawn for Peck and for Auto, and while a
-retract is stated. The switch writes 1 mm (the hop that the path showed), not a number of the page's own. The
-body of a switched group is not drawn while the switch is off, so what off means (the control's own cycle) is
-the tip of the switch.
-Dropped: an "auto row" with a seed law (`auto_seed`): that law is for values that the app derives, and nothing
-is derived here.
+**Page.** One row "Chip-break retract" in Passes, under "Dwell at bottom", drawn for Peck and for Auto, and while
+a retract is stated on another cycle, so that it can be cleared there. With none stated, "Control: set by the
+control" stands in the field's place, as "Pierce height" on the plasma page does for a height that the controller
+sets. A click states 1 mm, the hop that the path showed, so taking the value over changes nothing in the path; the
+number is the app's (`AutoField::ChipBreakRetract` of the seed law of #6888), and `list_operation_types` publishes
+it. The fact line of the folded card says a stated retract.
+Dropped: a switched group around the one field (the first form of this PR). On `main` a switched group holds a
+feature of several rows, and one optional value is one row (the page form of #9320).
 
 **For the siblings.** The record is a struct (`camcraft_cl::cl::ChipBreak`) on the operation, on the kernel
 parameters and on the cycle, so #9296 (peck reduction and minimum) and #9297 (full retract after a depth) can

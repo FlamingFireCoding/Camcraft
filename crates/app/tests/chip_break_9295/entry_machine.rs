@@ -7,10 +7,10 @@
 
 use super::entry::{also, drill, first, job, path, PITCH, R, SHORTER, THICK};
 use super::grid::{post, Job};
-use camcraft_app::commands::{EditOperationParams, GenerateOperation, History, LoadMachine, SetWcsOrigin};
+use camcraft_app::commands::{CreateSetup, EditOperationParams, GenerateOperation, History, LoadMachine, RenameOperation, SetOperationSetup, SetWcsOrigin};
 use camcraft_app::drilling::CycleChoice;
 use camcraft_app::geometry::Point3;
-use camcraft_app::machine;
+use camcraft_app::{machine, model};
 use camcraft_app::posting::verify_report;
 use camcraft_app::schema::Location;
 use camcraft_app::tools::catalog;
@@ -124,18 +124,46 @@ fn a_path_older_than_its_machine_is_refused_with_the_way_out() {
     let world = on(0.3, Some(0.2));
     let (said, posts) = judged(&world, "older");
     assert!(!posts && said.contains(again) && said.contains("the stroke is"), "{said}");
+    // A renamed operation is named as the list of operations shows it.
+    History::default().execute(&world, RenameOperation::new(&world, "D1", "Long drill").expect("rename"));
+    let (said, _) = judged(&world, "renamed");
+    assert!(said.contains("Long drill: the path was generated") && said.contains("generate Long drill again"), "{said}");
+    // The same two rapids in the path of an operation that states none (set by hand): `main`'s words alone.
+    let plain = on(0.3, None);
+    let e = model::find_by_name(&plain, "D1").expect("D1");
+    let mut cache = model::toolpath_of(&plain, &e).expect("a path");
+    let up = path(&world, "D1").moves[1..3].to_vec();
+    cache.path.moves.splice(1..1, up);
+    plain.entity_from_id(e).set(cache);
+    let (said, posts) = judged(&plain, "by-hand");
+    assert!(!posts && said.contains("the stroke is") && !said.contains("chip-break"), "{said}");
     generate(&world, "D1");
     assert_eq!(judged(&world, "newer"), (String::new(), true), "generated again");
     assert!((path(&world, "D1").moves[1].to.z - R - 0.3).abs() < 2e-6);
     // Under 0.01 mm a new path does not help either: the refusal names what does.
     let (said, posts) = judged(&on(0.005, Some(0.2)), "nothing-left");
     assert!(!posts && !said.contains(again) && said.contains("lower the R plane, or clear the chip-break retract"), "{said}");
+    // A lathe takes no stated retract, so a new path is no way out there.
+    let world = first(drill(&job(CycleChoice::Peck), &[(0.0, 12.0)], R, Some(0.2)), false);
+    generate(&world, "D1");
+    let mut lathe = machine::parse_mch(include_str!("../../../../assets/machines/lathe.mch")).expect("the lathe");
+    lathe.axes.iter_mut().find(|a| a.name == "Z").expect("a Z axis").travel = Some((-300.0, R + 0.3));
+    mount(&world, lathe);
+    let (said, posts) = judged(&world, "lathe");
+    assert!(!posts && said.contains("a turning machine") && said.contains("the stroke is") && !said.contains("more room") && !said.contains("retract"), "{said}");
     // Room enough: nothing to say. R itself over the travel: `main` refuses that too, and a new path does not help.
     assert!(judged(&on(1.0, Some(0.2)), "room").1);
     for retract in [None, Some(0.2)] {
         let (said, posts) = judged(&on(-0.3, retract), "over");
-        assert!(!posts && said.contains("the stroke is") && !said.contains(again), "{retract:?}: {said}");
+        assert!(!posts && said.contains("the stroke is") && !said.contains("chip-break"), "{retract:?}: {said}");
     }
+    // The clearance plane over the travel, R under it: `main` refuses the way to R as well.
+    let world = on(2.0, Some(0.2));
+    let p = drill(&job(CycleChoice::Peck), &[(0.0, 12.0)], R + 5.0, Some(0.2));
+    History::default().execute(&world, EditOperationParams::new(&world, "D1", p).expect("edit"));
+    generate(&world, "D1");
+    let (said, posts) = judged(&world, "clearance-over");
+    assert!(!posts && said.contains("the stroke is") && !said.contains("chip-break"), "{said}");
 }
 
 /// The same with the slide: the second operation comes later and reaches lower, so the first one's
@@ -226,4 +254,31 @@ fn a_slide_with_nothing_left_over_r_is_held_at_the_post_with_what_helps() {
         generate(&world, "D2");
         assert_eq!(judged(&world, "cleared"), (String::new(), true), "{free}: cleared");
     }
+}
+
+/// What counts on the slide: the other operations of the same setup. Not the operation's own old
+/// path, which the new one replaces, and not an operation of another setup, which has its own span.
+#[test]
+fn the_slide_counts_the_other_operations_of_the_same_setup_and_no_other_path() {
+    let shallow = || drill(&job(CycleChoice::Peck), &[(0.0, 6.0)], R, Some(0.2));
+    let deep = |x: f64| drill(&job(CycleChoice::Peck), &[(x, 12.0)], R, Some(0.2));
+    // 0.4 mm over R is left by a path that is 12 mm deep.
+    let world = first(deep(0.0), false);
+    mount(&world, mill(|z| z.stroke = Some(R - THICK + 12.0 + 0.4)));
+    let over = || path(&world, "D1").moves[1].to.z - R;
+    let near = |mm: f64| (over() - mm).abs() < 1e-3;
+    let mut h = History::default();
+    generate(&world, "D1");
+    assert!(near(0.4), "its own depth: {}", over());
+    h.execute(&world, EditOperationParams::new(&world, "D1", shallow()).expect("edit"));
+    generate(&world, "D1");
+    assert!(near(1.0), "its old path does not count: {}", over());
+    also(&world, "D2", "DR-0600", deep(PITCH));
+    generate(&world, "D1");
+    assert!(near(0.4), "the other operation counts: {}", over());
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("the first setup"));
+    h.execute(&world, CreateSetup::new(&world, Some("Other"), Some("Setup1")).expect("a second setup"));
+    h.execute(&world, SetOperationSetup::new(&world, "D2", Some("Other")).expect("move"));
+    generate(&world, "D1");
+    assert!(near(1.0), "an operation of another setup does not count: {}", over());
 }
