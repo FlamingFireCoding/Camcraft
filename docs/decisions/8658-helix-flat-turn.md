@@ -35,8 +35,11 @@ turn is left out, and main's helix stands there, in three cases:
   `AvoidSpec::gaps` reads the least gap of the whole tool to each item over
   main's whole path, with the rapids that a later step raises read as raised.
   The gaps are compared item by item: a turn stays where main comes as near to
-  that same item at another place. This reason gives no note, because main has
-  none and the path is main's there.
+  that same item at another place. An item is one pick of the list, so each
+  picked face of a clamp counts alone. That leaves out a few turns more than a
+  gap to the whole clamp would (about as many again on random jobs, where 1 to
+  2 % of the turns go in all). This reason gives no note, because main has none
+  and the path is main's there.
 
 The version before this one checked each turn when its pass was posted,
 against the moves so far, and had no depth check. On random pockets (turned,

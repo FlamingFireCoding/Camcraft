@@ -53,12 +53,24 @@ fn each_part_of_the_tool_has_its_gap() {
     }
 }
 
+/// A picked edge has no facets: beside the flutes, and under the holder.
+#[test]
+fn a_picked_edge_has_its_gap() {
+    for (z, want) in [(20.0, 7.0), (68.0, 2.0)] {
+        let mut s = spec(&[]);
+        s.items.push(AvoidItem { label: "edge".into(), tris: vec![], edges: vec![([10.0, -1.0, z], [10.0, 1.0, z])] });
+        let read = gap(&s, &[feed([0.0, -5.0, 0.0], [0.0, 5.0, 0.0])], 0);
+        assert!(read >= want - 1e-9 && read <= want + GAP_EPS, "an edge at Z{z}: {read}, not {want}");
+    }
+}
+
 /// The tip goes round a circle of radius 5 mm; the item is outside of it, at
-/// 45 degrees, where no arc has its end.
+/// 22.5 degrees, in the middle of a chord of an eighth of the circle.
 #[test]
 fn an_arc_is_read_on_its_circle_and_not_on_its_chord() {
-    let at = 20.0 * 0.5_f64.sqrt();
-    let s = spec(&[([at, at, -5.0], [at + 1.0, at + 1.0, 5.0])]);
+    let (y, x) = 22.5_f64.to_radians().sin_cos();
+    let (x, y) = (20.0 * x, 20.0 * y);
+    let s = spec(&[([x, y, -5.0], [x + 1.0, y + 1.0, 5.0])]);
     let path = [half_turn([5.0, 0.0, 0.0], [-5.0, 0.0, 0.0], (0.0, 0.0)), half_turn([-5.0, 0.0, 0.0], [5.0, 0.0, 0.0], (0.0, 0.0))];
     assert!((gap(&s, &path, 0) - 12.0).abs() < 2e-4, "{}", gap(&s, &path, 0));
 }
