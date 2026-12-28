@@ -24,27 +24,29 @@
 //! replaces. A chord between two vertices that are on the arc's circle
 //! or inside it lies inside the circle: its line is nowhere nearer the
 //! wall than the arc. A chord with a vertex past the circle is nearer,
-//! beside that vertex, by at most as much as the vertex. That is a
-//! deeper cut only where the line is past the wall itself. An edge of
-//! the area's offset follows the wall: measured, it can stand up to
-//! about 1.7e-6 mm past it along its length, in the lines of `main`
-//! too, and a line of this rule follows that edge. A chord of a round
-//! join is up to 0.005 mm past the wall, and so is an edge where it
-//! meets such a chord. So where a vertex past the circle is beside a
-//! chord that can be one of a round join ([`near_join`]), the two chords
-//! at it stay a piece of the arc of `main`, on to the next vertex on the
+//! beside that vertex. So the two chords at EVERY vertex past the circle
+//! stay a piece of the arc of `main`, on to the next vertex on the
 //! circle each way, and the arc goes back to lines round those pieces
-//! only. #9276: the first form of this module put the whole arc back and
-//! compared its largest bow with its farthest vertex, two different
-//! spots; in one job its lines were 0.002 mm past a wall where the arc
-//! was 0.0002 mm past it.
+//! only. The rule asks nothing about the wall there: that needs the wall
+//! itself, which the fit does not have.
 //!
-//! A piece that stays is the arc of `main`, and a line between vertices
-//! on or inside the circle needs no argument. A line through a vertex
-//! past the circle rests on the argument above, which reads the wall as
-//! the mesh that the area was offset from; it is not a proof of the
-//! offset code (the comparison runs are in the decision file's pull
-//! request).
+//! "On the circle" is to 1e-6 mm ([`VERTEX_PAST`]), the lattice on which
+//! path and mesh coordinates stand, and each radius is read as the path
+//! posts it, on that lattice. An arc is read at the larger of its two end
+//! radii, so a piece can stand up to 1e-6 mm farther out than the arc of
+//! `main`; the rule says nothing under that.
+//!
+//! #9276 had two weaker forms. The first compared the arc's largest bow
+//! with its farthest vertex, two different spots: its lines were
+//! 0.0020 mm past a wall where the arc was 0.0002 mm past it (job
+//! `24032-1`). The second let a line through a vertex past the circle
+//! where no chord of a round join is near, because an edge of the area's
+//! offset follows the wall. It does so only to the slope of the wall: the
+//! part is cut 1e-6 mm above the level, so on a wall that leans away from
+//! the tool by `s` mm for each mm up, the edge stands about `s` x 1e-6 mm
+//! past the wall at the level. Where the arc was inside the wall its
+//! lines were deeper by that much (2.2e-6 mm in job `62512-0`, 7.6e-5 mm
+//! on a flat cone).
 //!
 //! An arc keeps the decision of `main` as a whole, and the check of the
 //! posted program still rules on it, as on every arc that stays:
@@ -67,6 +69,7 @@
 //! geometry); the bounds are measured on our own verifier
 //! (`camcraft_sim::verify::solid`). No vendor material consulted.
 
+use crate::cl::lattice;
 use crate::geo2d::Point2;
 
 use super::super::arcs::Seg;
@@ -82,9 +85,9 @@ pub(super) const WALL_BUDGET: f64 = 0.007;
 /// chords its joins at 0.005 mm; a chord past this is a straight edge.
 pub(super) const JOIN_SAG_MAX: f64 = 0.006;
 
-/// How far a vertex may stand past the circle of an arc that goes back
-/// to lines, in mm: the lattice of a path coordinate, under which two
-/// paths do not differ.
+/// How far a vertex may stand past the circle of an arc and still be on
+/// it, in mm: the lattice of a path coordinate, under which two paths do
+/// not differ.
 pub(super) const VERTEX_PAST: f64 = 1e-6;
 
 /// The radial stock to leave from which no arc is read, in mm. A fitted
@@ -113,8 +116,6 @@ pub(super) struct Walk<'a> {
     pub rho: f64,
     /// The walk's points on each side of `run`, where it has them.
     pub ends: (Option<Point2>, Option<Point2>),
-    /// The walk's points one farther out than `ends`, where it has them.
-    pub far: (Option<Point2>, Option<Point2>),
 }
 
 /// `segs`, the sided fit of `w.run`, with each arc that bows past
@@ -167,7 +168,11 @@ pub(super) fn proved(w: &Walk<'_>, segs: Vec<Seg>, held: &mut usize, vertex: &mu
 /// past the budget, and every chord goes back.
 fn bows_past(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> Option<Vec<bool>> {
     let run = w.run;
-    let off = |p: Point2| (p.x - c.x).hypot(p.y - c.y);
+    // Each radius is read as the path posts it: the centre and the
+    // vertices on the lattice.
+    let posted = |p: Point2| Point2::new(lattice(p.x), lattice(p.y));
+    let c = posted(c);
+    let off = |p: Point2| (posted(p).x - c.x).hypot(posted(p).y - c.y);
     let all = Some(vec![true; to.saturating_sub(from)]);
     let (Some(&a), Some(&b)) = (run.get(from), run.get(to)) else {
         return all;
@@ -205,10 +210,11 @@ fn bows_past(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> 
         if bow < -VERTEX_PAST {
             return None;
         }
-        out = out.max(off(p).max(off(q)) - least);
-        // A vertex past the circle beside a join chord: the line could be
-        // the deeper cut there, so the chord stays a piece of the arc.
-        line[i - from] = ![(i, p), (i + 1, q)].into_iter().any(|(k, v)| off(v) - least > VERTEX_PAST && near_join(w, k));
+        // A vertex past the circle: the line could be the deeper cut
+        // beside it, so the chord stays a piece of the arc.
+        let beyond = off(p).max(off(q)) - least;
+        out = out.max(beyond);
+        line[i - from] = beyond <= VERTEX_PAST;
         let turns = toward_wall(prev(i), p, Some(q), area_left) || toward_wall(Some(p), q, next(i + 1), area_left);
         if bow + if turns { join_depth(p, q, w.rho) } else { 0.0 } > WALL_BUDGET {
             past = past.max(bow);
@@ -231,30 +237,6 @@ fn bows_past(w: &Walk<'_>, (from, to): (usize, usize), c: Point2, ccw: bool) -> 
     // The lines take the bow away only where each chord over the budget
     // is one of them; and the two limits of the first form.
     (out < past && over.iter().zip(&line).all(|(o, l)| !o || *l)).then_some(line)
-}
-
-/// Whether a line of the walk can be past the wall beside the vertex `k`
-/// of `w.run`: one of the two chords on each side of it is short enough
-/// to be a chord of a round join, or a piece of one, whichever way the
-/// walk turns at its ends (a join chord that two other edges cut short
-/// turns toward the wall at neither). The second chord counts because an
-/// edge is past the wall where it meets a join chord. A chord that is not
-/// known (the walk gives two points past each end of the run, where it
-/// has them) is read as such a chord.
-fn near_join(w: &Walk<'_>, k: usize) -> bool {
-    let n = w.run.len();
-    // The walk's point `i - 2` (`run` starts at 2).
-    let at = |i: usize| match i {
-        0 => w.far.0,
-        1 => w.ends.0,
-        _ if i - 2 < n => w.run.get(i - 2).copied(),
-        _ if i - 2 == n => w.ends.1,
-        _ => w.far.1,
-    };
-    (k..k + 4).any(|i| match (at(i), at(i + 1)) {
-        (Some(a), Some(b)) => join_depth(a, b, w.rho) > 0.0,
-        _ => true,
-    })
 }
 
 /// How far the chord `p` - `q` can stand inside the true offset as a

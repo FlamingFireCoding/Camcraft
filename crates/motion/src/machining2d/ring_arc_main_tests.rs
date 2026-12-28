@@ -127,6 +127,24 @@ fn a_path_with_other_corners_than_main_is_the_one_of_main() {
     assert!(corners(&[a], &[a, b]), "a tally is missing");
     let seam = FilletTally { seam: 1, blocked: 0, ..tally(30, 29, 0.58) };
     assert!(corners(&[seam], &[a]), "the same count of corners with another verdict");
+    assert!(corners(&[a, a], &[]), "two equal tallies do not cancel");
+    let t = FilletTally::default();
+    for (k, other) in [
+        FilletTally { corners: 1, ..t },
+        FilletTally { rounded: 1, ..t },
+        FilletTally { toward_part: 1, ..t },
+        FilletTally { reversal: 1, ..t },
+        FilletTally { tiny: 1, ..t },
+        FilletTally { blocked: 1, ..t },
+        FilletTally { curved: 1, ..t },
+        FilletTally { seam: 1, ..t },
+        FilletTally { crossed: 1, ..t },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(corners(&[other], &[t]), "count {k} by itself");
+    }
 }
 
 // Outside a run the counts are kept by nobody and the fit is this
@@ -140,7 +158,7 @@ fn outside_a_run_the_fit_reads_its_arcs() {
 }
 
 // The keep-out emitter ("Do not touch") makes its path in a run too. A
-// round pocket wall of 104 chords with a protected pin, 3 mm tool, leave
+// round pocket wall of 96 chords with a protected pin, 3 mm tool, leave
 // 0: ring arcs go back to lines, and the fit counts them. A count that
 // is made in a run is gone when the run ends; one that is made outside
 // a run stays, so the emitter did not run by itself.
@@ -149,7 +167,7 @@ fn the_keep_out_emitter_makes_its_path_in_a_run() {
     use crate::geo2d::{Loop, Point2};
     use crate::geometry::{Point3, Triangle};
     use crate::verify::{AvoidItem, Cutter};
-    let wall = (0..104).map(|k| std::f64::consts::TAU * k as f64 / 104.0).map(|t| Point2::new(19.5 * t.cos(), 19.5 * t.sin())).collect();
+    let wall = (0..96).map(|k| std::f64::consts::TAU * k as f64 / 96.0).map(|t| Point2::new(17.0 * t.cos(), 17.0 * t.sin())).collect();
     let Ok(pocket) = Loop::new(wall).and_then(|l| Region::new(vec![l])) else { panic!("region") };
     let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
     let mut tris = vec![Triangle::new(p(-1.0, -1.0, 0.0), p(1.0, -1.0, 0.0), p(1.0, 1.0, 0.0)), Triangle::new(p(-1.0, -1.0, 0.0), p(1.0, 1.0, 0.0), p(-1.0, 1.0, 0.0))];
@@ -181,6 +199,6 @@ fn the_keep_out_emitter_makes_its_path_in_a_run() {
     };
     RUN.set(Run::default());
     let Ok(path) = crate::machining2d::pocket_avoid(&pocket, &pp, &pin) else { panic!("pocket_avoid") };
-    assert!(path.notes.iter().any(|n| n.contains("of 49 fitted arcs, 2 could not be proved")), "control: arcs went back to lines: {:?}", path.notes);
+    assert!(path.notes.iter().any(|n| n.contains("of 42 fitted arcs, 2 could not be proved")), "control: arcs went back to lines: {:?}", path.notes);
     assert_eq!(RUN.get().held, 0, "the count was made in a run");
 }

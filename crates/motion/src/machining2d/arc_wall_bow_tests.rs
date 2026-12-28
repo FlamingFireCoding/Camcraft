@@ -60,7 +60,7 @@ const LARGE: f64 = 6.0;
 /// and no chord with a side of its own; and the count of held arcs.
 fn read(run: &[Point2], segs: Vec<Seg>, (side, rho): (bool, f64), ends: (Option<Point2>, Option<Point2>)) -> (Vec<Seg>, usize) {
     let mut held = 0;
-    let out = proved(&Walk { run, side, sides: &[], rho, ends, far: (None, None) }, segs, &mut held, &mut |_, _| {});
+    let out = proved(&Walk { run, side, sides: &[], rho, ends }, segs, &mut held, &mut |_, _| {});
     (out, held)
 }
 
@@ -124,7 +124,7 @@ fn a_chord_on_the_other_side_keeps_the_arc() {
     let (run, ends) = hollow(3, 0.5, 0.0091);
     let walk = |side: bool, sides: &[Option<bool>]| {
         let mut held = 0;
-        proved(&Walk { run: &run, side, sides, rho: SMALL, ends, far: (None, None) }, arc_over(&run), &mut held, &mut |_, _| {});
+        proved(&Walk { run: &run, side, sides, rho: SMALL, ends }, arc_over(&run), &mut held, &mut |_, _| {});
         held == 0
     };
     assert!(!walk(true, &[]), "control: the fit's side for each chord");
@@ -214,12 +214,12 @@ fn an_arc_stays_where_a_chord_over_the_budget_has_a_vertex_past_its_circle() {
 
 // A chord that lies past the circle all along: the line is the deeper
 // one there, so the arc stays. Here a short chord with both ends past
-// the circle, between two chords that bow 0.009 mm. Up to 1e-6 mm (the
-// lattice of a path coordinate) a chord is read as on the circle.
+// the circle, between two chords that bow 0.009 mm. (The bound itself,
+// 1e-6 mm, is pinned on exact points in `arc_wall_bow_piece_tests.rs`.)
 #[test]
 fn an_arc_with_a_chord_past_its_circle_stays() {
     let (r, h) = circle(0.5, 0.0091);
-    for (half, past, kept) in [(0.05, 0.0, false), (0.05, 0.0005, true), (0.001, 5e-7, false), (0.001, 2e-6, true)] {
+    for (half, past, kept) in [(0.05, 0.0, false), (0.05, 0.0005, true), (0.001, 0.0, false), (0.001, 3e-6, true)] {
         let g = (half / r).asin();
         let run = vec![on(r, 0.0), out(on(r, 2.0 * h), past), out(on(r, 2.0 * h + 2.0 * g), past), on(r, 4.0 * h + 2.0 * g)];
         let ends = (Some(on(r, -2.0 * h)), Some(on(r, 6.0 * h + 2.0 * g)));
@@ -229,7 +229,7 @@ fn an_arc_with_a_chord_past_its_circle_stays() {
     for (bow, kept) in [(5e-7, false), (2e-6, true)] {
         let g = ((2.0 * r * bow).sqrt() / r).asin();
         let run = [on(r, -2.0 * g), on(r, 0.0), on(r, 2.0 * h), on(r, 4.0 * h)];
-        let (walk, mut held) = (Walk { run: &run, side: true, sides: &[Some(false)], rho: SMALL, ends: (None, None), far: (None, None) }, 0);
+        let (walk, mut held) = (Walk { run: &run, side: true, sides: &[Some(false)], rho: SMALL, ends: (None, None) }, 0);
         proved(&walk, arc_over(&run), &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "an arc {bow} mm off a chord on the other side");
     }

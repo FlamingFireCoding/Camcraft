@@ -27,7 +27,7 @@ fn the_bow_is_read_at_the_larger_end_radius_and_a_vertex_from_the_smaller() {
         let run = [on(r, 0.0), on(r, h), on(r + raised, h + k), on(r, h + 2.0 * k), on(r + 0.004, h + 3.0 * k)];
         let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: true, to: run[4] }];
         let mut held = 0;
-        proved(&Walk { run: &run, side: true, sides: &[], rho: 0.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+        proved(&Walk { run: &run, side: true, sides: &[], rho: 0.5, ends: (None, None) }, arc, &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "the third vertex {raised} mm past the circle of the start");
     }
 }
@@ -45,7 +45,7 @@ fn the_largest_bow_over_the_budget_is_held_against_the_vertices() {
         let run = [on(r, 0.0), on(r, a), on(r + raised, a + k), on(r, a + 2.0 * k), on(r, a + 2.0 * k + b)];
         let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: true, to: run[4] }];
         let mut held = 0;
-        proved(&Walk { run: &run, side: true, sides: &[], rho: 1.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+        proved(&Walk { run: &run, side: true, sides: &[], rho: 1.5, ends: (None, None) }, arc, &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "a vertex {raised} mm past the circle");
     }
 }
@@ -62,7 +62,7 @@ fn a_turn_toward_the_wall_is_read_on_either_hand() {
     let held = |before: Option<Point2>| {
         let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: false, to: mirror[2] }];
         let mut held = 0;
-        proved(&Walk { run: &mirror, side: false, sides: &[], rho: 6.0, ends: (before.map(flip), ends.1.map(flip)), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+        proved(&Walk { run: &mirror, side: false, sides: &[], rho: 6.0, ends: (before.map(flip), ends.1.map(flip)) }, arc, &mut held, &mut |_, _| {});
         held
     };
     assert_eq!(held(ends.0), 0, "every turn toward the area: the chords are edges");
@@ -82,7 +82,7 @@ fn the_smaller_end_radius_is_read_where_it_is_the_last() {
         let run = [on(r + 0.004, h + 3.0 * k), on(r, h + 2.0 * k), on(r + raised, h + k), on(r, h), on(r, 0.0)];
         let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: false, to: run[4] }];
         let mut held = 0;
-        proved(&Walk { run: &run, side: false, sides: &[], rho: 0.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+        proved(&Walk { run: &run, side: false, sides: &[], rho: 0.5, ends: (None, None) }, arc, &mut held, &mut |_, _| {});
         assert_eq!(held == 0, kept, "the third vertex {raised} mm past the circle of the end");
     }
 }
@@ -100,11 +100,11 @@ fn a_vertex_between_two_chords_that_are_not_read_does_not_keep_the_arc() {
     let run = [on(r, 0.0), on(r, a), on(r + 0.02, a + k), on(r, a + 2.0 * k)];
     let arc = || vec![Seg::Arc { center: p(0.0, 0.0), ccw: true, to: run[3] }];
     let mut held = 0;
-    proved(&Walk { run: &run, side: true, sides: &[None, Some(false), Some(false)], rho: 1.5, ends: (None, None), far: (None, None) }, arc(), &mut held, &mut |_, _| {});
+    proved(&Walk { run: &run, side: true, sides: &[None, Some(false), Some(false)], rho: 1.5, ends: (None, None) }, arc(), &mut held, &mut |_, _| {});
     assert_eq!(held, 1, "the vertex of the two unread chords is not held against the bow");
     // Control: the same vertex at the end of a chord that is read keeps the arc.
     let mut held = 0;
-    proved(&Walk { run: &run, side: true, sides: &[None, None, Some(false)], rho: 1.5, ends: (None, None), far: (None, None) }, arc(), &mut held, &mut |_, _| {});
+    proved(&Walk { run: &run, side: true, sides: &[None, None, Some(false)], rho: 1.5, ends: (None, None) }, arc(), &mut held, &mut |_, _| {});
     assert_eq!(held, 0, "read, it stands farther past the circle than the arc bows");
 }
 
@@ -118,6 +118,6 @@ fn an_arc_that_ends_on_its_first_vertex_is_read_all_round() {
     run.push(run[0]);
     let arc = vec![Seg::Arc { center: p(0.0, 0.0), ccw: true, to: run[0] }];
     let mut held = 0;
-    let out = proved(&Walk { run: &run, side: true, sides: &[], rho: 1.5, ends: (None, None), far: (None, None) }, arc, &mut held, &mut |_, _| {});
+    let out = proved(&Walk { run: &run, side: true, sides: &[], rho: 1.5, ends: (None, None) }, arc, &mut held, &mut |_, _| {});
     assert_eq!((held, out.len()), (1, 99), "the ring goes back to its 99 lines");
 }

@@ -105,11 +105,10 @@ pub(crate) fn ring_fit_held(
                         if read {
                             fit.extend(sided.iter().cloned());
                             let sides: Vec<Option<bool>> = run.windows(2).map(|w| area_left(center, w)).collect();
-                            // The pass's point `k` steps before the run, and after it: a closed pass has `m` points and runs on.
-                            let m = pass.len() - 1;
-                            let before = |k: usize| if from >= k { pass.get(from - k) } else { pass.get((from + m - k) % m).filter(|_| closed && k <= m) }.copied();
-                            let after = |k: usize| pass.get(e + k).or_else(|| pass.get((e + k) % m).filter(|_| closed && k <= m)).copied();
-                            let walk = Walk { run, side, sides: &sides, rho: 0.5 * diameter + leave, ends: (before(1), after(1)), far: (before(2), after(2)) };
+                            // The pass's point before the run and the one after it: a closed pass runs on.
+                            let before = if from > 0 { pass.get(from - 1) } else { pass.get(pass.len().wrapping_sub(2)).filter(|_| closed) };
+                            let after = pass.get(e + 1).or_else(|| pass.get(1).filter(|_| closed));
+                            let walk = Walk { run, side, sides: &sides, rho: 0.5 * diameter + leave, ends: (before.copied(), after.copied()) };
                             let arcs = |s: &[Seg]| s.iter().filter(|s| matches!(s, Seg::Arc { .. })).count();
                             let (fitted, was) = (arcs(&sided), tally.refused);
                             let read = proved(&walk, sided, &mut tally.refused, &mut |k, end| if end { ends.push(from + k) } else { held(from + k, Fitted::NoCorner) });
