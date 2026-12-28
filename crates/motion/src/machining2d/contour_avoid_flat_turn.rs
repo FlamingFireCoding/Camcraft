@@ -156,14 +156,14 @@ mod tests {
     const OUT: Point2 = Point2 { x: 12.0, y: 0.0 };
     const THROUGH: Point2 = Point2 { x: -12.0, y: 1.0 };
 
-    /// One pass: a turn of a helix, radius 5 mm about the origin, from `z0`
+    /// One pass: a turn of a helix, radius 5 mm about (0, `y`), from `z0`
     /// onto `z`, then a link to `to`. Returns its landing.
-    fn pass(b: &mut PathBuilder, (z0, z): (f64, f64), to: Point2) -> Option<usize> {
-        let (n0, start) = (b.moves_len(), Point2::new(5.0, 0.0));
+    fn pass(b: &mut PathBuilder, y: f64, (z0, z): (f64, f64), to: Point2) -> Option<usize> {
+        let (n0, start) = (b.moves_len(), Point2::new(5.0, y));
         b.push(MoveKind::Rapid, Point3::new(b.at().x, b.at().y, 15.0), None);
         b.push(MoveKind::Rapid, Point3::new(start.x, start.y, 15.0), None);
         b.push(MoveKind::Rapid, Point3::new(start.x, start.y, z0), None);
-        helix_about(b, start, Point2::new(0.0, 0.0), z0, z, 1.0, 200.0, true);
+        helix_about(b, start, Point2::new(0.0, y), z0, z, 1.0, 200.0, true);
         b.push(MoveKind::Feed, Point3::new(to.x, to.y, z), Some(200.0));
         assert_eq!(landing(b, n0, z - 1.0), None, "no helix lands on another plane");
         landing(b, n0, z)
@@ -172,7 +172,7 @@ mod tests {
     /// The path of the passes `(z0, z, link)` and its landings.
     fn path(passes: &[(f64, f64, Point2)]) -> (PathBuilder, Vec<usize>) {
         let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 15.0));
-        let at = passes.iter().filter_map(|&(z0, z, to)| pass(&mut b, (z0, z), to)).collect();
+        let at = passes.iter().filter_map(|&(z0, z, to)| pass(&mut b, 0.0, (z0, z), to)).collect();
         (b, at)
     }
 
@@ -210,6 +210,19 @@ mod tests {
         let before = b.moves().to_vec();
         fly_flat(&mut b, &at, &params(), &mut Vec::new());
         assert_eq!((at.len(), b.moves()), (1, &before[..]));
+    }
+
+    /// The link of the first pass runs through its orbit, so that pass keeps
+    /// no turn. The orbit of the second one, on the same plane, crosses only
+    /// the turn that is not there: it keeps its own.
+    #[test]
+    fn a_turn_that_was_left_out_leaves_out_no_other() {
+        let (mut b, mut at) = path(&[(0.0, -4.0, THROUGH)]);
+        at.extend(pass(&mut b, 8.0, (0.0, -4.0), Point2::new(12.0, 8.0)));
+        let (before, k) = (b.moves().to_vec(), at[1]);
+        fly_flat(&mut b, &at, &params(), &mut Vec::new());
+        assert_eq!((b.moves_len(), &b.moves()[..=k]), (before.len() + 2, &before[..=k]));
+        assert_eq!([b.moves()[k + 1].to, b.moves()[k + 2].to], [Point3::new(-5.0, 8.0, -4.0), Point3::new(5.0, 8.0, -4.0)]);
     }
 
     /// The pose said after the landing is not the one the helix holds, so
