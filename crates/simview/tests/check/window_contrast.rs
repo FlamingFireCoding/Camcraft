@@ -89,6 +89,12 @@ fn texts(theme: Theme, job: Job, select: Option<usize>) -> Vec<Painted> {
 
 /// The same, with the context that drew them: it has the place of each row.
 fn shown(theme: Theme, job: Job, select: Option<usize>) -> (Vec<Painted>, egui::Context) {
+    at_frame(theme, job, select, 4)
+}
+
+/// The texts of frame `last` of the window, and the context that drew them. The frames
+/// count from the first one that has the result of the check.
+fn at_frame(theme: Theme, job: Job, select: Option<usize>, last: usize) -> (Vec<Painted>, egui::Context) {
     let ctx = egui::Context::default();
     look::install(&ctx);
     ctx.set_theme(theme);
@@ -110,7 +116,7 @@ fn shown(theme: Theme, job: Job, select: Option<usize>) -> (Vec<Painted>, egui::
         if frames == 2 && let Some(finding) = select {
             window.select(finding);
         }
-        if frames == 4 {
+        if frames == last {
             let style = ctx.global_style();
             assert_eq!(style.visuals.dark_mode, theme == Theme::Dark);
             let all: Vec<Shape> = full.shapes.into_iter().map(|s| s.shape).collect();
@@ -202,6 +208,9 @@ fn each_text_of_the_window_reads_in_both_themes() {
         all.extend(texts(theme, played("ink-refused.nc", "G55\nG0 X0. Y0. Z10.\n"), None));
         let thin = super::window_playback::thick("ink-thin.nc", 0.5);
         all.extend(texts(theme, Job::spawn(move || Ok(thin)), None));
+        // The first frame of the 3D view. The view asks for its first picture in that frame,
+        // so no picture is there, and the card of the notes says so.
+        all.extend(at_frame(theme, played("ink-first.nc", ""), None, 1).0);
         for want in [
             "result: FAILED",
             "result: NOT JUDGED",
@@ -218,6 +227,7 @@ fn each_text_of_the_window_reads_in_both_themes() {
             "Material only",
             "not thicker than a cell",
             "the playhead did not move",
+            "Drawing the stock...",
             "No 3D playback of this program",
             "CamCraft Simulator",
             "part.nc",
@@ -249,6 +259,12 @@ fn each_text_of_the_window_reads_in_both_themes() {
         ] {
             assert!(on(text, ground), "{theme:?}: {text:?} is not measured on {name}");
         }
+        // The note of a playback that stopped is on the card of the notes also, in the ink of
+        // a failure. No input of a test loses a thread of the picture, so that ink is measured
+        // on the ground of the note that is there.
+        let note = all.iter().find(|p| p.text.starts_with("Drawing the stock")).unwrap_or_else(|| panic!("{theme:?}: no note of the view"));
+        let stopped = ratio(t.form_error, note.ground);
+        assert!(note.ground == t.panel && stopped >= 4.5, "{theme:?}: the note of a stopped playback reads {stopped:.2}:1 on {:?}", note.ground);
         for p in &all {
             let read = ratio(p.ink, p.ground);
             assert!(read >= 4.5, "{theme:?}: {:?} reads {read:.2}:1 ({:?} on {:?})", p.text, p.ink, p.ground);

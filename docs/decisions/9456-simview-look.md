@@ -224,6 +224,23 @@ slices; each slice adds its choices here.
   reader gets of each control. egui shows no such text for the focus of
   the keys alone. A place that shows it for a user of the keys who sees
   the window is not in this slice.
+- **The program makes its window with `Window::open`**, which gives the
+  look and makes the window. Before, the program had a call of its own for
+  the look, and no test saw the loss of that call (a note of the review of
+  slice 1). A test holds that an opened window has the look. A test of the
+  program itself needs a display.
+- **The notes of the view are measured in each run.** The contrast test
+  reads the first frame of the 3D view also. The view asks for its first
+  picture in that frame, so the note "Drawing the stock..." is there in
+  each run. No input of a test loses a thread of the picture, so the note
+  of a playback that stopped is not painted in a test: the test measures
+  its ink, the ink of a failure, on the ground of the card of the notes
+  (a note of the review of slice 1).
+- **The size check and the two palettes** (a note of the review of slice
+  1). The two palettes have the same sizes at this revision, so no test
+  can tell from which palette a theme took its sizes. The test compares
+  each theme with its own palette: it is red when a palette gets a size
+  of its own and the look does not follow.
 - **Not in this slice:** a switch for the rapids alone, a click on the path
   that moves the playhead, and a setting for the colours. The tool list is
   slice 4.

@@ -66,6 +66,14 @@ impl Window {
         Self { path, job, view: View::default() }
     }
 
+    /// The window in `ctx`, with its look (`look::install`). The program makes its window
+    /// with this: the look is not a second call, which it can lose.
+    #[must_use]
+    pub fn open(ctx: &egui::Context, path: String, job: Job) -> Self {
+        look::install(ctx);
+        Self::new(path, job)
+    }
+
     /// Select a finding, and bring its row and its line into view.
     pub fn select(&mut self, finding: usize) {
         if let State::Done(model) = self.job.poll()
