@@ -19,7 +19,7 @@ fn set_side(side: PassStart) -> impl FnOnce(&mut OpParams) {
 
 /// The pitch (drop per turn, mm) of each helix of `path`: each run of
 /// descending arcs under the clearance plane.
-fn pitches(path: &Toolpath) -> Vec<f64> {
+pub(super) fn pitches(path: &Toolpath) -> Vec<f64> {
     let tau = std::f64::consts::TAU;
     let sweep = |m: &Move| {
         let Some(arc) = &m.arc else { return 0.0 };
@@ -44,7 +44,7 @@ fn pitches(path: &Toolpath) -> Vec<f64> {
 }
 
 /// The v1 path of the job of `world`, generated directly.
-fn old(world: &World) -> Toolpath {
+pub(super) fn old(world: &World) -> Toolpath {
     set_planner_choice(world, false);
     let e = model::find_by_name(world, OP).expect("op");
     let op = model::operation_of(world, &e).expect("operation");
@@ -175,5 +175,40 @@ fn v2_pocket_enters_by_the_entry_order_or_refuses_by_name() {
         assert!(e.contains("V2 pocket") && e.contains(want), "{want}: {e}");
         assert!(!planned(&world), "{want}: no V2 path can exist");
         v1(&world, &mut h);
+    }
+}
+
+/// With an island V2 cuts circles along the centre line (#7791), which start
+/// at the widest place and open from a helix of the ramp angle: Inside (from
+/// the walls of the island out) and each helix pitch are refused by name, in
+/// the name of the kind, and Auto with no pitch plans. The old planner plans
+/// each of them.
+#[test]
+fn v2_with_an_island_refuses_inside_and_each_pitch_by_name() {
+    assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
+    type Set = fn(&mut PassStart, &mut camcraft_app::links::Links);
+    let pitch = "a helix pitch or a helix angle for";
+    let cases: [(Set, Option<&str>); 5] = [
+        (|_, _| {}, None),
+        (|side, _| *side = PassStart::Inside, Some("the pass start side Inside with an island")),
+        (|_, l| l.approach.helix_pitch = 0.6, Some(pitch)),
+        (|_, l| l.approach.helix_angle = 4.0, Some(pitch)),
+        (|_, l| (l.transition, l.helix_pitch) = (Some(Entry3D::Helix), 0.8), Some(pitch)),
+    ];
+    for (kind, lead) in [(OpType::Pocket, "V2 pocket"), (OpType::Offset2D, "V2 2D Offset")] {
+        for (set, want) in cases {
+            let (world, mut h) = job(4.0, TOP, |p| {
+                *p = operation::retype_params(p, kind.ordinal());
+                if let OpParams::Pocket { pass_start, links, .. } | OpParams::Offset2D { pass_start, links, .. } = p {
+                    set(pass_start, links);
+                }
+            });
+            match (v2(&world, &mut h), want) {
+                (Ok(_), None) => {}
+                (Err(e), Some(want)) => assert!(e.contains(lead) && e.contains(want), "{lead}, {want}: {e}"),
+                (got, want) => panic!("{lead}: want the refusal {want:?}, got a path: {}", got.is_ok()),
+            }
+            v1(&world, &mut h);
+        }
     }
 }

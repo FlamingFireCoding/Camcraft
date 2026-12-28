@@ -30,6 +30,13 @@ pub(super) fn cleared(links: &Links) -> Result<Links, &'static str> {
     Ok(out)
 }
 
+/// True when a helix pitch or a helix angle is set: the circles round an
+/// island (`islands`) open from a helix of the ramp angle and read none.
+pub(super) fn pitched(links: &Links) -> bool {
+    let (a, d) = (&links.approach, crate::approach::Approach::DEFAULT);
+    links.helix_pitch != 0.0 || a.helix_pitch != d.helix_pitch || a.helix_angle != d.helix_angle
+}
+
 /// How much a fitted pitch is raised (relative) so that the kernel's whole
 /// half-turns, rounded up from the drop, come out at exactly the turns of
 /// the fit and not one half-turn more: 1e-12 of the pitch, far under any

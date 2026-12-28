@@ -325,3 +325,25 @@ fn the_fitted_pitch_gives_the_kernel_whole_turns_from_the_top_plus_the_air() {
     }
     assert!(over.is_empty(), "{} helices start over the top plus the air: {:?}", over.len(), &over[..over.len().min(6)]);
 }
+
+/// The circles round an island (#7791) open from a helix of the ramp angle
+/// and read no pitch, so each of the three settings is refused by name there
+/// and none is dropped without a word. The pocket plans without them.
+#[test]
+fn a_pitch_or_an_angle_with_an_island_is_refused_by_name() {
+    let ring = |x: f64, r: f64| Ring::new((0..128).map(|i| f64::from(i) * std::f64::consts::TAU / 128.0).map(|a| Point2::new(x + r * a.cos(), r * a.sin())).collect()).expect("loop");
+    let hole = Ring::new(ring(3.0, 6.0).points().iter().rev().copied().collect()).expect("island");
+    let walls = Region::new(vec![ring(0.0, 20.0), hole]).expect("region");
+    let planned = |links: Links| pocket_v2(&PocketParams { stepover: 1.2, ..params(links) }, &walls, &CornerRelief::default());
+    let base = Links::PLANAR;
+    planned(base).expect("no pitch plans");
+    let a = |helix_pitch: f64, helix_angle: f64| crate::approach::Approach { helix_pitch, helix_angle, ..base.approach };
+    for (what, links) in [
+        ("the entry's pitch", Links { approach: a(0.6, 0.0), ..base }),
+        ("the entry's angle", Links { approach: a(0.0, 4.0), ..base }),
+        ("the transition's pitch", Links { transition: Some(Entry3D::Helix), helix_pitch: 0.8, ..base }),
+    ] {
+        let e = planned(links).expect_err(what).to_string();
+        assert!(e.contains(V2_POCKET) && e.contains("a helix pitch or a helix angle for a pocket with islands"), "{what}: {e}");
+    }
+}

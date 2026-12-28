@@ -22,10 +22,14 @@
   is refused by the kernel stages, as for the 2D Pocket
   (`7786-v2-pocket.md`).
 - **The levels start at the true stock top**, as for the 2D Pocket (#7793).
-- **Start side:** Auto only. Inside starts at the walls of the islands, and
-  V2 plans no islands yet (#7791). Outside needs an entry at the outer
+- **Start side:** Auto, and Inside for an area with no island, which is the
+  same path (#7794, `7794-v2-pocket-entries.md`). Inside with an island starts
+  at the walls of the island, and Outside needs an entry at the outer
   boundary. Both are refused by name. The law "each start side cuts the same
   set of rings" (item 1 of the comment of 2026-12-22) comes with them.
+  An edit from Auto to Inside sets the Arc entry (#3843). V2 enters by a
+  helix only, so it says "set Entry to Helix", and then it plans. The old
+  planner's advice "Arc is recommended" (#3748) is not given on a V2 path.
 - **Pass link** (item 4 of the same comment): V2 reads the link that the
   operation states and changes no stored value. A keep-down link that is not
   proved lifts with a named reason, as for the 2D Pocket (#7796).

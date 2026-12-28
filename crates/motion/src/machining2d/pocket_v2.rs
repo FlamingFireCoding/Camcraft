@@ -203,6 +203,10 @@ pub fn pocket_v2(p: &PocketParams, walls: &Region, corner_relief: &CornerRelief)
 /// the stock to leave. The move may close no passage: neither an island nor a
 /// part of the pocket is lost without a word.
 fn with_islands(p: &PocketParams, walls: &Region) -> Result<Toolpath, GenError> {
+    // #7794: the helix of `islands` reads the ramp angle and no pitch.
+    if entry_settings::pitched(&p.links) {
+        return Err(refuse("does not plan a helix pitch or a helix angle for a pocket with islands yet: set them to 0 and use the ramp angle"));
+    }
     kind_of(p, walls)?;
     if p.stock_to_leave <= 0.0 {
         return islands::pocket(p, walls);
