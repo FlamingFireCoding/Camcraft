@@ -10,6 +10,7 @@
 //! Provenance: our own geometry over `accessory::nest` and the vise frame;
 //! soft jaws bored to the part are plain shop practice.
 
+use super::contact::{Face, SQUARE, on_edges};
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Scene, Steel, Step, carriers};
 use crate::accessory::Accessory;
@@ -142,6 +143,18 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
         });
         f.refusal = Some("the soft jaws do not touch the part: place them and the vise again".into());
     }
+    // #9743: the faces of plain soft jaws, or of the vise where a side has none.
+    let edges = |up: f64| {
+        let floor = v.at.pos.z + up;
+        let own = Face { z: (floor, floor + vise_grip::jaw_reach(p)), wide: around(0.0, p.jaw_width) };
+        let of = |j: &Soft| Face { z: (j.steel.at.pos.z + up, j.steel.at.pos.z + up + j.height), wide: around(0.0, j.width) };
+        let faces = [false, true].map(|fixed| soft.iter().find(|j| j.fixed_side == fixed).map_or(own, of));
+        if soft.iter().any(|j| j.nest.is_some()) { Ok(None) } else { on_edges(&s.held, plan, faces) }
+    };
+    if touch && let Some(why) = edges(up).unwrap_or_else(|why| Some(format!("its grip cannot be judged: {why}"))) {
+        what.push(why);
+        f.refusal = Some(SQUARE.into());
+    }
     if what.is_empty() {
         // Plain jaws on an edge of the stock, as the jaws of the vise itself.
         let edge = soft.iter().filter(|j| j.nest.is_none()).find_map(|j| {
@@ -162,7 +175,7 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
     }
     // They must touch it where they stand now, not where they would go.
     let holds_it = || sides(0.0).iter().all(|(_, gap)| gap.as_ref().is_ok_and(|gap| gap.abs() <= s.held.tol));
-    if up > s.held.tol && touch && f.refusal.is_none() && holds_it() {
+    if up > s.held.tol && touch && f.refusal.is_none() && holds_it() && matches!(edges(0.0), Ok(None)) {
         let key = [jaws.0, jaws.1, p.opening, p.jaw_height].into_iter();
         f.hang = Some(s.hang(key.chain(soft.iter().flat_map(|j| [j.width, j.height, j.thickness])).collect(), &steel));
     }

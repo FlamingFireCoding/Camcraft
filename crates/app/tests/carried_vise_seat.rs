@@ -34,6 +34,8 @@ use camcraft_app::{fixture, held_stock, model, model_fidelity, modvise, plate, p
 
 #[path = "carried_vise_seat/carriers.rs"]
 mod carriers;
+#[path = "carried_vise_seat/corner_contact.rs"]
+mod corner_contact;
 #[path = "carried_vise_seat/one_rule.rs"]
 mod one_rule;
 #[path = "carried_vise_seat/own_jaws.rs"]

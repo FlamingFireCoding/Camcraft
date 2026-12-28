@@ -210,6 +210,11 @@ impl Held {
         self.kept.body.dex.cell
     }
 
+    /// How far apart the lines are that its faces are read on, mm: 0 for its own surface.
+    pub(crate) fn pitch(&self) -> f64 {
+        if self.kept.whole.is_some() { 0.0 } else { self.cell() }
+    }
+
     pub(crate) fn columns(&self) -> &[Vec<(f64, f64)>] {
         &self.kept.columns
     }

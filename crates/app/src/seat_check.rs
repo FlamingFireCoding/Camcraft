@@ -30,6 +30,7 @@
 //!   no": what is further off has its number and is held. One word, one cause.
 //! - **A spare vise holds nothing.** With no stock over its jaw opening at
 //!   any height it is noted, not held.
+//! - **The jaws need a flat face or a round** (`contact`): two edges are no grip.
 //! - **An imported fixture says nothing about its seat**: a warning.
 //! - **Nothing moves by itself.** Each finding carries the steps that seat
 //!   the steel again; only `commands::SeatFixture` runs them.
@@ -54,6 +55,8 @@ use crate::vise::ViseParams;
 
 #[path = "seat_check_alone.rs"]
 mod alone;
+#[path = "seat_check_contact.rs"]
+mod contact;
 #[path = "seat_check_beside.rs"]
 mod beside;
 #[path = "seat_check_carriers.rs"]

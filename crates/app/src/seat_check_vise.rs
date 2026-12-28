@@ -4,6 +4,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
+use super::contact::{Face, SQUARE, on_edges};
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Level, Scene, Steel, Step};
 use crate::accessory::Accessory;
@@ -93,7 +94,11 @@ fn beside(s: &Scene, v: &Steel) -> Option<Finding> {
             if (closed.opening - p.opening).abs() > TOL {
                 f.opening = Some((p.opening, closed.opening));
             }
-            f.refusal = closed.check().err();
+            let face = Face { z: (floor, floor + vise_grip::jaw_reach(p)), wide: around(mid.0, p.jaw_width) };
+            f.refusal = match on_edges(&s.held, &plan, [face; 2]) {
+                Ok(edges) => edges.map(|why| format!("{why}: {SQUARE}")).or_else(|| closed.check().err()),
+                Err(why) => Some(why),
+            };
             f.steps = vec![Step::Vise(v.name.clone(), Box::new(closed)), Step::Move(v.name.clone(), at)];
         }
         Ok(None) => f.refusal = Some("its jaws do not reach the stock at this height".into()),
@@ -228,7 +233,13 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     // where it is. It is a hold, and the text names the pair.
     let in_jaw: Vec<(&Shim, f64)> = shims.iter().filter(|t| t.jaw > TOL).map(|t| (t, t.jaw)).collect();
     let tol = s.held.tol;
-    if up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty() {
+    // #9743: the grip that the seat would leave, and the one of now for the word below.
+    let edges = |z: f64| on_edges(&s.held, &plan, [Face { z: (z, z + reach), wide }; 2]);
+    let turns = match edges(to) {
+        Ok(turns) => turns,
+        Err(why) => return seen(Some(unread(f, why)), false),
+    };
+    if up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty() && turns.is_none() {
         let lip = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0);
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
@@ -261,6 +272,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if into > tol {
         what.push(format!("a jaw stands {into:.3} mm in the stock"));
     }
+    what.extend(turns.clone().filter(|_| touches(side, tol)));
     f.what = what.join(", ");
     f.up = if up.abs() > tol { up } else { 0.0 };
 
@@ -269,7 +281,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let now = s.held.faces(&plan, (floor, floor + reach), wide).ok().flatten();
     // A pair in a jaw is never covered by the word that the part hangs: the
     // hold on the pair stands whatever the user says of the height (#9447).
-    if up > tol && loose.is_empty() && in_jaw.is_empty() && let Some(now) = now.filter(|n| touches(gaps(jaws, *n), tol)) {
+    if up > tol && loose.is_empty() && in_jaw.is_empty() && let Some(now) = now.filter(|n| touches(gaps(jaws, *n), tol) && matches!(edges(floor), Ok(None))) {
         let mut key = vec![now.0, now.1, reach, p.opening, p.jaw_width, under];
         key.extend(shims.iter().flat_map(Shim::sizes));
         let steel: Vec<&Steel> = std::iter::once(v).chain(shims.iter().map(|t| t.steel)).collect();
@@ -283,6 +295,10 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     };
     if let Err(why) = seat {
         f.refusal = Some(why);
+    }
+    // Closed on two edges the jaws would touch it, and the hold would be gone.
+    if let Some(why) = turns {
+        f.refusal = Some(if touches(side, tol) { SQUARE.into() } else { format!("{why}: {SQUARE}") });
     }
     seen(s.unless_said(f, v), false)
 }
