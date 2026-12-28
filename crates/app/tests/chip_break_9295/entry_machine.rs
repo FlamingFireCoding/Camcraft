@@ -128,12 +128,12 @@ fn a_path_older_than_its_machine_is_refused_with_the_way_out() {
     History::default().execute(&world, RenameOperation::new(&world, "D1", "Long drill").expect("rename"));
     let (said, _) = judged(&world, "renamed");
     assert!(said.contains("Long drill: the path was generated") && said.contains("generate Long drill again"), "{said}");
-    // The same two rapids in the path of an operation that states none (set by hand): `main`'s words alone.
+    // The same three rapids in the path of an operation that states none (set by hand): `main`'s words alone.
     let plain = on(0.3, None);
     let e = model::find_by_name(&plain, "D1").expect("D1");
     let mut cache = model::toolpath_of(&plain, &e).expect("a path");
-    let up = path(&world, "D1").moves[1..3].to_vec();
-    cache.path.moves.splice(1..1, up);
+    let opening = path(&world, "D1").moves[..3].to_vec();
+    cache.path.moves.splice(0..0, opening);
     plain.entity_from_id(e).set(cache);
     let (said, posts) = judged(&plain, "by-hand");
     assert!(!posts && said.contains("the stroke is") && !said.contains("chip-break"), "{said}");

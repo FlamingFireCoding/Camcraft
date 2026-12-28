@@ -200,7 +200,8 @@ answer would change with the hole list, and Auto is chosen for mixed lists).
 is written only when stated. A document that states it (or holds a cached cycle that carries it) is written as
 version 115, a conditional step above every other one, so that an older build refuses the file by its version
 and never drops the retract and posts the canned cycle in its place. A document that states none keeps the
-version and the bytes it had. If another PR takes 115 first, the later one renumbers.
+version and the bytes it had. The number must be above the highest of `main` at the merge; #9690 has 116.
+Whoever merges later renumbers.
 
 **Page.** One row "Chip-break retract" in Passes, under "Dwell at bottom", drawn for Peck and for Auto, and while
 a retract is stated on another cycle, so that it can be cleared there. With none stated, "Control: set by the
