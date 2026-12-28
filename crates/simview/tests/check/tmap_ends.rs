@@ -2,7 +2,7 @@
 //! `point=<angle>`), and the stock check cuts it as it cuts the same tool of a sim job. A
 //! tool that states no end is cut as a flat end, as before, and a note names it.
 //!
-//! Gate map: covers camcraft-simview src/check/args.rs, src/check/cutter.rs,
+//! Gate map: covers camcraft-simview src/check/args.rs, src/check/tmap.rs, src/check/cutter.rs,
 //! src/check/stock.rs, src/check/job/tools.rs and src/play_seed.rs.
 //!
 //! Provenance: the program of issue #9519, the slot program and the chamfer program are
@@ -189,7 +189,7 @@ fn the_t_map_refuses_an_end_that_no_cutter_has() {
         ("T2=10:ball:corner=2", "--tools: T2 states more than one end"),
         ("T2=10:corner=2:point=118", "--tools: T2 states more than one end"),
         ("T2=10:point=118:flat", "--tools: T2 states more than one end"),
-        ("T2=10:taper", "--tools: T2: unknown word \"taper\" (flat, ball, corner=, point=, probe, flute=, shank=, holder=, center-cut, no-center-cut)"),
+        ("T2=10:taper", "--tools: T2: unknown word \"taper\" (flat, ball, corner=, point=, probe, flute=, shank=, holder=, center-cut, no-center-cut, "),
     ] {
         let refused = parsed(tools).expect_err(tools);
         assert!(refused.starts_with(why), "{tools}: {refused}");

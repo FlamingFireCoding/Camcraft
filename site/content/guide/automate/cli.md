@@ -426,6 +426,18 @@ rapids before the plunge. A touch probe (`probe`) that feeds straight into
 material is named as not judged also, and needs no `center-cut` or `flute=`
 word.
 
+**A tool that follows a hole.** A tap, a reamer, a boring bar, a counterbore
+and a thread mill go into a hole that another tool made. State the kind of
+such a tool in `--tools` with `tap`, `reamer`, `bore`, `counterbore` or
+`thread-mill`, for example `T4=6:flute=15:holder=40x50:tap`. The tool has no
+edge at its centre, and it needs no `no-center-cut`. The `entry` check reads
+the centre of the tool only: a feed down is a finding where material stands
+at the centre, and the material at the rim is the cut of the tool. The depth
+of the feed is not judged against `flute=`, which still gives the place of
+the shank and the holder. The stock check cuts the tool as a flat end, or
+with its `corner=`. `center-cut`, `ball`, `point=` and `probe` are refused
+with a kind: state a tool that cuts at its centre as a mill or a drill.
+
 ### Check against a sim job
 
 ```sh

@@ -7,6 +7,52 @@ use std::collections::BTreeMap;
 
 use super::args::number;
 
+/// A tool that follows a hole that another tool made (#9520). It cuts the wall of the hole
+/// and has no edge at its centre, so the plunge law reads its centre only (#7967), and its
+/// cutting length does not limit the depth of the hole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoleTool {
+    Tap,
+    Reamer,
+    Bore,
+    Counterbore,
+    ThreadMill,
+}
+
+impl HoleTool {
+    const ALL: [Self; 5] = [Self::Tap, Self::Reamer, Self::Bore, Self::Counterbore, Self::ThreadMill];
+    /// The words of the T map, as a message lists them.
+    const WORDS: &'static str = "tap, reamer, bore, counterbore, thread-mill";
+
+    /// The word of the T map.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Tap => "tap",
+            Self::Reamer => "reamer",
+            Self::Bore => "bore",
+            Self::Counterbore => "counterbore",
+            Self::ThreadMill => "thread-mill",
+        }
+    }
+
+    /// The tool as a sentence names it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Tap => "a tap",
+            Self::Reamer => "a reamer",
+            Self::Bore => "a boring bar",
+            Self::Counterbore => "a counterbore",
+            Self::ThreadMill => "a thread mill",
+        }
+    }
+
+    fn of(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.word() == word)
+    }
+}
+
 /// One tool of the T map, in mm.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToolSpec {
@@ -27,6 +73,8 @@ pub struct ToolSpec {
     pub corner: Option<f64>,
     /// The point angle of a drill, in degrees (`point=`); [`Self::cone`] is what cuts.
     pub point: Option<f64>,
+    /// The tool follows a hole (`tap`, `reamer`, `bore`, `counterbore`, `thread-mill`, #9520).
+    pub hole: Option<HoleTool>,
 }
 
 impl ToolSpec {
@@ -87,8 +135,9 @@ pub(super) fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(),
             .ok_or_else(|| format!("--tools: {t:?} is not a tool number such as T1"))?;
         let mut words = rest.split(':');
         let d = length(&format!("T{n} diameter"), words.next().unwrap_or_default())?;
-        let mut spec =
-            ToolSpec { diameter: d, ball: false, probe: false, flute: None, shank: None, holder: None, center_cut: None, flat: false, corner: None, point: None };
+        let mut spec = ToolSpec {
+            diameter: d, ball: false, probe: false, flute: None, shank: None, holder: None, center_cut: None, flat: false, corner: None, point: None, hole: None,
+        };
         for w in words {
             match w.split_once('=') {
                 None if w == "ball" => spec.ball = true,
@@ -105,17 +154,36 @@ pub(super) fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(),
                 Some(("corner", v)) => spec.corner = Some(corner(n, d, v)?),
                 Some(("point", v)) => spec.point = Some(point(n, v)?),
                 _ => {
-                    return Err(format!(
-                        "--tools: T{n}: unknown word {w:?} (flat, ball, corner=, point=, probe, flute=, shank=, holder=, center-cut, no-center-cut)"
-                    ));
+                    let Some(kind) = HoleTool::of(w) else {
+                        return Err(format!(
+                            "--tools: T{n}: unknown word {w:?} (flat, ball, corner=, point=, probe, flute=, shank=, holder=, center-cut, no-center-cut, {})",
+                            HoleTool::WORDS
+                        ));
+                    };
+                    if spec.hole.replace(kind).is_some() {
+                        return Err(format!("--tools: T{n} states a kind two times ({}): a tool is of one kind", HoleTool::WORDS));
+                    }
                 }
             }
         }
         if [spec.flat, spec.ball, spec.corner.is_some(), spec.point.is_some()].iter().filter(|stated| **stated).count() > 1 {
             return Err(format!("--tools: T{n} states more than one end (flat, ball, corner=, point=): a cutter has one"));
         }
-        // A ball end and a drill point have an edge at the centre.
-        if spec.ball || spec.point.is_some() {
+        // A ball end and a drill point have an edge at the centre. A tool that follows a hole has none.
+        let centre = spec.ball || spec.point.is_some();
+        if let Some(kind) = spec.hole {
+            if spec.probe {
+                return Err(format!("--tools: T{n} states probe and {}: a touch probe is not a tool that follows a hole", kind.word()));
+            }
+            if centre || spec.center_cut == Some(true) {
+                return Err(format!(
+                    "--tools: T{n} states {} and an edge at its centre (center-cut, ball or point=): a tool that follows a hole has none. \
+                     State a tool that cuts at its centre as a mill or a drill",
+                    kind.word()
+                ));
+            }
+            spec.center_cut = Some(false);
+        } else if centre {
             spec.center_cut.get_or_insert(true);
         }
         if out.insert(n, spec).is_some() {

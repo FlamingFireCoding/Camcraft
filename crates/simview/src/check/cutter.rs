@@ -21,15 +21,21 @@ pub(super) fn point_note(n: u32, angle: f64) -> String {
 }
 
 /// The notes on the cutter ends of a T map (#9519), for the tools that the program uses: the
-/// point of each drill, and the tools that state no end. Such a tool is cut as a flat end,
-/// and a flat end removes the most stock: a later move into the material that the real tool
-/// leaves is then read as a move in air.
+/// point of each drill, each tool that follows a hole (#9520), and the tools that state no
+/// end. A tool with no end is cut as a flat end, and a flat end removes the most stock: a later
+/// move into the material that the real tool leaves is then read as a move in air.
 pub(super) fn end_notes(program: &Program, tools: &BTreeMap<u32, ToolSpec>, report: &mut Report) {
     let used: BTreeSet<u32> = program.sections.iter().filter_map(|s| s.tool).collect();
     let mut unstated = Vec::new();
     for (n, tool) in used.iter().filter_map(|n| tools.get(n).map(|t| (*n, t))) {
         if let Some(angle) = tool.point {
             report.note(&point_note(n, angle));
+        } else if let Some(kind) = tool.hole {
+            let end = if tool.end_stated() { "" } else { "; with no end word it is cut as a flat end" };
+            report.note(&format!(
+                "T{n}: {}, a tool that follows a hole: a straight plunge is a finding only where material stands at its centre, and its depth is not judged against its flute length{end}",
+                kind.name()
+            ));
         } else if !tool.end_stated() && !tool.probe {
             unstated.push(format!("T{n}"));
         }

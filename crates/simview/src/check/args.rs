@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-pub use super::tmap::ToolSpec;
+pub use super::tmap::{HoleTool, ToolSpec};
 
 pub const USAGE: &str = "\
 camcraft-sim check - judge a posted 3-axis G-code file (headless)
@@ -40,6 +40,10 @@ USAGE:
                has an edge at its centre). A tool that states no end is cut as a flat
                end, which removes more stock than a drill point or a bull corner: a note
                names each such tool that the program uses
+               a tool that follows a hole that another tool made states its kind: `tap`,
+               `reamer`, `bore` (a boring bar), `counterbore` or `thread-mill`. It has no
+               edge at its centre: its straight plunge is a finding only where material
+               stands at its centre, and the depth is not judged against its flute
     --post     the post's manifest gives the dialect, units, work offsets and kinds served
     --dialect  rs274, linuxcnc, fanuc, haas, tormach, grblhal, tinyg or carvera (overrides the post's)
     --machine  the machine file: travel limits and the machine model (its URDF model
