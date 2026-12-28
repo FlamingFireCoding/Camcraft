@@ -1,7 +1,7 @@
 //! #9456: the cards over the 3D view of the window, in a plain egui context:
 //! a control keeps its id while another card comes or goes, no card lies on
-//! another, and the window has a ground under its two panes. Run with
-//! `cargo test -p camcraft-simview --features window`.
+//! another, high notes scroll, and the window has a ground under its two
+//! panes. Run with `cargo test -p camcraft-simview --features window`.
 //!
 //! Gate map: covers camcraft-simview src/window.rs and src/window.
 //!
@@ -68,8 +68,9 @@ fn rects(ctx: &egui::Context, window: &mut Window, size: egui::Vec2, events: Vec
 }
 
 /// The view and the frame of each card that a window at rest paints at
-/// `size`. The view has a ground of its own; a card has the fill of a panel
-/// and the stroke of a window.
+/// `size`, and the place of the view cube. The view has a ground of its own;
+/// a card has the fill of a panel and the stroke of a window. The cube has
+/// no frame: its place is that of its control.
 fn cards(ctx: &egui::Context, window: &mut Window, size: egui::Vec2) -> (Rect, Vec<Rect>) {
     for _ in 0..3 {
         frame_in(ctx, window, size, Vec::new());
@@ -78,7 +79,8 @@ fn cards(ctx: &egui::Context, window: &mut Window, size: egui::Vec2) -> (Rect, V
     let visuals = ctx.global_style().visuals.clone();
     let view = painted.iter().find(|(_, fill, _)| *fill == look::view_ground(&visuals)).expect("the ground of the view").0;
     let card = |(rect, fill, stroke): &(Rect, Color32, Stroke)| (*fill == visuals.panel_fill && *stroke == visuals.window_stroke()).then_some(*rect);
-    (view, painted.iter().filter_map(card).collect())
+    let cube = ctx.read_response(Id::unique("sim-cube")).map(|cube| cube.rect);
+    (view, painted.iter().filter_map(card).chain(cube).collect())
 }
 
 /// The frame of the card with the id `salt`, in a window at rest. Each card
@@ -175,7 +177,10 @@ fn the_slider_follows_a_drag_while_the_view_says_that_it_still_cuts() {
 
 #[test]
 fn no_card_lies_on_another_from_the_least_size_of_the_window_up() {
-    let sizes = [egui::Vec2::from(LEAST_SIZE), egui::vec2(900.0, 600.0), SIZE, egui::vec2(1500.0, 900.0)];
+    let sizes = [egui::Vec2::from(LEAST_SIZE), egui::vec2(900.0, 708.0), SIZE, egui::vec2(1500.0, 900.0)];
+    // The least size is not more than a window has on a screen of 1280 by 720
+    // points, under its title bar and over the task bar.
+    assert!(sizes[0].x <= 1280.0 && sizes[0].y <= 640.0, "{:?}", sizes[0]);
     // A failed check with more findings than the card shows: the card of
     // the findings is open, and a failure is selected.
     let (ctx, mut window) = open(loaded("cards-sizes.nc", &dives(4, 10)));
@@ -187,7 +192,7 @@ fn no_card_lies_on_another_from_the_least_size_of_the_window_up() {
     drawn(&ctx, &mut window, at);
     for size in sizes {
         let (view, frames) = cards(&ctx, &mut window, size);
-        apart(&format!("failed, {size:?}"), &ctx, view, &frames, &["sim-position", "sim-eye", "sim-play", "sim-badge", "sim-checks"]);
+        apart(&format!("failed, {size:?}"), &ctx, view, &frames, &["sim-position", "sim-cube", "sim-play", "sim-badge", "sim-checks"]);
     }
     // The least room for the cards. A part at an A index has one more row in
     // the card of the tool, more words under the playhead, and a note of the
@@ -209,7 +214,7 @@ fn no_card_lies_on_another_from_the_least_size_of_the_window_up() {
     let result = window.model().expect("done").verdict().to_owned();
     for size in sizes {
         let (view, frames) = cards(&ctx, &mut window, size);
-        apart(&format!("turned, {size:?}"), &ctx, view, &frames, &["sim-position", "sim-eye", "sim-play", "sim-badge", "sim-notes", "sim-checks"]);
+        apart(&format!("turned, {size:?}"), &ctx, view, &frames, &["sim-position", "sim-cube", "sim-play", "sim-badge", "sim-notes", "sim-checks"]);
         let painted = texts(&ctx, &mut window, size);
         // The last text that starts with `head`: the card of the findings comes after the result button.
         let text = |head: &str| painted.iter().rev().find(|(t, ..)| t.starts_with(head)).unwrap_or_else(|| panic!("{size:?}: {head:?} is not painted: {painted:?}"));
@@ -249,7 +254,7 @@ fn a_head_that_is_higher_than_its_room_scrolls_and_the_card_keeps_its_place() {
             // The card of the findings has its least height, and no room is left for it under the card of the tool.
             break;
         }
-        apart(&format!("{size:?}"), &ctx, view, &frames, &["sim-position", "sim-eye", "sim-play", "sim-badge", "sim-checks"]);
+        apart(&format!("{size:?}"), &ctx, view, &frames, &["sim-position", "sim-cube", "sim-play", "sim-badge", "sim-checks"]);
         let painted = texts(&ctx, &mut window, size);
         match painted.iter().find(|(t, ..)| t.starts_with(MORE)) {
             Some((_, at, shown)) if at == shown => whole += 1,
@@ -267,6 +272,43 @@ fn a_head_that_is_higher_than_its_room_scrolls_and_the_card_keeps_its_place() {
 }
 
 #[test]
+fn notes_that_are_higher_than_their_room_scroll_and_the_card_keeps_its_place() {
+    // Two notes that stay: the path of this long program does not show each move, and the machine does not pose with the part at an A index.
+    let long = TWO_SLOTS.to_owned() + &"G2 I-4. J0. F600.\n".repeat(130);
+    let mut a = args(&tmp("cards-notes.nc", &program(&long)), TOOLS);
+    a.indexed_a = Some(camcraft_gcode::IndexedA { reversed: false });
+    let (ctx, mut window) = open(load(&a).expect("the inputs are good"));
+    look::install(&ctx);
+    drawn(&ctx, &mut window, 0);
+    for _ in 0..5 {
+        button(&ctx, &mut window, "Step forward");
+    }
+    drawn(&ctx, &mut window, 5);
+    // How often the last note shows in full, and how often a part of it only, or none of it:
+    // from the least size down, to a window that is lower than the program makes it.
+    let (mut whole, mut scrolled) = (0, 0);
+    for low in 0..120_u16 {
+        let size = egui::vec2(LEAST_SIZE[0], LEAST_SIZE[1] - 2.0 * f32::from(low));
+        let (view, _) = cards(&ctx, &mut window, size);
+        let (notes, cube) = (card_of(&ctx, "sim-notes"), card_of(&ctx, "sim-cube"));
+        let under = card_of(&ctx, "sim-badge").top().min(card_of(&ctx, "sim-play").top());
+        // The turn ends where no room for a note is left between the view cube and the cards under it.
+        if under - cube.bottom() < 60.0 {
+            break;
+        }
+        // The card is in its room: under the view cube, and over the result button and the card of the playhead.
+        assert!(view.contains_rect(notes) && notes.top() > cube.bottom() && notes.bottom() < under, "{size:?}: the notes at {notes:?}, the cube at {cube:?}, the next card at {under}");
+        let painted = texts(&ctx, &mut window, size);
+        // The first note is at the top of the card. The last one gives way.
+        let first = painted.iter().find(|(t, ..)| t.starts_with("The path shows the moves")).unwrap_or_else(|| panic!("{size:?}: the first note is not painted")).2;
+        assert!(first.is_positive() && notes.contains_rect(first) && first.top() - notes.top() < 12.0, "{size:?}: {first:?} in {notes:?}");
+        let in_full = painted.iter().any(|(t, at, shown)| t.starts_with("The machine does not pose here") && at == shown);
+        *(if in_full { &mut whole } else { &mut scrolled }) += 1;
+    }
+    assert!(whole > 0 && scrolled > 0, "the notes show in full at {whole} heights, and scroll at {scrolled}");
+}
+
+#[test]
 fn the_open_findings_do_not_lie_on_the_card_of_the_playhead_at_any_width() {
     let (ctx, mut window) = open(loaded("cards-widths.nc", ""));
     look::install(&ctx);
@@ -277,7 +319,7 @@ fn the_open_findings_do_not_lie_on_the_card_of_the_playhead_at_any_width() {
     for step in 0..46_u16 {
         let size = egui::vec2(1000.0 + 20.0 * f32::from(step), 800.0);
         let (view, frames) = cards(&ctx, &mut window, size);
-        apart(&format!("{size:?}"), &ctx, view, &frames, &["sim-position", "sim-eye", "sim-play", "sim-badge", "sim-checks"]);
+        apart(&format!("{size:?}"), &ctx, view, &frames, &["sim-position", "sim-cube", "sim-play", "sim-badge", "sim-checks"]);
         let (result, play) = (card_of(&ctx, "sim-badge"), card_of(&ctx, "sim-play"));
         if (result.bottom() - play.bottom()).abs() < 1.0 {
             beside += 1;

@@ -3,17 +3,17 @@
 //! the line. Only the visible rows are laid out.
 //! Provenance: our own listing over egui's virtual scroll area.
 
-use egui::{Align, Align2, Id, Label, Layout, RichText, Role, ScrollArea, Sense, TextStyle, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Id, Role, ScrollArea, Sense, TextStyle, Ui, WidgetInfo, pos2, vec2};
 
-use super::{View, cut, file_of, ink, on_row, scrolled, weak};
+use super::{View, cut, ink, on_row, scrolled, weak};
 use crate::playback::Playback;
 use crate::viewer::Model;
 
 /// The most characters shown of one line.
 const SHOWN: usize = 500;
 
-/// What the listing is, the line of the playhead, and the file.
-fn head(ui: &mut Ui, path: &str, model: &Model, played: Option<usize>) {
+/// What the listing is, and the line of the playhead. The top bar names the file.
+fn head(ui: &mut Ui, model: &Model, played: Option<usize>) {
     let total = model.lines().len();
     let lines = match played {
         Some(line) => format!("line {line} of {total}"),
@@ -23,20 +23,13 @@ fn head(ui: &mut Ui, path: &str, model: &Model, played: Option<usize>) {
     ui.horizontal(|ui| {
         ui.strong("G-code");
         ui.colored_label(dim, lines);
-        // The file takes the room that is left, at the right. egui has a
-        // text of its own for a name that it cut, the name in full. It comes
-        // before each other text, and a screen reader then gets it in the
-        // place of the path. The path has the name, so that text is off.
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add(Label::new(RichText::new(file_of(path)).color(dim)).truncate().show_tooltip_when_elided(false)).on_hover_text(path);
-        });
     });
     ui.separator();
 }
 
-pub(super) fn show(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
+pub(super) fn show(ui: &mut Ui, model: &mut Model, view: &mut View) {
     let played = model.playback().and_then(Result::ok).and_then(Playback::line);
-    head(ui, path, model, played);
+    head(ui, model, played);
     let font = TextStyle::Monospace.resolve(ui.style());
     let (row_h, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
     let rows = model.lines().len();

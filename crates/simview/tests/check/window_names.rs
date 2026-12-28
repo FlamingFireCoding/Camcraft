@@ -1,6 +1,7 @@
 //! #9456: what a screen reader gets of the window, in a plain egui context:
-//! the role, the name and the state of each control of the 3D view, of
-//! each name of the status bar and of a line of the listing. Run with
+//! the role, the name and the state of each control of the top bar, of the
+//! ribbon and of the 3D view, of each name of the status bar and of a line
+//! of the listing. Run with
 //! `cargo test -p camcraft-simview --features window`.
 //!
 //! Gate map: covers camcraft-simview src/window.rs and src/window.
@@ -37,14 +38,29 @@ fn each_control_of_the_view_and_each_name_of_the_bar_has_a_role_and_a_name() {
     const RESULT: &str = "result: NOT JUDGED (each check that did not run is named in the list) 0 FAIL, 1 NOT JUDGED.";
     const TURN: &str = "Show or hide the findings of the check";
     const SPEED: &str = "Speed of the playback";
+    const CUBE: &str = "Click a face to look at it. Drag to turn the eye. The arrow keys turn the eye to the next face, and the Enter key looks at the nearest face.";
+    const KEY: &str = "The path shows where the tool goes. It is not a result of the check.";
     let (on, off) = (Some(Toggled::True), Some(Toggled::False));
     let (ctx, mut window) = open(loaded("names-roles.nc", ""));
     let all = nodes(&ctx, &mut window);
     let closed = format!("{RESULT} Show findings");
     for want in [
+        // The top bar: the program, and the file with its path.
+        (Role::Label, "CamCraft Simulator", None, ""),
+        (Role::Label, "part.nc", None, "part.nc"),
+        // The ribbon: three switches with their state, a button, the names of
+        // the groups, and the key to the lines of the path in words.
+        (Role::Button, "Toolpath", on, "Show or hide the path of the tool"),
+        (Role::Button, "Machine", on, "Show or hide the machine"),
+        (Role::Button, "Findings", off, TURN),
+        (Role::Button, "Fit view", None, "Fit the eye to the stock"),
+        (Role::Label, "Show", None, ""),
+        (Role::Label, "View", None, ""),
+        (Role::Label, "Path lines", None, ""),
+        (Role::Label, "A whole line of the path is a feed. A dashed line is a rapid.", None, KEY),
         (Role::Image, "3D picture of the stock", None, ""),
-        (Role::Button, "Fit view", None, ""),
-        (Role::CheckBox, "Machine", on, ""),
+        // The view cube names the faces that the eye has, the nearest first.
+        (Role::Button, "View cube: the eye looks at Front, Top, Left", None, CUBE),
         (Role::Button, "Play", None, ""),
         (Role::Button, "Step back", None, ""),
         (Role::Button, "Step forward", None, ""),
@@ -69,12 +85,18 @@ fn each_control_of_the_view_and_each_name_of_the_bar_has_a_role_and_a_name() {
         let (role, name, state, about) = want;
         assert!(all.contains(&(role, name.to_owned(), state, about.to_owned())), "{want:?} is not in {all:#?}");
     }
-    // With the findings open the button says so, and each finding is a button.
+    // With the findings open the button says so, and so does the switch of
+    // the ribbon. Each finding is a button.
     button(&ctx, &mut window, "Show findings");
     button(&ctx, &mut window, "Machine");
+    button(&ctx, &mut window, "Toolpath");
     let all = nodes(&ctx, &mut window);
     assert!(all.contains(&(Role::Button, format!("{RESULT} Hide findings"), on, TURN.to_owned())), "{all:#?}");
-    assert!(all.contains(&(Role::CheckBox, "Machine".to_owned(), off, String::new())), "{all:#?}");
+    for (name, state, about) in [("Findings", on, TURN), ("Machine", off, "Show or hide the machine"), ("Toolpath", off, "Show or hide the path of the tool")] {
+        assert!(all.contains(&(Role::Button, name.to_owned(), state, about.to_owned())), "{name}: {all:#?}");
+    }
+    // With the path off there is no key to its lines.
+    assert!(!all.iter().any(|(_, name, ..)| name.starts_with("A whole line of the path")), "{all:#?}");
     let first = &window.model().expect("done").findings()[window.drawn_findings().start];
     let (kind, message) = (first.kind.label().trim_end(), first.message.split_whitespace().collect::<Vec<_>>().join(" "));
     let row = |(role, name, state, _): &Node| *role == Role::Button && name.starts_with(kind) && name.ends_with(&message) && *state == off;
@@ -84,8 +106,9 @@ fn each_control_of_the_view_and_each_name_of_the_bar_has_a_role_and_a_name() {
 #[test]
 fn a_name_that_is_cut_says_what_it_is_and_the_findings_name_the_file() {
     // The machine file of the tests under a name of 184 characters, and the
-    // program in a folder, under a name that the head of the listing cuts.
-    let machine_name = "long-machine-name-".repeat(10) + ".mch";
+    // program in a folder, under a name that the top bar cuts. The file has
+    // a name of its own: the tests of the layout write one at the same time.
+    let machine_name = "name-of-a-machine-".repeat(10) + ".mch";
     let machine = std::fs::read_to_string(tree_mch()).expect("the machine file");
     let mut a = args(&tmp("names-long.nc", &program("")), TOOLS);
     a.machine = Some(tmp(&machine_name, &machine));

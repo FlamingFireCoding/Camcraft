@@ -111,3 +111,119 @@ slices; each slice adds its choices here.
   egui has a text of its own for a cut name. It comes before each other
   text, and a screen reader would get it in the place of what the name is.
   So it is off, here and in the head of the listing.
+
+## Slice 3: the top bar, the ribbon, the view cube and the path
+
+- **The top bar** has the ground and the ink of an app bar of the palette.
+  It shows the name of the program and the file that the window shows: the
+  name of the file, cut where it is too long, and the pointer shows the
+  path. The file name moved here from the head of the listing. The bar is
+  there also while the check runs and when it did not run. It shows no
+  result: the check has it.
+- **The ribbon** is under the top bar, on the fill of a panel. A button has
+  an icon over its name, and the buttons are in named groups: "Show"
+  (Toolpath, Machine, Findings) and "View" (Fit view). A switch that is on
+  has the ground and the ink of a selection, the pair that a selected row
+  has, so its text reads at 4.5:1. The state is in the role of the button
+  for a screen reader also. A switch shows its new state in the frame of
+  the click, and so does what it turns on or off: the user waits for no
+  later frame.
+- **A switch that is on has a frame.** The ground of a selection reads at
+  about 1.2:1 on the ribbon in the light theme and at about 1.5:1 in the
+  dark theme, so the ground alone does not show the state. The frame is 1
+  point wide, in the ink of the selection, and it reads at 3:1 or more on
+  the ribbon and on the ground of the switch (WCAG 2.1, success criterion
+  1.4.11). The frame of the focus is 2 points inside the edge of the
+  button, so a gap of 1 point is between the two frames: a switch with
+  the focus shows its state also.
+- **A click on the switch of the findings has the last word.** A finding
+  that is selected opens the findings at its row. In a view with no room
+  for a card the finding waits for the card. A click on the switch then
+  closes the findings, and the finding does not open them again.
+- **A key to the lines of the path** is the last group of the ribbon, "Path
+  lines": a sample of a feed and a sample of a rapid in the pens of the
+  path, each with its name. The feed line is green in each result of the
+  check, so the key says what the two lines are, and the text under the
+  pointer says that the path is not a result of the check. A screen reader
+  gets the two in words. The key is there while the path is shown.
+- **No ribbon without a 3D view.** While the check runs, when it did not
+  run, and for a program with no 3D playback, the ribbon is not shown: each
+  of its buttons changes the view. A machine that is not drawn has no
+  switch, as before.
+- **The switch of the findings and the result button are one state.** The
+  result button stays in the view: it is the result, in words and in its
+  colour. "Fit view" and the switch of the machine moved from the card of
+  the eye to the ribbon.
+- **Our own line icons.** An icon is a small set of lines in a box of 24 by
+  24, in the source of the ribbon: a path that goes up and down, a column
+  over a table, the rows of a list, the corners of a frame. Slice 1 installs
+  no icon table of SolidCraft, and this slice does not change that.
+- **The view cube** takes the place of the card of the eye. It stands in
+  the eye as the work frame does, with Z up: "Front" is the face to -Y and
+  "Right" is the face to +X. A click on a face looks at that face, a drag
+  turns the eye, and the arrow keys turn the eye to the next face. The
+  space bar and the Enter key have no place on the cube: they look at the
+  face that is turned most to the eye, so the cube is a button for the keys
+  also. "Top" and "Bottom" have X to the right. The eye stops short of
+  straight down, where an orbit stops also. The cube turns the eye only:
+  the point that the eye looks at and the distance do not change. A face
+  has its name when it is turned to the eye enough for the name to read,
+  and only where the name is on the face in full: the part of a name
+  beside its face would be on the ground of the cube, where its ink does
+  not read. A screen reader gets the names of the faces that the eye has,
+  the nearest first. The cube shows the new eye in the frame that turns
+  it, and asks for the next frame, which gives the picture that eye. The
+  cube is a parallel projection, and the picture has perspective.
+- **The path of the tool** is drawn over the picture and under the tool,
+  from the eye of the picture. A feed is a whole line and a rapid is a
+  dashed line, so the kind of a move does not depend on a colour alone. The
+  two colours are those of CamCraft's toolpath on a dark ground, in the two
+  themes: each line has a dark line under it, as the outline of the tool
+  and the edges of the machine have. The dark line is wider than its line
+  by 1.5 points or more. The dark line under a rapid is dashed
+  as the rapid is, so a rapid is a dashed line on a light ground also. A
+  colour names a kind of move. No colour of the view means good or bad.
+- **Each line reads at 3:1 or more on the dark line under it** (WCAG 2.1,
+  success criterion 1.4.11), at each stage, for a feed and for a rapid, on
+  the ground of the view in each theme, on the lightest grey of the stock
+  and on white. So each line has its full colour: a faint line of a move to
+  come did not read on a light ground.
+- **Three stages by whole moves, by the width of the line.** A move to come
+  has a line of 1 point, a move that is done has a line of 2 points, and
+  the move at the playhead has a line of 3 points. The move at the playhead
+  is not cut in two at the tool. A move with no length has no line.
+- **The path is on the part as it stands at the playhead.** A move that was
+  made at another A index turns with the part, as the cut that it made
+  does.
+- **At most 6000 chords.** An arc has one chord for each 7.5 degrees. A
+  program with more chords shows the moves about the playhead, half of them
+  before it and half after it, and the card of notes says which moves they
+  are. The lines are cut at the edge of the view. A path with very many
+  dashes has longer dashes. The path is made again only when the move of
+  the playhead, the eye or the place of the view changes. The playback
+  counts the paths that it makes, so a test holds that a window at rest
+  makes none.
+- **The path judges nothing.** It shows where the tool goes. The tool and
+  its path show through the stock, and the status bar says so.
+- **The Tab key** reaches the ribbon first, then the view and its cube, then
+  the cards, then the listing.
+- **The least size** of the window is 760 by 640 points. A screen of 1920
+  by 1080 pixels at a scale of 150 % has 1280 by 720 points, and a window
+  that fills it has about 640 points of height under its title bar and
+  over the task bar. From this size up no card of the view lies on
+  another, also with the top bar (36 points) and the ribbon (72 points)
+  over the view. A lower window has less room than the cards need: the
+  card of the findings then lies on the card of the tool, as slice 2 has it
+  below its least size.
+- **The notes of the view scroll** where they are higher than their room.
+  Their card stays under the view cube, and over the result button and the
+  card of the playhead. One row of the notes shows at the least. At the
+  least size of the window the notes of today have room.
+- **The text under the pointer is for the pointer.** The keys of the view
+  cube, what a switch does and the path of the file are also what a screen
+  reader gets of each control. egui shows no such text for the focus of
+  the keys alone. A place that shows it for a user of the keys who sees
+  the window is not in this slice.
+- **Not in this slice:** a switch for the rapids alone, a click on the path
+  that moves the playhead, and a setting for the colours. The tool list is
+  slice 4.

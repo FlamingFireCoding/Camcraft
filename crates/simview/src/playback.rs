@@ -13,6 +13,7 @@ use crate::play_seed::PlaySeed;
 mod camera;
 mod engine;
 mod machine;
+mod path;
 mod readout;
 mod render;
 mod transport;
@@ -20,6 +21,7 @@ mod turn;
 pub use camera::Camera;
 pub use engine::Engine;
 pub use machine::{Edge, MAX_EDGES, MeshEdge, Rig, feature_edges};
+pub use path::{PATH_CHORDS, Path, Run, Stage};
 pub use readout::{Motion, Readout, Said};
 pub use render::{Picture, Shot, Tracer, trace};
 pub use transport::{FACTORS, SPEED, Transport};
@@ -110,6 +112,8 @@ pub struct Playback {
     machine_at: std::cell::RefCell<Option<PosedMachine>>,
     /// How often the machine was posed; tests read it.
     poses: std::cell::Cell<u32>,
+    /// How often the path of the tool was made (`path`); tests read it.
+    paths: std::cell::Cell<u32>,
 }
 
 fn length(mv: &Move) -> f64 {
@@ -171,6 +175,7 @@ impl Playback {
             machine,
             machine_at: std::cell::RefCell::new(None),
             poses: std::cell::Cell::new(0),
+            paths: std::cell::Cell::new(0),
         }
     }
 

@@ -1,6 +1,6 @@
-//! #9456: the layout of the window, in a plain egui context: the 3D view in
-//! the middle with its cards over it, the listing at its right, and the
-//! status bar below. Run with
+//! #9456: the layout of the window, in a plain egui context: the top bar and
+//! the ribbon, the 3D view in the middle with its cards over it, the listing
+//! at its right, and the status bar below. Run with
 //! `cargo test -p camcraft-simview --features window`.
 //!
 //! Gate map: covers camcraft-simview src/window.rs and src/window.
@@ -42,17 +42,17 @@ fn the_view_is_the_large_middle_with_the_listing_at_its_right_and_the_status_bar
     let (ctx, mut window) = open(loaded("layout-view.nc", ""));
     frame(&ctx, &mut window, Vec::new());
     let view = view(&ctx);
-    // From the left and the upper edge of the window, and most of it each way.
-    assert!(view.left() == 0.0 && view.top() == 0.0, "{view:?}");
-    assert!(view.width() > 0.6 * 1100.0 && view.height() > 0.85 * 750.0, "{view:?}");
+    // From the left edge of the window and from the lower edge of the ribbon, and most of the window each way.
+    assert!(view.left() == 0.0 && view.top() == 36.0 + 72.0, "{view:?}");
+    assert!(view.width() > 0.6 * 1100.0 && view.height() > 0.8 * 750.0, "{view:?}");
     let line = ctx.read_response(Id::unique(("sim-line", 1_usize))).expect("the listing").rect;
     let head = place(&ctx, &mut window, "G-code");
     assert!(line.left() >= view.right() && head.left() >= view.right() && head.bottom() <= line.top(), "{view:?} {head:?} {line:?}");
-    // The head of the listing has the line of the playhead and the file.
-    for want in ["line 8 of 15", "part.nc"] {
-        let at = place(&ctx, &mut window, want);
-        assert!(at.left() >= view.right() && at.bottom() <= line.top(), "{want:?} {at:?}");
-    }
+    // The head of the listing has the line of the playhead, under the ribbon. The top bar has the file.
+    let at = place(&ctx, &mut window, "line 8 of 15");
+    assert!(at.left() >= view.right() && at.top() >= view.top() && at.bottom() <= line.top(), "{at:?}");
+    let file = place(&ctx, &mut window, "part.nc");
+    assert!(file.bottom() <= 36.0 && file.right() < view.right(), "{file:?}");
     // The status bar is under the two, as wide as the window.
     let said = starts(&ctx, &mut window, "Material only, not a check.");
     let unit = place(&ctx, &mut window, "mm");
@@ -104,17 +104,17 @@ fn the_cards_stand_over_the_view_and_inside_it() {
     frame(&ctx, &mut window, Vec::new());
     let view = view(&ctx);
     let (mid, low) = (view.center().x, view.center().y);
-    // The tool at the upper left, the eye at the upper right, the playhead in the middle of the lower edge.
+    // The tool at the upper left, the view cube at the upper right, the playhead in the middle of the lower edge.
     let tool = starts(&ctx, &mut window, "X ");
-    let fit = place(&ctx, &mut window, "Fit view");
+    let cube = ctx.read_response(Id::unique("sim-cube")).expect("the view cube").rect;
     let (play, speed) = (place(&ctx, &mut window, "Play"), place(&ctx, &mut window, "x64"));
     let here = place(&ctx, &mut window, "Move 1 of 5, line 8");
     let result = place(&ctx, &mut window, "result: NOT JUDGED");
-    for (name, at) in [("tool", tool), ("fit", fit), ("play", play), ("speed", speed), ("here", here), ("result", result)] {
+    for (name, at) in [("tool", tool), ("cube", cube), ("play", play), ("speed", speed), ("here", here), ("result", result)] {
         assert!(view.shrink(8.0).contains_rect(at), "{name} {at:?} is not inside {view:?}");
     }
     assert!(tool.right() < mid && tool.bottom() < low, "{tool:?}");
-    assert!(fit.left() > mid && fit.bottom() < low, "{fit:?}");
+    assert!(cube.left() > mid && cube.bottom() < low && (view.right() - cube.right() - 8.0).abs() < 0.5, "{cube:?}");
     assert!(play.left() < mid && speed.right() > mid && play.top() > low && here.top() > play.bottom(), "{play:?} {speed:?} {here:?}");
     assert!(((play.left() - view.left()) - (view.right() - speed.right())).abs() < 30.0, "in the middle: {play:?} {speed:?}");
     // The result is at the left, and no card lies on another.
@@ -200,7 +200,7 @@ fn a_failed_check_has_its_findings_open_in_the_first_frame_that_shows_the_result
     let model = loaded("layout-first.nc", "G0 Z10.\nG0 X350.\n");
     let mut window = Window::new("part.nc".to_owned(), Job::spawn(move || Ok(model)));
     let ctx = egui::Context::default();
-    // A window at rest is not drawn again: the first frame is what the user sees.
+    // The first frame that shows the result has the findings: the user waits for no later frame.
     let first = (0..2000).find_map(|_| {
         let painted = words(&ctx, &mut window);
         if !painted.contains("result: FAILED\n") {
@@ -320,8 +320,9 @@ fn a_long_file_name_in_the_status_bar_is_cut_and_leaves_room_for_the_sentences()
 fn a_view_with_no_room_for_a_card_has_the_picture_alone() {
     let (ctx, mut window) = open(loaded("layout-small.nc", ""));
     // Narrow: the listing keeps its least width, and under 200 points are left
-    // for the view. Low: the view is wide, and under 160 points high inside its edge.
-    for (size, narrow) in [(egui::vec2(420.0, 300.0), true), (egui::vec2(1100.0, 180.0), false)] {
+    // for the view. Low: the view is wide, and under 160 points high inside its
+    // edge. The top bar and the ribbon take 108 points of each height.
+    for (size, narrow) in [(egui::vec2(420.0, 408.0), true), (egui::vec2(1100.0, 288.0), false)] {
         let mut painted = Vec::new();
         for _ in 0..4 {
             painted = frame_in(&ctx, &mut window, size, Vec::new());
@@ -330,11 +331,12 @@ fn a_view_with_no_room_for_a_card_has_the_picture_alone() {
         let small = if narrow { at.width() < 200.0 && at.height() > 176.0 } else { at.width() > 216.0 && at.height() < 176.0 };
         assert!(small && at.width() > 100.0 && at.height() > 100.0, "{size:?}: {at:?}");
         let has = |head: &str| painted.iter().any(|(t, _)| t.starts_with(head));
-        for card in ["X ", "Fit view", "Play", "Move 1 of 5", "result:"] {
+        for card in ["X ", "Play", "Move 1 of 5", "result:", "Front", "Top"] {
             assert!(!has(card), "{size:?}: {card:?} is painted: {painted:?}");
         }
-        // The listing and the status bar stay.
-        assert!(has("G-code") && has("Material only, not a check."), "{size:?}: {painted:?}");
+        assert!(ctx.read_response(Id::unique("sim-cube")).is_none(), "{size:?}: the view cube is drawn");
+        // The top bar, the ribbon, the listing and the status bar stay.
+        assert!(has("CamCraft Simulator") && has("Fit view") && has("G-code") && has("Material only, not a check."), "{size:?}: {painted:?}");
     }
     // With room again, the cards are back.
     let painted = words(&ctx, &mut window);
@@ -342,7 +344,7 @@ fn a_view_with_no_room_for_a_card_has_the_picture_alone() {
 }
 
 #[test]
-fn the_tab_key_reaches_the_view_and_its_controls_before_the_lines_of_the_program() {
+fn the_tab_key_reaches_the_ribbon_the_view_and_its_controls_before_the_lines_of_the_program() {
     let (ctx, mut window) = open(loaded("layout-tab.nc", ""));
     let first_line = Id::unique(("sim-line", 1_usize));
     let mut before = Vec::new();
@@ -355,7 +357,10 @@ fn the_tab_key_reaches_the_view_and_its_controls_before_the_lines_of_the_program
         }
     }
     assert_eq!(ctx.memory(|m| m.focused()), Some(first_line), "the listing is reached: {before:?}");
-    // The view, then Fit view, Machine, Play, the two steps, the slider, the four speeds and the result.
-    assert_eq!(before.first(), Some(&Id::unique("sim-picture")), "{before:?}");
-    assert_eq!(before.len(), 12, "{before:?}");
+    // The four buttons of the ribbon, then the view and its cube.
+    let ribbon = ["Toolpath", "Machine", "Findings", "Fit view"].map(|name| Id::unique(("sim-ribbon", name)));
+    assert_eq!(before[..4], ribbon, "{before:?}");
+    assert_eq!(before[4..6], [Id::unique("sim-picture"), Id::unique("sim-cube")], "{before:?}");
+    // Then Play, the two steps, the slider, the four speeds and the result.
+    assert_eq!(before.len(), 15, "{before:?}");
 }

@@ -1,14 +1,15 @@
-//! The cards over the 3D view (#9456): where the tool is, the eye, the
-//! playhead, the notes of the view, and the result of the check with its
-//! findings. Each card takes the pointer, so that a drag or a scroll on it
-//! does not turn the eye.
+//! The cards over the 3D view (#9456): where the tool is, the playhead, the
+//! notes of the view, and the result of the check with its findings, and
+//! the place of the view cube. Each card takes the pointer, so that a drag
+//! or a scroll on it does not turn the eye. The notes and the findings
+//! scroll where they are higher than their room.
 //! Provenance: our own layout over egui's child UIs and frames.
 
 use egui::text::LayoutJob;
 use egui::{Align, Button, Direction, Id, Layout, Margin, Rect, RichText, Role, Sense, Stroke, StrokeKind, TextFormat, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
-use super::super::{Kind, View, file_of, findings, ink, result_kind, weak};
-use super::{Notes, Scene};
+use super::super::{View, file_of, findings, ink, result_kind, weak};
+use super::{Notes, cube};
 use crate::playback::{FACTORS, Motion, Playback, SPEED};
 use crate::viewer::Model;
 
@@ -70,25 +71,15 @@ pub(super) fn show(ui: &mut Ui, area: Rect, path: &str, model: &mut Model, view:
         // A view this small has no room for a card.
         return;
     }
-    if view.to_finding.is_some() {
-        // A click on a marked line selected a finding: show it.
-        view.checks = Some(true);
-    }
     let Some(playback) = model.playback_mut() else { return };
     // The cards of the left side are the tool, the checks and the result
-    // button. Those of the right side are the eye and the notes.
+    // button. At the right side are the view cube and the notes.
     let tool = position(ui, room, playback);
-    let fit = eye(ui, room, playback, &mut view.scene);
-    let play = transport(ui, room, playback);
-    if view.checks.is_none() {
-        // At the start, a failed check shows its findings at the first
-        // failure. Each other result leaves the view free: the button has it.
-        let failed = result_kind(model) == Kind::Fail;
-        view.checks = Some(failed);
-        if failed {
-            view.to_finding = model.findings().iter().position(|f| f.kind == Kind::Fail);
-        }
+    let fit = Rect::from_min_size(pos2(room.right() - cube::SIZE, room.top()), vec2(cube::SIZE, cube::SIZE));
+    if let Some(camera) = view.scene.camera.as_mut() {
+        cube::show(ui, fit, camera);
     }
+    let play = transport(ui, room, playback);
     let open = view.checks == Some(true);
     let (result, clicked) = badge(ui, room, play, model, open);
     if clicked {
@@ -96,15 +87,22 @@ pub(super) fn show(ui: &mut Ui, area: Rect, path: &str, model: &mut Model, view:
         ui.ctx().request_repaint();
     }
     if !notes.is_empty() {
-        // Under the card of the eye, in the width that the left side leaves,
-        // and over the card of the playhead.
+        // Under the view cube, in the width that the left side leaves, and
+        // over the card of the playhead.
         let width = (room.width() - GAP - CHECKS_W.max(result.width())).clamp(NOTES_MIN.min(room.width()), NOTES_W);
         let max = Rect::from_min_max(pos2(room.right() - width, fit.bottom() + GAP), pos2(room.right(), result.top().min(play.top()) - GAP));
         card(ui, "sim-notes", max, Layout::top_down(Align::Min), |ui| {
             ui.set_min_width(ui.available_width());
-            for (colour, text) in notes {
-                ui.label(RichText::new(text).small().color(*colour));
-            }
+            // Notes that are higher than their room scroll: the card does not
+            // go down over the result button or the card of the playhead. An
+            // area that scrolls is not higher than the room of its card. One
+            // row shows at the least; egui's own least height is more than a low room.
+            let row = ui.text_style_height(&TextStyle::Small);
+            egui::ScrollArea::vertical().id_salt("sim-notes-scroll").min_scrolled_height(row).auto_shrink([false, true]).show(ui, |ui| {
+                for (colour, text) in notes {
+                    ui.label(RichText::new(text).small().color(*colour));
+                }
+            });
         });
     }
     if open {
@@ -113,7 +111,7 @@ pub(super) fn show(ui: &mut Ui, area: Rect, path: &str, model: &mut Model, view:
         let max = Rect::from_min_max(pos2(room.left(), top), pos2(room.left() + CHECKS_W.min(room.width()), result.top() - GAP));
         card(ui, "sim-checks", max, Layout::bottom_up(Align::Min), |ui| {
             ui.set_min_width(ui.available_width());
-            // The head of the listing has the path: the card names the file.
+            // The top bar has the path, under the pointer: the card names the file.
             findings::card(ui, &file_of(path), model, view);
         });
     }
@@ -159,23 +157,6 @@ fn position(ui: &mut Ui, room: Rect, playback: &Playback) -> Rect {
             job.append(&value, 0.0, TextFormat::simple(font.clone(), plain));
             ui.label(job).on_hover_text(about);
         }
-    })
-}
-
-/// The card of the eye: fit it, and show the machine or not.
-fn eye(ui: &mut Ui, room: Rect, playback: &Playback, scene: &mut Scene) -> Rect {
-    card(ui, "sim-eye", room, Layout::top_down(Align::Max), |ui| {
-        // The row runs from the right, as the card does.
-        ui.horizontal(|ui| {
-            if ui.button("Fit view").clicked() {
-                scene.camera = None;
-            }
-            if playback.machine().is_ok() {
-                let mut shown = !scene.no_machine;
-                ui.checkbox(&mut shown, "Machine");
-                scene.no_machine = !shown;
-            }
-        });
     })
 }
 

@@ -1,6 +1,6 @@
 //! The window of `camcraft-sim` (#2587, feature `window`), in the layout of
-//! #9456: the 3D view in the middle with its cards over it, the NC program
-//! at the right, and the status bar below.
+//! #9456: the top bar and the ribbon, the 3D view in the middle with its
+//! cards over it, the NC program at the right, and the status bar below.
 //! Provenance: our own layout over egui's panels and virtual scroll area.
 
 use std::ops::Range;
@@ -15,12 +15,16 @@ use crate::{EXIT_BAD_INPUT, EXIT_FAILED, EXIT_NOT_JUDGED};
 mod findings;
 pub mod look;
 mod program;
+mod ribbon;
 mod scene;
 mod status;
+mod top;
 
 use look::ink;
 /// The colours of the machine's edges: the spindle side, the work side.
 pub use scene::{HEAD as MACHINE_HEAD, WORK as MACHINE_WORK};
+/// The line of a move of the path of the tool: a rapid or a feed, at its stage.
+pub use scene::path_pen;
 
 pub struct Window {
     path: String,
@@ -50,9 +54,11 @@ struct View {
 /// The least width of the 3D view, and of the listing at its side.
 const VIEW_MIN: f32 = 520.0;
 const SIDE_MIN: f32 = 240.0;
-/// The least size of the window, in points. From this size up, no card of
-/// the 3D view lies on another.
-pub const LEAST_SIZE: [f32; 2] = [760.0, 560.0];
+/// The least size of the window, in points. A screen of 1280 by 720 points,
+/// which 1920 by 1080 pixels are at a scale of 150 %, has 640 points for a
+/// window that fills it, under its title bar and over the task bar. From
+/// this size up, no card of the 3D view lies on another.
+pub const LEAST_SIZE: [f32; 2] = [760.0, 640.0];
 
 impl Window {
     #[must_use]
@@ -115,6 +121,8 @@ impl Window {
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
+        // Also while the check runs and when it did not run: the bar has no result.
+        top::show(ui, &self.path);
         match self.job.poll() {
             State::Running => {
                 egui::CentralPanel::default().show(ui, |ui| {
@@ -162,6 +170,12 @@ fn checked(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
         ui.ctx().request_repaint();
     }
     status::show(ui, model);
+    let played = matches!(model.playback(), Some(Ok(_)));
+    if played {
+        // Before the ribbon, whose switch of the findings shows this state.
+        open_findings(model, view);
+        ribbon::show(ui, model, view);
+    }
     let all = ui.available_rect_before_wrap();
     // The ground under the two panes. The view has the room that the listing
     // left at the last draw: while the edge of the listing is dragged, a
@@ -175,7 +189,7 @@ fn checked(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
     let middle = all.with_max_x(all.right() - side);
     let mut pane = ui.new_child(UiBuilder::new().id_salt("sim-middle").max_rect(middle));
     pane.set_clip_rect(middle.intersect(ui.clip_rect()));
-    if matches!(model.playback(), Some(Ok(_))) {
+    if played {
         scene::show(&mut pane, path, model, view);
     } else {
         // No picture: the findings take its place, in full.
@@ -190,9 +204,26 @@ fn checked(ui: &mut Ui, path: &str, model: &mut Model, view: &mut View) {
     let listing = egui::Panel::right("sim-program").default_size(side).min_size(SIDE_MIN).max_size(most).resizable(true);
     let shown = listing.show(ui, |ui| {
         follow(model, view);
-        program::show(ui, path, model, view);
+        program::show(ui, model, view);
     });
     view.side = Some(shown.response.rect.width());
+}
+
+/// Whether the card of the findings is open over the 3D view. A finding that
+/// was selected opens it. At the start, a failed check shows its findings at
+/// the first failure; each other result leaves the view free, and the result
+/// button has it.
+fn open_findings(model: &Model, view: &mut View) {
+    if view.to_finding.is_some() {
+        view.checks = Some(true);
+    }
+    if view.checks.is_none() {
+        let failed = result_kind(model) == Kind::Fail;
+        view.checks = Some(failed);
+        if failed {
+            view.to_finding = model.findings().iter().position(|f| f.kind == Kind::Fail);
+        }
+    }
 }
 
 /// Bring the playhead's line into view when it changes, unless it is there.

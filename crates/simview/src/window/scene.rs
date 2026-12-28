@@ -1,6 +1,7 @@
 //! The 3D view of the window (#2587, #9456): the picture of the cut stock
-//! with the tool drawn over it, under the cards of `cards`. It shows
-//! material, so it has no colour that means good or bad.
+//! with the path of the tool and the tool drawn over it, under the cards of
+//! `cards` and the view cube. It shows material, so it has no colour that
+//! means good or bad.
 //! Provenance: our own layout over egui's painter and widgets.
 
 use egui::{Color32, ColorImage, Key, PointerButton, Rect, Role, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
@@ -10,6 +11,11 @@ use crate::playback::{Camera, Engine, Picture, Playback};
 use crate::viewer::Model;
 
 mod cards;
+mod cube;
+mod path;
+
+pub use path::pen as path_pen;
+pub(super) use path::sample as path_sample;
 
 /// The most pixels of a picture, and the part of each side that is traced
 /// while the eye or the playhead moves.
@@ -30,8 +36,11 @@ pub(super) struct Scene {
     /// The playhead and the eye of the last frame, and when they changed.
     seen: Option<(f64, Camera)>,
     moved: f64,
-    /// Whether the user turned the machine off.
-    no_machine: bool,
+    /// Whether the user turned the machine off, and the path of the tool.
+    pub(super) no_machine: bool,
+    pub(super) no_path: bool,
+    /// The path as the last frame drew it.
+    path: Option<path::Drawn>,
 }
 
 impl Scene {
@@ -41,6 +50,11 @@ impl Scene {
 
     pub(super) fn camera(&self) -> Option<Camera> {
         self.camera
+    }
+
+    /// Fit the eye to the stock again, at the next draw.
+    pub(super) fn fit(&mut self) {
+        self.camera = None;
     }
 }
 
@@ -164,9 +178,15 @@ fn picture(ui: &mut Ui, playback: &Playback, scene: &mut Scene) -> (egui::Respon
             None => scene.texture = Some(ui.ctx().load_texture("sim-picture", image(picture), TextureOptions::LINEAR)),
         }
     }
-    draw(ui, rect, playback, picture, scene.texture.as_ref());
+    let shown = fitted(rect, picture);
+    if let Some(texture) = &scene.texture {
+        ui.painter_at(rect).image(texture.id(), shown, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    // The path is under the tool, and each is from the picture's own eye.
+    let part = if scene.no_path { None } else { path::show(ui, rect, shown, playback, picture, &mut scene.path) };
+    tool(ui, rect, shown, playback, picture);
     let holes = (picture.unresolved > 0).then(|| format!("{} pixels could not be drawn", picture.unresolved));
-    notes.extend(playback.behind(picture.at).into_iter().chain(holes).map(|text| (visuals.text_color(), text)));
+    notes.extend(playback.behind(picture.at).into_iter().chain(holes).chain(part).map(|text| (visuals.text_color(), text)));
     // A machine that is not drawn at all is named in the status bar.
     if !scene.no_machine
         && playback.machine().is_ok()
@@ -209,13 +229,9 @@ fn fitted(rect: Rect, picture: &Picture) -> Rect {
     Rect::from_center_size(rect.center(), size * (rect.width() / size.x).min(rect.height() / size.y))
 }
 
-/// The picture, fitted in `rect`, and the tool from the picture's own eye.
-fn draw(ui: &Ui, rect: Rect, playback: &Playback, picture: &Picture, texture: Option<&TextureHandle>) {
-    let shown = fitted(rect, picture);
+/// The tool over a picture that is shown in `shown`, from the picture's own eye.
+fn tool(ui: &Ui, rect: Rect, shown: Rect, playback: &Playback, picture: &Picture) {
     let painter = ui.painter_at(rect);
-    if let Some(texture) = texture {
-        painter.image(texture.id(), shown, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-    }
     let Some(tool) = playback.tool_at(picture.at, picture.frac) else { return };
     let (w, h) = (f64::from(shown.width()), f64::from(shown.height()));
     // Dark under light, so that the lines read on any ground.
