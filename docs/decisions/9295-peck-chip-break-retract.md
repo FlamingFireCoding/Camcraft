@@ -208,7 +208,8 @@ a retract is stated on another cycle, so that it can be cleared there. With none
 control" stands in the field's place, as "Pierce height" on the plasma page does for a height that the controller
 sets. A click states 1 mm, the hop that the path showed, so taking the value over changes nothing in the path; the
 number is the app's (`AutoField::ChipBreakRetract` of the seed law of #6888), and `list_operation_types` publishes
-it. The fact line of the folded card says a stated retract.
+it. The fact line of the folded card says a stated retract. With Auto, a stated retract and a dwell the row has a
+short mark. What it means is hover text, and the generator's refusal is in the Issues card (`docs/ui/design.md`).
 Dropped: a switched group around the one field (the first form of this PR). On `main` a switched group holds a
 feature of several rows, and one optional value is one row (the page form of #9320).
 

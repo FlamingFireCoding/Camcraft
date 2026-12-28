@@ -6,7 +6,7 @@
 use super::*;
 use camcraft_app::drilling::CycleChoice;
 
-use super::super::holes_page::chip_break::{AXIS_HINT, DERIVED, LABEL, TIP, TOGGLE};
+use super::super::holes_page::chip_break::{AXIS_HINT, DERIVED, LABEL, MARK, TIP, TOGGLE};
 use super::super::op_tabs::SEC_PASSES;
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::NodeT;
@@ -192,31 +192,69 @@ fn the_folded_card_says_a_stated_retract_and_nothing_is_cut_at_the_compact_width
 }
 
 /// Auto can drill a hole in one plunge right before a pecked one on its axis; with a stated
-/// retract that hole makes no dwell and the generator refuses the operation. The page says so in
-/// a visible line while a dwell is stated, and in the hover text of the row while none is.
+/// retract that hole makes no dwell and the generator refuses the operation. While a dwell is
+/// stated the row has a short mark, and the text is its hover text and the row's.
 #[test]
-fn a_dwell_beside_a_stated_retract_says_what_the_generator_refuses() {
+fn a_dwell_beside_a_stated_retract_marks_the_row_and_the_text_is_hover_text() {
     let _g = snapshot_guard();
     let text = AXIS_HINT;
     assert!(text.contains("on the same axis") && text.contains("no dwell") && text.contains("set the dwell to 0") && text.contains("clear the chip-break retract") && text.contains("an operation of its own"), "{text}");
     let mut h = page();
-    let state = |h: &mut Harness<'static, ShellUi>, cycle: CycleChoice, seconds: f64, stated: Option<f64>| {
+    let says = |h: &Harness<'static, ShellUi>| h.query_by_label_contains(text).is_some();
+    for (cycle, seconds, stated, want) in [
+        (CycleChoice::Auto, 0.5, None, false),
+        (CycleChoice::Peck, 0.5, Some(0.2), false),
+        (CycleChoice::Auto, 0.0, Some(0.2), false),
+        (CycleChoice::Auto, 0.5, Some(0.2), true),
+    ] {
+        let at = format!("{cycle:?}, dwell {seconds}, retract {stated:?}");
         if let OpParams::Drill { dwell, chip_break, .. } = &mut h.state_mut().state.op_ui.params {
             (*dwell, chip_break.retract) = (seconds, stated);
         }
-        set_cycle(h, cycle);
-        h.query_by_label_contains(text).is_some()
-    };
-    assert!(!state(&mut h, CycleChoice::Auto, 0.5, None), "no retract: nothing is lost");
-    assert!(!state(&mut h, CycleChoice::Peck, 0.5, Some(0.2)), "Peck: every hole is pecked");
-    assert!(!state(&mut h, CycleChoice::Auto, 0.0, Some(0.2)), "no dwell: no line on the page");
-    h.get_by_role_and_label(Role::Label, LABEL).hover();
-    h.run_steps(90);
-    assert!(h.query_by_label_contains(text).is_some(), "no dwell: the row's hover text; {:?}", structural::painted(&h));
-    h.remove_cursor();
-    h.run_steps(30);
-    assert!(state(&mut h, CycleChoice::Auto, 0.5, Some(0.2)), "a dwell: the line stands on the page; {:?}", structural::painted(&h));
+        set_cycle(&mut h, cycle.clone());
+        assert!(!says(&h), "{at}: no text on the page");
+        let marks = h.query_all_by_role_and_label(Role::Label, MARK).count();
+        assert_eq!(marks, usize::from(want), "{at}: {:?}", structural::painted(&h));
+        // The row's hover text has it with a retract stated and Auto, the mark's wherever it stands.
+        for part in [LABEL, MARK].iter().take(1 + marks) {
+            h.get_by_role_and_label(Role::Label, part).hover();
+            h.run_steps(90);
+            assert_eq!(says(&h), stated.is_some() && matches!(cycle, CycleChoice::Auto), "{at}: the hover text of {part}");
+            h.remove_cursor();
+            h.run_steps(30);
+        }
+    }
+    let texts = structural::painted(&h);
+    let (row, mark) = (structural::at(&texts, LABEL), structural::at(&texts, MARK));
+    assert!((row.y - mark.y).abs() < 12.0 && mark.x > row.x, "the mark is in the row: {row:?} {mark:?}");
+    assert!(cut(&h).iter().all(|t| t != LABEL && t != TOGGLE), "{:?}", cut(&h));
     shot(&mut h, "auto-retract-stated-dwell");
+}
+
+/// The reason itself is in the Issues card: the generator's refusal, with the hole and the ways out.
+#[test]
+fn the_issues_card_has_the_reason_when_such_a_hole_would_lose_its_dwell() {
+    let _g = snapshot_guard();
+    let mut h = page();
+    let st = &mut h.state_mut().state;
+    if let OpParams::Drill { holes, dwell, chip_break, cycle, bottom_z, .. } = &mut st.op_ui.params {
+        *holes = [2.0, 9.0]
+            .map(|d| camcraft_app::drilling::Hole { xy: camcraft_app::geo2d::Point2::new(0.0, 0.0), radius: 2.0, entry_z: 30.0, floor_z: 30.0 - d, through: false, stepped: false })
+            .to_vec();
+        (*dwell, chip_break.retract, *cycle, *bottom_z) = (0.5, Some(0.2), CycleChoice::Auto, None);
+    }
+    st.generate_operation("Drill");
+    let mut cause = String::new();
+    for _ in 0..400 {
+        h.run_steps(1);
+        let rows = crate::egui_app::issues_card::rows::collect(&h.state().state);
+        cause = rows.into_iter().find(|r| r.operation() == Some("Drill")).map(|r| r.cause).unwrap_or_default();
+        if cause.contains("failed") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(cause.contains("would lose its dwell at the bottom") && cause.contains("set the dwell to 0"), "{cause:?}; {}", h.state().state.status);
 }
 
 /// An inch document: the stated hop is shown in inches (the 1 mm seed is 0.0394 in).

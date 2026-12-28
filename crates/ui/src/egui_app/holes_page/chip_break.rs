@@ -8,7 +8,7 @@
 //! Provenance: our own row over the model's record (`camcraft_app::cl::ChipBreak`).
 
 use super::*;
-use super::super::layout::{auto_opt, consequence};
+use super::super::layout::{auto_opt, readout};
 use camcraft_app::cl::ChipBreak;
 use camcraft_app::drilling::CycleChoice;
 use camcraft_app::operation::{auto_seed, AutoField, OpType, SeedInputs};
@@ -24,24 +24,30 @@ pub(crate) const DERIVED: &str = "set by the control";
 pub(crate) const TIP: &str = "how far the tool backs off at each chip break of the Peck cycle. Set by the control: the hole is posted as the control's own chip-break cycle. A stated chip-break retract: the hole is posted as plain moves, so every control makes this hop";
 
 /// What a stated retract does to a hole that Auto drills right before a pecked one on the same
-/// axis (the generator refuses it there when it has a dwell). It stands on the page while a dwell
-/// is stated, and is a part of the row's hover text while none is. With cycle Peck every hole is
-/// pecked.
+/// axis (the generator refuses it there when it has a dwell, and the Issues card then has the
+/// reason). A part of the row's hover text, and the hover text of [`MARK`]. With cycle Peck every
+/// hole is pecked.
 pub(crate) const AXIS_HINT: &str =
     "a hole on the same axis right before a pecked one is posted as plain moves too, which make no dwell: set the dwell to 0, clear the chip-break retract, or drill it in an operation of its own";
+
+/// The short mark in the row while a dwell is stated that such a hole would lose.
+pub(crate) const MARK: &str = "\u{26A0}";
 
 pub(super) fn row(ui: &mut Ui, u: Unit, kind: OpType, cycle: &CycleChoice, dwell: f64, chip: &mut ChipBreak) {
     if !matches!(cycle, CycleChoice::Peck | CycleChoice::Auto) && !chip.stated() {
         return;
     }
     let seed = auto_seed(kind, AutoField::ChipBreakRetract, SeedInputs::new());
-    auto_opt(ui, LABEL, TOGGLE, &mut chip.retract, DERIVED, seed, |ui, v| num(ui, u, v));
-    hint(ui, TIP);
-    if chip.stated() && matches!(cycle, CycleChoice::Auto) {
-        if dwell > 0.0 {
-            consequence(ui, AXIS_HINT);
-        } else {
-            hint(ui, AXIS_HINT);
+    let auto = matches!(cycle, CycleChoice::Auto);
+    auto_opt(ui, LABEL, TOGGLE, &mut chip.retract, DERIVED, seed, |ui, v| {
+        if auto && dwell > 0.0 {
+            let ink = super::super::theme::current().warn_ink;
+            readout(ui, egui::RichText::new(MARK).color(ink)).on_hover_text(AXIS_HINT);
         }
+        num(ui, u, v);
+    });
+    hint(ui, TIP);
+    if chip.stated() && auto {
+        hint(ui, AXIS_HINT);
     }
 }
