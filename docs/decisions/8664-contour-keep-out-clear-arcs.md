@@ -90,7 +90,9 @@ error of a coarse mesh, so on a mesh with 0.0097 mm of such an error an arc that
   the same moves. Else its answer is the answer, a refusal too. So the new arcs can
   take away no program that `main` posts.
 - A path with nothing to say is not made again, so a normal job costs no more time. A
-  cancelled job stays cancelled, in the second run too.
+  job with new arcs that is refused, or that has a finding or a note on a move, is made
+  twice and takes about twice the time (5.4 s for 2.7 s). A cancelled job stays
+  cancelled, in the second run too.
 
 **Only where the arcs reach the machine as arcs** (`stamp_8738.rs`, `chorded`). Two
 readers after the choice above make chords of each arc. The chords do not end at the
@@ -109,8 +111,11 @@ its arcs. 64 jobs in tilted planes, half of them in a pattern folder, are the sa
 `main`; without this rule 25 of them are not.
 
 Not covered: a script that is given only at the time of the post, in the place of the
-script of the setup. Its chords are up to its `chordTolerance` (0.01 mm if it states
-none) off a new arc, as they are off each arc of `main`.
+script of the setup, and a script that makes lines of the arcs in its own code. With
+`linearizeArcs` and `chordTolerance = 0.05`, given only to the post, a new arc went up
+to 0.0469 mm deeper into the wall than the program of `main` from the same script. The
+`chordTolerance` that the script states is the bound, and the arcs of `main` have the
+same error in such a program.
 
 **Never nearer to an item, in 3D.** Each new arc is read with the full-tool
 verifier (`AvoidSpec::hits_named`) against every item of the operation, on each
@@ -133,8 +138,11 @@ round items; items with the top just under a level and items just over the
 holder), 23,000 jobs, 16,569 of them with a path, 1,501 of these with new arcs:
 
 - moves that break the rule 0, items nearer to the tool 0 (over the whole path, and
-  over each cut), changed verdicts and notes 0. The gap of the shank alone was at
-  most 0.00006 mm less on 2 jobs, where another part of the tool is the nearest;
+  over each cut), changed verdicts and notes 0. What counts is the nearest part of the
+  tool: it comes no nearer than on `main`, to the 0.000001 mm to which a gap is read.
+  A part that is not the nearest can come nearer. The most that was seen is a
+  shank at 5.3822 mm from the item for 5.3965 mm, 0.0142 mm less, where the cutter is
+  the nearest part and has the same gap as before;
 - flat lines in the changed paths 207,115 before and 78,580 after, with 4,320 new
   arcs;
 - 3,000 more jobs at coarse round walls (24 to 120 facets, tolerance 0.002 to 0.1 mm,

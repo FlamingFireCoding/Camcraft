@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use super::super::{collect_job, run_both, run_job};
 use super::*;
 use crate::cl::MoveKind;
-use crate::commands::{GenerateOperation, History, ImportModel};
+use crate::commands::{GenerateOperation, History, ImportModel, SelectPost, SetSetupPost};
 use crate::geometry::Point3;
 use crate::operation::{OpStatus, status_of};
 use crate::schema::PostRef;
@@ -45,7 +45,7 @@ fn between(out: &[[f64; 2]], hole: &[[f64; 2]], (z0, z1): (f64, f64), tilt: Opti
 /// with R40, in 200 facets that are 0.0004 mm deep. A box stands on that side. The mesh
 /// has the known chord error `chord` (mm), and the contour the start point `start`.
 fn job(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>) -> GenJob {
-    collected(&bench(tag, chord, start, None).0)
+    collected(&bench(tag, chord, start, None, &[]).0)
 }
 
 /// The job of the operation as the document is now.
@@ -54,8 +54,9 @@ fn collected(world: &World) -> GenJob {
     collect_job(world, &op, "C").expect("a job")
 }
 
-/// The document of [`job`], or of all contours of that plate in the plane of `tilt`.
-fn bench(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>, tilt: Option<Tilt>) -> (World, History) {
+/// The document of [`job`] in the last of `setups`, or of all contours of that plate in
+/// the plane of `tilt`.
+fn bench(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>, tilt: Option<Tilt>, setups: &[&str]) -> (World, History) {
     let y = (40.0f64 * 40.0 - 30.0 * 30.0).sqrt();
     let (a0, a1) = ((-y).atan2(-30.0), (-y).atan2(30.0));
     let mut hole: Vec<[f64; 2]> = (0..=200).map(|k| a0 + (a1 - a0) * f64::from(k) / 200.0).map(|a| [40.0 * a.cos(), y + 40.0 * a.sin()]).collect();
@@ -76,6 +77,9 @@ fn bench(tag: &str, chord: Option<f64>, start: Option<[f64; 2]>, tilt: Option<Ti
         assert_eq!(reply["result"]["isError"].as_bool(), Some(false), "{name}: {reply}");
         reply["result"]["structuredContent"].clone()
     };
+    for name in setups {
+        call("add_setup", json!({ "name": name }));
+    }
     call("set_stock", json!({ "from_model": "part" }));
     call("add_tool", json!({ "name": "t", "definition": { "kind": "end_mill", "diameter": 6.0, "corner_r": 0.0, "flutes": 2, "flute_len": 16.0, "shank_d": 6.0, "shank_len": 30.0, "holder_d": 28.0, "holder_len": 20.0, "rpm": 9000.0, "feed": 900.0, "material_group": "aluminum", "tool_material": "carbide" } }));
     let z = |z: f64| json!({ "reference": "fixed", "offset": z });
@@ -244,29 +248,79 @@ fn has_the_lines(one: &GenJob) {
 fn a_tilted_plane_has_no_new_arc() {
     let plane = |a_deg, b_deg| Some(Tilt { basis_version: 1, a_deg, b_deg, origin: [0.0; 3] });
     for (tag, tilt) in [("side", plane(90.0, 0.0)), ("lean", plane(5.0, 0.0)), ("under", plane(0.0, 180.0))] {
-        has_the_lines(&collected(&bench(tag, None, None, tilt).0));
+        has_the_lines(&collected(&bench(tag, None, None, tilt, &[]).0));
     }
     // A plane that stands upright posts its arcs, the new ones too.
-    let level = collected(&bench("level", None, None, plane(0.0, 0.0)).0);
+    let level = collected(&bench("level", None, None, plane(0.0, 0.0), &[]).0);
     let lines = new_arcs::without(|| run_job(level.clone())).expect("a path").0;
     assert!(arcs(&run_job(level).expect("a path").0) > arcs(&lines));
 }
 
+/// A post script of the user.
+struct Script(std::path::PathBuf);
+
+impl Script {
+    fn new(tag: &str) -> Self {
+        let script = Self(std::env::temp_dir().join(format!("camcraft-8738-{}-{tag}.cps", std::process::id())));
+        script.write("");
+        script
+    }
+
+    /// The script is LinuxCNC's with `more`.
+    fn write(&self, more: &str) {
+        let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
+        std::fs::write(&self.0, format!("{ours}\n{more}\n")).expect("the script");
+    }
+
+    fn post(&self) -> PostRef {
+        PostRef::File(self.0.display().to_string())
+    }
+}
+
+impl Drop for Script {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The script may choose later, from an option, so its name for it is enough.
+const CHORDS: &str = "function later() { linearizeArcs = getProperty(\"lines\"); }";
+
+/// The operation reads `status`, and only where it is up to date its job has new arcs.
+fn reads(world: &World, status: OpStatus) {
+    let one = collected(world);
+    assert_eq!(status_of(world, &model::find_by_name(world, "C").expect("the operation")), status);
+    if status == OpStatus::Stale {
+        return has_the_lines(&one);
+    }
+    assert!(!one.chorded && arcs(&run_job(one).expect("a path").0) > PLAIN);
+}
+
 #[test]
 fn a_script_that_can_post_chords_has_no_new_arc() {
-    let (world, mut h) = bench("script", None, None, None);
+    let (world, mut h) = bench("script", None, None, None, &[]);
     h.execute(&world, GenerateOperation::new(&world, "C").expect("a path"));
-    let status = || status_of(&world, &model::find_by_name(&world, "C").expect("the operation"));
-    assert_eq!(status(), OpStatus::Ok);
-    let file = std::env::temp_dir().join(format!("camcraft-8738-{}-chords.cps", std::process::id()));
-    world.set(PostRef::File(file.display().to_string()));
-    // Any other script changes nothing.
-    std::fs::write(&file, "function onSection() {}").expect("the script");
-    assert!(status() == OpStatus::Ok && arcs(&run_job(collected(&world)).expect("a path").0) > PLAIN);
-    // The script may choose in `onOpen`, so its name for it is enough.
-    std::fs::write(&file, "function onOpen() { linearizeArcs = getProperty(\"lines\"); }").expect("the script");
-    let (now, one) = (status(), collected(&world));
-    let _ = std::fs::remove_file(&file);
-    assert_eq!(now, OpStatus::Stale);
-    has_the_lines(&one);
+    reads(&world, OpStatus::Ok);
+    let script = Script::new("document");
+    h.execute(&world, SelectPost::new(&world, script.post()).expect("a post"));
+    reads(&world, OpStatus::Ok);
+    script.write(CHORDS);
+    reads(&world, OpStatus::Stale);
+    script.write("");
+    reads(&world, OpStatus::Ok);
+}
+
+// Where the setup of the operation has a post of its own, the one of the document says
+// nothing, for the job and for the stamp.
+#[test]
+fn the_script_of_the_setup_itself_counts() {
+    let (world, mut h) = bench("own", None, None, None, &["First", "Second"]);
+    let (document, own) = (Script::new("under-own"), Script::new("own"));
+    h.execute(&world, SelectPost::new(&world, document.post()).expect("a post"));
+    h.execute(&world, SetSetupPost::new(&world, "Second", Some(own.post())).expect("a post of its own"));
+    h.execute(&world, GenerateOperation::new(&world, "C").expect("a path"));
+    document.write(CHORDS);
+    reads(&world, OpStatus::Ok);
+    own.write(CHORDS);
+    reads(&world, OpStatus::Stale);
 }

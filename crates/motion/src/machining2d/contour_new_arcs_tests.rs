@@ -44,6 +44,15 @@ fn a_job_gets_its_new_arcs_at_the_end() {
 }
 
 #[test]
+fn an_arc_may_take_the_first_and_the_last_line_of_its_cut() {
+    let (path, arcs) = two();
+    let arc = arcs.moves.iter().copied().find(|m| m.arc.is_some()).expect("an arc");
+    let whole = |at| Swap { at, end: at + 60, arc };
+    let (made, new) = watched(|| (keep(&path, &[whole(1), whole(63)]), given(path.clone())).1);
+    assert!(new && made.moves == [path.moves[0], arc, path.moves[61], path.moves[62], arc, path.moves[123]]);
+}
+
+#[test]
 fn a_cut_with_other_lines_gets_no_arc() {
     let (path, arcs) = two();
     let get = |t: &Toolpath| watched(|| (refitted(&path), given(t.clone())).1);

@@ -184,3 +184,14 @@ fn a_new_arc_in_a_corner_leaves_no_more_than_main() {
     let left = at_level(&t, 5.0, &ring[55..=55]) - 5.0;
     assert!(left <= 0.009720, "{left} mm of stock in the corner, 0.009719 on main");
 }
+
+#[test]
+fn the_cuts_between_tabs_beside_an_item_are_arcs_too() {
+    // A disc R20 of 240 facets with 3 tabs, and a round clamp on it. Without the arcs of
+    // the cuts between the tabs the last level has 80 lines.
+    let part = Region::new(vec![Loop::new(disc((0.0, 0.0), 20.0, 240)).expect("ring")]).expect("part");
+    let clamp = disc((23.0 * 3.1f64.cos(), 23.0 * 3.1f64.sin()), 3.0, 40);
+    let p = ContourParams { stepdown: 5.0, tolerance: 0.05, ..params(false, 3, false) };
+    let t = contour_avoid(&part, &p, &items(&[(&clamp, -5.0, 20.0)], R)).expect("the input generates");
+    assert!(lines(&t) <= 6, "{} lines", lines(&t));
+}

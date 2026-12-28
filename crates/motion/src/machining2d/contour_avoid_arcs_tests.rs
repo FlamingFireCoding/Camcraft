@@ -205,6 +205,11 @@ fn a_part_of_a_ring_arc_stands_off_its_lines_by_no_more_than_that_arc() {
     assert_eq!(part(at(0.003, 0.0), &pts, &p), [(0, 12)]);
     // Not round the other way.
     assert_eq!(part(RingArc { ccw: true, ..at(0.0, 0.0) }, &pts, &p), []);
+    // It is a part of that arc, with its center, and no fit of its own on the few points.
+    let four = |v: f64| (v * 1e4).round() / 1e4;
+    let run: Vec<Move> = pts[..=4].windows(2).map(|w| feed(Point2::new(four(w[0].x), four(w[0].y)), Point2::new(four(w[1].x), four(w[1].y)), 0.0)).collect();
+    let centers: Vec<_> = parts(at(0.0, 0.0), &run, 0, &p).iter().filter_map(|s| s.arc.arc).map(|a| a.center).collect();
+    assert_eq!(centers, [at(0.0, 0.0).center]);
 }
 
 #[test]
@@ -337,4 +342,12 @@ fn the_rule_refuses_each_other_change_of_the_path() {
     assert!(!holds(&path, &good, &params(0.0075)) && holds(&path, &good, &params(0.0076)));
     // With the wall on the other side the same arc cuts 0.00753 mm into it.
     assert!(!holds(&path, &good, &ContourParams { climb: false, ..params(0.1) }));
+    // With no span to miss a move, and on facets so fine that the wall has no word.
+    let fine = Toolpath { comps: vec![], ..cut(&facets(1e-4), 0.0) };
+    let arc = |ccw| feed(xy(fine.moves[1].from), xy(fine.moves[48].to), 0.0).with_arc(zero, ccw);
+    let whole = |ccw| splice(&fine, &[Swap { at: 1, end: 49, arc: arc(ccw) }]);
+    assert!(holds(&fine, &whole(false), &p) && !holds(&fine, &whole(true), &p), "the long way round");
+    let mut short = whole(false);
+    short.moves.pop();
+    assert!(!holds(&fine, &short, &p), "no retract");
 }
