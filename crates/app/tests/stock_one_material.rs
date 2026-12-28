@@ -5,7 +5,7 @@
 //! follow), app::operation::recipe.
 //! Provenance: our own tests.
 
-use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetup, History, SetSetupStockSource, SetStock, SetStockMaterial, SetWorkMaterial};
+use camcraft_app::commands::{ActivateSetup, AddTool, CreateOperation, CreateSetup, EditOperationParams, History, SetSetupStockSource, SetStock, SetStockMaterial, SetWorkMaterial};
 use camcraft_app::operation::{KindInfo, SrcRef, recipe, seed_for_tool, seed_params};
 use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
@@ -111,13 +111,41 @@ fn the_page_says_which_values_run() {
     let said = |w: &World| {
         let op = model::find_by_name(w, "InSetup2").and_then(|e| model::operation_of(w, &e)).expect("operation");
         let t = model::find_by_name(w, "T").and_then(|e| model::tool_of(w, &e)).expect("tool");
-        (recipe::line(w, &op, &t).unwrap_or_default(), recipe::warning(w, &op, &t))
+        (recipe::line(w, &op, &t).unwrap_or_default(), recipe::missing(w, &op, &t).map(|m| m.text()))
     };
-    assert_eq!(said(&w), ("The stock has no material: general values of the tool".to_owned(), None));
+    assert_eq!(said(&w), ("The stock has no material · general values of the tool".to_owned(), None));
     h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
-    assert_eq!(said(&w), ("Mild steel, from the tool".to_owned(), None));
+    assert_eq!(said(&w), ("Mild steel · values from the tool".to_owned(), None));
     h.execute(&w, SetStockMaterial::new(&w, Some(WorkMaterial::Stainless304)).expect("stainless"));
     let (line, why) = said(&w);
-    assert_eq!(line, "Stainless 304: the tool has no values for it");
-    assert_eq!(why.as_deref(), Some("T has no values for Stainless 304. It runs S5800 F3000. Suggested: S2865 F516"), "the user's own tool keeps its numbers");
+    assert_eq!(line, "Stainless 304 · general values of the tool");
+    assert_eq!(why.as_deref(), Some("T has no values for stainless 304. It runs its general values: S5800 F3000. Suggested: S2865 F516."), "the user's own tool keeps its numbers");
+    // A number that the user typed is never said to come from the tool.
+    for (patch, want) in [(serde_json::json!({ "feed": 600.0 }), "Mild steel · feed typed by you"), (serde_json::json!({ "spindle_rpm": 2400.0 }), "Mild steel · speed typed by you"), (serde_json::json!({ "spindle_rpm": 2400.0, "feed": 600.0 }), "Mild steel · speed and feed typed by you")] {
+        let (w, mut h) = doc(true);
+        h.execute(&w, SetStockMaterial::new(&w, STEEL).expect("steel"));
+        h.execute(&w, EditOperationParams::with_params_patch(&w, "InSetup2", &patch).expect("typed"));
+        assert_eq!(said(&w).0, want);
+    }
+}
+
+/// The message after a change of the material: only what happened.
+#[test]
+fn the_message_says_what_a_material_changed() {
+    let mut said = Vec::new();
+    for patch in [None, Some(serde_json::json!({ "feed": 2900.0 })), Some(serde_json::json!({ "spindle_rpm": 1000.0, "feed": 60.0 }))] {
+        let (w, mut h) = doc(true);
+        if let Some(patch) = patch {
+            h.execute(&w, EditOperationParams::with_params_patch(&w, "InSetup1", &patch).expect("typed"));
+        }
+        let cmd = SetStockMaterial::new(&w, STEEL).expect("steel");
+        let words = cmd.clone();
+        h.execute(&w, cmd);
+        said.push(words.message(h.moves()));
+    }
+    assert_eq!(said, [
+        "Stock is now mild steel. 2 operations have new speeds and feeds.",
+        "Stock is now mild steel. 1 operation has a new speed and feed. InSetup1: your feed went from F2900 to F750 for mild steel.",
+        "Stock is now mild steel. 1 operation has a new speed and feed. InSetup1 keeps your S1000 F60. Check them for mild steel.",
+    ]);
 }

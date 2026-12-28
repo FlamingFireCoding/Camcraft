@@ -180,17 +180,12 @@ impl State {
             .collect();
     }
 
-    /// The material of the active stock, for a status line.
-    pub(crate) fn stock_material_words(&self) -> &'static str {
-        camcraft_app::stock_material::in_force(&self.world, camcraft_app::setup::active(&self.world).as_deref()).map_or("no stated material", WorkMaterial::label)
-    }
-
     /// What the last command moved of other operations, for the end of its status line:
     /// ": Contour1 S1500 F120 to S5800 F3000".
     pub(crate) fn moved_tail(&self) -> String {
         let moved = self.history.followed();
         let more = if moved.len() > 3 { format!("; {} more", moved.len() - 3) } else { String::new() };
-        if moved.is_empty() { more } else { format!(": {}{more}", moved.iter().take(3).cloned().collect::<Vec<_>>().join("; ")) }
+        if moved.is_empty() { more } else { format!(": {}{more}", moved.iter().take(3).map(String::as_str).collect::<Vec<_>>().join("; ")) }
     }
 
     fn material_of(&self, op: &Operation) -> Option<WorkMaterial> {

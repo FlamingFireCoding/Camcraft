@@ -195,8 +195,8 @@ fn recipe_words(env: &Env, key: &str, out: &mut Value) {
     if let Some(line) = operation::recipe::line(world, &op, &t) {
         out["values_from"] = json!(line);
     }
-    if let Some(why) = operation::recipe::warning(world, &op, &t) {
-        out["no_values"] = json!(why);
+    if let Some(why) = operation::recipe::missing(world, &op, &t) {
+        out["no_values"] = json!(why.text());
     }
     if op.spindle_rpm.is_some() {
         out["spindle_rpm"] = json!(op.spindle_rpm);

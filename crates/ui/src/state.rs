@@ -2052,11 +2052,12 @@ impl State {
             CommandKind::SetStockMaterial(m) => {
                 match camcraft_app::commands::SetStockMaterial::new(&self.world, m) {
                     Ok(command) => {
-                        let (said, kept, was) = (command.said(), command.kept().to_vec(), self.stock_material_words());
+                        let kept = command.kept().to_vec();
+                        let words = command.clone();
                         self.history.execute(&self.world, command);
                         self.keep_words(kept);
                         self.doc_version += 1;
-                        *self.status = format!("{was} to {}{}{said}", self.stock_material_words(), self.moved_tail());
+                        *self.status = words.message(self.history.moves());
                     }
                     Err(err) => self.refuse(ErrorScope::Setup, format!("stock material not set: {err}")),
                 }

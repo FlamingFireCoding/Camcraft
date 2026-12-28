@@ -7,6 +7,7 @@
 use flecs_ecs::prelude::World;
 
 use super::numbers::Cut;
+use super::origins::Origin;
 use super::{OpParams, cut_feeds, shipped_start};
 use crate::schema::Operation;
 use crate::tools::{Tool, WorkMaterial};
@@ -48,18 +49,64 @@ fn read(op: &Operation, cut: &Cut<'_>) -> Option<(From, Option<WorkMaterial>)> {
     Some((from, Some(m)))
 }
 
-/// "Mild steel, from the tool", or "Mild steel, suggested: the tool has no values for it".
-/// `None`: a kind of tool that has no values for each material.
+/// The numbers of `op` that the user typed: "speed and feed", or one of them. A number that a
+/// file does not say who gave is none of his.
+fn typed(op: &Operation) -> Option<&'static str> {
+    let speed = super::origins::typed_rpm(op).is_some();
+    let feed = op.origins.of(shipped_start::main_number(&op.params)) == Origin::Typed;
+    match (speed, feed) {
+        (true, true) => Some("speed and feed"),
+        (true, false) => Some("speed"),
+        (false, true) => Some("feed"),
+        (false, false) => None,
+    }
+}
+
+/// "Mild steel \u{b7} values from the tool", "Mild steel \u{b7} speed typed by you" or "Mild steel
+/// \u{b7} suggested values". `None`: a kind of tool that has no values for each material.
 #[must_use]
 pub fn line(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     let (from, m) = read(op, &Cut::of(world, op.setup.as_deref(), &op.tool, tool))?;
-    let label = m.map_or("", WorkMaterial::label);
-    Some(match from {
-        From::NoMaterial => "The stock has no material: general values of the tool".to_owned(),
-        From::Tool => format!("{label}, from the tool"),
-        From::Suggestion => format!("{label}, suggested: the tool has no values for it"),
-        From::Missing => format!("{label}: the tool has no values for it"),
-    })
+    let label = m.map_or("The stock has no material", WorkMaterial::label);
+    if let Some(what) = typed(op) {
+        return Some(format!("{label} \u{b7} {what} typed by you"));
+    }
+    // A project of before does not say who gave its feed.
+    let words = match from {
+        _ if !shipped_start::feed_is_its(op) => "values of the project file",
+        From::Tool => "values from the tool",
+        From::Suggestion => "suggested values",
+        From::NoMaterial | From::Missing => "general values of the tool",
+    };
+    Some(format!("{label} \u{b7} {words}"))
+}
+
+/// What the user can do where his tool has no values for the material.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remedy {
+    /// The operation runs the suggestion: it can go in the tool, for each operation.
+    SaveInTool,
+    UseSuggestion,
+    /// There is no suggestion: the tool does not say what the table needs.
+    OpenTool,
+}
+
+/// The tool of an operation has no values for the material of the stock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missing {
+    /// "My mill 10 has no values for mild steel", the same for each operation of the tool.
+    pub head: String,
+    /// "It runs its general values: S5800 F2320. Suggested: S5889 F1413."
+    pub rest: String,
+    pub remedy: Remedy,
+}
+
+impl Missing {
+    /// "My mill 10 has no values for mild steel. It runs its general values: S5800 F2320. ..."
+    #[must_use]
+    pub fn text(&self) -> String {
+        format!("{}. {}", self.head, self.rest)
+    }
 }
 
 /// "S1500 F120".
@@ -67,11 +114,11 @@ fn pair(rpm: f64, feed: f64, u: Unit) -> String {
     format!("S{rpm:.0} F{}", units::feed(feed, u))
 }
 
-/// The warning where the tool of `op` has no values for the material of the stock: "T1 has no
-/// values for Mild steel. S5800 F2320 are its general values. Suggested: S5889 F1413". `None`
-/// also where the user typed both the speed and the feed.
+/// The warning where the tool of `op` has no values for the material of the stock. `None` also
+/// where the user typed both the speed and the feed, or where the operation runs the suggested
+/// numbers as its own.
 #[must_use]
-pub fn warning(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
+pub fn missing(world: &World, op: &Operation, tool: &Tool) -> Option<Missing> {
     let cut = Cut::of(world, op.setup.as_deref(), &op.tool, tool);
     let (from, material) = read(op, &cut)?;
     let material = material.filter(|_| matches!(from, From::Suggestion | From::Missing))?;
@@ -81,14 +128,25 @@ pub fn warning(world: &World, op: &Operation, tool: &Tool) -> Option<String> {
     let u = units::of(world);
     let main = cut_feeds::main_feed(&op.params);
     let feed = cut_feeds::feeds(&op.params).into_iter().find(|(what, _)| *what == main)?.1;
-    let runs = pair(posting::posted_rpm_in(world, op, tool), feed, u);
-    let head = format!("{} has no values for {}", op.tool, material.label());
+    let rpm = posting::posted_rpm_in(world, op, tool);
+    let runs = pair(rpm, feed, u);
+    let head = format!("{} has no values for {}", op.tool, material.label().to_lowercase());
     if from == From::Suggestion {
-        return Some(format!("{head}. The suggestion runs: {runs}"));
+        return Some(Missing { head, rest: format!("The suggestion runs: {runs}."), remedy: Remedy::SaveInTool });
     }
-    Some(match cutting::suggest_for(world, op, tool, material) {
-        Ok(s) if s.rpm == posting::posted_rpm_in(world, op, tool) && s.feed == feed => return None,
-        Ok(s) => format!("{head}. It runs {runs}. Suggested: {}", pair(s.rpm, s.feed, u)),
-        Err(why) => format!("{head}. It runs {runs}. No suggestion: {why}"),
-    })
+    let its = if typed(op).is_none() && op.spindle_rpm.is_none() && shipped_start::feed_is_its(op) { "its general values: " } else { "" };
+    match cutting::suggest_for(world, op, tool, material) {
+        Ok(s) if s.rpm == rpm && s.feed == feed => None,
+        Ok(s) => Some(Missing { head, rest: format!("It runs {its}{runs}. Suggested: {}.", pair(s.rpm, s.feed, u)), remedy: Remedy::UseSuggestion }),
+        Err(why) => {
+            let why = if tool.tool_material.is_none() {
+                "the tool does not say HSS or carbide".to_owned()
+            } else if tool.flutes.is_none() {
+                "the tool does not say how many flutes it has".to_owned()
+            } else {
+                why
+            };
+            Some(Missing { head: format!("{head}, and there is no suggestion: {why}"), rest: format!("It runs {its}{runs}."), remedy: Remedy::OpenTool })
+        }
+    }
 }

@@ -25,7 +25,7 @@ use flecs_ecs::prelude::World;
 use serde_json::{Value, json};
 
 const STAINLESS: Option<WorkMaterial> = Some(WorkMaterial::Stainless304);
-const WORDS: &str = ", suggested: the tool has no values for it";
+const WORDS: &str = "suggested values";
 const GENERAL: (Option<f64>, f64, f64) = (None, 2320.0, 580.0);
 const SUGGESTED: (Option<f64>, f64, f64) = (Some(2865.0), 516.0, 129.0);
 
@@ -103,12 +103,18 @@ fn numbers(op: &Operation) -> (Option<f64>, f64, f64) {
 fn a_new_operation_of_a_shipped_tool_starts_with_the_suggestion() {
     let mut d = Doc::pocket(shipped("EM-1000-4FL"), STAINLESS);
     assert_eq!(d.runs(), SUGGESTED);
-    assert_eq!(d.words(), "Stainless 304, suggested: the tool has no values for it");
+    assert_eq!(d.words(), "Stainless 304 · suggested values");
     assert_eq!(d.tool(), shipped("EM-1000-4FL"), "nothing goes into the tool");
     assert_eq!(posting::posted_rpm_in(&d.w, &d.op(), &d.tool()), 2865.0);
     let o = d.op().origins;
     assert_eq!((o.of(Number::Feed), o.of(Number::Plunge)), (Origin::Given, Origin::Given), "nobody typed them");
-    assert!(ApplyCuttingData::new(&d.w, "Op").is_err(), "it runs the suggestion of the button");
+    let missing = recipe::missing(&d.w, &d.op(), &d.tool()).expect("a warning");
+    assert_eq!((missing.text().as_str(), missing.remedy), ("T has no values for stainless 304. The suggestion runs: S2865 F516.", recipe::Remedy::SaveInTool));
+    // "Save in the tool": the same numbers, from its row now.
+    d.h.execute(&d.w, ApplyCuttingData::new(&d.w, "Op").expect("saved"));
+    assert_eq!((d.runs(), posting::posted_rpm_in(&d.w, &d.op(), &d.tool()), d.words().as_str()), ((None, 516.0, 129.0), 2865.0, "Stainless 304 · values from the tool"));
+    d.h.undo(&d.w);
+    assert_eq!((d.runs(), d.tool()), (SUGGESTED, shipped("EM-1000-4FL")));
     // The file keeps them, and whose they are; one undo step takes the operation away.
     let w = new_world();
     project::open(&w, &project::save_text(&d.w).expect("save")).expect("open");
@@ -145,6 +151,8 @@ fn another_tool_or_no_material_keeps_the_general_values() {
     let mut d = Doc::new(shipped("DR-0600"), STAINLESS);
     d.add("Drill", None).expect("a drill");
     assert_eq!(d.runs(), (None, 620.0, 620.0), "the shipped drill states no material");
+    let missing = recipe::missing(&d.w, &d.op(), &d.tool()).expect("a warning");
+    assert_eq!((missing.text().as_str(), missing.remedy), ("T has no values for stainless 304, and there is no suggestion: the tool does not say HSS or carbide. It runs its general values: S7500 F620.", recipe::Remedy::OpenTool));
 }
 
 /// The machine holds the speed and the feeds, and its lowest speed raises the speed.
@@ -214,7 +222,7 @@ fn no_start_from_the_suggestion_is_over_the_chip_table() {
 fn the_words_go_with_the_numbers() {
     let mut d = Doc::pocket(shipped("EM-1000-4FL"), STAINLESS);
     d.patch(json!({ "feed": 300.0 }));
-    assert_eq!(d.words(), "Stainless 304: the tool has no values for it");
+    assert_eq!(d.words(), "Stainless 304 · feed typed by you");
     let mut d = Doc::pocket(shipped("EM-1000-4FL"), STAINLESS);
     let own = Tool { cutting: vec![CuttingRow::plain(STAINLESS, 3000.0, 600.0)], ..d.tool() };
     d.h.execute(&d.w, ChangeTool::new(&d.w, "T", own).expect("a row"));
@@ -230,5 +238,5 @@ fn an_agent_hears_where_the_numbers_come_from() {
     call("set_stock", json!({ "box": { "dx": 60.0, "dy": 60.0, "dz": 20.0 } }));
     call("set_stock_material", json!({ "material": "stainless_304" }));
     let made = call("add_operation", json!({ "kind": "2D Pocket", "tool": "EM-1000-4FL" }));
-    assert_eq!((&made["spindle_rpm"], &made["values_from"]), (&json!(2865.0), &json!("Stainless 304, suggested: the tool has no values for it")), "{made}");
+    assert_eq!((&made["spindle_rpm"], &made["values_from"]), (&json!(2865.0), &json!("Stainless 304 · suggested values")), "{made}");
 }

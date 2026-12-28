@@ -210,7 +210,7 @@ pub use ribbon_pins::SetRibbonPins;
 pub use select_entity::SelectEntity;
 pub use set_stock::SetStock;
 pub use stock_source_only::SetStockSourceOnly;
-pub use stock_material::SetStockMaterial;
+pub use stock_material::SetStockMaterial; pub use follow::Move;
 pub use setup::{ActivateSetup, CreateSetup, DeleteSetup, SetOperationSetup};
 pub use setup_align::AlignPartToSetup;
 pub use setup_wcs::SetSetupWorkOffset;
@@ -360,7 +360,7 @@ pub struct History {
     identity: u64,
     saved: Option<usize>,
     revision: Revision,
-    followed: Vec<String>,
+    followed: Vec<Move>,
 }
 
 impl Default for History {

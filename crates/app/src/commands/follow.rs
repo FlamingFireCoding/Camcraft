@@ -20,7 +20,8 @@ use flecs_ecs::prelude::World;
 use super::Command;
 use crate::machine::Kind;
 use crate::{model, stock_material};
-use crate::operation::cut_feeds;
+use crate::operation::{OpParams, cut_feeds};
+use crate::operation::origins::{Number, Origin};
 use crate::operation::feed_hold::FeedHold;
 use crate::operation::numbers::{self, Cut, Inputs};
 use crate::schema::Operation;
@@ -113,7 +114,7 @@ struct WithFollowers {
 /// that followed.
 ///
 /// Also what moved, one line for each operation: "Op1 S1500 F120 to S5800 F3000".
-pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn Command>, Vec<String>) {
+pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn Command>, Vec<Move>) {
     let (before, took) = (stands(world), stock_material::takers(world));
     command.apply(world);
     let command: Box<dyn Command> = Box::new(command);
@@ -134,9 +135,10 @@ pub(super) fn apply(world: &World, command: impl Command + 'static) -> (Box<dyn 
         .iter()
         .filter_map(|(name, _, next)| {
             let was = before.get(name)?;
-            let runs = |op: &Operation| Some(pair(&op.params, op.spindle_rpm.or_else(|| crate::cutting_rows::rpm_of(world, op))?, u));
-            let (from, to) = (pair(&was.op.params, was.op.spindle_rpm.or_else(|| was.cut().tool_speed())?, u), runs(next)?);
-            (from != to).then(|| format!("{} {from} to {to}", label(world, name)))
+            let from = pair(&was.op.params, was.op.spindle_rpm.or_else(|| was.cut().tool_speed())?, u);
+            let to = pair(&next.params, next.spindle_rpm.or_else(|| crate::cutting_rows::rpm_of(world, next))?, u);
+            let typed_feed = was.op.origins.of(main(&was.op.params)) == Origin::Typed;
+            (from != to).then(|| Move { name: label(world, name), from, to, typed_feed, had_path: was.op.stamp.is_some() })
         })
         .collect();
     (Box::new(WithFollowers { command, stocks, operations }), said)
@@ -146,11 +148,44 @@ fn label(world: &World, name: &str) -> String {
     model::find_by_name(world, name).map_or_else(|| name.to_owned(), |e| model::operation_label(world, name, &e))
 }
 
-/// "S1500 F120", of the feed that the program runs.
-fn pair(p: &crate::operation::OpParams, rpm: f64, u: crate::units::Unit) -> String {
+/// The speed and the feed that the program runs, in words: "1500" and "120".
+fn pair(p: &OpParams, rpm: f64, u: crate::units::Unit) -> (String, String) {
     let main = cut_feeds::main_feed(p);
-    let feed = cut_feeds::feeds(p).into_iter().find(|(what, _)| *what == main).map(|(_, f)| format!(" F{}", crate::units::feed(f, u)));
-    format!("S{rpm:.0}{}", feed.unwrap_or_default())
+    let feed = cut_feeds::feeds(p).into_iter().find(|(what, _)| *what == main).map(|(_, f)| crate::units::feed(f, u).to_string());
+    (format!("{rpm:.0}"), feed.unwrap_or_default())
+}
+
+fn main(p: &OpParams) -> Number {
+    if matches!(p, OpParams::Drill { .. }) { Number::Plunge } else { Number::Feed }
+}
+
+/// The label of the operation and "S2400 F600", where the user typed one of the two.
+pub(super) fn typed_pair(world: &World, name: &str, op: &Operation, tool: &Tool) -> Option<(String, String)> {
+    let speed = crate::operation::origins::typed_rpm(op).is_some();
+    if !(speed || op.origins.of(main(&op.params)) == Origin::Typed) || !crate::posting::spins_spindle(tool.kind) {
+        return None;
+    }
+    let (s, f) = pair(&op.params, crate::posting::posted_rpm_in(world, op, tool), crate::units::of(world));
+    Some((label(world, name), format!("S{s} F{f}")))
+}
+
+/// An operation whose numbers went with a command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Move {
+    pub name: String,
+    /// The speed and the feed that the program runs, before and after.
+    pub from: (String, String),
+    pub to: (String, String),
+    /// The user typed that feed.
+    pub typed_feed: bool,
+    /// It had a path of the numbers of before.
+    pub had_path: bool,
+}
+
+impl std::fmt::Display for Move {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} S{} F{} to S{} F{}", self.name, self.from.0, self.from.1, self.to.0, self.to.1)
+    }
 }
 
 /// A setup that takes over the stock of another one since this command has its material.

@@ -139,7 +139,7 @@ impl State {
                 self.doc_version += 1;
                 self.machine_editor = None;
                 let whose = self.machine_owner().map_or_else(String::new, |s| format!(" ({s})"));
-                *self.status = format!("{done}{whose}");
+                *self.status = format!("{done}{whose}{}", self.moved_tail());
                 true
             }
             // Refused edits keep the editor open: the draft is someone's work.
@@ -159,7 +159,7 @@ impl State {
     pub(super) fn mount_file(&mut self, path: &Path) {
         if self.route_machine(MachineVerb::File(path), "machine loaded", "machine not loaded") {
             let summary = machine::of(&self.world).1.map(|m| m.summary()).unwrap_or_default();
-            *self.status = format!("machine: {summary}");
+            *self.status = format!("machine: {summary}{}", self.moved_tail());
         }
     }
 

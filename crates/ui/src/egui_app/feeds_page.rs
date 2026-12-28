@@ -56,24 +56,45 @@ fn tool_of(state: &State, op: &camcraft_app::schema::Operation) -> Option<camcra
     model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t))
 }
 
-/// Which values run for the material of the stock (the one place that states it), and the
-/// warning where the tool has none; what the machine held. `op`: the operation of the page.
+/// Under the speed and the feeds: the source of the values, and what the machine held.
+/// `op`: the operation of the page.
 pub(super) fn source(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
-    let live = tool_of(state, op);
-    if let Some(line) = live.as_ref().and_then(|t| recipe::line(&state.world, op, t))
-        && ui.add(egui::Label::new(egui::RichText::new(line).weak()).wrap().sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("show the stock, which states the material").clicked()
-    {
-        match camcraft_app::stock_material::source_setup(&state.world, op.setup.as_deref()) {
-            Some(s) => super::browser_pane::click(state, super::browser_tree::Leaf::Stock(s)),
-            None => crate::actions::target(state, crate::state::UiTarget::Stock),
-        }
-    }
-    if let Some(why) = live.as_ref().and_then(|t| recipe::warning(&state.world, op, t)) {
-        ui.add(egui::Label::new(egui::RichText::new(why).color(super::theme::current().warn_ink)).wrap());
-        use_suggestion(ui, state, name, op, state.has_page_edits());
-    }
+    recipe_rows(ui, state, name, op);
     for words in state.feed_notes(name, op) {
         list_row_wrapped(ui, words);
+    }
+}
+
+/// Under the speed and the feed: which values run for the material of the stock (a click shows
+/// the stock, the one place that states it), and the warning where the tool has none, with its
+/// button.
+fn recipe_rows(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
+    let Some(tool) = model::find_by_name(&state.world, &op.tool).and_then(|t| model::tool_of(&state.world, &t)) else { return };
+    if let Some(line) = recipe::line(&state.world, op, &tool) {
+        let line = egui::Label::new(egui::RichText::new(line).weak()).wrap().sense(egui::Sense::click());
+        if ui.add(line).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("show the stock, which states the material").clicked() {
+            match camcraft_app::stock_material::source_setup(&state.world, op.setup.as_deref()) {
+                Some(s) => super::browser_pane::click(state, super::browser_tree::Leaf::Stock(s)),
+                None => crate::actions::target(state, crate::state::UiTarget::Stock),
+            }
+        }
+    }
+    let Some(missing) = recipe::missing(&state.world, op, &tool) else { return };
+    ui.add(egui::Label::new(egui::RichText::new(format!("\u{26a0} {}", missing.text())).color(super::theme::current().warn_ink)).wrap());
+    let dirty = state.has_page_edits();
+    match missing.remedy {
+        recipe::Remedy::UseSuggestion => use_suggestion(ui, state, name, op, dirty),
+        recipe::Remedy::SaveInTool => {
+            let help = format!("each operation of {} on this material runs them then", op.tool);
+            if button_enabled(ui, !dirty, "Save in the tool").on_hover_text(help).on_disabled_hover_text("apply or revert the page's own edits first").clicked() {
+                state.pending.push_back(CommandKind::ApplyCuttingData(name.to_owned()));
+            }
+        }
+        recipe::Remedy::OpenTool => {
+            if super::layout::button(ui, "Open the tool").clicked() {
+                state.open_tool_in_library(&op.tool);
+            }
+        }
     }
 }
 
@@ -106,7 +127,7 @@ pub(super) fn summary(state: &State, name: &str, op: &camcraft_app::schema::Oper
 pub(super) fn rest(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
     let u = state.units();
     let live = tool_of(state, op);
-    let missing = live.as_ref().is_some_and(|t| recipe::warning(&state.world, op, t).is_some());
+    let missing = live.as_ref().is_some_and(|t| recipe::missing(&state.world, op, t).is_some());
     match suggestion(state, name) {
         Err(why) => {
             ui.add(egui::Label::new(egui::RichText::new(format!("No suggestion: {why}")).weak()).wrap());

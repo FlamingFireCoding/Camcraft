@@ -75,7 +75,12 @@ pub(super) fn speed(p: &OpParams, cut: &Cut<'_>) -> Option<f64> {
 /// Did nobody type the feed that `op` runs? Its speed can come from the suggestion then: the
 /// two are one pair.
 pub(super) fn feed_is_its(op: &Operation) -> bool {
-    op.origins.of(if matches!(op.params, OpParams::Drill { .. }) { Number::Plunge } else { Number::Feed }) == Origin::Given
+    op.origins.of(main_number(&op.params)) == Origin::Given
+}
+
+/// The feed that the program of `p` runs.
+pub(super) fn main_number(p: &OpParams) -> Number {
+    if matches!(p, OpParams::Drill { .. }) { Number::Plunge } else { Number::Feed }
 }
 
 /// The new operation `op`, whose tool gave its feeds, with the suggestion in their place.
