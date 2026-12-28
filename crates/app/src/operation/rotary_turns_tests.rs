@@ -24,14 +24,16 @@ fn a_machine_with_one_a_rotary_reads_one_angle_about_x() {
 }
 
 #[test]
-fn only_a_pair_with_a_outer_reads_the_solved_joints() {
+fn a_pair_of_a_stated_nest_reads_the_solved_joints() {
     let mut m = shipped(TILT_HEAD);
     assert!(matches!(of(Some(&m)), RotaryTurns::AOuter(_)), "A carries B");
-    // The nest turned over: B carries A, and the letters post as they are.
+    // The nest turned over: B carries A.
     for a in m.axes.iter_mut().filter(|a| a.rotary) {
         a.parent = (a.name == "A").then(|| "B".to_owned());
     }
-    assert_eq!(of(Some(&m)), RotaryTurns::Letters, "B carries A");
+    assert!(matches!(of(Some(&m)), RotaryTurns::BOuter(_)), "B carries A");
+    let table = shipped(include_str!("../../../../assets/machines/horizontal-ab-5axis-g550style.mch"));
+    assert!(matches!(of(Some(&table)), RotaryTurns::BOuter(_)), "a table B on A");
     // A nest that the file does not state.
     for a in m.axes.iter_mut().filter(|a| a.rotary) {
         a.parent = None;

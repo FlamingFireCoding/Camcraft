@@ -56,6 +56,17 @@ fn a_outer() -> RotaryTurns {
     RotaryTurns::AOuter(Box::new(pair("A", 200.0)))
 }
 
+/// A table pair whose B rides on A: B turns without end, or has the travel
+/// `b` either way.
+fn b_outer(b: Option<f64>) -> RotaryTurns {
+    let mut y = serde_json::json!({ "name": "B", "direction": [0.0, 1.0, 0.0], "turnsPart": true, "parent": "A", "rollover": false });
+    if let Some(t) = b {
+        y["travel"] = serde_json::json!([-t, t]);
+    }
+    let x = serde_json::json!({ "name": "A", "direction": [1.0, 0.0, 0.0], "travel": [-225.0, 45.0], "turnsPart": true });
+    RotaryTurns::BOuter(Box::new(Chain::from_rotaries(&serde_json::json!([x, y]))))
+}
+
 /// The radial axis `deg` degrees round from +Y toward +Z.
 fn radial(deg: f64) -> [f64; 3] {
     let (s, c) = deg.to_radians().sin_cos();
@@ -291,4 +302,51 @@ fn a_move_the_post_refuses_is_read_by_its_letters() {
     assert!(got[0].is_some() && got[1].is_none(), "{got:?}");
     // Then the jump of B is a finding again.
     assert_eq!(ring(&RotaryTurns::AOuter(Box::new(pair("A", 60.0))), 10.0, 0.1, &onto_y()), vec![Warning::Gouge { at: 1 }]);
+}
+
+/// The axis `deg` degrees round from +Z toward +X: a bar along Y.
+fn about_y(deg: f64) -> [f64; 3] {
+    let (s, c) = deg.to_radians().sin_cos();
+    [s, 0.0, c]
+}
+
+#[test]
+fn a_b_without_end_counts_on_through_three_turns_and_back() {
+    let turn: Vec<i32> = (0..=24).chain((0..24).rev()).collect();
+    let axes: Vec<_> = turn.iter().map(|&k| about_y(45.0 * f64::from(k))).collect();
+    let got = words(&b_outer(None), &axes);
+    for (&k, w) in turn.iter().zip(&got) {
+        let [a, b] = w.expect("reached");
+        assert!(a == 0.0 && (b - 45.0 * f64::from(k)).abs() < 1e-3, "45 x {k}: A {a} B {b}");
+    }
+    // A stated travel: the post writes the letters, and B jumps.
+    let got = words(&b_outer(Some(720.0)), &axes);
+    assert_eq!((got[4], got[5]), (Some([0.0, 180.0]), Some([0.0, -135.0])));
+}
+
+#[test]
+fn a_cut_across_b_180_is_read_by_the_turn_that_the_machine_makes() {
+    // A ball on a shaft along Y, 0.03 mm off it, 8 degrees round under it:
+    // B 176 to 184, or B 176 back to -176 with the flute through the shaft.
+    let bar: Vec<_> = round(4.0, -4.0, 4.0).iter().map(|t| {
+        let y = |p: Point3| Point3::new(p.z, p.x, p.y);
+        Triangle::new(y(t.a), y(t.b), y(t.c))
+    }).collect();
+    let mut p = path_of(0.0, &[about_y(176.0), about_y(184.0)]);
+    for m in &mut p.moves {
+        let onto = |q: Point3, a: [f64; 3]| Point3::new(4.03 * a[0], q.x, 4.03 * a[2]);
+        let from = if m.from == m.to { m.axis } else { Some(about_y(176.0)) };
+        (m.from, m.to) = (onto(m.from, from.expect("stated")), onto(m.to, m.axis.expect("stated")));
+    }
+    p.moves[0].from = p.moves[0].to;
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
+    let y_axis = RotaryAxis { origin: Point3::ZERO, dir: [0.0, 1.0, 0.0] };
+    let read = |turns: &RotaryTurns| rotary_hits_on(turns, &p, &y_axis, None, &bar, &tool(10.0), &law);
+    let w = read(&b_outer(None));
+    assert!(w.is_empty(), "B counts on: {w:?}");
+    for turns in [b_outer(Some(720.0)), RotaryTurns::Letters] {
+        assert_eq!(read(&turns), vec![Warning::Gouge { at: 1 }], "{turns:?}");
+    }
+    // The words of one machine say nothing about the other.
+    assert!(rotary_turns_matter(&b_outer(None), &p) && rotary_turns_matter(&b_outer(Some(720.0)), &p));
 }

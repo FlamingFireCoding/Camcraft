@@ -7,11 +7,13 @@
 //!
 //! - one A rotary about X: the posts that turn A inside a cut write one
 //!   angle about X and count on the short way. Nothing leans along X;
-//! - an A-and-B pair with A outer: the posts write the joints of
-//!   [`Chain::solve`]. B stays where the cut does not need it;
-//! - every other machine - a pair with B outer, whose control does turn
-//!   B 180 degrees in that block, a chain that is not known, no machine:
-//!   the letters, as they are.
+//! - an A-and-B pair: the posts write the joints of the shared solver,
+//!   stepped by [`PostedWords`]. With A outer, B stays where the cut does
+//!   not need it. With B outer they are the letters as they are, and the
+//!   control does turn B 180 degrees in that block - but a B that turns
+//!   without end counts on past 180;
+//! - every other machine - a chain that is not known, no machine: the
+//!   letters, as they are.
 //!
 //! A move that the post refuses (a pose out of reach, a joint out of
 //! its travel, no continuous branch), a C-axis live-tool move and a half
@@ -25,6 +27,7 @@
 //! Provenance: our own `cl::pose` and `cl::tilt_chain` laws, read the
 //! way our own posts write them; no vendor material consulted.
 
+use crate::cl::posted_words::PostedWords;
 use crate::cl::tilt_chain::{chain_axis, lattice_angle, Chain};
 use crate::cl::{angles_to_axis, axis_to_angles, x_tool_angle, Move, MoveKind, Toolpath};
 
@@ -37,13 +40,16 @@ const ARC_EPS: f64 = 0.01;
 /// Which rotary words the machine's posts write for a pose.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum RotaryTurns {
-    /// The pose letters: B is the outer rotary, or the chain is not known.
+    /// The pose letters: the chain is not known.
     #[default]
     Letters,
     /// The machine's only rotary is an A about X: one unwrapped angle.
     LoneA,
     /// An A-and-B pair whose outer rotary is A: the solved joints.
     AOuter(Box<Chain>),
+    /// An A-and-B pair whose outer rotary is B: the solved joints are the
+    /// pose letters, B counted on where it turns without end.
+    BOuter(Box<Chain>),
 }
 
 /// One end of a move: the letters, the words where they are known
@@ -130,16 +136,22 @@ pub fn rotary_turns_matter(turns: &RotaryTurns, path: &Toolpath) -> bool {
 pub(super) struct Track<'a> {
     turns: &'a RotaryTurns,
     at: End,
-    /// The pair's held joints, as `machine::tilt_chain::JointTrack`.
-    held: Option<[f64; 2]>,
+    /// The pair's words, stepped as the post steps them.
+    posted: Option<PostedWords<'a>>,
 }
 
 impl<'a> Track<'a> {
     /// Standing on the first move's own pose, upright when it has none.
     pub(super) fn new(turns: &'a RotaryTurns, first: Option<&Move>) -> Self {
         let letters = first.and_then(|m| m.axis).map_or([0.0; 3], axis_to_angles);
-        let mut t = Self { turns, at: End { letters, words: None, about_x: None }, held: None };
+        let posted = match turns {
+            RotaryTurns::AOuter(chain) | RotaryTurns::BOuter(chain) => Some(PostedWords::new(chain)),
+            RotaryTurns::Letters | RotaryTurns::LoneA => None,
+        };
+        let mut t = Self { turns, at: End { letters, words: None, about_x: None }, posted: posted.clone() };
         t.at = t.end(letters, false);
+        // Standing there is no move: the post holds nothing yet.
+        t.posted = posted;
         t
     }
 
@@ -158,7 +170,10 @@ impl<'a> Track<'a> {
 
     fn ways(&self, from: End, to: End) -> Ways {
         let letters = Swing::Letters(from.letters, to.letters);
-        let known = from.words.zip(to.words).map(|(a, b)| Swing::Words(a, b));
+        let known = from.words.zip(to.words).map(|(a, b)| match self.turns {
+            RotaryTurns::BOuter(_) => Swing::Letters([a[0], a[1], 0.0], [b[0], b[1], 0.0]),
+            _ => Swing::Words(a, b),
+        });
         let Some((a, b)) = from.about_x.zip(to.about_x) else {
             return Ways { first: known.unwrap_or(letters), also: Vec::new() };
         };
@@ -181,17 +196,13 @@ impl<'a> Track<'a> {
     }
 
     fn end(&mut self, letters: [f64; 3], cut: bool) -> End {
-        let about_x = if *self.turns == RotaryTurns::Letters { None } else { self.about_x(letters) };
-        let words = match self.turns {
-            RotaryTurns::Letters => None,
-            RotaryTurns::LoneA => about_x.map(|a| [a, 0.0]),
-            RotaryTurns::AOuter(chain) => {
-                let step = chain.solve(letters, self.held, cut).ok();
-                if let Some(s) = &step {
-                    self.held = s.held;
-                }
-                step.filter(|s| s.broken.is_none() && chain.travel_refusal(s.joints).is_none()).map(|s| [s.joints[0], s.joints[1]])
-            }
+        let about_x = match self.turns {
+            RotaryTurns::Letters | RotaryTurns::BOuter(_) => None,
+            RotaryTurns::LoneA | RotaryTurns::AOuter(_) => self.about_x(letters),
+        };
+        let words = match &mut self.posted {
+            Some(posted) => posted.step(letters, cut),
+            None => about_x.map(|a| [a, 0.0]),
         };
         End { letters, words, about_x }
     }

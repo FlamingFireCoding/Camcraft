@@ -5,11 +5,12 @@
 //! - One A rotary about X: the posts that turn A inside a cut (Tormach,
 //!   Haas, LinuxCNC) write one angle about X and count on the short way;
 //!   the others refuse a letter B that the machine has not.
-//! - An A-and-B pair with A outer: the G43.4 posts write the joints that
-//!   the shared chain solver gives.
-//! - Any other machine keeps the pose letters: a pair with B outer
-//!   posts them as they are and its control turns B, and where the chain
-//!   is not known nothing is assumed (no finding is taken away).
+//! - An A-and-B pair of a stated nest: the G43.4 posts write the joints
+//!   that the shared chain solver gives. With B outer these are the pose
+//!   letters as they are, and its control turns B where they jump, but a B
+//!   that turns without end counts on past 180.
+//! - Any other machine keeps the pose letters: where the chain is not
+//!   known nothing is assumed (no finding is taken away).
 //!
 //! Provenance: our own posts and `cl::tilt_chain`; no vendor material.
 
@@ -26,7 +27,8 @@ pub(super) fn of(machine: Option<&Machine>) -> RotaryTurns {
     let chain = of_machine(m);
     match chain.nest() {
         Some(TiltNest::AOuter) => RotaryTurns::AOuter(Box::new(chain)),
-        _ => RotaryTurns::Letters,
+        Some(TiltNest::Letters) => RotaryTurns::BOuter(Box::new(chain)),
+        Some(TiltNest::Unstated) | None => RotaryTurns::Letters,
     }
 }
 

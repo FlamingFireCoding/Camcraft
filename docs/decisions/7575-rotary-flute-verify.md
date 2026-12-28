@@ -16,12 +16,31 @@ shift, a lean, the side contact of #7565) had no verify behind it.
 
 - `Field::carve` walks the cells of each of the flute's carving solids
   (the ball, the flute cylinder up to `flute_len`). The same walk now
-  reads the flute against the part's own radius `P`, which no cut
-  lowers: each piece SHRUNK by `flute_allow` (`Shape::shrunk`: a ball's
-  radius less the budget, a cylinder's radius less it and a free flat
-  bottom raised by it) that enters below `P` on any ray is the flute
-  more than `flute_allow` deep in the part. This reads every rotary
-  feed sample, whatever the pose.
+  reads the flute against the part itself, which no cut lowers: each
+  piece SHRUNK by `flute_allow` (`Shape::shrunk`: a ball's radius less
+  the budget, a cylinder's radius less it and a free flat bottom raised
+  by it) that meets a stretch of a ray in the part is the flute more than
+  `flute_allow` deep in the part. This reads every rotary feed sample,
+  whatever the pose.
+- **The solid stretches of a ray** (#7667, `verify::rotary_solid`). The
+  first form of the read took each ray as part from the axis out to the
+  part's outermost radius `P`. On a bar with a slot or a keyway along it
+  a ray beside the slot's wall leaves the part at the slot's floor,
+  crosses the open slot and enters the part again, so the slot counted as
+  part: a cut 0.006 to 0.010 mm clear of the bar was held (20 to 85
+  findings on each of three programs that main posts). Now all crossings
+  of a ray pair up from the outside in, whatever way the facets are
+  wound, and only the stretches between them are part. A ray that meets
+  the part once is read as before, bit for bit. The time of the whole law did
+  not change by more than the noise of the host: best of several runs in
+  a release build, before and after, 0.25 s each on a contour of a keyed
+  bar, and 0.49 and 0.43 s on a mesh of 204,800 facets.
+- **Where the crossings do not pair up, nothing is judged,** as on main:
+  all rays of a station leave the axis at one point, so on a closed mesh
+  they all cross an odd number of times or all an even one. A station
+  where they do not is an open mesh there. A ray on an edge is cast again
+  from an origin moved by some nanometres. Where closed bodies overlap,
+  the shared part reads as air: less is judged there, never more.
 - Why the shrunk flute. A point of the shrunk flute inside the part is
   a part point with the whole `flute_allow` ball around it cut away:
   the cut stands more than the budget off the model there, along the
@@ -37,7 +56,8 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   a false blocking `Gouge` at 7 of 50 wall stations across a cell
   (budget 0.05 mm, 0.03 mm in) and 17 of 50 (0.1, 0.08). The shrunk
   read is silent at all 50 there and needs no normals.
-- A pre-filter keeps the cost: a shrunk entry below `P` puts the whole
+- A pre-filter keeps the cost: a shrunk entry below the part's outermost
+  radius `P` puts the whole
   piece's entry more than `flute_allow` below `P` along the same ray
   (or on the axis), so most cells stop at one subtraction. The on-axis
   arm matters only where the part stands within the budget of the axis
@@ -47,19 +67,23 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   and the capsule eroded by the budget is exactly the shrunk ball and
   the thinner cylinder with its foot left on the ball's centre, so the
   union of the shrunk pieces is the shrunk flute (exact there).
-- A piece too thin to shrink (radius at or under the budget) keeps the
-  radial read on the rays it crosses. That read is not only an
-  over-read. Beside a wall it gives false gouges inside the budget (an
-  internal pre-review, shoulder stations across a cell: r 0.04 mm at a
-  0.05 mm budget, tangent 1 of 50, 0.025 mm in 6 of 50, 0.045 mm in 10
-  of 50; r 0.1 at 0.1: 0.05 mm in 11 of 50, 0.09 mm in 19 of 50). And
-  like any flute narrower than a field pitch it is seen only where a
-  ray passes through it: r 0.04 at a 0.05 budget, 0.1, 0.2 or 2 mm
-  into a flat away from the rays, is silent, as on main. It is kept, not refused: a
-  refusal (`Unjudgeable` for such a tool) would block micro-tool rotary
+- A piece too thin to shrink (radius at or under the budget) is in the
+  part where one of its points on a ray stands in the part and more than
+  the budget from the part's skin (`Solids::deeper`, the exact distance to
+  the facets). Its radial depth on the ray, the first form, gave false
+  gouges beside a wall inside the budget. Like any flute narrower than a
+  field pitch such a tool is seen only where a ray passes through it, and
+  where that ray meets only its side that is less than the budget deep,
+  the rays cannot tell a true cut from a false one and main's decision
+  stays: of 801 poses truly too deep that the radial read held, this one
+  holds 741, and of its 36 false holds one is left, at a depth of just the
+  budget (2,360 poses of such tools on 13 body shapes). It is not refused:
+  a refusal (`Unjudgeable` for such a tool) would block micro-tool rotary
   programs that main posts, which is a policy change and not this one.
   Pinned where a ray crosses it
-  (`a_tool_no_wider_than_the_budget_keeps_the_radial_read`).
+  (`a_tool_no_wider_than_the_budget_is_read_by_its_distance_from_the_skin`)
+  and beside a wall
+  (`a_tool_thinner_than_the_budget_beside_a_wall_is_clear_and_in_it_held`).
 - `flute_allow` is the operation's finish budget,
   `tolerance.max(GOUGE_TOL)`, tightened by the model's excess like the
   other two allowances. A cut may stand that far off the model, as the
@@ -141,12 +165,19 @@ pre-review of this PR.
   A fail-closed `Unjudgeable` for these tools would block programs main
   posts; the fail-closed law covers a tool the law cannot model, not
   one it reads with fewer solids.
-- The part is read solid from the axis out to `P`, so the read is
-  exact where the part is solid from the axis out to `P`; a flute in an
-  undercut that a ray crosses twice reads as in the part (an
-  over-report). Across a convex edge of the part the shrunk read is the
-  depth of the deepest part point under the cut, which is the cut's
-  distance from the model there.
+- **Cuts into the edge of a slot or keyway, between two rays.** A cut
+  past the budget by less than one column pitch may fall between two rays,
+  as at a wall. The first form of the read held some programs with such a
+  cut for the slot beside it. They post now, as on main: at a tolerance of
+  0.1 mm, two programs with cuts of 0.208 mm and 0.163 mm into a keyway's
+  edge and one with cuts of 0.147 mm into a slot's edge. The same read on
+  rays 0.1 mm apart (0.05 mm for the one of 0.147 mm) names the cuts. In a
+  program that stays held (0.558 mm into the edge of its keyway) one move
+  is no longer named: it is 0.116 mm deep where the law samples it, and
+  0.179 mm at its start, where the move before it is named.
+- Across a convex edge of the part the shrunk read is the depth of the
+  deepest part point under the cut, which is the cut's distance from the
+  model there.
 - The cosine read of the first head had the same row band, starting at
   the wall instead of at the budget, and paid for it with false gouges
   inside the budget.
@@ -208,11 +239,17 @@ axis, a stepped shaft and a tapered bar):
 `a_flat_end_mills_bottom_is_read_by_its_depth_too` and
 `the_flute_read_holds_at_every_station_angle_and_lean` (across the
 column wrap, upright and leaning),
-`a_tool_no_wider_than_the_budget_keeps_the_radial_read` (r 0.04 at a
-0.05 budget on the row centres: 0.06, 0.2 and 2 mm in a `Gouge`; 0,
-0.03 and 0.045 silent) and
+`a_tool_no_wider_than_the_budget_is_read_by_its_distance_from_the_skin`
+(r 0.04 at a 0.05 budget on the row centres: 0.06, 0.2 and 2 mm in a
+`Gouge`; 0, 0.03 and 0.045 silent) and
 `a_ball_across_the_axis_is_read_where_the_part_is_thinner_than_the_budget`
-(the on-axis arm).
+(the on-axis arm). In `verify::rotary_solid_tests` (#7667), on slotted and
+keyed bars with the poses of posted programs:
+`a_cut_in_an_open_slot_is_not_a_cut_into_the_part`,
+`a_flute_in_the_slots_edge_wall_or_floor_is_held`,
+`a_mesh_with_a_hole_is_not_judged_by_the_flute_read`, and the stretches
+themselves (a slot, a rib thinner than a pitch, a bar beside the axis, a
+ray on an edge or in a wall's plane, one open station, the winding).
 
 **Cost to change later.** Low. One field allowance, one read in the
 carve, and one shrunk interval on the cells past the pre-filter. A named flute variant can replace the
@@ -236,7 +273,8 @@ With the axis turned about X the same steps are 0.006 to 0.008 mm clear.
 |---|---|---|
 | One A rotary about X | Tormach, Haas, LinuxCNC: one angle about X, counted on the short way. Fanuc and Doosan refuse the letter B by name | no |
 | A and B, A outer | Fanuc, Doosan (`G43.4`): the joints of `Chain::solve` | only where the solver changes branch |
-| A and B, B outer | the letters as they are: `A-90. B180.` | yes, 180 degrees in the block |
+| A and B, B outer, B with a stated travel | the letters as they are: `A-90. B180.` | yes, 180 degrees in the block |
+| A and B, B outer, B without end (the built-in horizontal 5-axis) | the same solver: B counts on past 180 | no |
 | Nest not stated, other letters, no machine | not known | taken as yes |
 
 Other shipped paths to a turned pose are read by the letters, as on main:
@@ -249,9 +287,20 @@ the A-only machine and true on a B-outer pair.
 setup's machine; the law steps them over the path as the post does and lerps
 each word on its own line. The same poses go to every check of the law
 (flute, shank, holder, sweep, rapid). Verify and post agree because they
-share the code or its rule: `Chain::solve` with the held joints for the
-pair, `cl::x_tool_angle` (moved out of the machine check, which reads it
+share the code or its rule: `cl::posted_words` for the pair (`Chain::solve`
+with the held joints stepped as the post's prelude steps them),
+`cl::x_tool_angle` (moved out of the machine check, which reads it
 too) with the posts' own rounding for the lone A.
+
+**One source for a pair, either nest.** The first head read a pair with B
+outer by the pose letters. On the built-in horizontal 5-axis machine B rides
+on A and turns without end (#7522): the post counts B on, 177.352 then
+182.726, while the letters jump from 180 to -180. So the law drew a turn of
+355 degrees that no program holds, and refused a contour round a bar along Y
+that main posts (6 findings; 0.015 mm deep at a tolerance of 0.1). Both nests
+now take their words from `cl::posted_words`. Where B has a stated travel the
+solver gives the letters, jump and all, so a cut that turns back through the
+part there stays held.
 
 **Fail closed.** Where the words are not known - the last table row, a pose
 out of the rotary's reach, joints out of the travel, no continuous branch, a
@@ -305,7 +354,7 @@ now refuses these rings. The chain in the stamp: it made a program out of
 date for each other machine, against the M2.3 law, and seven tests of main
 said so. Loosening the flute budget.
 
-**Limit.** On a pair with B outer, and on a machine whose chain is not
+**Limit.** On a pair with B outer that a lone-A post writes, and on a machine whose chain is not
 known, a post that writes one angle about X turns another arc than the
 letters that are read, as on main. A feed of half a turn whose letter B
 jumps carves the stock along the letters, as on main. A post script of the
@@ -316,7 +365,12 @@ opened, the first read of such a path runs the law on the thread that asks
 (0.1 to 1.9 s for each operation of 1,000 to 20,000 moves, measured on the
 catalog cases in a release build).
 
-**Pins.** `verify::rotary_pose_tests` (flute and shank beside a wall on each
+**Pins.** `script_rotary::posted_words` posts a path that turns three times
+round and back on every built-in machine with an A and B pair, through both
+posts that write a pair, and holds the A and B words of the text to
+`cl::posted_words`, block for block; a new machine of that kind turns the pin
+red until it is looked at. `verify::rotary_pose_tests` (B counting on through
+three turns and back, a cut across B 180 on both kinds of B outer, flute and shank beside a wall on each
 chain, a flute really in it, a step across ±Y, A counting on, the refused
 poses, both sides of a half turn, the long and the short way of a pair, a
 C-axis move), `operation::rotary_turns`, `rotary_live` and `stamp_7575` tests, and end to
