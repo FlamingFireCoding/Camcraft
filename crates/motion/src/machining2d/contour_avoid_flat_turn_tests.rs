@@ -104,6 +104,16 @@ fn no_turn_cuts_through_the_slope_of_a_pass_that_kept_none() {
     assert_eq!((at.len(), b.moves()), (2, &before[..]));
 }
 
+/// The same helices, and the first pass keeps its turn: its floor is flat, so
+/// the turn of the second one cuts one stepdown and stays too.
+#[test]
+fn a_turn_that_stays_is_the_floor_of_the_next_one() {
+    let (mut b, at) = path(&[(0.0, -4.0, OUT), (-1.0, -8.0, OUT)]);
+    let n = b.moves_len();
+    assert!(fly(&mut b, &at, &tool(), &mut Vec::new()));
+    assert_eq!((at.len(), b.moves_len()), (2, n + 4));
+}
+
 /// A later level's extra passes come back to the plane of this one.
 #[test]
 fn a_turn_that_a_later_feed_crosses_is_left_out() {
