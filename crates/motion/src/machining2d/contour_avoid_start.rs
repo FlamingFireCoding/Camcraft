@@ -29,7 +29,7 @@ use super::lead_ext::push_lead_down;
 use super::ring::dist;
 
 #[path = "contour_avoid_flat_turn.rs"]
-mod flat_turn;
+pub(super) mod flat_turn;
 
 /// One level's ring as it was fitted: the lead-in from `e2`, the walk
 /// along `poly` and the lead-out.
@@ -324,7 +324,7 @@ fn step_down(
             push_segs(b, c.out, z, p.feed);
         }
         if c.inside && c.arm == Entry3D::Helix {
-            flat_turn::flat_turn(b, n0, z, &mut sink.lead_notes);
+            sink.landings.extend(flat_turn::landing(b, n0, z));
         }
         prev = Some(z);
     }

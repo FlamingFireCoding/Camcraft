@@ -6,24 +6,34 @@ now flies its orbit one more time, flat on the pass's plane and in the
 helix's own sense. The flat turn goes in right where the helix lands, while
 the tool is still on the orbit at the plane; what the pass posted after the
 landing (its link to the lead-in, its leads and ring) follows as it was.
-The builder's `splice_after` puts the two arcs there. The level after the
-pass then reads an orbit that is open down to its plane.
+The builder's `splice_after` puts the two arcs there. The helix of the level
+after the pass then goes down over a flat floor.
 
-**Kept as main where it would cross (#8807).** Two flat feeds at one Z are
-a pair law (a) can read as crossing; the sloped helix of main only grazed
-the plane, so it made no such pair. Where a flat feed at the turn's Z runs
-through the orbit's circle (the pass's own link to its lead-in, or a lead
-or ring that a level before cut at that plane), the turn would add a
-crossing pair, and `Warning::Crossing` holds the post. `flat_turn` thus
-checks the turn by `crossed_pairs` and does not post it there: that pass
-keeps main's helix, and the next level cuts what main cuts. On 76,050
-probe paths (169 box places; helix radius 1, 3, 6, 10 and 14 mm; leads
-Linear 3, Arc 2 and None; level links Clearance, Retract and Keep down;
-five box tops; both helix senses) the head has no crossing pair main
-lacks. Of the 573 paths that cut more than 4.05 mm on main, 270 now cut
-one stepdown and 303 keep main's depth. The check reads the moves posted
-so far; a later pass steps below the planes before it, and the probe found
-none that comes back to the turn's Z.
+**Put in once, on the whole path (#8807).** `step_down` only records where
+the helix of each extra pass lands. When the last level is posted,
+`fly_flat` lays the turns into the finished path. So no plan of a level
+reads a turn, and the path is main's path move for move, and the turns. A
+turn is left out, and main's helix stands there, in two cases:
+- **It would cross another feed.** Two flat feeds at one Z are a pair law
+  (a) can read as crossing; the sloped helix of main only grazed the plane,
+  so it made no such pair, and `Warning::Crossing` holds the post. The feeds
+  are the pass's own link to its lead-in, a lead or ring of another level at
+  that plane, and the feeds of a later level's extra passes, which come back
+  to the planes of the ones before. `crossed_pairs` reads the whole path. The
+  verifier only takes touches at a joint out of that law, so it reports no
+  pair more.
+- **It would cut deeper than one stepdown.** Where the turn of one pass is
+  left out, the slope of its helix stands. A turn of the next pass on that
+  orbit would go through it. `stock_planes`, the stock proof of the extra
+  passes, reads the path up to the landing; it takes a sloped cut at its
+  higher end.
+
+The version before this one checked each turn when its pass was posted,
+against the moves so far, and had no depth check. On random pockets (turned, rounded and
+L-shaped, one or two boxes) it cut up to 6.45 mm where main cuts 5 mm, and
+later levels crossed its turns. The probes before had only read an upright
+square, where a crossing by a later level does not occur. Where a turn stays
+out, the next level cuts what main cuts there (#8924).
 
 **Why.** A helix lands on its plane with no flat turn. The floor under its
 orbit thus slopes up toward the plane above it: half a turn from the
@@ -51,7 +61,7 @@ two more times than before (#8807's review, 174 probe paths).
 **Also in the extra passes of #8835.** A Ramp or Plunge entry with a Helix
 transition into a new column beside the item is cut one stepdown at a time
 since #8835. Those extra passes go through `step_down` too, so each of them
-now ends on the flat turn as well, with the same crossing check.
+now ends on the flat turn as well, with the same two checks.
 
 **Not changed here.** The stand-in's flatter helix after a normal level
 with no extra pass (no case found in this issue's input).
@@ -62,10 +72,10 @@ with no extra pass (no case found in this issue's input).
 row set to Inside). A cache of such a path made before this fix reads Stale
 once. Each other operation keeps its stamp.
 
-**Cost to change later.** Low. The flat turn is `flat_turn` in
-`contour_avoid_flat_turn.rs`, and only `contour_avoid_start::step_down`
-calls it.
-`PathBuilder::splice_after` (`crates/cl/src/cl/path_splice.rs`) refuses
-where a cycle or a compensated span reads a later move, where the
-last cycle spans move `i` itself, or where `more` pushes a cycle or a
-compensated span.
+**Cost to change later.** Low. The flat turn is `fly_flat` in
+`contour_avoid_flat_turn.rs`, and only `contour_avoid::finish_avoid_contour`
+calls it. `PathBuilder::splice_after` (`crates/cl/src/cl/path_splice.rs`)
+refuses where a cycle reads a later move, where a compensated span runs over
+move `i` and past it, where the last cycle spans move `i` itself, or where
+`more` pushes a cycle or a compensated span. A compensated span wholly after
+move `i` moves on with its moves.

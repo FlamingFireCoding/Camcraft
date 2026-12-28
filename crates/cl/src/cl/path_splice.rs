@@ -14,9 +14,10 @@ impl PathBuilder {
     /// ends, at the same pose: then the chain still links by
     /// construction.
     ///
-    /// Refused, with nothing changed, where `i` is not a move of the
-    /// chain, where a cycle or a compensated span reads a move after `i`
-    /// (their indices would shift), or where `more` does not end where it
+    /// A compensated span that lies wholly after move `i` moves on with its
+    /// moves. Refused, with nothing changed, where `i` is not a move of the
+    /// chain, where a compensated span runs over move `i` and past it, where
+    /// a cycle reads a move after `i`, or where `more` does not end where it
     /// started. A cycle spans its `first_move` up to the next cycle's, the
     /// last one up to the end of the chain: so a cycle at or before `i`
     /// that is the last one would take the new moves in, and is refused
@@ -31,7 +32,7 @@ impl PathBuilder {
         };
         let (from, pose) = (at_i.to, at_i.axis);
         let in_cycle = self.cycles.last().is_some_and(|c| c.first_move <= i);
-        let reads_tail = in_cycle || self.cycles.iter().any(|c| c.first_move > i) || self.comps.iter().any(|c| c.last > i);
+        let reads_tail = in_cycle || self.cycles.iter().any(|c| c.first_move > i) || self.comps.iter().any(|c| c.first <= i && c.last > i);
         if reads_tail {
             return false;
         }
@@ -53,6 +54,10 @@ impl PathBuilder {
             self.comps.truncate(kept.1);
             self.notes.truncate(kept.2);
             self.lost.truncate(kept.3);
+        }
+        let new = self.moves.len() - (i + 1);
+        for c in self.comps.iter_mut().filter(|c| c.first > i) {
+            (c.first, c.last) = (c.first + new, c.last + new);
         }
         self.moves.extend(tail);
         self.at = at;
@@ -125,6 +130,19 @@ mod tests {
         assert_eq!(b.comps.len(), 1);
         assert!(b.splice_after(0, turn), "the span ends at move 0, before the new moves");
         assert_eq!((b.moves().len(), b.comps[0].last), (4, 0));
+    }
+
+    #[test]
+    fn a_compensated_span_after_the_move_moves_on_with_its_moves() {
+        let mut b = chain();
+        let programmed = vec![b.moves()[1], Move::new(MoveKind::Feed, Point3::new(5.0, 0.0, 0.0), Point3::new(9.0, 0.0, 0.0), Some(100.0))];
+        b.push(MoveKind::Feed, Point3::new(9.0, 0.0, 0.0), Some(100.0));
+        b.push_comp(CompSpan { side: CompSide::Left, radius: 3.0, wear: false, first: 1, last: 2, programmed });
+        assert_eq!(b.comps.len(), 1);
+        assert!(b.splice_after(0, turn), "the span starts after move 0");
+        assert_eq!((b.comps[0].first, b.comps[0].last), (3, 4));
+        assert!(b.comps[0].is_sane(b.moves()), "the span reads the moves it did");
+        assert!(!b.splice_after(3, turn), "the span runs over move 3 and past it");
     }
 
     #[test]

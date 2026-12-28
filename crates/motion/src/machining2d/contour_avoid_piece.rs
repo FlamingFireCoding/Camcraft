@@ -33,6 +33,8 @@ pub(super) struct AvoidSink {
     pub blocked_any: bool,
     /// Tool-center cuts already posted, with the Z they reached (#8397).
     pub opened: Opened,
+    /// The landings of the extra passes' helixes (#8658, `flat_turn`).
+    pub landings: Vec<usize>,
 }
 
 impl Default for AvoidSink {
@@ -46,6 +48,7 @@ impl Default for AvoidSink {
             clipped_any: false,
             blocked_any: false,
             opened: Opened::default(),
+            landings: Vec::new(),
         }
     }
 }

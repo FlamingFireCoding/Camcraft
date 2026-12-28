@@ -6,12 +6,13 @@
 
 use camcraft_motion::cl::{Move, MoveKind, Toolpath};
 use camcraft_motion::entry::Entry3D;
+use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{Lead, contour_avoid};
 
 use camcraft_motion::verify::verify_crossed_pairs;
 
-use super::{R, STEP, assert_safe, fault, item, params, places, square};
+use super::{LEAD, R, STEP, assert_safe, fault, item, params, places, square};
 
 /// The flat turns of a path: each the index of its first arc. A flat turn
 /// is two flat XY feed arcs at one Z about one centre that close on the
@@ -123,7 +124,7 @@ fn the_flat_turn_runs_in_the_sense_of_its_helix() {
 
 /// #8807: a flat turn would make a crossing pair by law (a) where a flat
 /// feed at its Z runs through the orbit's circle (the pass's own link to
-/// its lead-in, or a lead or ring of a level before at that plane); the
+/// its lead-in, or a lead or ring of another level at that plane); the
 /// sloped helix of main only grazed that plane. Such a pass keeps main's
 /// helix: the path holds no pair that the same path without its flat
 /// turns lacks, over radii 1 to 14 mm, three leads and three level links
@@ -177,4 +178,36 @@ fn the_box_at_each_place_cuts_one_stepdown_or_keeps_mains_helix() {
         }
     }
     assert_eq!(over, kept, "the places that keep main's helix");
+}
+
+/// #8807: the last level's extra pass onto Z-4 stands beside the orbit of
+/// the level before, whose turn at Z-4 crosses its circle. So it keeps no
+/// turn and leaves the slope of its helix. The turn of its next pass, onto
+/// Z-8, once went through that slope: 4.85 mm at a 4 mm stepdown, where main
+/// cuts 4 mm.
+#[test]
+fn a_pass_with_no_turn_gives_its_slope_to_no_later_turn() {
+    for lead in [Lead::Linear { length: 3.0 }, LEAD] {
+        let mut p = params(Entry3D::Helix, lead, Link::Clearance);
+        (p.helix_radius, p.bottom_z) = (6.0, -12.0);
+        let t = contour_avoid(&square(20.0), &p, &item(0.0, -6.0, -5.0)).expect("three levels beside the box");
+        assert_safe(&t, STEP, &format!("{lead:?}"));
+        assert_eq!(flat_turns(&t).len(), 1, "{lead:?}: the level before keeps its turn");
+    }
+}
+
+/// #8807: a later level's extra passes come back to the planes of the ones
+/// before, at a new place. Their feeds once crossed the turns there, and
+/// main has no crossing on these paths: a hold of the post for no reason.
+#[test]
+fn a_flat_turn_is_crossed_by_no_feed_of_a_later_level() {
+    let (sn, cs) = 50.0_f64.to_radians().sin_cos();
+    let turned = [(-19.0, -15.0), (19.0, -15.0), (19.0, 15.0), (-19.0, 15.0)].map(|(x, y)| Point2::new(x * cs - y * sn, x * sn + y * cs));
+    let pocket = Region::new(vec![Loop::new(turned.to_vec()).unwrap()]).unwrap();
+    for (level, x, y) in [(Link::Retract, -3.0, -9.0), (Link::Retract, -5.0, -7.0), (Link::Clearance, -5.0, -9.0)] {
+        let mut p = params(Entry3D::Helix, Lead::Perpendicular { length: 2.5 }, level);
+        (p.helix_radius, p.stepdown) = (4.0, 1.0);
+        let t = contour_avoid(&pocket, &p, &item(x, y, -5.4)).expect("a turned pocket with a box in it");
+        assert_eq!(verify_crossed_pairs(&t, 0.01), Vec::<[usize; 2]>::new(), "{level:?}, box at ({x}, {y})");
+    }
 }

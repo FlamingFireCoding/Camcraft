@@ -10,6 +10,7 @@ use crate::geometry::{Point3, Triangle};
 use super::contour::{ContourParams, finish_plain, prepare_band};
 use super::contour_avoid_clip::finalize_avoid;
 use super::contour_avoid_emit::{AvoidSink, emit_band_avoid};
+use super::contour_avoid_start::flat_turn::fly_flat;
 use super::contour_comp;
 use super::contour_depth::{Ladder, check_band_unread, ladder, ladder_picked, picked_law};
 use super::contour_entry::say;
@@ -34,6 +35,7 @@ pub(super) fn finish_avoid_contour(
         );
     }
     sink.lifted.say(&mut b, "ring-to-ring");
+    fly_flat(&mut b, &sink.landings, p, &mut sink.lead_notes);
     let path = finish_plain(b, sink.lead_notes, &sink.tally, p)?;
     let mut path = finalize_avoid(path, avoid)?;
     // #8648: after the links over the items and their refusals, never before.
