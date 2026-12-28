@@ -86,7 +86,7 @@ fn the_button_of_the_warning_helps() {
     let mut h = open(doc(&[("T", Tool { tool_material: None, ..mill() })], &[("A", "T")]), "A");
     assert!(h.query_by_label_contains("there is no suggestion: the tool does not say HSS or carbide").is_some());
     click(&mut h, "Open the tool");
-    assert_eq!(h.state().tool_list.open_tool(), Some("T"));
+    assert_eq!(h.state().tool_library.as_ref().and_then(|v| v.open_tool()), Some("T"));
 }
 
 #[test]

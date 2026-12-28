@@ -7,7 +7,7 @@ use egui_kittest::kittest::NodeT as _;
 
 use camcraft_app::operation::origins::{Number, Origin};
 use camcraft_app::operation::{KindInfo, seed_for_tool, seed_params};
-use camcraft_app::tools::{Tool, catalog};
+use camcraft_app::tools::catalog;
 
 use super::super::dialog_tests::{opened_with, page};
 use super::super::op_tabs::{SEC_FEEDS, SEC_HEIGHTS, SEC_LEADS, SEC_PASSES};
