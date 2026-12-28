@@ -9,7 +9,9 @@
 //! The rule that is pinned: in every program each hole is entered from a rapid over it, at its
 //! own XY, on R ([`super::hole_reader`]): with the clearance plane over, at and under R, for two
 //! operations with one tool, after a tool change, for the copies of a pattern in both orders, and
-//! for a canned hole that stands first on the axis of a pecked one.
+//! for a canned hole that stands first, on the axis of a pecked one or beside it. The last one
+//! also with the Centroid mill post's G98: the control goes back to the initial level, and that
+//! was the tool change height, so the pecked hole was fed from there (the round 4 sweep).
 //!
 //! Provenance: our own fixtures (common::solid_part) and our own small post. No vendor material.
 
@@ -93,8 +95,9 @@ enum Then {
     SameTool,
     OtherTool,
     Copies(PatternOrder),
-    /// The first operation starts with a canned hole on the axis of a pecked one.
+    /// The first operation starts with a canned hole on the axis of a pecked one, or beside it.
     CannedFirst,
+    CannedBeside,
 }
 
 /// The document and its holes in program order.
@@ -102,6 +105,7 @@ fn document(then: Then, clearance: f64, retract: Option<f64>, picomax: bool) -> 
     let (peck, auto) = (job(CycleChoice::Peck), job(CycleChoice::Auto));
     let one = match then {
         Then::CannedFirst => drill(&auto, &[(-PITCH, 4.0), (-PITCH, 12.0)], clearance, retract),
+        Then::CannedBeside => drill(&auto, &[(-PITCH, 4.0), (0.0, 12.0)], clearance, retract),
         _ => drill(&peck, &[(-PITCH, 12.0)], clearance, retract),
     };
     let world = first(one, picomax);
@@ -124,12 +128,27 @@ fn document(then: Then, clearance: f64, retract: Option<f64>, picomax: bool) -> 
     (world, holes)
 }
 
-const LAYOUTS: [Then; 5] = [Then::SameTool, Then::OtherTool, Then::Copies(PatternOrder::ByTool), Then::Copies(PatternOrder::ByPart), Then::CannedFirst];
+const LAYOUTS: [Then; 6] = [Then::SameTool, Then::OtherTool, Then::Copies(PatternOrder::ByTool), Then::Copies(PatternOrder::ByPart), Then::CannedFirst, Then::CannedBeside];
+
+/// The Centroid mill post with its option for the initial level.
+const G98: &str = "centroid-mill with G98";
+
+fn write(world: &World, stem: &str, cps: &str, tag: &str) -> Result<String, String> {
+    if stem != G98 {
+        return post(world, cps, tag);
+    }
+    let nc = std::env::temp_dir().join(format!("camcraft-9295-{tag}-{}.nc", std::process::id()));
+    let options = BTreeMap::from([("cycleRetract".to_owned(), OptionValue::Str("G98".into()))]);
+    let r = post_script_with_script_options(world, &nc, cps, Some(&options)).map(|p| p.program);
+    let _ = std::fs::remove_file(&nc);
+    r
+}
 
 #[test]
 fn each_hole_of_every_program_is_entered_from_a_rapid_over_it_at_every_clearance_plane() {
     let mut all = posts();
-    all.push(("own".into(), OWN.into()));
+    let centroid = all.iter().find(|(s, _)| s == "centroid-mill").expect("shipped").1.clone();
+    all.extend([("own".into(), OWN.into()), (G98.into(), centroid)]);
     std::thread::scope(|s| {
         for (i, then) in LAYOUTS.into_iter().enumerate() {
             let all = &all;
@@ -139,7 +158,7 @@ fn each_hole_of_every_program_is_entered_from_a_rapid_over_it_at_every_clearance
                     let (mut wrote, mut refused) = (0, Vec::new());
                     for (stem, cps) in all {
                         let (world, holes) = &docs[usize::from(stem.starts_with("heidenhain"))];
-                        let program = match post(world, cps, &format!("entry-{i}-{clearance}-{stem}")) {
+                        let program = match write(world, stem, cps, &format!("entry-{i}-{clearance}-{}", stem.replace(' ', "-"))) {
                             Ok(p) => p,
                             Err(e) => {
                                 refused.push(format!("{stem}: {e}"));
@@ -147,11 +166,13 @@ fn each_hole_of_every_program_is_entered_from_a_rapid_over_it_at_every_clearance
                             }
                         };
                         each_hole_is_cut(&program, holes).unwrap_or_else(|e| panic!("{stem}, {then:?}, clearance Z{clearance}, R Z{R}: {e}\n{program}"));
+                        let canned = matches!(then, Then::CannedBeside);
+                        assert!(stem != G98 || program.contains("G98") == canned, "the option is read where a hole is canned:\n{program}");
                         wrote += 1;
                     }
                     // RichAuto writes a program for one tool and refuses the second one by name.
-                    let want = if matches!(then, Then::OtherTool) { 19 } else { 20 };
-                    assert_eq!(wrote, want, "{then:?}, clearance Z{clearance}: the 19 shipped mill posts and the small one; refused: {refused:#?}");
+                    let want = if matches!(then, Then::OtherTool) { 20 } else { 21 };
+                    assert_eq!(wrote, want, "{then:?}, clearance Z{clearance}: the 19 shipped mill posts, the small one and G98; refused: {refused:#?}");
                 }
             });
         }
@@ -164,7 +185,7 @@ fn each_hole_of_every_program_is_entered_from_a_rapid_over_it_at_every_clearance
 #[test]
 fn a_path_with_a_stated_retract_opens_with_a_rapid_over_the_first_hole() {
     for clearance in PLANES {
-        for then in [Then::SameTool, Then::CannedFirst] {
+        for then in [Then::SameTool, Then::CannedFirst, Then::CannedBeside] {
             let (world, holes) = document(then, clearance, Some(0.2), false);
             let t = path(&world, "D1");
             let m = t.moves[0];

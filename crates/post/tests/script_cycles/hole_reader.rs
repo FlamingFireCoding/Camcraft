@@ -29,7 +29,8 @@ const TOL: f64 = 6e-4;
 
 /// One cut: where it ends, and for a feed block where the tool stood before it, an axis that
 /// the program has not stated since the last [`UNKNOWN_PLACE`] being NaN. A canned cycle has no
-/// start: its own block states X, Y and R.
+/// start: its own block states X, Y and R. After it the tool stands on R under G99, and else on
+/// the initial level: the height that it had before the cycle, which may be unknown.
 struct Cut {
     to: [f64; 3],
     from: Option<[f64; 3]>,
@@ -89,7 +90,7 @@ pub fn cuts(program: &str) -> Vec<[f64; 3]> {
 
 fn read(program: &str) -> Vec<Cut> {
     let (mut at, mut out) = ([f64::NAN; 3], Vec::new());
-    let (mut feeds, mut canned) = (false, false);
+    let (mut feeds, mut canned, mut to_r, mut r) = (false, false, false, f64::NAN);
     // The bottom of the modal canned cycle, of R03, or of a cycle 200 that waits for its call.
     let mut bottom = f64::NAN;
     let mut open = String::new();
@@ -118,6 +119,7 @@ fn read(program: &str) -> Vec<Cut> {
             match (g * 10.0).round() as i64 {
                 0 | 800 => (feeds, canned) = (false, false),
                 10 => (feeds, canned) = (true, false),
+                980 | 990 => to_r = *g == 99.0,
                 730 | 740 | 760 | 810 | 820 | 830 | 840 | 850 | 860 | 870 | 880 | 890 => canned = true,
                 _ => {}
             }
@@ -138,6 +140,10 @@ fn read(program: &str) -> Vec<Cut> {
         if canned && moved {
             bottom = word("Z").unwrap_or(bottom);
             out.push(Cut { to: [at[0], at[1], bottom], from: None });
+            r = word("R").unwrap_or(r);
+            if to_r {
+                at[2] = r;
+            }
         } else if block.contains("CYCL CALL") || word("M") == Some(99.0) || word("L").is_some_and(|l| (81.0..=89.0).contains(&l)) {
             out.push(Cut { to: [at[0], at[1], bottom], from: None });
         } else if feeds && moved {
@@ -229,6 +235,16 @@ mod tests {
         // The hop beside the hole: the second peck comes in slanted.
         let beside = format!("G0 X18 Y5 Z22\n{}", chain.replace("G0 Z18.2", "G0 X17 Z18.2"));
         assert!(each_hole_is_cut(&beside, &holes).is_err_and(|w| w.contains("cut 2 ")));
+        // After a canned hole: on R under G99, on the initial level under G98, wherever that is.
+        for (before, right) in [
+            ("G0 X0 Y0 Z40\nG99 G81 X0 Y0 Z16 R22 F9\nG80\nG0 X18 Y5\n", true),
+            ("G0 X0 Y0 Z22\nG98 G81 X0 Y0 Z16 R22 F9\nG80\nG0 X18 Y5\n", true),
+            ("G0 X0 Y0 Z40\nG98 G81 X0 Y0 Z16 R22 F9\nG80\nG0 X18 Y5\n", false),
+            ("M6\nG98 G81 X0 Y0 Z16 R22 F9\nG80\nG0 X18 Y5\n", false),
+        ] {
+            let read = each_hole_is_cut(&format!("{before}{chain}"), &[&[Hole { xy: [0.0, 0.0], r: 22.0, zs: vec![16.0] }], &holes[..]].concat());
+            assert_eq!(read.is_ok(), right, "{before}: {read:?}");
+        }
         // A canned block states its own X, Y and R.
         assert_eq!(each_hole_is_cut("M6\nG99 G73 X18 Y5 Z14 R22 Q4 F9\n", &holes), Ok(()));
     }

@@ -19,12 +19,15 @@
 //!    posted as plain moves too ([`crate::cl::plain_holes`]). Plain moves make
 //!    no dwell, so with a stated dwell that hole is refused by name: the dwell
 //!    is never dropped, and neither is a hole.
-//! 5. A path whose first hole is posted as plain moves opens with a rapid that
-//!    ends over that hole on R, also when the clearance plane is not over R and
-//!    the rapid has no length (the approach law of #697, [`crate::cl::PathBuilder::approached`]).
-//!    A post writes where a move ends: with no such rapid the first block of
-//!    the operation would be the feed of the first peck, slantwise out of the
-//!    place where the tool stands. A canned cycle states its own place.
+//! 5. With a retract stated the path opens with a rapid that ends over its
+//!    first hole on R, also when the clearance plane is not over R and the
+//!    rapid has no length (the approach law of #697,
+//!    [`crate::cl::PathBuilder::approached`]). A post writes where a move ends:
+//!    with no such rapid the first block of the operation would be the feed of
+//!    the first peck, slantwise out of the place where the tool stands. A first
+//!    hole that keeps its canned cycle needs it too: a control that returns to
+//!    the initial level (G98) returns to that place, and the next hole's plain
+//!    moves would begin there and not on R.
 
 use super::hole::{CycleChoice, CycleParams};
 use crate::cl::{plain_holes, ChipBreak, Move, MoveKind, Toolpath};
@@ -72,15 +75,14 @@ pub(super) fn nothing_lost(t: &Toolpath) -> Result<(), GenError> {
     Ok(())
 }
 
-/// Law 5 over the finished path `t`, its cycles in program order. With no retract stated the path
-/// stays as it is: the deep-hole pecking group has the same want of an approach (#9651).
+/// Law 5 over the finished path `t`. With no retract stated the path stays as it is: `main`'s paths
+/// have the same want of an approach (#9651).
 pub(super) fn open_over_the_hole(p: &CycleParams, t: &mut Toolpath) {
-    if !p.chip_break.stated() || plain_holes(&t.cycles).first() != Some(&true) {
-        return;
-    }
-    let Some(start) = t.moves.first().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.from) else { return };
-    t.moves.insert(0, Move::new(MoveKind::Rapid, start, start, None));
-    for c in &mut t.cycles {
-        c.first_move += 1;
+    let start = t.moves.first().filter(|m| p.chip_break.stated() && m.kind != MoveKind::Rapid).map(|m| m.from);
+    if let Some(start) = start {
+        t.moves.insert(0, Move::new(MoveKind::Rapid, start, start, None));
+        for c in &mut t.cycles {
+            c.first_move += 1;
+        }
     }
 }

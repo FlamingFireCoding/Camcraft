@@ -14,11 +14,12 @@ use super::grid::{params, post, posts, world_of, world_on, Job};
 use super::hole_reader::each_hole_is_cut;
 use super::{holes_of, path};
 use camcraft_app::cl::{ChipBreak, CycleKind};
-use camcraft_app::commands::{CreatePatternFolder, GenerateOperation, History};
+use camcraft_app::commands::{CreatePatternFolder, GenerateOperation, History, SetPatternInstanceEnabled};
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::Triangle;
 use camcraft_app::operation::{self, Height, OpParams, SrcRef};
+use camcraft_app::pattern_folder::folders;
 use camcraft_app::posting::verify_report;
 use camcraft_app::schema::{PatternKind, PatternOrder};
 use flecs_ecs::prelude::World;
@@ -213,5 +214,17 @@ fn the_copies_of_a_pattern_lose_no_hole_and_no_dwell_on_one_axis() {
             wrote += 1;
         }
         assert_eq!(wrote, 19, "{order:?}, dwell {seconds}: the shipped mill posts");
+        if loses {
+            // With copy 2 switched off nothing is lost: only the copies that post are asked.
+            let world = &stated[0];
+            let folder = folders(world)[0].0.clone();
+            let mut h = History::default();
+            h.execute(world, SetPatternInstanceEnabled::new(world, &folder, 2, false).expect("copy 2 off"));
+            h.execute(world, GenerateOperation::new(world, "D1").expect("generate"));
+            assert!(!verify_report(world).problems.iter().any(|p| p.contains("plain moves lose")));
+            let program = post(world, &super::linuxcnc(), "copy-off").expect("posts");
+            each_hole_is_cut(&program, &one).unwrap_or_else(|e| panic!("{e}\n{program}"));
+            assert!(program.contains("G82"), "the dwell is in the program:\n{program}");
+        }
     }
 }
