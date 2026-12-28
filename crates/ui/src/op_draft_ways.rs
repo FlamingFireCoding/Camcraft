@@ -43,13 +43,12 @@ impl State {
     /// Dismiss the current properties page without changing the document.
     /// Clear selection so pane_target cannot reopen a selected operation.
     pub(crate) fn close_property_editor(&mut self) {
-        self.ui_target = UiTarget::None;
+        self.land_on(UiTarget::None);
         // The edits of an operation page are applied, not dropped. A selected
         // operation would still be the page here: the draft knows its own.
         if self.has_page_edits() {
             self.op_page.left.push(self.op_ui.clone());
         }
-        self.pending.push_back(CommandKind::Select(None));
         self.op_ui.name.clear();
         self.op_ui.base = None;
         self.op_synced = (String::new(), self.doc_version);
@@ -96,6 +95,9 @@ impl State {
     /// At the end of a frame's commands: what was applied is said, also when a
     /// later command had a line of its own.
     pub(crate) fn say_applied_edits(&mut self) {
+        if let Some(line) = self.op_page.dropped_places.take().filter(|line| !self.status.contains(line)) {
+            *self.status = format!("{line} - {}", self.status.as_str());
+        }
         let Some(note) = self.op_page.note.take() else { return };
         if self.feedback.is_none() && !self.status.contains(&note) {
             *self.status = format!("{note} - {}", self.status.as_str());
