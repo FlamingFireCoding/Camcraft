@@ -1,6 +1,9 @@
 //! The rest-material model the verifier's laws share - per-plane island sections and column surface heights; our own conservative approximation, stated in `verify`'s module law (split from `engine.rs` by M13.7; structure only).
 
 use super::cut_index::CutIndex;
+#[path = "island_cache.rs"]
+mod island_cache;
+use island_cache::IslandCache;
 use super::laws::dist2_seg;
 use super::slab::Slabs;
 use super::slice_index::IndexedSlice;
@@ -49,12 +52,9 @@ pub(super) struct Rest<'c, 'a> {
     /// bodies' own sections. Fewer than two ranges: one body, the
     /// plain slice, byte for byte.
     bodies: &'c [std::ops::Range<usize>],
-    /// A model-driven path's islands per plane - the generator's own
-    /// `material_above` plus an exact Y-slab point index (#3615), so one law
-    /// has two readers (M2.1a). Cached by the plane's bits: the level ladder
-    /// repeats its planes across all three readers. `None` means the slice
-    /// failed; the first failure is kept so verify refuses once (#7677).
-    island_cache: RefCell<HashMap<u64, Option<Rc<IndexedSlice>>>>,
+    /// Bounded edge-budget cache of per-plane indexed slices (#3615, #7515).
+    /// `None` tombstones are never evicted so a failed slice fails closed once (#7677).
+    island_cache: IslandCache,
     failed_slice: Cell<Option<(usize, f64)>>,
     law_failed: Cell<bool>,
     /// The model's prismatic Z slabs (#3831, [`Slabs`]), found on the
@@ -150,7 +150,7 @@ impl<'c, 'a> Rest<'c, 'a> {
         Self {
             cx,
             bodies,
-            island_cache: RefCell::new(HashMap::new()),
+            island_cache: IslandCache::new(),
             slabs: OnceCell::new(),
             slab_cache: RefCell::new(HashMap::new()),
             flat,
@@ -211,9 +211,9 @@ impl<'c, 'a> Rest<'c, 'a> {
             return None;
         }
         let key = z.to_bits();
-        if let Some(hit) = self.island_cache.borrow().get(&key) {
+        if let Some(hit) = self.island_cache.get(key) {
             if hit.is_none() { self.note_failed(at, z); }
-            return hit.clone();
+            return hit;
         }
         let slab = self.slab_of(facets, z).filter(|_| !self.flat.contains(&key));
         let shared = slab.and_then(|k| self.slab_cache.borrow().get(&k).cloned());
@@ -225,7 +225,7 @@ impl<'c, 'a> Rest<'c, 'a> {
             if let Some(k) = slab { self.slab_cache.borrow_mut().entry(k).or_insert_with(|| s.clone()); }
             Some(s)
         });
-        self.island_cache.borrow_mut().entry(key).or_insert_with(|| fresh.clone());
+        self.island_cache.insert(key, fresh.clone(), slab.is_some());
         if fresh.is_none() { self.note_failed(at, z); }
         fresh
     }
@@ -306,6 +306,12 @@ impl<'c, 'a> Rest<'c, 'a> {
     /// are monotone in z, so the island test is a point-in-region on a
     /// cached slice, run only for chords that are already within reach.
     pub(super) fn surface_before(&self, q: Point2, upto: usize) -> f64 {
+        self.surface_under(q, upto, self.cx.stock_top_z)
+    }
+
+    /// [`Self::surface_before`] with `top` as the height of the uncut stock over
+    /// q, where a law knows it better than the one top of the context (#9335).
+    pub(super) fn surface_under(&self, q: Point2, upto: usize, top: f64) -> f64 {
         let lo = self.island_threshold(q);
         // The upward test keeps the island clause: above the threshold
         // it never fires (that is the threshold's meaning), so this is
@@ -315,7 +321,7 @@ impl<'c, 'a> Rest<'c, 'a> {
             .near(q, lo)
             .find(|c| c.3 < upto && self.clears(c, q))
             .map_or(f64::INFINITY, |c| c.2);
-        cleared.min(self.cx.stock_top_z)
+        cleared.min(top)
     }
 
     /// `before` (q's surface after the completed moves, [`Steps::before`]
@@ -360,6 +366,8 @@ impl<'c, 'a> Rest<'c, 'a> {
     pub(super) fn near(&self, q: Point2, from: usize) -> impl Iterator<Item = &Cut> + '_ {
         self.index.near(q, from).filter_map(|k| self.cut.get(k))
     }
+
+    pub(super) fn near_capsule(&self, a: Point2, b: Point2, d: f64) -> Vec<usize> { self.index.near_capsule(a, b, d) }
 
     /// Whether chord `c` cleared q's column: within the tool radius, and
     /// (model-driven) on a plane whose section leaves q open.

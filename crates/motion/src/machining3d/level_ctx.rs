@@ -7,6 +7,7 @@
 use std::cell::Cell;
 
 use super::params::Pocket3DParams;
+use super::rest_standing::{StockNow, feed_axial, rest_top, standing};
 use super::shell::Field;
 
 use crate::cl::{MoveKind, PathBuilder, lattice};
@@ -38,6 +39,8 @@ pub(super) struct LevelCtx<'a> {
     /// a column off the lattice is air. A rest leg's grid may span only the
     /// footprint (nothing ahead), so off it nothing is proved.
     pub(super) rest_whole: bool,
+    /// `rest` as this run's own moves leave it (#8610); None: not asked.
+    pub(super) now: Option<&'a StockNow>,
     /// The plane this level's descent traverses at (M11.2 D): clearance
     /// (every pre-M11.2 path), the retract plane, or - after a proved
     /// keep-down link - the level above itself.
@@ -62,17 +65,23 @@ pub(super) struct LevelCtx<'a> {
 
 /// Traverse to `to` at the level's plane: a rapid at `tz` - or, after a
 /// keep-down link (the tool stands at depth), a hop over at the retract
-/// plane and back down, never a rapid across at depth.
-pub(super) fn traverse(b: &mut PathBuilder, lvl: &LevelCtx, to: Point2) {
+/// plane and back down, stopping at `plunge_height` over the floor there
+/// (or at the retract plane if lower). Returns `true` when it hopped.
+pub(super) fn traverse(b: &mut PathBuilder, lvl: &LevelCtx, to: Point2) -> bool {
     let at = b.at();
     if at.x == to.x && at.y == to.y {
-        return;
+        return false;
     }
     if lvl.kept {
         b.push(MoveKind::Rapid, Point3::new(at.x, at.y, lvl.hop_z), None);
         b.push(MoveKind::Rapid, Point3::new(to.x, to.y, lvl.hop_z), None);
     }
-    b.push(MoveKind::Rapid, Point3::new(to.x, to.y, lvl.tz), None);
+    // #8610: over the stock that stands at `to` (the level above may not have cut there).
+    let tz = standing(b, lvl, &[to], 0.0, lvl.tz);
+    let h = lvl.p.links.approach.plunge_height;
+    let rapid_z = if lvl.kept && h > 0.0 && h.is_finite() { (tz + h).min(lvl.hop_z.max(tz)) } else { tz };
+    b.push(MoveKind::Rapid, Point3::new(to.x, to.y, rapid_z), None);
+    lvl.kept
 }
 
 impl LevelCtx<'_> {
@@ -213,7 +222,7 @@ pub(super) fn plunge_from_top(b: &mut PathBuilder, lvl: &LevelCtx, xy: Point2, f
     let z = lvl.tip(xy, 0.0);
     let h = lvl.p.links.approach.plunge_height;
     let top = lvl.p.material_top();
-    let hz = (top + h).min(lvl.hop_z.max(top));
+    let hz = standing(b, lvl, &[xy], 0.0, (top + h).min(lvl.hop_z.max(top)));
     if h > 0.0 && hz.is_finite() && hz < b.at().z && hz > z {
         b.push(MoveKind::Rapid, Point3::new(xy.x, xy.y, hz), None);
     }
@@ -221,49 +230,8 @@ pub(super) fn plunge_from_top(b: &mut PathBuilder, lvl: &LevelCtx, xy: Point2, f
     // highest the material can stand, so the check errs to solid.
     let cc = lvl.p.links.approach.center_cutting;
     plunge_law::guard(b, cc, lvl.p.tool_diameter * 0.5, xy, z, rest_top(lvl, xy, z, top), "a plunge");
-    b.push(MoveKind::Plunge, Point3::new(xy.x, xy.y, z), Some(feed));
+    feed_axial(b, lvl, xy, z, feed);
 }
-
-/// The plunge law's material top where the run knows the stock it starts
-/// from ([`LevelCtx::rest`]): where every column centred under the tool's
-/// disc at `xy` stands no higher than `z`, the plunge bores into nothing
-/// left standing, so the top is `z` itself; else `top` - no stock known,
-/// material standing, a column with no verdict, or a disc reaching off a
-/// lattice that does not hold the whole stock ([`LevelCtx::rest_whole`]).
-/// The whole disc, not only the law's uncut core: a face mill's inserts
-/// may not plunge into metal either. A column reads the stock at its
-/// centre, the resolution a rest pass cuts by; a ring riding a wall keeps
-/// the part's columns out of its disc. A face mill finishing after a rough
-/// dives where the rough cleared, beside the wall it then rides, which its
-/// own path cannot show.
-pub(super) fn rest_top(lvl: &LevelCtx, xy: Point2, z: f64, top: f64) -> f64 {
-    let Some(m) = lvl.rest else { return top };
-    let (c, r) = (m.cell(), lvl.p.tool_diameter * 0.5);
-    if !(c > 0.0 && r > 0.0 && r.is_finite() && xy.x.is_finite() && xy.y.is_finite() && z.is_finite()) {
-        return top;
-    }
-    let o = m.origin();
-    let span = |v: f64, o: f64, n: usize| {
-        let (a, b) = (((v - r - o) / c).floor(), ((v + r - o) / c).ceil());
-        (lvl.rest_whole || (a >= 0.0 && b <= n as f64)).then(|| ((a.max(0.0) as usize).min(n), (b.max(0.0) as usize).min(n)))
-    };
-    let (Some((x0, x1)), Some((y0, y1))) = (span(xy.x, o.x, m.nx()), span(xy.y, o.y, m.ny())) else {
-        return top;
-    };
-    for iy in y0..y1 {
-        for ix in x0..x1 {
-            let q = m.center(ix, iy);
-            if (q.x - xy.x).hypot(q.y - xy.y) < r && m.top_at(ix, iy).partial_cmp(&(z + 1e-9)).is_none_or(std::cmp::Ordering::is_gt) {
-                return top;
-            }
-        }
-    }
-    z
-}
-
-#[cfg(test)]
-#[path = "rest_plunge_tests.rs"]
-mod rest_plunge_tests;
 
 /// The entry arm's honorable failure (M8.1): the stated motion could
 /// not be honored at this level for `why`, so the ladder substitutes
@@ -292,8 +260,9 @@ pub(super) fn substituted_dive(b: &mut PathBuilder, lvl: &LevelCtx, e: Point2, a
             b.note(format!(
                 "entry: {why} - the floor has no dive room either; dived at the pass start"
             ));
-            traverse(b, lvl, e);
-            b.push(MoveKind::Rapid, Point3::new(e.x, e.y, lvl.tz), None);
+            if !traverse(b, lvl, e) {
+                b.push(MoveKind::Rapid, Point3::new(e.x, e.y, lvl.tz), None);
+            }
             plunge_from_top(b, lvl, e, pf);
             None
         }

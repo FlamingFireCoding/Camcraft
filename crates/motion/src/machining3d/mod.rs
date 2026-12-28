@@ -101,7 +101,9 @@
 
 
 mod arc_link;
+mod coarse_cross;
 mod descent;
+mod ring_feed3d;
 mod descent_place;
 mod descent_retry;
 mod developed_entry;
@@ -122,6 +124,7 @@ mod picked;
 mod predrilled;
 mod reentry;
 mod rest;
+mod rest_standing;
 mod shell;
 mod short_moves;
 mod skin_lift;
