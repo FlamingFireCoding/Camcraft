@@ -78,15 +78,42 @@ that (its block states X, Y and R); plain moves do not. The Centroid mill post, 
 six lathe posts then fed the tool slantwise into the part, out of the hole before or out of the tool change place,
 and `verify` said ok. The other mill posts were right only because each writes a rapid to the start of the first
 cut itself. Decided: the repair is in the path, so that it holds for every post, a user's own one too. When a
-retract is stated, the path opens with a rapid that ends over the first hole on R, also where the rapid has no
-length: the approach law that the 2.5D generators have had since #697 (`PathBuilder::approached`). The copies of a
-pattern and each setup carry it with them. A first repair wrote it only when the first hole is posted as plain
-moves. That was not enough: with a canned first hole (Auto) the Centroid mill post with `cycleRetract = G98` goes
-back to the height it had before the cycle, which was the tool change height, and fed the next hole's first peck
-down from there. A post of one's own with no canned cycles fed the first hole itself so. A sweep of random jobs
-found both. Dropped: a seat in
-`centroid-mill.cps` (it repairs one post, and no user's copy of it); the rapid in every drill path (it would change
-programs with nothing stated).
+retract is stated, the path opens with three rapids over the first hole:
+
+1. **To R.** This is the approach that `main`'s path has where the rapid has a length, and it is stated now where
+   it has none (the approach law that the 2.5D generators have had since #697, `PathBuilder::approached`). So the
+   way across the part, and what the checks of the first traverse read, stay `main`'s.
+2. **Over R:** to the clearance plane, or to 1 mm over R where the clearance plane is lower than that.
+3. **Back to R.**
+
+The first rapid alone was the first repair, and it was not enough. A post leaves out a word that repeats the height
+it believes the tool has, and that belief can be wrong. The Centroid mill post with `cycleRetract = G98` returns to
+the initial level after a canned cycle. When the program has stated no height before that cycle (its clearance plane
+at R or under it), the initial level is the tool change height, but the post believes R. It then left out the Z of
+the one rapid to R and fed the next pecked hole from the tool change height: in the same operation (a sweep of
+random jobs found it) and in the next operation with the same tool, whatever its clearance plane (the pre-review
+found it). After the first rapid every post believes R, so it writes the height over R and then R, whatever it
+believed before. The copies of a pattern and each setup carry the three rapids with them.
+
+- **The cost:** two short Z blocks at the start of each operation with a stated retract, also where nothing was
+  wrong, and also when Auto pecks no hole of it. They stand only at the start of the operation, not at each hole:
+  inside it the height before each cycle is one that the program has stated.
+- **The limits of the machine.** The height over R stays inside the two Z limits of the machine check, the end of
+  the travel and the length of the slide with the tool lengths of the whole setup (`operation::opening_room`), so a
+  job is not refused for these rapids. Only where not even 0.01 mm (0.001 in) is left over R is the operation
+  refused, by name: lower the R plane, or clear the retract.
+- **A path that is older than its machine.** The machine can be mounted or changed after the path was generated, and
+  another operation of the setup can reach lower later. The path can then go higher than the machine does, although
+  `main` posts the job with nothing stated. The machine check refuses it, and the finding before the move says why
+  and names the way: generate the operation again. It says so only where this height is what does not fit. The
+  operation is not marked out of date instead: the length of the slide depends on the paths of the other operations,
+  and a stamp that takes the machine's limits would also mark each path that has room enough.
+- **Not covered:** a post that writes its moves as increments (G91). It writes the difference to the height it
+  believes, so a wrong belief stays wrong. The shipped posts use G91 only to retract to a reference point, for a
+  probe's move and for the helix of the Heidenhain post.
+- **Dropped:** a seat in `centroid-mill.cps` (it repairs one post, and no user's copy of it); the rapids in every
+  drill path (it would change programs with nothing stated); two rapids, over R and to R (the crossing to the hole
+  would run at another height than `main`'s).
 
 - **The deep-hole pecking group of #4095** has the same want on `main`. This PR leaves its programs byte for byte
   as they are; the same line repairs it in #9651, with the condition on a stated retract taken away.
@@ -94,8 +121,8 @@ programs with nothing stated).
   Doosan Puma ("a face cycle is its section's first motion - approach the hole first") and on Tormach ("a feed move
   is the first motion after G30"), because nothing tells them where the tool stands. The path now makes the
   approach that they ask for. Sinumerik refuses for a word of its cycle (RTP not above RFP), and plain moves have no
-  cycle. So all six post a stated retract. The approach is, block for block, the one that the same operation has
-  with its clearance plane over R, which is `main`'s own: one G00 block to X0 and R from the index place on Fanuc,
+  cycle. So all six post a stated retract. Up to R the approach is, block for block, the one that `main` writes for
+  the same operation with its clearance plane over R: one G00 block to X0 and R from the index place on Fanuc,
   Haas, Centroid, Sinumerik and Puma, Z and then X on Tormach. No other approach was invented, and `entry.rs` pins the
   equality.
 - **TinyG** with R and the clearance plane both exactly on the stock top: `main` refuses the job with nothing stated
