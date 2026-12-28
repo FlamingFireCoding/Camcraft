@@ -168,14 +168,21 @@ pre-review of this PR.
 - **Cuts at an edge, between two rays.** A cut past the budget by less
   than one pitch may fall between two rays, as at a wall. The first form
   of the read held some programs with such a cut, for the slot beside it.
-  They post now, as on main. Three are known, all at a tolerance of
-  0.1 mm: two cut 0.208 mm and 0.163 mm into a keyway's edge, and one
-  cuts 0.147 mm into the edge of the bar's end, where a B with a stated
-  travel turns 180 degrees in one feed beside the pole. The same read on
-  rays 0.1 mm apart (0.05 mm for the third) names the cuts. In a program
-  that stays held (0.558 mm into the edge of its keyway) one move is no
-  longer named: it is 0.116 mm deep where the law samples it, and
-  0.179 mm at its start, where the move before it is named.
+  They post now, as on main. Two are known in a keyway, both at a
+  tolerance of 0.1 mm: 0.208 mm and 0.163 mm into its edge. The same read
+  on rays 0.1 mm apart names the cuts. In a program that stays held
+  (0.558 mm into the edge of its keyway) one move is no longer named: it
+  is 0.116 mm deep where the law samples it, and 0.179 mm at its start,
+  where the move before it is named.
+- **The free end of the bar.** A known miss of its own, on main too: a cut
+  into the edge of the end face, in a pass that runs past the end. It does
+  not need a slot between two rays. Two forms were measured, all at a
+  tolerance of 0.1 mm:
+  - On a pair with B outer and a stated travel, B turns 180 degrees beside
+    the pole in one feed: 0.10 to 0.17 mm deep. The first form of the read
+    held one of these (0.147 mm); the read on rays 0.05 mm apart names it.
+  - With no such turn, and on a machine with one A about X (LinuxCNC): the
+    edge where a keyway meets the end face, 0.14 to 0.22 mm deep.
 - **A rib thinner than one column pitch.** Of 20,400 random poses on 13
   body shapes the first form held 69 truly too deep with a normal tool
   that this one does not. The deepest is 1.2 mm, in such a rib: no ray
@@ -185,8 +192,8 @@ pre-review of this PR.
   read: the part's mesh is open there (above). Main's laws still run.
 - **What a user can do.** The rays stay 0.25 mm apart at every tolerance.
   A smaller tolerance lowers the budget only: at 0.05 mm both keyway
-  programs are held, with the same cut, and the third one is held at
-  0.02 mm. For an open mesh: repair the model.
+  programs are held, with the same cut, and the program of 0.147 mm at the
+  bar's end is held at 0.02 mm. For an open mesh: repair the model.
 - Across a convex edge of the part the shrunk read is the depth of the
   deepest part point under the cut, which is the cut's distance from the
   model there.
@@ -313,6 +320,14 @@ that main posts (6 findings; 0.015 mm deep at a tolerance of 0.1). Both nests
 now take their words from `cl::posted_words`. Where B has a stated travel the
 solver gives the letters, jump and all, so a cut that turns back through the
 part there stays held.
+
+**Main's false holds that go away.** The turn of about 355 degrees was in
+main's reading of that machine too, so main held programs for a rapid through
+stock or for a shank or holder in the part or the stock where no such turn is
+posted. Of 782 new test jobs ten were held by main and post now, all on the
+built-in horizontal 5-axis machine (six polygon bars, four round bars). In
+each of the ten programs no cutter, shank or rapid is in the part or in the
+stock.
 
 **Fail closed.** Where the words are not known - the last table row, a pose
 out of the rotary's reach, joints out of the travel, no continuous branch, a
