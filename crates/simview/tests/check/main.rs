@@ -12,6 +12,9 @@ mod g10_frame;
 // #2588: `--job`.
 mod job;
 mod job_drill;
+
+// #9649: a rapid out along the tool axis reads the round end.
+mod round_end;
 mod job_project;
 mod job_shapes;
 mod linuxcnc_dialect;
