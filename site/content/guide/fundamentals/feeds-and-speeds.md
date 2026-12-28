@@ -52,9 +52,17 @@ needs a lower speed. Lighter radial engagement is usually the first change.
 
 On an operation's **Feeds** tab:
 
-- **Spindle speed** is shown and editable as rpm, or as surface speed
-  through the tool's diameter: m/min in a millimetre document, surface
-  feet per minute (SFM) in an inch one. The speed lives on the tool.
+- **Spindle speed** shows the speed that the program gets, in rpm, with the
+  surface speed beside it: m/min in a millimetre document, surface feet per
+  minute (SFM) in an inch one. The menu of the field (right-click) changes
+  which of the two you type.
+- A speed that you type is for this operation only. The tool keeps its own
+  speed, and its other operations do not change. A dot marks a typed speed.
+  **Back to automatic** in the menu gives the speed of the tool back.
+- A tap has no speed field: its feed is the pitch times the speed of the tool.
+  Set that speed on the tool.
+- A turning operation at constant surface speed shows it. **Use fixed rpm**
+  gives the operation one speed for each diameter.
 - **Feed** and **Plunge feed** are separate numbers on the operation.
 - A new operation starts with the feed of its tool, and a quarter of it as the
   plunge feed. When you type a lower feed, the plunge feed goes down to a quarter
@@ -74,11 +82,12 @@ On an operation's **Feeds** tab:
   it is more than twice the maximum.
 - **Climb milling** is a check box (see
   [Toolpath strategy](@/guide/fundamentals/toolpath-strategy.md)).
-- The **Cutting data** group holds the document's workpiece material, the
-  tool's edge material (HSS or carbide) and flute count. With all three
-  stated, **Suggested** shows a starting rpm and feed from
-  the formulas above. Nothing changes until you click **Apply
-  suggestion**, and the apply is one undoable step.
+- The line under the feed says where the numbers come from. A click opens the
+  stock, which states the workpiece material.
+- The **Cutting data** part holds the tool's edge material (HSS or carbide),
+  the flute count and the feed per tooth. When the stock has a material and the
+  tool states the other two, **Suggested** shows a starting speed and feed from
+  the formulas above. **Use suggestion** is one undoable step.
 - `camcraft-tools speeds` refuses a tool diameter that is zero, negative,
   not finite or above 1000 mm, and a diameter so small that the spindle
   speed or the feed overflows. It prints no figure then. The refusal names
