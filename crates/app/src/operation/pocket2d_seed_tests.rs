@@ -84,6 +84,20 @@ fn a_clamp_never_lands_in_a_tier_that_refuses_it() {
     }
 }
 
+/// Where the row limit is over half the diameter, the rows are laid at it: a
+/// 3.5 mm bull-nose with a 2.5 mm flat starts at 2.5 mm, not at the 1.25 mm of
+/// the rings.
+#[test]
+fn a_row_limit_over_half_the_diameter_is_taken_before_the_ring_limit() {
+    let mut tool = tool_named("BB-0600-R1");
+    (tool.diameter, tool.corner_r) = (3.5, 0.5);
+    let raw = seed_params(OpType::Pocket.ordinal());
+    assert!(check(&tool, &raw).is_err(), "the 3.0 mm start is over the row limit");
+    let p = seeded(&tool);
+    assert!((stepover_of(&p) - 2.5).abs() < 1e-9, "{}", stepover_of(&p));
+    assert!(check(&tool, &p).is_ok());
+}
+
 /// No other kind moves, and a tool with no usable diameter leaves the seed.
 #[test]
 fn only_the_2d_pocket_moves_and_a_degenerate_tool_leaves_the_seed() {
