@@ -24,6 +24,34 @@ fn law_before_9266() -> bool {
     before
 }
 
+#[cfg(test)]
+thread_local!(static BEFORE_9432: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// `true` in a test only, which makes the stamp of a file from before #9432.
+fn law_before_9432() -> bool {
+    #[cfg(test)]
+    let before = BEFORE_9432.get();
+    #[cfg(not(test))]
+    let before = false;
+    before
+}
+
+/// Whether the stock of a setup is so long that its grid has a larger cell than
+/// the probe `op_name` needs. A stock that a setup turns can lie on any side, so
+/// the longest side of each counts, its height too.
+fn coarse_for_the_probe(world: &World, op_name: &str) -> bool {
+    let tool = model::find_by_name(world, op_name).and_then(|e| model::operation_of(world, &e)).and_then(|op| model::find_by_name(world, &op.tool));
+    let radius = tool.and_then(|e| model::tool_of(world, &e)).map_or(0.0, |t| t.diameter * 0.5);
+    let fine = crate::stock_sim::auto_cell(radius, 0.0, 0.0);
+    let long = |setup: Option<&str>| {
+        crate::stock_sim::stock_bounds(world, setup).is_some_and(|(lo, hi)| {
+            let side = (hi.x - lo.x).max(hi.y - lo.y).max(hi.z - lo.z);
+            crate::stock_sim::auto_cell(radius, side, side) > fine
+        })
+    };
+    long(None) || crate::setup::names(world).iter().any(|s| long(Some(s)))
+}
+
 /// Write the #8755 salt into `h` for the setup probe on a carried stock.
 pub(in crate::operation) fn write(world: &World, op_name: &str, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
     let managed = || model::find_by_name(world, op_name).is_some_and(|e| model::operation_meta_of(world, &e).setup_work_offset_probe);
@@ -33,8 +61,13 @@ pub(in crate::operation) fn write(world: &World, op_name: &str, setup: Option<&s
     if super::stamp_stock::carried_heights_salt(world, setup) {
         h.write(b"setup-probe-on-the-carried-stock-8755");
     }
+    let clipped = crate::rest::clipped_digest(world, op_name, setup);
+    // #9432: a height made before it can be the one of a wall beside the touch.
+    if !law_before_9432() && (clipped.is_some() || crate::rest::cuts_ahead(world, op_name, setup) || crate::rest::carried_placed_digest(world, op_name, setup).is_some()) && coarse_for_the_probe(world, op_name) {
+        h.write(b"setup-probe-on-a-long-stock-9432");
+    }
     // #8770: the cuts that stand in the stock of a setup in the same hold.
-    if let Some(d) = crate::rest::clipped_digest(world, op_name, setup) {
+    if let Some(d) = clipped {
         h.write(b"setup-probe-after-a-cut-in-the-same-hold-8770");
         h.write_u64(d);
         // #9266: a height made before it came from a grid with no cell for the probe.
@@ -87,6 +120,62 @@ mod tests {
         assert_ne!(managed, own, "an old cache of the setup probe reads stale");
         let [managed, own] = stamps(StockSource::Own);
         assert_eq!(managed, own, "its own stock: the target did not change");
+    }
+
+    /// #9432: the stamp now, and of a file from before, with a Face ahead or none.
+    fn long_stock_stamps(length: f64, source: StockSource, cut: bool) -> [Option<crate::operation::GenStamp>; 2] {
+        use crate::commands::{ActivateSetup, CreateOperation, RegenerateProgram, SetSetupWorkOffset};
+        use crate::operation::{Height, HeightReference};
+        let world = crate::world::new_world();
+        let mut h = History::default();
+        for name in ["PRB-0400", "EM-0400-2FL"] {
+            let tool = crate::tools::catalog().into_iter().find(|(n, _)| *n == name).map(|(_, t)| t).expect("catalog");
+            h.execute(&world, AddTool::new(&world, name, tool).expect("tool"));
+        }
+        let block = |dx: f64| StockShape::Box { dx, dy: 40.0, dz: 20.0 };
+        h.execute(&world, CreateSetup::new(&world, None, None).expect("Setup1"));
+        h.execute(&world, SetStock::new(&world, block(length), Default::default()).expect("stock"));
+        if cut {
+            let face = OpParams::Face {
+                floor_stock: 0.0, holes: Default::default(), blend_turns: false, blend_radius: None, tilt: None, stepover: 3.0,
+                clearance_z: Height::of(HeightReference::TopOfStock, 25.0), cut_z: Height::fixed(19.6), top_z: None, stepdown: None,
+                feed: 1200.0, plunge_feed: 300.0, climb: true, picks: Default::default(),
+            };
+            h.execute(&world, CreateOperation::new(&world, "Face1", "EM-0400-2FL", SrcRef::Stock, face).expect("Face1"));
+        }
+        h.execute(&world, CreateSetup::new(&world, None, Some("Setup1")).expect("Setup2"));
+        h.execute(&world, SetSetupWorkOffset::new(&world, "Setup2", Some(3)).expect("G57"));
+        if crate::setup_stock::effective(&world, "Setup2") != Some(source) {
+            h.execute(&world, SetSetupStockSource::new(&world, "Setup2", source).expect("source"));
+        }
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("Setup2"));
+        if source == StockSource::Own {
+            h.execute(&world, SetStock::new(&world, block(30.0), Default::default()).expect("own"));
+        }
+        h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), true).expect("probe"));
+        h.execute(&world, RegenerateProgram::new(&world));
+        let e = model::find_by_name(&world, "ProbeWCS1").expect("probe");
+        let op = model::operation_of(&world, &e).expect("op");
+        let stamp = || current_stamp(&world, &op.tool, &SrcRef::Stock, &op.params, "ProbeWCS1", Some("Setup2"));
+        let now = stamp();
+        BEFORE_9432.set(true);
+        let old_file = stamp();
+        BEFORE_9432.set(false);
+        assert!(now.is_some() && old_file.is_some(), "{length} mm, {source:?}: a stamp");
+        [now, old_file]
+    }
+
+    #[test]
+    fn a_probe_after_a_cut_on_a_long_stock_reads_stale_once() {
+        for source in [StockSource::Own, StockSource::FromPrevious] {
+            let [now, old_file] = long_stock_stamps(400.0, source, true);
+            assert_ne!(now, old_file, "{source:?}: the height can be the one of a wall beside the touch");
+            // A grid that is fine enough gives the height of before.
+            let [now, old_file] = long_stock_stamps(250.0, source, true);
+            assert_eq!(now, old_file, "{source:?}: a short stock");
+        }
+        let [now, old_file] = long_stock_stamps(400.0, StockSource::FromPrevious, false);
+        assert_eq!(now, old_file, "no cut ahead: no grid is read");
     }
 
     #[test]

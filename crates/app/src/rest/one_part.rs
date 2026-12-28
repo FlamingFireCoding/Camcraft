@@ -2,7 +2,8 @@
 //!
 //! Two blocks cannot stand in each other. So a shift that is shorter than the uncut block proves one block, as long as nothing cut
 //! it before this setup. After an earlier setup it proves nothing: the parts can be narrower. Then the part as the earlier setups left
-//! it is laid over itself with the shift, and where it meets itself it is one part. One owner for the two readers: the program
+//! it is laid over itself with the shift, and where it meets itself it is one part. After a turn that tips the part, on its side or by an angle, it can
+//! have a hollow that the columns do not show, so there only a body with its exact cuts is a proof (#9331). A turn about Z hides none. One owner for the two readers: the program
 //! ahead (`rest::copies`) and the rapids at a copy (`operation::rapid_copies`).
 //!
 //! Provenance: our own document model of the pattern folders (#3012).
@@ -15,7 +16,10 @@ use flecs_ecs::prelude::World;
 use super::across::{Chain, Segment, carried_body, chain_of};
 use super::ahead::{Ahead, digest_of};
 use super::copies::{MOST_MOVES, Placing, V, all_places, moved, places};
+use super::declared_past::{CLOSE_TOL, turned_facets};
 use super::stock_state::load_moves;
+use crate::pick::winding::closed_bodies;
+use crate::stock_sim::CarryTurn;
 use crate::stock_sim::carry_overlap::Solid;
 
 pub(crate) enum OnePart {
@@ -40,7 +44,12 @@ impl OnePart {
         let chain = &Chain { segments: laid };
         let min_r = chain.ops().map(|a| a.radius).fold(f64::INFINITY, f64::min);
         let body = Some(min_r).filter(|r| r.is_finite()).and_then(|r| carried_body(world, chain, r, false).ok());
-        Self::Cut(body.map(|b| Solid::of(&b)))
+        let tipped = chain.segments.iter().filter_map(|s| s.turn.as_ref()).any(CarryTurn::tips);
+        let body = body.filter(|b| !tipped || !b.is_hull());
+        let uncut = turned_facets(world, chain, crate::setup::effective(world, chain.origin()).as_deref());
+        // Nothing tells where the material of a mesh that is not surely closed is, so it proves nothing.
+        let uncut = uncut.ok().and_then(|uncut| closed_bodies(&uncut, CLOSE_TOL));
+        Self::Cut(body.zip(uncut).map(|(b, uncut)| Solid::of(&b, &uncut)))
     }
 
     /// For the operation `name`; a chain that is refused proves nothing.

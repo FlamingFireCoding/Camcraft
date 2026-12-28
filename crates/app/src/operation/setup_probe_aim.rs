@@ -7,7 +7,7 @@ use flecs_ecs::prelude::World;
 use super::super::carried_stock::Incoming;
 use super::{GenError, OpParams};
 use crate::geo2d::Point2;
-use crate::stock_sim::{Columns, Dexel};
+use crate::stock_sim::{Columns, Dexel, auto_cell};
 
 /// Whether the operation is the probe that a setup manages.
 fn is_setup_probe(world: &World, op_name: &str) -> bool {
@@ -39,8 +39,17 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
         tops.filter(|z| z.is_finite()).fold(f64::NEG_INFINITY, f64::max)
     };
     // A column that is cut through keeps the depth of the cutter: a finite top
-    // at or below the floor, where no material stands.
-    let top_at = |grid: &Dexel, x: f64, y: f64, floor: f64| Columns::of_grid(grid).top_over(Point2::new(x, y)).filter(|z| z.is_finite() && *z > floor + 1e-6);
+    // at or below the floor, where no material stands. On a long stock the cell
+    // is larger than the probe needs, and the height is not the one of a column (#9432).
+    let top_at = |grid: &Dexel, x: f64, y: f64, floor: f64| {
+        grid.touch_top(Point2::new(x, y), floor, auto_cell(tool_r, 0.0, 0.0)).map_err(|why| {
+            let long = grid.nx.max(grid.ny) as f64 * grid.cell;
+            refuse(format!(
+                "the height of the stock at the probe center ({x:.2}, {y:.2}) is not known: the stock is {long:.0} mm long, so it is read in steps of {:.2} mm, and {why} - use a shorter stock, or turn off 'Probe work offset' in this setup",
+                grid.cell
+            ))
+        })
+    };
     if let Some(incoming) = incoming {
         let carried = match &standing {
             Some(grid) => Some((Some(highest(grid)), crate::rest::bounds_in(grid, incoming.block).map(|b| (b, grid.clone())))),
@@ -57,7 +66,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
             let ((bmin, bmax), grid) = body.ok_or_else(|| refuse("setup-managed 'Probe work offset' has no verified incoming carried stock".to_owned()))?;
             let cx = 0.5 * (bmin.x + bmax.x);
             let cy = 0.5 * (bmin.y + bmax.y);
-            let top_z = top_at(&grid, cx, cy, bmin.z)
+            let top_z = top_at(&grid, cx, cy, bmin.z)?
                 .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
             *target = [cx, cy, top_z];
             *clearance = clearance.max(top_z + 25.0);
@@ -69,7 +78,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
     if let Some(grid) = standing {
         // The face of the block is exact; the grid says only what was cut off.
         let floor = crate::setup_stock::effective_stock_aabb(world, setup).map(|b| b.min.z).ok_or_else(|| refuse("the setup has no stock".to_owned()))?;
-        let top = top_at(&grid, at[0], at[1], floor)
+        let top = top_at(&grid, at[0], at[1], floor)?
             .ok_or_else(|| refuse(format!("no stock stands at the probe center ({:.2}, {:.2}) after the cuts before this setup", at[0], at[1])))?;
         at[2] = at[2].min(top);
         judged = Some(highest(&grid).min(stock_top));

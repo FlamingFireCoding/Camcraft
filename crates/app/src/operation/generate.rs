@@ -394,6 +394,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         excess: material.excess,
         file_tolerance: material.file_tolerance,
     });
+    // #9441 (PR #9475 review): whether a program ahead stands that cannot
+    // be staged. Read here, before the arm closure below moves
+    // `stock_doubt` into its LevelStock: the thin-stock readings after
+    // the closure judge on this bit too.
+    let doubted = stock_doubt.is_some();
     let (region, path, relief_zones, turn_note, thread_round, mut broke, mut lk, finish_scope, open_centerline, proved_plunge_holes) = match (|| -> Result<_, GenError> {
     let stock_region = &stock_region_gen;
     let m_gen = material_local.as_ref().unwrap_or(&material);
@@ -470,10 +475,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // #1559, #5641, #6555: the stock at the start of this op as the 2D
     // ladders read it - the carried top, the lowered top and the level
     // read (`top_stock::LevelStock`). Upright frames only.
-    let (doubted, ls) = (stock_doubt.is_some(), super::top_stock::LevelStock {
+    let ls = super::top_stock::LevelStock {
         upright: frame.is_none(), boxed: stock_aabb.is_some(), declared: stock_facets.as_deref(), part: &material.facets,
         analytic: analytic_stock, top: hl.top, tool_r: d * 0.5, doubt: stock_doubt, along: tool.center_cutting && super::top_stock::reads_along(&params, area_is_default, tool.kind),
-    });
+    };
     // The bar the turning kinds approach from (#130), read once.
     let (turn_stock, turn_note) = super::turning_stock::read(&params, &material.facets, stock_facets.as_deref());
     // #894 x #1205: the thread's walls read round (set in its arm).
@@ -4077,11 +4082,20 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // open in the stock the program ahead leaves, or refused.
             // #985: beside a boss, the stock around it must be gone.
             // #1212: first, no rapid down to the R plane ends in stock.
-            super::thread_r_plane::judge(&path, d * 0.5, verify_prior.get())?;
-            if *external {
-                super::thread_entry::judge_bosses(holes, &path, d * 0.5, verify_prior.get())?;
+            // #8954: a turned WCS rotates the path exactly and the prior
+            // only by a thickened copy. The drill and the roughing are
+            // stored in Setup S, so the laws read that grid. The holes
+            // are the saved setup copy: mapping the turned centres back
+            // can print a signed zero.
+            if let Some((yw, saved)) = yaw_ctx.as_ref() {
+                let path_s = yw.exit_path(&path, machining2d::ARC_FIT_TOL);
+                let holes_s = match &saved.params {
+                    OpParams::Thread { holes, .. } => holes.as_slice(),
+                    _ => holes,
+                };
+                super::thread_entry::judge_stock(*external, holes_s, &path_s, d * 0.5, verify_prior.left_setup())?;
             } else {
-                super::thread_entry::judge(holes, &path, d * 0.5, verify_prior.get())?;
+                super::thread_entry::judge_stock(*external, holes, &path, d * 0.5, verify_prior.get())?;
             }
             (region, path)
         }
@@ -5006,13 +5020,35 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // tool that is not centre-cutting the whole footprint, a
                 // prism stock's included. A stock-source operation reads the
                 // stock entity itself: for it the material IS the stock
-                // (#7469, `material_of`).
+                // (#7469, `material_of`). #9441: with no declared stock and
+                // the model as the source, the part's own facets are the
+                // metal the law reads (missed: None - a rapid gains no new
+                // verdict and a centre-cutting tool returns early), so a
+                // feed plunge of a tool that is not centre-cutting into the
+                // part metal above Top of Part is refused by name instead
+                // of posting silently.
                 thin_stock: judged_stock
                     .or_else(|| matches!(src, SrcRef::Stock).then_some(&material.facets[..]))
                     .map(|facets| verify::ThinStock {
                         facets,
                         missed: thin_missed.as_ref(),
                         center_cutting: tool.center_cutting,
+                    })
+                    .or_else(|| {
+                        // #9441: no declared stock, model source - the
+                        // chain above is None exactly in that case. The
+                        // reading holds back when a program ahead cannot be
+                        // staged (`doubted`): the part facets are the UNCUT
+                        // metal, and the program ahead may have cut it away
+                        // with no sure grid to acquit a conviction against
+                        // (mkinney, PR #9475). The note below says the
+                        // check did not run.
+                        (!matches!(src, SrcRef::Stock) && !doubted)
+                            .then(|| verify::ThinStock {
+                                facets: &material.facets[..],
+                                missed: None,
+                                center_cutting: tool.center_cutting,
+                            })
                     }),
                 cap_solids: &[], // #4816: upright, the corner cap is the slab
             };
@@ -5038,7 +5074,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let missed_zone = thin_missed.as_ref().map(|region| verify::MissedZone { region, disc: ctx.tool.radius - ctx.tightened(ctx.gouge_tol) });
             // The program ahead cut too (#96 review): a convicted dive, feed plunge and steep entry (#5447) are re-read on the
             // sure prior grid (#6260). The verifier re-reads law (c)'s own reach warnings before joining the laws above.
-            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, (verify::RoundStock::of(&ctx), ctx.round_bar, verify::SlicedStock::of(&ctx)), missed_zone, &mut warns);
+            super::prior_reread::acquit_dives(&path, &tool, &mut verify_prior, &ctx, round_solid.as_deref(), missed_zone, &mut warns);
             // #7469: a feed plunge that goes entirely down a hole a drill
             // ahead proved open for this tool cuts only air the program
             // proved; the law (d4) conviction for it stands down - but
@@ -5332,6 +5368,21 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // nothing says so by name instead of passing silent.
             let mut path = super::air_law::air_noted(path, (mode, &params), [&material.facets, &keep_parts, &neighbour_parts], stock_top_z, &geom);
             path.notes.extend(clearance_note);
+            // #9441: the thin-stock reading held back - an operation ahead
+            // cannot be staged, the part facets are the uncut metal that
+            // program may have cut, and no sure grid acquits a conviction
+            // against it. The check says it did not run instead of judging
+            // the uncut mesh or passing without a verdict.
+            if judged_stock.is_none()
+                && !matches!(src, SrcRef::Stock)
+                && mode == crate::verify::Mode::Area
+                && !tool.center_cutting
+                && doubted
+            {
+                path.notes.push(String::from(
+                    "the thin-stock plunge check did not run: a cutting program stands ahead and no declared stock lets it be staged, so the part metal above Top of Part is not judged",
+                ));
+            }
             path.notes.extend(super::mark_law::notes(params.kind().info().label, marked, mark_budget, unit));
             path.notes.extend(super::rotary_law::grown_part_note(&ctx)); // #7409
             // #104: explain the height mismatch, without replacing any move-level
@@ -5383,7 +5434,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // index, and stage A's lean enclosures read the pose off
             // the moves' stamped axes. One path is posted; both are
             // measured.
-            let path_world = f.world_path(&path, machining2d::ARC_FIT_TOL);
+            let (path_world, move_starts) = f.world_path_with_starts(&path, machining2d::ARC_FIT_TOL);
             let m_gen = material_local.as_ref().unwrap_or(&material);
             // #3004: the cap is the corners' own max in this frame, and
             // nothing else. The world top (`stock_top_z`) is a world-Z
@@ -5448,7 +5499,35 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 plunge_stepdown: None,
                 max_ramp_deg: None, // #5447: world-Z descents too, silent here as above.
                 level_stepdown: None,
-                thin_stock: None,
+                // #9441: with no declared stock and the model as the
+                // source, the part's own facets in the plane's frame are
+                // the metal the law reads (missed: None - a rapid gains no
+                // new verdict and a centre-cutting tool returns early), so
+                // a feed plunge of a tool that is not centre-cutting into
+                // the part metal above Top of Part is refused by name
+                // instead of posting silently. The plane's verify runs no
+                // prior grid and no acquittal (the acquittals of
+                // prior_reread walk the upright branch), so a job with a
+                // cutting program or a proved hole ahead cannot be judged
+                // here - the part mesh still shows metal an operation
+                // ahead cut away. The reading therefore holds back when a
+                // program ahead cannot be staged (`doubted`) or when a
+                // proved hole stands ahead: the mesh is the truth, and no
+                // refusal of a correct job can come from it. Such a job
+                // carries the note below; see
+                // docs/decisions/9441-no-stock-plunge.md. (`has_ahead()`
+                // says nothing on a tilted plane - `stage` gives a tilted
+                // job no plan, so it is false even with a program ahead -
+                // PR #9475 review.)
+                thin_stock: (judged_stock.is_none()
+                    && !matches!(src, SrcRef::Stock)
+                    && !doubted
+                    && proved_plunge_holes.is_empty())
+                    .then(|| verify::ThinStock {
+                        facets: &m_gen.facets[..],
+                        missed: None,
+                        center_cutting: tool.center_cutting,
+                    }),
                 // #5811: the open-centre-line stand-down is a 2D Contour
                 // reading; a tilted plane's re-verify never carries it.
                 open_centerline: false,
@@ -5497,6 +5576,23 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let mut path_world = path_world;
             path_world.notes.extend(clearance_note);
             path_world.notes.extend(table_note);
+            // #9441: the plane's thin-stock check could not judge this
+            // job: a program ahead cannot be staged (or a proved hole
+            // stands ahead), and the plane's verify reads no prior grid
+            // to acquit a conviction against. The part mesh still shows
+            // metal an operation ahead cut away, so the check stays
+            // silent by design, and says so instead of passing without
+            // a verdict.
+            if judged_stock.is_none()
+                && !matches!(src, SrcRef::Stock)
+                && mode == crate::verify::Mode::Area
+                && !tool.center_cutting
+                && (doubted || !proved_plunge_holes.is_empty())
+            {
+                path_world.notes.push(String::from(
+                    "the thin-stock plunge check did not run on this tilted plane: a cutting program stands ahead that cannot be staged, or a proved hole stands ahead, and the plane reads no prior grid, so the part metal above Top of Part is not judged",
+                ));
+            }
             let mark_part = (depth_law == DepthLaw::Mark).then_some(&m_gen.facets).or(keep_local.as_ref().filter(|_| parts_marked));
             if let Some(part) = mark_part {
                 let marked = super::mark_law::mark_into(&mut warns, &path, part, &cutter, mark_budget, material.excess, material.file_tolerance);
@@ -5528,6 +5624,25 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // Read on the world path: tilting chords the arcs, so its move
             // index is the one the returned path carries.
             warns.extend(strategy_fallback(&path_world));
+            // #9475 blocker (SHOULD-FIX): the thin-stock law judges the
+            // LOCAL path (`verify_bodies` above), so its
+            // `CenterCutPlunge` names a local move (11 on the blocker's
+            // job), while the refusal words read the index on the path
+            // they are given - the returned world path, where the
+            // convicted feed is move 39 (`plunge_named`, the MCP job,
+            // the post). Re-point each convicted move through the world
+            // map, the same law as the #108 probe re-point inside
+            // `world_path`. The other `at`-carrying variants are left
+            // as they are: the blocker named this one, and the index
+            // readers of `RapidInStock` / `PlungeTooDeep` were not
+            // traced on the tilted flow (the decision file records it).
+            for w in &mut warns {
+                if let Warning::CenterCutPlunge { at } = w
+                    && let Some(&world_at) = move_starts.get(*at)
+                {
+                    *at = world_at;
+                }
+            }
             Ok((path_world, warns))
         }
     }

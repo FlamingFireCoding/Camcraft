@@ -204,7 +204,8 @@ fn swept(path: &Toolpath, cx: &VerifyContext, at: &[usize]) -> Span {
 /// The columns of `solids` that stand over the first block or beside it, near the rapids `at` of `path`, less what `cut` takes: the
 /// grid of the program ahead does not have them. `None` when there is no such one. The mesh error `cx.model_excess` grows the raw
 /// stock here and not the tool: what a cut took is known, so the cutter goes back into its own slot in a stock of a coarse mesh.
-/// The columns have the side `cell` and lie on one lattice for all copies.
+/// The columns have the side `cell` and lie on one lattice for all copies. A column that a part of such stock touches has the height of
+/// that part, also where the stock is thinner than the column (#9331).
 ///
 /// # Errors
 /// A solid or a lattice that cannot be read.
@@ -224,10 +225,13 @@ fn past_the_first(path: &Toolpath, cx: &VerifyContext, (at, cell): (&[usize], f6
     }
     let (low, high) = (|v: f64| (v / cell).floor() * cell, |v: f64| (v / cell).ceil() * cell);
     let lattice = Dexel::block(low(x0), low(y0), high(x1), high(y1), cx.stock_top_z, cell).map_err(|e| e.to_string())?;
+    // A first block that is no closed shell bounds nothing, so it takes no part of the others away.
+    let shell = if verify::closed_solids(&[first.to_vec()]) { first } else { &[] };
+    let go = || camcraft_motion::cancel::check_inner().map_err(|e| e.to_string());
     let mut all: Option<DeclaredGaps> = None;
     for solid in solids {
-        camcraft_motion::cancel::check_inner().map_err(|e| e.to_string())?;
-        all = match (all, crate::rest::gaps_between(&lattice, solid, first)?) {
+        go()?;
+        all = match (all, crate::rest::gaps_touched(&lattice, solid, (first, shell), go)?) {
             (Some(all), Some(here)) => Some(all.and(&here)?),
             (all, here) => all.or(here),
         };
@@ -347,7 +351,7 @@ fn rapids(path: &Toolpath, cx: &VerifyContext, bodies: &[std::ops::Range<usize>]
             let whose = whose(&copies.places, *n, *at);
             said = Some(format!(
                 "{whose}: a rapid goes into stock that stands there, up to Z{:.3} at most, and not at the first place - raise the R plane or the Retract over it, or cut that stock ahead at each copy",
-                cx.stock_top_z
+                exact.stock_top_z
             ));
         }
     }
@@ -369,4 +373,21 @@ fn unread(path: &Toolpath, cx: &VerifyContext, low: &[usize], warns: &mut Vec<Wa
     let new: Vec<usize> = low.iter().copied().filter(|at| !named(*at)).collect();
     warns.extend(new.iter().map(|&at| if stack.contains(&at) { Warning::ShankHit { at, part: false, point: None, short_mm: 0.0 } } else { Warning::RapidInStock { at } }));
     (!new.is_empty()).then(|| "the stock at the copies of the pattern folder cannot be read, so each rapid under the stock top is held - put the R plane and the Retract over the stock".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bottom at Z0 adds nothing to the volume, so without it only the check for a closed shell refuses the box.
+    #[test]
+    fn a_block_with_no_bottom_covers_nothing() {
+        let mut block = crate::geometry::cube(Point3::new(-50.0, -20.0, 0.0), Point3::new(50.0, 20.0, 30.0)).facets.to_vec();
+        let (over, past) = (Span([-10.0, -10.0, 10.0, 10.0]), Span([40.0, -10.0, 51.0, 10.0]));
+        assert_eq!(covers(&block, over), Some((0.0, 30.0)));
+        assert_eq!(covers(&block, past), None, "past the end of the block");
+        block.retain(|t| [t.a, t.b, t.c].iter().any(|p| p.z > 0.0));
+        assert_eq!(block.len(), 10);
+        assert_eq!(covers(&block, over), None, "no closed shell");
+    }
 }

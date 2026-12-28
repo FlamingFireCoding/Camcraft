@@ -65,6 +65,7 @@ mod grid;
 #[path = "stock_sim_incoming.rs"]
 mod incoming;
 pub use grid::{stock_bounds, stock_box_xy, stock_grid};
+pub(crate) use grid::resolved_stock;
 
 // The plan both the verdict and the field eye walk (#2528 split).
 #[path = "stock_sim_plan.rs"]

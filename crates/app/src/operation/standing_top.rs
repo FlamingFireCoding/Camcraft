@@ -6,7 +6,8 @@
 //! The stock is the one of the program sim ([`crate::rest::standing_stock`]).
 //! Where the sim refuses the program ahead, and for a setup before the first
 //! cut that only a probe or an undercut runs in, it is the uncut blocks that
-//! the stock comes from: no cut makes a block higher.
+//! the stock comes from: no cut makes a block higher. A declared round counts to its
+//! true round there, not to its mesh, which is inside it (#9404).
 //!
 //! Provenance: our own design over our own program sim.
 
@@ -166,7 +167,7 @@ pub(super) fn blocks(world: &World, op_name: &str, into: &str) -> Vec<Block> {
         // own is a copy.
         if (read || is_set(world, &before))
             && setup_stock::effective(world, &before) != Some(StockSource::FromPrevious)
-            && let Some(b) = crate::model::stock_world_aabb_for(world, Some(&before))
+            && let Some(b) = super::round_top::block_box(world, &before)
             && let Some(corners) = left_of(world, &before, into, corners_of(&b), &clips)
         {
             out.push(Block { corners, clipped, rank: rank(&before), read });

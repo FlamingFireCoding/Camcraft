@@ -177,11 +177,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         Err(why) => return seen(Some(unread(f, why)), false),
     }
 
-    let shims = shims::between(s, v, p, &plan);
-    let on_top = shims::highest(&shims);
     let soft = super::soft::in_the_jaws(s, v, p, &plan);
+    let shims = super::soft::shims_between(s, v, p, &plan, &soft);
+    let on_top = shims::highest(&shims);
     if !soft.is_empty() {
-        return seen(super::soft::judge(s, v, p, &plan, &shims, &soft), false);
+        return seen(super::soft::judge(s, v, p, &plan, shims, &soft), false);
     }
     let under = on_top.first().map_or(0.0, |t| t.height);
     // Where the vise floor goes: the part comes down on the floor or on the

@@ -10,7 +10,7 @@
 use flecs_ecs::prelude::World;
 
 use crate::cl::TiltedFrame;
-use crate::geometry::{Point3, Triangle};
+use crate::geometry::{Aabb, Point3, Triangle};
 use crate::stock::StockShape;
 use crate::verify::RoundBar;
 
@@ -44,4 +44,16 @@ pub(super) fn over_in(top: f64, bar: Option<RoundBar>, frame: Option<&TiltedFram
 pub(super) fn ride(mut rides: Vec<Point3>, bar: Option<RoundBar>) -> Vec<Point3> {
     rides.extend(bar.into_iter().flat_map(|b| b.rims()));
     rides
+}
+
+/// The box round the own block of `setup`, out to the true round where the block is
+/// declared as one (#9404). The box is only made larger, so no top gets lower.
+pub(super) fn block_box(world: &World, setup: &str) -> Option<Aabb> {
+    let mesh = crate::model::stock_world_aabb_for(world, Some(setup))?;
+    let e = crate::setup::stock_entity(world, Some(setup))?;
+    let declared = matches!(crate::model::stock_def_of(world, &e), Some(StockShape::Cylinder { .. }));
+    let Some(bar) = round_bar(declared, crate::model::world_facets(world, &e).as_deref()) else { return Some(mesh) };
+    let round = bar.bounds();
+    let (lo, hi) = (|a: Point3, b: Point3| Point3::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)), |a: Point3, b: Point3| Point3::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)));
+    Some(Aabb { min: lo(mesh.min, round.min), max: hi(mesh.max, round.max) })
 }

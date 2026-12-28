@@ -85,6 +85,18 @@ fn from_the_start(world: &World, name: &str) -> Option<Vec<String>> {
     Some(way)
 }
 
+/// Whether `setup` takes its stock over and the saved block is not that stock
+/// now (#8681). The caller already holds the origin and the turn, so the grid
+/// does not walk them again. The grid then reads the real block, in this frame.
+pub(crate) fn carried_copy_is_old(
+    world: &World,
+    setup: Option<&str>,
+    origin: &str,
+    turn: crate::schema::Location,
+) -> bool {
+    old_copy::is_old_turned(world, setup, origin, turn)
+}
+
 /// Each setup after `from`, when the one step from `from` to `name` gives a
 /// different stock; `None` when it gives the same.
 fn between(world: &World, from: &str, name: &str) -> Option<Vec<String>> {
