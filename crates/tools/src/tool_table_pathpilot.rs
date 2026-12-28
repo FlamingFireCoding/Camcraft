@@ -8,7 +8,7 @@ use camcraft_geometry::geometry::units::Unit;
 
 use crate::tool_table::{ToolTableEntry, ToolTableExportRow, from_mm, to_mm};
 use crate::tool_table_pathpilot_desc::tool_from_description;
-use crate::tools::ToolKind;
+use crate::tools::{Tool, ToolKind};
 
 /// PathPilot mill tool table accepts tool numbers 1-1000.
 pub const MAX_TOOL_NUMBER: u32 = 1000;
@@ -156,13 +156,25 @@ fn parse_data_row(
 
     let name = if desc.is_empty() { format!("Tool T{number}") } else { desc.to_owned() };
     let tool = tool_from_description(&name, dia_mm, max_rpm, unit, line_no)?;
-    // #7153: the PathPilot format has no pitch column, so a thread-mill
-    // row imports with its pitch not set; the operation that uses the
-    // mill asks for the pitch. Every other rule still refuses.
+    // #7153, #9464: the PathPilot format has no pitch column, so a thread
+    // mill or a tap imports with its pitch not set; an operation that uses
+    // the tool is refused until the user states it. Every other rule still
+    // refuses.
     if let Some(why) = tool.why_not_sane_with_the_pitch_unknown() {
         return Err(format!("PathPilot row {line_no} tool '{name}': {why}"));
     }
-    Ok(Some(ToolTableEntry { number, name, tool }))
+    let notes = unstated(&tool);
+    Ok(Some(ToolTableEntry { number, name, tool, notes }))
+}
+
+/// What the row of `tool` does not state and the user must set or check.
+fn unstated(tool: &Tool) -> Vec<String> {
+    match tool.kind {
+        ToolKind::Tap => vec![
+            "the table has no thread pitch: set the pitch on the tool, no operation uses the tap before that".into(),
+        ],
+        _ => Vec::new(),
+    }
 }
 
 fn parse_finite_f64(raw: &str, col: &str, label: &str, line_no: usize) -> Result<f64, String> {

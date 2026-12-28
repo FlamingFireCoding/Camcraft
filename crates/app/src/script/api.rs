@@ -222,6 +222,7 @@ pub(crate) fn import_tools(
         "mode": mode.label(),
         "holders": report.holders,
         "holders_left_out": report.holders_left_out,
+        "notes": report.notes,
         "summary": report.summary(),
     }))
 }

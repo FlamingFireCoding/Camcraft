@@ -537,6 +537,14 @@ are markers, not spindle speeds. Complete missing fields such as flutes,
 flute length, speeds/feeds, and holder geometry in CamCraft before
 generating toolpaths.
 
+The table has no column for a thread pitch or a point angle. The answer of
+the import (the status line, or `notes` in MCP and scripts) names each tool
+that needs a look:
+
+- A **tap** lands with its pitch not set, also when its description has a
+  thread size. No operation and no post takes the tap until you set the
+  thread pitch on the tool.
+
 **Send CamCraft tools to PathPilot Hub or the machine:**
 
 1. Assign each tool the controller number you want to post (`1`–`1000`).

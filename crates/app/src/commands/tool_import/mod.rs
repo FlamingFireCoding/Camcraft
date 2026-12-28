@@ -145,6 +145,7 @@ impl ImportTools {
             renumber_on_clash: entry_renumber,
             cutter,
             assembly,
+            notes,
         }) in library.into_iter().enumerate()
         {
             let later = wants.get(i.saturating_add(1)..).unwrap_or_default();
@@ -154,9 +155,9 @@ impl ImportTools {
             if let Some(err) = reserved(world, &name).or_else(|| camcraft_tools::tool_name::refusal(&name).map(CommandError::Invalid)) {
                 return Err(err);
             }
-            // #7153: a controller table without a pitch column lands its
-            // thread mills with the pitch not set; the operation that uses
-            // the mill asks for the pitch. Every other rule still refuses.
+            // #7153, #9464: a controller table without a pitch column lands
+            // its thread mills and taps with the pitch not set; an operation
+            // is refused until it is stated. Every other rule still refuses.
             // The formats that can state a pitch refuse a 0 pitch at their
             // own reader, so this check only meets the not-set state.
             if let Some(why) = tool.why_not_sane_with_the_pitch_unknown() {
@@ -217,6 +218,7 @@ impl ImportTools {
                         later,
                     )?;
                     report.number(&name, explicit_num, assigned);
+                    report.note(&name, &notes);
                     report.added.push(name.clone());
                     added.push((name.clone(), tool.clone()));
                     landing.extend(assembly);
@@ -257,6 +259,7 @@ impl ImportTools {
                     if let Some(assigned) = next_number {
                         report.number(&name, explicit_num, assigned);
                     }
+                    report.note(&name, &notes);
                     match mode {
                         ImportMode::Replace => report.replaced.push(name.clone()),
                         _ => report.updated.push(name.clone()),
@@ -297,6 +300,7 @@ impl ImportTools {
                         later,
                     )?;
                     report.number(&free, explicit_num, assigned);
+                    report.note(&free, &notes);
                     report.renamed.push((name, free.clone()));
                     added.push((free.clone(), tool.clone()));
                     landing.extend(assembly);

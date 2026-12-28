@@ -1,0 +1,165 @@
+//! #9464, #9469: the rows of a PathPilot tool table that the format cannot
+//! state whole, through `import_tool_library` to the posted program. A tap
+//! row lands with its pitch not set, and no operation and no post takes it
+//! until the user states the pitch. A spot drill row lands as a spot drill,
+//! and the answer names a point angle that is a guess.
+//! Provenance: our own tests over made-up tables of the documented PathPilot
+//! columns; the cone depth is plain trigonometry.
+
+use crate::{tmp_dir, write_bored_disc_stl, Client};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+const HEAD: &str = "Mill Tool Table,2026-01-01 00:00:00 - v1,This must be the first row - do not edit\n\
+Tool number,Description,Z offset,Diameter,Z offset wear,Diameter wear,Max RPM\n";
+
+fn table(dir: &Path, name: &str, rows: &str) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, format!("{HEAD}{rows}")).expect("write the table");
+    path
+}
+
+fn import(c: &mut Client, path: &Path, mode: &str) -> Value {
+    c.ok("import_tool_library", json!({ "path": path.display().to_string(), "format": "pathpilot", "units": "mm", "mode": mode }))
+}
+
+fn client() -> Client {
+    let mut c = Client::new();
+    c.request("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    c
+}
+
+fn definition(c: &mut Client, name: &str) -> Value {
+    let job = c.ok("get_job", json!({}));
+    let tools = job["tools"].as_array().expect("tools");
+    tools.iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("no '{name}': {job}"))["definition"].clone()
+}
+
+fn notes(answer: &Value) -> Vec<String> {
+    answer["notes"].as_array().expect("notes").iter().map(|n| n.as_str().expect("a note").to_owned()).collect()
+}
+
+/// The disc with its 6 mm blind bore (floor Z4, mouth Z10) in a block.
+fn disc(c: &mut Client, dir: &Path) {
+    let stl = dir.join("disc.stl");
+    write_bored_disc_stl(&stl);
+    c.ok("import_model", json!({ "path": stl.display().to_string() }));
+    c.ok("set_stock", json!({ "box": { "dx": 30.0, "dy": 30.0, "dz": 10.0 } }));
+}
+
+fn hole_op(c: &mut Client, name: &str, tool: &str, params: Value) {
+    c.ok("add_operation", json!({ "kind": "drill", "tool": tool, "source": "disc", "name": name }));
+    c.ok("detect_holes", json!({ "name": name }));
+    c.ok("edit_operation", json!({ "name": name, "params": params }));
+}
+
+const TAP_ROWS: &str = "1,5.8 mm drill,0.0,5.8,0.0,0.0,0.0\n2,M7 tap,0.0,7.0,0.0,0.0,0.0\n";
+
+#[test]
+fn a_tap_row_lands_with_its_pitch_not_set_beside_the_other_tools() {
+    let dir = tmp_dir("pathpilot-tap");
+    // The table of the issue.
+    let csv = table(&dir, "tap.csv", "1,5 mm drill,0.0,5.0,0.0,0.0,0.0\n2,M4 tap,0.0,4.0,0.0,0.0,0.0\n");
+    let mut c = client();
+    let answer = import(&mut c, &csv, "add");
+    assert_eq!(answer["added"], json!(["5 mm drill", "M4 tap"]), "{answer}");
+    let said = notes(&answer);
+    assert_eq!(said.len(), 1, "only the tap has a note: {said:?}");
+    assert!(said[0].contains("'M4 tap'") && said[0].contains("pitch"), "{said:?}");
+    assert!(answer["summary"].as_str().is_some_and(|s| s.contains(&said[0])), "the status line says it too: {answer}");
+    let tap = definition(&mut c, "M4 tap");
+    assert_eq!((tap["kind"].clone(), tap["pitch"].clone()), (json!("tap"), json!(0.0)), "{tap}");
+
+    // Save and open keep the tap as it is, held by name; undo and redo too.
+    let file = dir.join("tap.camproj");
+    c.ok("save_project", json!({ "path": file.display().to_string() }));
+    let mut back = client();
+    let opened = back.ok("open_project", json!({ "path": file.display().to_string() })).to_string();
+    assert!(opened.contains("M4 tap") && opened.contains("held"), "{opened}");
+    assert_eq!(definition(&mut back, "M4 tap"), tap);
+    c.ok("undo", json!({}));
+    assert_eq!(c.ok("get_job", json!({}))["tools"], json!([]), "one undo takes the import back");
+    c.ok("redo", json!({}));
+    assert_eq!(definition(&mut c, "M4 tap"), tap);
+
+    // An edit of another number does not make up a pitch.
+    let why = c.refused("edit_tool", json!({ "name": "M4 tap", "patch": { "rpm": 500.0 } }));
+    assert!(why.contains("M4 tap") && why.contains("pitch"), "{why}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn no_operation_and_no_post_takes_a_tap_until_its_pitch_is_stated() {
+    let dir = tmp_dir("pathpilot-tap-post");
+    let csv = table(&dir, "tap.csv", TAP_ROWS);
+    let nc = dir.join("tap.nc");
+    let post = json!({ "output": nc.display().to_string(), "post": "Tormach PathPilot" });
+    let mut c = client();
+    disc(&mut c, &dir);
+    import(&mut c, &csv, "add");
+    hole_op(&mut c, "D1", "5.8 mm drill", json!({ "bottom_z": 4.0 }));
+    c.ok("generate", json!({ "name": "D1" }));
+
+    for cycle in ["auto", "tap", "floating_tap", "bore"] {
+        let why = c.refused(
+            "add_operation",
+            json!({ "kind": "drill", "tool": "M7 tap", "source": "disc", "name": "T0", "params": { "cycle": cycle } }),
+        );
+        assert!(why.contains("'M7 tap'") && why.contains("pitch"), "{cycle}: {why}");
+    }
+
+    // The user states the pitch: the tap cuts, and feeds at pitch x speed.
+    c.ok("edit_tool", json!({ "name": "M7 tap", "patch": { "pitch": 1.25, "rpm": 500.0 } }));
+    hole_op(&mut c, "T1", "M7 tap", json!({ "bottom_z": 6.0 }));
+    c.ok("generate", json!({}));
+    c.ok("post", post.clone());
+    let text = std::fs::read_to_string(&nc).expect("program");
+    assert!(text.contains("G84") && text.contains("F625"), "{text}");
+    std::fs::remove_file(&nc).expect("remove");
+
+    // The table again, over the stated pitch: the path in the cache is that
+    // of the old pitch, and neither it nor a new one leaves.
+    let answer = import(&mut c, &csv, "update");
+    assert!(notes(&answer).iter().any(|n| n.contains("'M7 tap'")), "{answer}");
+    // The drill ahead reads the thread that it is paired with.
+    c.ok("generate", json!({ "name": "D1" }));
+    for (verb, args) in [("generate", json!({ "name": "T1" })), ("post", post.clone())] {
+        let why = c.refused(verb, args);
+        assert!(why.contains("T1") && why.contains("'M7 tap'") && why.contains("pitch"), "{verb}: {why}");
+    }
+    assert!(!nc.exists(), "no program is written");
+
+    // Saved and opened, it is refused the same way.
+    let file = dir.join("tap.camproj");
+    c.ok("save_project", json!({ "path": file.display().to_string() }));
+    let mut back = client();
+    back.ok("open_project", json!({ "path": file.display().to_string() }));
+    for (verb, args) in [("generate", json!({ "name": "T1" })), ("post", post.clone())] {
+        let why = back.refused(verb, args);
+        assert!(why.contains("'M7 tap'") && why.contains("pitch"), "{verb}: {why}");
+    }
+    back.ok("edit_tool", json!({ "name": "M7 tap", "patch": { "pitch": 1.25, "rpm": 500.0 } }));
+    back.ok("generate", json!({}));
+    back.ok("post", post);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_tap_without_a_pitch_names_no_tapped_hole_and_leaves_no_unreadable_library() {
+    let dir = tmp_dir("pathpilot-tap-groups");
+    let mut c = client();
+    disc(&mut c, &dir);
+    // As wide as the plain 6 mm bore: with no pitch, its core is its diameter.
+    import(&mut c, &table(&dir, "tap.csv", "1,6 mm drill,0.0,6.0,0.0,0.0,0.0\n2,M6 tap,0.0,6.0,0.0,0.0,0.0\n"), "add");
+    let scan = c.ok("detect_holes", json!({ "model": "disc" })).to_string().to_lowercase();
+    assert!(!scan.contains("tap"), "a plain bore stays a drilled hole: {scan}");
+
+    let lib = dir.join("shop.camtools");
+    let why = c.refused("export_tool_library", json!({ "path": lib.display().to_string() }));
+    assert!(why.contains("'M6 tap'") && why.contains("pitch") && !lib.exists(), "{why}");
+    c.ok("edit_tool", json!({ "name": "M6 tap", "patch": { "pitch": 1.0 } }));
+    c.ok("export_tool_library", json!({ "path": lib.display().to_string() }));
+    let answer = client().ok("import_tool_library", json!({ "path": lib.display().to_string() }));
+    assert_eq!(answer["notes"], json!([]), "{answer}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

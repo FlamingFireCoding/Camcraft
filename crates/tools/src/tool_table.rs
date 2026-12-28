@@ -87,6 +87,9 @@ pub struct ToolTableEntry {
     pub number: u32,
     pub name: String,
     pub tool: Tool,
+    /// #9464, #9469: what the row does not state and the user must set or
+    /// check on the tool; the import's answer says it with the tool's name.
+    pub notes: Vec<String>,
 }
 
 /// One tool to write into a controller tool table.

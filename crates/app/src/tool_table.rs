@@ -53,6 +53,7 @@ pub fn parse_import(
                     renumber_on_clash: false,
                     cutter: None,
                     assembly: None,
+                    notes: e.notes,
                 })
                 .collect();
             Ok((format, lib))

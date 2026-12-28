@@ -75,6 +75,9 @@ pub struct ImportReport {
     pub components_reused: Vec<String>,
     /// #7045: per-tool old-to-new number assignments for imported tools.
     pub numbers: Vec<NumberAssignment>,
+    /// #9464, #9469: what the file does not state of a tool that landed (a
+    /// pitch that is not set, an angle that is a guess), with its name.
+    pub notes: Vec<String>,
 }
 
 fn list(names: &[String]) -> String {
@@ -87,6 +90,11 @@ impl ImportReport {
     pub(super) fn number(&mut self, name: &str, old_number: Option<u32>, new_number: u32) {
         let changed = old_number.is_some_and(|old| old != new_number);
         self.numbers.push(NumberAssignment { name: name.to_owned(), old_number, new_number, changed });
+    }
+
+    /// The notes of the tool that landed as `name`.
+    pub(super) fn note(&mut self, name: &str, notes: &[String]) {
+        self.notes.extend(notes.iter().map(|n| format!("tool '{name}': {n}")));
     }
 
     /// One line: "imported 3 tools; 1 renamed (A -> A (2)); 2 already in the document (B, C)".
@@ -149,6 +157,7 @@ impl ImportReport {
                 .collect();
             parts.push(format!("numbers ({})", l.join(", ")));
         }
+        parts.extend(self.notes.iter().cloned());
         parts.join("; ")
     }
 }

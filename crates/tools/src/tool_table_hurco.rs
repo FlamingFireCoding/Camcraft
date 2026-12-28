@@ -182,7 +182,7 @@ pub(crate) fn parse_tool_node(
     if let Some(why) = tool.why_not_sane() {
         return Err(format!("tool '{name}' (T{number}): {why}"));
     }
-    Ok(ToolTableEntry { number, name, tool })
+    Ok(ToolTableEntry { number, name, tool, notes: Vec::new() })
 }
 
 /// The holder diameter (mm) an import gives a tool with a gauge length:

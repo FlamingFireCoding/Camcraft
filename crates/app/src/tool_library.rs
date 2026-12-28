@@ -136,13 +136,16 @@ pub struct LibraryTool {
     /// #3645: the component stack the file carries for this tool and the
     /// rows it names (already checked to resolve), `None` for none.
     pub assembly: Option<LibraryAssembly>,
+    /// #9464, #9469: what a controller tool table does not state of this
+    /// tool ([`crate::tool_table::ToolTableEntry`]); empty for `.camtools`.
+    pub notes: Vec<String>,
 }
 
 impl LibraryTool {
     /// A library tool with no body and no explicit controller number.
     #[must_use]
     pub fn bare(name: impl Into<String>, tool: Tool) -> Self {
-        Self { name: name.into(), tool, body: None, number: None, renumber_on_clash: false, cutter: None, assembly: None }
+        Self { name: name.into(), tool, body: None, number: None, renumber_on_clash: false, cutter: None, assembly: None, notes: Vec::new() }
     }
 }
 
@@ -172,6 +175,10 @@ fn export(world: &World, only: Option<&str>) -> Result<String, String> {
             continue;
         }
         let Some(t) = model::tool_of(world, &e) else { continue };
+        // #9464: the reader refuses a library with such a tap whole.
+        if t.kind == crate::tools::ToolKind::Tap && t.pitch <= 0.0 {
+            return Err(format!("tool '{n}': its thread pitch is not set - set the pitch on the tool before the export"));
+        }
         if t.kind == crate::tools::ToolKind::Tap
             && t.thread_hand == camcraft_tools::thread_hand::ThreadHand::Left
         {
@@ -333,6 +340,7 @@ pub fn parse_tool_library(text: &str) -> Result<Vec<LibraryTool>, String> {
             renumber_on_clash: true,
             cutter,
             assembly,
+            notes: Vec::new(),
         });
     }
     if out.is_empty() {

@@ -58,7 +58,7 @@ fn setup_words(world: &World) -> String {
 
 /// The tool library, name-sorted, with each tool's kind. #3368: a flat
 /// or ball taper tip fits no operation yet, so it is not offered; nor
-/// is a form mill (#3369) or a held tool (#4691, #8054).
+/// is a form mill (#3369) or a held tool (#4691, #8054, #9464).
 fn library(world: &World) -> Vec<(String, ToolKind)> {
     model::named_entities(world)
         .into_iter()
@@ -351,8 +351,13 @@ pub fn resize_refusal(world: &World, tool: &str, diameter: f64) -> Option<String
 
 /// #4691, #8054: a project can retain an invalid dovetail, or a diameter off
 /// its indexable body, for repair. It reads the law of tool edits: a repair clears it.
+/// #9464: a tap from a table without a pitch column waits for its pitch.
 fn repair_hold(tool: &Tool) -> Option<String> {
-    if tool.kind == ToolKind::Dovetail { tool.why_not_sane() } else { tool.indexable_diameter_refusal() }
+    match tool.kind {
+        ToolKind::Dovetail => tool.why_not_sane(),
+        ToolKind::Tap if tool.pitch <= 0.0 => Some("its thread pitch is not set - set the pitch on the tool".into()),
+        _ => tool.indexable_diameter_refusal(),
+    }
 }
 
 /// M10.1 C, the honest after-state: why an existing operation cannot be
