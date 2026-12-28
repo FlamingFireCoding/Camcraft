@@ -39,6 +39,8 @@ use std::collections::BTreeMap;
 pub(super) const THICK: f64 = 20.0;
 pub(super) const R: f64 = THICK + 2.0;
 pub(super) const PITCH: f64 = 20.0;
+/// A second tool is this much shorter than the first one, mm.
+pub(super) const SHORTER: f64 = 8.0;
 /// The clearance plane over R, at R and under R (and still over the stock, 0.5 mm thicker).
 const PLANES: [f64; 3] = [R + 5.0, R, R - 1.0];
 
@@ -82,7 +84,8 @@ pub(super) fn also(world: &World, name: &str, tool: &str, p: OpParams) {
     let mut h = History::default();
     if tool != "DR-0600" {
         let mut t = catalog().into_iter().find(|(n, _)| *n == tool).map(|(_, t)| t).expect("catalog");
-        t.flute_len = 45.0;
+        (t.flute_len, t.shank_len) = (45.0, t.shank_len - SHORTER);
+        assert!(t.shank_len > 0.0, "{tool}: a shank");
         h.execute(world, AddTool::new(world, tool, t).expect("tool"));
     }
     h.execute(world, CreateOperation::new(world, name, tool, SrcRef::Entity("plate".into()), p).expect("create"));

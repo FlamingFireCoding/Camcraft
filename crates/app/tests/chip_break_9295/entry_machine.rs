@@ -5,8 +5,8 @@
 //!
 //! Provenance: our own fixtures and the shipped machine files. No vendor material.
 
-use super::entry::{also, drill, first, job, path, PITCH, R, THICK};
-use super::grid::post;
+use super::entry::{also, drill, first, job, path, PITCH, R, SHORTER, THICK};
+use super::grid::{post, Job};
 use camcraft_app::commands::{EditOperationParams, GenerateOperation, History, LoadMachine, SetWcsOrigin};
 use camcraft_app::drilling::CycleChoice;
 use camcraft_app::geometry::Point3;
@@ -31,6 +31,12 @@ fn generate(world: &World, name: &str) {
     History::default().execute(world, GenerateOperation::new(world, name).expect("generate"));
 }
 
+/// The length of a tool, from the spindle nose to its tip.
+fn gauge(tool: &str) -> f64 {
+    let t = catalog().into_iter().find(|(n, _)| *n == tool).map(|(_, t)| t).expect("catalog");
+    45.0 + t.shank_len + t.holder_len - if tool == "DR-0600" { 0.0 } else { SHORTER }
+}
+
 /// The findings of the program, and whether it posts.
 fn judged(world: &World, tag: &str) -> (String, bool) {
     let posted = post(world, &super::linuxcnc(), &format!("machine-{tag}"));
@@ -52,10 +58,9 @@ fn the_rapid_over_r_fits_the_slide_that_the_whole_program_stands_on() {
         let high = path(&world, "D2").moves[1].to.z;
         (high, verify_report(&world).problems, post(&world, &super::linuxcnc(), &format!("slide-{tool}-{slide}-{depth}")))
     };
-    let length = |tool: &str| catalog().into_iter().find(|(n, _)| *n == tool).map(|(_, t)| 45.0 + t.shank_len + t.holder_len).expect("catalog");
     // From R to the lowest point: D1 is 12 mm deep, D2 as said; the drill point is not counted.
     for (tool, depth) in [("DR-0600", 12.0), ("DR-0600", 8.0), ("DR-0600", 16.0), ("DR-0500", 12.0)] {
-        let (one, two) = (length("DR-0600"), length(tool));
+        let (one, two) = (gauge("DR-0600"), gauge(tool));
         let need = (R + one).max(R + two) - (THICK - 12.0 + one).min(THICK - depth + two);
         // What the first operation leaves over R when its gauge line is the higher one.
         let spare = (one - two).max(0.0);
@@ -122,6 +127,9 @@ fn a_path_older_than_its_machine_is_refused_with_the_way_out() {
     generate(&world, "D1");
     assert_eq!(judged(&world, "newer"), (String::new(), true), "generated again");
     assert!((path(&world, "D1").moves[1].to.z - R - 0.3).abs() < 2e-6);
+    // Under 0.01 mm a new path does not help either: the refusal names what does.
+    let (said, posts) = judged(&on(0.005, Some(0.2)), "nothing-left");
+    assert!(!posts && !said.contains(again) && said.contains("lower the R plane, or clear the chip-break retract"), "{said}");
     // Room enough: nothing to say. R itself over the travel: `main` refuses that too, and a new path does not help.
     assert!(judged(&on(1.0, Some(0.2)), "room").1);
     for retract in [None, Some(0.2)] {
@@ -150,4 +158,72 @@ fn an_operation_that_reaches_lower_later_asks_for_the_first_one_again() {
     generate(&world, "D1");
     generate(&world, "D2");
     assert_eq!(judged(&world, "two-again"), (String::new(), true), "D1 generated again");
+}
+
+/// The first operation has the longer tool and states the retract, the second one was drilled too
+/// deep, so the slide is too short for the program, with nothing stated too. The slide has `free`
+/// mm left over R when the second one is right. Its corrected depth is stored, not generated.
+fn corrected(free: f64, too_deep: f64, retract: Option<f64>) -> World {
+    let hole = |depth: f64| drill(&job(CycleChoice::Peck), &[(PITCH, depth)], R, None);
+    let world = first(drill(&job(CycleChoice::Peck), &[(0.0, 6.0)], R, retract), false);
+    let longer = gauge("DR-0600") - gauge("DR-0500");
+    assert!(longer > 1.0, "the first tool is the longer one");
+    mount(&world, mill(|z| z.stroke = Some(R - THICK + 12.0 + longer + free)));
+    generate(&world, "D1");
+    also(&world, "D2", "DR-0500", hole(12.0 + too_deep));
+    let mut h = History::default();
+    h.execute(&world, EditOperationParams::new(&world, "D2", hole(12.0)).expect("correct the depth"));
+    world
+}
+
+/// The slide limit reads the paths of the other operations, and one of them can be out of date.
+/// It refuses nothing at the generation: the corrected job posts, or it asks for the first one again.
+#[test]
+fn an_old_path_of_another_operation_refuses_no_generation() {
+    for (free, too_deep) in [(5.0, 0.5), (5.0, 6.0), (1.0, 4.0), (0.3, 0.0), (0.3, 0.5), (0.3, 6.0)] {
+        for both in [false, true] {
+            let run = |retract: Option<f64>| {
+                let world = corrected(free, too_deep, retract);
+                if both {
+                    // The user changes the first operation too.
+                    let p = drill(&Job { peck: 3.0, ..job(CycleChoice::Peck) }, &[(0.0, 6.0)], R, retract);
+                    History::default().execute(&world, EditOperationParams::new(&world, "D1", p).expect("edit"));
+                }
+                generate(&world, "D1");
+                generate(&world, "D2");
+                world
+            };
+            let tag = format!("free-{free}-deep-{too_deep}-{both}");
+            assert!(judged(&run(None), &tag).1, "{tag}: nothing stated");
+            let world = run(Some(0.2));
+            let (said, posts) = judged(&world, &tag);
+            // Only the short rapid is too much: 1 mm, while the old path left it no room.
+            assert_eq!(posts, free >= 1.0 || too_deep == 0.0, "{tag}: {said}");
+            if !posts {
+                assert!(said.contains("generate D1 again") && !said.contains("clear the chip-break retract"), "{tag}: {said}");
+                generate(&world, "D1");
+                generate(&world, "D2");
+                assert_eq!(judged(&world, &tag), (String::new(), true), "{tag}: generated again");
+            }
+        }
+    }
+}
+
+/// A slide with less than 0.01 mm left over R, every path new: the generator refuses nothing, the
+/// machine check holds the program and names what helps. With the retract cleared it posts.
+#[test]
+fn a_slide_with_nothing_left_over_r_is_held_at_the_post_with_what_helps() {
+    for free in [0.0, 0.005] {
+        let world = corrected(free, 0.0, Some(0.2));
+        generate(&world, "D1");
+        generate(&world, "D2");
+        let (said, posts) = judged(&world, "nothing-left");
+        assert!(!posts && said.contains("the slide is") && !said.contains("again"), "{free}: {said}");
+        assert!(said.contains(&format!("D1: a stated chip-break retract opens with a rapid of at least 0.010 mm over the R plane (Top Z), and this machine has {free:.3} mm left over it in Z - lower the R plane, or clear the chip-break retract")), "{free}: {said}");
+        let cleared = drill(&job(CycleChoice::Peck), &[(0.0, 6.0)], R, None);
+        History::default().execute(&world, EditOperationParams::new(&world, "D1", cleared).expect("clear"));
+        generate(&world, "D1");
+        generate(&world, "D2");
+        assert_eq!(judged(&world, "cleared"), (String::new(), true), "{free}: cleared");
+    }
 }

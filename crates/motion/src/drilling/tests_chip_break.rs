@@ -213,7 +213,7 @@ fn the_rapid_over_r_stays_under_the_top_of_the_z_travel() {
     let run = |clearance: f64, ceiling: f64, unit: Unit, retract: Option<f64>| {
         let mut p = params(&tool, &hs);
         (p.cycle, p.peck, p.clearance_z, p.chip_break) = (CycleChoice::Peck, 2.0, clearance, ChipBreak { retract });
-        super::drill_under(ZRoom { top: Some(ceiling), slide: None }, &p, unit).map(|t| t.moves[1].to.z - R).map_err(|e| e.to_string())
+        super::drill_under(ZRoom { top: Some(ceiling), ..ZRoom::default() }, &p, unit).map(|t| t.moves[1].to.z - R).map_err(|e| e.to_string())
     };
     let (mm, inch) = (Unit::Millimeters, Unit::Inches);
     for (clearance, left, unit, over) in [(R, 9.0, mm, 1.0), (R, 0.4, mm, 0.4), (R, 0.01, mm, 0.01), (R, 0.0254, inch, 0.0254), (R + 0.5, 0.7, mm, 0.7), (R + 5.0, 5.0, mm, 5.0)] {
@@ -228,13 +228,28 @@ fn the_rapid_over_r_stays_under_the_top_of_the_z_travel() {
         assert!(run(R, R + left, unit, None).is_ok(), "none stated: the path of main");
     }
     // The length of the slide counts from the lowest point of the path, here Z0, 10 mm under R.
-    let slide = |length: f64, top: Option<f64>| {
+    let slide = |length: f64, others: Option<f64>, top: Option<f64>| {
         let mut p = params(&tool, &hs);
         (p.cycle, p.peck, p.clearance_z, p.chip_break) = (CycleChoice::Peck, 2.0, R, ChipBreak { retract: Some(0.2) });
-        super::drill_under(ZRoom { top, slide: Some(length) }, &p, mm).map(|t| t.moves[1].to.z - R).map_err(|e| e.to_string())
+        super::drill_under(ZRoom { top, slide: Some(length), others }, &p, mm).map(|t| t.moves[1].to.z - R).map_err(|e| e.to_string())
     };
-    for (length, top, over) in [(50.0, None, 1.0), (10.4, None, 0.4), (10.4, Some(R + 0.3), 0.3), (10.2, Some(R + 0.3), 0.2)] {
-        assert!(slide(length, top).is_ok_and(|z| (z - over).abs() < 2e-6 && z <= over), "a slide of {length} mm, travel to {top:?}");
+    // What the other operations leave on it counts the same. Neither refuses: where less than
+    // 0.01 mm is left the slide sets no limit here, and the machine check judges the program.
+    for (length, others, top, over) in [
+        (50.0, None, None, 1.0),
+        (10.4, None, None, 0.4),
+        (10.4, None, Some(R + 0.3), 0.3),
+        (10.2, None, Some(R + 0.3), 0.2),
+        (50.0, Some(R + 0.4), None, 0.4),
+        (10.2, Some(R + 0.4), None, 0.2),
+        (10.0, None, None, 1.0),
+        (10.009, None, None, 1.0),
+        (9.0, None, Some(R + 0.3), 0.3),
+        (50.0, Some(R - 5.5), None, 1.0),
+        (50.0, Some(R + 0.009), Some(R + 0.3), 0.3),
+    ] {
+        let got = slide(length, others, top);
+        assert!(got.as_ref().is_ok_and(|z| (z - over).abs() < 2e-6 && *z <= over), "a slide of {length} mm, the others leave {others:?}, travel to {top:?}: {got:?}");
     }
-    assert!(slide(10.0, None).is_err_and(|why| why.contains("ends 0.000 mm over it")));
+    assert!(slide(50.0, None, Some(R)).is_err_and(|why| why.contains("ends 0.000 mm over it")), "the travel refuses");
 }

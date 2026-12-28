@@ -31,8 +31,8 @@
 //!    rapid to R loses its Z word: the first peck would be fed from up there.
 //!    After the first rapid each post believes R, so it writes the height and
 //!    then R. The height is the clearance plane, or R + [`HOP_OVER`] where that
-//!    is higher; under the top of the machine's Z travel it is what fits, and
-//!    when nothing fits the operation is refused by name.
+//!    is higher; on the machine it is what fits ([`ZRoom`]). When the Z travel
+//!    leaves nothing over R the operation is refused by name.
 
 use super::hole::{CycleChoice, CycleParams};
 use crate::cl::{plain_holes, ChipBreak, Move, MoveKind, Toolpath};
@@ -87,47 +87,65 @@ pub(super) const HOP_OVER: f64 = 1.0;
 /// How high a path may go on the machine, mm; `None` where the machine does not say it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ZRoom {
-    /// The highest Z of the tip, in the path's frame.
+    /// The highest Z of the tip that the travel allows, in the path's frame.
     pub top: Option<f64>,
     /// The length of the Z slide: the highest less the lowest Z of the path.
     pub slide: Option<f64>,
+    /// The highest Z that the other operations of the setup leave on the slide.
+    pub others: Option<f64>,
 }
 
 impl ZRoom {
-    /// The highest Z for a path whose lowest Z is `low`; infinite where the machine says nothing.
+    /// The highest Z that the travel allows, infinite where it is not known.
     #[must_use]
-    pub fn end(&self, low: f64) -> f64 {
-        self.slide.map_or(f64::INFINITY, |s| low + s).min(self.top.unwrap_or(f64::INFINITY))
+    pub fn on_travel(&self) -> f64 {
+        self.top.unwrap_or(f64::INFINITY)
+    }
+
+    /// The same with the slide, for a path whose lowest Z is `low`.
+    #[must_use]
+    pub fn on_both(&self, low: f64) -> f64 {
+        self.slide.map_or(f64::INFINITY, |s| low + s).min(self.others.unwrap_or(f64::INFINITY)).min(self.on_travel())
     }
 }
 
+/// The least height over R of the middle one of the opening rapids: ten posted steps, a word of its
+/// own on each post, mm.
+#[must_use]
+pub fn least_over_r(unit: Unit) -> f64 {
+    10.0 * ChipBreak::floor(unit)
+}
+
+/// Where the middle one of the opening rapids ends (law 5), for a path that starts at `start` and
+/// may go up to `end`; `None` when less than [`least_over_r`] is left over `r`.
+#[must_use]
+pub fn height_over_r(start: f64, r: f64, end: f64, unit: Unit) -> Option<f64> {
+    // A hair under the end: the machine check adds the origin back, and compares exactly.
+    let high = if start < r + HOP_OVER { (r + HOP_OVER).min(end - 1e-6).max(start) } else { start };
+    (high - r >= least_over_r(unit) - 1e-5).then_some(high)
+}
+
 /// Law 5 over the finished path `t`. With no retract stated the path stays as it is: `main`'s
-/// paths have the same want of an approach (#9651).
+/// paths have the same want of an approach (#9651). Only the travel can refuse. The slide depends on
+/// the paths of the other operations, which can be out of date here, so where it leaves nothing it
+/// sets no limit: the machine check judges the program when every path is new.
 pub(super) fn open_over_the_hole(p: &CycleParams, unit: Unit, room: ZRoom, t: &mut Toolpath) -> Result<(), GenError> {
     let Some(first) = t.moves.first().filter(|_| p.chip_break.stated()).copied() else { return Ok(()) };
     let (r, start) = (p.r_z, first.from);
     let at = |z: f64| Point3::new(start.x, start.y, z);
-    let mut high = start.z;
-    if high < r + HOP_OVER {
-        let low = t.moves.iter().map(|m| m.to.z).fold(r, f64::min);
-        let end = room.end(low);
-        // A hair under the end: the machine check adds the origin back, and compares exactly.
-        high = (r + HOP_OVER).min(end - 1e-6).max(high);
-        // Ten posted steps: a word of its own on each post.
-        let least = 10.0 * ChipBreak::floor(unit);
-        if high - r < least - 1e-5 {
-            let l = |v: f64| format!("{} {}", units::len(v, unit, 3), unit.suffix());
-            return Err(GenError::invalid_at(
-                format!(
-                    "a stated chip-break retract opens with a rapid of at least {} over the R plane (Top Z), and the machine's Z \
-                     travel ends {} over it - lower the R plane, or clear the chip-break retract",
-                    l(least),
-                    l((end - r).max(0.0)),
-                ),
-                at(r),
-            ));
-        }
-    }
+    let low = t.moves.iter().map(|m| m.to.z).fold(r, f64::min);
+    let high = height_over_r(start.z, r, room.on_both(low), unit).or_else(|| height_over_r(start.z, r, room.on_travel(), unit)).ok_or_else(|| {
+        let l = |v: f64| format!("{} {}", units::len(v, unit, 3), unit.suffix());
+        GenError::invalid_at(
+            format!(
+                "a stated chip-break retract opens with a rapid of at least {} over the R plane (Top Z), and the machine's Z travel \
+                 ends {} over it - lower the R plane, or clear the chip-break retract",
+                l(least_over_r(unit)),
+                l((room.on_travel() - r).max(0.0)),
+            ),
+            at(r),
+        )
+    })?;
     let rapid = |from: Point3, to: Point3| Move::new(MoveKind::Rapid, from, to, None);
     // The builder's own rapid to R; it drops one that has no length.
     let own = usize::from(first.kind == MoveKind::Rapid);
