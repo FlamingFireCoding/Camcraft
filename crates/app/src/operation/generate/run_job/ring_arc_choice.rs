@@ -14,6 +14,14 @@
 //! with nothing to say has nothing that `main` does not have. A
 //! cancelled job stays cancelled.
 //!
+//! Where the arcs of the path do not reach the machine as arcs, the job is
+//! made with the arcs of `main`, once (`stamp_9241::chorded`): in a tilted
+//! plane, and for a post script that can state `linearizeArcs`. There each
+//! arc goes to chords after all these steps. The chords of a line or of a
+//! piece of an arc end at other points than those of the whole arc, and
+//! between them the cutter came up to 0.006 mm nearer to the wall than on
+//! `main`.
+//!
 //! Provenance: our own rule; no vendor material consulted.
 
 use super::*;
@@ -26,6 +34,9 @@ type Made = Result<(Toolpath, Vec<Warning>), GenError>;
 pub(super) fn settled(job: GenJob, run: impl Fn(GenJob) -> Made) -> Made {
     if !matches!(job.params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. }) {
         return run(job);
+    }
+    if job.chorded {
+        return ring_arc_twin::with_main(|| run(job));
     }
     let again = job.clone();
     let (ours, with_lines) = ring_arc_twin::watched(|| run(job));

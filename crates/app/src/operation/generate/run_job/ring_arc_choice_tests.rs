@@ -6,46 +6,81 @@
 
 use std::cell::Cell;
 
-use super::super::run_settled;
+use super::super::{run_job, run_settled};
 use super::*;
-use crate::commands::{History, ImportModel};
-use crate::operation::collect_job;
+use crate::commands::{History, ImportModel, SelectPost};
+use crate::operation::{Tilt, collect_job};
+use crate::schema::PostRef;
 use crate::verify::FallbackCause;
 use crate::{model, world::new_world};
 use serde_json::{Value, json};
 
-const FLATS: usize = 54;
+/// One operation of a kind that the choice is for, and the pocket that it
+/// has lines in: so many flats on a circle of a radius, in a round block
+/// that is 4 mm wider.
+#[derive(Clone, Copy)]
+struct Of {
+    kind: &'static str,
+    flats: usize,
+    radius: f64,
+    leave: f64,
+    stepdown: f64,
+    /// How far a tilted plane leans, degrees.
+    lean: f64,
+}
 
-/// A round block with the pocket in it, floor at Z 3, top at Z 5.
-fn stl() -> String {
+const OFFSET: Of = Of { kind: "offset2_d", flats: 54, radius: 6.0, leave: 0.0, stepdown: 1.0, lean: 25.0 };
+/// The 2D Adaptive cuts rings where its load does not fit the pocket.
+const KINDS: [Of; 3] = [OFFSET, Of { kind: "pocket", ..OFFSET }, Of { kind: "adaptive2_d", flats: 48, radius: 4.6, leave: 0.005, stepdown: 2.0, lean: 5.0 }];
+
+/// A round block with the pocket in it, floor at Z 3, top at Z 5, turned
+/// with the plane it is cut in.
+fn stl(of: Of, plane: Tilt) -> String {
+    let frame = plane.frame().expect("a plane");
+    let (flats, radius, side) = (of.flats, of.radius, of.radius + 4.0);
+    let point = |x: f64, y: f64, z: f64| {
+        let p = frame.to_world(Point3::new(x, y, z));
+        format!("vertex {:.6} {:.6} {:.6}\n", p.x, p.y, p.z)
+    };
     let at = |r: f64, k: usize, z: f64| {
-        let t = std::f64::consts::TAU * (k % FLATS) as f64 / FLATS as f64;
-        format!("vertex {:.6} {:.6} {z}\n", r * t.cos(), r * t.sin())
+        let t = std::f64::consts::TAU * (k % flats) as f64 / flats as f64;
+        point(r * t.cos(), r * t.sin(), z)
     };
     let mut s = String::from("solid part\n");
     let mut face = |v: [String; 3]| s.push_str(&format!("facet normal 0 0 0\nouter loop\n{}endloop\nendfacet\n", v.concat()));
-    for k in 0..FLATS {
+    for k in 0..flats {
         let mut wall = |(r, z): (f64, f64), (q, w): (f64, f64)| {
             face([at(r, k, z), at(r, k + 1, z), at(q, k + 1, w)]);
             face([at(r, k, z), at(q, k + 1, w), at(q, k, w)]);
         };
-        wall((10.0, 0.0), (10.0, 5.0)); // the side
-        wall((10.0, 5.0), (6.0, 5.0)); // the rim
-        wall((6.0, 5.0), (6.0, 3.0)); // the pocket
-        let centre = |z: f64| format!("vertex 0 0 {z}\n");
-        face([centre(3.0), at(6.0, k, 3.0), at(6.0, k + 1, 3.0)]);
-        face([centre(0.0), at(10.0, k + 1, 0.0), at(10.0, k, 0.0)]);
+        wall((side, 0.0), (side, 5.0)); // the side
+        wall((side, 5.0), (radius, 5.0)); // the rim
+        wall((radius, 5.0), (radius, 3.0)); // the pocket
+        let centre = |z: f64| point(0.0, 0.0, z);
+        face([centre(3.0), at(radius, k, 3.0), at(radius, k + 1, 3.0)]);
+        face([centre(0.0), at(side, k + 1, 0.0), at(side, k, 0.0)]);
     }
     s + "endsolid part\n"
 }
 
 /// The job of a 2D Offset on the floor of the pocket.
 fn job(tag: &str) -> GenJob {
+    job_in(tag, OFFSET, None, None)
+}
+
+/// The job of a kind on that floor; in a plane, round and in the whole
+/// part. The setup posts through `script` where there is one.
+fn job_in(tag: &str, of: Of, plane: Option<Tilt>, script: Option<&str>) -> GenJob {
     let file = std::env::temp_dir().join(format!("camcraft-9276-{}-{tag}.stl", std::process::id()));
-    std::fs::write(&file, stl()).expect("the part");
+    std::fs::write(&file, stl(of, plane.unwrap_or(Tilt { basis_version: 1, a_deg: 0.0, b_deg: 0.0, origin: [0.0; 3] }))).expect("the part");
     let (world, mut h) = (new_world(), History::default());
     h.execute(&world, ImportModel::new(&file).expect("the part reads").renamed("part"));
     let _ = std::fs::remove_file(&file);
+    let post = file.with_extension("cps");
+    if let Some(text) = script {
+        std::fs::write(&post, text).expect("the script");
+        h.execute(&world, SelectPost::new(&world, PostRef::File(post.display().to_string())).expect("a post"));
+    }
     let mut call = |name: &str, args: Value| {
         let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }).to_string();
         let reply: Value = serde_json::from_str(&crate::mcp::answer_live(&world, &mut h, None, &line).reply.expect("a reply")).expect("json");
@@ -55,15 +90,32 @@ fn job(tag: &str) -> GenJob {
     call("add_setup", json!({ "name": "Top" }));
     call("fit_stock", json!({ "sides": [1.0, 1.0, 1.0, 1.0, 0.0, 0.0] }));
     call("add_tool", json!({ "name": "t", "definition": { "kind": "end_mill", "diameter": 2.0, "corner_r": 0.0, "flutes": 2, "flute_len": 22.0, "shank_d": 2.0, "shank_len": 40.0, "rpm": 12000.0, "feed": 1000.0, "material_group": "wood", "tool_material": "carbide", "holder_d": 20.0, "holder_len": 25.0 } }));
-    call("add_operation", json!({ "kind": "offset2_d", "tool": "t", "source": "part", "name": "R", "params": {
-        "stepdown": 1.0, "stock_to_leave": 0.0, "stepover": 0.9, "plunge_feed": 300.0, "entry": "plunge",
-        "top_z": { "reference": "bottom_of_selection", "offset": 2.0 }, "bottom_z": { "reference": "bottom_of_selection", "offset": 0.0 } } }));
-    let faces = call("list_features", json!({ "model": "part", "kinds": ["faces"], "limit": 500 }));
-    let floor = |f: &&Value| f["facing"] == json!("up") && f["bounds"]["min"][2].as_f64().is_some_and(|z| (z - 3.0).abs() < 1e-4);
-    let floor: Vec<Value> = faces["faces"].as_array().expect("faces").iter().filter(floor).map(|f| json!({ "model": "part", "id": f["id"] })).collect();
-    call("set_operation_geometry", json!({ "operation": "R", "picks": floor }));
+    let z = |end: &str, up: f64| json!({ "reference": end, "offset": up });
+    let (top, floor) = if plane.is_some() { (z("top_of_model", 0.0), z("bottom_of_model", 3.0)) } else { (z("bottom_of_selection", 2.0), z("bottom_of_selection", 0.0)) };
+    let mut params = json!({ "stepdown": of.stepdown, "stock_to_leave": of.leave, "plunge_feed": 300.0, "entry": "plunge", "top_z": top, "bottom_z": floor });
+    match of.kind {
+        "adaptive2_d" => (params["entry"], params["optimal_load"]) = (json!("helix"), json!(0.5)),
+        kind => {
+            params["stepover"] = json!(0.9);
+            if kind == "pocket" {
+                params["strategy"] = json!("waterline");
+            }
+        }
+    }
+    if let Some(t) = plane {
+        params["tilt"] = json!({ "a_deg": t.a_deg, "b_deg": t.b_deg, "origin": t.origin });
+    }
+    call("add_operation", json!({ "kind": of.kind, "tool": "t", "source": "part", "name": "R", "params": params }));
+    if plane.is_none() {
+        let faces = call("list_features", json!({ "model": "part", "kinds": ["faces"], "limit": 500 }));
+        let floor = |f: &&Value| f["facing"] == json!("up") && f["bounds"]["min"][2].as_f64().is_some_and(|z| (z - 3.0).abs() < 1e-4);
+        let floor: Vec<Value> = faces["faces"].as_array().expect("faces").iter().filter(floor).map(|f| json!({ "model": "part", "id": f["id"] })).collect();
+        call("set_operation_geometry", json!({ "operation": "R", "picks": floor }));
+    }
     let op = model::operation_of(&world, &model::find_by_name(&world, "R").expect("the operation")).expect("the operation");
-    collect_job(&world, &op, "R").expect("a job")
+    let job = collect_job(&world, &op, "R").expect("a job");
+    let _ = std::fs::remove_file(&post);
+    job
 }
 
 /// Whether a path is the one of `main`: 54 moves. With arcs of the ring
@@ -170,4 +222,67 @@ fn a_cancelled_job_stays_cancelled() {
     assert_eq!(answer(one.clone(), |_, _| Err(GenError::Cancelled)), (Err(GenError::Cancelled), 1));
     let (made, runs) = answer(one, |main, _| if main { Err(GenError::Cancelled) } else { refused("lines") });
     assert_eq!((made, runs), (Err(GenError::Cancelled), 2));
+}
+
+/// A plane that leans by `b_deg`.
+fn plane(b_deg: f64) -> Option<Tilt> {
+    Some(Tilt { basis_version: 1, a_deg: 0.0, b_deg, origin: [0.0; 3] })
+}
+
+/// How often `settled` runs `job` where every path but `main` is refused,
+/// and what it gives.
+fn runs_of(job: GenJob, main: &Toolpath) -> (Made, usize) {
+    let runs = Cell::new(0);
+    let made = settled(job, |j| {
+        runs.set(runs.get() + 1);
+        run_settled(j).and_then(|(path, _)| if path == *main { Ok((path, vec![])) } else { refused("lines") })
+    });
+    (made, runs.get())
+}
+
+/// The path of a job, and the one with the arcs of `main`.
+fn both(job: &GenJob) -> (Toolpath, Toolpath) {
+    let path = |made: Made| made.expect("a path").0;
+    (path(run_settled(job.clone())), path(ring_arc_twin::with_main(|| run_settled(job.clone()))))
+}
+
+// Each of the three kinds that the ring fit is for has the choice.
+#[test]
+fn each_kind_with_lines_runs_again_when_it_is_refused() {
+    for of in KINDS {
+        let one = job_in(of.kind, of, plane(0.0), None);
+        let (lines, main) = both(&one);
+        assert_ne!(lines, main, "{}: control: it has lines", of.kind);
+        assert_eq!(runs_of(one, &main), (Ok((main, vec![])), 2), "{}", of.kind);
+    }
+}
+
+// Tilted, each arc goes to chords after the choice, so a job of each kind
+// has the path of `main`, move for move, and is made once. A plane that
+// stands upright keeps its arcs, and the lines with them.
+#[test]
+fn a_tilted_plane_has_the_path_of_main() {
+    for of in KINDS {
+        let tilted = job_in(&format!("tilted-{}", of.kind), of, plane(of.lean), None);
+        let (lines, main) = both(&tilted);
+        assert!(lines != main && lines.moves.iter().all(|m| m.arc.is_none()), "{}: control: other chords", of.kind);
+        assert_eq!(runs_of(tilted, &main), (Ok((main, vec![])), 1), "{}", of.kind);
+    }
+    let upright = job_in("upright", OFFSET, plane(0.0), None);
+    let (lines, main) = both(&upright);
+    assert!(lines != main && run_job(upright).is_ok_and(|(t, _)| t == lines));
+}
+
+// A post script that states `linearizeArcs` turns the arcs into chords in
+// the program: the path of `main`, move for move. The script as we ship it
+// posts arcs, and the lines stay.
+#[test]
+fn a_script_that_writes_chords_has_the_path_of_main() {
+    let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
+    let chords = job_in("chords", OFFSET, None, Some(&format!("{ours}\nlinearizeArcs = true;\n")));
+    let (lines, main) = both(&chords);
+    assert!(!of_main(&lines) && of_main(&main), "control: it has lines");
+    assert_eq!(runs_of(chords.clone(), &main), (Ok((main.clone(), vec![])), 1));
+    assert!(run_job(chords).is_ok_and(|(t, _)| t == main));
+    assert!(run_job(job_in("arcs", OFFSET, None, Some(ours))).is_ok_and(|(t, _)| t == lines));
 }

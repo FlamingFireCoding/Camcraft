@@ -6,12 +6,19 @@
 //! Trochoidal method fit no ring arcs; they, every larger leave and every
 //! other kind keep their stamp. The parameters do not show which arcs
 //! bow, so a program whose arcs all stayed reads Stale too.
+//!
+//! #9276: a path whose arcs go to chords after the generation has the arcs
+//! of `main` ([`chorded`]). The script of the setup's post decides that
+//! too, so a change to or from such a script reads Stale.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #8136
 //! pattern); no vendor material.
 
 use std::hash::Hasher;
 
+use flecs_ecs::prelude::World;
+
 use super::OpParams;
+use crate::cl::TiltedFrame;
 use crate::machining2d::{AdaptiveMethod, PocketStrategy, RING_BOW_LEAVE};
 
 /// Whether an older build could post a ring arc that this one posts as
@@ -26,10 +33,29 @@ pub(super) fn applies(params: &OpParams) -> bool {
     leave.is_nan() || leave < RING_BOW_LEAVE
 }
 
+/// Whether the arcs of an operation's path do not reach the machine as
+/// arcs, so that its ring arcs stay those of `main`: a tilted plane has no
+/// G2/G3 (`TiltedFrame::world_path`), and the setup's post script can post
+/// chords ([`posts_chords`]).
+pub(in crate::operation) fn chorded(world: &World, setup: Option<&str>, params: &OpParams, frame: Option<&TiltedFrame>) -> bool {
+    applies(params) && (frame.is_some_and(|f| !f.is_upright()) || posts_chords(world, setup))
+}
+
+/// Whether the script of the setup's post names `linearizeArcs`. The name
+/// is enough: a script may set it in `onOpen` from an option that only the
+/// post knows. No script for a mill that we ship has it.
+fn posts_chords(world: &World, setup: Option<&str>) -> bool {
+    crate::posting::script_of(&crate::setup_mount::post_of(world, setup)).is_ok_and(|(_, text)| text.contains("linearizeArcs"))
+}
+
 /// Write the #9241 salt into `h` where [`applies`] holds.
-pub(in crate::operation) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
-    if applies(params) && !skip_salt() {
-        h.write(b"ring-arc-wall-bow-9241");
+pub(in crate::operation) fn write(world: &World, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
+    if !applies(params) || skip_salt() {
+        return;
+    }
+    h.write(b"ring-arc-wall-bow-9241");
+    if posts_chords(world, setup) {
+        h.write(b"ring-arc-chords-9276");
     }
 }
 
@@ -52,6 +78,7 @@ const fn skip_salt() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::History;
     use crate::operation::{OpType, seed_params};
 
     fn op(kind: OpType, leave: f64) -> OpParams {
@@ -64,7 +91,7 @@ mod tests {
 
     fn digest(p: &OpParams) -> u64 {
         let mut h = std::hash::DefaultHasher::new();
-        write(p, &mut h);
+        write(&crate::world::new_world(), None, p, &mut h);
         h.finish()
     }
 
@@ -105,10 +132,9 @@ mod tests {
         }
     }
 
-    /// The stamp of an operation of `params` on a block, now and as a
-    /// build before the salt wrote it.
-    fn stamps(params: &OpParams) -> (u64, u64) {
-        use crate::commands::{AddTool, CreateOperation, History, ImportModel, SetStock};
+    /// An operation "R1" of `params` on a block.
+    fn saved(params: &OpParams) -> World {
+        use crate::commands::{AddTool, CreateOperation, ImportModel, SetStock};
         use crate::geometry::{Point3, cube};
         const TOOL: &str = "EM-1000-4FL";
         let world = crate::world::new_world();
@@ -120,12 +146,22 @@ mod tests {
         h.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
         let src = crate::operation::SrcRef::Entity("part".into());
         h.execute(&world, CreateOperation::new(&world, "R1", TOOL, src, params.clone()).expect("create"));
-        let e = crate::model::find_by_name(&world, "R1").expect("R1");
-        let op = crate::model::operation_of(&world, &e).expect("operation");
-        let read = || crate::operation::current_stamp(&world, &op.tool, &op.src, &op.params, "R1", op.setup.as_deref()).expect("stamp").0;
-        let now = read();
+        world
+    }
+
+    /// The stamp of the operation of [`saved`] as the program stands.
+    fn read(world: &World) -> u64 {
+        let e = crate::model::find_by_name(world, "R1").expect("R1");
+        let op = crate::model::operation_of(world, &e).expect("operation");
+        crate::operation::current_stamp(world, &op.tool, &op.src, &op.params, "R1", op.setup.as_deref()).expect("stamp").0
+    }
+
+    /// The stamp of [`saved`], now and as a build before the salt wrote it.
+    fn stamps(params: &OpParams) -> (u64, u64) {
+        let world = saved(params);
+        let now = read(&world);
         SKIP_SALT.with(|c| c.set(true));
-        let before = read();
+        let before = read(&world);
         SKIP_SALT.with(|c| c.set(false));
         (now, before)
     }
@@ -143,5 +179,24 @@ mod tests {
         }
         let (now, before) = stamps(&seed_params(OpType::Contour.ordinal()));
         assert_eq!(now, before, "a contour keeps its status");
+    }
+
+    // #9276: the user's own post script gets the word that lets it write
+    // chords, under an operation that is generated already: Stale, where
+    // the arcs of the path can differ.
+    #[test]
+    fn a_script_that_can_write_chords_moves_the_stamp_with_a_small_leave_only() {
+        let ours = crate::posting::builtin_post_text("LinuxCNC").expect("the script");
+        let file = std::env::temp_dir().join(format!("camcraft-9276-{}.cps", std::process::id()));
+        for (leave, moves) in [(0.0, true), (0.3, false)] {
+            let world = saved(&op(OpType::Offset2D, leave));
+            std::fs::write(&file, ours).expect("the script");
+            let post = crate::schema::PostRef::File(file.display().to_string());
+            History::default().execute(&world, crate::commands::SelectPost::new(&world, post).expect("a post"));
+            let arcs = read(&world);
+            std::fs::write(&file, format!("{ours}\nfunction later() {{ linearizeArcs = true; }}\n")).expect("the script");
+            assert_eq!(read(&world) != arcs, moves, "stock to leave {leave}");
+        }
+        let _ = std::fs::remove_file(&file);
     }
 }

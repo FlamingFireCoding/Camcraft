@@ -80,7 +80,8 @@ impl Drop for Keep {
 }
 
 impl Kept {
-    /// Where the path of `main` for `path` is, the last one first.
+    /// Where the path of `main` for `path` is, the last one first. Two that
+    /// fit are one plan made twice, so either would do.
     fn of(&self, path: &Toolpath) -> Option<usize> {
         self.twins.iter().rposition(|t| moves_for_arcs(path, &t.main, &t.lines))
     }

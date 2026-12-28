@@ -41,13 +41,26 @@ fn round(lines: bool) -> Toolpath {
     path
 }
 
-/// [`round`] as the emitter gives it out.
-fn made() -> Result<Toolpath, GenError> {
+/// [`round`], `z` lower.
+fn lower(lines: bool, z: f64) -> Toolpath {
+    let mut path = round(lines);
+    for m in &mut path.moves {
+        (m.from.z, m.to.z) = (m.from.z - z, m.to.z - z);
+    }
+    path
+}
+
+/// [`lower`] as the emitter gives it out.
+fn made_at(z: f64) -> Result<Toolpath, GenError> {
     or_main(|| {
         line_for_arc(Point2::new(10.0, 0.0), Point2::new(6.0, 8.0), O, true);
         line_for_arc(Point2::new(6.0, 8.0), Point2::new(0.0, 10.0), O, true);
-        Ok(round(!main_fit()))
+        Ok(lower(!main_fit(), z))
     })
+}
+
+fn made() -> Result<Toolpath, GenError> {
+    made_at(0.0)
 }
 
 fn no(why: &str) -> Result<Toolpath, GenError> {
@@ -119,6 +132,10 @@ fn the_path_of_main_is_kept_while_somebody_asks_for_it() {
         // A second path of the job does not hide the first one.
         let (_, inner) = watched(|| or_main(|| Ok(Toolpath::new(vec![Move::new(Rapid, at(0.0, 0.0, 1.0), at(1.0, 0.0, 1.0), None)]))));
         assert!(inner && main_of(&lines).moves == round(false).moves);
+        // Nor does one with lines: each path has its own beside it.
+        let second = made_at(1.0).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((&*main_of(&lines), &*main_of(&second)), (&round(false), &lower(false, 1.0)));
+        assert_eq!(*main_of(&lower(true, 2.0)), lower(true, 2.0), "a path that was not given out");
         first
     });
     assert!(found && two == Ok(lines.clone()));
@@ -134,6 +151,8 @@ fn the_path_of_main_is_kept_while_somebody_asks_for_it() {
 fn with_main_makes_the_arcs_of_main() {
     let (arcs, lines) = watched(|| with_main(|| [made(), then(made, Ok), watched(made).0]));
     assert!(!lines && arcs.iter().all(|t| *t == Ok(round(false))), "{arcs:?}");
+    let outer = with_main(|| or_main(|| made().map(|_| round(!main_fit()))));
+    assert_eq!(outer, Ok(round(false)), "after an emitter inside the emitter");
     assert_eq!(made(), Ok(round(true)), "after it");
     assert!(watched(|| { _ = with_main(made); made() }).1, "after it in the same job");
 }

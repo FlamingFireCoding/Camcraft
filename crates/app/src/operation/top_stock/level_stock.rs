@@ -175,8 +175,9 @@ impl LevelStock<'_> {
     /// gives the same top (an entry can reach further from a lower first
     /// level). Otherwise `None` and a `Stock at start:` note:
     /// the arm keeps `first` and `raw`. `None` too when nothing is laid.
-    /// #9276: the box is the one of the path of `main`: an arc is read by
-    /// its full circle, so the lines in its place have a smaller box.
+    /// #9276: each box is the one of the path of `main`: an arc is read by
+    /// its full circle, so the lines in its place have a smaller box. A
+    /// smaller second box would pass as inside where the one of `main` is not.
     pub fn reread<T, E>(
         &self,
         prior: &mut PriorCell,

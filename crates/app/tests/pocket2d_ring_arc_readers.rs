@@ -54,6 +54,7 @@ struct Made {
     held: Vec<String>,
     posted: bool,
     moves: Vec<Move>,
+    notes: Vec<String>,
 }
 
 /// A 2D Offset with `params` on the pocket floor at Z 3 of `part` (its top
@@ -102,7 +103,7 @@ fn job(tag: &str, part: &Mesh, diameter: f64, sides: [f64; 6], ahead: Option<Val
         .map(|f| json!({ "model": "part", "id": f["id"] })).collect();
     assert_eq!(floor.len(), 1, "{tag}: the pocket floor");
     call("set_operation_geometry", json!({ "operation": "R", "picks": floor })).expect("the floor picked");
-    let mut made = Made { refused: call("generate", json!({ "name": "R" })).err(), held: Vec::new(), posted: false, moves: Vec::new() };
+    let mut made = Made { refused: call("generate", json!({ "name": "R" })).err(), held: Vec::new(), posted: false, moves: Vec::new(), notes: Vec::new() };
     if made.refused.is_none() {
         let found = call("verify", json!({})).expect("verify");
         made.held = found["findings"].as_array().expect("its findings").iter()
@@ -112,7 +113,8 @@ fn job(tag: &str, part: &Mesh, diameter: f64, sides: [f64; 6], ahead: Option<Val
         let world = new_world();
         project::load(&world, &saved).expect("load the saved job");
         let op = model::find_by_name(&world, "R").expect("the operation");
-        made.moves = model::toolpath_of(&world, &op).expect("its path").path.moves.to_vec();
+        let path = model::toolpath_of(&world, &op).expect("its path").path;
+        (made.moves, made.notes) = (path.moves.to_vec(), path.notes.to_vec());
     }
     let _ = std::fs::remove_dir_all(&dir);
     made
@@ -161,6 +163,10 @@ fn the_levels_are_read_from_the_path_of_main() {
     assert!(made.held.is_empty() && made.posted, "{:?}", made.held);
     let levels: Vec<f64> = made.moves.iter().filter(|m| m.kind == MoveKind::Plunge).map(|m| (m.to.z * 1e3).round() / 1e3).collect();
     assert_eq!(levels, [5.0, 3.9, 3.0], "the levels of main");
+    // Read in the smaller box of the lines at first, the top would be too
+    // low for the second plan, and the note of a plan that is given up
+    // would say so.
+    assert!(!made.notes.iter().any(|n| n.starts_with("Stock at start")), "{:?}", made.notes);
     // On main each level has the two flat arcs, in three moves, and the
     // two arcs at the ends.
     assert_eq!(arcs(&made.moves), 3 * 2, "the flat arcs are lines on each level");
