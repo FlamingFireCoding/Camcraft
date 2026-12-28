@@ -98,16 +98,22 @@ believed before. The copies of a pattern and each setup carry the three rapids w
 - **The cost:** two short Z blocks at the start of each operation with a stated retract, also where nothing was
   wrong, and also when Auto pecks no hole of it. They stand only at the start of the operation, not at each hole:
   inside it the height before each cycle is one that the program has stated.
-- **The limits of the machine.** The height over R stays inside the two Z limits of the machine check, the end of
-  the travel and the length of the slide with the tool lengths of the whole setup (`operation::opening_room`), so a
-  job is not refused for these rapids. Only where not even 0.01 mm (0.001 in) is left over R is the operation
-  refused, by name: lower the R plane, or clear the retract.
+- **The limits of the machine.** The height over R stays inside the two Z limits of the machine check: the end of
+  the travel, and the length of the slide with the tool lengths of the whole setup (`operation::opening_room`). So a
+  job is not refused for these rapids as long as 0.01 mm (0.001 in) is left over R. When the travel leaves less, the
+  generator refuses the operation by name: lower the R plane, or clear the retract.
+- **The slide refuses nothing at the generation.** Its limit depends on the paths of the other operations of the
+  setup, and one of them can be out of date: a hole that was drilled too deep and is corrected already must not hold
+  the first operation. Where the slide leaves less than 0.01 mm it sets no limit to the path, and the machine check
+  judges the program when every path is new. A program with truly nothing left over R is held there, with the same
+  two ways out.
 - **A path that is older than its machine.** The machine can be mounted or changed after the path was generated, and
   another operation of the setup can reach lower later. The path can then go higher than the machine does, although
   `main` posts the job with nothing stated. The machine check refuses it, and the finding before the move says why
-  and names the way: generate the operation again. It says so only where this height is what does not fit. The
-  operation is not marked out of date instead: the length of the slide depends on the paths of the other operations,
-  and a stamp that takes the machine's limits would also mark each path that has room enough.
+  and names the way: generate the operation again, or the two ways above where a new path does not fit either. It
+  says so only where this height is what does not fit. The operation is not marked out of date instead: the slide
+  depends on the other paths, and a stamp that takes the machine's limits would also mark each path that has room
+  enough.
 - **Not covered:** a post that writes its moves as increments (G91). It writes the difference to the height it
   believes, so a wrong belief stays wrong. The shipped posts use G91 only to retract to a reference point, for a
   probe's move and for the helix of the Heidenhain post.
