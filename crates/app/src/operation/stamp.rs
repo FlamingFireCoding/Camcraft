@@ -252,7 +252,13 @@ fn stamp_full(
     super::stamp_9043::write(params, &mut h); // #9043: a stay-down arc's chord on the second level under carried stock
     super::stamp_7342::write(params, &mut h); // #7342: lean and shift
     super::stamp_7346::write(params, &mut h); // #7346: contour travel reach
-    face_sweep::write(params, &mut h); // #6549, #8152: a Face's feed height, and the stock under its tool's swept disc
+    let stamp_face = matches!(params, OpParams::Face { .. });
+    #[cfg(test)]
+    let stamp_face = stamp_face && !face_feed_tests::skip_salt();
+    if stamp_face {
+        h.write(b"face-feed-height-stage-6549");
+    }
+    face_sweep::write(params, &mut h); // #8152: a Face reads the stock under its tool's swept disc
     super::stamp_8398::write(params, &mut h); // #8398: the bore side's straight Ramp chord meets at most one step of stock
     super::stamp_9374::write(params, &mut h); // #9374: a ramp to depth after another entry starts over the top
     super::stamp_9133::write(params, &mut h); // #9133: the bore side of a Contour under stock that only `stock_top` states
@@ -289,7 +295,6 @@ fn stamp_full(
     super::stamp_9318::write(world, setup, src, params, &mut h); // #9318: a lateral rapid through a core thinner than a ring of the march
     super::stamp_8995::write(params, &mut h); // #8995: the tabs of one depth band, cut by the next one
     super::stamp_8137::write(params, &mut h); // #8137: every Trochoidal Slot - the cusp law reads the channel width too
-    super::stamp_8650::write(params, &mut h); // #8650: a 3D Pocket level's dive link reads its rings' arcs
     super::stamp_8835::write(params, &mut h); // #8835: a Contour's Helix transition into a new column
     super::stamp_8870::write(params, &mut h); // #8870: the link of that helix to the lead-in
     super::stamp_9163::write(params, &mut h); // #9163: a Contour's second helix over the floor of the first

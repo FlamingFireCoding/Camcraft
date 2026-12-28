@@ -1,68 +1,63 @@
-## #8650 - A 3D Pocket level's dive link reads the arcs its rings are walked on
+## #8650 - A 3D Pocket held for a link across its own arc is planned once more
 
-**Decided.** On a level of the 3D ladder off the offset shell, the passes
-can be walked on arcs: on a ring level (Offset rings or Waterline) arcs
-fitted within `ARC_FIT_TOL` of the planned points, on an Adaptive level
-the HSM plan's arcs. The link from a dive to the pass start is now proved
-against those arcs too, not only against the points
-(`machining3d/arc_link.rs`):
+**Decided.** The first plan of a 3D Pocket stays the answer wherever the post
+takes it. Only where every finding that holds it is a straight feed that
+crosses a flat arc of its own level is the operation planned a second time
+(`operation/generate/clear_link.rs`). The arcs are read off the finished moves,
+so they are the arcs that would really be posted. For the second plan they are
+installed for the thread (`machining3d/keep_off.rs`), and two places of the
+ladder ask them:
 
-- `along_pass` keeps no dive spot whose link back to the pass start
-  crosses one of the level's arcs, so the plain plunge and the helix
-  land on the next spot along the pass that is clear.
-- `dive_link`, shared by every entry arm, treats a link that crosses an
-  arc as not proved and takes its named second dive at the pass start.
-- `reentry::open_side`, where a tool that is not centre-cutting restarts
-  a pass from the end of an earlier cut, keeps no end whose feed in
-  crosses one of the level's arcs. It read the later passes as chords
-  only (the arcs computed once per call).
+- `along_pass` keeps no dive spot whose link back to the pass start crosses one;
+- `reentry::open_side` keeps no open side whose feed in crosses one.
 
-The question is the generators' crossing law for moves not yet posted
-(`seg_crosses_prior`) at the level's plane. The ladder has three callers,
-and a scoped salt (`stamp_8650`) makes a cache of each one that can carry
-arcs read Stale once:
-- a 3D Pocket off the shell under Offset rings, Waterline or Adaptive;
-- a Multi-Axis Rough under Offset rings, Waterline or Adaptive (the plain
-  ladder, `multiaxis/rough.rs`);
-- a Rotary Offset under Adaptive. Its ladder runs with the wrap's seam,
-  which skips the ring arcs, so only the HSM plan's arcs are read.
-Auto is left out: the 3D ladder walks it as Zigzag.
+The second path is posted only if it is better: the post takes it, it has no
+finding and no note that the first one does not have, and it leaves the same
+stock (columns compared under every cut that only one of the paths has, within
+the verifier's 0.01 mm in Z and in XY). A note that names another spot for the
+same dive is the same note. Else the first path stays, with its hold. A cancel
+is asked between the two plans.
 
-The cube pins in `rest_cube_plunge.rs` prove the fix of the report's
-case, which `along_pass` alone fixes. The `dive_link` half is held by its
-unit tests (`arc_link_tests.rs`). A cube pin for it alone was dropped: in
-272 ring rest cases on the report's cube (three roughs, two rest tools,
-four rest stepdowns, three entries), the arc check of `dive_link` never
-decided alone.
+This is one place for every way to generate (GUI, batch, script, MCP): the
+second reading of the inputs is made in `collect_generating`, beside those of
+#9212 and #8351, and the choice is made in `dispatch`.
 
-**Why.** On a 30 mm cube with a step, after a 12.7 mm offset-rings rough,
-the 6.35 mm offset-rings rest op with a plunge entry (stepdown 1) dived at
-a spot 4.5 mm along the first pass at Z14 and fed back to the pass start.
-The chord proof passed against the ring's points, but the ring is walked
-on an arc about (15.24, 0) that bows past them, and the link crossed that
-arc near (18.55, 0.2). `verify` read the link and the arc as a Crossing at
-one depth and held the post. With a ramp entry the same dive spot and
-link were posted. The spot is now 0.5 mm further along the pass, and the
-post is not held.
+**Why.** On a level the passes are planned as points and walked on arcs that
+bow past them (`ARC_FIT_TOL`). The proofs of the dive link and of the open side
+read the points. On a 30 mm cube with a step, the 6.35 mm rest op after a
+12.7 mm rough dived 4.5 mm along the first pass at Z14 and fed back across the
+arc of that pass: `verify` read a Crossing and held the post. The spot is now
+0.5 mm further along the pass.
 
 **Dropped.**
-- To fit the rings' arcs only after the entry is placed. The arc fit and
-  its crossing proof (`ring_arcs`) run once per level and do not know the
-  dive; moving them would change every ring level's path.
-- To walk the crossed pass on its points. `LevelCtx` lends one set of
-  arcs to the level's walks; a switch for each pass would be a new state
-  that every walk reads.
-- The verifier's full pair law (`crossed_pairs`) on the joined level for
-  each candidate spot. It is exact, but `along_pass` asks up to 1200
-  spots per level; the box-pruned law of the generators answers the same
-  for a straight link against an arc at one depth.
+- To ask each level's fitted arcs ahead of the walk, in the first plan (the
+  first form of this change). Which passes are walked on arcs is decided in the
+  walk: with an engagement limit the first pass of a level is walked on its
+  points. The entry was moved for arcs that are never cut, and 4 of 60 jobs round
+  a round boss that `main` posts were refused or held at the next entry. The
+  result must decide, not a forecast of it.
+- To foretell the walk (leave the first pass out under an engagement limit). It
+  mends the known losses, but it is a second copy of the walk's rule, and a clear
+  link can still lead to a worse entry on a later pass.
+- To copy the job and collect nothing for an operation that posts. `GenJob` holds
+  about 16 types that are not `Clone`, and a worker thread has no world to read
+  again. The second reading simulates no stock. It took 0.2 to 0.5 ms on parts of
+  a few hundred triangles, and 49 ms of a 2.6 s generation on 640,000.
 
-**Not covered.** The keep-down link between two passes of a level
-(`ladder.rs`, `Link::KeepDown`) still proves its chord against the
-planned points only. No case of the probe in the PR crossed there. The
-holds that the probe still reads, the same on `main`, are ramps of a rest
-leg against ramps of its coarse leg (#7122). The verifier still holds the
-post where one of them crosses.
+**Not covered.**
+- Two straight feeds that cross, and a crossing with a move that changes height
+  (ramps of a rest leg against its coarse leg, #7122): held as before.
+- A second plan that is refused or held for something else: the first path and
+  its hold stay.
+- Multi-Axis Rough and Rotary Offset run the same ladder. The verifier's crossing
+  law does not read their modes, so they are never held for this and keep `main`'s
+  path. The first form asked the arcs in these two kinds as well, and changed none
+  of their paths.
 
-**Cost to change later.** Low: one module, one filter in `along_pass`,
-one check in `open_side` and one salt.
+**Cache stamp.** None. No path that posts is changed, so no cached `Ok` path is
+stale. A saved held path stays held, which is the safe side, until the operation
+is generated again; over MCP that needs its name, because a generate without a
+name skips operations that are up to date.
+
+**Cost to change later.** Low: one module in the app, one in the ladder, and one
+condition in each of the two filters.

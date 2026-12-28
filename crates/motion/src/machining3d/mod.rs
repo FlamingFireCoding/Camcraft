@@ -100,7 +100,6 @@
 //! every earlier Adaptive 3-D rough posted, byte for byte.
 
 
-mod arc_link;
 mod coarse_cross;
 mod descent;
 mod ring_feed3d;
@@ -112,6 +111,7 @@ mod entry;
 mod feed;
 mod floor_levels;
 mod hsm;
+pub mod keep_off;
 mod level_side;
 mod ladder;
 mod level_ctx;
