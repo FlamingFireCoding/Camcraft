@@ -15,12 +15,18 @@
 //!   (0.0038 mm, seed 1853 of our own search).
 //!
 //! No list of such causes is known to be whole. So the rule is a check on
-//! the path as it is made ([`lines_for_arcs`]). A path with an arc put
+//! the path as it is made ([`moves_for_arcs`]). A path with an arc put
 //! back is made a second time with the fit of `main`, and it is posted
 //! only where its moves are the moves of `main`, each one equal and in
 //! the same order, but for arcs of `main` that are cut as the lines of
-//! their own vertices, from the same start to the same end. Everything
-//! else is the path of `main`.
+//! their own vertices, from the same start to the same end. Its notes
+//! are the notes of `main`, but for the count of the fit itself.
+//! Everything else is the path of `main`.
+//!
+//! The rule holds after each later step too. A step that reads or
+//! changes the finished path runs under `ring_arc_twin::then`, on both
+//! paths; and the application asks `ring_arc_twin` for the path of
+//! `main` where it plans again from what it reads on a path.
 //!
 //! The cost is a second run of the emitter for a path with such an arc,
 //! and of no other path. What the keep-out emitter plans before its ring
@@ -39,11 +45,16 @@ use super::super::pocket_avoid::{AvoidSource, pocket_avoid_over_once};
 use super::super::pocket_avoid_level::LevelPlan;
 use super::super::pocket_emit::{PocketWalks, emit_passes_once};
 use super::super::{GenError, PocketParams};
+use super::arc_proof::ARCS_HELD_NOTE;
 use super::arc_wall_bow::VERTEX_PAST;
+use super::ring_arc_twin as twin;
 
 /// A line that stands for a part of an arc: its two ends, and the arc's
 /// centre and hand as a move has them.
 type Chord = ([u64; 6], bool);
+
+/// The lines of one path that stand for parts of arcs.
+pub(super) type Chords = HashSet<Chord>;
 
 fn chord(p: Point2, q: Point2, center: Point2, ccw: bool) -> Chord {
     ([p.x, p.y, q.x, q.y, center.x, center.y].map(f64::to_bits), ccw)
@@ -56,7 +67,7 @@ fn chord(p: Point2, q: Point2, center: Point2, ccw: bool) -> Chord {
 struct Run {
     on: bool,
     main: bool,
-    lines: HashSet<Chord>,
+    lines: Chords,
 }
 
 thread_local! {
@@ -89,32 +100,34 @@ pub(super) fn line_for_arc(p: Point2, q: Point2, center: Point2, ccw: bool) {
 
 /// The path of `emit`; or, where it put a ring arc back to lines and is
 /// not the path with the fit of `main` in every other move, that second
-/// path. A call inside a call is the outer one's.
+/// path. A call inside a call is the outer one's. A cancelled run stays
+/// cancelled.
 pub(super) fn or_main(emit: impl Fn() -> Result<Toolpath, GenError>) -> Result<Toolpath, GenError> {
     if RUN.with_borrow(|r| r.on) {
         return emit();
     }
     let _end = End;
+    if twin::main_only() {
+        RUN.set(Run { on: true, main: true, ..Run::default() });
+        return emit();
+    }
     RUN.set(Run { on: true, ..Run::default() });
     let ours = emit();
     let lines = RUN.take().lines;
-    if lines.is_empty() {
+    if lines.is_empty() || matches!(ours, Err(GenError::Cancelled)) {
         return ours;
     }
     RUN.set(Run { on: true, main: true, ..Run::default() });
     let main = emit();
-    match (&ours, &main) {
-        (Ok(o), Ok(m)) if lines_for_arcs(o, m, &lines) => ours,
-        _ => main,
-    }
+    twin::ours_or_main(ours, main, lines)
 }
 
 /// Whether `ours` is `main` but for arcs that are cut as lines of
 /// `lines` ([`line_for_arc`]): each move of `ours` is the next move of
 /// `main`, equal in all it has, or it is one of a chain that stands for
-/// the next move of `main` ([`chain`]). The notes are not read: they
-/// count the arcs of their own path.
-fn lines_for_arcs(ours: &Toolpath, main: &Toolpath, lines: &HashSet<Chord>) -> bool {
+/// the next move of `main` ([`chain`]). The notes are read apart from
+/// this ([`notes_but_fit`]).
+pub(super) fn moves_for_arcs(ours: &Toolpath, main: &Toolpath, lines: &Chords) -> bool {
     let mut rest = ours.moves.as_slice();
     for m in &main.moves {
         let n = if rest.first() == Some(m) { Some(1) } else { chain(rest, m, lines) };
@@ -127,13 +140,20 @@ fn lines_for_arcs(ours: &Toolpath, main: &Toolpath, lines: &HashSet<Chord>) -> b
     rest.is_empty() && but_moves(ours) == but_moves(main)
 }
 
+/// The notes of a path but for the one that counts the arcs which the
+/// ring fit gave up: that count is what #9241 changes.
+#[must_use]
+pub fn notes_but_fit(path: &Toolpath) -> Vec<&str> {
+    path.notes.iter().map(String::as_str).filter(|n| !n.starts_with(ARCS_HELD_NOTE)).collect()
+}
+
 /// How many moves at the front of `ours` stand for the arc `m` of
 /// `main`: lines of `lines` that were put in the place of this arc, and
 /// pieces of the arc between them. They run from the start of `m` to its
 /// end, on its level and at its feed, each one farther along the arc
 /// than the one before, and no end of one is past the arc's circle. So
 /// they stay in the span that a corner arc on each side left of it.
-fn chain(ours: &[Move], m: &Move, lines: &HashSet<Chord>) -> Option<usize> {
+fn chain(ours: &[Move], m: &Move, lines: &Chords) -> Option<usize> {
     let arc = m.arc?;
     let xy = |p: Point3| Point2::new(p.x, p.y);
     let off = |p: Point3| (p.x - arc.center.x).hypot(p.y - arc.center.y);

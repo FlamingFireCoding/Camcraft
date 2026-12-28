@@ -59,18 +59,21 @@ pub fn offset_picked_on(
     side: &StartSide,
     seam: &LevelSeam,
 ) -> Result<Toolpath, GenError> {
-    let mut path = match avoid {
-        Some(spec) => super::pocket_avoid::pocket_avoid_seated_on(region, p, &[], spec, relief, side, seam)?,
-        None => super::pocket::pocket_seated_on(region, p, &[], relief, side, seam)?,
+    let made = || match avoid {
+        Some(spec) => super::pocket_avoid::pocket_avoid_seated_on(region, p, &[], spec, relief, side, seam),
+        None => super::pocket::pocket_seated_on(region, p, &[], relief, side, seam),
     };
     if seam.is_empty() {
-        return Ok(path);
+        return made();
     }
-    held(&path, p, seam).map_err(|e| e.with_ghost(&path))?;
-    if seam.z_unread {
-        path.notes.push(OFFSET_PICK_Z_UNREAD.to_owned());
-    }
-    Ok(path)
+    // #9276: [`held`] can tell a ring arc from the lines in its place.
+    super::ring_arc_twin::then(made, |mut path| {
+        held(&path, p, seam).map_err(|e| e.with_ghost(&path))?;
+        if seam.z_unread {
+            path.notes.push(OFFSET_PICK_Z_UNREAD.to_owned());
+        }
+        Ok(path)
+    })
 }
 
 /// Seat one level's passes (cutter-centre XY walks, first to last) under

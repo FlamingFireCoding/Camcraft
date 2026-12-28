@@ -13,6 +13,7 @@ pub use air_pass::AIR_PASS_NOTE;
 #[path = "bore_carry.rs"]
 mod bore_carry;
 use crate::cl::{ArcPlane, Move, Toolpath};
+use crate::machining2d::ring_arc_twin::main_of;
 use crate::stock_sim::{LevelTop, Unproven};
 
 /// What one generation knows about its stock, read once before the arms.
@@ -174,6 +175,8 @@ impl LevelStock<'_> {
     /// gives the same top (an entry can reach further from a lower first
     /// level). Otherwise `None` and a `Stock at start:` note:
     /// the arm keeps `first` and `raw`. `None` too when nothing is laid.
+    /// #9276: the box is the one of the path of `main`: an arc is read by
+    /// its full circle, so the lines in its place have a smaller box.
     pub fn reread<T, E>(
         &self,
         prior: &mut PriorCell,
@@ -186,7 +189,7 @@ impl LevelStock<'_> {
         if !self.may_read(prior) {
             return Ok(None);
         }
-        let a = match swept_bounds(first, self.tool_r) {
+        let a = match swept_bounds(&main_of(first), self.tool_r) {
             Ok(bounds) => bounds,
             Err(why) => {
                 self.keep_raw_note(raw, why, notes);
@@ -202,7 +205,7 @@ impl LevelStock<'_> {
             return Ok(None);
         }
         let again = plan(laid, prior)?;
-        let b = match swept_bounds(path_of(&again), self.tool_r) {
+        let b = match swept_bounds(&main_of(path_of(&again)), self.tool_r) {
             Ok(bounds) => bounds,
             Err(why) => {
                 self.keep_raw_note(raw.or(laid), why, notes);

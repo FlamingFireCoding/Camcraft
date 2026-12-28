@@ -25,7 +25,7 @@ mod setup_probe_aim;
 /// The world-touching precomputes ride as stored `Result`s, taken at
 /// their generation-time call sites, so a batch surfaces exactly the
 /// error the serial path surfaces, in the same precedence.
-pub struct GenJob {
+#[derive(Clone)] pub struct GenJob {
     /// The operation's own name, for the generation log (#163) - "" for
     /// a preview with no entity.
     pub(super) op_name: String,
@@ -96,7 +96,7 @@ pub struct GenJob {
     /// the stock it leaves standing. `None` is nothing ahead cut, a
     /// tilted or turned op (whose verify runs in another frame or the
     /// meridian), or an unreadable stock - all the raw-stock reading.
-    pub(super) verify_prior: Option<crate::rest::PriorPlan>,
+    pub(super) verify_prior: Option<Arc<crate::rest::PriorPlan>>,
     /// #6555 (S2): why the program ahead is not staged, when one cuts.
     pub(super) stock_doubt: Option<crate::stock_sim::Unproven>,
     /// The Drill ops ahead, for the turned family's rapid law (#103)

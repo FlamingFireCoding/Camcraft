@@ -79,7 +79,7 @@ fn alone(main: bool, once: impl FnOnce() -> Result<Toolpath, GenError>) -> (Tool
 fn is_the_one_of_main(posted: Result<Toolpath, GenError>, once: impl Fn() -> Result<Toolpath, GenError>) {
     let ((ours, run), (main, none)) = (alone(false, &once), alone(true, &once));
     assert!(!run.lines.is_empty() && none.lines.is_empty(), "control: arcs went back to lines, and none with the fit of main");
-    assert!(!lines_for_arcs(&ours, &main, &run.lines), "control: another move changes too");
+    assert!(!moves_for_arcs(&ours, &main, &run.lines), "control: another move changes too");
     let Ok(posted) = posted else { panic!("the path under or_main") };
     assert!(posted.moves == main.moves, "{} moves for the {} of main", posted.moves.len(), main.moves.len());
     assert_eq!((posted.notes, posted.cycles), (main.notes, main.cycles));

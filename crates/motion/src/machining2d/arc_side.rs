@@ -20,7 +20,7 @@
 
 use crate::geo2d::{Point2, Region};
 
-use super::arc_proof::ProofTally;
+use super::arc_proof::{self, ProofTally};
 use super::arcs::{ARC_FIT_TOL, Seg, fit_arcs, fit_arcs_sided};
 use super::fillet::{Legal, fillet_corners_except};
 use super::fillet_tally::{FilletTally, Fitted, fitted_joints, next_visit};
@@ -30,6 +30,8 @@ use super::fillet_tally::{FilletTally, Fitted, fitted_joints, next_visit};
 mod arc_wall_bow;
 #[path = "ring_arc_main.rs"]
 pub(super) mod ring_arc_main;
+#[path = "ring_arc_twin.rs"]
+pub mod ring_arc_twin;
 pub use arc_wall_bow::RING_BOW_LEAVE;
 use arc_wall_bow::{Walk, proved};
 

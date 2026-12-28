@@ -12,6 +12,8 @@ use crate::cl::{Cycle, CycleKind};
 mod path;
 #[path = "ring_arc_main_set_tests.rs"]
 mod set;
+#[path = "ring_arc_twin_tests.rs"]
+mod twin;
 
 type Xy = (f64, f64);
 
@@ -194,6 +196,11 @@ fn a_move_that_is_no_line_for_the_arc_is_the_path_of_main() {
     let zigzag = [(V[0], V[2]), (V[2], V[1]), (V[1], V[3])];
     assert!(!posts_lines(&round(&[l(V[2]), l(V[1]), l(V[3])]), &main, &zigzag), "back along the arc");
     assert!(!posts_lines(&round(&[l(V[1]), l(V[2])]), &main, &CHORDS), "the lines stop before the end");
+    for k in 1..=3 {
+        let mut gap = round(&lines);
+        gap.moves[k].from.y += 1e-6;
+        assert!(!posts_lines(&gap, &main, &CHORDS), "line {k} does not start where the last move ended");
+    }
     // The line belongs to an arc about another centre, or of the other hand.
     for (c, ccw) in [((0.000001, 0.0), true), ((0.0, 0.0), false)] {
         let posted = or_main(|| {
@@ -213,6 +220,10 @@ fn a_line_to_a_point_past_the_circle_is_the_path_of_main() {
         let chords = [(V[0], v), (v, V[3])];
         assert_eq!(posts_lines(&round(&[l(v), l(V[3])]), &round(&[a(V[3])]), &chords), stays, "{past} mm past the circle");
     }
+    // The circle runs through the end of the arc that is farther out: the
+    // two ends of a rounded arc can be more than one lattice step apart.
+    let (out, chords) = ((0.0, 10.000002), [CHORDS[0], CHORDS[1], (V[2], (0.0, 10.000002))]);
+    assert!(posts_lines(&path(&[l(V[0]), l(V[1]), l(V[2]), l(out)]), &path(&[l(V[0]), a(out)]), &chords), "the farther end");
 }
 
 // Every other move is the one of `main`, in the same place; none is
@@ -232,8 +243,20 @@ fn any_other_difference_is_the_path_of_main() {
     let mut link = ours.clone();
     link.moves[0] = Move { kind: Rapid, feed: None, ..link.moves[0] };
     assert!(!posts_lines(&link, &main, &CHORDS), "a link of another kind");
-    let noted = Toolpath { notes: vec!["1 could not be proved".into()], ..ours.clone() };
-    assert!(posts_lines(&noted, &main, &CHORDS), "another note");
+    // Over to `p` and down there, up again, and on to one point: the moves
+    // after the three are equal, and so are all the feeds.
+    let dive = |arc: &[Move], p: Xy, z: f64| {
+        let to = |kind, p: Xy, z| Move::new(kind, at(p), Point3::new(p.0, p.1, z), None);
+        path(&[&[l(V[0])], arc, &[to(Rapid, p, 5.0), to(Plunge, p, z), to(Rapid, (0.0, 0.0), 5.0)]].concat())
+    };
+    let (lines, arc) = ([l(V[1]), l(V[2]), l(V[3])], [a(V[3])]);
+    assert!(posts_lines(&dive(&lines, (3.0, 3.0), -1.0), &dive(&arc, (3.0, 3.0), -1.0), &CHORDS), "control: the same plunge");
+    assert!(!posts_lines(&dive(&lines, (3.0, 3.000001), -1.0), &dive(&arc, (3.0, 3.0), -1.0), &CHORDS), "a rapid and a plunge at another place");
+    assert!(!posts_lines(&dive(&lines, (3.0, 3.0), -1.000001), &dive(&arc, (3.0, 3.0), -1.0), &CHORDS), "a deeper plunge");
+    let noted = |t: &Toolpath, n: &str| Toolpath { notes: vec![n.into()], ..t.clone() };
+    assert!(posts_lines(&noted(&ours, "arc output: of 9 fitted arcs, 1 could not be proved"), &main, &CHORDS), "the count of the fit");
+    assert!(!posts_lines(&noted(&ours, "1 of 9 corners kept sharp"), &noted(&main, "1 of 8 corners kept sharp"), &CHORDS), "another note");
+    assert!(!posts_lines(&ours, &noted(&main, "a note"), &CHORDS), "a note less");
     let hole = Cycle { kind: CycleKind::Drill, xy: Point2::new(0.0, 0.0), entry_z: 0.0, r_z: 1.0, bottom_z: -1.0, peck: 0.0, dwell: 0.0, first_move: 0, deep: None };
     for other in [Toolpath { cycles: vec![hole], ..ours.clone() }, Toolpath { skipped: 1, ..ours.clone() }, Toolpath { lost: vec!["lost".into()], ..ours }] {
         assert!(!posts_lines(&other, &main, &CHORDS));
@@ -258,6 +281,13 @@ fn an_error_is_the_answer_of_main() {
     assert!(said(run(true, true, false)).is_some_and(|e| e.contains("main")));
     assert!(said(run(true, false, false)).is_some_and(|e| e.contains("main")));
     assert!(said(run(false, false, true)).is_some_and(|e| e.contains("ours")));
+    let runs = Cell::new(0);
+    let stopped = or_main(|| {
+        runs.set(runs.get() + 1);
+        line_for_arc(Point2::new(10.0, 0.0), Point2::new(8.0, 6.0), Point2::new(0.0, 0.0), true);
+        if main_fit() { Ok(main.clone()) } else { Err(GenError::Cancelled) }
+    });
+    assert_eq!((stopped, runs.get()), (Err(GenError::Cancelled), 1), "a cancelled run stays cancelled");
 }
 
 // A call inside a call belongs to the outer one: the inner emitter runs

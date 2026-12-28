@@ -63,12 +63,15 @@ pub(crate) struct ProofTally {
     pub pieces: usize,
 }
 
+/// How the note of [`ProofTally::note`] begins.
+pub(super) const ARCS_HELD_NOTE: &str = "arc output: of ";
+
 impl ProofTally {
     /// The note when any arc was refused (none: nothing to say).
     pub(crate) fn note(&self) -> Option<String> {
         (self.refused + self.kinked + self.crossed > 0).then(|| {
             format!(
-                "arc output: of {} fitted arcs, {} could not be proved inside the cutter-centre area, {} would add a kink and {} would cross another feed - those stay chords",
+                "{ARCS_HELD_NOTE}{} fitted arcs, {} could not be proved inside the cutter-centre area, {} would add a kink and {} would cross another feed - those stay chords",
                 (self.arcs + self.refused + self.kinked + self.crossed).saturating_sub(self.pieces),
                 self.refused,
                 self.kinked,

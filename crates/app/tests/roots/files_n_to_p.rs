@@ -78,6 +78,8 @@ mod f0_pocket3d_stock_hull;
 mod f0_pocket3d_trochoid;
 #[path = "../pocket_no_adaptive.rs"]
 mod f0_pocket_no_adaptive;
+#[path = "../pocket2d_ring_arc_readers.rs"]
+mod f0_pocket2d_ring_arc_readers;
 #[path = "../pocket2d_ring_arc_reading.rs"]
 mod f0_pocket2d_ring_arc_reading;
 #[path = "../pocket_overhead.rs"]

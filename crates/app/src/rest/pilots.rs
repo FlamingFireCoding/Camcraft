@@ -17,6 +17,7 @@ use flecs_ecs::prelude::World;
 /// With explicit flat credit, `cone` is `None`. The full radius ends at
 /// the bottom of the credited moves: the tip for a 180-degree drill, the
 /// raised face for a piloted counterbore or a reamer with a lead.
+#[derive(Clone)]
 pub struct DrillAhead {
     pub radius: f64,
     pub cone: Option<f64>,
@@ -27,6 +28,7 @@ pub struct DrillAhead {
 /// credits it (#159): its moves (nose centres) and its insert's nose
 /// radius - a blade or gauge states none and credits its centre line
 /// alone (less removed, never more).
+#[derive(Clone)]
 pub struct TurnedAhead {
     pub nose: f64,
     /// Half-width of a grooving blade (#2878); 0 for non-blade tools.

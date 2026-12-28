@@ -117,6 +117,7 @@ impl Keyed {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum Source {
     Batch(Box<Held>),
     Chain(Box<Plan>),
@@ -141,6 +142,7 @@ impl Cutter {
     }
 }
 
+#[derive(Clone)]
 struct Run {
     cutter: Cutter,
     moves: Vec<Move>,
@@ -154,6 +156,7 @@ impl Run {
 
 type Bounds = (f64, f64, f64, f64);
 
+#[derive(Clone)]
 pub(super) struct Plan {
     store: Arc<ChainStore>,
     root: u64,
