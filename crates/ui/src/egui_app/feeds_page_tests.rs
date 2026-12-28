@@ -130,6 +130,31 @@ fn apply_suggestion_is_off_when_an_overridden_turning_op_already_matches() {
     );
 }
 
+/// A turning operation at constant surface speed has no speed to type: the row says G96 with its
+/// limit. "Use fixed rpm" gives the operation a speed of its own at the swing of the stock, and
+/// "Back to automatic" gives G96 again. The tool stays as it was.
+#[test]
+fn a_turning_operation_goes_from_g96_to_a_fixed_speed_and_back() {
+    use egui::accesskit::Role;
+    let mut state = prepared();
+    state.history.execute(&state.world, camcraft_app::commands::EditOperationParams::with_spindle_rpm(&state.world, "Op", None).expect("no speed of its own"));
+    let before = tool(&state);
+    mirror(&mut state);
+    let mut h = show(state);
+    assert!(h.query_by_role_and_label(Role::SpinButton, "Spindle speed").is_none());
+    assert!(h.query_by_label_contains("G96 S90 m/min").is_some());
+    h.get_by_role_and_label(Role::Button, "Use fixed rpm").click();
+    h.run_steps(3);
+    // Vc 90 on a bar of 34 mm is 842.6 rpm.
+    assert_eq!(h.state().op_ui.spindle_rpm, Some(842.0));
+    assert_eq!(h.get_by_role_and_label(Role::SpinButton, "Spindle speed").value().as_deref(), Some("842 rpm"));
+    assert!(h.query_by_label("Vc 90").is_some(), "read at the stock, not at the insert");
+    h.state_mut().put_speed_in_draft(None);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("G96 S90 m/min").is_some());
+    assert_eq!(tool(h.state()), before);
+}
+
 /// The stock is the one place that states the material: the page has one quiet line on the
 /// values that run, and a click on it shows the stock.
 #[test]
