@@ -1,6 +1,6 @@
 //! #8650 on whole operations: a 3D Pocket round a boss whose outline is
-//! walked on arcs. The first plan ([`first_of`], the operation without a
-//! second one) is what `main` made before #8650.
+//! walked on arcs. The first plan ([`made`]) is what `main` made before
+//! #8650.
 //!
 //! The jobs of [`LOST`] were lost when each level's fitted arcs were asked
 //! ahead of the walk: with an engagement limit a level's first pass is
@@ -87,8 +87,8 @@ struct Job {
 const G: Boss = Boss { half: [17.713, 25.139], top: 10.0, zb: 7.436, n: 72, c: [1.201, 0.452], r: 5.327 };
 const H: Boss = Boss { half: [22.257, 25.182], top: 6.0, zb: 4.473, n: 48, c: [0.1756, 1.4769], r: 8.7728 };
 
-/// The two forms of the loss: the entry refused for a plunge into solid
-/// (the first two), and a crossing in place of the clean path (the others).
+/// The two forms of the loss: the entry refused for a plunge into solid (the first two), and a crossing in place of the
+/// clean path (the others).
 const LOST: [Job; 4] = [
     Job { boss: G, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::Waterline, step: 3.819, stepdown: 2.056, leave: 0.3, entry: Entry3D::Ramp, helix: 4.4, limit: Some(0.67) },
     Job { boss: G, over: 1.0, from: TopOfModel, d: 10.0, corner: 0.0, center_cutting: false, strategy: PocketStrategy::Waterline, step: 3.8, stepdown: 1.4, leave: 0.4, entry: Entry3D::Ramp, helix: 4.4, limit: Some(0.5) },
@@ -220,12 +220,15 @@ const REFUSED: Job = Job {
     ..RINGS
 };
 
+/// The same, whose second plan is held for a plunge into solid.
+const HELD_TWICE: Job = Job { boss: Boss { half: [17.5, 16.3], top: 6.0, zb: 3.7, n: 72, c: [0.7, 0.6], r: 7.6 }, d: 6.0, step: 0.23, stepdown: 2.7, leave: 0.3, entry: Entry3D::Ramp, helix: 3.0, limit: Some(0.8), ..RINGS };
+
 #[test]
 fn a_job_held_for_a_link_across_an_arc_is_planned_off_it() {
     for j in HELD {
         let (world, _) = world(&j);
         let (first, kept) = made(&world);
-        let (first, kept) = (first.unwrap_or_else(|e| panic!("{j:?}: {e}")), kept.unwrap_or_else(|e| panic!("{j:?}: {e}")));
+        let (first, kept) = (first.expect("first"), kept.expect("kept"));
         assert!(crossed_arcs(&first.0, &first.1).is_some(), "{j:?}: held for a link across an arc: {:?}", first.1);
         assert!(j.limit != HELD[0].limit || link(&first) > j.d, "the pass after a link longer than the tool is wide is walked on arcs under a limit too");
         assert!(!held(&kept.1), "{j:?}: {:?}", kept.1);
@@ -311,11 +314,11 @@ fn a_second_plan_leaves_no_arcs_behind() {
     // Not through the guard of `dispatch`: arcs that were left on the thread would move this plan.
     let plan = || unguarded(collect_job(&next, &op, "P").expect("collect"));
     let clean = plan();
-    for (what, j) in [("taken", HELD[1]), ("refused", REFUSED)] {
+    for (what, j) in [("taken", HELD[1]), ("refused", REFUSED), ("held too", HELD_TWICE)] {
         let (first, kept) = made(&world(&j).0);
         let (first, kept) = (first.expect("first"), kept.expect("kept"));
         assert!(crossed_arcs(&first.0, &first.1).is_some(), "{what}: a second plan is made");
-        assert_eq!(kept == first, what == "refused", "{what}");
+        assert_eq!(kept == first, what != "taken", "{what}: a second path that the post does not take changes nothing");
         assert!(plan() == clean, "after a second plan that was {what}");
     }
 }
@@ -327,8 +330,7 @@ fn link(made: &(Toolpath, Vec<Warning>)) -> f64 {
     (m.to.x - m.from.x).hypot(m.to.y - m.from.y)
 }
 
-/// A made-up sequence of numbers in 0..1 (the 64-bit mix of Steele, Lea and
-/// Flood, "Fast splittable pseudorandom number generators").
+/// Numbers in 0..1 (the mix of Steele, Lea and Flood, "Fast splittable pseudorandom number generators").
 struct Mix(u64);
 
 impl Mix {
