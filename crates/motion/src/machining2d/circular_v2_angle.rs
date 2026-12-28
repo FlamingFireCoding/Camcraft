@@ -96,9 +96,27 @@ pub(super) fn under_clearance(deg: f64, radius: f64, levels: impl Iterator<Item 
             let n = half_turns(least - z, half);
             (z + n * half > clearance + 1e-7).then_some((least - z) / n)
         });
-        // A hair steeper than the exact height, so that the count of the half turns stays.
+        // A hair steeper than the exact height, so that the count of the half turns stays: far under the tolerance of the plane at each depth.
         let Some(exact) = over else { return deg };
-        deg = (exact * (1.0 + 1e-9) / round).atan().to_degrees();
+        deg = (exact * (1.0 + 1e-12) / round).atan().to_degrees();
     }
     deg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hair over the exact angle stays far under the tolerance of the clearance plane (1e-6), also for a level over 1000 mm.
+    #[test]
+    fn a_deep_helix_starts_at_the_clearance_plane() {
+        for depth in [5.1, 150.0, 1500.0, 9000.0] {
+            for deg in [3.0, 10.224_817, 15.0] {
+                let got = under_clearance(deg, 3.0, std::iter::once((0.0, depth)), depth);
+                let half = std::f64::consts::PI * 3.0 * got.to_radians().tan();
+                let start = half_turns(depth, half) * half;
+                assert!(got <= deg && start >= depth - 1e-9 && start <= depth + 1.5e-7, "{depth} mm at {deg}: {got}, {:e} over the plane", start - depth);
+            }
+        }
+    }
 }
