@@ -16,7 +16,7 @@ pub fn beside(ui: &mut Ui, field: &egui::Response, own: &str, text: &str, help: 
     let t = solidcraft_theme::Tokens::get();
     let at = field.rect;
     let wide = |words: &str, size: f32| ui.painter().layout_no_wrap(words.to_owned(), egui::FontId::proportional(size), t.form_dim).size().x;
-    if field.has_focus() || wide(own, t.font_label) + wide(text, t.font_small) + 24.0 > at.width() {
+    if field.has_focus() || wide(own, t.font_label) + wide(text, t.font_small) + 16.0 > at.width() {
         super::hint(ui, text);
         return;
     }
