@@ -36,8 +36,6 @@ mod page_fit;
 mod plan_b;
 mod summary;
 mod tool_card;
-#[cfg(test)]
-pub(crate) use tool_card::CUTTING_DATA;
 pub(crate) mod table;
 #[cfg(test)]
 pub(crate) use band::{Band, band as band_of};

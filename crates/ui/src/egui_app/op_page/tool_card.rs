@@ -23,7 +23,7 @@ use super::table::{GroupId, Rows};
 use super::{groups, header};
 
 /// The title of the part that folds.
-pub(crate) const CUTTING_DATA: &str = "Cutting data";
+const CUTTING_DATA: &str = "Cutting data";
 
 /// "T2 · flat end mill Ø10.000", "T3 · drill Ø25.000 · 118°": the tool of the draft. The
 /// number is the one that a program of its setup posts, or it is left out.

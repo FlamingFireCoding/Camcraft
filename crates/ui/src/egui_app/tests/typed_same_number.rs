@@ -128,7 +128,7 @@ fn a_step_typed_over_itself_is_the_users() {
 /// gives: leaving it does not put the old one back.
 #[test]
 fn a_look_in_a_field_puts_no_old_number_back() {
-    for (role, row) in [(Role::TextInput, "Operation spindle speed"), (Role::SpinButton, "Feed")] {
+    for (role, row) in [(Role::SpinButton, "Spindle speed"), (Role::SpinButton, "Feed")] {
         let mut h = section("2D Pocket", "EM-1000-4FL", SEC_FEEDS);
         let agent = |h: &mut Harness<'static, State>, rpm: f64, feed: f64| {
             let st = h.state_mut();
@@ -148,39 +148,38 @@ fn a_look_in_a_field_puts_no_old_number_back() {
     }
 }
 
-/// The speed of its own that stands because the tool gives a higher one now, typed again in
-/// its field, is the word of the user. One that he typed before is no edit, and neither is a
-/// click in the field. The page says what the tool gives.
+/// The speed of its own that the operation has from the suggestion, typed again in its field, is
+/// the word of the user. One that he typed before is no edit, and neither is a
+/// click in the field.
 #[test]
 fn the_speed_that_stands_typed_again_is_the_users() {
     let mut h = section("2D Pocket", "EM-1000-4FL", SEC_FEEDS);
     let st = h.state_mut();
-    let faster = Tool { rpm: 9000.0, ..catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("tool") };
-    st.execute_edit(camcraft_app::commands::AddTool::new(&st.world, "FAST", faster).expect("tool"));
-    st.execute_edit(camcraft_app::commands::EditOperationLinks::new(&st.world, "Op", Some("FAST"), None).expect("tool"));
+    let steel = Some(camcraft_app::tools::WorkMaterial::MildSteel);
+    st.execute_edit(camcraft_app::commands::SetStockMaterial::new(&st.world, steel).expect("steel"));
     st.sync_ops_ui();
     h.run_steps(3);
-    assert_eq!(h.state().op_ui.spindle_rpm, Some(5800.0), "the speed of the tool before");
-    assert!(h.query_by_label_contains("the tool gives 9000 rpm").is_some());
+    assert_eq!(h.state().op_ui.spindle_rpm, Some(5889.0), "Vc 185 on 10 mm, of the suggestion");
+    assert!(h.query_by_label_contains("suggested values").is_some());
     let field = |h: &mut Harness<'static, State>, text: &str| {
-        h.get_by_role_and_label(Role::TextInput, "Operation spindle speed").focus();
+        h.get_by_role_and_label(Role::SpinButton, "Spindle speed").focus();
         h.run_steps(2);
         if text.is_empty() {
             h.key_press(Key::Tab);
         } else {
             h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
             h.run_steps(1);
-            h.get_by_role_and_label(Role::TextInput, "Operation spindle speed").type_text(text);
+            h.get_by_role_and_label(Role::SpinButton, "Spindle speed").type_text(text);
             h.key_press(Key::Enter);
         }
         h.run_steps(3);
     };
     field(&mut h, "");
     assert!(!h.state().has_page_edits(), "a look");
-    field(&mut h, "5800");
-    assert_eq!((h.state().op_ui.spindle_rpm, h.state().has_page_edits()), (Some(5800.0), true));
+    field(&mut h, "5889");
+    assert_eq!((h.state().op_ui.spindle_rpm, h.state().has_page_edits()), (Some(5889.0), true));
     apply(&mut h);
-    field(&mut h, "5800");
+    field(&mut h, "5889");
     assert!(!h.state().has_page_edits(), "it is his already");
 }
 
@@ -190,7 +189,7 @@ fn a_typed_surface_speed_is_rounded_down() {
     let mut h = section("2D Pocket", "EM-1000-4FL", SEC_FEEDS);
     h.state_mut().spindle_as_vc = true;
     h.run_steps(2);
-    let field = h.get_by_role_and_label(Role::TextInput, "Operation spindle speed");
+    let field = h.get_by_role_and_label(Role::SpinButton, "Spindle speed");
     field.focus();
     field.type_text("150");
     h.key_press(Key::Enter);

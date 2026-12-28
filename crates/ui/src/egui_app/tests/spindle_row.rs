@@ -156,7 +156,12 @@ fn a_typed_speed_over_the_machine_maximum_is_held_and_said() {
         let s = &mut h.state_mut().state;
         let cmd = camcraft_app::commands::LoadMachine::new(&s.world, "clamp.mch".into(), Some(machine)).expect("machine");
         s.history.execute(&s.world, cmd);
+        // The tool has S9500: the feed that nobody typed goes down to the S6000 of the machine.
+        assert_eq!(s.history.followed().len(), 1, "{:?}", s.history.followed());
+        s.doc_version += 1;
     }
+    // The path is out of date now, so the page draws anew before the click.
+    h.run_steps(3);
     open_tool(&mut h);
     let done = h.state().state.history.done_len();
     type_speed(&mut h, "9000");

@@ -1,30 +1,33 @@
-## #8151 - The speed and the feeds of an operation: down by themselves, up by hand
+## #8151 - The speed and the feeds of an operation follow the tool, the stock and the machine
 
-**What was decided** (owner, 23 to 27 Dec):
+**What was decided** (owner, 23 to 28 Dec). It replaces the rule of 27 Dec that no number goes
+up outside of the open page.
 
-1. **Outside of the open page no number of an existing operation goes up by itself**,
-   whoever gave it: speed, cutting feed, plunge feed and each other feed. An edit
-   of a tool or a row, another material, another tool by a command, a move, a paste, another
-   machine, Generate, a file that opens and an edit of something else give the lower of two
-   numbers: the one of the rule and the one that stands.
-2. Up only by a number that is stated in that very call (that number, and nothing else rises
-   with it), by "Use suggestion", or by Undo. Where the tool gives more, the page says it,
-   and an agent gets the same words (`kept`).
-3. So no mark of a number decides a rise there. The marks (typed, or the tool's,
-   `8143-typed-numbers-are-remembered.md`) say how far a number goes down, what the page
-   says, and what follows on the open page.
-4. **On the open page** the user sees each result before he applies it. The numbers that he
-   did not type follow the tool on the page and the speed that he typed, up and down. A typed
-   speed keeps its surface speed and a typed feed its feed per tooth (per revolution for a
-   drill), and none goes over what was typed.
+1. **A number that nobody typed follows** the tool, the material of the stock and the machine,
+   up and down, also outside of the open page: an edit of a tool or a row, another material,
+   another tool by a command, a move, a paste, another machine. The speed and the feeds come
+   together, from one source: the row of the tool for the material, else the suggestion for a
+   shipped tool, else the general values of the tool.
+2. **A typed number never goes up by itself.** With another tool it keeps its surface speed and
+   its feed per tooth, and under a lower speed a typed feed goes down with it. It goes up only
+   when the user types it, by "Use suggestion", or by Undo.
+3. **Any doubt who gave a number counts as typed:** no mark, two marks, a mark of an older
+   build, and a mark beside a number that its source does not give. The last one is worked out
+   at the change itself: the stored number is compared with what the tool, the material and the
+   machine gave until then (`landing::proven`). A mark that its number does not bear out is
+   taken away, so a later change does not trust it either. A number that an agent, a script or
+   a recipe states is typed.
+4. Each such change is one undo step with the command, the path is out of date where a number
+   moved, and the status line and an agent (`moved`) get what moved: "Contour1 S1500 F120 to
+   S5800 F3000". Opening a file changes nothing. A posted file stays as it is.
 5. Tools can be tried on the page. Each try is worked out from the operation as it is stored,
    what was typed on the page, and the document of now (tools, rows, machine). Nothing of an
    earlier try is kept. When something else gives the operation other numbers, the tries are
    over and those numbers stand.
 6. "Use suggestion" states the speed and the feed: in the row of the tool, or typed where
    the operation has its own speed.
-7. Another machine changes no number and stales no path (#1241): the post names what is over
-   its limits. Generate takes the numbers that stand.
+7. Another machine is a change too: its limits hold what nobody typed, up and down. A typed
+   number over a limit goes down. Generate takes the numbers that stand.
 8. A tool states a speed and a feed per tooth: where its speed alone is given, its feed
    follows, up and down. A speed and a feed that are given together are one pair. It is held
    as a pair to the machine of each setup that runs it. Where an edit leaves the feed as it was
@@ -37,7 +40,7 @@
    is judged by the feed that it runs, its pitch at each turn, also where the cycle is Auto.
 11. A feed that nobody typed and that is made from the cutting feed is at most its share of
    the cutting feed that runs, also where the user typed that one, and never more than the
-   tool gives, rounded down. On the open page it follows, up and down; elsewhere it goes down.
+   tool gives, rounded down. It follows up and down.
    F200 typed with a tool of F3000 plunges at F50, not at F750.
 
    | Feed | Where it comes from | Share |
@@ -58,27 +61,35 @@
 Thread states, and for a feed that was typed on another tool the chip table and the maximum
 chip load: over one of these two the own feed per tooth of the tool counts.
 
-**Where:** `app/src/operation/landing.rs`. `at` works the numbers out. `follow` is `at` with
-no number above the one that stands, for everything outside of the page; the command history
-asks it for each operation beside which a command changed something
-(`app/src/commands/follow.rs`), so a new command cannot go round it. The page:
+**Where:** `app/src/operation/landing.rs`. `at` works the numbers out. `follow` takes the marks
+that hold and asks `at`; the command history asks it for each operation beside which a command
+changed something (`app/src/commands/follow.rs`), so a new command cannot go round it. The page:
 `app/src/tool_change/page.rs`. In the user interface the parameters and the speed of the draft
 have no other setters than those of `ui/src/op_draft_typed.rs`, which take who gives the
 number. The compiler refuses another way.
 
+**A shipped tool without values for the material** (owner, 23 Dec): it runs the suggestion at
+once, speed, feed and plunge feed, inside the limits of the machine
+(`operation/shipped_start.rs`). It goes into the operation and never into the tool. Shipped is a
+tool whose cutter, general values and shipped rows are as in the catalog and that states its
+own material. The raise for a thin chip of an adaptive cut is left out: the entry of such an
+operation cuts at its full width with the same feed. The user's own tool keeps its general
+values, with a warning and "Use suggestion".
+
+**The material is on the stock alone** (owner, 28 Dec): the operation page has one quiet line on
+the values that run, and a click on it shows the stock. A setup that takes over the stock of an
+earlier setup has the material of that stock; its stock page shows it read-only. The file keeps
+the word for each stock, so a project of before and an older build post the same. The material
+of the document (`set_work_material`, the key of the file) stays: it reads as that of a stock
+that states none, and the first pick writes it on the stock.
+
 **Taken unattended, inside those rules:**
-- An operation that runs the speed of its tool gets that speed as its own where a change that
-  states no speed would raise it: another material, a row that goes, another tool, a copy in
-  another setup. The smallest example: a tool with S5800 and a steel row of S1500, a pocket in
-  steel, and then the material of the stock is cleared. The pocket runs S1500 as before, now as
-  its own speed, and the page says that the tool gives 5800. The file marks it as a speed of the
-  tool: a slower tool ends it (the tool edited to S1000: the pocket runs S1000 and has no speed
-  of its own), and "Use suggestion" writes the row of the tool, which the pocket then runs.
-- The speed that an edit states for a tool or a row reaches the operations that run it. Their
-  feeds do not go up with it.
+- The speed goes with the feed: a shipped tool gives its suggested speed only to an operation
+  whose feed nobody typed. An operation that ran the suggestion and got a typed feed follows
+  with its speed.
 - "Clear" of the operation's own speed, and `spindle_rpm: null`, state the speed of the tool.
 - A tapping cycle and a lathe operation run the speed of their tool and take none of their own
-  (#5172), so another material can raise it, as before. The feed of a tap is its pitch times the
+  (#5172), so another material raises it, as before. The feed of a tap is its pitch times the
   speed that really runs.
 - The steps are no matter of this rule: one that nobody typed follows the tool and the material,
   a typed one stays.
@@ -100,8 +111,8 @@ number. The compiler refuses another way.
 **In the file:** nothing beside the marks of #8143. An older build posts the same numbers.
 
 **Why:** the same rpm on another diameter is another cut, and the same mm/min with half the
-flutes is twice the chip. A feed that goes up where nobody looks breaks a tool, and each rule
-for a rise that asked who had typed a number had one door where the answer was wrong.
+flutes is twice the chip. A mark alone cannot be trusted for a rise: seven times a door left a
+wrong one. So the mark must agree with its number, and a disagreement never raises anything.
 
 **The catalog:** thirteen shipped milling cutters stated more than the top of
 our own chip table for aluminium, four of them more than the post accepts there.
@@ -109,8 +120,8 @@ They state the top of the table now (`assets/tools/SOURCES.md`). Thus a new
 operation with a shipped tool is not refused for its feed in any material.
 
 **Dropped:** to store what a typed number means (surface speed, feed per tooth, a ceiling)
-beside the number; a cache of the tries; a rise outside of the page for a number that nobody
-typed. Each needed a mark that is always right.
+beside the number; a cache of the tries; the rule of 27 Dec that nothing goes up outside of the
+page, which left aluminium at the feed of steel.
 
 **Cost to change later:** one function, with its tables in `app/tests/never_up.rs`,
 `app/tests/tool_change.rs`, `app/tests/number_shares.rs` and `app/tests/number_doors.rs`.

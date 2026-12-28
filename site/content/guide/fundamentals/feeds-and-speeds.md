@@ -73,10 +73,14 @@ On an operation's **Feeds** tab:
   it. You can try tools: the first one gives your numbers back.
 - A number is yours when you type it, also when the same number is there
   already.
-- After you apply the page, CamCraft does not raise a speed or a feed by itself.
-  When you edit the tool or change the material, the numbers of an operation can
-  only go down. To raise one, type it, click **Use suggestion** or undo the
-  change. The page says it when the tool gives more.
+- State the material on the stock. A speed and a feed that you did not type follow
+  it, and they follow an edit of the tool and another machine too, up and down. The
+  message says what changed. Generate those operations again.
+- CamCraft never raises a speed or a feed that you typed. To raise one, type it or
+  click **Use suggestion**.
+- When a tool has no values for the material, the operation page and **Issues** say
+  it. A tool from the catalog runs the suggested values at once. Your own tool keeps
+  its general values until you click **Use suggestion**.
 - When a tool states a maximum chip load, a feed that CamCraft gives is never
   over it. A feed that you type can be: the post names it, and refuses it when
   it is more than twice the maximum.

@@ -47,3 +47,5 @@ fn the_stock_page_states_the_stock_material_through_one_undo_step() {
 
 #[path = "chip_load_rows.rs"]
 mod chip_load_rows; // #8143: the chip pair on the operation and in the Issues card
+#[path = "no_values.rs"]
+mod no_values;

@@ -2,8 +2,8 @@
 
 **What was decided:** (owner, 23 and 27 Dec) a number that the user typed stays. On the open
 page one that nobody typed follows the tool, the material and the speed. A speed and its feed
-always come from one row of the tool. Outside of the page the marks raise nothing
-(`8151-tool-change-keeps-vc-and-fz.md`).
+always come from one row of the tool. The same holds outside of the page; a mark counts only
+where its number is the one that its source gives (`8151-tool-change-keeps-vc-and-fz.md`).
 
 The operation stores where each number that a tool gives comes from: feed, plunge feed,
 stepover, stepdown, helix radius, lead, peck and the return feed of a Trochoidal slot, each "typed" or "tool"
@@ -41,8 +41,8 @@ every page and from MCP. The general values, which speak for every other
 material, stay. This replaces "else the `Unknown` row" of
 `8143-stock-material.md` for a stated material.
 
-**Another material** (coordinator, 23 Dec): a feed that nobody typed is that of the new row at
-the speed that runs, where it is lower. A typed feed keeps its feed per tooth, so it goes down
+**Another material** (owner, 23 and 28 Dec): a speed and a feed that nobody typed are those of
+the new material, up and down. A typed feed keeps its feed per tooth, so it goes down
 with a slower speed. The status line, MCP (`kept`) and the page under Tool say it. Where a
 typed number stays and the chip load is over the table, they say that too.
 

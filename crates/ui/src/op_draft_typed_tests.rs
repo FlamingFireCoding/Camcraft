@@ -122,7 +122,7 @@ fn a_typed_number_waits_on_the_page_over_a_change_of_the_document() {
     let faster = Tool { feed: 2000.0, ..mill(10.0, 4, 4000.0, 1200.0) };
     state.execute_edit(camcraft_app::commands::ChangeTool::new(&state.world, "T", faster).expect("tool"));
     state.sync_ops_ui();
-    assert_eq!(feeds(&live(&state, "Op").params), (1200.0, 300.0), "a tool raises no operation");
+    assert_eq!(feeds(&live(&state, "Op").params), (2000.0, 500.0), "nobody typed the one of the document: it follows the tool");
     assert_eq!(feeds(&state.op_ui.params), (1200.0, 300.0), "the page keeps what was typed");
     let op = apply(&mut state);
     assert_eq!((feeds(&op.params), op.origins.of(Number::Feed)), ((1200.0, 300.0), Origin::Typed));
@@ -335,10 +335,10 @@ fn the_line_on_a_material_does_not_say_what_the_tool_gives_more() {
     state.pending.push_back(crate::state::CommandKind::SetStockMaterial(steel));
     state.drain_actions();
     state.sync_ops_ui();
-    assert!(state.status.contains("the tool gives 6000 rpm"), "{}", *state.status);
+    assert_eq!(*state.status, "Stock is now mild steel. Op: the speed went from S4000 to S6000, and your F1000 stays.");
     assert!(state.kept_words().is_none_or(|w| !w.contains("the tool gives")), "{:?}", state.kept_words());
     let op = live(&state, "Op");
-    assert!(state.feed_notes("Op", &op).iter().any(|w| w.contains("the tool gives 6000 rpm")));
+    assert!(state.feed_notes("Op", &op).iter().any(|w| w.contains("the tool gives feed 1800")));
 }
 
 /// The return feed of a Trochoidal slot follows a speed and a feed that are typed on the page.

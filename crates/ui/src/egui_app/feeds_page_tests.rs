@@ -130,21 +130,27 @@ fn apply_suggestion_is_off_when_an_overridden_turning_op_already_matches() {
     );
 }
 
-/// #8143: the page reads the material in force and offers no pick of its own.
+/// The stock is the one place that states the material: the page has one quiet line on the
+/// values that run, and a click on it shows the stock.
 #[test]
-fn the_page_shows_the_material_in_force_read_only_and_names_its_source() {
+fn the_page_has_one_line_on_the_material_and_a_click_shows_the_stock() {
     let mut state = prepared();
     mirror(&mut state);
     let mut harness = show(state);
     assert!(harness.query_by_label("Workpiece material").is_none(), "no material pick on the operation page");
-    assert!(harness.query_by_label_contains("Mild steel (document)").is_some(), "the document's material, named as such");
-    assert!(harness.query_by_label("Open Stock page").is_some(), "the way to the Stock page");
+    assert!(harness.query_by_label("Material").is_none() && harness.query_by_label("Open Stock page").is_none());
+    let picks = harness.query_all_by(|n| n.role() == egui::accesskit::Role::ComboBox && n.label().is_some_and(|l| l == "Tool material")).count();
+    assert_eq!(picks, 0, "a fact of the tool");
+    assert!(harness.query_by_label_contains("Mild steel \u{b7} ").is_some());
 
     let st = harness.state_mut();
     st.pending.push_back(CommandKind::SetStockMaterial(Some(WorkMaterial::Brass)));
     st.drain_actions();
     harness.run();
-    assert!(harness.query_by_label_contains("Brass (stock").is_some(), "the stock's material outranks the document's");
+    harness.get_by_label_contains("Brass \u{b7} ").click();
+    harness.run();
+    let target = harness.state().ui_target.clone();
+    assert!(matches!(target, crate::state::UiTarget::Stock), "{target:?}");
 }
 
 /// #8143: a drill posts its plunge feed, so the suggestion is compared with that number: with
@@ -174,5 +180,5 @@ fn a_drill_suggestion_is_compared_with_the_feed_that_posts() {
     mirror(st);
     harness.run();
     assert!(!harness.get_by_label("Use suggestion").accesskit_node().is_disabled(), "F7 posts, not the suggestion");
-    assert!(harness.query_by_label_contains(&format!("7 -> {:.0}", s.feed)).is_some(), "the row shows the feed that posts");
+    assert!(harness.query_by_label_contains(&format!("Suggested S{:.0} \u{b7} F{:.0}", s.rpm, s.feed)).is_some(), "the line has the numbers");
 }

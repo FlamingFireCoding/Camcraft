@@ -86,7 +86,7 @@ fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go:
     h.run_steps(4);
     // An operation page takes the number before it is left (`op_draft`): it
     // lands where it was typed. Each other page says that it was dropped.
-    let said = [format!("{owner}: {LEFT}"), format!("{owner}: 1 edit applied"), format!("{owner}: 2 edits applied")]; // 2: a feed and its plunge feed
+    let said = [format!("{owner}: {LEFT}"), format!("{owner}: 1 edit applied"), format!("{owner}: 2 edits applied"), format!("{owner}: 3 edits applied")]; // 2: a feed and its plunge feed, 3: the speed too
     assert!(said.iter().any(|w| status(h).contains(w)), "{way}, {label}: {}", status(h));
     press(h, egui::pos2(3.0, 1397.0));
     let on: Vec<_> = fields(h, window).into_iter().filter(|(.., v)| v.contains(TYPED)).collect();
@@ -139,7 +139,7 @@ fn a_number_typed_for_an_operation_never_lands_in_the_next_one() {
 /// The same operation under a new name keeps the number, and a press lands it.
 #[test]
 fn a_rename_keeps_the_number_of_the_operation() {
-    let mut h = operations(OpType::Pocket, super::super::super::op_tabs::SEC_FEEDS);
+    let mut h = operations(OpType::Pocket, super::super::super::op_tabs::SEC_PASSES);
     let label = fields(&h, false).into_iter().find(|(.., v)| v.starts_with(|c: char| c.is_ascii_digit())).unwrap_or_else(|| panic!("a number")).1;
     type_in(&mut h, label.trim(), false);
     command(&mut h, CommandKind::RenameOperation { name: "One".into(), label: "First".into() });
