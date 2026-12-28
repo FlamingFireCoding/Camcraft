@@ -204,6 +204,7 @@ mod rest_entry;
 mod rest_rings;
 mod chord_clear;
 mod ring;
+mod ring_chain;
 mod seam_arc;
 mod tab_above;
 mod tab_band;

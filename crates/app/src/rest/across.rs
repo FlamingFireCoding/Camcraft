@@ -28,7 +28,7 @@
 
 #[path = "standing.rs"]
 mod standing;
-pub use standing::{clipped_digest, standing_stock};
+pub use standing::{carried_placed_body, carried_placed_digest, clipped_digest, standing_stock};
 pub(crate) use standing::standing_start;
 #[path = "upright.rs"]
 mod upright;
@@ -38,9 +38,9 @@ mod steps;
 pub use steps::{carried_turns, suppressed_cuts_ahead, suppressed_cuts_carried_in};
 #[path = "round_rim.rs"]
 pub(super) mod round_rim;
-use steps::{all_segments, passed, skip_before, steps_of};
+use steps::{all_segments, all_segments_placed, passed, skip_before, steps_of};
 
-use super::ahead::{all_ahead, Ahead};
+use super::ahead::Ahead;
 use super::copies::Credited;
 use super::highest::body_of_copies;
 use crate::stock_sim::carry::{self, Entry};
@@ -119,7 +119,19 @@ impl Chain {
 /// [`REST_CARRY_REFUSAL`] with the carry's own reason (naming both
 /// setups) when a boundary the chain must cross refuses.
 pub(super) fn chain_of(world: &World, name: &str, setup: Option<&str>, with_moves: bool) -> Result<Chain, String> {
-    let mut segments = all_segments(world, name, setup, with_moves);
+    chain_of_with(world, name, setup, with_moves, false)
+}
+
+pub(super) fn chain_of_placed(world: &World, name: &str, setup: Option<&str>) -> Result<Chain, String> {
+    chain_of_with(world, name, setup, false, true)
+}
+
+fn chain_of_with(world: &World, name: &str, setup: Option<&str>, with_moves: bool, include_off: bool) -> Result<Chain, String> {
+    let mut segments = if include_off {
+        all_segments_placed(world, name, setup, with_moves)
+    } else {
+        all_segments(world, name, setup, with_moves)
+    };
     // #9143: a boundary of a left-out setup that refuses the carry still does.
     reached(world, &mut segments)?;
     segments = passed(world, steps_of(segments), crate::setup::effective(world, setup));
