@@ -111,6 +111,11 @@ mod round_cutter_9289;
 // #9335: the same beside a round that lies on its side.
 #[path = "drill_prior/lying_round_cutter_9335.rs"]
 mod lying_round_cutter_9335;
+// #9400: the first traverse over a round.
+#[path = "drill_prior/first_traverse_round_9400.rs"]
+mod first_traverse_round_9400;
+#[path = "drill_prior/standing_round_9404.rs"]
+mod standing_round_9404;
 mod thread_support;
 
 use flecs_ecs::prelude::World;

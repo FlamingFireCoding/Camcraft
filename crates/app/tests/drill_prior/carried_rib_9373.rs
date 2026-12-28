@@ -104,17 +104,20 @@ pub(super) struct Job {
     /// Setup2 cuts the boss at X15 to X25, Y0 to Y20 away, and the drill is in a Setup3
     /// that takes that stock.
     pub(super) third: bool,
-    /// So many of the first `cuts` run with a bull mill: no cut of it is a proof of air.
+    /// So many of the first `cuts` run with a bull mill.
     pub(super) bull: usize,
     /// The same for a ball mill, before the ones of the bull mill.
     pub(super) ball: usize,
+    /// The place of a hole that the drill makes in Setup1, down to Z20: no cut of its
+    /// point is a proof of air.
+    pub(super) hole: Option<(f64, f64)>,
     /// The point angle of the drill; 180 is a flat end.
     pub(super) point: f64,
 }
 
 impl Job {
     pub(super) fn new(cutter: f64, on: &[On]) -> Self {
-        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, shell: Vec::new(), third: false, bull: 0, ball: 0, point: 118.0 }
+        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, shell: Vec::new(), third: false, bull: 0, ball: 0, hole: None, point: 118.0 }
     }
 
     /// A drill that hops at `z` from `a` to `b` in Setup2: is the hop named as a rapid
@@ -148,6 +151,15 @@ impl Job {
             let name = format!("Slot{}", i + 1);
             h.execute(&w, CreateOperation::new(&w, &name, if i < self.ball { "Ball" } else if i < self.ball + self.bull { "Bull" } else { "Mill" }, SrcRef::Stock, p).expect("slot"));
             h.execute(&w, GenerateOperation::new(&w, &name).expect("slot path"));
+        }
+        if let Some((x, y)) = self.hole {
+            let mut p = drill(y, 34.0, d / 2.0);
+            let OpParams::Drill { holes, top_z, .. } = &mut p else { panic!("a drill") };
+            *top_z = Height::fixed(33.0);
+            holes.truncate(1);
+            (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(x, y), 33.0, 20.0);
+            h.execute(&w, CreateOperation::new(&w, "Hole", "Drill", SrcRef::Stock, p).expect("hole"));
+            h.execute(&w, GenerateOperation::new(&w, "Hole").expect("hole path"));
         }
         h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
         if self.turn == [0.0; 3] {

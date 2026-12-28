@@ -738,7 +738,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 lk.approach.material_top = mat_top;
                 (reg, path)
             } else if contour_open {
-                tabs_cut = 0;
+                tabs_cut = None;
                 // The open boundary replaces the selection's own path:
                 // the selection's area only says which side is Inside,
                 // and is what the verify keeps the tool out of.
@@ -1101,8 +1101,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     (region, path)
                 }
             } };
-            path.notes.extend(lv); lk.approach.tab_lift_held = lk.approach.tab_lift_held.map(|_| (tabs_cut, ls.over_box(&path, &mut verify_prior)));
-            path.notes.extend(if tabs_cut > 0 {
+            path.notes.extend(lv); lk.approach.tab_lift_held = lk.approach.tab_lift_held.map(|_| (tabs_cut.unwrap_or(0), ls.over_box(&path, &mut verify_prior)));
+            path.notes.extend(if tabs_cut.is_some() {
                 super::tab_stock::note(tab_under, *tab_height, tab_bottom, unit)
             } else {
                 super::tab_stock::none_cut(*tab_count, *tab_height)
@@ -4784,7 +4784,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     } else {
         super::first_traverse_posed::turn_of(&params, mill_order, super::first_traverse::rotaries_of(machine_rotaries.as_ref()), wcs_origin).map_err(GenError::Invalid)?
     };
-    let rides = if turned_axis.is_some() || posed_turn.is_some() { super::first_traverse::rides_of(stock_facets.as_deref(), stock_aabb, &material.facets) } else { Vec::new() };
+    let rides = if turned_axis.is_some() || posed_turn.is_some() { super::round_top::ride(super::first_traverse::rides_of(stock_facets.as_deref(), stock_aabb, &material.facets), super::stock_top_law::round_bar(analytic_stock, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets))) } else { Vec::new() };
     let turned = turned_axis.map(|axis| super::first_traverse::Turned { axis, rides: &rides, turning: &workholding.0, fixed: &workholding.1 });
     // #339 slice 5: an upright mill's links are planned over the steel -
     // a struck link rises over it, an unclearable one refuses by name.
@@ -4867,6 +4867,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 stock_outline: outline.as_ref(),
                 analytic_stock, // #9289
                 round_bar: super::stock_top_law::round_bar(analytic_stock, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets)), // #9335
+                stock_facets: super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets), // #9360
                 // Only the mesh-driven kinds' laws are depth-dependent;
                 // every other op verifies against its static region,
                 // untouched.
@@ -5037,7 +5038,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let missed_zone = thin_missed.as_ref().map(|region| verify::MissedZone { region, disc: ctx.tool.radius - ctx.tightened(ctx.gouge_tol) });
             // The program ahead cut too (#96 review): a convicted dive, feed plunge and steep entry (#5447) are re-read on the
             // sure prior grid (#6260). The verifier re-reads law (c)'s own reach warnings before joining the laws above.
-            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, (verify::RoundStock::of(&ctx), ctx.round_bar), missed_zone, &mut warns);
+            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, (verify::RoundStock::of(&ctx), ctx.round_bar, verify::SlicedStock::of(&ctx)), missed_zone, &mut warns);
             // #7469: a feed plunge that goes entirely down a hole a drill
             // ahead proved open for this tool cuts only air the program
             // proved; the law (d4) conviction for it stands down - but
@@ -5059,7 +5060,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // one that stands is named (the plane is inside the stock).
             let reread = super::clearance_stock::Reread { stock: &super::stock_top_law::clearance_solids(judged_stock, round_solid.as_deref()), part: &material.facets, fidelity_known: stock_fidelity_known, tool: &geom, cutter, clearance: hl.clearance, excess: material.excess, under_plane: super::clearance_stock::reread_under_plane(&params) };
             super::clearance_stock::acquit(&path, mode, &reread, Some(&mut verify_prior), &mut warns);
-            let clearance_note = super::clearance_stock::note(&path, hl.clearance, stock_top_z, false, &warns);
+            let clearance_note = super::clearance_stock::note(&path, hl.clearance, super::round_top::over(stock_top_z, ctx.round_bar), false, &warns);
             // #9001: the shank and the holder over a cutter that is in air.
             path.notes.extend(super::rapid_copies::judge(&path, &ctx, &material.bodies, &super::rapid_stack::RawStock { solid: super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets), known: stock_fidelity_known, excess: stack_excess, carried: &stack_carried.first }, &stack_carried, Some(&mut verify_prior), &mut warns));
             // #5680: a vertical rapid through the skin the program ahead
@@ -5069,7 +5070,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 verify::convict_rapids_through_leave(&path, &material.facets, law, &mut warns);
             }
             // #2901: the first traverse comes from an unknown X/Y.
-            let over = super::first_traverse::Over { stock_top: stock_top_z, fixtures: &fixture_boxes, names: &fixture_names, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()), turned, clearance: hl.clearance, z_stroke };
+            let over = super::first_traverse::Over { stock_top: super::round_top::over(stock_top_z, ctx.round_bar), fixtures: &fixture_boxes, names: &fixture_names, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()), turned, clearance: hl.clearance, z_stroke };
             // #3077: a mill-turn's cross drill also answers to the upright
             // law - its default post is the mill's (Z, then X/Y, then the
             // rotary words), so its X/Y traverse comes from an unknown X/Y.
@@ -5399,13 +5400,15 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 .filter(|r| !r.is_empty());
             let cap_stock = super::stock_top_law::tilted_solid(stock_local.as_deref(), stock_fidelity_known, || stock_aabb.map(|(lo, hi)| f.local_facets(crate::geometry::cube(lo, hi).facets.as_ref())));
             // #9000: as upright, in the plane's frame.
-            let outline = super::stock_top_law::outline(stock_region_local.as_ref(), super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t)).as_deref());
+            let stack_stock = super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t));
+            let outline = super::stock_top_law::outline(stock_region_local.as_ref(), stack_stock.as_deref());
             let ctx_plane = VerifyContext {
                 region: &region,
                 stock: stock_region_local.as_ref(),
                 stock_outline: outline.as_ref(),
                 analytic_stock, // #9289
                 round_bar: super::stock_top_law::round_bar(analytic_stock, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t)).as_deref()), // #9335
+                stock_facets: stack_stock.as_deref(), // #9360
                 // The local facets: the path is local here, and
                 // the depth law reads the part in the same frame.
                 model: (depth_law == DepthLaw::Section).then_some(&m_gen.facets[..]),
@@ -5460,14 +5463,13 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // tool in the plane's frame; one that stands is named.
             let reread = super::clearance_stock::Reread { stock: &super::stock_top_law::clearance_solids(stock_local.as_deref(), round_solid.as_deref()), part: &m_gen.facets, fidelity_known: stock_fidelity_known, tool: &geom, cutter, clearance: hl.clearance, excess: m_gen.excess, under_plane: false };
             super::clearance_stock::acquit(&path, mode, &reread, None, &mut warns);
-            let clearance_note = super::clearance_stock::note(&path, hl.clearance, st_local, true, &warns);
+            let clearance_note = super::clearance_stock::note(&path, hl.clearance, super::round_top::over(st_local, ctx_plane.round_bar), true, &warns);
             // #9001: the same in the plane's frame, on the raw stock.
-            let stack_stock = super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets).map(|t| f.local_facets(t));
             let carried = stack_carried.in_plane(f);
             let clearance_note: Vec<String> = clearance_note.into_iter().chain(super::rapid_copies::judge(&path, &ctx_plane, &m_gen.bodies, &super::rapid_stack::RawStock { solid: stack_stock.as_deref(), known: stock_fidelity_known, excess: stack_excess, carried: &carried.first }, &carried, None, &mut warns)).collect();
             // #2901: the first traverse, read along the plane's tool axis.
             // #2987: the table read where the tool can meet it.
-            let over = super::first_traverse::Over { stock_top: st_local, fixtures: &fixture_boxes, names: &fixture_names, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()), turned, clearance: hl.clearance, z_stroke };
+            let over = super::first_traverse::Over { stock_top: super::round_top::over(st_local, ctx_plane.round_bar), fixtures: &fixture_boxes, names: &fixture_names, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()), turned, clearance: hl.clearance, z_stroke };
             let table_note = super::first_traverse::judge(&path, &params, mill_order, Some(f), &over, &mut warns);
             let posed = super::first_traverse_posed::Posed { turn: posed_turn, rides: &rides, fixtures: &fixture_boxes, names: &fixture_names, clearance: hl.clearance, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()) };
             super::first_traverse_posed::judge(&path, &params, Some(f), &posed, &mut warns);

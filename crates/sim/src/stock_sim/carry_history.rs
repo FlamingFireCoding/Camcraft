@@ -299,4 +299,48 @@ impl History {
         }
         Ok(spans)
     }
+
+    /// Attach `mesh` (`mlo..=mhi`) to `prior` without discarding recorded cuts,
+    /// clips or a `!record` state (#9266).
+    pub(super) fn attach_mesh(
+        prior: Option<std::sync::Arc<Self>>,
+        mlo: Point3,
+        mhi: Point3,
+        cell: f64,
+        mesh: std::sync::Arc<crate::fixture_mesh::FixtureMesh>,
+    ) -> Self {
+        let intersect = |h: &Self| {
+            (
+                Point3::new(
+                    h.lo.x.max(mlo.x),
+                    h.lo.y.max(mlo.y),
+                    if h.lo.z.is_finite() { h.lo.z.max(mlo.z) } else { mlo.z },
+                ),
+                Point3::new(h.hi.x.min(mhi.x), h.hi.y.min(mhi.y), h.hi.z.min(mhi.z)),
+            )
+        };
+        match prior {
+            Some(arc) if arc.is_uncut() => {
+                let (lo, hi) = intersect(&arc);
+                Self::with_mesh(lo, hi, cell, mesh)
+            }
+            Some(arc)
+                if arc.record
+                    && arc.frame.is_identity()
+                    && !arc.active
+                    && arc.cylinder.is_none()
+                    && arc.laid.is_none() =>
+            {
+                let (lo, hi) = intersect(&arc);
+                let mut h = std::sync::Arc::try_unwrap(arc).unwrap_or_else(|a| (*a).clone());
+                h.lo = lo;
+                h.hi = hi;
+                h.cell = cell;
+                h.mesh = Some(mesh);
+                h
+            }
+            Some(_) => Self { record: false, ..Self::with_mesh(mlo, mhi, cell, mesh) },
+            None => Self::with_mesh(mlo, mhi, cell, mesh),
+        }
+    }
 }

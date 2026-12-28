@@ -41,7 +41,7 @@ pattern folder. No part is left out because a column covers it.
 - More clear jobs are held. The box of a carried model is over the whole plan, so a low
   rapid beside a piece that stands is held, also when the tool does not come near the
   piece. That law is not new, but `main` did not see the thin pieces. In the grid of the
-  review of #9455, 110 of 2600 jobs posted on `main` with no stock near a rapid, and are
+  review of #9455, 265 of 2600 jobs posted on `main` with no stock near a rapid, and are
   held now (#9551). A Retract over the piece posts.
 
 **What it costs.** Debug build, one read: 0.3 s for a flat top of 108,536 facets that
