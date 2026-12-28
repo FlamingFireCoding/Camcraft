@@ -60,9 +60,10 @@ R at each peck, where the control's G83 goes back at rapid: the cut and the full
 takes longer; the two HEIDENHAIN posts and the five posts with no canned cycles write every Deep hole so on
 `main`. The time estimate counts that feed. A dwell at the bottom IS lost, so a canned hole with a dwell in that
 place is refused by name in the generator, with three ways round (dwell 0, no retract, an operation of its own),
-and the page and the guide say so. The post dump holds the same check as a counted warning that refuses the
-program, because the copies of a pattern can put two holes on one axis that one copy does not have, and for a
-stream that puts another cycle (a tap) there. The rule does not ask where the retract plane is. Above R (and
+and the page and the guide say so. The copies of a pattern can put two holes on one axis that one copy does not
+have: the program gate asks the same check of the joined copies, so `verify` and each post refuse it with the same
+words. The post dump holds the check too, as a counted warning that refuses the program, for a stream that puts
+another cycle (a tap) there. The rule does not ask where the retract plane is. Above R (and
 between the copies of a pattern) 17 of the 19 mill posts could keep the canned cycle and its dwell, because the
 rise above R ends the column there; the two HEIDENHAIN posts could not. So the refusal of a dwell is wider there
 than those 17 posts need. Accepted: one rule for every post and plane, and the ways round cost no hole. Dropped: an end-of-hole record that closes the canned group (a new
@@ -132,6 +133,11 @@ the machine is changed to a lathe, as on `main`; the generator refuses at the ne
 not reach a lathe post: `lathe_voice::at_post`, the door that every post, preview and `verify` asks, refuses a
 cached path with a stated retract on a lathe with the same words. With none stated the path posts there as on
 `main`. The machine decides, not the post: a mill-turn's generator takes a stated retract, so its path posts.
+
+**Path blending, not tested on a control.** Five posts write a blending mode by default: LinuxCNC `G64 P0.025`,
+Tormach PathPilot `G64 P0.001`, and Mach3, Mach4 and TinyG `G64` with no tolerance. As plain moves the bottom of each peck is a reversal between a
+feed and a rapid under that mode, and no run on a control shows how far it rounds the reversal. `main`'s deep-hole
+pecking group is posted in the same way.
 
 **Dwell.** The Peck cycle makes no dwell at the bottom: on `main` a Peck hole with a dwell posts `G73` with no
 dwell word and its time estimate counts no dwell. A stated retract does not change that: the plain moves carry
