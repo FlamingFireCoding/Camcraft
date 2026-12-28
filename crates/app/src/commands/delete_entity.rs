@@ -12,7 +12,7 @@ use crate::stock::StockShape;
 use super::tool::ToolRecords;
 
 mod refs;
-pub use refs::{user_of, ModelUser};
+pub use refs::{last_part_loss, user_of, ModelUser};
 
 pub struct DeleteEntity {
     name: String,
@@ -50,11 +50,15 @@ pub struct DeleteEntity {
     sketch: Option<crate::schema::Sketch>,
     /// #2015: a stock's workpiece material, restored with it.
     stock_material: Option<crate::tools::WorkMaterial>,
+    /// A deleted proposal is a proposal again after undo (`stock_proposal`).
+    stock_proposed: bool,
     /// An untouched datum copy must not turn into declared stock on undo.
     stock_copied: bool,
     wcs: bool,
     /// #1720: a deleted WCS's flipped axes come back with its undo.
     wcs_flip: [bool; 3],
+    /// #8281: and its stock anchor.
+    wcs_anchor: Option<crate::wcs_stock_anchor::WcsStockAnchor>,
     /// A deleted tool's records (number, body, cutter, component stack):
     /// the one list `DeleteTool` keeps too (#4201 review).
     tool: Option<ToolRecords>,
@@ -128,9 +132,11 @@ impl DeleteEntity {
             stock: model::stock_def_of(world, &entity),
             sketch: crate::sketch::sketch_of(world, &entity),
             stock_material: crate::stock_material::of_entity(world, &entity),
+            stock_proposed: crate::stock_proposal::is_proposed(world, &entity),
             stock_copied: entity.entity_view(world).has(crate::schema::CopiedStock),
             wcs: model::is_wcs(world, &entity),
             wcs_flip: crate::setup_wcs_flip::of_entity(world, &entity),
+            wcs_anchor: crate::wcs_stock_anchor::of_entity(world, &entity),
             tool: ToolRecords::for_delete(world, &entity, name)?,
             operation: model::operation_of(world, &entity),
             operation_meta: crate::program_entry::is_sequenced(world, &entity)
@@ -202,6 +208,7 @@ impl Command for DeleteEntity {
                 .entity_view(world)
                 .set(StockDef { shape: shape.clone() });
             crate::stock_material::land_entity(world, &entity, self.stock_material);
+            crate::stock_proposal::land_entity(world, &entity, self.stock_proposed);
             if self.stock_copied {
                 entity.entity_view(world).add(crate::schema::CopiedStock);
             }
@@ -209,6 +216,7 @@ impl Command for DeleteEntity {
         if self.wcs {
             entity.entity_view(world).add(Wcs);
             crate::setup_wcs_flip::set(world, &entity, self.wcs_flip);
+            crate::wcs_stock_anchor::set(world, &entity, self.wcs_anchor.as_ref());
         }
         if let Some(sketch) = &self.sketch {
             entity.entity_view(world).set(sketch.clone());

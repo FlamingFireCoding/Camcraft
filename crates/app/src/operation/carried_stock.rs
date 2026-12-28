@@ -36,7 +36,12 @@
 //! - **Declared material beyond the carried block is present.** Where the
 //!   declared stock reaches past the uncut carried block in XY, the
 //!   carried grid cannot speak for that material: the rest mask and
-//!   verify's prior are not read, and the raw stock judges.
+//!   verify's prior are not read, and the raw stock judges. Where it
+//!   reaches over the carried block's top only, both grids start at the
+//!   declared top and hold the cuts of this setup alone (#9073,
+//!   `rest::declared_over`). Where the carried stock leaves a part of its own
+//!   bounds empty, the same holds in that part only (#9139,
+//!   `rest::declared_past`).
 //! - **Containment is a mesh reading, not an air proof** (#5438). The
 //!   tests above compare mesh bounds: a true round stands past its mesh,
 //!   and a yawed declared box stands inside its world bounds. So every
@@ -47,6 +52,7 @@
 use crate::geometry::{Point3, Triangle, cube};
 use crate::machining2d::GenError;
 use crate::model;
+use crate::rest::Past;
 use crate::stock::StockShape;
 use flecs_ecs::prelude::World;
 
@@ -58,6 +64,19 @@ pub const CARRIED_OUTSIDE_DECLARED: &str =
 /// The note's head when the overhang exists but no feed move reaches it.
 pub const CARRIED_OUTSIDE_NOTED: &str =
     "the stock carried from an earlier setup stands outside this setup's declared stock, clear of every feed move";
+
+/// The note's head where the declared stock is taller than the carried one
+/// (#9073): why a cut of an earlier setup does not count as air here.
+pub const DECLARED_OVER_NOTED: &str = "this setup's declared stock is taller than the stock carried into it";
+
+/// The note's head where the declared stock has material in an empty part of
+/// the carried one (#9139).
+pub const DECLARED_GAPS_NOTED: &str = "this setup's declared stock has material where the stock carried into it has none";
+
+/// The end of that note, and of the hold of `setup_stock_between`, where the
+/// declared model is not surely closed (#9293).
+pub(crate) const READ_AS_OUTER_BOX: &str =
+    "that model is not a closed mesh, so it was read as a solid block that fills its bounds: repair the model, or declare a box";
 
 /// Containment slack: float noise of a carried corner, never material.
 const TOL: f64 = 1e-6;
@@ -78,6 +97,10 @@ pub(super) struct Judged {
     /// rest mask and verify's prior - does not cover it, so neither is
     /// read; the raw stock judges (more material, never less).
     pub distrust_prior: bool,
+    /// #9073, #9139: the declared stock is taller than the carried block, or
+    /// it has material in an empty part of it, said on the path
+    /// ([`DECLARED_OVER_NOTED`], [`DECLARED_GAPS_NOTED`]).
+    pub over_note: Option<String>,
 }
 
 /// The stock a carried setup is entered with, as far as it is PROVEN
@@ -117,8 +140,29 @@ pub(super) fn judged(world: &World, op_name: &str, setup: Option<&str>, tool_r: 
     let distrust_prior = declared.is_some_and(|(d0, d1)| {
         d0.x < block.0.x - TOL || d0.y < block.0.y - TOL || d1.x > block.1.x + TOL || d1.y > block.1.y + TOL
     });
+    let to = setup.unwrap_or_default();
+    // A block that is wider too has no grid at all: this note is not its reason.
+    let over_note = declared.map(|(_, d1)| d1.z - block.1.z).filter(|over| *over > TOL && !distrust_prior).map(|over| {
+        format!(
+            "{DECLARED_OVER_NOTED} (from setup '{origin}' into setup '{to}': {over:.4} mm taller) - the declared stock was judged as present, and what the setups before '{to}' cut does not count as air; if that material is not there, lower setup '{to}'s stock to the top of the carried stock"
+        )
+    });
+    let past = match over_note {
+        None if !distrust_prior => crate::rest::declared_gaps(world, op_name, setup).map_err(named)?,
+        _ => Past::Nothing,
+    };
+    let gaps = || {
+        format!(
+            "{DECLARED_GAPS_NOTED} (from setup '{origin}' into setup '{to}') - the declared stock was judged as present there; if that material is not there, give setup '{to}' the shape of the carried stock"
+        )
+    };
+    let over_note = match past {
+        Past::Nothing => over_note,
+        Past::Material => Some(gaps()),
+        Past::OuterBox => Some(format!("{}; {READ_AS_OUTER_BOX}", gaps())),
+    };
     let incoming = Incoming { origin: Some(origin.clone()).filter(|o| !o.is_empty()), block };
-    let unchanged = |incoming| Judged { distrust_prior, incoming: Some(incoming), ..Judged::default() };
+    let unchanged = |incoming| Judged { distrust_prior, incoming: Some(incoming), over_note: over_note.clone(), ..Judged::default() };
     let boxed = crate::setup::stock_entity(world, setup)
         .and_then(|e| model::stock_def_of(world, &e))
         .is_some_and(|s| matches!(s, StockShape::Box { .. }));
@@ -158,7 +202,7 @@ pub(super) fn judged(world: &World, op_name: &str, setup: Option<&str>, tool_r: 
         origin,
         to: setup.unwrap_or_default().to_owned(),
     });
-    Ok(Judged { stock: Some((cube(lo, hi).facets.to_vec(), (lo, hi))), incoming: Some(incoming), overhang, distrust_prior })
+    Ok(Judged { stock: Some((cube(lo, hi).facets.to_vec(), (lo, hi))), incoming: Some(incoming), overhang, distrust_prior, over_note })
 }
 
 /// Carried material standing outside the declared stock (#319): the
@@ -179,6 +223,7 @@ impl Overhang {
     fn engaged_by(&self, path: &crate::cl::Toolpath, r: f64) -> Option<usize> {
         let ((d0, d1), (b0, b1)) = (self.declared, self.body);
         let above = b1.z > d1.z + TOL;
+        let ends = self.grid.as_ref().and_then(|g| crate::rest::bounds_in(g, self.body)).unwrap_or(self.body);
         path.moves.iter().enumerate().filter(|(_, m)| m.kind != crate::cl::MoveKind::Rapid).find_map(|(i, m)| {
             if m.from.z.min(m.to.z) >= b1.z - TOL {
                 return None; // the tip rides at or above the carried top
@@ -192,7 +237,7 @@ impl Overhang {
                     return false;
                 }
                 match &self.grid {
-                    Some(g) => self.columns_reach(&crate::stock_sim::Columns::of_grid(g), (x0, x1, y0, y1), tip),
+                    Some(g) => self.columns_reach(&crate::stock_sim::Columns::of_grid(g), (x0, x1, y0, y1), tip, ends),
                     None => x0 < d0.x - TOL || y0 < d0.y - TOL || x1 > d1.x + TOL || y1 > d1.y + TOL || above,
                 }
             });
@@ -204,8 +249,10 @@ impl Overhang {
     /// where the declared stock does not hold it - beside the declared box,
     /// or above its top? A column cut through still reads its top (more
     /// material, never less); a column that cannot be read reaches.
-    fn columns_reach(&self, g: &crate::stock_sim::Columns<'_>, (x0, x1, y0, y1): (f64, f64, f64, f64), tip: f64) -> bool {
-        let (d0, d1) = self.declared;
+    /// `ends`: where the columns end. The side of the body can stand up to half
+    /// a cell past them (#9365): the last columns stand for the metal there.
+    fn columns_reach(&self, g: &crate::stock_sim::Columns<'_>, (x0, x1, y0, y1): (f64, f64, f64, f64), tip: f64, (e0, e1): (Point3, Point3)) -> bool {
+        let ((d0, d1), (b0, b1)) = (self.declared, self.body);
         let (cell, o) = (g.cell(), g.origin());
         if !(cell > 0.0 && cell.is_finite()) {
             return true;
@@ -216,8 +263,14 @@ impl Overhang {
             let b = ((hi - o) / cell).ceil().max(0.0).min(n as f64) as usize;
             a..b
         };
-        for iy in span(y0, y1, o.y, g.ny()) {
-            for ix in span(x0, x1, o.x, g.nx()) {
+        // A footprint past the last columns reads those columns too.
+        let onto = |lo: f64, hi: f64, e0: f64, e1: f64| (if hi > e1 + TOL { lo.min(e1 - h) } else { lo }, if lo < e0 - TOL { hi.max(e0 + h) } else { hi });
+        let ((sx0, sx1), (sy0, sy1)) = (onto(x0, x1, e0.x, e1.x), onto(y0, y1, e0.y, e1.y));
+        // The sides of a column. The last one goes out to the side of the body, where the footprint is past the declared side.
+        let low = |c: f64, e: f64, b: f64, foot: f64, d: f64| if c - h <= e + TOL && foot < d - TOL { b.min(c - h) } else { c - h };
+        let high = |c: f64, e: f64, b: f64, foot: f64, d: f64| if c + h >= e - TOL && foot > d + TOL { b.max(c + h) } else { c + h };
+        for iy in span(sy0, sy1, o.y, g.ny()) {
+            for ix in span(sx0, sx1, o.x, g.nx()) {
                 let t = g.top_at(ix, iy);
                 if t.is_nan() {
                     return true;
@@ -226,7 +279,10 @@ impl Overhang {
                     continue;
                 }
                 let c = g.center(ix, iy);
-                let beside = c.x - h < d0.x - TOL || c.y - h < d0.y - TOL || c.x + h > d1.x + TOL || c.y + h > d1.y + TOL;
+                let beside = low(c.x, e0.x, b0.x, x0, d0.x) < d0.x - TOL
+                    || low(c.y, e0.y, b0.y, y0, d0.y) < d0.y - TOL
+                    || high(c.x, e1.x, b1.x, x1, d1.x) > d1.x + TOL
+                    || high(c.y, e1.y, b1.y, y1, d1.y) > d1.y + TOL;
                 if beside || t > d1.z + TOL {
                     return true;
                 }
@@ -302,5 +358,7 @@ pub fn carried_problems(world: &World) -> Vec<String> {
                 .map(|n| format!("operation {name}: {n}"))
                 .collect::<Vec<_>>()
         })
+        // #9140: a block that a setup between declares, and that is not carried on.
+        .chain(crate::setup_stock_between::program_problems(world))
         .collect()
 }

@@ -177,6 +177,10 @@ mod f0_fixture_mesh;
 mod f0_fixture_mesh_posed;
 #[path = "../fixture_plate.rs"]
 mod f0_fixture_plate;
+#[path = "../fixture_in_work.rs"]
+mod f0_fixture_in_work;
+#[path = "../fixture_in_work_winding.rs"]
+mod f0_fixture_in_work_winding;
 #[path = "../fixture_plate_detect.rs"]
 mod f0_fixture_plate_detect;
 #[path = "../fixture_plate_followups.rs"]
@@ -191,6 +195,8 @@ mod f0_fixture_profiles;
 mod f0_fixture_route;
 #[path = "../fixture_smoothing.rs"]
 mod f0_fixture_smoothing;
+#[path = "../fixture_stack.rs"]
+mod f0_fixture_stack;
 #[path = "../fixture_step_library.rs"]
 mod f0_fixture_step_library;
 #[path = "../fixture_turn.rs"]
@@ -205,6 +211,8 @@ mod f0_float_roundtrip;
 mod f0_floor_stock_recipe_base;
 #[path = "../flute_reach.rs"]
 mod f0_flute_reach;
+#[path = "../flute_reach_ops.rs"]
+mod f0_flute_reach_ops;
 #[path = "../folder_lists.rs"]
 mod f0_folder_lists;
 #[path = "../fourth_axis_pose.rs"]

@@ -14,7 +14,7 @@ pub mod builtin_vise; pub mod seat_fixture; // #8305
 pub mod cutting_data;
 pub mod delete_entity;
 pub mod duplicate_model;
-pub mod fixture;
+pub mod confirm_gap; pub mod fixture;
 pub mod fixture_move;
 pub mod fixture_plate;
 // #2174: a fixture turned about a world axis (quarter turns, typed angles).
@@ -63,6 +63,7 @@ pub mod repair_model;
 pub mod ribbon_pins;
 pub mod select_entity;
 pub mod set_stock;
+pub mod wcs_follow_stock;
 pub mod stock_source_only;
 pub mod stock_material;
 pub mod setup;
@@ -153,7 +154,7 @@ pub use duplicate_model::DuplicateModel;
 pub use fixture::{
     AddFixtureModel, DeleteFixture, MoveFixture, SetFixtureFixed, TagFixture, UntagFixture,
 };
-pub use fixture_turn::TurnFixture;
+pub use confirm_gap::ConfirmFixtureGap; pub use fixture_turn::TurnFixture;
 pub use fixture_plate::{InsertPlate, PlaceOnPlate, PlatePlacement, SetPlate, SetPlateGrid};
 pub use mod_vise::PlaceModVisePair;
 pub use mod_vise_edit::{RefitModVise, SetModJaw};
@@ -180,7 +181,7 @@ pub use locate::{Locate, LocateFixture, LocatePart};
 pub use align_model::AlignModelToZPlane;
 pub use move_model::MoveModel;
 pub use operation::{
-    ApplyCutRecipe, ChangeOperationKind, ClearToolpath, CreateOperation, DeleteOperation, EditOperationLinks,
+    ApplyCutRecipe, EditOperationPage, PageEdit, ChangeOperationKind, ClearToolpath, CreateOperation, DeleteOperation, EditOperationLinks,
     EditOperationParams, FinishedRound, GenRead, GenerateOperation, MarkOperationReviewed, PasteOperation,
     record_refusal, RecordGenerationFailure, RegenerateAll, RegenerateBatch, RegenerateRound, RenameOperation, ReorderOperation,
     FinishedProgramRound, ProgramBatch, ProgramRound, RegenerateProgram,

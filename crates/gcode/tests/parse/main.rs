@@ -3,6 +3,8 @@
 //! Gate map: covers camcraft_gcode::{types, lexer, block, block_codes, arc, cycle, cycle_expand, dialect, domain, frame, motion, section, tooling, interp, subprogram, error}.
 
 // #5091: an indexed A axis.
+// #9060: the Z places of reference moves.
+mod machine_z;
 mod a_index;
 mod codes_and_dwell;
 mod comp_reading;
@@ -29,6 +31,8 @@ mod path_tolerance;
 // #5214: G97 and G92.1 in a safety line.
 mod preamble_modes;
 mod sections;
+// #9044: G187, G5.1 and the Haas G80 group.
+mod smoothing;
 mod subprogram;
 mod three_axis;
 mod tormach_tap;

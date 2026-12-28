@@ -1,5 +1,6 @@
 //! Wording of a [`super::warning::Warning`]. Provenance: our own names for the verify laws.
 
+use super::first_traverse::{STEP_OVER_TOP, is_on_top};
 use super::types::{FallbackCause, FixturePart};
 use super::warning::{EnvelopeOver, EnvelopeUnjudgedWhy, Warning};
 
@@ -76,6 +77,28 @@ impl core::fmt::Display for Warning {
             ),
             Warning::RapidInPart { at } => {
                 write!(f, "tool meets the part on rapid move {at}")
+            }
+            // #9272: a start on the top of the stock that stands: the raise
+            // is a step over it, because the same height again is no remedy.
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted } if is_on_top(*height_mm, *top_mm) => {
+                let what = if *fixture { "fixture" } else { "stock" };
+                let why = "the posted number is rounded and can go under it";
+                if *tilted {
+                    write!(
+                        f,
+                        "the first rapid (move {at}) comes from an unknown position at the clearance height {height_mm:.3} \
+                         mm, on the {what} top at {top_mm:.3} mm (both measured along the tilted tool axis), and {why} - raise the \
+                         clearance height by at least {:.3} mm",
+                        top_mm + STEP_OVER_TOP - height_mm
+                    )
+                } else {
+                    write!(
+                        f,
+                        "the first rapid (move {at}) comes from an unknown X/Y at the clearance height Z{height_mm:.3}, on the \
+                         {what} top at Z{top_mm:.3}, and {why} - raise the clearance height to Z{:.3} or over",
+                        top_mm + STEP_OVER_TOP
+                    )
+                }
             }
             Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: false } => write!(
                 f,
@@ -247,7 +270,7 @@ impl core::fmt::Display for Warning {
             Warning::CenterCutPlunge { at } => write!(
                 f,
                 "move {at}: a tool that is not centre-cutting plunges into stock that the cuts before it left standing - \
-                 use a ramp or helix entry, or a centre-cutting tool"
+                 use a ramp or helix entry, a centre-cutting tool, or a pre-drilled hole"
             ),
             Warning::PlungeIntoStock { at } => write!(
                 f,
@@ -268,6 +291,11 @@ impl core::fmt::Display for Warning {
                 f,
                 "rest Adaptive leaves {area_mm2:.2} mm2 of rest material near move {at} where no pass holds the optimal \
                  load: a finishing pass takes it (the post is not held)"
+            ),
+            Warning::CarvesRoundRecess { at } => write!(
+                f,
+                "the V-Carve goes round a shape that is lower than the picked face, from move {at}: it cuts the face and not \
+                 the shape - to carve the shape, pick its edges and not the face (the post is not held)"
             ),
         }
     }
