@@ -117,6 +117,51 @@ fn a_tool_thinner_than_the_budget_beside_a_wall_is_clear_and_in_it_held() {
     assert!(at(3.0, 2.251).is_empty(), "in the slot, 0.011 mm off its wall");
     assert_eq!(at(3.2, 4.0), GOUGE, "in the bar beside it");
     assert_eq!(at(1.0, 2.1), GOUGE, "0.131 mm into the floor");
+    // In the part by less than the budget: 0.030 mm into each.
+    assert!(at(3.041, 2.251).is_empty(), "the wall");
+    assert!(at(1.0, 2.201).is_empty(), "the floor");
+}
+
+#[test]
+fn a_thin_tool_sees_the_wall_that_stands_in_the_next_station() {
+    // A shoulder at X0.05, 0.05 mm into the station past X0. A tool of
+    // 0.2 mm at a 0.2 mm budget goes 0.195 mm into it, over the thin end.
+    // The last ray before the wall, X-0.125, stands in the station before.
+    let square = |h: f64| [(-h, -h), (h, -h), (h, h), (-h, h)];
+    let (big, thin, x) = (square(6.0), square(2.0), 0.05);
+    let mut part = piece(&big, -4.0, x);
+    part.extend(piece(&thin, x, 4.0));
+    let at = |(y, z): (f64, f64)| Point3::new(x, y, z);
+    for k in 0..4 {
+        let n = (k + 1) % 4;
+        part.extend([Triangle::new(at(big[k]), at(big[n]), at(thin[n])), Triangle::new(at(big[k]), at(thin[n]), at(thin[k]))]);
+    }
+    let along = |x: f64| pass(&part, 0.1, [[x, -1.0, 3.0], [x, 1.0, 3.0]], [0.0, 0.0, 1.0], 0.2);
+    assert!(along(-0.045).is_empty(), "0.195 mm into the shoulder: {:?}", along(-0.045));
+    assert_eq!(along(-0.375), GOUGE, "0.525 mm into it");
+}
+
+#[test]
+fn a_thin_tool_through_a_bar_beside_the_axis_is_held() {
+    // From the tip at Z2, in the air, straight up the rays through a bar of
+    // Z4 to Z6: they come into it at its skin, and are deep further on.
+    let over = bar(&[(-3.0, 4.0), (3.0, 4.0), (3.0, 6.0), (-3.0, 6.0)]);
+    let up = |y: f64| pass(&over, 0.1, [[-1.875, y, 2.0], [2.125, y, 2.0]], [0.0, 0.0, 1.0], 0.2);
+    assert_eq!(up(0.0), GOUGE);
+    assert!(up(3.15).is_empty(), "beside it: {:?}", up(3.15));
+}
+
+/// A bar milled flat to its centre: the axis lies in its skin.
+fn half() -> Vec<Triangle> {
+    bar(&[(-6.0, -6.0), (6.0, -6.0), (6.0, 0.0), (-6.0, 0.0)])
+}
+
+#[test]
+fn a_cut_into_a_flat_at_the_centre_is_held() {
+    // Upright, a 2 mm ball beside the axis on the flat Z0.
+    let at = |z: f64| pass(&half(), 1.0, [[-2.0, 3.0, z], [2.0, 3.0, z]], [0.0, 0.0, 1.0], 0.02);
+    assert!(at(0.01).is_empty(), "0.010 mm over it");
+    assert_eq!(at(-0.5), GOUGE, "0.5 mm into it");
 }
 
 /// The stretches on the rays at the stations `xs` and the angles `degs`
@@ -161,6 +206,13 @@ fn a_ray_on_an_edge_or_in_a_walls_plane_is_read_from_beside_it() {
     let got = stretches(&wall, &[0.0], &[89.0, 90.0, 91.0]);
     assert_eq!((&got[0], &got[2]), (&vec![(AXIS, 3.0)], &vec![(AXIS, 6.001)]));
     assert!(got[1] == [(AXIS, 3.0)] || got[1] == [(AXIS, 6.0)], "{got:?}");
+}
+
+#[test]
+fn a_ray_that_starts_in_the_skin_is_read_from_beside_it() {
+    // Down through the part and up through air, off the flat at the axis.
+    let got = stretches(&half(), &[0.5], &[270.0, 240.0, 90.0]);
+    assert_eq!(got, [vec![(0.0, 6.0)], vec![(0.0, 6.928)], vec![]]);
 }
 
 #[test]

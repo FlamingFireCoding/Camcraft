@@ -182,7 +182,8 @@ pre-review of this PR.
     the pole in one feed: 0.10 to 0.17 mm deep. The first form of the read
     held one of these (0.147 mm); the read on rays 0.05 mm apart names it.
   - With no such turn, and on a machine with one A about X (LinuxCNC): the
-    edge where a keyway meets the end face, 0.14 to 0.22 mm deep.
+    edge where a keyway meets the end face, 0.14 to 0.22 mm deep. #8165
+    has the measured job (0.1955 mm, `main` posts it).
 - **A rib thinner than one column pitch.** Of 20,400 random poses on 13
   body shapes the first form held 69 truly too deep with a normal tool
   that this one does not. The deepest is 1.2 mm, in such a rib: no ray
@@ -324,9 +325,9 @@ part there stays held.
 **Main's false holds that go away.** The turn of about 355 degrees was in
 main's reading of that machine too, so main held programs for a rapid through
 stock or for a shank or holder in the part or the stock where no such turn is
-posted. Of 782 new test jobs ten were held by main and post now, all on the
-built-in horizontal 5-axis machine (six polygon bars, four round bars). In
-each of the ten programs no cutter, shank or rapid is in the part or in the
+posted. Of 2,446 test jobs 14 were held by main and post now, all on the
+built-in horizontal 5-axis machine (polygon, round and cross-shaped bars). In
+each of the 14 programs no cutter, shank or rapid is in the part or in the
 stock.
 
 **Fail closed.** Where the words are not known - the last table row, a pose
