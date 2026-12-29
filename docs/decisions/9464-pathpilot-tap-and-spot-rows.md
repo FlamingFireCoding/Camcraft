@@ -56,14 +56,20 @@ a job (first, after, for ...), the other words decide, as before: "5 mm
 drill, spot drill first" is a drill, and "M6 tap (spot drill first)" is a
 held tap. The answer asks for a check of the kind.
 
-One number with a degree mark, over 60 and up to 150, is the point angle. A
-helix or a rake beside it does not change that. With a word for a half angle
-anywhere in the name ("each side", "/side", "half", "off axis", "je Seite"),
-only an angle that the name calls included is read: a half angle of 70 taken
-as the point angle would spot about four times too deep. Two such
-numbers, or a number without a mark ("spot drill 90", which can be a length),
-are not read. Without an angle the tool gets 120 degrees, and the answer says
-that this is a guess and which numbers the name has.
+One number with a degree mark, over 75 and up to 150, is the point angle.
+The value decides and not the words: the reader takes no point angle over
+150, so the half of one is never over 75. A number of 75 or less can be a
+half angle ("2x70 deg", "+/-70 deg", "70 deg each side"), which would spot
+about four times too deep. It is read only when it is over 60, the name calls
+it included ("70 deg included"), and the name has no word or sign that the
+reader does not know. This needs no list of the ways to say "half".
+
+Not read, too: two candidates ("90/120 deg"); a number beside the word for a
+helix, a ground angle or another part ("90 deg shoulder"); two numbers that a
+comma or a dash can part ("100,45 deg", but "90,5 deg" is 90.5); a number
+without a mark ("spot drill 90", which can be a length). The tool then gets
+120 degrees, and the answer says that this is a guess and which numbers the
+name has.
 
 **Why:** the angle sets the posted depth. Of the two usual angles, 90 and
 120, the guess of 120 gives the smaller depth: a real tool of 90 then makes
@@ -75,7 +81,8 @@ for 3 mm. The 118 degrees of the drill that the row was before went deeper.
 **Dropped:** 90 degrees, the start value of the tool page, for that reason.
 118 degrees, the twist drill value: it is no usual spot drill angle. 142
 degrees: a real tool of 90 would leave a spot of a third of the size. A hold
-like that of the tap: the issue asks for a message.
+like that of the tap: the issue asks for a message. A list of words for a
+half angle: two readers of the PR found names that it missed.
 
 **Export:** a tool that an import from before this change left as a drill
 with "Spot Drill" in its name exports the same PathPilot table as before,

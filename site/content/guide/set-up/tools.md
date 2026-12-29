@@ -553,10 +553,11 @@ that needs a look:
   lands as a tap.
 - "Spot drill", "spotting drill" or "NC spot" gives a **spot drill** when
   the description names no other tool and no job. "5 mm drill, spot drill
-  first" stays a drill. A point angle with a degree mark, such as `90 deg` or
-  `120°`, is read (over 60 to 150 degrees). A half
-  angle ("70 deg each side") is not read. Without one clear angle, the tool
-  gets 120 degrees, and the answer says that this is a guess. With a real
+  first" stays a drill. A point angle over 75 and up to 150 degrees
+  with a degree mark, such as `90 deg` or `120°`, is read. A number of 75 or
+  less can be a half angle ("2x70 deg") and is read only when the name calls
+  it included ("70 deg included"). Without one clear angle, the tool gets 120
+  degrees, and the answer says that this is a guess. With a real
   tool of 90 degrees the spot is then too small. With one of 135 or 142
   degrees it is too wide. The point angle sets the depth of a spot to a
   diameter, so check it on the tool.

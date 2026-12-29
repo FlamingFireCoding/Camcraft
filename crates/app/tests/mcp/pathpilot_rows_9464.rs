@@ -351,10 +351,11 @@ fn a_half_angle_in_the_name_never_sets_the_posted_depth() {
     let dir = tmp_dir("pathpilot-half-angle");
     let mut c = client();
     disc(&mut c, &dir);
-    let csv = "1,spot drill 70 deg each side,0,12,0,0,0\n2,spot drill 140 deg included (70 per side),0,12,0,0,0\n";
+    let csv = "1,spot drill 70 deg each side,0,12,0,0,0\n2,spot drill 140 deg included (70 per side),0,12,0,0,0\n3,spot drill 2x70 deg,0,12,0,0,0\n";
     let said = notes(&import(&mut c, &table(&dir, "half.csv", csv), "add"));
-    assert!(said.len() == 1 && said[0].contains("each side") && said[0].contains("(70)") && said[0].contains("guess"), "{said:?}");
-    for (op, tool, z) in [("S1", "spot drill 70 deg each side", 9.134), ("S2", "spot drill 140 deg included (70 per side)", 9.454)] {
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("each side") && said[1].contains("2x70") && said.iter().all(|n| n.contains("(70)") && n.contains("guess")), "{said:?}");
+    for (op, tool, z) in [("S1", "spot drill 70 deg each side", 9.134), ("S2", "spot drill 140 deg included (70 per side)", 9.454), ("S3", "spot drill 2x70 deg", 9.134)] {
         hole_op(&mut c, op, tool, json!({ "cycle": { "spot_to": { "mouth": 3.0 } } }));
         c.ok("generate", json!({ "name": op }));
         let nc = dir.join(format!("{op}.nc"));
