@@ -17,10 +17,22 @@ use crate::viewport::View3D;
 use super::shell::VIEW3D_FORMAT;
 use super::world;
 
-/// The window line when the device cannot composite the cut stock (#9589).
-/// The uncut sheet stays. The same sentence as a failed prepare, said once.
-pub(crate) fn say_sheet_stands(state: &mut State, err: &str) {
-    state.say_once(&format!("the cut stock cannot be drawn, the uncut stock shows: {err}"));
+pub(crate) use super::sheet_stand::say_sheet_stands;
+
+/// The eye, once: stored, or refused by name onto the lasting notice (#9589).
+pub(crate) fn land_stock_eye(
+    state: &mut State,
+    stock_eye: &mut Option<StockEye>,
+    landed: Option<Result<StockEye, String>>,
+) {
+    match landed {
+        Some(Ok(eye)) => *stock_eye = Some(eye),
+        Some(Err(err)) => {
+            diag_warn!("stock eye: {err} - the deviate sheet stands in");
+            say_sheet_stands(state, &err);
+        }
+        None => {}
+    }
 }
 
 /// Re-upload only what actually changed (the imgui shell's digest gate).
@@ -190,7 +202,11 @@ pub(crate) fn encode(
                 angle: v.angle,
             }),
         ) {
-            Ok(t) => traced = t,
+            Ok(t) => {
+                traced = t;
+                // The device drew this frame. A notice from an earlier refusal goes.
+                state.sheet_stand.clear();
+            }
             Err(err) => say_sheet_stands(state, &err),
         }
         // #3336: the eye took the layer frame but marches it on the CPU,

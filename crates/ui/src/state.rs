@@ -1320,6 +1320,15 @@ pub struct State {
     /// #8281: the last anchored origin a command carried, as a toast that
     /// stays until closed (the status line's note is replaced at the next write).
     pub origin_notice: crate::origin_notice::OriginNotice,
+    /// #9589: the cut stock cannot be drawn on this device. The status
+    /// line is replaced by the next command; this sentence stays on its
+    /// own toast while the simulation shows the uncut stock. Empty when
+    /// the device can draw.
+    pub sheet_stand: String,
+    /// #9589: the browser shell sets this before the stock eye is built,
+    /// so the lasting sentence names the desktop program. Native shells
+    /// leave it false: the user is already in the desktop program.
+    pub stock_notice_browser: bool,
     /// #157, #2262: the Debug info panel is in the dock (docked or
     /// floating). Mirrored from the dock each frame by `Workspace::settle`;
     /// view state - never a command.

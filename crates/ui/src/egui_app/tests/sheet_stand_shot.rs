@@ -38,12 +38,14 @@ fn render_sheet_stand_status_9589() {
         .expect("save the before picture");
 
     let err = "the device binds no storage buffers to a fragment shader";
-    let sentence = format!("the cut stock cannot be drawn, the uncut stock shows: {err}");
+    h.state_mut().state.stock_notice_browser = true;
     crate::egui_app::view_pass::say_sheet_stands(&mut h.state_mut().state, err);
-    let shown = h.state().state.status.clone();
-    assert!(shown.contains(&sentence), "{shown}");
+    let sentence = h.state().state.sheet_stand.clone();
+    assert!(sentence.contains("Use the desktop program to examine the cut stock."), "{sentence}");
+    *h.state_mut().state.status = "regenerated 3 operation(s)".to_owned();
+    h.state_mut().state.sim = Some(crate::state::Sim::new());
     h.run_steps(2);
-    assert!(shows(&h, &shown), "the window paints the notice: {shown}");
+    assert!(shows(&h, &sentence), "the window paints the notice: {sentence}");
     h.render()
         .expect("render the window")
         .save(out.join("after-sentence.png"))
