@@ -4289,7 +4289,7 @@ fn radial_detect_fills_the_cross_list_on_a_millturn() {
     let mt = dir.join("mt.mch");
     std::fs::write(
         &mt,
-        r#"{"general":{"model":"TurretBench","kind":"mill-turn"},"kinematics":{"default":{"units":{"length":"mm"},"parts":[]}}}"#,
+        r#"{"general":{"model":"TurretBench","kind":"mill-turn"},"kinematics":{"default":{"units":{"length":"mm"},"parts":[{"type":"linear","name":"X"},{"type":"linear","name":"Y"},{"type":"linear","name":"Z"},{"type":"rotary","name":"C","axis":[0,0,1]}]}}}"#,
     )
     .expect("write machine file");
 

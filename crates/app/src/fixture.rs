@@ -343,8 +343,8 @@ fn axis_unit(a: &crate::machine::AxisLimits) -> Option<[f64; 3]> {
 /// line of the spindle C (`verify::c_steel`), and it stands no leaning pose upright, so it
 /// acquits nothing. With no machine mounted, [`rotary_axis_of`].
 ///
-/// Limit (#9778): `None` is not the pose of the machine where a table turns about a different
-/// line in the same move (a B table under an A head, at B180). That is not judged here.
+/// A table that turns about a different line in the same move (a B table under an A head, at
+/// B180) is not read here: the post gate takes such steel to `fixture_table_head` (#9778).
 #[must_use]
 pub fn fixed_rotary_axis_of(
     world: &World,

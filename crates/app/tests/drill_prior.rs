@@ -43,6 +43,9 @@ mod low_hop_stack_8959;
 #[path = "drill_prior/leaning_link_9056.rs"]
 mod leaning_link_9056;
 
+#[path = "drill_prior/half_turn_9729.rs"]
+mod half_turn_9729;
+
 #[path = "drill_prior/slot_stack_9000.rs"]
 mod slot_stack_9000;
 #[path = "drill_prior/declared_over_9073.rs"]
