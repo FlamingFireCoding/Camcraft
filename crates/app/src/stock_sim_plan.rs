@@ -8,6 +8,7 @@ use super::*;
 
 /// One operation of the program, resolved for the sim: its cached
 /// moves and the atom its tool sweeps.
+#[derive(Clone)]
 pub(crate) struct Planned {
     /// The operation's name - the sim timeline's key for it.
     pub name: String,
@@ -64,6 +65,7 @@ pub(crate) struct Planned {
 }
 
 /// An undercut op's cut, for the field eye ([`Planned::undercut`]).
+#[derive(Clone)]
 pub(crate) struct UndercutPlan {
     pub cutter: camcraft_tools::undercut::Undercut,
     /// The neck's length above the head, mm.
@@ -116,6 +118,16 @@ pub(crate) fn taper_tip(tool: &crate::tools::Tool) -> Result<Option<(bool, f64)>
 /// - the one plan both the column verdict and the field eye walk.
 pub(crate) fn plan_program(world: &flecs_ecs::prelude::World) -> Result<Vec<Planned>, String> {
     plan_ops(world, &crate::posting::program_ops(world)?)
+}
+
+/// [`plan_program`] without the operations that a pattern folder cuts at its
+/// other copies only (#9101): what a setup takes over still has that material.
+/// The verdict keeps them in its plan, because it judges their gouges.
+pub(crate) fn plan_left_standing(world: &flecs_ecs::prelude::World) -> Result<Vec<Planned>, String> {
+    let off = crate::pattern_folder::off_their_place(world, None);
+    let mut planned = plan_program(world)?;
+    planned.retain(|p| !off.contains(&p.name));
+    Ok(planned)
 }
 
 /// The playback's plan (#2280): [`plan_program`] up to the first op
@@ -373,6 +385,10 @@ pub(crate) fn pilot_pass(face: &mut Planned, pr: f64, len: f64) -> Planned {
         insert_bores: Vec::new(),
     }
 }
+
+#[path = "stock_sim_plan_placed.rs"]
+mod placed;
+pub(crate) use placed::{active_folder_of, plan_placed_ops, MOST_PLACED_COPIES, MOST_PLACED_MOVES};
 
 #[cfg(test)]
 #[path = "stock_sim_plan_tests.rs"]

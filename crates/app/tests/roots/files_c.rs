@@ -23,6 +23,8 @@ mod f0_carried_engine_agreement;
 mod f0_carried_fixture_guards;
 #[path = "../carried_fixture_mesh_error.rs"]
 mod f0_carried_fixture_mesh_error;
+#[path = "../carried_fixture_mesh_judged_post_files.rs"]
+mod f0_carried_fixture_mesh_judged_post_files;
 #[path = "../carried_fixture_mesh_judged_warning.rs"]
 mod f0_carried_fixture_mesh_judged_warning;
 #[path = "../carried_fixture_mesh_open_stock.rs"]
@@ -129,6 +131,8 @@ mod f0_contour_start_point;
 mod f0_contour_stock_run;
 #[path = "../contour_tab_positions.rs"]
 mod f0_contour_tab_positions;
+#[path = "../contour_tab_lift_last.rs"]
+mod f0_contour_tab_lift_last;
 #[path = "../contour_whole_step.rs"]
 mod f0_contour_whole_step;
 #[path = "../control_comp.rs"]

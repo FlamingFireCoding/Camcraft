@@ -17,7 +17,7 @@ repository, a small STEP model. Any STEP part of your own works the same.
 
 All recipes start the same way: **File > Import model…** to import the part, {{ <icon name="tree-stock" /> }} **Stock** to
 describe the block, {{ <icon name="tree-wcs" /> }} **Origin** to place the work offset, {{ <icon name="tools" /> }} **Tools** >
-**New tool…** to make the cutters
+**New...** > **New tool…** to make the cutters
 ([First run](@/guide/getting-started/first-run.md)).
 
 ## Face the stock top
@@ -26,7 +26,7 @@ describe the block, {{ <icon name="tree-wcs" /> }} **Origin** to place the work 
    page and click **Use this stock**, or change it: with **Around the
    model** the block follows the part, and **Add top** gives the extra
    material you want faced off. A value applies when you leave its field.
-2. Make a flat or face mill under **Tools** > **New tool…**, larger than the
+2. Make a flat or face mill under **Tools** > **New...** > **New tool…**, larger than the
    pass width you want.
 3. Add **Face** on the **2D** tab. It cuts from the stock top down to the
    top of the part, in steps. To change this, use **Cut Z** and, under
@@ -40,13 +40,13 @@ More: [Operations](@/guide/operations/_index.md).
 
 1. Set up the first side as above: **Face**, then **Contour** around the
    outside, leaving the stock you want to keep for the final pass.
-2. Setup > **Setups** > **New setup**, with **Carry stock and WCS over**
-   ticked. The new setup starts from a copy of the first one's stock and
+2. In the menu of the setup, click **New setup with this stock and work
+   zero**. The new setup starts from a copy of the first one's stock and
    work offset.
 3. Re-place the stock and work offset to describe the flipped block (the
-   setup's Settings page has the alignment, including flips such as
+   Work zero group has the alignment under Advanced, including flips such as
    **Flip over X**).
-4. On the new setup's Settings page, set the stock source to what the first
+4. In the new setup's Stock group, set the stock source to what the first
    setup leaves behind, so verification sees the faced and profiled block.
 5. Add **Face** to the final thickness. **Generate**, **Simulate**.
 6. **Post** writes the program for each setup. CamCraft refuses a carried

@@ -31,7 +31,7 @@ pub(in crate::egui_app) fn enabled(c: Cmd, state: &State) -> bool {
         return false;
     }
     match c {
-        Cmd::Undo => state.history.can_undo(),
+        Cmd::Undo => state.history.can_undo() || state.can_undo_discard(),
         Cmd::Redo => state.history.can_redo(),
         Cmd::Run => state.selected_operation().is_some(),
         Cmd::RegenerateStale => state.gen_jobs.counts.stale != 0,
@@ -185,7 +185,20 @@ pub(in crate::egui_app) fn follow_gate(c: Cmd, state: &mut State) {
     let Some(why) = gate_note(c, state) else { return };
     match gate_route(c, state) {
         Some(GateRoute::Tools) => {
-            actions::target(state, UiTarget::Tool(String::new()));
+            // Flow v2 slice 38 (#7636): the library opens for the operation;
+            // "Use for" adds the tool and the operation. Without stock the
+            // operation cannot be made yet, so it opens plainly.
+            match c {
+                // The library is the answer, not an error: say what to do in it.
+                Cmd::Create(i) if has_stock(state) => {
+                    let kind = camcraft_app::operation::KindInfo::ALL.get(i).map_or("operation", |k| k.label);
+                    *state.status = format!("Choose a tool for the new {kind} - opened the tool library");
+                    // Last: an open editor that cannot be left says its own reason.
+                    state.choose_tool_for(crate::state::ToolUse::New(i));
+                    return;
+                }
+                _ => actions::target(state, UiTarget::Tool(String::new())),
+            }
             *state.status = format!("{why} - opened the tool library");
         }
         Some(GateRoute::Stock) => {

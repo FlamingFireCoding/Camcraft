@@ -131,10 +131,10 @@ a nonzero allowance. A library with only zero allowances uses version 1.
 
 **For:** removing the stock above the part, usually the first operation. A new
 Face cuts from the stock top down to the top of the part, in steps.
-On the **Geometry** tab the Start point and the Exit point groups each have a
-**Pick** button: a click on the part or the stock writes the point, and the
-generator snaps it to a corner of the face. The pick is armed on that tab
-only.
+The start and the exit are **Automatic**. In the open **Geometry** group,
+**Pick start** or **Pick exit** and a click on the part or the stock write
+the point; the generator snaps it to a corner of the face. **Type X Y**
+starts from the automatic corner.
 Choose it over a pocket when the area to clear is the whole stock top, not
 a region inside the part.
 
@@ -227,8 +227,8 @@ row (**Clearance**, **Retract**, **Top**, **Bottom**) shows its result under
 it as the Z in the setup's work offset; where no work offset Z can be
 claimed (a turned, flipped or part-in-spindle WCS), it shows the world Z
 and says why. **Generate**, **Apply** and **Close** are at the foot of the
-page; **Rename**, **Clear toolpath** and **Delete operation** are in its
-more menu.
+page; **Rename**, **Clear toolpath**, **Discard edits** and **Delete
+operation** are in its more menu.
 
 **Finish in this operation** (Passes group) cuts a finish sequence after the
 rough pass. Off, the operation has no finish record. On, it starts from a
@@ -248,7 +248,7 @@ passes remove on top of **Stock to leave** `S`), **Finishing passes** (`N`)
   `0.10` mm larger (`0.40, 0.25, 0.10, 0.10`) and `0.10` mm of stock to
   leave remains; the finishing allowance `A` is the material between the
   rough band and `S`, not the final stock.
-- **Finish feed:** **Override finish feed** (Tool and cutting data group)
+- **Finish feed:** **Override finish feed** (Tool group)
   copies the current **Feed** into **Finish feed** when enabled, and then
   holds it independent of later **Feed** edits; clearing it makes the
   finishing and spring passes inherit **Feed** again. The override stays
@@ -964,9 +964,9 @@ between them. The choice changes only the start side and the ring order:
 Each cut of the full tool width is named on the path. Read these notes
 before you post.
 
-**Start point and Exit point** (Lead in / Lead out tab) set where each
-level enters and leaves. Type model X and Y, or click **Pick start** or
-**Pick exit** and then click the viewport.
+**Start** and **Exit** (Entry and exit group) set where each
+level enters and leaves. Click **Type X Y** and type model X and Y, or click
+**Pick start** or **Pick exit** and then click the viewport.
 
 - The first ring of each level starts at its point nearest the start
   point. A plunge, a helix or a ramp goes down there. An Arc entry goes
@@ -1451,6 +1451,40 @@ flute must cover the deepest cut.
 
 **Picks:** closed outlines. The V-bit cuts inside them.
 
+With a whole model as the source, the V-bit cuts inside the outline that the
+model has at Top Z. Use a model of only the letters for this, with each hole
+of a letter (as in an O) open to the bottom of the model. A part that has
+the letters engraved in it, or that has a lower flat face beside the outline,
+is refused: the carve would cut its finished top face. Pick the edges of the
+engraving instead.
+
+With the stock as the source, the V-bit cuts inside the outline of the stock.
+A stock that holds such a part is refused too, when the carve goes deep enough
+to reach the part. The same is true for a part with a sloped or a round face
+above Bottom. The message names the part. To carve only the stock above the
+part, set Bottom above the part.
+
+A pick on the stock, for example its top face, follows the same rule when the
+picked area covers the top face of such a part, also of a picked part beside
+the stock. The edges of the engraving, and
+the ground round raised letters, are carved. Set Bottom to the floor of the
+engraving, or to the ground: a deeper Bottom is refused. The V-bit must also
+follow the walls of the engraving. When a wall is flatter than the flank of the
+V-bit, or when a steep face stands in the picked recess, the V-Carve is refused
+and the message gives the depth of the cut. A V-bit with a wider angle can
+follow a flatter wall. Where two walls meet at a corner of the part that points
+into the engraving, they must be steeper than the flank. Set Top to the height
+of the part beside the picked outline: when the part is higher than Top there, the flank of the V-bit cuts it,
+and the V-Carve is refused.
+
+The mesh of the model, or of a part in the stock, must show which side of it
+is outside. A body with facets that are wound both ways, or with an open
+shell, is refused, because an engraving in it can be missed. A gap in the mesh
+that is wider than 0.005 mm makes an open shell. A model with a closed hollow
+space over Bottom is refused too. Repair the mesh or export the model
+again, or pick the edges of the engraving. The same is true for a pick on the
+stock that covers the top face of such a part.
+
 | Tab | Setting | Default |
 |---|---|---|
 | Heights | Top Z | the model top (the start depth) |
@@ -1474,7 +1508,14 @@ them when they are high.
 chamfer mill (V-bit)"; "the cone of ... has ... mm of flute, short of the
 ... mm maximum depth of this V-Carve"; "floor stepover ... mm leaves bands
 the tool cannot reach (at most ... mm for this carving: ...)"; "V-Carve needs Top of Part Z: set
-the height".
+the height"; "this model has a flat floor ... mm under Top beside that
+outline"; "this model closes a hole of that outline under Top"; "the model
+has a body with facets that are wound both ways", "with an open shell", "with
+an edge that more than two facets share", "with no volume" or "that is wound
+inside-out" (also a closed hollow space over Bottom of Part Z: set Bottom above
+it); "the picked
+recess has a steep finished face that the V-bit cannot follow"; "this part
+stands over Top of Part Z beside the picked area".
 
 ## 2D Chamfer
 
@@ -1725,6 +1766,14 @@ thread's floor ("thread milling cuts only a bore it can see"); a thread
 that reaches into the step, where the narrow bore is less than one pitch
 deep above the thread's floor; and a step that stands inside the thread's
 major diameter, where the mill's teeth would cut it.
+
+**A through hole** is threaded to its exit. The mill runs past the exit by
+the **Break-through** (Heights tab). The default is one pitch, or a quarter
+of the lead for a thread with more than 4 starts, because the lead-in arc
+climbs a quarter of the lead before the thread starts. If you state a shorter
+break-through than that climb, the operation has a note that says how much of
+the hole at its exit has no thread. The mill needs that much free space below
+the part.
 
 **Common refusals:** "thread milling needs at least one hole"; "a thread mill
 needs a positive pitch to time its helix against"; "infeed must sit between

@@ -4,6 +4,7 @@
 use camcraft_app::operation;
 
 use crate::actions;
+use crate::op_draft::Mode;
 use crate::state::{Sim, State, UiTarget};
 
 use super::cmd::{Cmd, MAX_PINS};
@@ -15,6 +16,12 @@ use super::cmd::{Cmd, MAX_PINS};
 /// rule). `Cmd::Paths` stays a direct field flip - view state, not a
 /// command, exactly imgui's run_toggle_paths (ribbon.rs:98).
 pub(in crate::egui_app) fn run_cmd(c: Cmd, state: &mut State) {
+    // A number that is typed is on the screen and not in the draft: the field
+    // ends first, and the command runs in the frame after (like the held
+    // commands of the queue).
+    if c.reads_the_page() && state.hold_for_typing(move |s| run_cmd(c, s)) {
+        return;
+    }
     match c {
         Cmd::New => actions::new_document(state),
         // The recent files are submenus of the File menu (recent_drop.rs).
@@ -24,15 +31,14 @@ pub(in crate::egui_app) fn run_cmd(c: Cmd, state: &mut State) {
         Cmd::SaveAs => actions::save_project_as(state),
         Cmd::Post => actions::post_program(state),
         Cmd::Setups => {
-            // A document without a setup: the page that makes the first one.
-            let page = camcraft_app::setup::active(&state.world).map_or(UiTarget::Setups, |name| UiTarget::SetupNode(name, crate::state::SetupPage::Settings));
-            actions::target(state, page);
+            // A document that names no setup has a page too (`""`).
+            let active = camcraft_app::setup::active(&state.world).unwrap_or_default();
+            actions::target(state, UiTarget::SetupNode(active, crate::state::SetupPage::Settings));
         }
         // The setup's row, and the setup itself, as a click in the Browser does.
         Cmd::Activate(n) => {
             if let Some(name) = super::cmd::setup_named(state, n) {
-                actions::target(state, UiTarget::SetupNode(name.clone(), crate::state::SetupPage::Settings));
-                state.pending.push_back(crate::state::CommandKind::ActivateSetup(Some(name)));
+                state.show_in(&name, UiTarget::SetupNode(name.clone(), crate::state::SetupPage::Settings));
             }
         }
         Cmd::Stock => actions::target(state, UiTarget::Stock),
@@ -52,13 +58,20 @@ pub(in crate::egui_app) fn run_cmd(c: Cmd, state: &mut State) {
             // View state, like Paths: the cell arms or disarms the
             // transport. The playhead inside is immediate-mode by
             // AGENTS.md's explicit exemption - no command to route.
-            state.sim = if state.sim.is_some() { None } else { Some(Sim::new()) };
+            // The edits of the page first, and their new path (10.1).
+            if state.sim.is_some() {
+                state.sim = None;
+            } else if state.page_before_mode(Mode::Simulate) {
+                state.sim = Some(Sim::new());
+            }
         }
         Cmd::Deviate => {
             // View state like Simulate, with one difference the actions
             // layer holds: arming RUNS the program sim (a world read,
             // never a world write), so the effect lives in actions.
-            actions::toggle_deviate(state);
+            if state.program_sim.is_some() || state.page_before_mode(Mode::Deviate) {
+                actions::toggle_deviate(state);
+            }
         }
         // Immediate-mode view state (the Paths law): which list stands
         // open is a frame fact, not a document fact - nothing to undo,

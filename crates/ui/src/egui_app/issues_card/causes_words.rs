@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use camcraft_app::model;
 use camcraft_app::units::{self, Unit};
-use camcraft_app::verify::{EnvelopeOver, FallbackCause, FixturePart, Warning};
+use camcraft_app::verify::{self, EnvelopeOver, FallbackCause, FixturePart, Warning};
 use camcraft_app::world::{Entity, World};
 
 use super::{CLEARANCE_FIELD, STEPDOWN_FIELD, TOOL_FIELD};
@@ -132,6 +132,8 @@ const WIDE_OUT: &str = "give the tool a neck, or clear the stock wider first";
 /// Beside the finished part no wider channel helps.
 const PART_OUT: &str = "give the tool a neck, or use longer flutes";
 const HOLDER_OUT: &str = "use a longer tool, or cut less deep";
+/// #9729: on a rapid that turns the axis by 180 degrees or more.
+const TURN_OUT: &str = "raise the clearance height: the check reads both ways round of the turn";
 /// The kind of the note that the cut is deeper than the flutes. It is a normal
 /// way to work (owner, 21 Dec): never a cause, never the lead of a row.
 pub(super) const FLUTES: &str = "flute short";
@@ -212,6 +214,13 @@ const fn into(part: bool) -> &'static str {
     if part { "the part" } else { "uncut stock" }
 }
 
+/// The words of a tool body in stock on a rapid that a machine can turn either way round
+/// (#9729): a cause of its own, because its way out is the clearance and not the tool.
+pub(super) fn said_on_a_turn(tool: &Named) -> Said {
+    let said = say("shank stock", format!("{} goes into uncut stock on a turn of 180 degrees or more", tool.body(None)), TURN_OUT, CLEARANCE);
+    Said { apart: "turn".to_owned(), ..said }
+}
+
 /// The words of one finding. `more`: other findings of the same cause have
 /// smaller numbers. Exhaustive on purpose: a new finding does not
 /// compile until it says its cause in shop words.
@@ -252,10 +261,13 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
         Warning::FirstTraverseLow { fixture, height_mm, top_mm, tilted, .. } => {
             let what = if *fixture { "fixture" } else { "stock" };
             let along = if *tilted { " (along the tool axis)" } else { "" };
+            // #9272: on the top, the same height again is no remedy.
+            let on = verify::is_on_top(*height_mm, *top_mm);
+            let (place, clear) = if on { ("on", *top_mm + verify::STEP_OVER_TOP) } else { ("under", *top_mm) };
             say(
                 if *fixture { "first fixture" } else { "first stock" },
-                format!("the first rapid comes in at {}, under the {what} top at {}{along}", length(*height_mm, u), length(*top_mm, u)),
-                format!("raise the clearance height to {} or over", at_least(*top_mm, u)),
+                format!("the first rapid comes in at {}, {place} the {what} top at {}{along}", length(*height_mm, u), length(*top_mm, u)),
+                format!("raise the clearance height to {} or over", at_least(clear, u)),
                 CLEARANCE,
             )
         }
@@ -306,7 +318,7 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
         Warning::CenterCutPlunge { .. } => say(
             "centre cut",
             "a tool that does not cut at its centre plunges into the stock",
-            "use a ramp or a helix entry, or a centre-cutting tool",
+            "use a centre-cutting tool, or a pre-drilled hole",
             tool_field,
         ),
         Warning::UndercutLift { .. } => say("undercut", "the undercut cutter moves up or down inside the material", "it must go in and out sideways", None),
@@ -364,6 +376,10 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
         Warning::PlungeNotJudged { .. } => say("plunge unjudged", "a feed down into stock was not judged", "", None),
         Warning::PlungeIntoStock { .. } => say("plunge stock", "the tool plunges into uncut stock where a pass starts", "", None),
         Warning::EngagementExceeded { .. } => say("engagement", "a clean-up pass takes a wider cut than the limit", "reduce the optimal load", None),
+        // #9123: advisory, the picked face is the user's choice.
+        Warning::CarvesRoundRecess { .. } => {
+            say("carve round", "the V-Carve goes round a shape that is lower than the picked face", "pick the edges of the shape to carve it", None)
+        }
         Warning::RestMaterialLeft { .. } => say("rest left", "some rest material is left for a finishing pass", "", None),
     }
 }

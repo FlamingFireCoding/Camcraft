@@ -17,6 +17,10 @@ mod row_name;
 mod form;
 // #6888: the Auto row over the app's one seed law (split from `form`).
 mod auto_row;
+// The compact card of the operation pages.
+mod card;
+pub use card::{card, in_card, number_layout, number_size};
+pub use kit_row::end_rows;
 mod kit_row;
 // #5962 slice 2: the seam's fields fill a kit row's control column.
 mod kit_fill;
@@ -31,6 +35,8 @@ mod kit_icons;
 mod kit_text;
 // #2516: Tab, Shift+Tab and Enter over the pane's value fields.
 pub mod field_ring;
+// Flow design 2.7: the mark on the field that fixes an issue.
+pub(crate) mod field_mark;
 // #6443: the command search's find-a-field request.
 pub(crate) mod field_find;
 // #1122: the page status banner and the action bar (split from `form`).
@@ -40,7 +46,7 @@ pub(crate) use form::*;
 pub(crate) use auto_row::*;
 pub(crate) use status::*;
 pub(crate) use row_name::*;
-pub(crate) use kit_fill::field_width;
+pub(crate) use kit_fill::{dropdown, field_width};
 #[cfg(test)]
 pub(crate) use kit_fill::book_len as fill_book_len;
 pub(crate) use segments::{Look, Seg, choice_line, choice_primary, kit_segments};

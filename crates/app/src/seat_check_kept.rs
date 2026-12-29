@@ -4,7 +4,8 @@
 //!
 //! - **Keyed by everything the check reads**: each setup with its stock and the
 //!   kind of its machine, each operation of the program with its paths and its
-//!   status, each model with its place, its part or fixture record, how exact it
+//!   status, the ones that a pattern folder cuts at its other copies only (#9101),
+//!   each model with its place, its part or fixture record, how exact it
 //!   is, and its very mesh. An operation with no path is in the key as such.
 //! - **One state only**: the last one.
 
@@ -14,7 +15,7 @@ use std::hash::Hasher;
 use flecs_ecs::core::EntityViewGet;
 use flecs_ecs::prelude::World;
 
-use super::{Finding, of_setup};
+use super::{Finding, of_setup, own};
 use crate::held_stock::{self, Meshes};
 use crate::{active_program, fixture, model, operation, part_in_spindle, setup};
 
@@ -77,6 +78,9 @@ fn sum(world: &World) -> Option<u64> {
         let sigs = e.entity_view(world).try_get::<&crate::schema::Toolpath>(|t| (t.path_sig(), t.pose_sig()));
         h.write(format!("{n:?} {op:?} {tool:?} {sigs:?} {:?}", operation::status_of(world, &e)).as_bytes());
     }
+    // In a fixed order: the names come from a hash set.
+    let off: std::collections::BTreeSet<String> = crate::pattern_folder::off_their_place(world, None).into_iter().collect();
+    h.write(format!("{off:?}").as_bytes());
     for (n, e) in model::model_entities(world) {
         let part = crate::setup_align::is_part(world, &e);
         // How exact its mesh is decides if the mesh judges it.
@@ -89,9 +93,15 @@ fn sum(world: &World) -> Option<u64> {
 /// Every setup, judged now.
 fn all(world: &World) -> Vec<Finding> {
     let mut out = Vec::new();
-    for name in setup::names(world) {
-        if let Some((_, from)) = held_stock::taken(world, Some(&name)) {
-            of_setup(world, name, from, &mut out);
+    let names = setup::names(world);
+    if names.is_empty() {
+        // A document that declares no setup still has a stock and fixtures (#8378).
+        own::of_setup(world, None, &mut out);
+    }
+    for name in names {
+        match held_stock::taken(world, Some(&name)) {
+            Some((_, from)) => of_setup(world, name, from, &mut out),
+            None => own::of_setup(world, Some(&name), &mut out),
         }
     }
     out

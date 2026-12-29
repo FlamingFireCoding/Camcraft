@@ -717,23 +717,12 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
     super::part_in_spindle_wire::check(&file)?;
     // #1862: every DXF profile is read and chained before any world write.
     let mut sketches = super::sketch_dto::read_all(&file.entities)?;
-    let keys: std::collections::HashSet<&str> = file.entities.iter()
-        .filter(|e| e.kind == Some(EntityKind::Operation))
-        .map(|e| e.name.as_str()).collect();
-    let mut labels = std::collections::HashSet::new();
-    for dto in &file.entities {
-        if let Some(op) = &dto.operation {
-            let label = op.label.as_deref().unwrap_or(&dto.name);
-            if !labels.insert(label) || (label != dto.name && keys.contains(label)) {
-                return Err(corrupt(format!("operation label '{label}' conflicts with another operation")));
-            }
-        }
-    }
+    notes.extend(super::row_labels::settle(&mut file.entities)); // #8984
     // #4779: after the kind-specific name checks, so theirs speak first.
     super::row_checks::check(&file.entities)?;
-    // #813: a machine embedded before #804 may hold a table A the
-    // index-swing clause cannot judge; say so by name.
+    // By name: a table A the index-swing clause cannot judge (#813), a spindle with no limit (#9770).
     notes.extend(super::swing_note::notes(&file));
+    notes.extend(super::spindle_limit_note::notes(&file));
     if let Some(r) = file.machine.as_ref().and_then(|m| crate::machine::tooling_refusal(&m.machine)) {
         return Err(corrupt(format!("machine definition {r}")));
     }
@@ -851,6 +840,7 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
                 if let Some(f) = dto.flip {
                     crate::setup_wcs_flip::set(world, &entity, [f.x, f.y, f.z]);
                 }
+                super::wcs_stock_anchor_dto::apply(world, &entity, dto.stock_anchor.as_ref());
             }
             EntityKind::Entry => super::program_entry_dto::apply(world, &entity, dto.entry)?,
             EntityKind::Pattern => super::pattern_dto::apply(world, &entity, dto.pattern)?,
@@ -898,7 +888,8 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
                 let odto = dto
                     .operation
                     .ok_or_else(|| corrupt("operation entity without a definition"))?;
-                let decoded_cache = super::cache_codec::decode_cache(&odto, &dto.name)?;
+                let (loaded_cache, stamp) =
+                    super::cache_load::load_for_op(&odto, &dto.name, &mut notes)?;
                 let src = match &odto.src {
                     SrcDto::Stock => SrcRef::Stock,
                     SrcDto::Entity { name } => SrcRef::Entity(name.clone()),
@@ -910,7 +901,7 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
                     tool: odto.tool,
                     src,
                     params: odto.params.to_params(),
-                    stamp: odto.stamp.map(GenStamp),
+                    stamp,
                     setup: odto.setup,
                     area: odto.area.to_controls(),
                     coolant: odto.coolant,
@@ -930,14 +921,14 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
                         setup_work_offset_probe: odto.setup_work_offset_probe,
                     });
                 }
-                if let Some(cache) = decoded_cache {
-                    entity.entity_view(world).set(cache.to_cache());
+                if let Some(cache) = loaded_cache {
+                    entity.entity_view(world).set(cache);
                 }
                 // #4480: the record of a failed generation.
                 if let Some(f) = &odto.failure {
                     entity.entity_view(world).set(f.to_failure(&dto.name)?);
                 }
-                // #7729: the probe measurements imported from a controller log.
+                crate::open_feeds::set(world, &entity, odto.open_feeds.unwrap_or_default());
                 if let Some(pr) = &odto.probe_results {
                     entity.entity_view(world).set(pr.to_results(&dto.name)?);
                 }

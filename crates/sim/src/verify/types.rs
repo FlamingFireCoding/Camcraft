@@ -106,6 +106,11 @@ pub struct VerifyContext<'a> {
     /// The stock prism footprint; pass it when part islands must be
     /// checked too - otherwise the region stands in for it.
     pub stock: Option<&'a Region>,
+    /// The footprint of the stock where `stock` is `None` and `region` may
+    /// be less than it: a Slot off the stock has its own channel for a
+    /// region, and material stands beside it (#9000). Law (c5) alone reads
+    /// it ([`super::wide_reach`]); `None` leaves `region` in its place.
+    pub stock_outline: Option<&'a Region>,
     /// The mesh a model-driven op cuts to (M2.1's 3-D pocket): the cut
     /// target changes with depth, so the static region cannot be the
     /// whole law. Given, the gouge law checks each move against the
@@ -266,6 +271,19 @@ pub struct VerifyContext<'a> {
     /// is a closed shell. A miss of that reading keeps the hit. Empty
     /// keeps the corner cap, the reading every upright call already had.
     pub cap_solids: &'a [&'a [crate::geometry::Triangle]],
+    /// The stock is a declared box or cylinder, no model (#9289): an outline
+    /// that is a polygon of many sides is then the mesh of a circle, and law
+    /// (d) reads that circle ([`super::RoundStock`]). `false` reads the outline
+    /// alone.
+    pub analytic_stock: bool,
+    /// The declared round stock as a bar in the frame of the path (#9335): law
+    /// (d) reads it where the outline is no [`super::RoundStock`]. `None` reads
+    /// the outline alone.
+    pub round_bar: Option<super::RoundBar>,
+    /// The facets of the raw stock, in the path's frame (#9360): law (d) reads
+    /// their metal where [`Self::stock`], joined from slices, has none. `None`
+    /// reads the outline alone.
+    pub stock_facets: Option<&'a [crate::geometry::Triangle]>,
 }
 
 /// The inert tool of [`VerifyContext::default`].
@@ -289,6 +307,7 @@ impl Default for VerifyContext<'_> {
         VerifyContext {
             region: &NO_REGION,
             stock: None,
+            stock_outline: None,
             model: None,
             stock_model: None,
             finish_scope: None,
@@ -317,6 +336,9 @@ impl Default for VerifyContext<'_> {
             level_stepdown: None,
             thin_stock: None,
             cap_solids: &[],
+            analytic_stock: false,
+            round_bar: None,
+            stock_facets: None,
         }
     }
 }

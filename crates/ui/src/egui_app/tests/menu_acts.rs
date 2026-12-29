@@ -67,6 +67,16 @@ pub(super) fn click_off_ribbon(h: &mut H, label: &str) {
     }
 }
 
+/// Take the row `choice` of the dropdown that shows `now`.
+pub(super) fn choose(h: &mut H, now: &str, choice: &str) {
+    h.get_by(|n| n.role() == Role::ComboBox && n.value().as_deref() == Some(now)).scroll_to_me();
+    h.run_steps(3);
+    h.get_by(|n| n.role() == Role::ComboBox && n.value().as_deref() == Some(now)).click();
+    h.run_steps(3);
+    click_off_ribbon(h, choice);
+    h.run_steps(3);
+}
+
 /// Open the flyout `via` of the bar menu `title`, and wait for its row `row`
 /// of `role`.
 pub(super) fn open_flyout(h: &mut H, title: &str, via: &str, (role, row): (Role, &str)) {
@@ -121,4 +131,35 @@ fn the_help_button_user_guide_row_opens_the_guide() {
         h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(open) if open.url == panes::HELP_URL))
     };
     assert!(run_until(&mut h, opened), "Help > User guide opens {}", panes::HELP_URL);
+}
+
+/// The File popup closes when Help opens.
+#[test]
+fn opening_help_closes_the_file_popup() {
+    let mut h = shell_harness();
+    h.run();
+    let before_quit = tops(&h, Role::Button, "Quit");
+    let before_tips = tops(&h, Role::Button, "Tips");
+    h.get_by_role_and_label(Role::Button, panes::FILE_MENU).click();
+    assert!(
+        run_until(&mut h, |h| tops(h, Role::Button, "Quit")
+            .iter()
+            .any(|top| !before_quit.contains(top))),
+        "File opens"
+    );
+    h.get_by_role_and_label(Role::Button, panes::HELP).click();
+    assert!(
+        run_until(&mut h, |h| tops(h, Role::Button, "Tips")
+            .iter()
+            .any(|top| !before_tips.contains(top))),
+        "Help opens"
+    );
+    assert_eq!(tops(&h, Role::Button, "Quit"), before_quit, "File closes");
+}
+
+/// The control `label`, scrolled into the pane first.
+pub(super) fn scrolled<'h>(h: &'h mut H, label: &'h str) -> egui_kittest::Node<'h> {
+    h.get_by_label(label).scroll_to_me();
+    h.run_steps(4);
+    h.get_by_label(label)
 }
