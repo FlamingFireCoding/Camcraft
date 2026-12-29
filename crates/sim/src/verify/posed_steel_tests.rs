@@ -11,7 +11,7 @@ use crate::cl::{angles_to_axis, axis_to_angles, Move};
 
 /// A r 15 holder whose bottom stands 30 mm over the tip (the #938
 /// fixture): flute 0..10 and shank 10..30 at r 3, holder 30..60.
-pub(super) fn wide_holder() -> ToolGeom {
+fn wide_holder() -> ToolGeom {
     ToolGeom {
         radius: 3.0,
         nose_radius: 0.0,
@@ -42,7 +42,7 @@ fn over_the_clamp(deg: f64, x0: f64) -> Option<FixturePart> {
     let clamp = [FixtureBox { min: Point3::new(x0, -8.0, -10.0), max: Point3::new(14.0, 8.0, 29.5) }];
     let path = Toolpath::new(vec![feed(Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0), lean(deg))]);
     let tool = wide_holder();
-    posed_hits(&path, &tool, &HolderStack::cylinder(&tool), &clamp, None, 0.01, false, Default::default())[0]
+    posed_hits(&path, &tool, &HolderStack::cylinder(&tool), &clamp, None, 0.01, false)[0]
 }
 
 /// The lean at which the holder's bottom face first touches the clamp's
@@ -109,7 +109,7 @@ fn a_fixed_clamp_under_the_stood_up_holder_is_clear_at_any_lean() {
         let r = deg.to_radians();
         let path = Toolpath::new(vec![feed(Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0), [0.0, r.sin(), r.cos()])]);
         let clamp = [FixtureBox { min: Point3::new(-4.0, 6.0, -10.0), max: Point3::new(4.0, 14.0, top) }];
-        sweep(&path, &tool, &HolderStack::cylinder(&tool), &clamp, None, 0.01, false, Some(&ax), Default::default())[0]
+        sweep(&path, &tool, &HolderStack::cylinder(&tool), &clamp, None, 0.01, false, Some(&ax))[0]
     };
     for deg in [0.01, 1.0, 20.0, -35.0] {
         assert_eq!(read(deg, 29.5), Verdict::Clear, "lean {deg} deg");
@@ -137,9 +137,9 @@ fn a_b_flip_at_the_pole_of_a_turning_a_does_not_swing_the_housing_into_the_table
             feed(tip, Point3::new(0.1, tip.y, 0.0), above),
         ]);
         let stack = HolderStack::cylinder(&tool);
-        let v = sweep(&path, &tool, &stack, &table, Some((75.0, 250.0)), 0.01, false, Some(&ax), Default::default())[1];
+        let v = sweep(&path, &tool, &stack, &table, Some((75.0, 250.0)), 0.01, false, Some(&ax))[1];
         assert_eq!(v, Verdict::Clear, "machine frame, pose {above:?}");
-        let p = posed_hits(&path, &tool, &stack, &table, Some((75.0, 250.0)), 0.01, false, Default::default())[1];
+        let p = posed_hits(&path, &tool, &stack, &table, Some((75.0, 250.0)), 0.01, false)[1];
         assert_eq!(p, None, "part frame, pose {above:?}");
     }
 }
@@ -162,7 +162,7 @@ fn a_b_seam_under_a_turning_a_does_not_swing_the_stack_into_the_table() {
     let path = Toolpath::new(vec![feed(at(from, 0.0), at(from, 0.0), from), feed(at(from, 0.0), at(to, 0.2), to)]);
     let stack = HolderStack::cylinder(&tool);
     let table = [FixtureBox { min: Point3::new(-500.0, -200.0, -400.0), max: Point3::new(500.0, 200.0, -60.0) }];
-    let short = |boxes: &[FixtureBox]| sweep_on(&path, &tool, &stack, boxes, None, 0.01, false, Some(&ax), Default::default(), true)[1];
+    let short = |boxes: &[FixtureBox]| sweep_on(&path, &tool, &stack, boxes, None, 0.01, false, Some(&ax), true)[1];
     assert_eq!(short(&table), Verdict::Clear);
     // The tip stands 15 mm over the A line in the machine frame, so the
     // holder (30..60 over the tip) spans z 45..75 there.
@@ -171,9 +171,9 @@ fn a_b_seam_under_a_turning_a_does_not_swing_the_stack_into_the_table() {
     // #8085 review: the same move on a machine that posts B as it comes
     // (an A table carrying a B table, the `Letters` nest) turns the B
     // table through B 0: the stack swings down into the machine table.
-    let long = sweep_on(&path, &tool, &stack, &table, None, 0.01, false, Some(&ax), Default::default(), false)[1];
+    let long = sweep_on(&path, &tool, &stack, &table, None, 0.01, false, Some(&ax), false)[1];
     assert!(matches!(long, Verdict::Hit(_)), "the long way through B 0 was not judged: {long:?}");
-    assert_eq!(long, sweep(&path, &tool, &stack, &table, None, 0.01, false, Some(&ax), Default::default())[1], "no machine: the long way");
+    assert_eq!(long, sweep(&path, &tool, &stack, &table, None, 0.01, false, Some(&ax))[1], "no machine: the long way");
 }
 
 /// #8085 review: a 5-axis head (no rotary turns the part) whose poses
@@ -190,7 +190,7 @@ fn a_b_seam_without_an_a_rotary_keeps_the_long_way_and_is_struck() {
     let o = Point3::new(0.0, 0.0, 0.0);
     let path = Toolpath::new(vec![feed(o, o, from), feed(o, Point3::new(0.2, 0.0, 0.0), to)]);
     let over = [FixtureBox { min: Point3::new(-5.0, -20.0, 50.0), max: Point3::new(5.0, 20.0, 60.0) }];
-    let v = sweep(&path, &tool, &HolderStack::cylinder(&tool), &over, None, 0.01, false, None, Default::default());
+    let v = sweep(&path, &tool, &HolderStack::cylinder(&tool), &over, None, 0.01, false, None);
     assert!(matches!(v[1], Verdict::Hit(_)), "the long way through B 0 was not judged: {v:?}");
 }
 
@@ -288,10 +288,10 @@ fn steel_at_any_point_of_the_true_leaning_band_is_struck() {
             if framed {
                 let th = upright_turn(&ax, p).unwrap_or_else(|| panic!("case {case}: pose {p:?} left the rotary's plane"));
                 let at = turn_about(&ax, pt, th);
-                let v = sweep(&path, &tool, &stack, &speck(at), None, 0.01, false, Some(&ax), Default::default())[1];
+                let v = sweep(&path, &tool, &stack, &speck(at), None, 0.01, false, Some(&ax))[1];
                 assert!(matches!(v, Verdict::Hit(_)), "case {case}: machine-frame steel at {at:?} read {v:?}");
             } else {
-                let v = posed_hits(&path, &tool, &stack, &speck(pt), None, 0.01, false, Default::default())[1];
+                let v = posed_hits(&path, &tool, &stack, &speck(pt), None, 0.01, false)[1];
                 assert!(v.is_some(), "case {case}: steel at the band point {pt:?} passed clear");
             }
         }

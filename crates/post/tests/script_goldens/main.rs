@@ -12,6 +12,8 @@ mod script_brother_hs_wire;
 mod script_carvera;
 mod script_centroid_lathe;
 mod script_centroid_mill;
+#[path = "script_centroid/cycle_retract.rs"]
+mod script_centroid_cycle_retract;
 #[path = "script_centroid/dry_run.rs"]
 mod script_centroid_dry_run;
 #[path = "script_centroid/refusals.rs"]
@@ -21,6 +23,7 @@ mod script_centroid_smoothing;
 #[path = "script_centroid/trailing_zeroes.rs"]
 mod script_centroid_trailing_zeroes;
 mod script_doosan_dnm;
+mod script_doosan_puma_lathe;
 mod script_fanuc;
 mod script_fanuc_lathe;
 mod script_fluidnc;
@@ -42,6 +45,7 @@ mod script_sinker_iso;
 mod script_sinker_side;
 mod script_sinumerik;
 mod script_sinumerik_810m;
+mod script_sinumerik_lathe;
 mod script_sodick_ln2w;
 mod script_sodick_wire;
 mod script_tinyg;

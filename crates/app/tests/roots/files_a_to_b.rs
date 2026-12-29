@@ -67,6 +67,8 @@ mod f0_between_setups;
 mod f0_blind_floor;
 #[path = "../blind_slot.rs"]
 mod f0_blind_slot;
+#[path = "../block_in_soft_jaw.rs"]
+mod f0_block_in_soft_jaw;
 #[path = "../bore_core.rs"]
 mod f0_bore_core;
 #[path = "../bore_cycle.rs"]
@@ -79,6 +81,8 @@ mod f0_bore_facet_sagitta;
 mod f0_bore_helical;
 #[path = "../bore_pass_start.rs"]
 mod f0_bore_pass_start;
+#[path = "../bore_stock_over.rs"]
+mod f0_bore_stock_over;
 #[path = "../box_pick.rs"]
 mod f0_box_pick;
 #[path = "../break_through.rs"]

@@ -32,14 +32,14 @@ fn short_flute() -> Cutter {
         body: None,
         neck: None,
         undercut: None,
-        pilot: None,
+        pilot: None, outline: None,
     }
 }
 
 /// The moves verify flags for the shank or the holder.
 pub fn shank_strikes(path: &Toolpath, stock: &[Triangle]) -> usize {
     let ax = RotaryAxis { origin: Point3::ZERO, dir: [0.0, 0.0, 1.0] };
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.05, rapid_allow: 0.1, travel: Default::default() };
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.05, rapid_allow: 0.1 };
     let w = rotary_hits(path, &ax, Some(stock), &oval(), &short_flute(), &law);
     w.iter().filter(|w| matches!(w, Warning::ShankHit { .. } | Warning::HolderHit { .. })).count()
 }

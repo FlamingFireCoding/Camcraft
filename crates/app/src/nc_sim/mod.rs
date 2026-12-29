@@ -13,6 +13,7 @@ mod checks;
 #[cfg(test)]
 mod checks_tests;
 mod comp;
+mod entry;
 mod frame;
 mod fidelity;
 mod spindle;
@@ -288,8 +289,8 @@ pub fn simulate_nc_text(world: &World, text: &str, parse: &ParseOptions, opts: &
 }
 
 /// Cut the program from the setup's stock, measure the deviation from the
-/// target model, and judge each rapid against the remaining stock plus the
-/// solid law, the fixture laws and the machine limits on every move.
+/// target model, judge each rapid and each straight plunge against the remaining
+/// stock, and judge every move by the solid law, the fixture laws and the machine.
 ///
 /// # Errors
 /// Refuses an unknown initial position, unsupported tools, missing stock,
@@ -335,7 +336,7 @@ pub fn simulate_nc(world: &World, program: &ParsedProgram, opts: &NcSimOptions) 
         .collect();
     // #7191: the caller's own boxes have no mesh, so they stay boxes.
     let meshes = if opts.fixtures.is_some() { Vec::new() } else { crate::fixture::meshes_for(world, setup) };
-    let mut findings = checks::verify_sections(&resolved, &target, (&fixtures, &meshes), spindle, tol, prep.machine.as_ref().map_or(Default::default(), |m| m.rotary_travel()));
+    let mut findings = checks::verify_sections(&resolved, &target, (&fixtures, &meshes), spindle, tol);
     for (sec_idx, warns) in stock_warns {
         if let Some(sec) = resolved.get(sec_idx) { checks::push_warnings(sec, warns, &mut findings); }
     }

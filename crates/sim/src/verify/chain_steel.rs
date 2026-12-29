@@ -78,13 +78,10 @@ pub(super) fn chain_sweep(
             None => Verdict::Unjudged,
             Some(mm) => {
                 let one = Toolpath::new(vec![mm]);
-                // One machine-frame move: its own pose, no branch in play
-                // (#5013), so the walk needs no strokes.
-                let travel = crate::cl::RotaryTravel::unstated();
                 let w = if rapids {
-                    rapids_vs_fixtures_held(&one, tool, holder, fixed, spindle, travel)
+                    rapids_vs_fixtures_held(&one, tool, holder, fixed, spindle)
                 } else {
-                    bands_vs_fixtures_held(&one, tool, holder, fixed, spindle, chord_tol, travel)
+                    bands_vs_fixtures_held(&one, tool, holder, fixed, spindle, chord_tol)
                 };
                 match w.first() {
                     Some(Warning::FixtureHit { fixture_part, .. }) => Verdict::Hit(*fixture_part),

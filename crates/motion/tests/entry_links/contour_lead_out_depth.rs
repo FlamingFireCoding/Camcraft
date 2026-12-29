@@ -242,7 +242,6 @@ fn a_protected_part_away_from_the_ring_keeps_the_stepped_lead_out() {
         items: vec![AvoidItem { label: "far block".into(), tris: vec![tri], edges: vec![] }],
         cutter,
         clearance: 1.0,
-        rotary_travel: Default::default(),
     };
     for lead in LEADS {
         let p = params(Link::KeepDown, false, lead, Entry3D::Plunge);

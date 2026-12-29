@@ -95,6 +95,14 @@ pub(super) fn finish_envelope(
             .iter()
             .position(|m| m.kind != MoveKind::Rapid)
             .unwrap_or(0);
+        // #3370 review: a cutter read by its drawn outline is neither the
+        // flat or bull nose the laws below measure nor the ball the scan
+        // rolls, upright or about a rotary axis. Its rest is not measured:
+        // said by name, the post held.
+        if !nose_centers && cx.cutter.is_some_and(|c| c.outline.is_some()) {
+            warns.push(Warning::EnvelopeUnjudged { at: first_cut, why: EnvelopeUnjudgedWhy::Unjudgeable });
+            return;
+        }
         // #7523: the radial law of the rotary kinds measures a ball; a
         // flat or bull-nose cutter there is swept on its real shape below
         // (#7520's posed sweep), its rest unjudged - never read as a ball.
@@ -256,7 +264,7 @@ pub(super) fn finish_envelope(
             && !nose_centers
             && let Some((facets, tol)) = cx.model.zip(cx.finish_tol)
         {
-            warns.extend(super::contact::posed_contact(path, facets, cx.tool, r, tol, cx.stock_to_leave, &cx.rotary_travel));
+            warns.extend(super::contact::posed_contact(path, facets, cx.tool, r, tol, cx.stock_to_leave));
         }
     }
 }
@@ -287,8 +295,7 @@ fn bullnose_gouge(
     }
     let mut model = SolidIndex::build(facets).ok_or(unjudged(EnvelopeUnjudgedWhy::ScanRefused))?;
     let allow = cx.tightened(tol);
-    let letters = midpose::letter_poses(path, &cx.rotary_travel);
-    for (at, ((m, (from, to)), lt)) in path.moves.iter().zip(midpose::poses(path)).zip(letters).enumerate() {
+    for (at, (m, (from, to))) in path.moves.iter().zip(midpose::poses(path)).enumerate() {
         if m.kind == MoveKind::Rapid {
             continue;
         }
@@ -298,7 +305,7 @@ fn bullnose_gouge(
         // #7520: a leaning pose is swept on the real cutter too - the rim
         // and the corner of a tilted flat tool - or it is not judged.
         if !from.as_ref().is_none_or(is_upright) || !to.as_ref().is_none_or(is_upright) {
-            match super::posed_gouge::leaning_hits(&mut model, m, from, to, lt, &atoms, allow) {
+            match super::posed_gouge::leaning_hits(&mut model, m, from, to, &atoms, allow) {
                 Ok(true) => return Ok(Some(at)),
                 Ok(false) => continue,
                 Err(why) => return Err((at, why)),

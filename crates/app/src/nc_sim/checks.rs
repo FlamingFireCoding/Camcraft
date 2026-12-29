@@ -61,8 +61,9 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         Warning::FixtureHit { at, .. } | Warning::FirstTraverseUnderTable { at, .. } => (K::Fixture, *at),
         Warning::RapidInStock { at } => (K::RapidInStock, *at),
         Warning::RapidNotJudged { at } => (K::RapidNotJudged, *at),
-        Warning::CenterCutPlunge { at }
-        | Warning::FirstTraverseLow { at, .. }
+        Warning::PlungeNotJudged { at } => (K::PlungeNotJudged, *at),
+        Warning::CenterCutPlunge { at } | Warning::PlungeTooDeep { at, .. } => (K::Plunge, *at),
+        Warning::FirstTraverseLow { at, .. }
         | Warning::AvoidHit { at, .. }
         | Warning::NonFinite { at }
         | Warning::Envelope { at, .. }
@@ -79,12 +80,13 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::UndercutLift { at }
         | Warning::StrategyFallback { at, .. }
         | Warning::FluteShort { at, .. }
-        | Warning::PlungeTooDeep { at, .. }
+        | Warning::RampTooSteep { at, .. }
         | Warning::EntryNotRecommended { at, .. }
         | Warning::EntryStandIn { at, .. }
         | Warning::PlungeIntoStock { at }
         | Warning::StandInDive { at, .. }
         | Warning::EngagementExceeded { at, .. }
+        | Warning::CarvesRoundRecess { at }
         | Warning::GrooveThreadPattern { at } => (K::Path, *at),
         | Warning::RestMaterialLeft { at, .. } => (K::Path, *at),
     }
@@ -99,7 +101,7 @@ fn line_of(s: &Resolved<'_>, at: usize) -> usize {
 pub(super) fn push_warnings(s: &Resolved<'_>, warns: Vec<Warning>, out: &mut Vec<NcFinding>) {
     for w in warns {
         let (kind, at) = kind_at(&w);
-        out.push(NcFinding { line: line_of(s, at), section: s.index, kind, message: w.to_string() });
+        out.push(NcFinding { line: line_of(s, at), section: s.index, kind, message: super::entry::text(&w).unwrap_or_else(|| w.to_string()) });
     }
 }
 
@@ -111,7 +113,6 @@ pub(super) fn verify_sections(
     (fixtures, meshes): (&[FixtureBox], &[MeshedFixture]),
     spindle: Option<(f64, f64)>,
     tol: f64,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<NcFinding> {
     let mut out = Vec::new();
     for s in sections {
@@ -124,17 +125,16 @@ pub(super) fn verify_sections(
             // #5883: the stack the CAM keep law reads - the judged tool's
             // tip with the same installed bands, never the stored cylinder.
             let cutter = installed_cutter(s.tool, &holder);
-            let law = SolidLaw { step: SOLID_STEP, allow: tol, hole_walls: false, travel };
+            let law = SolidLaw { step: SOLID_STEP, allow: tol, hole_walls: false };
             warns.extend(verify::solid_hits(&s.path, target, &cutter, &law));
         }
         if !fixtures.is_empty() {
             // #4824: an electrode reaches its farthest corner, a lollipop its pole.
             let steel = crate::undercut::fixture_geom(&installed.judged);
             // #7191: the post gate's law - a closed mesh can clear a box hit.
-            // No NC move is posed or rotary, so no axis, no fixed steel and
-            // no chain; the rotary travel still reaches the turning laws (#5013).
+            // No NC move is posed or rotary, so no axis, no fixed steel and no chain.
             let wh = verify::Workholding { a_turn_short: false, turning: fixtures, fixed: &[], axis: None, chain: None };
-            warns.extend(crate::fixture_struck::path_hits_at(&s.path, (&steel, &holder), &wh, spindle, meshes, tol, travel));
+            warns.extend(crate::fixture_struck::path_hits_at(&s.path, (&steel, &holder), &wh, spindle, meshes, tol));
         }
         push_warnings(s, warns, &mut out);
     }

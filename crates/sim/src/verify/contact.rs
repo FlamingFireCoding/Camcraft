@@ -29,6 +29,11 @@
 //! is an entry: only its end claims (the law judged it there before,
 //! and still does).
 //!
+//! A retract claims no contact either (#9418): a feed that goes straight
+//! back along its own axis from the end of a cut, before a rapid. Its
+//! start is the end of that cut, which is judged. Each other law still
+//! reads the move.
+//!
 //! Upright moves are not judged here: an upright cut claims nothing
 //! (rasters cross open floor, links and roughing levels clear air by
 //! design), and "every path point must touch" would convict all of
@@ -46,7 +51,7 @@ use super::probe::{Cutter, Frame};
 use super::solid_index::SolidIndex;
 use super::types::Warning;
 use super::upright::is_upright;
-use crate::cl::{angles_to_axis, normalize_axis, MoveKind, Toolpath};
+use crate::cl::{normalize_axis, MoveKind, Toolpath};
 use crate::geometry::{Point3, Triangle};
 use crate::stock_sim::dist_seg_tri;
 use crate::tools::ToolGeom;
@@ -66,7 +71,6 @@ pub fn posed_contact(
     r: f64,
     tol: f64,
     leave: f64,
-    travel: &crate::cl::RotaryTravel,
 ) -> Option<Warning> {
     if facets.is_empty() || !(r.is_finite() && r > 0.0) {
         return None;
@@ -76,9 +80,7 @@ pub fn posed_contact(
     let atoms = Cutter::flat(tool).atoms();
     let body: Vec<_> = atoms.iter().copied().filter(|a| a.z0 >= tool.flute_len).collect();
     let reach = atoms.iter().map(|a| a.z1).fold(0.0, f64::max);
-    // The letters each move lerps between, branch-continuous as the
-    // replay holds them (#5013); a pose reads upright off its letters.
-    let letters = midpose::letter_poses(path, travel);
+    let poses = midpose::poses(path);
     let mut index: Option<Option<SolidIndex>> = None;
     let mut worst: Option<(usize, f64)> = None;
     // The gap a leaning ball at `tip` under unit pose `a` stands off
@@ -126,6 +128,9 @@ pub fn posed_contact(
         let Some(a) = m.axis.and_then(normalize_axis).filter(|a| !is_upright(a)) else {
             continue;
         };
+        if retracts(path, i, a, &poses) {
+            continue;
+        }
         let mut gap = judge(m.to, a);
         // Mid-move (M13.7): a FEED that leans at BOTH ends claims
         // contact all along - the lerped poses between are contact
@@ -139,12 +144,11 @@ pub fn posed_contact(
         // descends 20 mm, and the end-pose reading rightly passes
         // it). Constant poses pay nothing.
         if m.kind == MoveKind::Feed
-            && let Some(&(la, lb)) = letters.get(i)
-            && la != lb
-            && !angles_to_axis(la).is_some_and(|a| is_upright(&a))
-            && !angles_to_axis(lb).is_some_and(|a| is_upright(&a))
+            && let Some((fa, fb)) = poses.get(i).and_then(|&(f, t)| midpose::change(f, t))
+            && !is_upright(&fa)
+            && !is_upright(&fb)
         {
-            for iv in midpose::intervals(m, la, lb, reach, CONTACT_BAND) {
+            for iv in midpose::intervals(m, fa, fb, reach, CONTACT_BAND) {
                 if let Some(g) = judge(iv.pm, iv.am)
                     && gap.is_none_or(|w| g > w)
                 {
@@ -164,6 +168,25 @@ pub fn posed_contact(
         rest_mm: g.clamp(0.0, 1e9),
         over: None,
     })
+}
+
+/// Whether move `i` is a feed straight back along its unit axis `a`, out of a cut in the same pose and before a rapid (#9418).
+fn retracts(path: &Toolpath, i: usize, a: [f64; 3], poses: &[(midpose::Pose, midpose::Pose)]) -> bool {
+    let Some((m, cut)) = path.moves.get(i).zip(i.checked_sub(1).and_then(|k| path.moves.get(k))) else {
+        return false;
+    };
+    let held = poses.get(i).is_some_and(|&(from, to)| from.is_some() && midpose::change(from, to).is_none());
+    let same = |p: Point3, q: Point3| (p - q).dot(p - q) <= 1e-12;
+    let d = m.to - m.from;
+    let back = d.x * a[0] + d.y * a[1] + d.z * a[2];
+    m.kind == MoveKind::Feed
+        && m.arc.is_none()
+        && cut.kind == MoveKind::Feed
+        && held
+        && same(cut.to, m.from)
+        && path.moves.get(i + 1).is_none_or(|n| n.kind == MoveKind::Rapid)
+        && back > 0.0
+        && same(m.to, Point3::new(m.from.x + a[0] * back, m.from.y + a[1] * back, m.from.z + a[2] * back))
 }
 
 fn brute(p: Point3, facets: &[Triangle]) -> f64 {

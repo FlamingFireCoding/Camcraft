@@ -49,7 +49,7 @@
 //! literature; the ray geometry is [`super::rotary_geom`]'s (sources
 //! cited there). Our own design; no vendor source consulted.
 
-use crate::cl::{angles_to_axis, MoveKind, Toolpath};
+use crate::cl::{angles_to_axis, axis_to_angles, MoveKind, Toolpath};
 use crate::geometry::{Point3, Triangle};
 
 use super::probe::Cutter;
@@ -75,9 +75,6 @@ pub struct RotaryLaw {
     pub allow: f64,
     /// Penetration excused for a rapid's flute, mm (the finish budget).
     pub rapid_allow: f64,
-    /// The machine's stated rotary strokes (#5013): the walk prefers an
-    /// in-stroke branch, as the post's record does.
-    pub travel: crate::cl::RotaryTravel,
 }
 
 /// Turn fractions sampled on a move that changes pose (endpoints
@@ -85,10 +82,10 @@ pub struct RotaryLaw {
 const TURN_FRACS: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
 /// Path fractions the off-diagonal (turn) grid samples.
-const GRID_PATH: [f64; 5] = [0.2, 0.4, 0.6, 0.8, 1.0];
+pub(super) const GRID_PATH: [f64; 5] = [0.2, 0.4, 0.6, 0.8, 1.0];
 /// Samples per move cap (a move longer than this many steps is sampled
 /// coarser, never in an unbounded loop).
-const MAX_SAMPLES: usize = 2048;
+pub(super) const MAX_SAMPLES: usize = 2048;
 
 /// The radial field law over one path; ascending, one warning per move.
 /// A degenerate axis, field or tool fails closed (#7156): an
@@ -110,18 +107,20 @@ pub fn rotary_hits(
         return unjudged(first_cut, EnvelopeUnjudgedWhy::Unjudgeable);
     }
     let fl = cutter.flute_len;
+    let pilot = cutter.pilot_band();
     let mut out = Vec::new();
     let mut at = path.moves.first().map_or(Point3::ZERO, |m| m.from);
-    // Letters: THE one pose walk (#5013), as the replay, record and travel check
-    // read it. The first move starts on its own pose (no approach turn invented).
-    let steps = crate::cl::pose_walk(&path.moves, &law.travel);
-    let mut prev: Option<[f64; 3]> = None;
+    // Letters; the first move starts on its own pose - the path holds
+    // no record of the approach that brought the head there (the
+    // post's own positioning before the first block), so no turn is
+    // invented for it.
+    let mut held = path.moves.first().and_then(|m| m.axis).map_or([0.0, 0.0, 0.0f64], axis_to_angles);
     for (i, m) in path.moves.iter().enumerate() {
         if !(m.from.is_finite() && m.to.is_finite()) {
             continue; // the NonFinite law owns it
         }
-        let to_pose = steps[i].to;
-        let from_pose = prev.replace(to_pose).unwrap_or(to_pose);
+        let from_pose = held;
+        let to_pose = m.axis.map_or(held, axis_to_angles);
         let from = if i == 0 { m.from } else { at };
         let turns = from_pose != to_pose;
         let len = dist(from, m.to);
@@ -135,9 +134,9 @@ pub fn rotary_hits(
             let s = k as f64 / n as f64;
             let (tip, a) = (lerp(from, m.to, s), pose(from_pose, to_pose, s));
             if !air {
-                f.carve(&atoms, tip, a, fl);
+                f.carve(&atoms, tip, a, fl, pilot);
             }
-            if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, allow) {
+            if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, pilot, allow) {
                 hit = Some(hit.map_or(h, |prev| prev.join(h)));
             }
         }
@@ -146,7 +145,7 @@ pub fn rotary_hits(
             for &s in &GRID_PATH {
                 for &t in &TURN_FRACS {
                     let (tip, a) = (lerp(from, m.to, s), pose(from_pose, to_pose, t));
-                    if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, allow) {
+                    if let Some(h) = f.check(&atoms, tip, a, if air { 0.0 } else { fl }, pilot, allow) {
                         swept = Some(swept.unwrap_or(false) || h.part);
                     }
                 }
@@ -165,6 +164,7 @@ pub fn rotary_hits(
             _ => {}
         }
         at = m.to;
+        held = to_pose;
     }
     out
 }
@@ -172,16 +172,16 @@ pub fn rotary_hits(
 /// The axis the letters `deg` hold, lerped `s` of the way from `a` to
 /// `b` - each letter on its own straight line, as the controller runs
 /// them. Upright when the letters say nothing a vector can hold.
-fn pose(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
+pub(super) fn pose(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
     let l = [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s];
     angles_to_axis(l).unwrap_or([0.0, 0.0, 1.0])
 }
 
-fn lerp(a: Point3, b: Point3, s: f64) -> Point3 {
+pub(super) fn lerp(a: Point3, b: Point3, s: f64) -> Point3 {
     Point3::new(a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s, a.z + (b.z - a.z) * s)
 }
 
-fn dist(a: Point3, b: Point3) -> f64 {
+pub(super) fn dist(a: Point3, b: Point3) -> f64 {
     ((b.x - a.x).powi(2) + (b.y - a.y).powi(2) + (b.z - a.z).powi(2)).sqrt()
 }
 

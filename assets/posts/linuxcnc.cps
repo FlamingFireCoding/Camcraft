@@ -30,6 +30,7 @@ workOffsetIndex = true; // reads PARAM WorkOffset as the 1-based offset number (
 workOffsetMax = 9;      // LinuxCNC G-code reference: G54-G59.3 select coordinate systems 1-9
 coolantModes = true;    // reads PARAM Coolant (#112/#150)
 afterModes = true;      // reads PARAM AfterOperation (stop / optional stop) and PARAM SetupChange; a trip home is refused by name
+palletChange = true;    // reads PARAM Pallet (#5556); M60 only after a retract, and only between the two named pallets of a shuttle
 floatingTapping = true; // a floating-holder tap posts as G84 (LinuxCNC: not spindle-synchronized)
 uprightReturn = true;   // #6743: on an A machine each section lifts Z and writes its A (A0 upright) before its first X/Y traverse (indexFor); pinned by upright_after_tilt.rs
 manualToolChange = ["manual"]; // #4548: on a manual machine it writes its own stop after each T<n> M6 (manualStop)
@@ -52,7 +53,7 @@ declaredOptions = {
     type: "enum",
     title: "Retract before tool change and at the end",
     group: "Machine",
-    description: "How Z goes up before each tool change and at the program end. G53 uses the machine file's safe Z (machine coordinates); G28 / G30 move Z only to the control's stored position; None leaves it to the control (the INI tool-change position or the M6 remap)",
+    description: "How Z goes up before each tool change and at the program end. G53 uses the machine file's safe Z (machine coordinates); G28 / G30 move Z only to the control's stored position; None leaves it to the control (the INI tool-change position or the M6 remap), and a stop between two setups is then refused",
     choices: [
       { id: "g53", title: "G53 G0 Z (machine file's safe Z)" },
       { id: "g28", title: "G28 stored position (Z only)" },
@@ -114,8 +115,8 @@ declaredOptions = {
     description: "Write G92.1 in the header to clear any G92 offset left on the control",
     default: true,
   },
-  programStartLines: { type: "string", title: "Program start lines", group: "Header & comments", description: "Custom G/M lines written verbatim after the program header (only M codes, G4 dwell, N, P/Q/L arguments and comments pass; each other word is refused)", default: "" },
-  programEndLines: { type: "string", title: "Program end lines", group: "Header & comments", description: "Custom G/M lines written verbatim before program end (only M codes, G4 dwell, N, P/Q/L arguments and comments pass; each other word is refused)", default: "" },
+  programStartLines: { type: "string", title: "Program start lines", group: "Header & comments", description: "Custom G/M lines written verbatim after the program header (only M codes, G4 dwell, N, P/Q/L arguments and comments pass; a comment that starts with py, rpy, logopen, logappend, probeopen or 'abort,' and each other word are refused)", default: "" },
+  programEndLines: { type: "string", title: "Program end lines", group: "Header & comments", description: "Custom G/M lines written verbatim before program end (only M codes, G4 dwell, N, P/Q/L arguments and comments pass; a comment that starts with py, rpy, logopen, logappend, probeopen or 'abort,' and each other word are refused)", default: "" },
 };
 
 // Determinism law: no timestamps, no randomness - the same stream
@@ -139,7 +140,7 @@ var seatKnown = false;     // #994: this section moved, so the stream's Start is
 var hopZ = null;           // #1028: the section's RetractPlane (its hop), null when unstated
 var clearZ = null;         // #1614: the section's ClearancePlane, null when unstated
 var afterAsk = "";         // the section's PARAM AfterOperation, none when unstated
-var setupNext = "";        // the section's PARAM SetupChange: the setup the program changes to after it
+var setupNext = null;      // the section's PARAM SetupChange: the setup the program changes to after it; null: none, "": a name that cleans to nothing
 var coolant = "";          // the M-code this section started, if any
 var coolantAsk = "flood";  // the section's PARAM Coolant (#112), flood when unstated
 var sectionOpen = false;   // preamble written (a legacy .cl carries no SECTION)
@@ -163,9 +164,11 @@ function fu(v) {  // a length, in the program's unit
   if (!has(v)) return "0";
   return trim(Number(len(v)).toFixed(inch ? 4 : 3));
 }
-function ff(v) {  // a feed: whole mm/min, or in/min at two decimals
+function ff(v) {  // a feed: mm/min at three decimals, or in/min at two decimals
   if (!has(v) || v <= 0) return "0";
-  return inch ? trim((v / 25.4).toFixed(2)) : String(Math.round(v));
+  // #9426: the mm feed keeps three decimals, so a low feed posts as its
+  // own value instead of a whole mm/min that rounds it to F0.
+  return inch ? trim((v / 25.4).toFixed(2)) : trim(Number(v).toFixed(3));
 }
 function ni(v) { return has(v) ? String(Math.round(v)) : "0"; } // integer word
 function w(letter, v) { return has(v) ? letter + fu(v) : ""; }
@@ -583,6 +586,18 @@ function onParameter(name, value) {
   else if (name === "OriginY" && has(value)) orgY = Number(value);
   else if (name === "OriginZ" && has(value)) orgZ = Number(value);
   else if (name === "WcsFlip") wcsFlip = String(value || "");
+  else if (name === "Pallet") {
+    // Stated includes 0 and "0". has() would drop a name: isFinite("P1") is false.
+    // String(value || "") would drop 0.
+    if (value !== null && value !== undefined && String(value) !== "") {
+      curPallet = String(value);
+      curPalletSet = true;
+      // #8617: the last name stated before a section is the pallet that
+      // section runs on. The start note is written at that section
+      // (onSection), not here: a program may state two names before one
+      // section, and the note must name the pallet the section runs on.
+    }
+  }
 }
 
 function onSpindleSpeed() {
@@ -737,14 +752,18 @@ function endPreamble() {
 
 // The op's after-action, written once its spindle has stopped: M1 / M0
 // from PARAM AfterOperation. At a setup change (PARAM SetupChange) Z goes
-// up first and a (MSG, ..) names the next setup (LinuxCNC "Messages"). A
+// up first and a (MSG, ..) names the next setup (LinuxCNC "Messages"); the
+// Retract option None states no height, so there the change is refused by
+// name: the control moves Z at M6, not at M0 / M1 (#9835). A
 // trip home is refused by name: G28 / G30 go to stored positions this
 // post cannot see.
 function afterOp() {
   var ask = afterAsk;
   var next = setupNext;
   afterAsk = "";
-  setupNext = "";
+  setupNext = null;
+  // #9835: a setup change stops the program, also with no ask beside it.
+  if (next !== null && (!ask || ask === "none")) ask = "stop";
   if (!ask) return;
   if (ask !== "optional-stop" && ask !== "stop") {
     msg(ask === "home"
@@ -752,9 +771,13 @@ function afterOp() {
       : "unknown after-operation ask " + ask);
     return;
   }
-  if (next) {
-    liftZ();
-    block(["(MSG, SETUP CHANGE - NEXT: " + next + ")"]);
+  if (next !== null) {
+    if (retractMode() === "none") {
+      msg("the program changes to setup '" + (next || "UNNAMED SETUP") + "'" + (secOp ? " after operation " + secOp : "") + ", and the Retract option None states no height to lift Z to before the stop - choose G53, G28 or G30, or choose One file per setup or Run straight on under Between setups");
+      return;
+    }
+    if (!liftZ()) return;   // refused by name: no stop where Z did not go up
+    block(["(MSG, SETUP CHANGE - NEXT: " + (next || "UNNAMED SETUP") + ")"]);
   }
   block([ask === "stop" ? "M0" : "M1"]);
   loadedTool = null;         // the operator may remove the tool at either stop
@@ -773,7 +796,56 @@ function unloadManual(lift) {
   loadedTool = null;
 }
 
-function onSection() { seatKnown = false; startPreamble(); }
+var curPallet = "", lastPallet = "";
+var curPalletSet = false, lastPalletSet = false, hadPalletSection = false;
+var shuttleA = "", shuttleB = ""; // the two names a two-pallet shuttle may hold
+var startPallet = "", startPalletNote = false; // #8617: the pallet the first section runs on (full name), and the note that says it
+function onSection() {
+  // M60 has no pallet number. Write it only after the retract, and only for a
+  // change between the two named pallets. Each other case is refused by name.
+  if (hadPalletSection && curPalletSet !== lastPalletSet) {
+    var from = lastPalletSet ? lastPallet : "(none)";
+    var to = curPalletSet ? curPallet : "(none)";
+    throw new Error("pallet change requested between setups (" + from + " -> " + to + "), but only some sections name a pallet");
+  }
+  if (curPalletSet && lastPalletSet && curPallet !== lastPallet) {
+    if (shuttleA === "") shuttleA = lastPallet;
+    if (curPallet !== shuttleA && curPallet !== shuttleB) {
+      if (shuttleB === "") shuttleB = curPallet;
+      else throw new Error("pallet change requested between setups (" + lastPallet + " -> " + curPallet + "), but a two-pallet shuttle already names " + shuttleA + " and " + shuttleB);
+    }
+    if (typeof machine === "undefined" || !machine.palletChanger) {
+      throw new Error("pallet change requested between setups (" + lastPallet + " -> " + curPallet + "), but the machine has no pallet changer");
+    } else if (retractMode() === "none") {
+      throw new Error("pallet change requested between setups (" + lastPallet + " -> " + curPallet + "), but Retract is set to None");
+    } else if (!liftZ()) {
+      throw new Error("pallet change requested between setups (" + lastPallet + " -> " + curPallet + "), but no safe Z retract is stated");
+    } else {
+      block(["M60"]);
+      loadedTool = null;
+    }
+  }
+  // #8617: the start note names the pallet to load at cycle start, once, on
+  // a pallet-changer machine, at the first section that states one. It names
+  // the pallet THIS section runs on - the last PARAM Pallet stated before it -
+  // so two stated names before one section do not mislead. Only the note is
+  // cleaned (a parenthesis would end the comment early and its other text
+  // becomes program words); startPallet keeps the full name for the end
+  // comparison in onClose.
+  if (!startPalletNote && curPalletSet && !hadPalletSection
+      && typeof machine !== "undefined" && machine.palletChanger) {
+    startPallet = curPallet;
+    startPalletNote = true;
+    note("LOAD PALLET " + clean(startPallet) + " AT CYCLE START");
+  }
+  hadPalletSection = true;
+  lastPalletSet = curPalletSet;
+  if (curPalletSet) lastPallet = curPallet;
+  curPallet = "";
+  curPalletSet = false;
+  seatKnown = false;
+  startPreamble();
+}
 function onSectionEnd() { endPreamble(); wcsFlip = ""; hopZ = null; clearZ = null; }  // #1028: the next section states its own hop
 
 // ------------------------------------------------------- the 4th axis
@@ -1726,6 +1798,18 @@ function onClose() {
   var u = endUnitsWord();
   if (u) block([u]);
   writeEndProgramLines();
-  block([optStr("programEnd", "M30") === "M2" ? "M2" : "M30"]);
+  // #8617: M30 shuttles the pallet once, M2 does not. The program must end on
+  // the pallet it started on: under M2 the machine holds the last stated
+  // pallet, under M30 the other pallet of the two-pallet shuttle. A program
+  // that ends anywhere else is refused by name, never posted silently.
+  var endWord = optStr("programEnd", "M30") === "M2" ? "M2" : "M30";
+  if (startPalletNote && hadPalletSection) {
+    var endName = lastPallet;
+    if (endWord === "M30") endName = shuttleB === "" ? "" : (lastPallet === shuttleA ? shuttleB : shuttleA);
+    if (endName !== startPallet) {
+      throw new Error("the program does not end on its first pallet: after the " + endWord + " end the machine holds " + (endName === "" ? "another pallet" : endName) + ", but its first pallet is " + startPallet + " - M30 shuttles the pallet, M2 does not");
+    }
+  }
+  block([endWord]);
   if (optBool("percentDelimiters", false)) writeln("%");
 }

@@ -203,7 +203,6 @@ fn avoid_contour_with_plunge_entry_and_arc_transition_stays_within_stepdown() {
             holder_len: 20.0,
         }),
         clearance: 1.0,
-        rotary_travel: Default::default(),
     };
     let p = contour_params(Entry3D::Plunge, Link::Clearance, Some(Entry3D::Arc));
     let t = contour_avoid(&part, &p, &avoid).expect("avoid contour");
@@ -323,7 +322,6 @@ fn wall_arc_keeps_shorter_lower_level_lane_open_without_extra_pre_steps() {
             holder_len: 20.0,
         }),
         clearance: 0.0,
-        rotary_travel: Default::default(),
     };
     let mut p = contour_params(Entry3D::Arc, Link::Clearance, Some(Entry3D::Arc));
     p.lead = Lead::Perpendicular { length: 5.0 };

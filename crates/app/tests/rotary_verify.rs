@@ -18,6 +18,8 @@
 
 #[path = "rotary_verify/ladder.rs"]
 mod ladder;
+#[path = "rotary_verify/long_turn.rs"]
+mod long_turn;
 #[path = "rotary_verify/retract_seed.rs"]
 mod retract_seed;
 
@@ -132,7 +134,7 @@ fn params(kind: Kind, clearance: f64) -> OpParams {
         Kind::Offset => OpParams::RotaryOffset {
             links: camcraft_app::links::Links::ROUGH3D,
             tolerance: 0.1,
-            stepover: 4.0,
+            stepover: 3.5,
             stock_to_leave: 0.5,
             clearance_z: Height::fixed(clearance),
             top_z: Height::fixed(14.0),
@@ -322,7 +324,7 @@ fn a_full_turn_rotary_parallel_refuses_on_a_head_that_cannot_reach_under() {
     let world = world_with(Kind::Parallel, 12.4, op);
     let report = posting::verification_report(&world);
     let text = format!("{:?}", report.problems);
-    assert!(text.contains(": move ") && text.contains(" commands A ") && text.contains("the travel is -120.000..120.000"), "#5013: the check judges the COMMANDED letters; no branch of the wrap fits (B135 and the A-flip both leave the strokes), so the refusal names the nearest branch's A word: {text}");
+    assert!(text.contains(": move ") && text.contains(" commands B ") && text.contains("the travel is -120.000..120.000"), "{text}");
     blocks(&world, "rp-full");
 }
 

@@ -8,7 +8,7 @@ use crate::geo2d::Point2;
 fn bore() -> ThreadBore {
     ThreadBore {
         xy: Point2::new(0.0, 0.0), minor: 5.0, major: 5.5, top: 20.0,
-        exit: None, opening_floor: Some(10.0), insert: None,
+        exit: None, opening_floor: Some(10.0), wall: None, insert: None,
     }
 }
 
@@ -70,7 +70,7 @@ pub(super) const RIM: f64 = 5.0;
 const RING: f64 = 5.25;
 
 pub(in crate::verify) fn mouth_bore() -> ThreadBore {
-    ThreadBore { xy: Point2::new(0.0, 0.0), minor: RIM, major: RIM + 0.5413, top: 20.0, exit: None, opening_floor: Some(10.0), insert: None }
+    ThreadBore { xy: Point2::new(0.0, 0.0), minor: RIM, major: RIM + 0.5413, top: 20.0, exit: None, opening_floor: Some(10.0), wall: None, insert: None }
 }
 
 /// A 30 x 30 plate, Z 0..20, with a blind bore of radius [`RIM`] down to
@@ -157,7 +157,7 @@ fn the_mouth_grant_is_the_cutting_edges_on_the_arc_only() {
     use super::super::types::{ToolGeom, Warning};
     use crate::cl::{Move, MoveKind, Toolpath};
     let (faces, _) = mouth_plate();
-    let law = SolidLaw::new(0.25, 0.01, false);
+    let law = SolidLaw { step: 0.25, allow: 0.01, hole_walls: false };
     let run = |flute: f64, shank: (f64, f64), holder: (f64, f64), m: Move| {
         let geom = ToolGeom {
             radius: 2.25, nose_radius: 0.0, flute_len: flute,

@@ -322,12 +322,12 @@ fn every_level_stands_its_stock_to_leave_off_the_part() {
 /// A d4 ball with 2.5 mm of flute under a d4 shank: the shank's foot
 /// stands 2.5 mm above the tip, as wide as the cut.
 fn short_flute() -> Cutter {
-    Cutter { radius: R, corner_r: R, tip_angle: 0.0, flute_len: 2.5, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 5.0, body: None, neck: None, undercut: None, pilot: None }
+    Cutter { radius: R, corner_r: R, tip_angle: 0.0, flute_len: 2.5, shank_radius: R, shank_len: 30.0, holder_radius: R, holder_len: 5.0, body: None, neck: None, undercut: None, pilot: None, outline: None }
 }
 
 fn shank_strikes(path: &Toolpath, stock: &[Triangle]) -> usize {
     let ax = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.05, rapid_allow: 0.1, travel: Default::default() };
+    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.05, rapid_allow: 0.1 };
     let w = rotary_hits(path, &ax, Some(stock), &bar(), &short_flute(), &law);
     w.iter().filter(|w| matches!(w, Warning::ShankHit { .. } | Warning::HolderHit { .. })).count()
 }

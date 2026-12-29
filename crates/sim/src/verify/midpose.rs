@@ -28,13 +28,17 @@
 //! swept pose is textbook (Ericson, "Real-Time Collision Detection",
 //! public material). Our own design; no vendor source consulted.
 
-use crate::cl::{angles_to_axis, axis_to_angles, Move, Toolpath};
+use crate::cl::{angles_to_axis, axis_to_angles, normalize_axis, Move, Toolpath};
 use crate::geometry::Point3;
 
 /// Interval travel cap at the stack's far end, mm (posed_steel's).
 const STEP: f64 = 0.5;
 /// Intervals per piece cap (posed_steel's).
 const MAX_STEPS: usize = 4096;
+/// Two poses closer than this (radians) are one pose: no change.
+const SAME_POSE: f64 = 1e-9;
+/// The largest X of a unit pose in the YZ plane: rounding.
+const IN_PLANE: f64 = 1e-6;
 
 /// One interval of a posed move: the tip from `p0` to `p1` (`pm`
 /// their midpoint) under the pose `am` held at the midpoint, the
@@ -42,7 +46,7 @@ const MAX_STEPS: usize = 4096;
 /// (radians) on the angle between `am` and ANY pose the interval
 /// holds - never under the end poses' own angles.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Interval {
+pub(crate) struct Interval {
     pub p0: Point3,
     pub p1: Point3,
     pub pm: Point3,
@@ -53,13 +57,13 @@ pub(super) struct Interval {
 }
 
 /// A move's pose as stated: an axis, or `None` for the upright.
-pub(super) type Pose = Option<[f64; 3]>;
+pub(crate) type Pose = Option<[f64; 3]>;
 
 /// The (from, to) pose of every move by the modal rule: the first
 /// move starts on its own stated pose; every move starts on the pose
 /// held coming in and ends on the one it states, or keeps the held
 /// one when it states nothing. `None` is the upright.
-pub(super) fn poses(path: &Toolpath) -> Vec<(Pose, Pose)> {
+pub(crate) fn poses(path: &Toolpath) -> Vec<(Pose, Pose)> {
     let mut held: Option<[f64; 3]> = path.moves.first().and_then(|m| m.axis);
     path.moves
         .iter()
@@ -72,44 +76,49 @@ pub(super) fn poses(path: &Toolpath) -> Vec<(Pose, Pose)> {
         .collect()
 }
 
-/// The (from, to) LETTERS of every move, the modal rule of [`poses`]
-/// read in letters with branch continuity (#5013): THE one POSE walk,
-/// [`cl::pose::pose_walk`], under the caller's stated strokes - the
-/// same branch law `sim::script`, the post record, the stock chords
-/// and the machine travel check read, so the letters the laws lerp
-/// keep the branch the tool holds (a C live-tool word is a spindle
-/// angle, not a lean: the record's upright zeros are no pose the head
-/// turns through). The first stated pose keeps its canonical pair (no
-/// branch is in play before it - the same guard the replay keeps), a
-/// move that states nothing holds the held letters, and the first
-/// move starts on its own pose, as `poses` always read it (its own
-/// resolved letters, no approach turn invented for it). A stated axis
-/// that is no direction holds - the travel check's to refuse by name,
-/// never a NaN letter to guess downstream from.
-pub(super) fn letter_poses(path: &Toolpath, travel: &crate::cl::RotaryTravel) -> Vec<([f64; 3], [f64; 3])> {
-    let steps = crate::cl::pose_walk(&path.moves, travel);
-    let mut prev: Option<[f64; 3]> = None;
-    path.moves
-        .iter()
-        .zip(&steps)
-        .map(|(_, step)| {
-            // The first move starts on its own pose; the rest start on
-            // the letters the previous move left the machine holding.
-            let from = prev.unwrap_or(step.to);
-            prev = Some(step.to);
-            (from, step.to)
-        })
-        .collect()
+/// The unit poses of a move whose pose changes, `None` when it does
+/// not (both the same axis, or both upright): that move is not this
+/// module's.
+pub(super) fn change(from: Pose, to: Pose) -> Option<([f64; 3], [f64; 3])> {
+    let up = [0.0, 0.0, 1.0];
+    let a = from.map_or(Some(up), normalize_axis).unwrap_or(up);
+    let b = to.map_or(Some(up), normalize_axis).unwrap_or(up);
+    (angle(a, b) > SAME_POSE).then_some((a, b))
 }
 
-/// The intervals of a posed move `m` from the letters `la` to `lb`
-/// (branch-continuous, [`letter_poses`]; the same letters twice: a
-/// constant-pose walk, no turn), `reach` the stack's far end above the
-/// tip (mm) and `chord_tol` the arc chord budget. Empty when the move
-/// is nowhere (non-finite) - a caller that must fail closed reads the
-/// move's endpoints itself.
-pub(super) fn intervals(m: &Move, la: [f64; 3], lb: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
-    walk(m, la, lb, reach, chord_tol, true)
+/// The intervals of a posed move `m` from pose `a` to pose `b` (the
+/// same pose twice: a constant-pose walk, no turn), `reach` the stack's
+/// far end above the tip (mm) and `chord_tol` the arc chord budget.
+/// Empty when the move is nowhere (non-finite) - a caller that must
+/// fail closed reads the move's endpoints itself.
+pub(super) fn intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, (axis_to_angles(a), axis_to_angles(b)), reach, chord_tol, Cut::Travel)
+}
+
+/// [`intervals`] cut by the travel of the letters ([`letter_rate`]) and not by
+/// the straight angle between the poses: a turn in two letters is longer than
+/// that angle, and it is not even. No interval then has more than [`STEP`] of
+/// travel at the stack's far end, but for a piece at its [`MAX_STEPS`].
+pub(super) fn even_intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, (axis_to_angles(a), axis_to_angles(b)), reach, chord_tol, Cut::Letters)
+}
+
+/// [`even_intervals`] on the [`other_way_letters`]: for a turn that a machine
+/// can make in B either way round.
+pub(super) fn even_intervals_other_way(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, other_way_letters(a, b), reach, chord_tol, Cut::Letters)
+}
+
+/// [`even_intervals`] on a turn about X alone, from `from` to `to` degrees (what
+/// [`turn_about_x`] gives, or a whole turn from it).
+pub(super) fn even_intervals_about_x(m: &Move, (from, to): (f64, f64), reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, ([from, 0.0, 0.0], [to, 0.0, 0.0]), reach, chord_tol, Cut::Letters)
+}
+
+/// [`intervals`] on the [`short_letters`]: only for a move whose turn
+/// the machine posts about X the short way (the caller proves it).
+pub(super) fn intervals_short_way(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, short_letters(a, b), reach, chord_tol, Cut::Travel)
 }
 
 /// [`intervals`] cut by the pose's turn alone - [`STEP`] of travel at
@@ -117,11 +126,23 @@ pub(super) fn intervals(m: &Move, la: [f64; 3], lb: [f64; 3], reach: f64, chord_
 /// a law that sweeps the tip segment exactly (the fixture mesh law,
 /// #339 slice 3) and needs the intervals only to bound the swing. A
 /// constant pose is one interval per chord piece.
-pub(super) fn turn_intervals(m: &Move, la: [f64; 3], lb: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
-    walk(m, la, lb, reach, chord_tol, false)
+pub(crate) fn turn_intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, (axis_to_angles(a), axis_to_angles(b)), reach, chord_tol, Cut::Turn)
 }
 
-fn walk(m: &Move, la: [f64; 3], lb: [f64; 3], reach: f64, chord_tol: f64, by_travel: bool) -> Vec<Interval> {
+/// The travel at the stack's far end that a piece is cut by.
+#[derive(Clone, Copy)]
+enum Cut {
+    /// The tip's run and the angle between the piece's end poses.
+    Travel,
+    /// That angle alone.
+    Turn,
+    /// The tip's run and the letters' whole sweep.
+    Letters,
+}
+
+/// The walk of `m` from the letters `la` to the letters `lb`.
+fn walk(m: &Move, (la, lb): ([f64; 3], [f64; 3]), reach: f64, chord_tol: f64, cut: Cut) -> Vec<Interval> {
     if !(m.from.is_finite() && m.to.is_finite()) {
         return Vec::new();
     }
@@ -141,7 +162,11 @@ fn walk(m: &Move, la: [f64; 3], lb: [f64; 3], reach: f64, chord_tol: f64, by_tra
         let len = dist(*pa, *pb);
         let frac = |s: f64| if total > 0.0 { (done + len * s) / total } else { s };
         let turn = angle(pose(la, lb, frac(0.0)), pose(la, lb, frac(1.0)));
-        let span = if by_travel { len + reach * turn } else { reach * turn };
+        let span = match cut {
+            Cut::Travel => len + reach * turn,
+            Cut::Turn => reach * turn,
+            Cut::Letters => len + reach * rate * (frac(1.0) - frac(0.0)),
+        };
         let n = if span.is_finite() { ((span / STEP).ceil() as usize).clamp(1, MAX_STEPS) } else { 1 };
         for j in 0..n {
             let (t0, t1) = (j as f64 / n as f64, (j + 1) as f64 / n as f64);
@@ -189,6 +214,27 @@ pub(super) fn short_letters(a: [f64; 3], b: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     (la, lb)
 }
 
+/// The canonical letters of the unit poses `a` and `b` with `b`'s B one whole
+/// turn away, on the far side of `a`'s: the same poses, and B runs the other way
+/// round (#9729). Over 180 degrees apart these are the [`short_letters`]. At
+/// exactly 180, where `short_letters` keeps the canonical side, they are the
+/// second half turn.
+fn other_way_letters(a: [f64; 3], b: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let (la, mut lb) = (axis_to_angles(a), axis_to_angles(b));
+    lb[1] += if lb[1] >= la[1] { -360.0 } else { 360.0 };
+    (la, lb)
+}
+
+/// The angles about X, in degrees from the upright, of two unit poses that lie in
+/// the YZ plane ([`IN_PLANE`]); `None` for a pose off it. This is the A of the pose
+/// with B at 0, past 90 where the pose is under the horizontal. The canonical
+/// letters do not show such a turn: their A stops at 90, and at 90 their B is any
+/// value (#9729).
+pub(super) fn turn_about_x(a: [f64; 3], b: [f64; 3]) -> Option<(f64, f64)> {
+    let about = |v: [f64; 3]| (-v[1]).atan2(v[2]).to_degrees();
+    (a[0].abs() <= IN_PLANE && b[0].abs() <= IN_PLANE).then(|| (about(a), about(b)))
+}
+
 /// The axis the letters hold `s` of the way from `a` to `b` (each
 /// letter on its own straight line); upright when no vector holds them.
 pub(super) fn pose(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
@@ -196,11 +242,11 @@ pub(super) fn pose(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
     angles_to_axis(l).unwrap_or([0.0, 0.0, 1.0])
 }
 
-/// The letters' whole sweep from letters `la` to `lb`, radians (the
+/// The letters' whole sweep between poses `a` and `b`, radians (the
 /// bound `walk` uses): the axis turns at most this much over the move,
-/// whatever path the letters trace on the sphere. The letters are the
-/// one walk's (#5013, [`letter_poses`]), never a canonical re-read.
-pub(super) fn letter_rate(la: [f64; 3], lb: [f64; 3]) -> f64 {
+/// whatever path the letters trace on the sphere.
+pub(super) fn letter_rate(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (la, lb) = (axis_to_angles(a), axis_to_angles(b));
     ((lb[0] - la[0]).abs() + max_abs_cos(la[0], lb[0]) * (lb[1] - la[1]).abs() + (lb[2] - la[2]).abs()).to_radians()
 }
 
@@ -233,52 +279,35 @@ fn dist(a: Point3, b: Point3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cl::{axis_to_angles, MoveKind};
-    use crate::geometry::Point3;
+    use crate::cl::MoveKind;
 
     /// The letters' lerp between the two poses, at `s` of the move.
     fn along(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
         pose(axis_to_angles(a), axis_to_angles(b), s)
     }
 
-    /// #5013, the letters one walk: the per-path letters thread EXACTLY
-    /// the branch the replay timeline turns. Two posed moves either
-    /// side of a pole: the second move's letters, resolved against the
-    /// FIRST move's resolved letters, are the seg letters the replay
-    /// walks - no canonical lerp through the Z column between the laws
-    /// and the replay. (A path's first move starts on its own pose, so
-    /// only the turns FROM the second move on are compared.)
+    /// [`along`] on the short-way letters.
+    fn along_short(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
+        let (la, lb) = short_letters(a, b);
+        pose(la, lb, s)
+    }
+
+    /// #9729: over 180 degrees the other way round is the short way. At exactly
+    /// 180 the short letters stay canonical, and the other way is the second half
+    /// turn. Each way ends at the same pose.
     #[test]
-    fn the_letters_match_the_replay_through_a_branch_flip() {
-        let axis1 = crate::cl::normalize_axis([0.001, 1.0, 0.0]).expect("a direction");
-        let axis2 = crate::cl::normalize_axis([-0.001, -1.0, 0.0]).expect("a direction");
-        let mut t = Toolpath::default();
-        t.moves.push(
-            Move::new(MoveKind::Feed, Point3::new(0.0, 0.0, 0.0), Point3::new(10.0, 0.0, 0.0), Some(1000.0))
-                .with_axis(axis1),
-        );
-        t.moves.push(
-            Move::new(MoveKind::Feed, Point3::new(10.0, 0.0, 0.0), Point3::new(20.0, 0.0, 0.0), Some(1000.0))
-                .with_axis(axis2),
-        );
-        let sc = crate::sim::script([("P", &t)], &crate::sim::Traverse::default());
-        let letters = letter_poses(&t, &crate::cl::RotaryTravel::unstated());
-        for (i, seg) in sc.segs.iter().enumerate() {
-            let (la, lb) = letters[i];
-            assert!(
-                (lb[0] - seg.abc.1[0]).abs() < 1e-9 && (lb[1] - seg.abc.1[1]).abs() < 1e-9,
-                "move {i}: the law turns to {lb:?}, the replay to {:?}",
-                seg.abc.1
-            );
-            if i > 0 {
-                assert!(la == letters[i - 1].1, "move {i}: the held letters broke: {la:?}");
-            }
-        }        // The threading: the second turn starts where the first ended.
-        assert!(letters[1].0 == letters[0].1, "the held letters broke: {:?}", letters);
-        // And the resolved turn is no canonical lerp through the Z
-        // column: the second letters rebuild the commanded axis.
-        let rebuilt = crate::cl::angles_to_axis(letters[1].1).expect("letters state a direction");
-        assert!(rebuilt[0] * axis2[0] + rebuilt[1] * axis2[1] + rebuilt[2] * axis2[2] > 1.0 - 1e-9);
+    fn the_other_way_round_is_the_short_way_and_the_second_half_turn() {
+        let axis = |b: f64| angles_to_axis([0.0, b, 0.0]).unwrap();
+        for (from, to) in [(100.0, -100.0), (-100.0, 100.0), (150.0, -60.0), (-179.0, 2.0)] {
+            assert_eq!(other_way_letters(axis(from), axis(to)), short_letters(axis(from), axis(to)), "B{from} to B{to}");
+        }
+        let (right, left) = ([1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+        for (a, b) in [(right, left), (left, right)] {
+            assert!(angle(along_short(a, b, 0.5), [0.0, 0.0, 1.0]) < 1e-6, "the short letters keep the canonical side");
+            let (la, lb) = other_way_letters(a, b);
+            assert!(angle(pose(la, lb, 0.5), [0.0, 0.0, -1.0]) < 1e-6, "the other way goes under the tip");
+            assert!(angle(pose(la, lb, 1.0), b) < 1e-6, "and ends at the same pose");
+        }
     }
 
     /// Every pose INSIDE an interval - not only its ends - stays within
@@ -287,11 +316,10 @@ mod tests {
     /// alone would prove nothing).
     #[test]
     fn the_swing_bound_holds_between_the_samples() {
-        let la = [-70.0, 20.0, 0.0];
-        let lb = [65.0, -80.0, 0.0];
-        let (a, b) = (angles_to_axis(la).unwrap(), angles_to_axis(lb).unwrap());
+        let a = angles_to_axis([-70.0, 20.0, 0.0]).unwrap();
+        let b = angles_to_axis([65.0, -80.0, 0.0]).unwrap();
         let m = Move::new(MoveKind::Feed, Point3::new(0.0, 0.0, 0.0), Point3::new(40.0, 0.0, 0.0), Some(100.0));
-        let ivs = intervals(&m, la, lb, 60.0, 0.01);
+        let ivs = intervals(&m, a, b, 60.0, 0.01);
         assert!(ivs.len() > 100, "{} intervals", ivs.len());
         let n = ivs.len() as f64;
         for (j, iv) in ivs.iter().enumerate() {
@@ -307,7 +335,6 @@ mod tests {
     /// #4262: B weighted by |cos A| still bounds every pose between the
     /// samples near the pole, where B turns the axis least; and a B
     /// 180 -> 0 flip AT the pole swings nothing (one pose, two spellings).
-    /// The last case keeps a C turn (5 -> -5, as before #5014).
     #[test]
     fn the_cos_a_weighted_bound_holds_near_the_pole() {
         let cases = [
@@ -316,26 +343,24 @@ mod tests {
             ([-86.25, 180.0, 0.0], [-86.25, 0.0, 0.0]),
             ([95.0, 10.0, 5.0], [80.0, 175.0, -5.0]),
         ];
-        // Both letter paths the fixture sweep can walk (#8085): the
-        // stated letters, and the short-way letters of the same poses.
-        let short = cases.map(|(la, lb)| short_letters(angles_to_axis(la).unwrap(), angles_to_axis(lb).unwrap()));
-        for (la, lb) in cases.into_iter().chain(short) {
+        type Walk = fn(&Move, [f64; 3], [f64; 3], f64, f64) -> Vec<Interval>;
+        type Along = fn([f64; 3], [f64; 3], f64) -> [f64; 3];
+        let walks: [(Walk, Along); 2] = [(intervals, along), (intervals_short_way, along_short)];
+        for ((la, lb), (walk, at)) in cases.into_iter().flat_map(|c| walks.map(|w| (c, w))) {
+            let (a, b) = (angles_to_axis(la).unwrap(), angles_to_axis(lb).unwrap());
             let m = Move::new(MoveKind::Feed, Point3::new(0.0, 0.0, 0.0), Point3::new(0.3, 0.0, 0.0), Some(100.0));
-            let ivs = intervals(&m, la, lb, 300.0, 0.01);
+            let ivs = walk(&m, a, b, 300.0, 0.01);
             let n = ivs.len() as f64;
             for (j, iv) in ivs.iter().enumerate() {
                 for k in 0..=64 {
                     let s = (j as f64 + k as f64 / 64.0) / n;
-                    // The reference IS the letter lerp - branch
-                    // spellings (A past 90) lerp as stated, so `along`'s
-                    // canonical fold would compare a different path.
-                    let inside = pose(la, lb, s);
+                    let inside = at(a, b, s);
                     assert!(angle(iv.am, inside) <= iv.swing + 1e-12, "{la:?}->{lb:?} interval {j}, sample {k}");
                 }
             }
         }
         let m = Move::new(MoveKind::Feed, Point3::new(0.0, 10.0, 0.0), Point3::new(0.1, 10.0, 0.0), Some(100.0));
-        let ivs = intervals(&m, [-90.0, 180.0, 0.0], [-90.0, 0.0, 0.0], 320.0, 0.01);
+        let ivs = intervals(&m, [0.0, 1.0, -1e-9], [0.0, 1.0, 1e-9], 320.0, 0.01);
         assert!(ivs.iter().all(|iv| iv.swing < 1e-8), "{:?}", ivs.iter().map(|iv| iv.swing).collect::<Vec<_>>());
     }
 
@@ -352,15 +377,14 @@ mod tests {
         for (xa, xb) in [(-0.0, 0.0), (0.0, -0.0), (-1e-9, 1e-9), (1e-9, -1e-9)] {
             let (a, b) = (under(12.0, xa), under(12.1, xb));
             assert!((axis_to_angles(a)[1] - axis_to_angles(b)[1]).abs() > 359.0, "a seam: {xa} {xb}");
-            let (sa, sb) = short_letters(a, b);
-            let ivs = intervals(&m, sa, sb, 160.0, 0.01);
+            let ivs = intervals_short_way(&m, a, b, 160.0, 0.01);
             let turn = angle(a, b);
             assert!(!ivs.is_empty());
             for iv in &ivs {
                 assert!(iv.swing <= turn + 1e-9, "{xa} {xb}: swing {} over a {turn} rad turn", iv.swing);
                 assert!(angle(iv.am, a).max(angle(iv.am, b)) <= turn + 1e-9, "mid pose {:?}", iv.am);
             }
-            let long = intervals(&m, axis_to_angles(a), axis_to_angles(b), 160.0, 0.01);
+            let long = intervals(&m, a, b, 160.0, 0.01);
             assert!(long.iter().any(|iv| iv.swing > 1.0), "{xa} {xb}: the default walk lost the long way");
         }
     }
@@ -381,10 +405,9 @@ mod tests {
     /// STEP of tip travel, every pose the stated one, swing zero.
     #[test]
     fn a_constant_pose_walks_without_turning() {
-        let la = [30.0, 0.0, 0.0];
-        let a = angles_to_axis(la).unwrap();
+        let a = angles_to_axis([30.0, 0.0, 0.0]).unwrap();
         let m = Move::new(MoveKind::Feed, Point3::new(0.0, 0.0, 0.0), Point3::new(10.0, 0.0, 0.0), Some(100.0));
-        let ivs = intervals(&m, la, la, 100.0, 0.01);
+        let ivs = intervals(&m, a, a, 100.0, 0.01);
         assert_eq!(ivs.len(), 20);
         assert!(ivs.iter().all(|iv| iv.swing == 0.0 && iv.am == a && iv.a0 == a && iv.a1 == a));
     }
@@ -392,8 +415,8 @@ mod tests {
     /// A move that is nowhere yields nothing: the caller fails closed.
     #[test]
     fn a_non_finite_move_yields_no_interval() {
+        let a = [0.0, 0.0, 1.0];
         let m = Move::new(MoveKind::Feed, Point3::new(f64::NAN, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0), None);
-        assert!(intervals(&m, [0.0; 3], [0.0; 3], 10.0, 0.01).is_empty());
+        assert!(intervals(&m, a, a, 10.0, 0.01).is_empty());
     }
 }
-

@@ -56,9 +56,8 @@ pub struct Workholding<'a> {
     /// angle about X, the short way round (a lone A along X that turns
     /// the part: `cl::tilt_chain::posts_a_turn_short`). Only
     /// then may the machine-frame sweep cross the pose law's B seam the
-    /// short way. False (no machine, any other chain): the sweep also
-    /// walks the canonical letters, the long way a post writing B as it
-    /// comes turns, beside the one walk's letters (#5013).
+    /// short way. False (no machine, any other chain): the walk keeps the
+    /// canonical letters, the long way a post writing B as it comes turns.
     pub a_turn_short: bool,
     /// The rotaries that turn the work, stacked (#1973): an A cradle
     /// carrying a C platter, with the track the machine runs them
@@ -83,9 +82,8 @@ pub fn bands_vs_workholding(
     wh: &Workholding<'_>,
     spindle: Option<(f64, f64)>,
     chord_tol: f64,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
-    bands_vs_workholding_held(path, tool, &HolderStack::cylinder(tool), wh, spindle, chord_tol, travel)
+    bands_vs_workholding_held(path, tool, &HolderStack::cylinder(tool), wh, spindle, chord_tol)
 }
 
 /// [`bands_vs_workholding`] with what stands above the shank stated
@@ -98,7 +96,6 @@ pub fn bands_vs_workholding_held(
     wh: &Workholding<'_>,
     spindle: Option<(f64, f64)>,
     chord_tol: f64,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
     // Under the spindle C (#486): the pose the machine holds, and the
     // fixed steel read in the machine frame too ([`super::c_steel`]).
@@ -107,9 +104,9 @@ pub fn bands_vs_workholding_held(
         path,
         wh,
         false,
-        |boxes| bands_vs_fixtures_held(path, tool, holder, boxes, spindle, chord_tol, travel),
+        |boxes| bands_vs_fixtures_held(path, tool, holder, boxes, spindle, chord_tol),
         |boxes, frame| match frame {
-            Frame::Line(ax) => sweep_on(path, tool, holder, boxes, spindle, chord_tol, false, Some(ax), travel, wh.a_turn_short),
+            Frame::Line(ax) => sweep_on(path, tool, holder, boxes, spindle, chord_tol, false, Some(ax), wh.a_turn_short),
             Frame::Chain(c) => chain_sweep(path, tool, holder, boxes, c, spindle, chord_tol, false),
         },
     );
@@ -124,9 +121,8 @@ pub fn rapids_vs_workholding(
     tool: &ToolGeom,
     wh: &Workholding<'_>,
     spindle: Option<(f64, f64)>,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
-    rapids_vs_workholding_held(path, tool, &HolderStack::cylinder(tool), wh, spindle, travel)
+    rapids_vs_workholding_held(path, tool, &HolderStack::cylinder(tool), wh, spindle)
 }
 
 /// [`rapids_vs_workholding`] with what stands above the shank stated
@@ -138,20 +134,45 @@ pub fn rapids_vs_workholding_held(
     holder: &HolderStack,
     wh: &Workholding<'_>,
     spindle: Option<(f64, f64)>,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
     let path = &*station_poses(path);
     let warns = judge(
         path,
         wh,
         true,
-        |boxes| rapids_vs_fixtures_held(path, tool, holder, boxes, spindle, travel),
+        |boxes| rapids_vs_fixtures_held(path, tool, holder, boxes, spindle),
         |boxes, frame| match frame {
-            Frame::Line(ax) => sweep_on(path, tool, holder, boxes, spindle, 0.01, true, Some(ax), travel, wh.a_turn_short),
+            Frame::Line(ax) => sweep_on(path, tool, holder, boxes, spindle, 0.01, true, Some(ax), wh.a_turn_short),
             Frame::Chain(c) => chain_sweep(path, tool, holder, boxes, c, spindle, 0.01, true),
         },
     );
     merge(warns, &fixed_hits(path, tool, holder, wh.fixed, wh.rotary().as_ref(), spindle, 0.01, true))
+}
+
+/// The first move of `path` that the sweep about `line` cannot read, as a
+/// move index (#9833): a pose on it is off the plane that this one rotary
+/// turns upright. [`judge`] keeps the part-frame verdict for such a move,
+/// which is no reading of steel that stands still. A caller that must not
+/// fall back refuses it by name. The walk is the law's own, over a box that
+/// no tool reaches.
+#[must_use]
+pub fn unstated_on_line(
+    path: &Toolpath,
+    tool: &ToolGeom,
+    holder: &HolderStack,
+    line: &RotaryAxis,
+    spindle: Option<(f64, f64)>,
+    chord_tol: f64,
+    a_turn_short: bool,
+) -> Option<usize> {
+    const FAR: f64 = 1e9;
+    let path = &*station_poses(path);
+    let far = |d: f64| crate::geometry::Point3::new(FAR + d, FAR + d, FAR + d);
+    let nowhere = [FixtureBox { min: far(0.0), max: far(1.0) }];
+    let unread = |rapids: bool, tol: f64| {
+        sweep_on(path, tool, holder, &nowhere, spindle, tol, rapids, Some(line), a_turn_short).iter().position(|v| *v == Verdict::Unjudged)
+    };
+    [unread(false, chord_tol), unread(true, 0.01)].into_iter().flatten().min()
 }
 
 /// The machine frame the fixed boxes are judged in.

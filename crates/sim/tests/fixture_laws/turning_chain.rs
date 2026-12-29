@@ -76,10 +76,10 @@ fn a_one_link_chain_judges_exactly_as_the_one_rotary_line() {
             let chain = Workholding { a_turn_short: false, turning, fixed, axis: None, chain: Some(&one) };
             assert_eq!(line.rotary(), chain.rotary());
             for spindle in [None, SPINDLE] {
-                let r = rapids_vs_workholding(&path, &tool(), &line, spindle, Default::default());
-                assert_eq!(r, rapids_vs_workholding(&path, &tool(), &chain, spindle, Default::default()), "rapids {spindle:?}");
-                let b = bands_vs_workholding(&path, &tool(), &line, spindle, 0.01, Default::default());
-                assert_eq!(b, bands_vs_workholding(&path, &tool(), &chain, spindle, 0.01, Default::default()), "bands {spindle:?}");
+                let r = rapids_vs_workholding(&path, &tool(), &line, spindle);
+                assert_eq!(r, rapids_vs_workholding(&path, &tool(), &chain, spindle), "rapids {spindle:?}");
+                let b = bands_vs_workholding(&path, &tool(), &line, spindle, 0.01);
+                assert_eq!(b, bands_vs_workholding(&path, &tool(), &chain, spindle, 0.01), "bands {spindle:?}");
                 struck += r.len() + b.len();
             }
         }

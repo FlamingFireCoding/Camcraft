@@ -171,7 +171,7 @@ fn a_holder_strike_on_the_trunnion_frame_blocks_the_post_by_name() {
     let geom = tool.geom();
     let holder = camcraft_app::tool_body::stack(&geom, None);
     let blind = Workholding { a_turn_short: false, turning: &turning, fixed: &fixed, axis: None, chain: None };
-    let b = camcraft_app::fixture_struck::path_hits(&path, (&geom, &holder), &blind, None, &[], Default::default());
+    let b = camcraft_app::fixture_struck::path_hits(&path, (&geom, &holder), &blind, None, &[]);
     let at = |ws: &[Warning]| ws.iter().any(|w| matches!(w, Warning::FixtureHit { at, .. } if *at == cut));
     assert!(at(&gate) && !at(&b), "the cut is struck on the machine only: {gate:?} / {b:?}");
     let out = std::env::temp_dir().join(format!("camcraft_ac1973_frame_{}.nc", std::process::id()));

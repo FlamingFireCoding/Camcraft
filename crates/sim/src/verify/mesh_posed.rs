@@ -126,32 +126,23 @@ struct Turn {
 }
 
 /// A posed move not turned by C: path frame, or the machine frame of a
-/// rotary turning the part about `frame` (steel declared fixed). The
-/// letters are branch-continuous (`midpose::letter_poses`' rule,
-/// #5013); a move whose stated axis is no direction, or a pair that is
-/// no finite direction, is Unjudged - fail toward the reading that asks
-/// again, as the axis always did. The walk holds the last letters over
-/// a stated no-direction axis, so the letters alone cannot show it:
-/// the move's own axis is read here, as `posed_steel::sweep` and
-/// `radial_rapids` read it.
+/// rotary turning the part about `frame` (steel declared fixed).
 pub(super) fn judge_posed(
     mesh: &FixtureMesh,
     m: &Move,
-    (la, lb): ([f64; 3], [f64; 3]),
+    (from, to): (Option<[f64; 3]>, Option<[f64; 3]>),
     steel: &MeshSteel<'_>,
     rapids: bool,
     frame: Option<&RotaryAxis>,
 ) -> Read {
-    if m.axis.is_some_and(|a| crate::cl::normalize_axis(a).is_none()) {
+    let up = [0.0, 0.0, 1.0];
+    let (Some(a), Some(b)) = (unit(from.unwrap_or(up)), unit(to.unwrap_or(up))) else {
         return Read::Unjudged;
-    }
-    if !(la.iter().all(|x| x.is_finite()) && lb.iter().all(|x| x.is_finite())) {
-        return Read::Unjudged;
-    }
+    };
     let tol = tol_of(steel);
     let Some(segs) = chords(m, tol) else { return Read::Unjudged };
     let chord = segs.iter().map(|s| s.2).fold(0.0f64, f64::max);
-    let ivs = midpose::turn_intervals(m, la, lb, far_reach(steel), tol);
+    let ivs = midpose::turn_intervals(m, a, b, far_reach(steel), tol);
     if ivs.is_empty() {
         return Read::Unjudged;
     }

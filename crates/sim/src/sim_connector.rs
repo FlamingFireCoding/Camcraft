@@ -15,21 +15,12 @@ pub struct ConnectorLeg {
     pub secs: f64,
 }
 
-/// Rotary/pose state across an inter-operation connector: the letters
-/// and joint words it leaves with, and the ones it arrives holding.
+/// Modal rotary/pose state carried across an inter-operation connector.
 pub(super) struct ConnectorPose {
     pub op: usize,
     pub held: [f64; 3],
     pub words: [f64; 3],
     pub words_ok: bool,
-    /// The letters the connector arrives holding. The section's upright
-    /// return hands the machine home here (#5013): the next operation's
-    /// one walk starts from these letters, as the post's next section
-    /// does.
-    pub arrive: [f64; 3],
-    /// The joint words the connector arrives holding (upright letters
-    /// are their own joint words, so home arrives as home).
-    pub arrive_words: [f64; 3],
 }
 
 /// Route a connector rapid from `prev` (where the prior op ended, whose
@@ -81,10 +72,10 @@ pub(super) fn build(
         dwell: 0.0,
         feed: None,
         op: pose.op,
-        abc: (pose.held, pose.arrive),
+        abc: (pose.held, pose.held),
         pl: total_secs,
         rl: 0.0,
-        rot: (tr.chain.has_pair() && pose.words_ok).then_some((pose.words, pose.arrive_words)),
+        rot: (tr.chain.has_pair() && pose.words_ok).then_some((pose.words, pose.words)),
         work: None,
     };
     Some((seg, legs, next_cum))

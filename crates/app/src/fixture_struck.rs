@@ -67,6 +67,7 @@ pub fn op_hits_at(
     let neck = crate::tool_cutter::neck_of(world, &tool_entity, &tool);
     let (tool, body) =
         crate::tool_body::judged(world, &tool_entity, tool).map_err(|e| format!("tool {}: {e}", op.tool))?;
+    let tool = operation::planned_tool(tool, &op.params); // #8826
     let neck = camcraft_tools::neck::shank_with_body(&stored, body.as_ref(), neck);
     // `boxes_for` already folds in the machine-derived table, so empty
     // lists mean no steel this op could strike at all.
@@ -93,21 +94,22 @@ pub fn op_hits_at(
     };
     // #1973: an op that turns the work on nested rotaries rides their chain.
     let chain = fixture::turning_chain_at(world, op_entity, op, path)?;
-    let wh = crate::verify::Workholding { a_turn_short: fixture::a_turn_short_of(world, op.setup.as_deref()), turning, fixed, axis: fixture::rotary_axis_of(world, op), chain: chain.as_ref() };
+    let wh = crate::verify::Workholding { a_turn_short: fixture::a_turn_short_of(world, op.setup.as_deref()), turning, fixed, axis: fixture::fixed_rotary_axis_of(world, op), chain: chain.as_ref() };
     // The holder stands where the real tool puts it; the steel laws
     // sweep the head's whole envelope (#1444: a lollipop's ball runs on
     // above its neck start).
     let holder = crate::tool_body::stack(&tool.geom(), body.as_ref()).with_neck(neck);
     let geom = crate::undercut::fixture_geom(&tool);
-    // #5013: the strokes the steel laws' pose walk prefers branches
-    // under - the op's own setup's machine, the same read the post's
-    // walk makes.
-    let travel = crate::machine::of_setup(world, op.setup.as_deref())
-        .1
-        .as_ref()
-        .map_or(Default::default(), |m| m.rotary_travel());
-    let mut hits = padded_hits(path, (&geom, &holder), &wh, spindle, meshes, (operation::GOUGE_TOL, swell), travel);
+    // #9833: a table alone that cannot give the frame of the steel that stands still.
+    crate::fixture_lone_table::judged(world, op, path, (&geom, &holder), &wh, spindle, (meshes, swell))?;
+    // At the table angle (#9778) and at the B (#9840) that the post writes.
+    let mut hits = crate::fixture_pole_b::swept_hits(world, op, path, (&geom, &holder), &wh, (spindle, meshes, swell))?;
     for w in operation::picked_tool_steel_hits(world, op, path, &tool, (turning, fixed))? {
+        if !hits.contains(&w) { hits.push(w); }
+    }
+    // #8352: the turning tool's cutting footprint on every move - the
+    // nose below its centre, the steel that turns with the part revolved.
+    for w in operation::lathe_footprint_steel_hits(world, op, path, &tool, (turning, fixed)).map_err(|e| format!("tool {}: {e}", op.tool))? {
         if !hits.contains(&w) { hits.push(w); }
     }
     // #1037: a lathe holder body against the same steel - the chuck
@@ -123,7 +125,7 @@ pub fn op_hits_at(
 }
 
 /// The box with each face moved out by `d` (#5773).
-fn grown(b: &FixtureBox, d: f64) -> FixtureBox {
+pub(crate) fn grown(b: &FixtureBox, d: f64) -> FixtureBox {
     let out = |p: Point3, k: f64| Point3::new(p.x + k, p.y + k, p.z + k);
     FixtureBox { min: out(b.min, -d), max: out(b.max, d) }
 }
@@ -237,8 +239,6 @@ fn hit_message(hit: &Warning, names: &[String], can_be_joint: bool, saw_move: bo
 /// verdict ([`op_hits`]) and the generator's - its warnings and the
 /// link planner's re-judge (#339 slice 5) - all call this one law over
 /// the same inputs, so a routed link is judged exactly as it posts.
-/// `travel` is the mounted machine's stated rotary strokes (#5013):
-/// the laws' pose walk prefers the branch the NC commands.
 #[must_use]
 pub fn path_hits(
     path: &ClPath,
@@ -246,9 +246,8 @@ pub fn path_hits(
     wh: &crate::verify::Workholding<'_>,
     spindle: Option<(f64, f64)>,
     meshes: &[MeshedFixture],
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
-    path_hits_at(path, tool, wh, spindle, meshes, operation::GOUGE_TOL, travel)
+    path_hits_at(path, tool, wh, spindle, meshes, operation::GOUGE_TOL)
 }
 
 /// [`path_hits`] with the chord tolerance of an arc stated: the NC
@@ -261,33 +260,48 @@ pub fn path_hits_at(
     spindle: Option<(f64, f64)>,
     meshes: &[MeshedFixture],
     chord_tol: f64,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
-    padded_hits(path, (geom, holder), wh, spindle, meshes, (chord_tol, 0.0), travel)
+    padded_hits(path, (geom, holder), wh, spindle, meshes, (chord_tol, 0.0))
+}
+
+/// [`path_hits`] where the control may leave the path by `swell` (#5773): the
+/// read of the post gate with smoothing on, for a path before it is posted.
+pub(crate) fn swollen_hits(
+    path: &ClPath,
+    tool: (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
+    wh: &crate::verify::Workholding<'_>,
+    spindle: Option<(f64, f64)>,
+    meshes: &[MeshedFixture],
+    swell: f64,
+) -> Vec<Warning> {
+    let all = |boxes: &[FixtureBox]| boxes.iter().map(|b| grown(b, swell)).collect::<Vec<_>>();
+    let (turning, fixed) = (all(wh.turning), all(wh.fixed));
+    let meshes: Vec<_> = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, swell), m.triangles().into())).collect();
+    let wh = crate::verify::Workholding { turning: &turning, fixed: &fixed, ..*wh };
+    padded_hits(path, tool, &wh, spindle, &meshes, (operation::GOUGE_TOL, swell))
 }
 
 /// [`path_hits_at`] with each steel band of the mesh read grown by `pad`
 /// (#5773: the smoothing deviation).
-fn padded_hits(
+pub(crate) fn padded_hits(
     path: &ClPath,
     (geom, holder): (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
     wh: &crate::verify::Workholding<'_>,
     spindle: Option<(f64, f64)>,
     meshes: &[MeshedFixture],
     (chord_tol, pad): (f64, f64),
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Warning> {
     // #339: each law's hits on a meshed fixture re-read against its
     // closed mesh - the mesh only ever acquits.
     let grow = |b: crate::verify::SteelBand| crate::verify::SteelBand { lo: b.lo - pad, hi: b.hi + pad, r: b.r + pad, ..b };
     let stack: Vec<_> = crate::verify::steel_stack(geom, holder, spindle).into_iter().map(grow).collect();
     let steel = crate::verify::MeshSteel { fixtures: meshes, stack: &stack, chord_tol };
-    let mut hits = crate::verify::mesh_refined(path, wh, &steel, false, travel, |w| {
-        crate::verify::bands_vs_workholding_held(path, geom, holder, w, spindle, chord_tol, travel)
+    let mut hits = crate::verify::mesh_refined(path, wh, &steel, false, |w| {
+        crate::verify::bands_vs_workholding_held(path, geom, holder, w, spindle, chord_tol)
     });
     // The spindle housing rides posed rapids too (M13.8 (1)).
-    hits.extend(crate::verify::mesh_refined(path, wh, &steel, true, travel, |w| {
-        crate::verify::rapids_vs_workholding_held(path, geom, holder, w, spindle, travel)
+    hits.extend(crate::verify::mesh_refined(path, wh, &steel, true, |w| {
+        crate::verify::rapids_vs_workholding_held(path, geom, holder, w, spindle)
     }));
     hits
 }

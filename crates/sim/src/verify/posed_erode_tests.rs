@@ -139,8 +139,6 @@ fn a_stack_without_a_core_still_reads_a_leaning_gouge() {
     let facets = solid_box([-30.0, -30.0, -10.0], [30.0, 30.0, top]);
     let Some(mut model) = SolidIndex::build(&facets) else { panic!("index") };
     let m = Move::new(MoveKind::Feed, Point3::new(-2.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0), Some(1000.0));
-    // The one walk's letters of the held pose (#5013): no turn.
-    let l = crate::cl::axis_to_angles([0.0, t.sin(), t.cos()]);
-    let got = super::super::posed_gouge::leaning_hits(&mut model, &m, axis, axis, (l, l), &pilot, 0.05);
+    let got = super::super::posed_gouge::leaning_hits(&mut model, &m, axis, axis, &pilot, 0.05);
     assert_eq!(got, Ok(true), "the leaning pilot cuts the plate 0.2 mm deep");
 }

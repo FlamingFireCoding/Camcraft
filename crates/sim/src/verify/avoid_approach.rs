@@ -119,9 +119,9 @@ mod tests {
             body: None,
             neck: None,
             undercut: None,
-            pilot: None,
+            pilot: None, outline: None,
         };
-        AvoidSpec::new(vec![AvoidItem { label: "tower face #1".into(), tris: vec![t], edges: vec![] }], cutter, clearance)
+        AvoidSpec { items: vec![AvoidItem { label: "tower face #1".into(), tris: vec![t], edges: vec![] }], cutter, clearance }
     }
 
     fn opening(z: f64, axis: Option<[f64; 3]>) -> Toolpath {

@@ -128,7 +128,6 @@ fn guard(label: &str, min: [f64; 3], max: [f64; 3]) -> AvoidSpec {
             holder_len: 20.0,
         }),
         clearance: 1.0,
-        rotary_travel: Default::default(),
     }
 }
 

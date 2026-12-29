@@ -169,7 +169,7 @@ fn neck_patch(bar: &[Triangle], s: f64) -> AvoidSpec {
         .collect();
     assert!(!tris.is_empty(), "the patch has facets");
     let g = ToolGeom { radius: 2.0, nose_radius: 0.0, flute_len: 20.0, shank_radius: 2.0, shank_len: 20.0, holder_radius: 8.0, holder_len: 20.0 };
-    AvoidSpec::new(vec![AvoidItem { label: "neck".into(), tris, edges: Vec::new() }], Cutter { corner_r: 2.0, ..Cutter::flat(&g) }, 0.3 + s)
+    AvoidSpec { items: vec![AvoidItem { label: "neck".into(), tris, edges: Vec::new() }], cutter: Cutter { corner_r: 2.0, ..Cutter::flat(&g) }, clearance: 0.3 + s }
 }
 
 /// One run: the stock, the params, the pose law, the stock to leave

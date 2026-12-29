@@ -56,7 +56,7 @@
 //! design; no vendor source consulted.
 
 use super::upright::is_upright;
-use crate::cl::{MoveKind, Toolpath, angles_to_axis};
+use crate::cl::{MoveKind, Toolpath};
 use crate::fixture::{FixtureBox, FIXTURE_HIT_TOL};
 use crate::fixture_mesh::band_clear_of_box;
 use crate::geometry::Point3;
@@ -77,7 +77,6 @@ const ROUNDS: usize = 90;
 /// nothing or is not posed. `rapids` picks the move kinds judged: the
 /// rapids (law d2, reported as [`FixturePart::Rapid`]) or every other
 /// move (law c2).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn posed_hits(
     path: &Toolpath,
     tool: &ToolGeom,
@@ -86,9 +85,8 @@ pub(super) fn posed_hits(
     spindle: Option<(f64, f64)>,
     chord_tol: f64,
     rapids: bool,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Option<FixturePart>> {
-    sweep(path, tool, holder, fixtures, spindle, chord_tol, rapids, None, travel)
+    sweep(path, tool, holder, fixtures, spindle, chord_tol, rapids, None)
         .into_iter()
         .map(|v| match v {
             Verdict::Hit(p) => Some(p),
@@ -131,22 +129,12 @@ pub(super) fn sweep(
     chord_tol: f64,
     rapids: bool,
     frame: Option<&RotaryAxis>,
-    travel: crate::cl::RotaryTravel,
 ) -> Vec<Verdict> {
-    sweep_on(path, tool, holder, fixtures, spindle, chord_tol, rapids, frame, travel, false)
+    sweep_on(path, tool, holder, fixtures, spindle, chord_tol, rapids, frame, false)
 }
 
 /// [`sweep`]; `a_turn_short` ([`super::Workholding::a_turn_short`]) lets
 /// a move that [`a_rotary_turns`] cross the B seam the short way.
-///
-/// Each posed move walks the one walk's letters (#5013) AND, where they
-/// differ, the letters main's #8085 law walks for the same two poses:
-/// the canonical pair, or [`midpose::short_letters`] only when
-/// `a_turn_short` and [`a_rotary_turns`] hold. A machine whose post
-/// re-solves the joints from the pose (`Chain::solve` on an A-outer
-/// pair: the pole seam posts a full A turn) does not turn the walk's
-/// letters, so the walk alone may only ADD a case to the #8085 law,
-/// never remove one (docs/decisions/5013-sim-branch-continuity.md).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sweep_on(
     path: &Toolpath,
@@ -157,7 +145,6 @@ pub(super) fn sweep_on(
     chord_tol: f64,
     rapids: bool,
     frame: Option<&RotaryAxis>,
-    travel: crate::cl::RotaryTravel,
     a_turn_short: bool,
 ) -> Vec<Verdict> {
     let mut out = vec![Verdict::NotPosed; path.moves.len()];
@@ -180,48 +167,17 @@ pub(super) fn sweep_on(
     stack.retain(|&(_, lo, hi, r)| hi - lo > 0.0 || !(lo.is_finite() && hi.is_finite() && r.is_finite()));
     let reach = stack.iter().map(|e| e.2).fold(0.0f64, |a, b| if b.is_finite() { a.max(b) } else { a });
     let tol = if chord_tol.is_finite() && chord_tol > 0.0 { chord_tol } else { 0.01 };
-    // Upright, read off the letters: no axis a NaN pair rebuilds, so a
-    // corrupt stated pose fails toward the tilted (enclosing) reading,
-    // as the axis always did.
-    let upright = |l: [f64; 3]| angles_to_axis(l).is_some_and(|a| is_upright(&a));
-    // The held letters, branch-continuous (#5013): THE one POSE walk,
-    // `cl::pose::pose_walk`, under the machine's stated strokes - the
-    // same branch law the replay, the post record and the travel
-    // check read, with the C live-tool words down (a C word is a
-    // spindle angle, not a lean). The first move starts on its own
-    // pose - no approach turn is invented for it.
-    let steps = crate::cl::pose_walk(&path.moves, &travel);
-    let mut prev: Option<[f64; 3]> = None;
-    // The #8085 law's held axis: the modal pose as main reads it (the
-    // first move starts on its own axis; no axis is upright).
-    let axis_upright = |a: Option<[f64; 3]>| a.is_none_or(|a| is_upright(&a));
-    let mut held_axis: Option<[f64; 3]> = path.moves.first().and_then(|m| m.axis);
+    let upright = |a: Option<[f64; 3]>| a.is_none_or(|a| is_upright(&a));
+    let mut held: Option<[f64; 3]> = path.moves.first().and_then(|m| m.axis);
     for (i, m) in path.moves.iter().enumerate() {
-        // A stated axis that is no direction keeps the old fail-closed
-        // reading - NaN letters, no band; the corrupt pose is the
-        // travel check's to refuse by name.
-        let step = steps[i].to;
-        let corrupt = m.axis.is_some_and(|a| crate::cl::normalize_axis(a).is_none());
-        let to_pose = if corrupt { [f64::NAN; 3] } else { step };
-        let from_pose = prev.unwrap_or(step);
-        if to_pose.iter().all(|x| x.is_finite()) {
-            prev = Some(to_pose);
-        }
-        let (from_axis, to_axis) = (held_axis, m.axis.or(held_axis));
-        held_axis = to_axis;
-        let walk_still = upright(from_pose) && upright(to_pose);
-        let law_still = axis_upright(from_axis) && axis_upright(to_axis);
-        if (m.kind == MoveKind::Rapid) != rapids || (walk_still && law_still) {
+        let from_pose = held;
+        let to_pose = m.axis.or(held);
+        held = to_pose;
+        if (m.kind == MoveKind::Rapid) != rapids || (upright(from_pose) && upright(to_pose)) {
             continue;
         }
-        let (a, b) = (from_pose, to_pose);
-        // The #8085 law's letters for the same move (main's reading).
-        let (ax_a, ax_b) = (from_axis.unwrap_or([0.0, 0.0, 1.0]), to_axis.unwrap_or([0.0, 0.0, 1.0]));
-        let law = if a_turn_short && frame.is_some_and(|ax| a_rotary_turns(ax, ax_a, ax_b)) {
-            midpose::short_letters(ax_a, ax_b)
-        } else {
-            (crate::cl::axis_to_angles(ax_a), crate::cl::axis_to_angles(ax_b))
-        };
+        let a = from_pose.unwrap_or([0.0, 0.0, 1.0]);
+        let b = to_pose.unwrap_or([0.0, 0.0, 1.0]);
         let hit = |part: FixturePart| Verdict::Hit(if rapids { FixturePart::Rapid } else { part });
         // A move that is nowhere has no intervals: it fails closed on
         // the first band, as the NaN capsule did (no band: no steel).
@@ -234,14 +190,11 @@ pub(super) fn sweep_on(
         // straight move, which keeps its reading).
         let bulge = if m.arc.is_some() { Bulge::of(m, m.segments3(tol).len()).deviation() } else { 0.0 };
         let mut struck = Verdict::Clear;
-        // The #8085 law's letters first, so its verdict (a hit, or an
-        // unjudged frame) stands exactly as main reads it; then the
-        // walk's letters when they turn a different way, which can only
-        // add a hit (equal letters walk the same intervals: swept once).
-        let mut ivs = if law_still { Vec::new() } else { midpose::intervals(m, law.0, law.1, reach, tol) };
-        if !walk_still && (law_still || law != (a, b)) {
-            ivs.extend(midpose::intervals(m, a, b, reach, tol));
-        }
+        let ivs = if a_turn_short && frame.is_some_and(|ax| a_rotary_turns(ax, a, b)) {
+            midpose::intervals_short_way(m, a, b, reach, tol)
+        } else {
+            midpose::intervals(m, a, b, reach, tol)
+        };
         'walk: for iv in ivs {
             let travel = dist(iv.pm, iv.p0).max(dist(iv.pm, iv.p1)) + bulge;
             // The machine frame: the turn standing `am` upright, and
@@ -362,12 +315,84 @@ fn flat_band_clear(
     band_clear_of_box(p0, p1, axis, lo, hi, r, b, FIXTURE_HIT_TOL + pad + grow)
 }
 
-#[path = "posed_steel_turn.rs"]
-mod turn;
-pub(super) use turn::{a_rotary_turns, off_axis, turn_about, upright_turn, wrap};
-#[cfg(test)]
-use turn::{cross3, unit3};
-use turn::{add, dist};
+/// Pose and rotary within this of the rotary's plane / of horizontal:
+/// the rotary alone stands the pose upright.
+const PLANE_TOL: f64 = 1e-6;
+
+/// The signed turn about `ax` carrying the unit pose `a` onto machine
+/// +Z - unique, both lying in the plane normal to the axis, so it is
+/// the turn any controller makes whatever its sign convention. None
+/// when the rotary alone cannot stand the pose upright (the pose out
+/// of the plane, a non-horizontal or degenerate axis): the sample's
+/// machine frame is unknown.
+pub(super) fn upright_turn(ax: &RotaryAxis, a: [f64; 3]) -> Option<f64> {
+    let d = unit3(ax.dir)?;
+    if d[2].abs() > PLANE_TOL || dot3(a, d).abs() > PLANE_TOL {
+        return None;
+    }
+    let z = [0.0, 0.0, 1.0];
+    let t = dot3(d, cross3(a, z)).atan2(dot3(a, z));
+    t.is_finite().then_some(t)
+}
+
+/// #8085: is this move's turn one that a rotary along X (or -X) makes -
+/// both poses in its plane, so the rotary alone stands each upright?
+/// Only such a move may walk the [`midpose::short_letters`] (and only
+/// on a machine that posts the turn the short way, [`sweep_on`]).
+pub(super) fn a_rotary_turns(ax: &RotaryAxis, a: [f64; 3], b: [f64; 3]) -> bool {
+    unit3(ax.dir).is_some_and(|d| d[0].abs() >= 1.0 - PLANE_TOL) && upright_turn(ax, a).is_some() && upright_turn(ax, b).is_some()
+}
+
+/// `t` folded into (-pi, pi].
+pub(super) fn wrap(t: f64) -> f64 {
+    use std::f64::consts::{PI, TAU};
+    let w = t.rem_euclid(TAU);
+    if w > PI { w - TAU } else { w }
+}
+
+/// Distance of `p` from the axis line; a degenerate axis reads as
+/// unbounded, which the capsule test fails closed on.
+pub(super) fn off_axis(ax: &RotaryAxis, p: Point3) -> f64 {
+    let Some(d) = unit3(ax.dir) else { return f64::INFINITY };
+    let w = [p.x - ax.origin.x, p.y - ax.origin.y, p.z - ax.origin.z];
+    let c = cross3(w, d);
+    dot3(c, c).sqrt()
+}
+
+/// `p` turned by `t` about the axis line (Rodrigues' formula).
+pub(super) fn turn_about(ax: &RotaryAxis, p: Point3, t: f64) -> Point3 {
+    let Some(d) = unit3(ax.dir) else { return Point3::new(f64::NAN, f64::NAN, f64::NAN) };
+    let w = [p.x - ax.origin.x, p.y - ax.origin.y, p.z - ax.origin.z];
+    let (s, c) = t.sin_cos();
+    let k = cross3(d, w);
+    let e = dot3(d, w) * (1.0 - c);
+    Point3::new(
+        ax.origin.x + w[0] * c + k[0] * s + d[0] * e,
+        ax.origin.y + w[1] * c + k[1] * s + d[1] * e,
+        ax.origin.z + w[2] * c + k[2] * s + d[2] * e,
+    )
+}
+
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit3(a: [f64; 3]) -> Option<[f64; 3]> {
+    let l = dot3(a, a).sqrt();
+    (l.is_finite() && l > 1e-12).then(|| [a[0] / l, a[1] / l, a[2] / l])
+}
+
+fn add(p: Point3, a: [f64; 3], s: f64) -> Point3 {
+    Point3::new(p.x + a[0] * s, p.y + a[1] * s, p.z + a[2] * s)
+}
+
+fn dist(a: Point3, b: Point3) -> f64 {
+    ((b.x - a.x).powi(2) + (b.y - a.y).powi(2) + (b.z - a.z).powi(2)).sqrt()
+}
 
 #[cfg(test)]
 #[path = "posed_steel_tests.rs"]

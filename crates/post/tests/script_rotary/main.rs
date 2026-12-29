@@ -29,9 +29,6 @@ mod grbl_indexed_a; // #8076: the Grbl 1.1 post's indexed A about X
 mod grbl_turning_a; // #8076: the Grbl 1.1 post's turning A (G93)
 mod linuxcnc_rotary_a; // #6743: the LinuxCNC post's A about X, indexed and wrapped
 mod mach4_trunnion;
-mod one_walk_letters;
-mod one_walk_narrow_b; // #5013: the check judges the walk's branch on a narrow B stroke
-mod one_walk_wrap; // #5013: a multi-turn A wrap counts on, and a turn back inside a cut is refused
 mod opening_rotary_pose;
 mod rotary_chain;
 mod rotary_sign;

@@ -52,7 +52,7 @@ pub(crate) fn zones_for_op(world: &World, op: &Operation, op_name: &str) -> Vec<
         &crate::tool_body::stack(&job.tool.geom(), job.body.as_ref()).with_neck(job.neck.clone()),
     );
     let mut avoid_spec = match job.avoid.take().transpose() {
-        Ok(Some((items, cl))) => Some(super::avoid::spec_of(items, cl, &job.params, cutter, job.rotary_travel)),
+        Ok(Some((items, cl))) => Some(super::avoid::spec_of(items, cl, &job.params, cutter)),
         Ok(None) => None,
         Err(_) => return Vec::new(),
     };
@@ -70,7 +70,7 @@ pub(crate) fn zones_for_op(world: &World, op: &Operation, op_name: &str) -> Vec<
                 &mut job.drive_chains,
                 &mut job.slot_bound,
                 &mut job.prior,
-                &mut job.drills_ahead,
+                &mut job.drills_ahead.common,
                 &mut job.keep_parts,
                 &mut job.neighbour_parts,
                 &mut job.area,

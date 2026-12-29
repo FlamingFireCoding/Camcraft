@@ -92,7 +92,6 @@ pub fn verify_bodies_with_prior<'a>(
             step: 0.0, // only straight rapids enter this check
             allow: cx.tightened(cx.gouge_tol),
             hole_walls: false,
-            travel: cx.rotary_travel,
         };
         warns.extend(super::solid::envelope_rapid_hits(path, facets, &cutter, &law, cx.finish_tol));
     }
@@ -114,7 +113,7 @@ pub fn verify_bodies_with_prior<'a>(
         && z_tol.is_finite()
         && z_tol >= 0.0
         && path.moves.iter().all(|m| m.rotary.is_none() && m.axis.is_none_or(|a| super::upright::is_upright(&a)))
-        && super::sweep::turning_moves(path, &cx.rotary_travel).iter().all(|&t| !t)
+        && super::sweep::turning_moves(path).iter().all(|&t| !t)
     {
         let min_above = cutter
             .shank_bands()
@@ -146,15 +145,33 @@ pub fn verify_bodies_with_prior<'a>(
     // [`super::kerf_reach`]. Its word joins law (c)'s list, so the prior
     // re-read below reads it too; a move another law already named is
     // left to that law.
+    let kerf_from = reach_warns.len();
     run_law(&rest, &mut reach_warns, |w| {
         super::kerf_reach::kerf_reach(path, cx, &rest, chord_tol, &warns, w);
     });
     if reach_warns.iter().any(|w| matches!(w, Warning::ShankHit { .. }))
         && let Some(prior) = prior_cached.get_or_insert_with(|| prior_fn.take().and_then(|f| f())).as_ref()
     {
-        super::prior::acquit_reach_by_prior(path, cx, bodies, prior, z_tol, &mut reach_warns);
+        super::prior::acquit_reach_by_prior(path, cx, bodies, prior, z_tol, kerf_from, &mut reach_warns);
     }
+    // (c5) Open stock under a band wider than the cutter (#9000) -
+    // [`super::wide_reach`]: law (c) samples walls only. It reads the
+    // program ahead itself, column by column, so it runs after the re-read.
+    let mut open_warns = Vec::new();
+    run_law(&rest, &mut open_warns, |w| {
+        super::wide_reach::wide_reach(
+            path,
+            cx,
+            &rest,
+            chord_tol,
+            &[&warns, &reach_warns],
+            || prior_cached.get_or_insert_with(|| prior_fn.take().and_then(|f| f())).as_ref(),
+            z_tol,
+            w,
+        );
+    });
     warns.extend(reach_warns);
+    warns.extend(open_warns);
 
     // (g) The undercut law (#1444) - [`super::undercut`]: it owns the
     // bands and the Z moves of an undercut path.
@@ -199,6 +216,11 @@ pub fn verify_bodies_with_prior<'a>(
     // (d4) Descents into the thin stock the prism misses (#5681) -
     // [`super::thin_stock`]: silent unless the context names that stock.
     run_law(&rest, &mut warns, |w| super::thin_stock::thin_stock(path, cx, &rest, &cutter, w));
+
+    // (d5) The ramp limit (#5447) - [`ramp_limit`]: a feed that goes
+    // down steeper than the tool's maximum ramp angle while stock
+    // stands under its flat. Advisory by the #3525 pattern.
+    super::ramp_limit::ramp_limit(path, cx, &rest, &cutter, &mut warns);
 
     // (e) Cycle reach - [`reach::cycle_reach`].
     reach::cycle_reach(path, cx, &mut warns);
