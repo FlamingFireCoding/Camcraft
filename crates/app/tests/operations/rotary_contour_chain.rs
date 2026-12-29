@@ -9,15 +9,16 @@
 //! - on a pair with B outer the control turns B 180 degrees inside the
 //!   cut and leans the flute into the part: the verify reports it and
 //!   the post refuses;
-//! - a program judged clean on one chain is judged again on another.
+//! - a program judged clean on one chain is judged again on another, with
+//!   the holder by its own outline (#9098).
 //!
 //! Provenance: our own fixtures, machine files and posts. No vendor
 //! material consulted.
 
 use flecs_ecs::prelude::World;
 
-use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, LoadMachine, SetSetupWcsFromPivot, SetStock};
-use camcraft_app::geometry::Mesh;
+use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, LoadMachine, SetSetupWcsFromPivot, SetStock, SetToolBody};
+use camcraft_app::geometry::{Mesh, Point3, Triangle};
 use camcraft_app::machine::tilt_chain::path_joints;
 use camcraft_app::machine::{Machine, parse_mch};
 use camcraft_app::operation::{Height, OpParams, SrcRef};
@@ -47,14 +48,22 @@ fn tilt_head(outer: &str) -> Machine {
 /// The ellipsoid's ring finish of `rotary_contour_non_round`, its line
 /// stated on the operation (the tilt head states no part line).
 fn world_on(mount: impl FnOnce(&World) -> LoadMachine) -> World {
+    world_with(ellipsoid(), None, mount)
+}
+
+/// [`world_on`] for `part`, with the nose of a BT30 ER20 `nose` above the tip.
+fn world_with(part: Vec<Triangle>, nose: Option<f64>, mount: impl FnOnce(&World) -> LoadMachine) -> World {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
     let tool = catalog().into_iter().find(|(n, _)| *n == "BN-0600").map(|(_, t)| t).expect("catalog ball");
     h.execute(&world, AddTool::new(&world, "BN-0600", tool).expect("tool"));
+    if nose.is_some() {
+        h.execute(&world, SetToolBody::library(&world, "BN-0600", "BT30 ER20", None, nose).expect("holder"));
+    }
     h.execute(&world, mount(&world));
     h.execute(&world, CreateSetup::new(&world, None, None).expect("setup"));
     h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", Some([0.0; 3])).expect("pivot"));
-    h.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(ellipsoid())));
+    h.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(part)));
     let stock = StockShape::FromModel { source: "bar".into() };
     h.execute(&world, SetStock::new(&world, stock, Location::default()).expect("stock"));
     let params = OpParams::RotaryContour {
@@ -185,4 +194,35 @@ fn a_program_judged_on_one_chain_is_judged_again_on_another() {
     History::default().execute(&world, mount);
     assert_eq!(live(&world), 0);
     assert_eq!(post(&world, "back", TORMACH).unwrap_or_else(|e| panic!("posts: {e}")), nc);
+}
+
+/// The ellipsoid and, clear of its end, a collar of radius 24 mm.
+fn beside_a_collar() -> Vec<Triangle> {
+    let mut part = ellipsoid();
+    let end = part.iter().flat_map(|t| [t.a.x, t.b.x, t.c.x]).fold(f64::NEG_INFINITY, f64::max);
+    let (lo, hi) = (end + 1.0, end + 3.0);
+    let rim = |k: u32, x: f64| {
+        let (s, c) = (std::f64::consts::TAU * f64::from(k % 72) / 72.0).sin_cos();
+        Point3::new(x, 24.0 * c, 24.0 * s)
+    };
+    part.extend((0..72).flat_map(|k| {
+        let (a, b, c, d) = (rim(k, lo), rim(k + 1, lo), rim(k + 1, hi), rim(k, hi));
+        let mid = |x: f64| Point3::new(x, 0.0, 0.0);
+        [Triangle::new(a, b, c), Triangle::new(a, c, d), Triangle::new(mid(lo), b, a), Triangle::new(mid(hi), d, c)]
+    }));
+    part
+}
+
+#[test]
+fn the_read_on_another_chain_takes_the_holder_by_its_own_outline() {
+    // The nose, 35 mm over the tip, passes over the collar. The two
+    // cylinders that enclose the holder start at the flutes and stand in it.
+    let world = world_with(beside_a_collar(), Some(35.0), |w| LoadMachine::builtin(w, MICROARC).expect("machine"));
+    assert_eq!(blocking(&world), vec![]);
+    let mount = LoadMachine::new(&world, "b.mch".into(), Some(tilt_head("B"))).expect("machine");
+    History::default().execute(&world, mount);
+    let e = model::find_by_name(&world, "RC").expect("op");
+    let found: Vec<Warning> = operation::first_traverse_entity_warnings(&world, &e).into_iter().filter(Warning::blocks_post).collect();
+    assert!(!found.is_empty(), "the turns of B are read");
+    assert!(found.iter().all(|w| matches!(w, Warning::Gouge { .. })), "the flute alone, no holder: {found:?}");
 }
