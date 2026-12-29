@@ -1,6 +1,6 @@
 //! #8908: the room that the setup probe has over the stock beside its block. A
-//! clearance on that stock is one that the post does not refuse, so it stays, also
-//! at the first generation, when the operations after the probe have no path yet.
+//! clearance that the law of the first rapid does not hold stays, also at the
+//! first generation, when the operations after the probe have no path yet.
 //! The room is counted as the program states Z: with the zero of the work offset,
 //! with the search under the touch, and with the paths of this setup only.
 //! Gate map: covers app::commands::setup_probe and app::machine.
@@ -30,20 +30,38 @@ fn a_deep_drill_after_the_probe() -> (World, History) {
     (world, h)
 }
 
-/// The loss that our pre-review found. The probe is first in its setup, so at the
-/// first "generate all" the drill after it has no path. A clearance on the stock
-/// of 311, or 0.0015 over it, posted before. Raised to 336, the span of the setup
-/// with the drill is 346 of 336.55, and the post is refused. It stays, and the
-/// program posts as it did.
+/// The probe is first in its setup, so at the first "generate all" the drill after
+/// it has no path, and the room for a raise is not proved. A clearance that the law
+/// of the first rapid does not hold is not raised: the path and the program are
+/// the ones of before, and the program posts.
 #[test]
-fn a_clearance_on_the_stock_stays_at_the_first_generation_and_the_program_posts() {
-    for (z, down) in [(311.0, "G00 G43 H01 Z311."), (311.0015, "G00 G43 H01 Z311.002")] {
+fn a_clearance_that_the_law_does_not_hold_stays_at_the_first_generation_and_the_program_posts() {
+    for (z, down) in [(311.0021, "G00 G43 H01 Z311.002"), (311.01, "G00 G43 H01 Z311.01"), (320.0, "G00 G43 H01 Z320.")] {
         let (world, mut h) = a_deep_drill_after_the_probe();
         clearance(&world, &mut h, z);
         assert_eq!(path_of(&world, &mut h), Ok((15.0, z)), "the probe, generated before the drill");
         h.execute(&world, GenerateOperation::new(&world, "Drill2").expect("generates"));
         let way = post_of(&world).map(|_| posted_way(&world)[0].clone());
         assert_eq!(way, Ok(down.to_owned()), "clearance {z}");
+    }
+}
+
+/// A clearance on the stock of 311 is one that the law holds (#9272), so the post
+/// refuses it with no raise. At the first generation it goes to 336. With the drill
+/// the slide is too short, and the refusal names the probe. Generated again, the
+/// clearance is the one of the user, and the refusal is the one of the law.
+#[test]
+fn a_clearance_that_the_law_holds_on_the_stock_is_refused_with_and_without_the_raise() {
+    for z in [311.0, 311.0015] {
+        let (world, mut h) = a_deep_drill_after_the_probe();
+        clearance(&world, &mut h, z);
+        assert_eq!(path_of(&world, &mut h), Ok((15.0, 336.0)), "clearance {z}, generated before the drill");
+        h.execute(&world, GenerateOperation::new(&world, "Drill2").expect("generates"));
+        let why = post_of(&world).expect_err("the span is 346 of 336.55");
+        assert!(why.contains("the program spans 346.000 mm in Z") && why.contains("ProbeWCS1: its clearance went 25 over the stock beside its block, which stands to Z311.000"), "clearance {z}: {why}");
+        assert_eq!(path_of(&world, &mut h), Ok((15.0, z)), "clearance {z}, generated again: no room with the drill");
+        let why = post_of(&world).expect_err("the law holds a start on the stock");
+        assert!(why.contains("ProbeWCS1: the first rapid") && why.contains("on the stock top at Z311.000") && !why.contains("the program spans"), "clearance {z}: {why}");
     }
 }
 

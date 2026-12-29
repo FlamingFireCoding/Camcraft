@@ -1,12 +1,12 @@
 //! #8908: how high the setup probe can go on its machine, and the clearance that
 //! it gets where stock stands higher beside the block that it touches.
 //!
-//! A clearance that is over all the stock of the setup, or on it, stays. A
-//! clearance under that stock goes 25 over it when the Z travel and the Z stroke
-//! of the machine have room for that ([`room`]). With no room it stays as the
-//! user set it, and the post decides: the law of the first rapid (#9164) refuses
-//! a probe that starts under the stock that stands. A clearance on the stock is
-//! one that the post does not refuse, so it is not changed here (#9272).
+//! The law of the first rapid decides (#9164, #9272, #9330): where it does not
+//! hold the path that starts at the clearance of the user, that path is made, and
+//! nothing is read here. Where it holds the path under stock that stands, the
+//! clearance goes 25 over the top that the law names, when the Z travel and the Z
+//! stroke of the machine have room for that ([`room`]). With no room it stays as
+//! the user set it, and the post refuses the probe, as it does with no raise.
 //!
 //! Provenance: our own design; the room is read by the two laws of
 //! `machine::check_ops`.
@@ -15,8 +15,8 @@ use flecs_ecs::prelude::World;
 
 use crate::model;
 
-/// A clearance that is less than this from the top of a stock is on it, mm: a
-/// program in inches states 0.0001 in, so it is wrong by up to 0.00127 mm.
+/// Two heights that are less than this apart are one height, mm: a program in
+/// inches states 0.0001 in, so it is wrong by up to 0.00127 mm.
 pub(crate) const TOUCHES: f64 = 2e-3;
 
 /// How high the path of a setup can go on its machine.
@@ -79,13 +79,14 @@ pub(crate) fn room(world: &World, name: &str, setup: Option<&str>, low: f64) -> 
 }
 
 /// The clearance of the setup probe: `asked`, which is at least its margin over the
-/// stock that it touches, where that is over the stock `beside` in all the setup
-/// or on it. Under that stock, the margin over it when `room` has it. With no
-/// room, `asked` again: the post then judges the first rapid of that path.
-pub(crate) fn clear_of(asked: f64, beside: Option<f64>, room: Room) -> f64 {
+/// stock that it touches, where no stock holds its first rapid. Where the law of
+/// the first rapid holds it under the stock that stands to `held`, the margin over
+/// that stock when `room` has it. With no room, `asked` again: the post then
+/// refuses that path, as it does with no raise.
+pub(crate) fn clear_of(asked: f64, held: Option<f64>, room: impl FnOnce() -> Room) -> f64 {
     use super::OVER_STOCK;
-    match beside.filter(|top| asked < top - TOUCHES) {
-        Some(top) if room.has(top + OVER_STOCK) => top + OVER_STOCK,
+    match held {
+        Some(top) if room().has(top + OVER_STOCK) => top + OVER_STOCK,
         _ => asked,
     }
 }
@@ -94,17 +95,15 @@ pub(crate) fn clear_of(asked: f64, beside: Option<f64>, room: Room) -> f64 {
 mod tests {
     use super::*;
 
-    /// A clearance over all the stock stays, and one on it, to 0.002 under it:
-    /// the post does not refuse these (#9272). Under the stock, the probe goes 25
-    /// over the stock.
+    /// A clearance that no stock holds stays, with no look at the room. One that
+    /// the law holds under a stock goes 25 over the top that the law names.
     #[test]
-    fn a_clearance_over_the_stock_or_on_it_stays_and_one_under_it_goes_over_it() {
-        for (asked, goes) in [(80.003, 80.003), (80.002, 80.002), (80.0, 80.0), (79.998, 79.998), (79.9979, 105.0), (79.0, 105.0), (5.0, 105.0)] {
-            assert_eq!(clear_of(asked, Some(80.0), Room::Free), goes, "asked {asked}");
-            assert_eq!(clear_of(asked, Some(80.0), Room::Upto(105.0)), goes, "asked {asked}, a stroke to 105");
+    fn a_clearance_that_no_stock_holds_stays_and_one_that_is_held_goes_over_the_stock() {
+        assert_eq!(clear_of(79.0, None, || unreachable!("the room is not read")), 79.0);
+        for asked in [80.0, 79.999, 79.0, 5.0] {
+            assert_eq!(clear_of(asked, Some(80.0), || Room::Free), 105.0, "asked {asked}");
+            assert_eq!(clear_of(asked, Some(80.0), || Room::Upto(105.0)), 105.0, "asked {asked}, a stroke to 105");
         }
-        assert_eq!(clear_of(79.0, None, Room::Free), 79.0, "no stock beside");
-        assert_eq!(clear_of(79.0, None, Room::Unknown), 79.0, "no stock beside");
     }
 
     /// With no room for 25 over the stock, the clearance is the one that was asked
@@ -112,8 +111,8 @@ mod tests {
     #[test]
     fn with_no_room_the_clearance_is_the_one_that_was_asked_for() {
         for room in [Room::Upto(104.999), Room::Upto(100.0), Room::Upto(80.0), Room::Unknown] {
-            assert_eq!(clear_of(79.0, Some(80.0), room), 79.0);
-            assert_eq!(clear_of(5.0, Some(80.0), room), 5.0);
+            assert_eq!(clear_of(79.0, Some(80.0), || room), 79.0);
+            assert_eq!(clear_of(5.0, Some(80.0), || room), 5.0);
         }
     }
 

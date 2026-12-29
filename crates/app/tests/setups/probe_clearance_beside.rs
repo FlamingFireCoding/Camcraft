@@ -188,7 +188,8 @@ fn with_no_higher_stock_the_clearance_stays() {
 /// the clearance is over the highest stock of the simulation, and it is the one
 /// that it was when nothing is higher than the stock that is touched. In 3 rows
 /// the clearance of before, 25 over the own block of 25, is on the block of 50
-/// beside it: it stays, as the post does not refuse it (#9272).
+/// beside it: the law of the first rapid holds that start (#9272), so it goes 25
+/// over the block.
 #[test]
 fn the_clearance_is_over_the_stock_of_the_simulation_for_each_pair_of_blocks() {
     let sizes = [[60.0, 60.0, 15.0], B20, [80.0, 80.0, 50.0], [40.0, 40.0, 25.0]];
@@ -208,7 +209,7 @@ fn the_clearance_is_over_the_stock_of_the_simulation_for_each_pair_of_blocks() {
             let highest = if second[0] > own[0] { second[2] } else { real };
             // The heights of the operation start from the block of Setup3.
             let declared = own[2];
-            let goes = if declared + OVER < highest { highest + OVER } else { declared + OVER };
+            let goes = if declared + OVER <= highest { highest + OVER } else { declared + OVER };
             let got = path_of(&world, &mut h);
             let sim = incoming(&world, last).map(|b| b.max[2]);
             rows += 1;
@@ -219,7 +220,7 @@ fn the_clearance_is_over_the_stock_of_the_simulation_for_each_pair_of_blocks() {
         }
     }
     assert!(bad.is_empty(), "{} of {rows} rows\n{}", bad.len(), bad.join("\n"));
-    assert_eq!((rows, raised), (48, 6), "the rows, and those that the stock beside the block raised");
+    assert_eq!((rows, raised), (48, 9), "the rows, and those that the stock beside the block raised");
 }
 
 /// A clearance that the user set in the stock. The path was raised out of it, and

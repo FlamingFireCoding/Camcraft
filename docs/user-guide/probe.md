@@ -47,12 +47,15 @@ Stock that a setup before it cut can stand higher beside the block of this
 setup. An example is a small block of its own in the same hold as a higher
 block that an operation before the probe cut.
 
-- When the clearance is under the top of that stock, CamCraft raises it to
-  25 mm over that stock when the path is generated. A clearance that is over
-  all the stock, or at the height of its top, stays as you set it.
-- A block of a setup before it counts only when an operation cuts before
-  the probe in the program. With no cut before the probe, CamCraft does not
-  know that block: set a clearance over it yourself.
+- CamCraft refuses a program whose probe starts under the top of that stock,
+  or at the height of its top. When the path of the probe is generated and
+  the clearance is one that would be refused for this, CamCraft raises it to
+  25 mm over that stock. A clearance that would not be refused stays as you
+  set it.
+- A block of a setup before it is read for this only when an operation cuts
+  before the probe in the program. With no cut before the probe, CamCraft
+  gives a note for that block when you post: set a clearance over it
+  yourself.
 - You see the raised height in the path, in the `CLR` column of the setup
   sheet, and in the first rapid of the program. The heights page of the
   operation still shows the clearance that you set.

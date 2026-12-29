@@ -13,6 +13,9 @@ mod each_post;
 #[path = "probe_clearance_room.rs"]
 mod room;
 
+#[path = "probe_clearance_law.rs"]
+mod law;
+
 /// Its Z slide goes 336.55 to each side.
 const LOW_CEILING: &str = "Tormach 770M";
 
@@ -53,13 +56,14 @@ fn a_clearance_over_the_stock_beside_is_kept() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// The boundary. A clearance under the stock goes 25 over it. One that is on the
-/// stock, to 0.002 under it, is one that the post does not refuse: it stays, as
-/// one over the stock does (#9272).
+/// The boundary is the one of the law of the first rapid. It holds a start under
+/// the stock, and one on it, where the rounded number of the program can go under
+/// it (#9272): these go 25 over the stock. A start that the law does not hold
+/// stays as the user set it.
 #[test]
-fn a_clearance_under_the_stock_beside_is_raised_and_one_on_it_is_kept() {
+fn a_clearance_that_the_law_holds_is_raised_and_one_that_it_does_not_hold_is_kept() {
     let mut bad = Vec::new();
-    for (z, high) in [(5.0, 75.0), (49.0, 75.0), (49.99, 75.0), (49.997, 75.0), (49.9985, 49.9985), (50.0 - 1e-6, 50.0 - 1e-6), (50.0, 50.0), (50.0 + 1e-6, 50.0 + 1e-6), (50.001, 50.001), (50.01, 50.01), (75.0, 75.0), (75.01, 75.01)] {
+    for (z, high) in [(5.0, 75.0), (49.0, 75.0), (49.99, 75.0), (49.9985, 75.0), (50.0, 75.0), (50.001, 75.0), (50.0019, 75.0), (50.0021, 50.0021), (50.01, 50.01), (75.0, 75.0), (75.01, 75.01)] {
         let (world, mut h) = round_the_block(50.0, z, false);
         let got = path_of(&world, &mut h);
         if got != Ok((15.0, high)) {
@@ -199,11 +203,11 @@ fn a_low_clearance_of_the_user_has_the_margin_over_its_block() {
 }
 
 /// The ridge of a tilted block, with a Face of 1 over all of it before the tilt.
-/// The ridge of the uncut block is gone: a clearance under it, and over what
-/// stands, is kept. A clearance in what stands goes 25 over that, not over the
-/// ridge that is gone.
+/// After a tilted turn the law of the first rapid judges the uncut block (#9330):
+/// a clearance under its ridge is held, also over what the Face left, and goes 25
+/// over the ridge. One step over the ridge, the clearance stays.
 #[test]
-fn a_ridge_that_a_face_took_is_no_stock() {
+fn a_clearance_under_the_ridge_that_the_law_reads_goes_over_it() {
     let tilted = |cut: Option<f64>| {
         let (world, mut h) = two(None, StockSource::FromPrevious);
         off(&world, &mut h);
@@ -229,7 +233,7 @@ fn a_ridge_that_a_face_took_is_no_stock() {
     // The Face took 1 square to the top, which is 0.866 in Z at 30 degrees.
     let stands = ridge - 30.0_f64.to_radians().cos();
     let (world, mut h) = tilted(Some(19.0));
-    for (z, high) in [(ridge - 0.02, ridge - 0.02), (stands + 0.3, stands + 0.3), (stands - 0.3, stands + OVER)] {
+    for (z, high) in [(ridge + 0.2, ridge + 0.2), (ridge - 0.2, ridge + OVER), (stands + 0.3, ridge + OVER), (stands - 0.3, ridge + OVER)] {
         clearance(&world, &mut h, z);
         let (_, top) = path_of(&world, &mut h).expect("the probe");
         assert!((top - high).abs() < 0.15, "ridge {ridge}, stands to {stands}, clearance {z}: {top}, not {high}");

@@ -1,13 +1,16 @@
 # The setup probe and the stock beside its block (#8908)
 
 **Decision.** The probe of "Probe work offset" keeps 25 over the stock that it touches,
-as before. Stock that stands higher beside that point is read now, when the path is made.
-The post states the height of that path. Nothing is held at the post by this change.
+as before. The law of the first rapid decides if it goes higher. The post states the
+height of the path. Nothing is held at the post by this change.
 
-1. **When the path is made.** A clearance that is over all the stock of the setup, or
-   on it, stays as it is. A clearance under that stock goes to 25 over it, when the Z
-   travel and the Z stroke of the machine have room for that. With no room, the
-   clearance is the one that the user set.
+1. **When the path is made.** The path at the clearance of the user is made, and the law
+   of the first rapid reads it (`first_traverse_live::stock_over`: the same read that
+   holds the post, with the mounted post and the stock that stands in the setup). Where
+   the law does not hold that path, it is the path of the probe: the one of `main`, byte
+   for byte. Where the law holds it under a stock, or on it, the clearance goes to 25
+   over the top that the law names, when the Z travel and the Z stroke of the machine
+   have room for that. With no room, the clearance is the one that the user set.
 2. **The post states the height of the path.** Each post gets the `ClearancePlane` of the
    section. That plane was from the heights of the operation and not from the path, so on
    Fanuc and Doosan DNM the first block of the probe, `G43 H.. Z<clearance of the
@@ -18,35 +21,29 @@ The post states the height of that path. Nothing is held at the post by this cha
 
 No stamp moves. A path from before this change never reads Stale because of it.
 
-**Which program posts is the decision of `main`.** The law of the first rapid (#9164,
-#9176, `operation/standing_top.rs`) refuses each probe that starts under the highest
-stock that stands, on every post. An earlier version of this change had its own hold at
-the post, for the way that six posts go. That law came after it and decides more, so the
-hold is gone: it held two kinds of programs that `main` posts clear (a pattern folder
-before the probe, and "Go home" before the probe), and its message could name another
-height than the one of `main`.
+**Which program posts, and which probe is raised, is the decision of `main`.** The law of
+the first rapid (#9164, #9176, #9272, #9330; `operation/standing_top.rs`,
+`on_standing_top.rs`, `carried_top.rs`) refuses each probe that starts under the highest
+stock that stands, or on it, on every post. This change reads no stock of its own. It
+asks that law, and it raises a probe only where the law refuses the clearance of the
+user. So a raise can lose no program: without it the post is refused.
+
+Earlier versions read the stock a second time (the grid of the simulation, the ridge of
+a tilted block, a block round a model). That reading found stock where the law finds
+none: a model as wide as the block before it takes that block down (#8911), and the
+ridge of a tilted block is higher than the top that the law reads. Our pre-review of the
+fifth version found two programs that `main` posts and that version refused after the
+first generation, because the raised probe and a deep drill after it were past the
+length of the Z slide together. Both documents are pins now
+(`probe_clearance_law.rs`), and the second reading is gone.
 
 What this change adds to that law: a probe that `main` refuses for a clearance under the
-stock gets, with one new generation, a clearance of 25 over that stock where the machine
-has the stroke, and then posts.
+stock, or on it, gets a clearance of 25 over that stock when its path is generated,
+where the machine has the room, and then posts.
 
-**#9272 after the base of this branch.** The text of the next paragraph is true on the
-base of this branch. `main` has the fix of #9272 since: its law refuses a start on the
-top of the stock that stands too, to the rounding of the posted number. After the merge
-with `main`, a clearance on the stock is refused at the post as on `main`, and the rule
-of this version does not raise it.
-
-**Left open, not solved here (#9272).** The law of `main` refuses a start under the
-stock. A start at exactly the height of the stock is not under it, so it posts: the
-stylus slides on the top (depth 0.000; in inches the rounding can put it up to 0.0013 mm
-under). This change does not touch such a clearance: from 0.002 under the stock up, the
-path and the program are the ones of `main`. An earlier version raised it where there
-was room. That lost a program that `main` posts: at the first generation the operations
-after the probe have no path, so the room is not proved, and a drill after the raised
-probe was then past the length of the Z slide (Tormach 770M, stock and clearance 311,
-test `a_clearance_on_the_stock_stays_at_the_first_generation_and_the_program_posts`).
-A clearance under the stock is one that `main` refuses, so a raise of it can lose no
-program.
+**A clearance on the stock (#9272).** `main` refuses a start on the top of the stock
+that stands, to the rounding of the posted number. The raise follows the law, so such a
+clearance goes 25 over the stock too. There is no boundary of its own in this change.
 
 **What the posts write** between the operation before the probe and its first touch, read
 from the programs:
@@ -64,26 +61,14 @@ No post is judged apart by this change. Two tests read this from the real progra
 `no_post_states_a_height_under_the_start_of_the_path` and
 `haas_goes_down_then_across_on_a_machine_that_states_no_safe_retract`.
 
-**The stock when the path is made** is the highest of:
+**The stock that the probe goes over** is the top that the law names in its finding,
+and no other. The message of a refusal of the slide or of the stroke names that height.
 
-- the grid of the program simulation, all of it;
-- the grid of the carried stock, all of it;
-- the ridge of an uncut tilted block, where the simulation reads it too low. It counts
-  only where the column beside it is not cut. A Face that took the ridge off leaves the
-  grid as the stock;
-- a block that stands round a model. It is in no simulation, so it is not proved to
-  stand. It raises a clearance where there is room. It holds no program.
-
-"On the stock" is from 0.002 mm under its top: a program states 0.001 mm or 0.0001 in.
-
-**Not solved here: a block that no cut makes known.** The stock above is read from the
-operations that cut before the probe. The block of a setup before it, with no cut before
-the probe in the program (a setup with only its own probe, or with no operation), is in
-no segment of that walk. The probe is not raised over it. Where a simulation knows the
-block, `main` refuses the program at the post; where none does, the program posts with
-its first rapid under the top of that block, on `main` and here. No loss, and no gain.
-This is #9357. `main` closed it after the base of this branch (#9375): the post gives a
-note that names the block, and it does not hold the program.
+**A block that no cut makes known (#9357).** Where no operation cuts before the probe in
+the program, the block of a setup before it is in no simulation. `main` gives a note for
+it at the post and does not hold the program (#9375). The law of the first rapid does
+not hold the probe under such a block, so this change does not raise it. Equal to
+`main`.
 
 **The room** is read by the two laws of the machine check: the end of the Z travel, and
 the Z stroke over the span of the setup at the gauge line, with the paths that exist when
@@ -96,7 +81,9 @@ and a deep operation after it can then be past the length of the Z slide togethe
 a probe that `main` refuses is raised, so no program is lost. The refusal of the slide
 gets a second line with the reason (`raised_in_the_span`): the probe, the height of the
 stock, the height that it went to, and "generate it again". A new path is made with the
-paths of today, keeps the clearance of the user, and `main` then names the stock.
+paths of today, keeps the clearance of the user, and `main` then names the stock. Where
+the other operations of the setup are past the slide with no probe, a new path of the
+probe does not help: the first line of the refusal is the one to act on.
 
 **No room for 25 over the stock.** Settled by the owner: the program is held. The path
 keeps the clearance of the user, and the law of `main` refuses it at the post with the
@@ -124,6 +111,7 @@ price of no stamp. The law of `main` judges the path that exists.
 - A hold at the post for the way that six posts go: see above.
 - The ridge of the uncut block within four cells of the grid: it raised a clearance that
   was over all the stock, where a Face took the ridge off.
+- A reading of the stock of its own, with a band of 0.002 "on the stock": see above.
 - A stamp that moved for a clearance near a block: files read Stale and got the same
   path back.
 
@@ -143,4 +131,5 @@ price of no stamp. The law of `main` judges the path that exists.
 - The body of the probe on its way down to the touch, against the stock beside it
   (#9175 on `main` reads the shank and the holder in the moves of the path).
 
-**Cost to change later.** Small: the rule is `room::clear_of`, one function.
+**Cost to change later.** Small: the rule is `over_the_stock` in
+`operation/setup_probe_aim.rs` and `room::clear_of`, two short functions.
