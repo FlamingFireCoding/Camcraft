@@ -17,6 +17,12 @@ use crate::viewport::View3D;
 use super::shell::VIEW3D_FORMAT;
 use super::world;
 
+/// The window line when the device cannot composite the cut stock (#9589).
+/// The uncut sheet stays. The same sentence as a failed prepare, said once.
+pub(crate) fn say_sheet_stands(state: &mut State, err: &str) {
+    state.say_once(&format!("the cut stock cannot be drawn, the uncut stock shows: {err}"));
+}
+
 /// Re-upload only what actually changed (the imgui shell's digest gate).
 /// #7688: each half of the scene has its own identity, so camera motion
 /// costs the overlay's lines and never the document's vertex buffers -
@@ -185,9 +191,7 @@ pub(crate) fn encode(
             }),
         ) {
             Ok(t) => traced = t,
-            Err(err) => {
-                state.say_once(&format!("the cut stock cannot be drawn, the uncut stock shows: {err}"));
-            }
+            Err(err) => say_sheet_stands(state, &err),
         }
         // #3336: the eye took the layer frame but marches it on the CPU,
         // from a stock that lacks the layer's cut: the CPU playback runs.

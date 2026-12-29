@@ -253,6 +253,7 @@ impl Shell {
                 Ok(e) => Some(e),
                 Err(err) => {
                     diag_warn!("stock eye: {err} - the deviate sheet stands in");
+                    super::view_pass::say_sheet_stands(&mut self.state, &err);
                     None
                 }
             };

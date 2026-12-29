@@ -197,7 +197,10 @@ impl WebShell {
         let landed = self.eye_slot.try_borrow_mut().ok().and_then(|mut s| s.take());
         match landed {
             Some(Ok(eye)) => self.stock_eye = Some(eye),
-            Some(Err(err)) => diag_warn!("stock eye: {err} - the deviate sheet stands in"),
+            Some(Err(err)) => {
+                diag_warn!("stock eye: {err} - the deviate sheet stands in");
+                view_pass::say_sheet_stands(&mut self.state, &err);
+            }
             None => {}
         }
     }
