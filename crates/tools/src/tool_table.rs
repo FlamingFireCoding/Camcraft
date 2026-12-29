@@ -245,3 +245,12 @@ pub fn export_controller_table(
         }
     }
 }
+
+/// What an exported table would not give back as it is (#9469), by tool name.
+#[must_use]
+pub fn export_notes(format: ToolTableFormat, rows: &[ToolTableExportRow<'_>], unit: Unit) -> Vec<String> {
+    match format {
+        ToolTableFormat::PathPilot => crate::tool_table_pathpilot::export_notes(rows, unit),
+        ToolTableFormat::Hurco | ToolTableFormat::CamTools => Vec::new(),
+    }
+}

@@ -145,7 +145,7 @@ fn no_operation_and_no_post_takes_a_tap_until_its_pitch_is_stated() {
 }
 
 #[test]
-fn a_tap_without_a_pitch_names_no_tapped_hole_and_leaves_no_unreadable_library() {
+fn a_tap_without_a_pitch_names_no_tapped_hole() {
     let dir = tmp_dir("pathpilot-tap-groups");
     let mut c = client();
     disc(&mut c, &dir);
@@ -154,13 +154,6 @@ fn a_tap_without_a_pitch_names_no_tapped_hole_and_leaves_no_unreadable_library()
     let scan = c.ok("detect_holes", json!({ "model": "disc" })).to_string().to_lowercase();
     assert!(!scan.contains("tap"), "a plain bore stays a drilled hole: {scan}");
 
-    let lib = dir.join("shop.camtools");
-    let why = c.refused("export_tool_library", json!({ "path": lib.display().to_string() }));
-    assert!(why.contains("'M6 tap'") && why.contains("pitch") && !lib.exists(), "{why}");
-    c.ok("edit_tool", json!({ "name": "M6 tap", "patch": { "pitch": 1.0 } }));
-    c.ok("export_tool_library", json!({ "path": lib.display().to_string() }));
-    let answer = client().ok("import_tool_library", json!({ "path": lib.display().to_string() }));
-    assert_eq!(answer["notes"], json!([]), "{answer}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -199,5 +192,86 @@ fn spot_drill_rows_land_as_spot_drills_and_a_guessed_angle_is_named() {
         assert!((z - want).abs() < 1e-3, "{op}: Z{z}, not Z{want:.3}: {cycle}");
         c.ok("delete_operation", json!({ "name": op }));
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `main` writes this library for a thread mill, and the reader refuses it:
+/// a tap follows the same rule, and the way on is to state the pitch.
+fn library_without_a_pitch(row: &str, name: &str) {
+    let dir = tmp_dir(&format!("pathpilot-library-{}", name.replace(' ', "-")));
+    let lib = dir.join("shop.camtools");
+    let at = json!({ "path": lib.display().to_string() });
+    let mut c = client();
+    import(&mut c, &table(&dir, "row.csv", row), "add");
+    c.ok("export_tool_library", at.clone());
+    let why = client().refused("import_tool_library", at.clone());
+    assert!(why.contains(name) && why.contains("pitch"), "{why}");
+    c.ok("edit_tool", json!({ "name": name, "patch": { "pitch": 1.0 } }));
+    c.ok("export_tool_library", at.clone());
+    let answer = client().ok("import_tool_library", at);
+    assert_eq!(answer["added"], json!([name]), "{answer}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_library_with_a_thread_mill_without_a_pitch_is_written_and_not_read() {
+    library_without_a_pitch("2,M6 thread mill,0.0,4.5,0.0,0.0,0.0\n", "M6 thread mill");
+}
+
+#[test]
+fn a_library_with_a_tap_without_a_pitch_follows_the_thread_mill() {
+    library_without_a_pitch("2,M6 tap,0.0,6.0,0.0,0.0,0.0\n", "M6 tap");
+}
+
+/// A document from before #9469: its "Spot Drill" is of the kind drill.
+fn older_spot_drill(dir: &Path) -> (Value, String) {
+    let mut c = client();
+    import(&mut c, &table(dir, "drill.csv", "1,12 mm drill,0.0,12.0,0.0,0.0,0.0\n"), "add");
+    let drill = definition(&mut c, "12 mm drill");
+    c.ok("add_tool", json!({ "name": "12 mm Spot Drill", "definition": drill }));
+    let out = dir.join("out.csv");
+    let answer = c.ok("export_tool_library", json!({ "path": out.display().to_string(), "format": "pathpilot", "units": "mm" }));
+    (answer, std::fs::read_to_string(out).expect("the table"))
+}
+
+#[test]
+fn an_older_spot_drill_of_the_kind_drill_exports_the_table_of_before() {
+    let dir = tmp_dir("pathpilot-older-spot");
+    let (answer, text) = older_spot_drill(&dir);
+    let rows: Vec<&str> = text.split("\r\n").skip(2).collect();
+    assert_eq!(
+        rows,
+        [
+            "1,12 mm drill,0.0000000,12.0000000,0.0000000,0.0000000,0.0",
+            "2,12 mm Spot Drill,0.0000000,12.0000000,0.0000000,0.0000000,0.0",
+            ""
+        ],
+        "{answer}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_export_names_a_tool_that_reads_back_as_another_kind() {
+    let dir = tmp_dir("pathpilot-older-spot-note");
+    let (answer, _) = older_spot_drill(&dir);
+    let said = notes(&answer);
+    assert_eq!(said.len(), 1, "only the spot drill: {said:?}");
+    assert!(said[0].contains("'12 mm Spot Drill'") && said[0].contains("spot"), "{said:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_tap_drill_row_lands_as_a_drill_that_drills() {
+    let dir = tmp_dir("pathpilot-tap-drill");
+    let mut c = client();
+    disc(&mut c, &dir);
+    let csv = table(&dir, "td.csv", "1,M7 tap drill,0.0,5.8,0.0,0.0,0.0\n2,M7 tap,0.0,7.0,0.0,0.0,0.0\n");
+    let said = notes(&import(&mut c, &csv, "add"));
+    assert!(said.len() == 1 && said[0].contains("'M7 tap'"), "{said:?}");
+    assert_eq!(definition(&mut c, "M7 tap drill")["kind"], "drill");
+    assert_eq!(definition(&mut c, "M7 tap")["kind"], "tap");
+    hole_op(&mut c, "D1", "M7 tap drill", json!({ "bottom_z": 4.0 }));
+    c.ok("generate", json!({ "name": "D1" }));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -152,7 +152,11 @@ pub(crate) fn export_tools(
     crate::data_dir::check_written_size(path, out.text.len(), crate::data_dir::MAX_LIBRARY_BYTES)
         .and_then(|()| std::fs::write(path, out.text))
         .map_err(|e| format!("tool library not written to {}: {e}", path.display()))?;
-    Ok(json!({ "path": path.display().to_string(), "tools": count, "format": out.format.label() }))
+    let mut answer = json!({ "path": path.display().to_string(), "tools": count, "format": out.format.label() });
+    if !out.notes.is_empty() {
+        answer["notes"] = json!(out.notes);
+    }
+    Ok(answer)
 }
 
 /// `cam.importTools(path, mode?, holders?, format?, units?)` - read a

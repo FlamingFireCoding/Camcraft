@@ -9,10 +9,14 @@ use camcraft_tools::tool_table::{
 use camcraft_tools::tools::{Tool, ToolKind};
 
 fn row(desc: &str) -> ToolTableEntry {
+    row_of(desc, 12.0)
+}
+
+fn row_of(desc: &str, diameter: f64) -> ToolTableEntry {
     let csv = format!(
         "Mill Tool Table,x - v1,This must be the first row - do not edit\n\
 Tool number,Description,Z offset,Diameter,Z offset wear,Diameter wear,Max RPM\n\
-4,\"{desc}\",0,12,0,0,0\n"
+4,\"{desc}\",0,{diameter},0,0,0\n"
     );
     let mut rows = parse_controller_table(ToolTableFormat::PathPilot, &csv, Unit::Millimeters)
         .unwrap_or_else(|e| panic!("'{desc}': {e}"));
@@ -112,4 +116,66 @@ fn words_that_only_look_like_a_spot_drill_keep_their_kind() {
         assert_eq!(e.tool.tip_angle, if kind == ToolKind::Drill { 118.0 } else { 0.0 }, "{desc}");
         assert_eq!(e.notes, Vec::<String>::new(), "{desc}");
     }
+}
+
+/// Each name with the diameter of its row in mm. A drill read as a tap cuts
+/// nothing, and a tap read as a drill breaks in the hole.
+#[test]
+fn a_tap_drill_is_a_drill_and_a_tap_is_a_tap() {
+    use ToolKind::{Drill, EndMill, SpotDrill, Tap, Taper};
+    for (desc, diameter, kind) in [
+        ("3.3 tap drill", 3.3, Drill),
+        ("tap drill M4", 3.3, Drill),
+        ("M4 tap drill", 3.3, Drill),
+        ("M24x1 tap drill", 23.0, Drill),
+        ("M4 form tap drill", 3.7, Drill),
+        ("tap-drill 3.3", 3.3, Drill),
+        ("tap size drill 5.0", 5.0, Drill),
+        ("tap pilot drill", 5.0, Drill),
+        ("drill for M4 tap", 3.3, Drill),
+        ("pilot drill for tap", 3.3, Drill),
+        ("#7 drill for 1/4-20 tap", 5.105, Drill),
+        ("5.1 drill (1/4-20 tap)", 5.105, Drill),
+        ("3.3 drill M4 tap", 3.3, Drill),
+        ("tapping drill", 3.3, Drill),
+        ("tapping drill M4", 3.3, Drill),
+        ("tapered drill", 3.3, Drill),
+        ("M4 tap", 4.0, Tap),
+        ("tap 10-24", 4.826, Tap),
+        ("1/4-20 tap", 6.35, Tap),
+        ("tap M4, drill 3.3", 4.0, Tap),
+        ("M4 tap (drill 3.3)", 4.0, Tap),
+        ("M4 tap for drill press", 4.0, Tap),
+        // As wide as its thread, or a tool that drills and taps.
+        ("M4 tap drill 3.3", 4.0, Tap),
+        ("drill tap M4", 4.0, Tap),
+        ("drill/tap 1/4-20", 6.35, Tap),
+        ("tap, drill 5.0", 6.0, Tap),
+        ("combination drill tap M4", 3.3, Tap),
+        ("tap/drill combo", 4.0, Tap),
+        ("drill tap", 4.0, Tap),
+        ("taper", 6.0, EndMill),
+        ("tapered end mill", 6.0, EndMill),
+        ("tapered engraver", 6.0, Taper),
+        ("spot drill for M6 tap", 6.0, SpotDrill),
+    ] {
+        let e = row_of(desc, diameter);
+        assert_eq!(e.tool.kind, kind, "{desc}");
+        assert_eq!(!e.notes.is_empty(), matches!(kind, Tap | SpotDrill), "{desc}: {:?}", e.notes);
+        assert!(export(desc, &e.tool).is_ok(), "{desc}: the table keeps it");
+    }
+}
+
+/// #9469: what `main` made of a name with "spot drill" still exports, as the
+/// same file; other numbers are refused as before.
+#[test]
+fn a_tool_of_the_kind_that_an_older_import_gave_still_exports() {
+    let drill = row("12 mm drill").tool;
+    let taper = row("90 deg chamfer mill").tool;
+    for (name, tool) in [("12 mm Spot Drill", &drill), ("spot drill 90 deg", &drill), ("spot drill / chamfer", &taper)] {
+        let text = export(name, tool).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(text.ends_with(&format!("\r\n4,{name},0.0000000,12.0000000,0.0000000,0.0000000,0.0\r\n")), "{text}");
+    }
+    assert!(export("12 mm Spot Drill", &Tool { tip_angle: 135.0, ..drill.clone() }).is_err());
+    assert!(export("12 mm endmill", &drill).is_err(), "another kind than the name");
 }

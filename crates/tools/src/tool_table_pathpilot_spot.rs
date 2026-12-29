@@ -3,8 +3,8 @@
 //! angles (90 and 120 degrees, 142 on carbide) are public handbook values.
 
 /// The point angle of a spot drill whose row states none. Of the two usual
-/// angles, 90 and 120, it is the one that spots less deep: with a sharper
-/// real tool the spot comes out small, never too wide.
+/// angles, 90 and 120, a guess that is too blunt makes the spot too
+/// small; 90 would make it too deep and mark the part when the real tool is 120.
 pub(crate) const GUESSED_ANGLE: f64 = 120.0;
 
 /// The point angles that a description can state. A number outside is a

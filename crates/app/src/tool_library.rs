@@ -175,10 +175,6 @@ fn export(world: &World, only: Option<&str>) -> Result<String, String> {
             continue;
         }
         let Some(t) = model::tool_of(world, &e) else { continue };
-        // #9464: the reader refuses a library with such a tap whole.
-        if t.kind == crate::tools::ToolKind::Tap && t.pitch <= 0.0 {
-            return Err(format!("tool '{n}': its thread pitch is not set - set the pitch on the tool before the export"));
-        }
         if t.kind == crate::tools::ToolKind::Tap
             && t.thread_hand == camcraft_tools::thread_hand::ThreadHand::Left
         {

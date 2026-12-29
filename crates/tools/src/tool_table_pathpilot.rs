@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use camcraft_geometry::geometry::units::Unit;
 
 use crate::tool_table::{ToolTableEntry, ToolTableExportRow, from_mm, to_mm};
-use crate::tool_table_pathpilot_desc::tool_from_description;
+use crate::tool_table_pathpilot_desc::{tool_from_description, tool_without_spot_words};
 use crate::tool_table_pathpilot_spot::stated_angle;
 use crate::tools::{Tool, ToolKind};
 
@@ -225,16 +225,7 @@ pub(crate) fn export(rows: &[ToolTableExportRow<'_>], unit: Unit) -> Result<Stri
         }
         let dia = from_mm(row.tool.diameter, unit);
         // Refuse a lossy description: the reader uses it to reconstruct cutter geometry.
-        let written_dia: f64 = format!("{dia:.7}")
-            .parse()
-            .map_err(|_| format!("tool '{}': invalid PathPilot diameter", row.name))?;
-        let back = tool_from_description(row.name, to_mm(written_dia, unit), 0.0, unit, 0)?;
-        if !same_geometry(row.tool, &back) {
-            return Err(format!(
-                "tool '{}': PathPilot description cannot preserve the cutter geometry; use .camtools",
-                row.name
-            ));
-        }
+        read_back(row, unit)?;
         let desc = csv_escape(row.name);
         out.push_str(&format!(
             "{},{},0.0000000,{:.7},0.0000000,0.0000000,0.0\r\n",
@@ -242,6 +233,40 @@ pub(crate) fn export(rows: &[ToolTableExportRow<'_>], unit: Unit) -> Result<Stri
         ));
     }
     Ok(out)
+}
+
+/// The tool that the reader makes of the row, or the refusal. #9469: a tool
+/// from before the reader knew the words for a spot drill still exports;
+/// [`export_notes`] says that it reads back as a spot drill.
+fn read_back(row: &ToolTableExportRow<'_>, unit: Unit) -> Result<Tool, String> {
+    let dia = from_mm(row.tool.diameter, unit);
+    let written_dia: f64 = format!("{dia:.7}")
+        .parse()
+        .map_err(|_| format!("tool '{}': invalid PathPilot diameter", row.name))?;
+    let dia_mm = to_mm(written_dia, unit);
+    let back = tool_from_description(row.name, dia_mm, 0.0, unit, 0)?;
+    if same_geometry(row.tool, &back)
+        || (back.kind == ToolKind::SpotDrill && same_geometry(row.tool, &tool_without_spot_words(row.name, dia_mm, unit)?))
+    {
+        return Ok(back);
+    }
+    Err(format!(
+        "tool '{}': PathPilot description cannot preserve the cutter geometry; use .camtools",
+        row.name
+    ))
+}
+
+/// The tools of an exported table that an import makes another kind of.
+pub(crate) fn export_notes(rows: &[ToolTableExportRow<'_>], unit: Unit) -> Vec<String> {
+    rows.iter()
+        .filter_map(|row| {
+            let back = read_back(row, unit).ok().filter(|b| b.kind != row.tool.kind)?;
+            Some(format!(
+                "tool '{}': it is a {} here, and an import of the table reads its name as a {} - set the kind or the name of the tool",
+                row.name, row.tool.kind, back.kind
+            ))
+        })
+        .collect()
 }
 
 fn same_geometry(a: &crate::tools::Tool, b: &crate::tools::Tool) -> bool {

@@ -9,6 +9,7 @@ use crate::catalog_fields::MAX_SHORT;
 use crate::cutting::ToolMaterial;
 use crate::tool_table::{base_tool, to_mm};
 use crate::tool_table_pathpilot_spot::{GUESSED_ANGLE, is_spot_drill, stated_angle};
+use crate::tool_table_pathpilot_tap::is_drill_for_a_tap;
 use crate::tools::{Tool, ToolKind};
 
 pub(crate) fn tool_from_description(
@@ -18,11 +19,21 @@ pub(crate) fn tool_from_description(
     unit: Unit,
     line_no: usize,
 ) -> Result<Tool, String> {
+    read(desc, diameter_mm, max_rpm, unit, line_no, true)
+}
+
+/// The tool as the reader made it before it knew the words for a spot drill
+/// (#9469): a drill that such an import left in a document still exports.
+pub(crate) fn tool_without_spot_words(desc: &str, diameter_mm: f64, unit: Unit) -> Result<Tool, String> {
+    read(desc, diameter_mm, 0.0, unit, 0, false)
+}
+
+fn read(desc: &str, diameter_mm: f64, max_rpm: f64, unit: Unit, line_no: usize, spot_words: bool) -> Result<Tool, String> {
     let lower = desc.to_ascii_lowercase();
     if lower.contains("slitting saw") {
         return Err(format!("PathPilot row {line_no} tool '{desc}': unsupported slitting saw geometry"));
     }
-    let (mut kind, center_cutting) = infer_kind(&lower);
+    let (mut kind, center_cutting) = infer_kind(&lower, diameter_mm, spot_words);
     let mut tool = base_tool(kind, diameter_mm);
     tool.center_cutting = center_cutting;
     if kind == ToolKind::SpotDrill {
@@ -75,10 +86,10 @@ pub(crate) fn tool_from_description(
     Ok(tool)
 }
 
-fn infer_kind(lower: &str) -> (ToolKind, bool) {
+fn infer_kind(lower: &str, diameter_mm: f64, spot_words: bool) -> (ToolKind, bool) {
     if lower.contains("probe") {
         (ToolKind::Probe, false)
-    } else if is_spot_drill(lower) {
+    } else if spot_words && is_spot_drill(lower) {
         // #9469: before the words for a use of the tool ("chamfer", "tap").
         (ToolKind::SpotDrill, true)
     } else if lower.contains("ball") {
@@ -98,7 +109,7 @@ fn infer_kind(lower: &str) -> (ToolKind, bool) {
             (ToolKind::ThreadMill, true)
         }
     } else if has_word(lower, "tap") {
-        (ToolKind::Tap, true)
+        if is_drill_for_a_tap(lower, diameter_mm) { (ToolKind::Drill, true) } else { (ToolKind::Tap, true) }
     } else if lower.contains("boring") || has_word(lower, "bore") {
         (ToolKind::Bore, true)
     } else if lower.contains("drill") {
