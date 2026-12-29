@@ -20,12 +20,21 @@ it loses the tool and its number.
 **Cost to change later:** small. A reader of stated pitches goes into
 `tool_table_pathpilot_desc.rs`, for taps and thread mills together.
 
+A Hurco `.TCM` export refuses it by name and says to set the pitch: the
+format states a pitch for each tap, and the reader refuses a tap without one.
+
+**The hand:** "LH", "L.H.", "M6x1LH" and "left hand" in the name give a
+left-hand tap, and the answer says it. Where the words can speak of the
+flutes ("LH spiral") or name both hands, the tap is right-hand and the answer
+asks for a check. A thread mill keeps the right hand, as before.
+
 ## #9464 - "tap drill" is a drill
 
-**Decided:** "tap drill" as one name, and a "drill for M4 tap", are drills.
-"drill" ahead of "tap" with a thread size is a drill too. A row that is as
-wide as its thread (over 0.97 of it), a "combination" or "combo" tool, and
-words that do not decide are taps.
+**Decided:** "tap drill" as one name ("tap size drill" too), and a "drill
+for M4 tap", are drills. A row that is as wide as its thread (over 0.97 of
+it), a "combination" or "combi" tool, "drill & tap", "drill tap", a name that
+speaks of a spot drill too, and words that do not decide are taps. A drill
+for a thread insert is wider than the thread, so it is a held tap too.
 
 **Why:** a drill read as a tap is held and cuts nothing. A tap read as a
 drill breaks in the hole. So a tap is the reading in doubt.
@@ -38,24 +47,35 @@ a tool that taps.
 ## #9469 - a PathPilot spot drill row, and its point angle
 
 **Decided:** "spot drill", "spotting drill", "spotdrill" and "NC spot" give
-the kind `spot_drill`. The words must stand together, and "after", "for",
-"no" and like words before them speak of a different tool. One angle in
-degrees from 60 to 150 is read. Without it the tool gets 120 degrees, and
-the answer says that this is a guess.
+the kind `spot_drill` only where they stand alone. With another tool in the
+name (tap, drill, mill, reamer, bore, ball, chamfer, thread ...) or a word of
+a job (first, after, for ...), the other words decide, as before: "5 mm
+drill, spot drill first" is a drill, and "M6 tap (spot drill first)" is a
+held tap. The answer asks for a check of the kind.
+
+One number with a degree mark, over 60 and up to 150, is the point angle. A
+helix, a rake or a half angle beside it does not change that. Two such
+numbers, or a number without a mark ("spot drill 90", which can be a length),
+are not read. Without an angle the tool gets 120 degrees, and the answer says
+that this is a guess and which numbers the name has.
 
 **Why:** the angle sets the posted depth. Of the two usual angles, 90 and
-120, a guess that is too blunt makes the spot too small, and it can be cut
-again. A guess of 90 makes it too deep and marks the part when the real tool
-is 120.
+120, the guess of 120 gives the smaller depth: a real tool of 90 then makes
+the spot too small, and it can be cut again. A guess of 90 would spot too
+deep and mark the part when the real tool is 120. For a blunter tool, 135 or
+142 degrees, the guess still makes the spot wider than asked: 4.18 or 5.03 mm
+for 3 mm. The 118 degrees of the drill that the row was before went deeper.
 
 **Dropped:** 90 degrees, the start value of the tool page, for that reason.
-118 degrees, the twist drill value: it is no usual spot drill angle. A hold
-like that of the tap: the issue asks for a message, and the wrong angle here
-is on the shallow side.
+118 degrees, the twist drill value: it is no usual spot drill angle. 142
+degrees: a real tool of 90 would leave a spot of a third of the size. A hold
+like that of the tap: the issue asks for a message.
 
 **Export:** a tool that an import from before this change left as a drill
-with "Spot Drill" in its name exports the same file as before. The answer
-has a note that the name reads back as a spot drill.
+with "Spot Drill" in its name exports the same PathPilot table as before,
+with a note that the name reads back as a spot drill. A Hurco `.TCM` file has
+no spot drill: the tool is written as a drill with its point angle, as the
+row was before, with a note.
 
 **Cost to change later:** one constant, `GUESSED_ANGLE`. A spot drill with
 no angle in its name exports only with that value, as a "drill" does with

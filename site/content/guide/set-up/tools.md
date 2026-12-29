@@ -544,15 +544,19 @@ that needs a look:
 - A **tap** lands with its pitch not set, also when its description has a
   thread size. No operation and no post takes the tap until you set the
   thread pitch on the tool. A `.camtools` library with such a tap is
-  written, but it does not import: set the pitch first, then export.
+  written, but it does not import, and a Hurco export refuses it: set the
+  pitch first, then export. "LH" or "left hand" gives a left-hand tap.
 - A **tap drill** ("M4 tap drill", "drill for M4 tap") lands as a drill. A
-  row as wide as its thread, or a combination drill and tap, lands as a tap.
-- A description with "spot drill", "spotting drill" or "NC spot" gives a
-  **spot drill**. A point angle in the description, such as `90 deg` or
-  `120°`, is read (60 to 150 degrees). Without one, the tool gets 120
-  degrees, and the answer says that this is a guess. A guess of 90 would
-  spot too deep and mark the part when the real tool is 120. The point angle sets
-  the depth of a spot to a diameter, so check it on the tool.
+  row as wide as its thread, or a tool that can be a drill and a tap in one,
+  lands as a tap.
+- "Spot drill", "spotting drill" or "NC spot" gives a **spot drill** when
+  the description names no other tool and no job. "5 mm drill, spot drill
+  first" stays a drill. A point angle with a degree mark, such as `90 deg` or
+  `120°`, is read (over 60 to 150 degrees). Without one clear angle, the tool
+  gets 120 degrees, and the answer says that this is a guess. With a real
+  tool of 90 degrees the spot is then too small. With one of 135 or 142
+  degrees it is too wide. The point angle sets the depth of a spot to a
+  diameter, so check it on the tool.
 
 **Send CamCraft tools to PathPilot Hub or the machine:**
 

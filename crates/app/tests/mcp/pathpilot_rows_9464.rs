@@ -275,3 +275,71 @@ fn a_tap_drill_row_lands_as_a_drill_that_drills() {
     c.ok("generate", json!({ "name": "D1" }));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A left-hand tap cuts with M4: on the row of a right-hand one it breaks.
+#[test]
+fn a_left_hand_tap_row_posts_the_left_hand_cycle() {
+    let dir = tmp_dir("pathpilot-left-hand");
+    for (tap, cycle, spindle, other) in [("M7 LH tap", "G74", "M4", "G84"), ("M7 tap", "G84", "M3", "G74")] {
+        let mut c = client();
+        disc(&mut c, &dir);
+        import(&mut c, &table(&dir, "tap.csv", &format!("1,5.8 mm drill,0,5.8,0,0,0\n2,{tap},0,7,0,0,0\n")), "add");
+        let why = c.refused("add_operation", json!({ "kind": "drill", "tool": tap, "source": "disc", "name": "T0" }));
+        assert!(why.contains("pitch"), "{why}");
+        c.ok("edit_tool", json!({ "name": tap, "patch": { "pitch": 1.25, "rpm": 500.0 } }));
+        hole_op(&mut c, "D1", "5.8 mm drill", json!({ "bottom_z": 4.0 }));
+        hole_op(&mut c, "T1", tap, json!({ "bottom_z": 6.0, "cycle": "tap" }));
+        c.ok("generate", json!({}));
+        let nc = dir.join("tap.nc");
+        c.ok("post", json!({ "output": nc.display().to_string(), "post": "Haas" }));
+        let text = std::fs::read_to_string(&nc).expect("program");
+        let has = |word: &str| text.lines().any(|l| l.split_whitespace().any(|w| w == word));
+        assert!(has(cycle) && !has(other) && text.lines().any(|l| l.starts_with("S500") && l.ends_with(spindle)), "{tap}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The jobs of a name that speaks of a spot drill and is another tool.
+#[test]
+fn a_tap_or_a_drill_that_names_a_spot_drill_is_not_one() {
+    let dir = tmp_dir("pathpilot-spot-first");
+    let mut c = client();
+    disc(&mut c, &dir);
+    let csv = table(&dir, "t.csv", "1,M8 tap (spot drill first),0,8,0,0,0\n2,\"5.5mm drill, spot drill first\",0,5.5,0,0,0\n");
+    import(&mut c, &csv, "add");
+    let spot = json!({ "cycle": { "spot_to": { "mouth": 5.0 } } });
+    let tap = "M8 tap (spot drill first)";
+    let why = c.refused("add_operation", json!({ "kind": "drill", "tool": tap, "source": "disc", "name": "S", "params": spot }));
+    assert!(why.contains(tap) && why.contains("pitch"), "{why}");
+    hole_op(&mut c, "D", "5.5mm drill, spot drill first", json!({ "bottom_z": 4.0 }));
+    c.ok("generate", json!({}));
+    let nc = dir.join("d.nc");
+    c.ok("post", json!({ "output": nc.display().to_string(), "post": "Tormach PathPilot" }));
+    let text = std::fs::read_to_string(&nc).expect("program");
+    assert!(text.split_whitespace().any(|w| w == "Z4"), "drilled to the floor: {text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `main` exports this table to a Hurco library, with the row as a drill.
+#[test]
+fn a_table_with_a_spot_drill_row_exports_to_a_hurco_library() {
+    let dir = tmp_dir("pathpilot-spot-hurco");
+    let mut c = client();
+    import(&mut c, &table(&dir, "spot.csv", SPOT_ROWS), "add");
+    let out = dir.join("out.TCM");
+    c.ok("export_tool_library", json!({ "path": out.display().to_string() }));
+    let text = std::fs::read_to_string(&out).expect("the library");
+    assert_eq!(text.matches("<ToolType>11</ToolType>").count(), 3, "three drills: {text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_tap_that_lands_under_a_new_name_is_named_so_in_its_note() {
+    let dir = tmp_dir("pathpilot-tap-renamed");
+    let mut c = client();
+    import(&mut c, &table(&dir, "a.csv", "1,M6 tap,0,6,0,0,0\n"), "add");
+    let answer = import(&mut c, &table(&dir, "b.csv", "2,M6 tap,0,6.1,0,0,0\n"), "add");
+    let said = notes(&answer);
+    assert!(said.len() == 1 && said[0].contains("'M6 tap (2)'") && said[0].contains("pitch"), "{answer}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -251,6 +251,7 @@ pub fn export_controller_table(
 pub fn export_notes(format: ToolTableFormat, rows: &[ToolTableExportRow<'_>], unit: Unit) -> Vec<String> {
     match format {
         ToolTableFormat::PathPilot => crate::tool_table_pathpilot::export_notes(rows, unit),
-        ToolTableFormat::Hurco | ToolTableFormat::CamTools => Vec::new(),
+        ToolTableFormat::Hurco => crate::tool_table_hurco_export::export_notes(rows),
+        ToolTableFormat::CamTools => Vec::new(),
     }
 }

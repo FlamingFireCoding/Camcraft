@@ -1,71 +1,59 @@
-//! #9469: the words and the point angle of a spot drill in a PathPilot tool
-//! description. Provenance: our own reading of free text; the usual point
-//! angles (90 and 120 degrees, 142 on carbide) are public handbook values.
+//! #9469: the words for a spot drill in a PathPilot tool description.
+//! Provenance: our own reading of free text.
 
-/// The point angle of a spot drill whose row states none. Of the two usual
-/// angles, 90 and 120, a guess that is too blunt makes the spot too
-/// small; 90 would make it too deep and mark the part when the real tool is 120.
-pub(crate) const GUESSED_ANGLE: f64 = 120.0;
+/// What a description says of a spot drill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SpotWords {
+    /// No words for a spot drill.
+    None,
+    /// The words for a spot drill, and no word for another tool or a job.
+    Alone,
+    /// They stand beside another tool or a job: "drill, spot drill first".
+    WithOthers,
+}
 
-/// The point angles that a description can state. A number outside is a
-/// helix, a half angle or an error, and never sets the depth of a spot.
-const STATED: std::ops::RangeInclusive<f64> = 60.0..=150.0;
+/// Parts of a word that name another tool than the spot drill. The words
+/// that give a kind of their own ("ball", "bore") stand in the reader.
+const TOOL_PARTS: [&str; 18] = [
+    "drill", "drl", "tap", "ream", "chamf", "thread", "sink", "csk", "counter", "center", "centre", "cutter", "face",
+    "facing", "weld", "burr", "saw", "broach",
+];
 
-/// Does the (lowercase) description call the tool a spot drill? The words
-/// must stand together: "drill for spot welds" and "spotface drill" do not.
-pub(crate) fn is_spot_drill(lower: &str) -> bool {
-    let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    (0..words.len()).any(|i| {
-        let word = |k: usize| words.get(k).copied().unwrap_or_default();
-        let ahead = i.checked_sub(1).map_or("", word);
-        let named = match word(i) {
-            "spotdrill" | "spotdrills" => true,
-            "spot" | "spotting" => {
-                matches!(word(i + 1), "drill" | "drills" | "drl")
-                    || (ahead == "nc" && !matches!(word(i + 1), "weld" | "welds" | "welding" | "face" | "facer" | "facing"))
-            }
-            _ => false,
+/// Words of a job: they speak of a hole, or of the tool before or after.
+const JOB_WORDS: [&str; 14] =
+    ["first", "after", "before", "then", "for", "to", "no", "not", "without", "needs", "need", "use", "or", "and"];
+
+/// Does the (lowercase) description name a spot drill, and does it name
+/// another tool or a job too?
+pub(crate) fn spot_words(lower: &str) -> SpotWords {
+    let mut words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let mut found = false;
+    let mut i = 0;
+    while i < words.len() {
+        let next = words.get(i + 1).copied().unwrap_or_default();
+        let ahead = i.checked_sub(1).and_then(|k| words.get(k)).copied().unwrap_or_default();
+        let len = match words[i] {
+            "spotdrill" | "spotdrills" => 1,
+            "spot" | "spotting" if matches!(next, "drill" | "drills" | "drl") => 2,
+            "spot" | "spotting" if ahead == "nc" => 1,
+            _ => 0,
         };
-        // "drill after spot drill" speaks of a different tool.
-        named && !matches!(ahead, "after" | "before" | "for" | "no" | "not" | "without" | "o" | "needs")
-    })
+        found |= len > 0;
+        words.drain(i..i + len);
+        if len == 0 {
+            i += 1;
+        }
+    }
+    if !found {
+        SpotWords::None
+    } else if words.iter().any(|w| is_other_tool(w) || JOB_WORDS.contains(w)) {
+        SpotWords::WithOthers
+    } else {
+        SpotWords::Alone
+    }
 }
 
-/// The point angle that the (lowercase) description states in degrees, or
-/// `None` when it states none, or more than one.
-pub(crate) fn stated_angle(lower: &str) -> Option<f64> {
-    let mut found: Option<f64> = None;
-    let mut at = 0;
-    while let Some(start) = lower.get(at..)?.find(|c: char| c.is_ascii_digit()).map(|p| at + p) {
-        let rest = &lower[start..];
-        let len = rest.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(rest.len());
-        at = start + len;
-        let Some(tail) = after_degrees(&rest[len..]) else { continue };
-        // A helix has its own angle.
-        let next = tail.split(|c: char| !c.is_ascii_alphanumeric()).find(|w| !w.is_empty()).unwrap_or_default();
-        if next == "helix" {
-            continue;
-        }
-        // "90/120 deg", "90-120 deg", "90,5 deg" and "45 deg per side" are
-        // not one point angle that this reader can take.
-        let mut ahead = lower[..start].chars().rev();
-        let joined = matches!(ahead.next(), Some('/' | '-' | ',')) && ahead.next().is_some_and(|c| c.is_ascii_digit());
-        let angle = rest[..len].trim_end_matches('.').parse::<f64>().ok().filter(|a| STATED.contains(a))?;
-        if joined || matches!(next, "per" | "side" | "half") || found.is_some_and(|f| f != angle) {
-            return None;
-        }
-        found = Some(angle);
-    }
-    found
-}
-
-/// The text behind a degree mark at the start of `text`, or `None` when the
-/// number before it is no angle.
-fn after_degrees(text: &str) -> Option<&str> {
-    let text = text.trim_start_matches([' ', '-']);
-    if let Some(tail) = text.strip_prefix('°').or_else(|| text.strip_prefix('º')) {
-        return Some(tail);
-    }
-    let end = text.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(text.len());
-    matches!(&text[..end], "deg" | "degs" | "degree" | "degrees").then(|| &text[end..])
+fn is_other_tool(word: &str) -> bool {
+    let mill = word == "em" || (word.contains("mill") && !word.starts_with("milli"));
+    mill || TOOL_PARTS.iter().any(|part| word.contains(part))
 }

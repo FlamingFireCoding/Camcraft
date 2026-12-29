@@ -4,7 +4,8 @@
 
 use camcraft_geometry::geometry::units::Unit;
 use camcraft_tools::tool_table::{
-    RowGauge, ToolTableEntry, ToolTableExportRow, ToolTableFormat, export_controller_table, parse_controller_table,
+    RowGauge, ToolTableEntry, ToolTableExportRow, ToolTableFormat, export_controller_table, export_notes,
+    parse_controller_table,
 };
 use camcraft_tools::tools::{Tool, ToolKind};
 
@@ -55,8 +56,25 @@ fn the_words_for_a_spot_drill_give_the_kind_and_the_angle_that_they_state() {
         ("NC Spotting Drill, 90.0 DEG.", 90.0),
         ("spot drill 90 deg, 90° point", 90.0),
         ("spot drill 90 deg 30 deg helix", 90.0),
-        ("spot drill / chamfer 90 deg", 90.0),
-        ("90 deg spot drill for M6 tap", 90.0),
+        // Every other angle leaves the stated one alone.
+        ("spot drill 90 deg helix 30 deg", 90.0),
+        ("spot drill 90 deg, helix angle 30 deg", 90.0),
+        ("spot drill helix 30 deg 90 deg point", 90.0),
+        ("30 deg helix 90 deg spot drill", 90.0),
+        ("spot drill 70 deg helix 90 deg", 90.0),
+        ("spot drill 90deg 15deg rake", 90.0),
+        ("spot drill 90 deg 0 deg rake", 90.0),
+        ("spot drill 2x45 deg 90deg", 90.0),
+        ("spot drill 90 deg 45 deg per side", 90.0),
+        ("spot drill 1/4-90deg", 90.0),
+        ("spot drill 12-90 deg", 90.0),
+        ("spot drill 12,90 deg", 90.0),
+        ("spot drill 90,0 deg", 90.0),
+        ("spot drill 90 Grad", 90.0),
+        ("spot drill 90 deg 120 mm long", 90.0),
+        ("spot drill 135 deg", 135.0),
+        ("spot drill bit 90 deg", 90.0),
+        ("spot drill 12 millimeter 90 deg", 90.0),
     ] {
         let e = row(desc);
         assert_eq!((e.tool.kind, e.tool.tip_angle), (ToolKind::SpotDrill, angle), "{desc}");
@@ -68,29 +86,37 @@ fn the_words_for_a_spot_drill_give_the_kind_and_the_angle_that_they_state() {
 
 #[test]
 fn an_angle_that_the_words_do_not_state_is_a_named_guess() {
-    for desc in [
-        "12 mm Spot Drill",
-        "spot drill 90",
-        "spot drill 30 deg helix",
-        "spot drill 30 deg",
-        "spot drill 45 deg per side",
-        "spot drill 60 deg per side",
-        "spot drill 90/120 deg",
-        "spot drill 90-120 deg",
-        "spot drill 90 deg or 120 deg",
-        "spot drill 180 deg",
-        "spot drill 0 deg",
-        "spot drill 1e9 deg",
-        "spot drill deg",
-        "spot drill 90 degreased",
+    // The numbers that the note names; none where the name has no angle.
+    for (desc, seen) in [
+        ("12 mm Spot Drill", ""),
+        ("spot drill 30 deg helix", ""),
+        ("spot drill helix 70 deg", ""),
+        ("spot drill 70 deg spiral", ""),
+        ("spot drill 90 mm long", ""),
+        ("spot drill 12x90", ""),
+        ("spot drill deg", ""),
+        ("spot drill 90", "(90)"),
+        ("spotting drill 90", "(90)"),
+        ("NC spot 90", "(90)"),
+        ("spot drill 90 degreased", "(90)"),
+        ("spot drill 30 deg", "(30)"),
+        ("spot drill 60 deg", "(60)"),
+        ("spot drill 45 deg per side", "(45)"),
+        ("spot drill 70 deg per side", "(70)"),
+        ("spot drill 90/120 deg", "(90, 120)"),
+        ("spot drill 90-120 deg", "(90, 120)"),
+        ("spot drill 90 deg 120 deg", "(90, 120)"),
+        ("spot drill 180 deg", "(180)"),
+        ("spot drill 0 deg", "(0)"),
     ] {
         let e = row(desc);
         assert_eq!((e.tool.kind, e.tool.tip_angle), (ToolKind::SpotDrill, 120.0), "{desc}");
-        assert!(e.notes.len() == 1 && e.notes[0].contains("120") && e.notes[0].contains("guess"), "{desc}: {:?}", e.notes);
+        assert!(e.notes.len() == 1 && e.notes[0].contains("120 degrees is a guess"), "{desc}: {:?}", e.notes);
+        assert!(e.notes[0].contains(if seen.is_empty() { "the table states no point angle" } else { seen }), "{desc}: {:?}", e.notes);
     }
     // A tool of a stated angle that the name does not give back is not lost in an export.
     let spot = Tool { tip_angle: 90.0, ..row("12 mm Spot Drill").tool };
-    assert!(export("12 mm Spot Drill", &spot).unwrap_err().contains("cannot preserve the cutter geometry"));
+    assert!(export("12 mm Spot Drill", &spot).unwrap_err().contains("put its point angle in its name"));
 }
 
 #[test]
@@ -114,15 +140,143 @@ fn words_that_only_look_like_a_spot_drill_keep_their_kind() {
         let e = row(desc);
         assert_eq!(e.tool.kind, kind, "{desc}");
         assert_eq!(e.tool.tip_angle, if kind == ToolKind::Drill { 118.0 } else { 0.0 }, "{desc}");
-        assert_eq!(e.notes, Vec::<String>::new(), "{desc}");
+        let two = (desc.contains("spot drill") && !desc.contains("drilled")) || desc.contains("NC spot");
+        assert_eq!(e.notes.len(), usize::from(two), "{desc}: {:?}", e.notes);
+        assert!(!two || e.notes[0].contains("check the kind"), "{desc}: {:?}", e.notes);
     }
+}
+
+/// The rule of #9469: with another tool or a job in the name, the row is
+/// what `main` made of it; where `main` refused a tap, it is a held tap.
+#[test]
+fn the_words_for_a_spot_drill_beside_another_tool_change_nothing() {
+    use ToolKind::{BallNose, Bore, BullNose, Drill, EndMill, Tap, Taper, ThreadMill, ThreadMillSingle};
+    let rows = [
+        ("M6 tap (spot drill first)", Tap),
+        ("M6 tap, spot drill first", Tap),
+        ("M6 tap + spot drill", Tap),
+        ("1/4-20 tap - spot drill first", Tap),
+        ("spot drill first, then M6 tap", Tap),
+        ("spot drill / M6 tap", Tap),
+        ("90 deg spot drill for M6 tap", Tap),
+        ("spot drill for tap drill", Tap),
+        ("drill (spot drill first)", Drill),
+        ("5mm drill - spot drill first", Drill),
+        ("5mm drill, spot drill", Drill),
+        ("5mm drill w/ spot drill", Drill),
+        ("spot drill, 5mm drill", Drill),
+        ("spot drill before 5mm drill", Drill),
+        ("reamer (spot drill first)", Drill),
+        ("spot drill then ream", Drill),
+        ("thread mill, spot drill first", ThreadMill),
+        ("spot drill, thread mill single", ThreadMillSingle),
+        ("ball end mill to spot drill", BallNose),
+        ("spot drill ballnose", BallNose),
+        ("bull nose, spot drill", BullNose),
+        ("boring bar spot drill", Bore),
+        ("spot drill, bore", Bore),
+        ("spot drill/chamfer mill 90", Taper),
+        ("chamfer mill / spot drill", Taper),
+        ("spot drill 90deg 45deg chamfer", Taper),
+        ("spot drill v-bit", Taper),
+        ("spot drill engraver", Taper),
+        ("face mill, NC spot", EndMill),
+        ("NC spot, 12 em", EndMill),
+        ("spot drill endmill", Drill),
+        ("spot drill drl", Drill),
+        ("spot drill chamf.", Drill),
+        ("spot drill threads", Drill),
+        ("countersink spot drill", Drill),
+        ("spot drill csk", Drill),
+        ("counter spot drill", Drill),
+        ("center spot drill", Drill),
+        ("spot drill centre", Drill),
+        ("spot drill cutter", Drill),
+        ("spot drill spotface", Drill),
+        ("spot drill facing", Drill),
+        ("spot drill welds", Drill),
+        ("spot drill deburr", Drill),
+        ("spot drill saw", Drill),
+        ("spot drill broach", Drill),
+        ("spot drill tapping", Drill),
+    ];
+    for (desc, kind) in rows {
+        let e = row(desc);
+        assert_eq!(e.tool.kind, kind, "{desc}");
+        assert!(e.notes.iter().any(|n| n.contains("check the kind")), "{desc}: {:?}", e.notes);
+        assert!(export(desc, &e.tool).is_ok(), "{desc}: the table keeps it");
+    }
+    for word in ["first", "after", "before", "then", "for", "to", "no", "not", "without", "needs", "need", "use", "or", "and"] {
+        assert_eq!(row(&format!("spot drill {word} it")).tool.kind, Drill, "{word}");
+        assert_eq!(row(&format!("{word} spot drill")).tool.kind, Drill, "{word}");
+    }
+}
+
+#[test]
+fn the_name_of_a_tap_gives_its_hand_or_says_that_it_does_not() {
+    use camcraft_tools::thread_hand::ThreadHand::{Left, Right};
+    for (desc, hand, said) in [
+        ("M6 tap", Right, ""),
+        ("M6 RH tap", Right, ""),
+        ("M6 right hand tap", Right, ""),
+        ("M6 RH spiral flute tap", Right, ""),
+        ("M6 LH tap", Left, "it is a left-hand tap"),
+        ("LH M6 tap", Left, "it is a left-hand tap"),
+        ("tap M6x1-LH", Left, "it is a left-hand tap"),
+        ("tap M6x1LH", Left, "it is a left-hand tap"),
+        ("1/4-20 L.H. tap", Left, "it is a left-hand tap"),
+        ("M6 left hand tap", Left, "it is a left-hand tap"),
+        ("tap, Left-Hand, M6", Left, "it is a left-hand tap"),
+        ("M6 left handed tap", Left, "it is a left-hand tap"),
+        ("M6 lefthand tap", Left, "it is a left-hand tap"),
+        ("M6 tap LH spiral", Right, "check the thread hand"),
+        ("M6 left hand helix tap", Right, "check the thread hand"),
+        ("M6 spiral LH tap", Right, "check the thread hand"),
+        ("M6 left hand flutes tap", Right, "check the thread hand"),
+        ("M6 tap RH or LH", Right, "check the thread hand"),
+        ("M6 tap LH, right hand spindle", Right, "check the thread hand"),
+        ("M6 tap, not LH", Right, "check the thread hand"),
+        ("M6 tap left", Right, "check the thread hand"),
+        ("M6LHtap tap", Right, "check the thread hand"),
+        ("M6 reverse tap", Right, "check the thread hand"),
+        ("M6 tap CCW", Right, "check the thread hand"),
+    ] {
+        let e = row(desc);
+        assert_eq!((e.tool.kind, e.tool.thread_hand), (ToolKind::Tap, hand), "{desc}");
+        assert_eq!(e.notes.len(), if said.is_empty() { 1 } else { 2 }, "{desc}: {:?}", e.notes);
+        assert!(e.notes.iter().any(|n| n.contains(said)), "{desc}: {:?}", e.notes);
+        assert!(export(desc, &e.tool).is_ok(), "{desc}: the table keeps it");
+    }
+    // A thread mill keeps the hand that the reader always gave it.
+    assert_eq!(row("M16 LH thread mill").tool.thread_hand, Right);
+}
+
+/// #9469: a Hurco library has no spot drill. A table with one exported from
+/// `main`, as a drill, so it does here, and the export says it.
+#[test]
+fn a_hurco_library_takes_a_spot_drill_as_a_drill_and_no_tap_without_a_pitch() {
+    let hurco = |name: &str, tool: &Tool| {
+        let rows = [ToolTableExportRow { number: 4, name, tool, gauge: RowGauge::Stored }];
+        export_controller_table(ToolTableFormat::Hurco, &rows, Unit::Millimeters)
+            .map(|text| (text, export_notes(ToolTableFormat::Hurco, &rows, Unit::Millimeters)))
+    };
+    for (desc, angle) in [("12 mm Spot Drill", 120.0), ("spot drill 90 deg", 90.0)] {
+        let (text, notes) = hurco(desc, &row(desc).tool).unwrap_or_else(|e| panic!("{desc}: {e}"));
+        let back = parse_controller_table(ToolTableFormat::Hurco, &text, Unit::Millimeters).expect("reads back");
+        assert_eq!((back[0].tool.kind, back[0].tool.tip_angle), (ToolKind::Drill, angle), "{desc}");
+        assert!(notes.len() == 1 && notes[0].contains(desc) && notes[0].contains("written as a drill"), "{notes:?}");
+    }
+    assert_eq!(hurco("12 mm drill", &row("12 mm drill").tool).expect("a drill").1, Vec::<String>::new());
+    let why = hurco("M12 tap", &row("M12 tap").tool).unwrap_err();
+    assert!(why.contains("'M12 tap'") && why.contains("set the pitch on the tool"), "{why}");
+    assert!(hurco("M12 tap", &Tool { pitch: 1.75, ..row("M12 tap").tool }).is_ok());
 }
 
 /// Each name with the diameter of its row in mm. A drill read as a tap cuts
 /// nothing, and a tap read as a drill breaks in the hole.
 #[test]
 fn a_tap_drill_is_a_drill_and_a_tap_is_a_tap() {
-    use ToolKind::{Drill, EndMill, SpotDrill, Tap, Taper};
+    use ToolKind::{Drill, EndMill, Tap, Taper};
     for (desc, diameter, kind) in [
         ("3.3 tap drill", 3.3, Drill),
         ("tap drill M4", 3.3, Drill),
@@ -135,8 +289,9 @@ fn a_tap_drill_is_a_drill_and_a_tap_is_a_tap() {
         ("drill for M4 tap", 3.3, Drill),
         ("pilot drill for tap", 3.3, Drill),
         ("#7 drill for 1/4-20 tap", 5.105, Drill),
-        ("5.1 drill (1/4-20 tap)", 5.105, Drill),
-        ("3.3 drill M4 tap", 3.3, Drill),
+        ("10-24 tap drill", 3.797, Drill),
+        ("#10-24 tap drill", 3.797, Drill),
+        ("drill before M4 tap", 3.3, Drill),
         ("tapping drill", 3.3, Drill),
         ("tapping drill M4", 3.3, Drill),
         ("tapered drill", 3.3, Drill),
@@ -151,17 +306,28 @@ fn a_tap_drill_is_a_drill_and_a_tap_is_a_tap() {
         ("drill tap M4", 4.0, Tap),
         ("drill/tap 1/4-20", 6.35, Tap),
         ("tap, drill 5.0", 6.0, Tap),
+        ("10-24 tap drill", 4.826, Tap),
+        ("1/4-20 tap drill", 6.35, Tap),
         ("combination drill tap M4", 3.3, Tap),
+        ("combi drill tap M6", 5.0, Tap),
+        ("combi tap drill M6", 5.0, Tap),
+        ("kombi tap drill M6", 5.0, Tap),
+        ("M6 drill & tap", 5.0, Tap),
+        ("M6 drill-tap", 5.0, Tap),
+        ("M6 drill tap", 5.0, Tap),
+        ("M6 tap & drill", 5.0, Tap),
+        ("5.1 drill (1/4-20 tap)", 5.105, Tap),
+        ("3.3 drill M4 tap", 3.3, Tap),
+        ("helicoil tap drill M6", 6.3, Tap),
         ("tap/drill combo", 4.0, Tap),
         ("drill tap", 4.0, Tap),
         ("taper", 6.0, EndMill),
         ("tapered end mill", 6.0, EndMill),
         ("tapered engraver", 6.0, Taper),
-        ("spot drill for M6 tap", 6.0, SpotDrill),
     ] {
         let e = row_of(desc, diameter);
         assert_eq!(e.tool.kind, kind, "{desc}");
-        assert_eq!(!e.notes.is_empty(), matches!(kind, Tap | SpotDrill), "{desc}: {:?}", e.notes);
+        assert_eq!(!e.notes.is_empty(), kind == Tap, "{desc}: {:?}", e.notes);
         assert!(export(desc, &e.tool).is_ok(), "{desc}: the table keeps it");
     }
 }
@@ -172,10 +338,17 @@ fn a_tap_drill_is_a_drill_and_a_tap_is_a_tap() {
 fn a_tool_of_the_kind_that_an_older_import_gave_still_exports() {
     let drill = row("12 mm drill").tool;
     let taper = row("90 deg chamfer mill").tool;
-    for (name, tool) in [("12 mm Spot Drill", &drill), ("spot drill 90 deg", &drill), ("spot drill / chamfer", &taper)] {
+    let mill = row("12 mm cutter").tool;
+    for (name, tool) in [("12 mm Spot Drill", &drill), ("spot drill 90 deg", &drill), ("spot drill / chamfer", &taper), ("NC spot 90", &mill)] {
         let text = export(name, tool).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(text.ends_with(&format!("\r\n4,{name},0.0000000,12.0000000,0.0000000,0.0000000,0.0\r\n")), "{text}");
     }
+    // Only the tool that reads back as another kind has a note.
+    let spot = row("spot drill 90 deg").tool;
+    let rows = [("12 mm drill", &drill), ("12 mm Spot Drill", &drill), ("spot drill 90 deg", &spot)]
+        .map(|(name, tool)| ToolTableExportRow { number: 4, name, tool, gauge: RowGauge::Stored });
+    let notes = export_notes(ToolTableFormat::PathPilot, &rows, Unit::Millimeters);
+    assert!(notes.len() == 1 && notes[0].contains("'12 mm Spot Drill'"), "{notes:?}");
     assert!(export("12 mm Spot Drill", &Tool { tip_angle: 135.0, ..drill.clone() }).is_err());
     assert!(export("12 mm endmill", &drill).is_err(), "another kind than the name");
 }

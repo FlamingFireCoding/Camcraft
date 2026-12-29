@@ -8,7 +8,9 @@ use camcraft_geometry::geometry::units::Unit;
 
 use crate::tool_table::{ToolTableEntry, ToolTableExportRow, from_mm, to_mm};
 use crate::tool_table_pathpilot_desc::{tool_from_description, tool_without_spot_words};
-use crate::tool_table_pathpilot_spot::stated_angle;
+use crate::tool_table_pathpilot_angle::point_angle;
+use crate::tool_table_pathpilot_spot::{SpotWords, spot_words};
+use crate::tool_table_pathpilot_tap::{TapHand, tap_hand};
 use crate::tools::{Tool, ToolKind};
 
 /// PathPilot mill tool table accepts tool numbers 1-1000.
@@ -170,16 +172,26 @@ fn parse_data_row(
 
 /// What the row of `tool` does not state and the user must set or check.
 fn unstated(name: &str, tool: &Tool) -> Vec<String> {
+    let lower = name.to_ascii_lowercase();
+    let mut notes = Vec::new();
     match tool.kind {
-        ToolKind::Tap => vec![
-            "the table has no thread pitch: set the pitch on the tool, no operation uses the tap before that".into(),
-        ],
-        ToolKind::SpotDrill if stated_angle(&name.to_ascii_lowercase()).is_none() => vec![format!(
-            "the table states no point angle: {} degrees is a guess and sets the depth of a spot, check it on the tool",
-            tool.tip_angle
-        )],
-        _ => Vec::new(),
+        ToolKind::Tap => {
+            notes.push("the table has no thread pitch: set the pitch on the tool, no operation uses the tap before that".into());
+            match tap_hand(&lower) {
+                TapHand::Left => notes.push("its name states a left-hand thread: it is a left-hand tap".into()),
+                TapHand::Unclear => notes.push(
+                    "it is a right-hand tap, but its name also speaks of the left hand: check the thread hand on the tool".into(),
+                ),
+                TapHand::Right => {}
+            }
+        }
+        ToolKind::SpotDrill => notes.extend(point_angle(&lower).note()),
+        _ => {}
     }
+    if spot_words(&lower) != SpotWords::None && tool.kind != ToolKind::SpotDrill {
+        notes.push(format!("its name speaks of a spot drill and of something else: it is a {}, check the kind of the tool", tool.kind));
+    }
+    notes
 }
 
 fn parse_finite_f64(raw: &str, col: &str, label: &str, line_no: usize) -> Result<f64, String> {
@@ -250,8 +262,13 @@ fn read_back(row: &ToolTableExportRow<'_>, unit: Unit) -> Result<Tool, String> {
     {
         return Ok(back);
     }
+    let way = if row.tool.kind == ToolKind::SpotDrill && back.kind == ToolKind::SpotDrill {
+        " or put its point angle in its name, such as \"90 deg\""
+    } else {
+        ""
+    };
     Err(format!(
-        "tool '{}': PathPilot description cannot preserve the cutter geometry; use .camtools",
+        "tool '{}': PathPilot description cannot preserve the cutter geometry; use .camtools{way}",
         row.name
     ))
 }

@@ -11,7 +11,7 @@ pub(crate) fn is_drill_for_a_tap(lower: &str, diameter_mm: f64) -> bool {
     let drill = |w: &str| matches!(w, "drill" | "drills" | "drl");
     let Some(tap) = words.iter().position(|w| w.text == "tap") else { return false };
     let Some(first_drill) = words.iter().position(|w| drill(w.text)) else { return false };
-    if words.iter().any(|w| matches!(w.text, "combo" | "combination" | "combined")) {
+    if words.iter().any(|w| w.text.starts_with("comb") || w.text.starts_with("kombi")) {
         return false;
     }
     let size = thread_diameter(lower);
@@ -28,10 +28,46 @@ pub(crate) fn is_drill_for_a_tap(lower: &str, diameter_mm: f64) -> bool {
                     || (matches!(w.text, "size" | "sized" | "hole" | "pilot") && next(i + 2).is_some_and(|w| drill(w.text)))
             })
     });
-    // "drill for M4 tap", and "3.3 drill M4 tap" when the diameter bears it out.
-    let ahead = first_drill < tap
-        && (size.is_some() || words[first_drill..tap].iter().any(|w| matches!(w.text, "for" | "before")));
+    // "drill for M4 tap". "drill & tap" and "M4 drill tap" can be one tool for both.
+    let ahead = first_drill < tap && words[first_drill..tap].iter().any(|w| matches!(w.text, "for" | "before"));
     named || ahead
+}
+
+/// The hand of a tap in its (lowercase) description.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TapHand {
+    Right,
+    Left,
+    /// It speaks of a left hand, and that can be the flutes: "LH spiral".
+    Unclear,
+}
+
+/// "LH", "L.H.", "M6LH", "left hand", "left-hand", "left-handed".
+pub(crate) fn tap_hand(lower: &str) -> TapHand {
+    let words: Vec<&str> = words(lower).into_iter().map(|w| w.text).collect();
+    let word = |k: usize| words.get(k).copied().unwrap_or_default();
+    let flutes = |w: &str| w.starts_with("spiral") || w.starts_with("heli") || w.starts_with("flute");
+    let (mut left, mut unclear) = (false, false);
+    for (i, w) in words.iter().enumerate() {
+        let glued = w.strip_suffix("lh").is_some_and(|size| size.is_empty() || size.ends_with(|c: char| c.is_ascii_digit()));
+        let len = if glued || w.starts_with("lefthand") {
+            1
+        } else if (*w == "l" && word(i + 1) == "h") || (*w == "left" && word(i + 1).starts_with("hand")) {
+            2
+        } else {
+            unclear |= *w == "left" || w.contains("lh") || matches!(*w, "ccw" | "reverse");
+            continue;
+        };
+        left = true;
+        let ahead = i.checked_sub(1).map_or("", word);
+        unclear |= flutes(word(i + len)) || flutes(ahead) || matches!(ahead, "no" | "not" | "or" | "and");
+    }
+    unclear |= left && words.iter().any(|w| matches!(*w, "rh" | "right"));
+    match (left, unclear) {
+        (_, true) => TapHand::Unclear,
+        (true, false) => TapHand::Left,
+        (false, false) => TapHand::Right,
+    }
 }
 
 struct Word<'a> {
