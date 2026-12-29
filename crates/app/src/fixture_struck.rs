@@ -261,6 +261,23 @@ pub fn path_hits_at(
     padded_hits(path, (geom, holder), wh, spindle, meshes, (chord_tol, 0.0))
 }
 
+/// [`path_hits`] where the control may leave the path by `swell` (#5773): the
+/// read of the post gate with smoothing on, for a path before it is posted.
+pub(crate) fn swollen_hits(
+    path: &ClPath,
+    tool: (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
+    wh: &crate::verify::Workholding<'_>,
+    spindle: Option<(f64, f64)>,
+    meshes: &[MeshedFixture],
+    swell: f64,
+) -> Vec<Warning> {
+    let all = |boxes: &[FixtureBox]| boxes.iter().map(|b| grown(b, swell)).collect::<Vec<_>>();
+    let (turning, fixed) = (all(wh.turning), all(wh.fixed));
+    let meshes: Vec<_> = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, swell), m.triangles().into())).collect();
+    let wh = crate::verify::Workholding { turning: &turning, fixed: &fixed, ..*wh };
+    padded_hits(path, tool, &wh, spindle, &meshes, (operation::GOUGE_TOL, swell))
+}
+
 /// [`path_hits_at`] with each steel band of the mesh read grown by `pad`
 /// (#5773: the smoothing deviation).
 fn padded_hits(

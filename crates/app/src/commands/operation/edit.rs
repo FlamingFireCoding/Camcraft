@@ -41,7 +41,7 @@ impl EditOperationParams {
         super::gates::valid_src(world, setup, &src, &cmd.next.params)?;
         heights_gate(world, setup, &src, &cmd.next.params)?;
         cmd.next.src = src;
-        cmd.review = crate::commands::turn_places::Review::edit(world, name, &cmd.prev, &cmd.next);
+        cmd.review = crate::commands::turn_places::Review::edit(world, name, &cmd.prev, &cmd.next, Default::default());
         Ok(cmd)
     }
 
@@ -248,7 +248,7 @@ impl EditOperationParams {
         }
         if !area.is_sane_for(&params) {
             return Err(CommandError::Invalid(match operation::area_unsupported(params.kind()) {
-                None => "the Boundary settings are not usable - distances must be finite, within 10 m, the extension not negative, and every boundary must name its picks".to_string(),
+                None => super::field_refusal::unusable_area(&area),
                 Some(why) => format!("{why}; its Boundary settings stay at their defaults"),
             }));
         }
@@ -285,7 +285,7 @@ impl EditOperationParams {
             spindle_rpm,
             ..prev.clone()
         };
-        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next);
+        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next, Default::default());
         Ok(EditOperationParams { name: name.to_string(), prev, next, review })
     }
 }

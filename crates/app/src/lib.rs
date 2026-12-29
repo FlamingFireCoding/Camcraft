@@ -27,6 +27,7 @@ pub mod cutting_limits;
 // #891: turning cutting data - CSS ops, working diameter, the suggestion.
 pub mod cutting_hole;
 pub mod cutting_turn;
+pub mod turn_feed; // #9631: the feed per turn that an insert states
 pub mod smoothing;
 pub use camcraft_motion::drilling;
 // #6896: the export writers that the UI and MCP share.
@@ -241,6 +242,12 @@ pub mod setup_relative;
 pub mod setup_wcs_tilt;
 // #1720, #1649: a flipped WCS axis is stored; the post mirrors X/Y and refuses the rest.
 pub mod setup_wcs_flip;
+// #8281: the stock a setup starts from once a command has written its holds.
+pub mod setup_rehold;
+// #8281: a WCS origin on a stock point follows the stock.
+pub mod wcs_stock_anchor;
+// #8281: the anchored origins one command moved, for its status and answer.
+pub mod wcs_origin_watch;
 pub mod setup_post_options;
 // #1031: a setup's workholding (chuck/collet) rpm limit.
 pub mod setup_workholding;
@@ -256,6 +263,12 @@ pub mod setup_stock;
 pub mod stock_corner;
 // #8078: an own stock that is a copy, and that its source stock outgrew.
 pub mod setup_stock_copy;
+// #9217: a stated own stock that is larger than the stock that is there.
+mod setup_stock_stated;
+// #9328: an own stock that is a model with an open mesh.
+mod setup_stock_open;
+// #9140: a block that a setup in the middle of a carry declares.
+mod setup_stock_between;
 // #406: the incoming stock's sheet for the viewport.
 pub mod setup_stock_view;
 // #406 (hand check of #519): the incoming stock closed into a block.
@@ -288,6 +301,7 @@ pub mod my_tools;
 pub mod tool_library;
 pub mod tool_picker_inputs;
 pub mod tool_table;
+pub mod tool_unused;
 pub mod tool_list;
 pub mod tool_list_export;
 pub mod tool_holder_read;

@@ -145,6 +145,7 @@ fn num_lens(ui: &mut Ui, u: Unit, v: &mut f64, prec: usize, suffix: &str, width:
     let layout = egui::Layout::centered_and_justified(ui.layout().main_dir())
         .with_main_align(egui::Align::Min)
         .with_cross_align(egui::Align::Min);
+    let layout = super::layout::number_layout(ui, layout);
     if u == Unit::Millimeters {
         // #4603: the SolidCraft kit's number field under CamCraft's
         // numeric commit policy (fields_numeric).
@@ -321,7 +322,8 @@ pub(super) fn combo_with_missing(ui: &mut Ui, id: &str, idx: &mut usize, names: 
         return super::layout::name_by_row(ui, r.response);
     }
     let mut pick = *idx;
-    let mut r = super::layout::kit_dropdown(ui, id, &mut pick, names, CTRL_W);
+    // In a card a dropdown fills the field column, as a field does.
+    let mut r = super::layout::dropdown(ui, CTRL_W, |ui, w| super::layout::kit_dropdown(ui, id, &mut pick, names, w));
     if pick != *idx && pick < names.len() {
         *idx = pick;
     }

@@ -12,6 +12,9 @@ use egui::accesskit::Role;
 use super::typed_leaves::{CONTOURS, POCKETS, open, page, pair_page, params_of, pocket_stepover, stored, type_in};
 use super::*;
 
+#[path = "typed_over_editor.rs"]
+mod over_editor;
+
 type H = Harness<'static, ShellUi>;
 
 /// Press the button `label` of the Properties card as a screen reader does.
@@ -116,6 +119,8 @@ fn regenerate_in_issues_takes_the_typed_number() {
 fn copy_in_the_row_menu_takes_the_typed_number() {
     let mut h = typed();
     h.get_by_label("Browser: P1").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("More").click_accesskit();
     h.run_steps(3);
     h.get_by_label("Copy operation").click_accesskit();
     h.run_steps(6);

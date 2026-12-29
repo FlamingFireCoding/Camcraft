@@ -15,12 +15,15 @@ use crate::links::{CLEARANCE_PLANE, Link, LinkTally, NOT_PROVED};
 
 use super::arcs::Seg;
 use super::descent::{Cuts, Lvl, entry_restart, feed_down, plan, push, restart, start};
-use super::lifted_descent::push_lifted;
 use super::link_proofs::{feed_meets_a_ring, link_proof, through_cut, RING_CROSSING};
 use super::start_plane::push_held;
 use crate::plunge_law;
 use super::levels::{Cert, Motion};
 use super::slots::chord_clears;
+
+#[path = "ladder_lift.rs"]
+mod ladder_lift;
+use ladder_lift::{over_a_high_floor, push_lifted};
 
 /// One pass's place in the ladder, as a descent onto it reads it.
 pub(super) struct LevelWalk<'a> {
@@ -153,6 +156,8 @@ pub(super) fn level_link(
                 })
                 .and_then(|()| match m.ring_links.as_ref().and_then(|rl| rl.circular.as_ref()) {
                     Some(disk) if feed_meets_a_ring(at, s, disk) => Err(RING_CROSSING),
+                    // #9269: a vault helix that stays down starts on the floor.
+                    _ if matches!(cen, Cert::RingDisk { .. }) && over_a_high_floor(b.moves(), &d, lv.prev_z, lv.z) => Err(NOT_PROVED),
                     _ => Ok(()),
                 }) {
                 Ok(()) => {

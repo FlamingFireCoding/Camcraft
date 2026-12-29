@@ -12,7 +12,7 @@ anything posts. Modelling the workholding is how a verify becomes worth
 trusting. A fixture is never machined; an operation whose source is a
 fixture is refused.
 
-Everything below is added on the setup's {{ <icon name="tree-fixture" /> }} **Fixtures** node in the browser
+Everything below is added in the {{ <icon name="tree-fixture" /> }} **Workholding** group of the setup's page
 (each setup holds its own), and every placement or edit is one undo step.
 Each action also has an MCP tool, named under each kind.
 
@@ -112,8 +112,8 @@ with the part)** off for a chuck, which turns with the part. Tick it for a
 tailstock or a table, which stands still while a rotary turns the part and
 is checked in the machine frame.
 
-A lathe or mill-turn (live tooling) setup also has **Workholding max rpm** on the Setups
-page (**Apply rpm** / **Clear rpm**), the chuck's or collet's rated
+A lathe or mill-turn (live tooling) setup also has **Workholding max rpm** in that
+group (**Apply rpm** / **Clear rpm**), the chuck's or collet's rated
 maximum. It is held to this way:
 
 - Constant surface speed (G96) is clamped to the lowest of the machine's,
@@ -142,6 +142,19 @@ the spoilboard and the clamp clearance. Fixtures are
 steel to avoid, so a screw or a clamp can be modelled as an imported or
 accessory fixture, and nothing holds the sheet for you.
 
+## When the stock changes
+
+A fixture is fitted to the stock one time. It does not move when you change
+the size or the place of the stock later. If a vise, parallels, a plate, a
+block or a chuck then stands off the stock or in it, the Issues card says which
+one and by how much, and the post is held. Press **Seat on the stock**, or
+**Part hangs here** if nothing carries the part and the jaws hold it. When the
+stock moved right out of the only vise or off the only block, the row gives the
+distance: fit the fixture to the stock again, or move it there. A chuck that
+cannot close on the new stock, as on a rectangular block, holds the post too:
+use a chuck or a stock that fits, or show the real jaws with an imported fixture. The seat
+of an imported or drawn fixture is not checked here: check it yourself.
+
 ## Fixtures that stand on each other
 
 On the machine a block or a vise stands on what is under it. When the model
@@ -163,8 +176,8 @@ under it is not judged. MCP: `confirm_fixture_gap`.
 
 ## Second setups
 
-**New setup** with **Carry stock and WCS over** ticked copies the stock and
-work offset; re-place the copy to describe the re-clamp. A setup whose
+**New setup with this stock and work zero**, in the setup's menu, copies the
+stock and work offset; re-place the copy to describe the re-clamp. A setup whose
 stock source is what the earlier setup left reads its fixtures against that
 carried body. A vise jaw or clamp sitting inside material the earlier setup
 left standing is refused: the setup's fixture "stands inside the stock
@@ -219,6 +232,7 @@ Soft jaws for op 2 are an accessory in the second setup. See
 | Chuck jaw inside a carried setup's stock | fixture "stands inside the stock carried from" the earlier setup | move the fixture |
 | A fixture is modelled over a gap | fixture "is modelled N mm over fixture ... and stands on nothing" | correct the heights, or press **Gap is right** in Issues |
 | Vise fitted before the earlier setup faced its seat side | "the stock that 'NAME' leaves starts N mm over its floor" | **Seat on the stock** on its row in Issues |
+| Changed the stock after you fitted the vise | "the stock starts N mm over the parallels", or "a jaw stands N mm off the stock" | **Seat on the stock** on its row in Issues |
 | Fit in a setup whose earlier operations are out of date | the stock that the earlier setup leaves "is not known" | generate that operation, then fit again |
 | G97 over the chuck's rating | "turns the work at N rpm (G97), over setup 'NAME''s workholding maximum of M rpm" | lower the tool's rpm, or state the chuck's real rating |
 | C-axis turning over the rating, or no C rate stated | "turns the work on the C axis ... over setup 'NAME''s workholding maximum", or "the machine states no C rate" | state the chuck's real rating or the machine's C rate |

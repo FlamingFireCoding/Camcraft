@@ -209,6 +209,10 @@ fn a_clearance_finding_names_its_limit_and_two_that_exclude_each_other_say_so() 
     let low = Warning::FirstTraverseLow { at: 1, height_mm: 200.0, top_mm: 235.981, fixture: false, tilted: false };
     let low_only = &group(&[low], &em(), Unit::Millimeters)[0];
     assert!(low_only.remedy.contains("235.99 mm or over"), "{}", low_only.remedy);
+    // #9272: on the top, the remedy is a step over it and not the same height.
+    let on = Warning::FirstTraverseLow { at: 1, height_mm: 80.0, top_mm: 80.0, fixture: false, tilted: false };
+    let g = &group(&[on], &em(), Unit::Millimeters)[0];
+    assert!(g.sentence.contains("at 80 mm, on the stock top at 80 mm") && g.remedy.contains("80.01 mm or over"), "{} / {}", g.sentence, g.remedy);
     let tight = Warning::FirstTraverseUnderTable { at: 2, height_mm: 220.0, limit_mm: 213.064 };
     let both = group(&[low, tight], &em(), Unit::Millimeters);
     assert!(both.iter().all(|g| g.remedy.contains("no clearance height works")), "{:?}", both.iter().map(|g| g.remedy.to_string()).collect::<Vec<_>>());

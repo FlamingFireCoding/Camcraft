@@ -73,8 +73,18 @@ level with only the rim of a tool that is not
 centre-cutting over stock is the same with Blend turns off; the verifier
 holds it on an upright plane only (#9159).
 
+**Also chosen, when `main` moved `push_lifted` (2026-12-29).** The feeds
+keep their name in `ladder_lift.rs`, on top of the vault-ring law (#9269).
+That law stays whole: a vault ring is not replanned over blend rest, and
+no side of it is dropped. A pocket ladder still starts over the rest and
+names a feed the copy without the rest does not have. `lifted_descent.rs`
+is not the path. One pin holds both, in
+`vault_blend_pin::a_vault_ring_and_a_named_blend_feed`: a vault ring whose
+posted opening bite (stock still standing) stays within one stepdown, and
+a named blend feed. The blend-only pins stay in `pocket_blend_level`.
+
 **Cost to change later.** Low: `machining2d/blend_rest.rs`
 (`tilted_blend_hold` and the rest reading), its calls in
-`lifted_descent.rs`, `descent_dive.rs` and `operation/generate.rs`
-(after the operation arms), and the pins `machining2d::pocket_blend_level`
+`ladder_lift.rs`, `descent_dive.rs` and `operation/generate.rs`
+(after the operation arms), and the pins `machining2d::vault_blend_pin`, `machining2d::pocket_blend_level`
 and `operations::blend_level_drop`.
