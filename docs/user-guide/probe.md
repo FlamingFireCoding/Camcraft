@@ -68,8 +68,11 @@ block that an operation before the probe cut.
 - The clearance is raised only when the probe can go straight down from there
   to its touch. When a block stands over the touch, or so near that the body
   of the probe meets it, the clearance stays as you set it, and the program
-  is refused when you post. Check the stock of the setups before this one:
-  an example is a block in a setup with no operation.
+  is refused when you post. The block of an earlier setup counts as uncut
+  here, also where an operation took the metal away. Only the stock that you
+  set for this setup, or that it takes over, shows that the place over it is
+  free. Check the stock of the setups before this one: an example is a block
+  in a setup with no operation. Or set a clearance over the stock yourself.
 - The room is counted with the paths that the setup has when the probe is
   generated. The probe is the first operation of its setup, so at the first
   generation the operations after it have no path yet. When one of them goes

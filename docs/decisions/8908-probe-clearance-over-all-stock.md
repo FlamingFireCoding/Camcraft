@@ -84,19 +84,30 @@ of 75 in a setup with no operation, whose stock the setup of the probe takes, wi
 touch at 20. From 25 over that block the probe would go down into it, and stop with
 "PROBE HIT ON POSITIONING". `main` refuses that program, and this change must not post it.
 
-- The blocks are the ones of the law, each with its outline: the uncut block that the
-  setup takes, also turned or tilted, the blocks that stand round an own stock, the
-  simulated stock, and the copies of the pattern folders. An own stock took the other
-  material over its own outline away, so a touch on its top is free. A touch in it, where
-  the simulation has less than the own block, is not.
+- **A block stands, uncut.** The blocks are the ones of the law: the uncut block that the
+  setup takes, also turned or tilted, the blocks that stand round an own stock, and the
+  copies of the pattern folders. No cut and no simulated stock takes any of it away here.
+- **One thing alone takes material away:** the stock that the user declared for the setup
+  of the probe, or for the setup that this stock comes from, over its own outline. The
+  user states there what stands at the touch. So a touch on the top of an own block of
+  15 is free, with a block of 60 round it. A touch in the own block, where the simulation
+  has less, is not. The stock counts only when it is upright in the setup of the probe. A
+  copy that nobody edited declares nothing, and the own stock of a setup between takes
+  nothing away.
 - A block is in the way when it stands over the touch under the ball, or is higher than
   the lower end of the shank or of the holder within its radius.
 - A block of a setup that no operation cuts (#9357) counts too, over the touch and at the
   height that the probe is raised to. `main` gives only a note for it, but it refuses the
   program for another block, and a raise must not end in contact.
-- Where a cut did take the metal over the touch away and the law still reads the uncut
-  block, the clearance stays as well. That gives up a raise, and no program of `main`.
-- What cannot be read is not clear.
+- What cannot be read is not clear. A read that a cancel cut short is a cancel.
+
+This gives up raises, and no program of `main`: where a cut did take the metal away, or an
+own stock between did, the clearance stays and the post is refused as before. An earlier
+version took material away for each of these. It read a copy that nobody edited as a stock
+that is there, and the shank went 37 deep into a block of 75. It also read the simulated
+stock by the middle of its cells, and missed a wall by up to half a cell. In a grid of
+3,234 documents 390 programs were gained that way, and 78 of them had the probe in a
+block. Now 270 are gained, and none has. We chose the rule that is easy to check.
 
 `main` posts a touch under such a block when the user sets a clearance over it. That is
 not changed here.
