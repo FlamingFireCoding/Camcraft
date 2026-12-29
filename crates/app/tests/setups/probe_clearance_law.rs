@@ -12,6 +12,8 @@ use camcraft_app::commands::{AddTool, TagFixture};
 
 #[path = "probe_clearance_copies.rs"]
 mod copies;
+#[path = "probe_clearance_way_down.rs"]
+mod way_down;
 
 /// Setup1 (a block of 20, a Face), Setup2 in a new hold with a block of 80 x 80 x
 /// 311 and no operation, Setup3 in that hold with a stock from a model that is as

@@ -65,6 +65,11 @@ block that an operation before the probe cut.
   post, and the message names the height of that stock. Set a clearance
   between that stock and the end of the stroke, and generate the probe
   again.
+- The clearance is raised only when the probe can go straight down from there
+  to its touch. When a block stands over the touch, or so near that the body
+  of the probe meets it, the clearance stays as you set it, and the program
+  is refused when you post. Check the stock of the setups before this one:
+  an example is a block in a setup with no operation.
 - The room is counted with the paths that the setup has when the probe is
   generated. The probe is the first operation of its setup, so at the first
   generation the operations after it have no path yet. When one of them goes

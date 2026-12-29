@@ -12,7 +12,8 @@ height of the path. Nothing is held at the post by this change.
    the law does not hold that path, it is the path of the probe: the one of `main`, byte
    for byte. Where the law holds it under a stock, or on it, the clearance goes to 25
    over the top that the law names, when the Z travel and the Z stroke of the machine
-   have room for that. With no room, the clearance is the one that the user set.
+   have room for that, and no block stands in the way down to the touch (below). Else
+   the clearance is the one that the user set.
 2. **The post states the height of the path.** Each post gets the `ClearancePlane` of the
    section. That plane was from the heights of the operation and not from the path, so on
    Fanuc and Doosan DNM the first block of the probe, `G43 H.. Z<clearance of the
@@ -76,6 +77,30 @@ it at the post and does not hold the program (#9375). The law of the first rapid
 not hold the probe under such a block, so this change does not raise it. Equal to
 `main`.
 
+**The way down is clear, or there is no raise** (`operation/way_down.rs`). A raised probe
+goes straight down to its touch. The touch is a height that the simulation gives, and
+the law can read a block there that the simulation does not have. An example is a block
+of 75 in a setup with no operation, whose stock the setup of the probe takes, with the
+touch at 20. From 25 over that block the probe would go down into it, and stop with
+"PROBE HIT ON POSITIONING". `main` refuses that program, and this change must not post it.
+
+- The blocks are the ones of the law, each with its outline: the uncut block that the
+  setup takes, also turned or tilted, the blocks that stand round an own stock, the
+  simulated stock, and the copies of the pattern folders. An own stock took the other
+  material over its own outline away, so a touch on its top is free. A touch in it, where
+  the simulation has less than the own block, is not.
+- A block is in the way when it stands over the touch under the ball, or is higher than
+  the lower end of the shank or of the holder within its radius.
+- A block of a setup that no operation cuts (#9357) counts too, over the touch and at the
+  height that the probe is raised to. `main` gives only a note for it, but it refuses the
+  program for another block, and a raise must not end in contact.
+- Where a cut did take the metal over the touch away and the law still reads the uncut
+  block, the clearance stays as well. That gives up a raise, and no program of `main`.
+- What cannot be read is not clear.
+
+`main` posts a touch under such a block when the user sets a clearance over it. That is
+not changed here.
+
 **The room** is read by the two laws of the machine check: the end of the Z travel, and
 the Z stroke over the span of the setup at the gauge line, with the paths that exist when
 the probe is made. A machine whose Z is inverted, or a setup whose Z is flipped, is not
@@ -138,4 +163,4 @@ price of no stamp. The law of `main` judges the path that exists.
   (#9175 on `main` reads the shank and the holder in the moves of the path).
 
 **Cost to change later.** Small: the rule is `over_the_stock` in
-`operation/setup_probe_aim.rs` and `room::clear_of`, two short functions.
+`operation/setup_probe_aim.rs`, `room::clear_of` and `operation/way_down.rs`.

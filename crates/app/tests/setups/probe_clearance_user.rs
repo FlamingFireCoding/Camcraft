@@ -204,10 +204,11 @@ fn a_low_clearance_of_the_user_has_the_margin_over_its_block() {
 
 /// The ridge of a tilted block, with a Face of 1 over all of it before the tilt.
 /// After a tilted turn the law of the first rapid judges the uncut block (#9330):
-/// a clearance under its ridge is held, also over what the Face left, and goes 25
-/// over the ridge. One step over the ridge, the clearance stays.
+/// a clearance under its ridge is held, also over what the Face left. For that law
+/// the uncut block is over the touch on the face that was cut, so the clearance
+/// stays, and the post refuses it.
 #[test]
-fn a_clearance_under_the_ridge_that_the_law_reads_goes_over_it() {
+fn a_clearance_under_the_ridge_that_the_law_reads_stays_where_a_face_took_the_top() {
     let tilted = |cut: Option<f64>| {
         let (world, mut h) = two(None, StockSource::FromPrevious);
         off(&world, &mut h);
@@ -233,19 +234,22 @@ fn a_clearance_under_the_ridge_that_the_law_reads_goes_over_it() {
     // The Face took 1 square to the top, which is 0.866 in Z at 30 degrees.
     let stands = ridge - 30.0_f64.to_radians().cos();
     let (world, mut h) = tilted(Some(19.0));
-    for (z, high) in [(ridge + 0.2, ridge + 0.2), (ridge - 0.2, ridge + OVER), (stands + 0.3, ridge + OVER), (stands - 0.3, ridge + OVER)] {
+    for (z, free) in [(ridge + 0.2, true), (ridge - 0.2, false), (stands + 0.3, false), (stands - 0.3, false)] {
         clearance(&world, &mut h, z);
-        let (_, top) = path_of(&world, &mut h).expect("the probe");
-        assert!((top - high).abs() < 0.15, "ridge {ridge}, stands to {stands}, clearance {z}: {top}, not {high}");
+        let (touch, top) = path_of(&world, &mut h).expect("the probe");
+        assert_eq!(top, z.max(touch + OVER), "ridge {ridge}, stands to {stands}, clearance {z}");
+        let held = post_of(&world).err().filter(|why| why.contains("ProbeWCS1: the first rapid"));
+        assert_eq!(held.is_none(), free, "clearance {z}: {held:?}");
     }
 }
 
 /// The block round a model goes with it when the part is turned: no operation cut
 /// it away. The probe of the turned setup has 27.5 + 25. A block of 80 stands to
-/// 47.5 there, under that. One of 120 stands to 67.5.
+/// 47.5 there, under that. One of 120 stands to 67.5, and it is over the touch on
+/// the side of the model: the clearance stays, and the post refuses it.
 #[test]
 fn the_block_round_a_model_is_read_as_the_part_is_turned() {
-    for (side, high) in [(80.0, 52.5), (120.0, 67.5 + OVER)] {
+    for (side, posts) in [(80.0, true), (120.0, false)] {
         let (world, mut h) = behind_an_empty_setup([side, side, 50.0], B20);
         model_block(&world, &mut h, "Setup3", "blank", small_model(15.0));
         h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup3"), false).expect("off"));
@@ -254,7 +258,9 @@ fn the_block_round_a_model_is_read_as_the_part_is_turned() {
         pick(&world, &mut h, "Setup4", StockSource::FromPrevious);
         probe_in(&world, &mut h, "Setup4", 3);
         let (touch, top) = path_of(&world, &mut h).expect("the probe");
-        assert!((touch - 27.5).abs() < 1e-6 && (top - high).abs() < 1e-6, "a block of {side}: touches {touch}, clearance {top}, not {high}");
+        assert!((touch - 27.5).abs() < 1e-6 && (top - 52.5).abs() < 1e-6, "a block of {side}: touches {touch}, clearance {top}");
+        let held = post_of(&world).err().filter(|why| why.contains("ProbeWCS1: the first rapid"));
+        assert_eq!(held.is_none(), posts, "a block of {side}: {held:?}");
     }
 }
 

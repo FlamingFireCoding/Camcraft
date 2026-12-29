@@ -7,7 +7,9 @@ use flecs_ecs::prelude::World;
 use super::super::carried_stock::Incoming;
 use super::{GenError, OpParams, Operation};
 use crate::commands::setup_probe::{OVER_STOCK, room};
+use super::super::way_down::{self, Way};
 use crate::geo2d::Point2;
+use crate::geometry::Point3;
 use crate::stock_sim::{Columns, Dexel, TiltRead, auto_cell};
 use crate::tools::Tool;
 
@@ -52,10 +54,19 @@ pub(in crate::operation) fn declared_hits_above_uncut(world: &World, setup: Opti
 /// The clearance of the setup probe `op` (#8908): `asked`, where the law of the
 /// first rapid does not hold the path that starts there. Where it does, over the
 /// stock that the law names, when the machine has room for that
-/// (`room::clear_of`). `low` is what the probe can go down to.
-fn over_the_stock(world: &World, op_name: &str, (op, tool): (&Operation, &Tool), params: &OpParams, low: f64, asked: f64) -> f64 {
+/// (`room::clear_of`) and no block stands in the way down to the touch `at`
+/// ([`super::way_down`]). `under` is how far under it the room is read, and
+/// `search` how far the probe goes.
+fn over_the_stock(world: &World, op_name: &str, (op, tool): (&Operation, &Tool), params: &OpParams, (at, under, search): ([f64; 3], f64, f64), asked: f64) -> f64 {
+    let (setup, low) = (op.setup.as_deref(), at[2] - under);
     let held = super::probe_op::cycle_at(params, tool, asked).ok().and_then(|path| super::first_traverse_live::stock_over(world, op_name, op, &path));
-    room::clear_of(asked, held, || room::room(world, op_name, op.setup.as_deref(), low))
+    // The probe with the body that is mounted, as the room reads it.
+    let body = || crate::model::find_by_name(world, &op.tool).and_then(|e| crate::tool_body::judged(world, &e, tool.clone()).ok()).map(|(t, _)| t);
+    let clear = |top: &f64| {
+        let way = Way { touch: Point3::new(at[0], at[1], at[2]), low: at[2] - search, start: top + OVER_STOCK };
+        body().is_some_and(|t| way_down::is_clear(world, op_name, setup, &t, &way))
+    };
+    room::clear_of(asked, held.filter(clear), || room::room(world, op_name, setup, low))
 }
 
 /// Give the setup probe its target, and a clearance over the stock: at least 25 over
@@ -69,7 +80,7 @@ fn over_the_stock(world: &World, op_name: &str, (op, tool): (&Operation, &Tool),
 pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, distrust_prior, declared_taller): (Option<&Incoming>, bool, bool), (op, tool): (&Operation, &Tool), params: &mut OpParams, clearance: &mut f64) -> Result<Option<f64>, GenError> {
     let OpParams::Probe { target, overtravel, depth, .. } = params else { return Ok(None) };
     // Under the touch: the search of the probe, and a millimetre.
-    let (under, tool_r) = (overtravel.abs() + depth.abs() + 1.0, tool.diameter * 0.5);
+    let (under, search, tool_r) = (overtravel.abs() + depth.abs() + 1.0, overtravel.abs(), tool.diameter * 0.5);
     if !is_setup_probe(world, op_name) {
         return Ok(None);
     }
@@ -127,8 +138,9 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
             let top_z = top_at(&grid, cx, cy, bmin.z)?
                 .ok_or_else(|| refuse(format!("incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})")))?;
             check_declared_at(cx, cy)?;
-            *target = [cx, cy, top_z];
-            *clearance = over_the_stock(world, op_name, (op, tool), params, top_z - under, clearance.max(top_z + OVER_STOCK));
+            let at = [cx, cy, top_z];
+            *target = at;
+            *clearance = over_the_stock(world, op_name, (op, tool), params, (at, under, search), clearance.max(top_z + OVER_STOCK));
             return Ok(judged);
         }
     }
@@ -144,6 +156,6 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
     }
     check_declared_at(at[0], at[1])?;
     *target = at;
-    *clearance = over_the_stock(world, op_name, (op, tool), params, at[2] - under, clearance.max(stock_top + OVER_STOCK));
+    *clearance = over_the_stock(world, op_name, (op, tool), params, (at, under, search), clearance.max(stock_top + OVER_STOCK));
     Ok(judged)
 }
