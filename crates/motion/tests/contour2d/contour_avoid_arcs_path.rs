@@ -186,6 +186,30 @@ fn a_new_arc_in_a_corner_leaves_no_more_than_main() {
 }
 
 #[test]
+fn a_new_arc_in_a_corner_of_a_coarse_hole_leaves_no_more_than_main() {
+    // The same rule at another corner: a hole R18 of 40 facets, climb, 2 tabs and
+    // tolerance 0.02 mm. An arc without the rule left 0.028889 mm.
+    const PIN: (f64, f64) = (-1.7780540, 13.6849744);
+    let ring = round((0.0, 0.0), 18.0, 1.2634, TAU * 39.0 / 40.0, 40);
+    let part = Region::new(vec![Loop::new(ring.clone()).expect("ring")]).expect("part");
+    let (a, b) = (disc(PIN, 1.5, 20), disc((-PIN.0, -PIN.1), 1.5, 20));
+    let avoid = AvoidSpec { clearance: 0.5, ..items(&[(&a, -12.0, 20.0), (&b, -12.0, 20.0)], 5.0) };
+    let p = ContourParams {
+        side: Side::Inside,
+        tool_diameter: 10.0,
+        stepdown: 5.0,
+        clearance_z: 35.0,
+        tolerance: 0.02,
+        tab_height: 1.0,
+        blend_radius: None,
+        ..params(true, 2, true)
+    };
+    let t = contour_avoid(&part, &p, &avoid).expect("the input generates");
+    let left = at_level(&t, 5.0, &ring[15..=15]) - 5.0;
+    assert!(left <= 0.023193, "{left} mm of stock in the corner, 0.023192 on main");
+}
+
+#[test]
 fn the_cuts_between_tabs_beside_an_item_are_arcs_too() {
     // A disc R20 of 240 facets with 3 tabs, and a round clamp on it. Without the arcs of
     // the cuts between the tabs the last level has 80 lines.
