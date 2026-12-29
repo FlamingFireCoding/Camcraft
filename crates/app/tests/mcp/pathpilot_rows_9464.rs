@@ -338,6 +338,9 @@ fn a_tap_that_lands_under_a_new_name_is_named_so_in_its_note() {
     let dir = tmp_dir("pathpilot-tap-renamed");
     let mut c = client();
     import(&mut c, &table(&dir, "a.csv", "1,M6 tap,0,6,0,0,0\n"), "add");
+    // The same row again lands no tool, and has no note.
+    let again = import(&mut c, &table(&dir, "a2.csv", "1,M6 tap,0,6,0,0,0\n3,5 mm drill,0,5,0,0,0\n"), "add");
+    assert_eq!((&again["skipped"], &again["notes"]), (&json!(["M6 tap"]), &json!([])), "{again}");
     let answer = import(&mut c, &table(&dir, "b.csv", "2,M6 tap,0,6.1,0,0,0\n"), "add");
     let said = notes(&answer);
     assert!(said.len() == 1 && said[0].contains("'M6 tap (2)'") && said[0].contains("pitch"), "{answer}");

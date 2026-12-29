@@ -166,12 +166,11 @@ fn parse_data_row(
     if let Some(why) = tool.why_not_sane_with_the_pitch_unknown() {
         return Err(format!("PathPilot row {line_no} tool '{name}': {why}"));
     }
-    let notes = unstated(&name, &tool);
-    Ok(Some(ToolTableEntry { number, name, tool, notes }))
+    Ok(Some(ToolTableEntry { number, name, tool }))
 }
 
 /// What the row of `tool` does not state and the user must set or check.
-fn unstated(name: &str, tool: &Tool) -> Vec<String> {
+pub(crate) fn unstated(name: &str, tool: &Tool) -> Vec<String> {
     let lower = name.to_ascii_lowercase();
     let mut notes = Vec::new();
     match tool.kind {

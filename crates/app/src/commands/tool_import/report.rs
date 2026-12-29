@@ -92,9 +92,17 @@ impl ImportReport {
         self.numbers.push(NumberAssignment { name: name.to_owned(), old_number, new_number, changed });
     }
 
-    /// The notes of the tool that landed as `name`.
-    pub(super) fn note(&mut self, name: &str, notes: &[String]) {
-        self.notes.extend(notes.iter().map(|n| format!("tool '{name}': {n}")));
+    /// Keep the notes, by the name in the file, of each tool that landed,
+    /// under the name that it landed with.
+    pub(super) fn take_notes(&mut self, notes: Vec<(String, Vec<String>)>) {
+        for (name, notes) in notes {
+            let landed = match self.renamed.iter().find(|(from, _)| *from == name) {
+                Some((_, free)) => free,
+                None if [&self.added, &self.updated, &self.replaced].iter().any(|l| l.contains(&name)) => &name,
+                None => continue,
+            };
+            self.notes.extend(notes.iter().map(|n| format!("tool '{landed}': {n}")));
+        }
     }
 
     /// One line: "imported 3 tools; 1 renamed (A -> A (2)); 2 already in the document (B, C)".

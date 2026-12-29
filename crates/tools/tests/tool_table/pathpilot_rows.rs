@@ -4,16 +4,21 @@
 
 use camcraft_geometry::geometry::units::Unit;
 use camcraft_tools::tool_table::{
-    RowGauge, ToolTableEntry, ToolTableExportRow, ToolTableFormat, export_controller_table, export_notes,
-    parse_controller_table,
+    RowGauge, ToolTableExportRow, ToolTableFormat, export_controller_table, export_notes, import_notes, parse_controller_table,
 };
 use camcraft_tools::tools::{Tool, ToolKind};
 
-pub(super) fn row(desc: &str) -> ToolTableEntry {
+/// The tool of one row, and what the import says of it.
+pub(super) struct Row {
+    pub(super) tool: Tool,
+    pub(super) notes: Vec<String>,
+}
+
+pub(super) fn row(desc: &str) -> Row {
     row_of(desc, 12.0)
 }
 
-fn row_of(desc: &str, diameter: f64) -> ToolTableEntry {
+fn row_of(desc: &str, diameter: f64) -> Row {
     let csv = format!(
         "Mill Tool Table,x - v1,This must be the first row - do not edit\n\
 Tool number,Description,Z offset,Diameter,Z offset wear,Diameter wear,Max RPM\n\
@@ -22,7 +27,8 @@ Tool number,Description,Z offset,Diameter,Z offset wear,Diameter wear,Max RPM\n\
     let mut rows = parse_controller_table(ToolTableFormat::PathPilot, &csv, Unit::Millimeters)
         .unwrap_or_else(|e| panic!("'{desc}': {e}"));
     assert_eq!(rows.len(), 1);
-    rows.remove(0)
+    let entry = rows.remove(0);
+    Row { notes: import_notes(ToolTableFormat::PathPilot, &entry.name, &entry.tool), tool: entry.tool }
 }
 
 pub(super) fn export(name: &str, tool: &Tool) -> Result<String, String> {

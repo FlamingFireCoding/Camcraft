@@ -205,8 +205,10 @@ pub(crate) fn import_tools(
         explicit_format,
         explicit_unit,
     )?;
+    let notes = crate::tool_table::import_notes(format, &library);
     let cmd = ImportTools::with_options(env.session.world(), library, mode, holders)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .with_notes(notes);
     let report = cmd.report().clone();
     env.session.execute(cmd);
     let renamed: Vec<Value> = report

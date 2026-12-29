@@ -87,9 +87,6 @@ pub struct ToolTableEntry {
     pub number: u32,
     pub name: String,
     pub tool: Tool,
-    /// #9464, #9469: what the row does not state and the user must set or
-    /// check on the tool; the import's answer says it with the tool's name.
-    pub notes: Vec<String>,
 }
 
 /// One tool to write into a controller tool table.
@@ -243,6 +240,16 @@ pub fn export_controller_table(
         ToolTableFormat::CamTools => {
             Err("internal error: camtools JSON is exported by app::tool_library".into())
         }
+    }
+}
+
+/// #9464, #9469: what the table does not state of the imported tool `name`,
+/// and the user must set or check on it.
+#[must_use]
+pub fn import_notes(format: ToolTableFormat, name: &str, tool: &Tool) -> Vec<String> {
+    match format {
+        ToolTableFormat::PathPilot => crate::tool_table_pathpilot::unstated(name, tool),
+        ToolTableFormat::Hurco | ToolTableFormat::CamTools => Vec::new(),
     }
 }
 

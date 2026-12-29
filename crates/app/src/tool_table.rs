@@ -53,7 +53,6 @@ pub fn parse_import(
                     renumber_on_clash: false,
                     cutter: None,
                     assembly: None,
-                    notes: e.notes,
                 })
                 .collect();
             Ok((format, lib))
@@ -109,6 +108,15 @@ pub fn parse_import_for(
 ) -> Result<(ToolTableFormat, Vec<LibraryTool>), String> {
     let unit = explicit_unit.unwrap_or_else(|| crate::units::of(world));
     parse_import(text, explicit_format, path, unit, explicit_unit.is_some())
+}
+
+/// #9464, #9469: what a table of `format` does not state of each tool of
+/// `library`, by the name in the file. For [`ImportTools::with_notes`].
+///
+/// [`ImportTools::with_notes`]: crate::commands::ImportTools::with_notes
+#[must_use]
+pub fn import_notes(format: ToolTableFormat, library: &[LibraryTool]) -> Vec<(String, Vec<String>)> {
+    library.iter().map(|l| (l.name.clone(), camcraft_tools::tool_table::import_notes(format, &l.name, &l.tool))).collect()
 }
 
 /// Export all document tools in `format` (`camtools`, `pathpilot`, or `hurco`).

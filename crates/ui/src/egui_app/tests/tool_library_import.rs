@@ -242,6 +242,8 @@ Tool number,Description,Z offset,Diameter,Z offset wear,Diameter wear,Max RPM\r\
     assert_eq!(state.status.to_string(), format!("tool library written to {}", tcm.display()));
     write("2,12 mm Spot Drill,0.0,12.0,0.0,0.0,0.0\r\n");
     state.import_tool_library_from(&csv);
+    let status = state.status.to_string();
+    assert!(status.contains("'12 mm Spot Drill'") && status.contains("120 degrees is a guess"), "{status}");
     state.export_tool_library_to(&tcm);
     let status = state.status.to_string();
     assert!(status.contains("'12 mm Spot Drill'") && status.contains("written as a drill"), "{status}");
