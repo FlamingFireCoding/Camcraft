@@ -69,6 +69,8 @@ pub struct GenJob {
     pub(super) stack_excess: f64,
     /// #9001: the true shape of a carried stock that is judged as a box, for the holder law; #9212: and the copies of the path.
     pub(super) stack_carried: super::rapid_copies::Stock,
+    /// #9377: the points of the blocks at the places past the first one (`blocks_beside::points`), for the first traverse.
+    pub(super) blocks_beside: Vec<Point3>,
     pub(super) section_z: Option<Result<f64, GenError>>,
     pub(super) picked_region: Option<Result<Region, GenError>>,
     pub(super) contour_sel:
@@ -148,6 +150,10 @@ pub struct GenJob {
     /// the machine-frame judgement down: fixed steel keeps the path-frame verdict), and whether
     /// the setup's machine posts that turn the short way (#8085, `fixture::a_turn_short_of`).
     pub(super) rotary_axis: (Option<crate::verify::RotaryAxis>, bool),
+    /// #9702: the machine axis that turns the work for fixed-fixture
+    /// verification (`Workholding::axis`); `None` when the mounted machine
+    /// tilts the head instead of turning the part about `rotary_axis`.
+    pub(super) fixed_rotary_axis: Option<crate::verify::RotaryAxis>,
     /// Whether `material` is a finished PART (a named model, or picks
     /// made only on models) rather than the setup's stock: the depth-
     /// aware verify judges the 2D kinds against its solid only then -
@@ -481,6 +487,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         stock_cover_carried = facets.filter(|_| matches!(op.params, OpParams::Contour { .. }));
     }
     let mut stack_carried = super::rapid_copies::Stock::of(world, op_name, setup, &op.src, carried.stock.is_some(), super::plunge_copies::reads(&op.params, &tool));
+    let blocks_beside = super::blocks_beside::points(world, op_name, setup, carried.stock.as_ref()).map_err(|e| GenError::Invalid(format!("{op_name}: {e}")))?;
     let uncut = carried.stock.is_none();
     if let Some((facets, aabb)) = carried.stock {
         if matches!(op.src, SrcRef::Stock) {
@@ -591,6 +598,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
     let unread_steel = crate::fixture::unreadable_for(world, setup);
     let fixture_meshes = crate::fixture::meshes_for(world, setup);
     let rotary_axis = crate::fixture::rotary_axis_of(world, op);
+    let fixed_rotary_axis = crate::fixture::fixed_rotary_axis_of(world, op);
     let mounted = crate::machine::of_setup(world, setup).1;
     let spindle = mounted
         .as_ref()
@@ -662,6 +670,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         stock_fidelity_known:crate::model_fidelity::stock_fidelity_known(world, setup),
         stack_excess: super::material::judged_excess(world, setup, &op.src),
         stack_carried,
+        blocks_beside,
         section_z,
         picked_region,
         contour_sel,
@@ -693,6 +702,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         workholding,
         fixture_meshes,
         rotary_axis: (rotary_axis, crate::fixture::a_turn_short_of(world, setup)),
+        fixed_rotary_axis,
         part_solid,
         around_part,
         keep_parts,

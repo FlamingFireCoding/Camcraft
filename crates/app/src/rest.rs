@@ -73,9 +73,11 @@ pub(crate) use declared_past::{Past, carried_solids, declared_gaps, gaps_between
 mod behind_clip;
 pub(crate) use behind_clip::BehindClip;
 mod others;
-pub(crate) use others::places_of_others;
+pub(crate) use others::{Proof, blocks_of_others_at, blocks_past_the_first, places_of_others};
 pub(crate) mod pilots; pub mod opened; // #4889: what a V2 hole may count on
-mod one_part; mod plan; mod plate;
+mod on_the_table;
+pub(crate) use on_the_table::OnTheTable;
+mod one_part; mod plan; mod plate; mod reach_box; mod cut_reading;
 pub(crate) use plan::{SharedCuts, cut_before};
 pub(crate) use one_part::{OnePart, write_ahead};
 mod cuts_there;

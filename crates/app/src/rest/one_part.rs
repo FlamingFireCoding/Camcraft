@@ -19,7 +19,7 @@ use super::copies::{MOST_MOVES, Placing, V, all_places, moved, places};
 use super::declared_past::{CLOSE_TOL, turned_facets};
 use super::stock_state::load_moves;
 use crate::pick::winding::closed_bodies;
-use crate::stock_sim::{CarryTurn, TiltRead};
+use crate::stock_sim::{CarryTurn, TiltRead, first_posed};
 use crate::stock_sim::carry_overlap::Solid;
 
 pub(crate) enum OnePart {
@@ -30,15 +30,20 @@ pub(crate) enum OnePart {
 }
 
 impl OnePart {
-    /// For a chain with its moves.
+    /// For a chain with its moves. One operation that the columns cannot follow leaves no proof.
     pub(super) fn of_chain(world: &World, chain: &Chain) -> Self {
+        Self::laid(world, chain, |a, work| followed(world, a, work))
+    }
+
+    /// [`Self::of_chain`], where `taken` gives the moves of an operation at all its copies. It counts their number.
+    pub(super) fn laid(world: &World, chain: &Chain, taken: impl Fn(&Ahead, &mut usize) -> Option<Vec<Ahead>>) -> Self {
         if !chain.cut_before() {
             return Self::Uncut;
         }
         let (mut laid, mut work) = (Vec::with_capacity(chain.segments.len()), 0usize);
         for (i, s) in chain.segments.iter().enumerate() {
             let earlier = s.ops.iter().filter(|a| !a.suppressed && i + 1 < chain.segments.len());
-            let Some(ops) = earlier.map(|a| at_all_copies(world, a, &mut work)).collect::<Option<Vec<_>>>() else { return Self::Cut(None) };
+            let Some(ops) = earlier.map(|a| taken(a, &mut work)).collect::<Option<Vec<_>>>() else { return Self::Cut(None) };
             laid.push(Segment { setup: s.setup.clone(), turn: s.turn, ops: ops.concat() });
         }
         let chain = &Chain { segments: laid };
@@ -71,16 +76,21 @@ impl OnePart {
     }
 }
 
-/// `a` at each copy of its folder, on or off: so a copy that goes on or off changes no proof, and the part is never larger than it is.
-/// None for an operation that has no moves or no width to read, and for too much work.
-fn at_all_copies(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ahead>> {
+/// `a` as the columns follow it, at all its copies. None for an operation that has no moves or no width to read, for a tilted tool, and for
+/// too much work.
+pub(super) fn followed(world: &World, a: &Ahead, work: &mut usize) -> Option<Vec<Ahead>> {
     let a = as_read(world, a, true);
-    let places = all_places(world, &a.name);
-    *work = work.saturating_add(a.moves.len().saturating_mul(places.len()));
-    if a.moves.is_empty() || a.radius.is_nan() || a.radius <= 0.0 || *work > MOST_MOVES {
+    let more = work.saturating_add(a.moves.len().saturating_mul(all_places(world, &a.name).len()));
+    if a.moves.is_empty() || a.radius.is_nan() || a.radius <= 0.0 || more > MOST_MOVES || first_posed(&a.moves).is_some() {
         return None;
     }
-    places.into_iter().map(|v| moved(&a, v)).collect()
+    *work = more;
+    at_all_copies(world, &a)
+}
+
+/// `a` at each copy of its folder, on or off: so a copy that goes on or off changes no proof, and the part is never larger than it is.
+pub(super) fn at_all_copies(world: &World, a: &Ahead) -> Option<Vec<Ahead>> {
+    all_places(world, &a.name).into_iter().map(|v| moved(a, v)).collect()
 }
 
 /// `a` as the readings at a copy take it. One of a folder with copy 1 off counts for no other reader (#9101), so its path is not in the
