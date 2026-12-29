@@ -182,6 +182,13 @@ fn the_t_map_refuses_an_end_that_no_cutter_has() {
         ("T2=10:point=180", "--tools: T2: point must be an angle over 0 and under 180 degrees (a twist drill has 118), not \"180\""),
         ("T2=10:point=-90", "--tools: T2: point must be an angle"),
         ("T2=10:point=sharp", "--tools: T2: point must be an angle"),
+        // Half of the first angle rounds to 0. The cotangent of the second is not finite. That
+        // of the third is, and the length of its cone on this tool is not. The last tool is so
+        // small that the length of its cone rounds to 0.
+        ("T2=10:point=5e-324", "--tools: T2 states a point angle of 5e-324 degrees, which draws no cone"),
+        ("T2=10:point=1e-310", "--tools: T2 states a point angle of 1e-310 degrees, which draws no cone"),
+        ("T2=10:point=1e-306", "--tools: T2 states a point angle of 1e-306 degrees, which draws no cone"),
+        ("T2=1e-320:point=179.99999999999997", "--tools: T2 states a point angle of 179.99999999999997 degrees, which draws no cone"),
         ("T2=10:corner=0", "--tools: corner must be a positive length, not \"0\""),
         ("T2=10:corner=5", "--tools: T2: the corner radius 5 is not under half the diameter (a ball end has the word ball)"),
         ("T2=10:corner=6", "--tools: T2: the corner radius 6 is not under half the diameter"),
@@ -198,6 +205,17 @@ fn the_t_map_refuses_an_end_that_no_cutter_has() {
     let (code, out) = run("refused", DRILL, "T2=10:flat:ball,T3=8");
     assert_eq!(code, Some(1), "{out}");
     assert!(out.contains("camcraft-sim: --tools: T2 states more than one end") && !out.contains("stock"), "{out}");
+    // An angle that is a little larger draws a cone that has a length, and the T map keeps it.
+    assert_eq!(parsed("T2=10:point=1e-305").map(|a| a.tools[&2].point), Ok(Some(1e-305)));
+    // The command refuses the small angle before the stock engine sees it, and a sim job
+    // with such a drill is refused in the same way.
+    let (code, out) = run("no-cone", DRILL, &map("point=5e-324", "flat"));
+    assert_eq!(code, Some(1), "{out}");
+    assert_eq!(out.trim_end(), "camcraft-sim: --tools: T2 states a point angle of 5e-324 degrees, which draws no cone");
+    let dir = as_job([10.0, 8.0], 0.0, r#""kind":"drill","tip_angle_deg":1e-306,"#, r#""kind":"end_mill","#);
+    let (code, out) = run_job(&dir, DRILL, &["--start", "0,0,100"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("tools.json: T2 states a point angle of ") && out.contains(" degrees, which draws no cone") && !out.contains("stock"), "{out}");
 }
 
 #[test]

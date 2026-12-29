@@ -17,6 +17,8 @@ mod job_shapes;
 mod linuxcnc_dialect;
 // #4124: the shipped machine files that nest their head under Z.
 mod shipped_nested;
+// #9517: a part of the generated machine model that has no body.
+mod model_bodies;
 // #3641: a `.mch` that states a URDF machine model.
 mod urdf;
 mod urdf_mill;
@@ -34,6 +36,8 @@ mod gauge;
 mod window;
 #[cfg(feature = "window")]
 mod window_contrast;
+#[cfg(feature = "window")]
+mod window_look;
 #[cfg(feature = "window")]
 mod window_playback;
 #[cfg(feature = "window")]
@@ -105,6 +109,9 @@ mod comp_reading;
 // #7967: a straight plunge that the tool cannot make.
 mod entry;
 
+// #9516: the fixture law of a run that states no fixture.
+mod no_fixture;
+
 // #2587: the play seed of a posted program (no world, no UI).
 mod play_seed;
 
@@ -113,3 +120,6 @@ mod tmap_ends;
 
 // #9520: the tools of the T map that follow a hole.
 mod tmap_hole;
+
+// #9518: the tool length compensation (`G43 H`, `G49`, `--length-comp`).
+mod length_comp;

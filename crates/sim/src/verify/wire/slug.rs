@@ -11,7 +11,9 @@
 //! post is refused (#8347, `HeldByCutOffSteel`). Only the steel the kerf
 //! touches is judged plate of the cut: a separate island beside the cut
 //! holds nothing and refuses nothing (#8968). Steel that is nowhere one
-//! kerf width deep holds nothing either (`HeldByThinSteel`).
+//! kerf width deep holds nothing either (`HeldByThinSteel`). A die's
+//! opening model is a void: its main cut is read against the stock's steel
+//! alone too, and a strip as thin as the grid's rounding joins nothing (#9035).
 //! Provenance: polygon booleans and the disc sweep of `geo2d`
 //! (clipper2) over the public reading of a closed wire cut (the
 //! enclosed region is cut free: a die's slug, or the punch itself).
@@ -19,6 +21,9 @@
 
 #[path = "tab_steel.rs"]
 mod tab_steel;
+#[cfg(test)]
+#[path = "wide_opening_tests.rs"]
+mod wide_opening_tests;
 
 use super::passes::{widest, Pass};
 use super::{CutSide, Wire, WireFinding, WireJob, WireVerdict, SLUG_AREA_TOL};
@@ -106,6 +111,8 @@ enum Weak {
 /// boolean on a turned edge could remove the overlap, and the split went
 /// unseen (#8968). A reach that is too large is on the safe side: it can
 /// only refuse an island that stands nearer than the reach to the kerf.
+/// The hold law's kerf grows by it too (#9035): a strip that the rounding
+/// leaves along a kerf that ends on an edge is no steel.
 const TOUCH: f64 = 1e-5;
 
 /// A piece stands against the kerf when the piece grown by `TOUCH`
@@ -219,14 +226,19 @@ pub(super) fn kerf_hull(kerf: &Region) -> Result<Region, String> {
 /// when it joins the clamped plate that the whole path leaves
 /// ([`plate_at`]), so a tab that joins it only to steel the kerf and the
 /// stock's edge cut off holds nothing.
-fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], opening: bool) -> Result<Scan, WireFinding> {
+///
+/// `stock_alone`: read the stock (less the earlier cuts) as the material
+/// (#9035), where the model is a die's opening; false reads the model and
+/// the stock together.
+fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], opening: bool, stock_alone: bool) -> Result<Scan, WireFinding> {
     let unreadable = |why: String| WireFinding::Unreadable(format!("the slug cannot be judged - {why}"));
     let kerf_at = |z: f64, material: &Region, stock: Option<&Region>| -> Result<(Region, Hold), String> {
-        let kerf = kerf_of(wire, passes, z)?;
+        let mut kerf = kerf_of(wire, passes, z)?;
         let hold = match whole {
             None => Hold::Outside(Region::new(kerf.loops().iter().filter(|l| l.area() > 0.0).cloned().collect()).map_err(|e| e.to_string())?),
             Some(w) => {
-                let whole_kerf = kerf_of(w, passes, z)?;
+                kerf = kerf.offset(TOUCH).map_err(|e| e.to_string())?;
+                let whole_kerf = kerf_of(w, passes, z)?.offset(TOUCH).map_err(|e| e.to_string())?;
                 let plate = plate_at(material, &whole_kerf, &kerf_hull(&whole_kerf)?)?;
                 let taken = material.area() - material.difference(&whole_kerf).map_err(|e| e.to_string())?.area();
                 let firm = match stock {
@@ -267,6 +279,7 @@ fn scan(job: &WireJob<'_>, wire: &Wire, whole: Option<&Wire>, passes: &[Pass], o
             }
         }
         let material = match (&s.material, &s.stock) {
+            (_, Some(st)) if stock_alone => Ok(st.clone()),
             (Some(m), _) if !job.burnout => Ok(m.clone()),
             (_, Some(st)) => s.part.union(st),
             (_, None) => Ok(s.part.clone()),
@@ -333,25 +346,29 @@ pub(super) fn judge(job: &WireJob<'_>, wire: &Wire, passes: &[Pass], opening: bo
         let Some(main) = wire.prefix(m + 1) else {
             return v.findings.push(WireFinding::Unreadable(format!("the tab cut-off's start (move {m}) is past the path")));
         };
-        match scan(job, &main, Some(wire), passes, opening) {
-            Err(f) => return v.findings.push(f),
-            Ok(s) => {
-                if let Some((z, at)) = s.any {
-                    return v.findings.push(WireFinding::TabsDoNotHold { z, at, scrap: job.side == CutSide::Punch && !s.any_product });
-                }
-                // Nothing frees, but the piece that carries the product
-                // hangs on steel that does not count (#8347): refuse.
-                if let Some((z, why, at)) = s.unanchored {
-                    return v.findings.push(match why {
-                        Weak::Split => WireFinding::HeldByCutOffSteel { z, at },
-                        Weak::Thin => WireFinding::HeldByThinSteel { z, at },
-                    });
-                }
+        // An opening is judged on the steel first, then as model and stock
+        // together: each reading can refuse (#9035).
+        let readings: &[bool] = if opening { &[true, false] } else { &[false] };
+        for &stock_alone in readings {
+            let s = match scan(job, &main, Some(wire), passes, opening, stock_alone) {
+                Err(f) => return v.findings.push(f),
+                Ok(s) => s,
+            };
+            if let Some((z, at)) = s.any {
+                return v.findings.push(WireFinding::TabsDoNotHold { z, at, scrap: job.side == CutSide::Punch && !s.any_product });
+            }
+            // Nothing frees, but the piece that carries the product
+            // hangs on steel that does not count (#8347): refuse.
+            if let Some((z, why, at)) = s.unanchored {
+                return v.findings.push(match why {
+                    Weak::Split => WireFinding::HeldByCutOffSteel { z, at },
+                    Weak::Thin => WireFinding::HeldByThinSteel { z, at },
+                });
             }
         }
         v.held = true;
     }
-    let s = match scan(job, wire, None, passes, opening) {
+    let s = match scan(job, wire, None, passes, opening, false) {
         Ok(s) => s,
         Err(f) => return v.findings.push(f),
     };

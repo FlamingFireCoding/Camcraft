@@ -24,7 +24,13 @@ Law"). The maintainer can overturn each point below.
   `no-center-cut` of the caller stands.
 - **The values that are refused:** a corner radius that is not under half
   the diameter (a ball end has the word `ball`), a point angle that is not
-  over 0 and under 180 degrees, and more than one end on one tool.
+  over 0 and under 180 degrees, and more than one end on one tool. A point
+  angle that draws no cone is refused also, for a T map and for a sim job:
+  the length of the cone on the tool is not a finite number (an angle of
+  `1e-306` degrees or less on a 10 mm drill). The stock engine refuses such
+  a cone, and the run then had a NOT JUDGED line of the stock check with the
+  words of the engine. One function makes this decision for the T map and
+  for the job.
 - **A spot drill and a chamfer mill with a sharp point are `point=` tools.**
   Their cone is the cone of a drill, and the tool has its full diameter over
   it.

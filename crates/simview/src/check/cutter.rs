@@ -20,6 +20,21 @@ pub(super) fn point_note(n: u32, angle: f64) -> String {
     format!("T{n}: a drill with a {angle} degree point, cut with its cone; a rapid that does not go straight up reads its full disc (it can only over-report)")
 }
 
+/// The cotangent of half the point angle `angle` of a drill, in degrees: the slope of the cone
+/// that the stock engine cuts.
+pub(super) fn cotangent(angle: f64) -> f64 {
+    1.0 / (0.5 * angle).to_radians().tan()
+}
+
+/// Whether a drill point of `angle` degrees on a tool of `diameter` draws a cone that the stock
+/// engine can cut: the length of the cone is a finite number over 0. Half of a very small angle
+/// rounds to 0, and no number holds the length of a cone that is not much wider. The T map and
+/// the sim job refuse a tool with no such cone.
+pub(super) fn draws_cone(diameter: f64, angle: f64) -> bool {
+    let length = 0.5 * diameter * cotangent(angle);
+    length.is_finite() && length > 0.0
+}
+
 /// The notes on the cutter ends of a T map (#9519), for the tools that the program uses: the
 /// point of each drill, each tool that follows a hole (#9520), and the tools that state no
 /// end. A tool with no end is cut as a flat end, and a flat end removes the most stock: a later

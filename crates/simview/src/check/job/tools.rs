@@ -10,7 +10,7 @@ use camcraft_sim::sim_bundle::{BundleTool, BundleToolKind};
 use camcraft_sim::HolderBand;
 
 use super::super::args::ToolSpec;
-use super::super::cutter::point_note;
+use super::super::cutter::{draws_cone, point_note};
 use super::Shapes;
 
 /// Lengths closer than this (mm) are one length.
@@ -46,7 +46,7 @@ pub(super) fn collect(listed: &[BundleTool], shapes: &mut Shapes, notes: &mut Ve
             (Some(BundleToolKind::Drill), Some(angle)) => {
                 // The loader holds the angle within 0 and 180 degrees.
                 spec.point = Some(angle);
-                if !spec.cone().is_some_and(|cot| cot.is_finite() && cot > 0.0) {
+                if !draws_cone(diameter, angle) {
                     return Err(format!("tools.json: T{n} states a point angle of {angle} degrees, which draws no cone"));
                 }
                 notes.push(point_note(n, angle));

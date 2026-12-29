@@ -81,7 +81,7 @@ impl ToolSpec {
     /// The cotangent of the half point angle of a drill: the cone that the stock engine cuts.
     #[must_use]
     pub fn cone(&self) -> Option<f64> {
-        self.point.map(|angle| 1.0 / (0.5 * angle).to_radians().tan())
+        self.point.map(super::cutter::cotangent)
     }
 
     /// Whether the end of the cutter is stated; a tool that states none is cut as a flat end.
@@ -111,11 +111,12 @@ fn corner(n: u32, d: f64, s: &str) -> Result<f64, String> {
     Ok(r)
 }
 
-/// The point angle of the drill T`n`, in degrees.
-fn point(n: u32, s: &str) -> Result<f64, String> {
-    number("point", s)
+/// The point angle of the drill T`n` of diameter `d`, in degrees: one that draws a cone, as for a tool of a sim job.
+fn point(n: u32, d: f64, s: &str) -> Result<f64, String> {
+    let angle = number("point", s)
         .filter(|a| *a > 0.0 && *a < 180.0)
-        .ok_or_else(|| format!("--tools: T{n}: point must be an angle over 0 and under 180 degrees (a twist drill has 118), not {s:?}"))
+        .ok_or_else(|| format!("--tools: T{n}: point must be an angle over 0 and under 180 degrees (a twist drill has 118), not {s:?}"))?;
+    if super::cutter::draws_cone(d, angle) { Ok(angle) } else { Err(format!("--tools: T{n} states a point angle of {s} degrees, which draws no cone")) }
 }
 
 /// `T1=6,T2=10:ball,...` into `out`. A tool stated two times refuses.
@@ -152,7 +153,7 @@ pub(super) fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(),
                 Some(("shank", v)) => spec.shank = Some(band("shank", v)?),
                 Some(("holder", v)) => spec.holder = Some(band("holder", v)?),
                 Some(("corner", v)) => spec.corner = Some(corner(n, d, v)?),
-                Some(("point", v)) => spec.point = Some(point(n, v)?),
+                Some(("point", v)) => spec.point = Some(point(n, d, v)?),
                 _ => {
                     let Some(kind) = HoleTool::of(w) else {
                         return Err(format!(
