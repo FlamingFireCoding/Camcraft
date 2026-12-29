@@ -94,13 +94,16 @@ pub fn op_hits_at(
     };
     // #1973: an op that turns the work on nested rotaries rides their chain.
     let chain = fixture::turning_chain_at(world, op_entity, op, path)?;
-    let wh = crate::verify::Workholding { a_turn_short: fixture::a_turn_short_of(world, op.setup.as_deref()), turning, fixed, axis: fixture::rotary_axis_of(world, op), chain: chain.as_ref() };
+    let wh = crate::verify::Workholding { a_turn_short: fixture::a_turn_short_of(world, op.setup.as_deref()), turning, fixed, axis: fixture::fixed_rotary_axis_of(world, op), chain: chain.as_ref() };
     // The holder stands where the real tool puts it; the steel laws
     // sweep the head's whole envelope (#1444: a lollipop's ball runs on
     // above its neck start).
     let holder = crate::tool_body::stack(&tool.geom(), body.as_ref()).with_neck(neck);
     let geom = crate::undercut::fixture_geom(&tool);
-    let mut hits = padded_hits(path, (&geom, &holder), &wh, spindle, meshes, (operation::GOUGE_TOL, swell));
+    // #9833: a table alone that cannot give the frame of the steel that stands still.
+    crate::fixture_lone_table::judged(world, op, path, (&geom, &holder), &wh, spindle, (meshes, swell))?;
+    // At the table angle (#9778) and at the B (#9840) that the post writes.
+    let mut hits = crate::fixture_pole_b::swept_hits(world, op, path, (&geom, &holder), &wh, (spindle, meshes, swell))?;
     for w in operation::picked_tool_steel_hits(world, op, path, &tool, (turning, fixed))? {
         if !hits.contains(&w) { hits.push(w); }
     }
@@ -122,7 +125,7 @@ pub fn op_hits_at(
 }
 
 /// The box with each face moved out by `d` (#5773).
-fn grown(b: &FixtureBox, d: f64) -> FixtureBox {
+pub(crate) fn grown(b: &FixtureBox, d: f64) -> FixtureBox {
     let out = |p: Point3, k: f64| Point3::new(p.x + k, p.y + k, p.z + k);
     FixtureBox { min: out(b.min, -d), max: out(b.max, d) }
 }
@@ -261,9 +264,26 @@ pub fn path_hits_at(
     padded_hits(path, (geom, holder), wh, spindle, meshes, (chord_tol, 0.0))
 }
 
+/// [`path_hits`] where the control may leave the path by `swell` (#5773): the
+/// read of the post gate with smoothing on, for a path before it is posted.
+pub(crate) fn swollen_hits(
+    path: &ClPath,
+    tool: (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
+    wh: &crate::verify::Workholding<'_>,
+    spindle: Option<(f64, f64)>,
+    meshes: &[MeshedFixture],
+    swell: f64,
+) -> Vec<Warning> {
+    let all = |boxes: &[FixtureBox]| boxes.iter().map(|b| grown(b, swell)).collect::<Vec<_>>();
+    let (turning, fixed) = (all(wh.turning), all(wh.fixed));
+    let meshes: Vec<_> = meshes.iter().map(|m| MeshedFixture::new(m.name.clone(), grown(&m.aabb, swell), m.triangles().into())).collect();
+    let wh = crate::verify::Workholding { turning: &turning, fixed: &fixed, ..*wh };
+    padded_hits(path, tool, &wh, spindle, &meshes, (operation::GOUGE_TOL, swell))
+}
+
 /// [`path_hits_at`] with each steel band of the mesh read grown by `pad`
 /// (#5773: the smoothing deviation).
-fn padded_hits(
+pub(crate) fn padded_hits(
     path: &ClPath,
     (geom, holder): (&crate::tools::ToolGeom, &camcraft_tools::holder_profile::HolderStack),
     wh: &crate::verify::Workholding<'_>,

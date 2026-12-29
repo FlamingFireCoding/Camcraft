@@ -9,7 +9,8 @@
 
 use flecs_ecs::prelude::World;
 
-use super::in_block::{has_share, lies_in, share_in_each, sinks_in};
+use super::castings::{in_castings, made_from, shares, sunk_for};
+use super::in_block::{Moved, lies_in, share_in_each};
 use super::source_profiles;
 use crate::model;
 use crate::operation::SrcRef;
@@ -29,7 +30,7 @@ pub(super) fn is_workholding(world: &World, body: &str) -> bool {
 
 /// The part that the places of an operation belong to. The move of a body,
 /// the paste and the load all ask here, so a tag hides the part from none.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Part {
     One(String),
     /// Nothing shows which body it is: each tagged body that can be it.
@@ -100,9 +101,9 @@ pub(super) fn carried_stock(world: &World, setup: Option<&str>) -> Option<String
 }
 
 /// The bodies without a tag that have a share of the stock.
-fn parts_with_share(world: &World, stock: &str) -> Vec<String> {
+pub(super) fn parts_with_share(world: &World, stock: &str) -> Vec<String> {
     let parts = model::model_entities(world).into_iter().filter(|(_, e)| !model::is_fixture(world, e));
-    parts.map(|(n, _)| n).filter(|n| shares(world, n, stock)).collect()
+    parts.map(|(n, _)| n).filter(|n| shares(world, n, stock, Moved::Nothing)).collect()
 }
 
 /// The bodies without a tag in the carried box of an operation on the stock, where
@@ -111,18 +112,6 @@ fn parts_with_share(world: &World, stock: &str) -> Vec<String> {
 pub(super) fn in_carried_box(world: &World, op: &Operation) -> Vec<String> {
     let carried = carried_stock(world, op.setup.as_deref()).filter(|n| op.src == SrcRef::Stock && names_none(world, n));
     carried.map_or_else(Vec::new, |n| parts_with_share(world, &n))
-}
-
-fn shares(world: &World, body: &str, stock: &str) -> bool {
-    model::find_by_name(world, body).zip(model::find_by_name(world, stock)).is_some_and(|(e, block)| has_share(world, &e, stock, &block))
-}
-
-/// The model that a stock is made from.
-fn made_from(world: &World, stock: &str) -> Option<String> {
-    match model::stock_def_of(world, &model::find_by_name(world, stock)?)? {
-        StockShape::FromModel { source } => Some(source),
-        _ => None,
-    }
 }
 
 /// Whether nothing says which part is in the stock.
@@ -173,11 +162,17 @@ pub(super) fn part_now(world: &World, op: &Operation, copied: &Part) -> Part {
     copied.clone()
 }
 
+/// Which stocks of an operation on a DXF profile are read: the one of its setup, or also
+/// the one that its setup takes from the setup before it. Else the two are the same.
+#[derive(Clone, Copy)]
+pub(super) enum Stocks { Own, All }
+
 /// The bodies that an operation can cut, and where each one lay at the copy. A
 /// body that lies elsewhere at the paste asks, with a tag or without one: no
 /// place of the operation is read, so none can be forgotten.
 #[derive(Clone)]
 pub(super) struct Lay {
+    read: Stocks,
     bodies: Vec<(String, Option<Location>)>,
     /// The stocks that the operation cuts, as they were: another setup gives
     /// another one, and a stock can change in its setup.
@@ -185,8 +180,12 @@ pub(super) struct Lay {
     /// The bodies that are in these stocks.
     held: Vec<String>,
     /// The other bodies whose move asks, and where each one lay: the tagged ones
-    /// of [`stocks_of`], and those in the carried box ([`cuts_unnamed`]).
+    /// of [`super::castings::stocks_of`], those in the carried box ([`cuts_unnamed`]) and those in a
+    /// casting ([`in_castings`]).
     others: Vec<(String, Option<Location>)>,
+    /// Where each body of the document lay, and whether it had a tag: one that was away
+    /// from the stock can be in it at the paste (#9754).
+    all: Vec<((String, Option<Location>), bool)>,
     /// Those of `bodies` and `others` with a tag, and whether the setup held the
     /// part turned.
     tagged: Vec<String>,
@@ -206,9 +205,9 @@ pub(super) fn stock_at(world: &World, name: &str) -> Option<(StockShape, Locatio
 
 /// The bodies that an operation can cut: its sources, and for a stock the part
 /// in it. With several parts nothing shows which one, so each of them counts.
-pub(super) fn can_cut(world: &World, op: &Operation) -> Vec<String> {
+pub(super) fn can_cut(world: &World, op: &Operation, read: Stocks) -> Vec<String> {
     let mut names = Vec::new();
-    for source in naming_sources(world, op) {
+    for source in naming_sources(world, op, read) {
         if stock_at(world, &source).is_none() {
             names.push(source);
             continue;
@@ -226,19 +225,27 @@ pub(super) fn can_cut(world: &World, op: &Operation) -> Vec<String> {
 }
 
 impl Lay {
-    pub(super) fn of(world: &World, op: &Operation) -> Self {
-        let names = can_cut(world, op);
-        let stocks: Vec<_> = sources(world, op).into_iter().filter_map(|n| { let (shape, at) = stock_at(world, &n)?; Some((n, shape, at)) }).collect();
+    /// A second stock can hide what changed at the first one. So the stock of the setup
+    /// is read by itself too: the carried stock adds a question, and takes none (#9767).
+    pub(super) fn each(world: &World, op: &Operation) -> [Self; 2] {
+        [Stocks::Own, Stocks::All].map(|read| Self::of(world, op, read))
+    }
+
+    fn of(world: &World, op: &Operation, read: Stocks) -> Self {
+        let names = can_cut(world, op, read);
+        let stocks: Vec<_> = sources(world, op, read).into_iter().filter_map(|n| { let (shape, at) = stock_at(world, &n)?; Some((n, shape, at)) }).collect();
         let held = names.iter().filter(|n| in_stocks(world, n, &stocks)).cloned().collect();
         let at = |n: String| { let at = lies(world, &n); (n, at) };
         let fixtures: Vec<_> = model::model_entities(world).into_iter().filter(|(_, e)| model::is_fixture(world, e)).map(|(n, _)| n).collect();
-        let mut others: Vec<_> = fixtures.iter().filter(|n| stocks.iter().any(|(stock, ..)| sunk(world, n, stock))).cloned().map(at).collect();
-        others.extend(in_carried_box(world, op).into_iter().map(at));
+        let mut others: Vec<_> = fixtures.iter().filter(|n| stocks.iter().any(|(stock, ..)| sunk_for(world, op, n, stock, Moved::Nothing))).cloned().map(at).collect();
+        let castings = in_castings(world, op, read, |_| Moved::Nothing).into_iter().filter(|n| !tagged_now(world, n));
+        others.extend(in_carried_box(world, op).into_iter().chain(castings).map(at));
         let bodies: Vec<_> = names.into_iter().map(at).collect();
         let tagged = bodies.iter().chain(&others).map(|(n, _)| n).filter(|n| tagged_now(world, n)).cloned().collect();
         let turned = alignment(world, op.setup.as_deref()).is_some();
         let beside = fixtures.into_iter().filter(|n| stocks.iter().any(|(stock, ..)| super::tag::has_share(world, n, stock))).collect();
-        Self { bodies, stocks, held, others, tagged, turned, beside }
+        let all = model::model_entities(world).into_iter().map(|(n, _)| { let tag = tagged_now(world, &n); (at(n), tag) }).collect();
+        Self { read, bodies, stocks, held, others, all, tagged, turned, beside }
     }
 
     /// A tag moves a body too, in a setup that holds the part turned (#8877).
@@ -247,13 +254,42 @@ impl Lay {
         let untagged = |n: &String| model::find_by_name(world, n).is_some_and(|e| !model::is_fixture(world, &e));
         self.bodies.iter().chain(&self.others).any(|(name, at)| lies(world, name) != *at || turned && self.tagged.contains(name) != tagged_now(world, name))
             || turned && self.beside.iter().any(untagged)
+            || self.brought_in(world, op)
+            || self.stock_left_a_fixture(world, op)
+    }
+
+    /// Whether the copied operation could cut a fixture.
+    pub(super) fn had_fixture(&self) -> bool {
+        !self.tagged.is_empty()
+    }
+
+    /// Whether the stock of the copy stands at another place now, and a fixture is in it
+    /// or was: the fixture did not go along. An operation on a DXF profile shows it in
+    /// no other way (#9767). A stock of another shape is a question of [`Self::differs`].
+    fn stock_left_a_fixture(&self, world: &World, op: &Operation) -> bool {
+        let now = Self::of(world, op, self.read);
+        let moved = |(name, shape, at): &StockNow| now.stocks.iter().any(|(n, s, to)| n == name && s == shape && !crate::setup_relative::same(Some(*at), Some(*to)));
+        self.stocks.iter().any(moved) && self.others.iter().chain(&now.others).any(|(n, _)| tagged_now(world, n))
+    }
+
+    /// Whether a body came into the stock of the copy since then (#9754), by a move or by
+    /// a tag. A block of the same name or the same shape is the same one, also in another
+    /// setup: a setup that holds the part turned has its own one at another place. It can
+    /// have a second stock beside the carried one, so one of them is enough.
+    fn brought_in(&self, world: &World, op: &Operation) -> bool {
+        let now = Self::of(world, op, self.read);
+        let same = now.stocks.iter().map(|s| &s.0).eq(self.stocks.iter().map(|s| &s.0))
+            || now.stocks.iter().any(|s| self.stocks.iter().any(|copied| copied.0 == s.0 || copied.1 == s.1));
+        let turned = self.turned || now.turned;
+        let was_there = |body: &(String, Option<Location>)| self.all.iter().any(|(b, tag)| b == body && (!turned || *tag == tagged_now(world, &b.0)));
+        same && now.others.iter().any(|body| !was_there(body))
     }
 
     /// Whether the operation can cut a different body where it goes, and no
     /// part says how its places get there: the part is known on one side only,
     /// or on none, or it is not in the stock that is there now.
     pub(super) fn differs(&self, world: &World, op: &Operation, copied: &Part, now: &Part) -> bool {
-        let there = Self::of(world, op);
+        let there = Self::of(world, op, self.read);
         // An equal block at the same place is the same one, also in another
         // setup. With no body in the old one, nothing says what the new one is.
         let same = there.stocks.iter().map(|s| (&s.1, &s.2)).eq(self.stocks.iter().map(|s| (&s.1, &s.2)));
@@ -289,8 +325,8 @@ fn lies(world: &World, name: &str) -> Option<Location> {
 
 /// The [`sources`]. Of two stocks under one operation, the one that names a part
 /// says it. A block left over from another body does not ([`standing_stocks`]).
-pub(super) fn naming_sources(world: &World, op: &Operation) -> Vec<String> {
-    let mut from = sources(world, op);
+pub(super) fn naming_sources(world: &World, op: &Operation, read: Stocks) -> Vec<String> {
+    let mut from = sources(world, op, read);
     if op.src == SrcRef::Stock {
         let none = names_none(world, &standing_stocks(world, op.setup.as_deref()).0);
         from.retain(|s| names_none(world, s) == none);
@@ -298,19 +334,27 @@ pub(super) fn naming_sources(world: &World, op: &Operation) -> Vec<String> {
     from
 }
 
-/// Each entity that the operation cuts by its source. A DXF profile lies on
-/// the stock of the setup, so its stock is one too.
-fn sources(world: &World, op: &Operation) -> Vec<String> {
-    let mut names = match &op.src {
-        SrcRef::Stock => {
-            let (named, second) = standing_stocks(world, op.setup.as_deref());
-            std::iter::once(named).chain(second).collect()
-        }
+/// The entities that the source of an operation names itself.
+pub(super) fn picked(op: &Operation) -> Vec<String> {
+    match &op.src {
+        SrcRef::Stock => Vec::new(),
         SrcRef::Entity(n) => vec![n.clone()],
         SrcRef::Selection(items) => items.iter().map(|i| i.entity.clone()).collect(),
-    };
+    }
+}
+
+/// Each entity that the operation cuts by its source. A DXF profile lies on
+/// the stock of the setup, so its stock is one too. The setup can cut what the setup
+/// before it leaves: then that stock is cut below the profile (#9767).
+pub(super) fn sources(world: &World, op: &Operation, read: Stocks) -> Vec<String> {
+    let mut names = picked(op);
+    if op.src == SrcRef::Stock {
+        let (named, second) = standing_stocks(world, op.setup.as_deref());
+        names.extend(std::iter::once(named).chain(second));
+    }
     if !source_profiles(world, &op.src).is_empty() {
         names.push(crate::setup::stock_entity_name(world, op.setup.as_deref()));
+        names.extend(carried_stock(world, op.setup.as_deref()).filter(|_| matches!(read, Stocks::All)));
     }
     names.sort_unstable();
     names.dedup();
@@ -321,51 +365,25 @@ fn sources(world: &World, op: &Operation) -> Vec<String> {
 /// can be the part of. Its move asks for a check of each such operation, with a
 /// stored place or not: the stock, a typed height and the work offset stay.
 pub(super) fn cuts(world: &World, op: &Operation, body: &str, stocks: &[String]) -> bool {
-    sources(world, op).iter().any(|n| n == body || stocks.contains(n))
+    sources(world, op, Stocks::All).iter().any(|n| n == body || stocks.contains(n))
 }
 
-/// Whether the operation cuts one of `stocks` ([`unnamed_stocks`]), and no other
+/// Whether the places of the operation can come from the part `body` (#8811): it
+/// cuts the body, or a stock that is made from it or from no model. A stock that is
+/// made from another model (a casting) counts when the body has a share of it.
+pub(super) fn places_from(world: &World, op: &Operation, body: &str) -> bool {
+    let holds = |stock: &str| made_from(world, stock).is_none_or(|source| source == body || shares(world, body, stock, Moved::Nothing));
+    sources(world, op, Stocks::All).iter().any(|n| n == body || (stock_at(world, n).is_some() && holds(n)))
+}
+
+/// Whether the operation cuts one of `stocks` ([`super::castings::unnamed_stocks`]), and no other
 /// stock under it names its part. A block of the setup can name the wrong one of
 /// the bodies in the carried box (#8952). So the move of each of them asks, also
 /// when the places go along with it.
 pub(super) fn cuts_unnamed(world: &World, op: &Operation, stocks: &[String], goes_along: bool) -> bool {
     let carried = || carried_stock(world, op.setup.as_deref()).filter(|n| op.src == SrcRef::Stock && stocks.contains(n));
-    naming_sources(world, op).iter().any(|n| stocks.contains(n))
+    naming_sources(world, op, Stocks::All).iter().any(|n| stocks.contains(n))
         || carried().is_some_and(|n| !goes_along || parts_with_share(world, &n).len() > 1)
-}
-
-/// The stocks that the fixture `body` can be the part of. A vise or a clamp that
-/// stands round the block or against it is the part of none while a part without a
-/// tag lies in the stock. A solid that is in the block can be the part also then:
-/// a second body in a box does not show that it is what is cut (#8952).
-pub(super) fn stocks_of(world: &World, body: &str) -> Vec<String> {
-    let can_be = |name: &str| matches!(part_in(world, name), Part::Unknown(list) if list.iter().any(|n| n == body)) || sunk(world, body, name);
-    let stocks = model::named_entities(world).into_iter().filter(|(_, e)| model::stock_def_of(world, e).is_some());
-    stocks.map(|(name, _)| name).filter(|name| can_be(name)).collect()
-}
-
-/// The stocks that name no part, and that `body`, which has no tag, can be the
-/// part of (#8906): a block with several bodies. `MoveModel` does not move such
-/// a block, so the places on it stay behind. A body away from the block is not
-/// its part while a different one is there.
-pub(super) fn unnamed_stocks(world: &World, body: &str) -> Vec<String> {
-    let can_be = |name: &str| match part_in(world, name) {
-        Part::One(_) => false,
-        Part::Unknown(list) if !list.is_empty() => list.iter().any(|n| n == body),
-        Part::Unknown(_) => {
-            let there = parts_with_share(world, name);
-            there.is_empty() || there.iter().any(|n| n == body)
-        }
-    };
-    let stocks = model::named_entities(world).into_iter().filter(|(_, e)| model::stock_def_of(world, e).is_some());
-    stocks.map(|(name, _)| name).filter(|name| can_be(name)).collect()
-}
-
-/// Whether the solid of the fixture `body` is in the block `stock`. A stock that
-/// is made from a model names its part.
-fn sunk(world: &World, body: &str, stock: &str) -> bool {
-    let found = model::find_by_name(world, body).zip(model::find_by_name(world, stock));
-    found.is_some_and(|(e, block)| made_from(world, stock).is_none() && !is_workholding(world, body) && sinks_in(world, &e, stock, &block))
 }
 
 pub(super) fn tagged_now(world: &World, body: &str) -> bool {

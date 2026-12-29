@@ -23,33 +23,38 @@ use camcraft_app::verify::Warning;
 
 use super::declared_over_9073::{Doc, block, channel, disc, disc_at, posts, probe, refused, sources};
 
-const ROUND: StockShape = StockShape::Cylinder { diameter: 100.0, height: 30.0 };
+pub(super) const ROUND: StockShape = StockShape::Cylinder { diameter: 100.0, height: 30.0 };
 
 pub(super) fn full(dx: f64, dy: f64, dz: f64) -> StockShape {
     StockShape::Box { dx, dy, dz }
 }
 
 /// 100 x 40, 30 mm high at X < 0 and 10 mm high at X > 0.
-fn stepped() -> Mesh {
+pub(super) fn stepped() -> Mesh {
     let outline = [(-50.0, 0.0), (0.0, 0.0), (50.0, 0.0), (50.0, 10.0), (0.0, 10.0), (0.0, 30.0), (-50.0, 30.0)];
+    extruded(&outline, &[[0, 1, 4], [0, 4, 5], [0, 5, 6], [1, 2, 3], [1, 3, 4]])
+}
+
+/// The outline (X, Z), counterclockwise and cut into `caps`, from Y-20 to Y20.
+pub(super) fn extruded(outline: &[(f64, f64)], caps: &[[usize; 3]]) -> Mesh {
     let p = |i: usize, y: f64| Point3::new(outline[i].0, y, outline[i].1);
     let mut f = Vec::new();
     for i in 0..outline.len() {
         let n = (i + 1) % outline.len();
         super::quad(p(i, -20.0), p(i, 20.0), p(n, 20.0), p(n, -20.0), &mut f);
     }
-    for [a, b, c] in [[0, 1, 4], [0, 4, 5], [0, 5, 6], [1, 2, 3], [1, 3, 4]] {
+    for &[a, b, c] in caps {
         f.push(super::Triangle::new(p(a, -20.0), p(b, -20.0), p(c, -20.0)));
         f.push(super::Triangle::new(p(a, 20.0), p(c, 20.0), p(b, 20.0)));
     }
     Mesh::from_facets(f)
 }
 
-fn round() -> Doc {
+pub(super) fn round() -> Doc {
     Doc::carrying(None, ROUND, Location::default())
 }
 
-fn from_step() -> Doc {
+pub(super) fn from_step() -> Doc {
     Doc::carrying(Some(stepped()), StockShape::FromModel { source: "blank".into() }, Location::default())
 }
 
@@ -72,7 +77,7 @@ pub(super) fn holder_hits(d: &Doc) -> bool {
     d.verdict().1.iter().any(|w| matches!(w, Warning::ShankHit { .. }))
 }
 
-fn reach(d: &Doc, setup: &str) -> Option<DeclaredReach> {
+pub(super) fn reach(d: &Doc, setup: &str) -> Option<DeclaredReach> {
     declared_reach(&d.world, "Disc", Some(setup))
 }
 
@@ -201,7 +206,7 @@ fn a_declared_stock_equal_to_the_carried_one_changes_nothing() {
     assert_eq!(notes(&d), Vec::<String>::new());
 }
 
-fn notes(d: &Doc) -> Vec<String> {
+pub(super) fn notes(d: &Doc) -> Vec<String> {
     let tp = model::toolpath_of(&d.world, &model::find_by_name(&d.world, "Disc").expect("op")).expect("path");
     tp.path.notes.iter().filter(|n| n.starts_with(DECLARED_GAPS_NOTED)).cloned().collect()
 }
@@ -301,4 +306,16 @@ fn a_probe_ahead_does_not_refuse_the_gap() {
     let (feed, warns, _) = d.verdict();
     assert!(feed && d.fresh("Disc"), "{warns:?}");
     assert_eq!(notes(&d).len(), 1);
+}
+
+/// #9091 Row 4 (comment 8080945542): a carried round bar D40 x 30 in a declared
+/// box 40 x 40 x 30 with a disc at X27 Y27 already refuses the holder in the
+/// corner on `main` via `#9139`.
+#[test]
+fn a_carried_round_bar_in_a_declared_box_of_equal_height_refuses_on_main() {
+    let mut d = Doc::carrying(None, StockShape::Cylinder { diameter: 40.0, height: 30.0 }, Location::default());
+    d.declare(full(40.0, 40.0, 30.0));
+    d.add("Disc", "Short", SrcRef::Stock, disc_at(27.0, 27.0));
+    assert_eq!(reach(&d, "Setup2"), Some(DeclaredReach::Gaps));
+    refused("D40x30 bar in 40x40x30 declared box at X27 Y27", &d);
 }
