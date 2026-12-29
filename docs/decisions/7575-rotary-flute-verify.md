@@ -155,6 +155,15 @@ pre-review of this PR.
   A fail-closed `Unjudgeable` for these tools would block programs main
   posts; the fail-closed law covers a tool the law cannot model, not
   one it reads with fewer solids.
+- **How often a cut is still missed.** In 18 of 707 posted programs (#7667;
+  `main` posts them too) a separate reader of the posted text finds the cutter
+  deeper in the part than the tolerance on a cut. The deepest is 0.166 mm at a
+  tolerance of 0.1 mm; the farthest past the budget is 0.159 mm at 0.02 mm.
+- **Rapids and the retract at the end** are not read by this pass. They stay
+  the field law's, which reads the letters and starts on the first pose of the
+  path. On a head it does not see a turn back of A where A carries B (#9876),
+  the first rapid that tilts the head on its way down, also where B carries A
+  (up to 5 mm in the part), and the lift with the head tilted (#9847).
 - **Cuts at an edge, between two rays.** A cut past the budget by less
   than one pitch may fall between two rays, as at a wall. The first form
   of the read held some programs with such a cut, for the slot beside it.
