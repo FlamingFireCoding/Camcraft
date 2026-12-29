@@ -26,6 +26,8 @@ fn the_uncut_stock_notice_stays_while_the_simulation_shows() {
     crate::egui_app::view_pass::say_sheet_stands(&mut h.state_mut().state, err);
     let line = h.state().state.sheet_stand.clone();
     assert!(line.contains("Use the desktop program to examine the cut stock."), "{line}");
+    h.run_steps(past());
+    assert!(!painted_text(&h).contains(err), "no simulation is open, so no notice: {}", painted_text(&h));
     *h.state_mut().state.status = "opened examples/catalog/2d/first-part.camproj".to_owned();
     *h.state_mut().state.status = "regenerated 3 operation(s)".to_owned();
     h.state_mut().state.sim = Some(crate::state::Sim::new());
@@ -39,4 +41,13 @@ fn the_uncut_stock_notice_stays_while_the_simulation_shows() {
     assert!(shown.contains(err), "the device error stays with it: {shown}");
     assert_eq!(h.state().state.sheet_stand, line);
     assert!(h.state().state.sim.is_some(), "the simulation is showing");
+
+    // A second project tab: the same window and device, so the same notice.
+    h.state_mut().state.project_path = Some("first-part.camproj".into());
+    h.state_mut().state.new_document();
+    assert_eq!(h.state().state.document_count(), 2);
+    h.state_mut().state.sim = Some(crate::state::Sim::new());
+    h.run_steps(2);
+    let shown = painted_text(&h);
+    assert!(shown.contains(&line), "the second tab says it too: {shown}");
 }

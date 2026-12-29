@@ -1,8 +1,14 @@
 //! #9589: the lasting sentence when the device cannot draw the cut stock.
 //! The status line is replaced by the next command. This sentence stays on
-//! its own toast while the simulation shows the uncut stock. A browser
+//! its own toast while a simulation shows the uncut stock. A browser
 //! names the desktop program. A native window says the simulation still
 //! runs, because the user is already there.
+//!
+//! The refusal belongs to the window and its device, not to one document:
+//! `State::swap_application` carries the sentence to each project tab. It
+//! goes only when the cut stock is drawn, or when a working eye is asked
+//! for no cut stock ([`after_frame`]). The toast is painted only while the
+//! view would draw a cut stock ([`shown`]).
 //! Provenance: our own words for the window. No vendor manual text.
 
 use crate::state::State;
@@ -37,6 +43,36 @@ pub(crate) fn say_sheet_stands(state: &mut State, err: &str) {
         state.sheet_stand.clone_from(&line);
     }
     state.say_once(&line);
+}
+
+/// The eye's answer for one frame (`StockEye::prepare`): is the cut stock
+/// drawn? `asked` says that the view asked for one. An answer of `Ok(false)`
+/// with a stock asked for is a picture that is not ready, or a refusal that
+/// was said before: the uncut stock still shows, so the sentence stays. With
+/// no stock asked for the eye forgets its refusal, and says it again.
+pub(crate) fn after_frame(state: &mut State, asked: bool, answer: Result<bool, String>) -> bool {
+    match answer {
+        Ok(drawn) => {
+            if drawn || !asked {
+                state.sheet_stand.clear();
+            }
+            drawn
+        }
+        Err(err) => {
+            say_sheet_stands(state, &err);
+            false
+        }
+    }
+}
+
+/// Is the sentence on the view now? Only while a simulation or Deviate is
+/// open, the stock is not hidden and the display draws faces: else no cut
+/// stock is expected, and the uncut stock misleads nobody.
+pub(crate) fn shown(state: &State) -> bool {
+    !state.sheet_stand.is_empty()
+        && (state.sim.is_some() || state.program_sim.is_some())
+        && !state.display.is_wireframe()
+        && !crate::play_setup::seen(state, || state.active_stock_hidden())
 }
 
 /// `text` in at most `room` characters. A cut keeps a final ellipsis.

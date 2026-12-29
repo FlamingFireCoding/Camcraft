@@ -4,10 +4,11 @@
 //! does not.
 //! Provenance: our own test of the lasting notice.
 //!
-//! Gate map (M4.4): covers ui::egui_app::view_pass, ui::egui_app::sheet_stand.
+//! Gate map (M4.4): covers ui::egui_app::view_pass, ui::egui_app::sheet_stand,
+//! ui::state (swap_application).
 
 use crate::egui_app::sheet_stand::STATUS_CHARS;
-use crate::egui_app::sheet_stand::sheet_stand_line;
+use crate::egui_app::sheet_stand::{after_frame, sheet_stand_line, shown};
 use crate::egui_app::view_pass::{land_stock_eye, say_sheet_stands};
 use crate::state::State;
 
@@ -76,4 +77,112 @@ fn the_three_shells_land_a_refused_eye_on_the_lasting_notice() {
     assert!(frame.contains("land_stock_eye"), "the native frame lands the eye through the shared helper");
     let window = include_str!("egui_app/shell_window.rs");
     assert!(window.contains("land_stock_eye"), "the synchronous native fallback lands the eye through the shared helper");
+}
+
+/// The refusal belongs to the window: the eye lands one time, so a tab that
+/// does not get the sentence is silent for good.
+#[test]
+fn the_notice_crosses_to_each_project_tab() {
+    let mut state = State::new();
+    let first = state.document_id();
+    state.stock_notice_browser = true;
+    land_stock_eye(&mut state, &mut None, Some(Err(ERR.into())));
+    let line = state.sheet_stand.clone();
+    assert!(line.contains("desktop program"), "{line}");
+    state.project_path = Some("first-part.camproj".into());
+    state.new_document();
+    let second = state.document_id();
+    assert_ne!(first, second, "a second tab is open");
+    assert_eq!(state.sheet_stand, line, "the second tab has the notice");
+    say_sheet_stands(&mut state, "a later refusal");
+    assert!(state.sheet_stand.contains("desktop program"), "the second tab is in the browser too: {}", state.sheet_stand);
+    let later = state.sheet_stand.clone();
+    assert!(state.activate_document(first));
+    assert_eq!(state.sheet_stand, later, "the first tab reads the same notice");
+    // The cut stock is drawn: the sentence is gone from the other tab too.
+    assert!(after_frame(&mut state, true, Ok(true)));
+    assert!(state.activate_document(second));
+    assert_eq!(state.sheet_stand, "", "no old notice comes back");
+}
+
+#[test]
+fn only_a_drawn_stock_or_no_stock_asked_for_clears_the_notice() {
+    let mut state = State::new();
+    assert!(!after_frame(&mut state, true, Err(ERR.into())));
+    let line = state.sheet_stand.clone();
+    assert!(line.contains(ERR), "{line}");
+    assert!(!after_frame(&mut state, true, Ok(false)));
+    assert_eq!(state.sheet_stand, line, "a refusal that was said before still stands");
+    assert!(after_frame(&mut state, true, Ok(true)));
+    assert_eq!(state.sheet_stand, "", "the cut stock is drawn");
+    assert!(!after_frame(&mut state, true, Err(ERR.into())));
+    assert!(!after_frame(&mut state, false, Ok(false)));
+    assert_eq!(state.sheet_stand, "", "no cut stock is asked for");
+}
+
+#[test]
+fn the_notice_shows_only_where_a_cut_stock_is_expected() {
+    let mut state = State::new();
+    say_sheet_stands(&mut state, ERR);
+    assert!(!shown(&state), "no simulation is open");
+    state.sim = Some(crate::state::Sim::new());
+    assert!(shown(&state));
+    state.display = crate::state::DisplayMode::Wireframe;
+    assert!(!shown(&state), "a wireframe draws no cut stock on any device");
+    state.display = crate::state::DisplayMode::Shaded;
+    let stock = camcraft_app::setup::stock_entity_name(&state.world, camcraft_app::setup::active(&state.world).as_deref());
+    state.hidden_stocks.push(stock);
+    assert!(!shown(&state), "the stock is hidden");
+    state.hidden_stocks.clear();
+    assert!(shown(&state));
+    state.sheet_stand.clear();
+    assert!(!shown(&state), "the device can draw");
+}
+
+/// The real pass on a real device: a stock that the march refuses keeps its
+/// sentence over still frames, and a stock that can be drawn ends it.
+#[test]
+fn a_refused_frame_keeps_the_notice_until_the_stock_is_drawn() {
+    use camcraft_app::geometry::{cube, Point3};
+    use camcraft_app::stock_sim::{Backend, Stock, DEV_TOL, FIELD_BAND};
+    use camcraft_app::stock_view::FieldView;
+    use std::sync::Arc;
+
+    let view_of = |backend: Backend| {
+        let f = cube(Point3::new(0.0, 0.0, 0.0), Point3::new(10.0, 10.0, 5.0));
+        let stock = Stock::from_facets(backend, &f.facets, 0.5).expect("stock");
+        Some(Ok(Arc::new(FieldView { stock, target: None, target_note: None, cell: 0.5, tol: DEV_TOL, packed: None })))
+    };
+    let Some(gpu) = crate::headless_gpu::test_gpu("sheet_stand").unwrap_or_else(|e| panic!("{e}")) else {
+        eprintln!("sheet_stand: no adapter - skipped");
+        return;
+    };
+    let fmt = crate::egui_app::shell::VIEW3D_FORMAT;
+    let mut state = State::new();
+    state.cam = crate::viewport::Camera::frame([5.0, 5.0, 2.5], 20.0);
+    let mut view = crate::viewport::View3D::new(&gpu.device, fmt, 96, 72);
+    let mut eye = Some(crate::trace::eye::StockEye::new(&gpu.device, fmt).expect("the stock eye builds"));
+    let mut frame = |state: &mut State| {
+        let mut enc = gpu.device.create_command_encoder(&egui_wgpu::wgpu::CommandEncoderDescriptor { label: Some("sheet-stand") });
+        crate::egui_app::view_pass::encode(state, &mut view, &mut eye, &gpu.device, &gpu.queue, &mut enc, 1.0);
+        gpu.queue.submit([enc.finish()]);
+        if let Some(e) = eye.as_ref().filter(|e| e.cpu_pending()) {
+            assert!(e.wait_cpu_picture(std::time::Duration::from_secs(20)), "the picture is ready");
+        }
+    };
+    // The column engine has no field, so the march refuses it by name.
+    state.field_view = view_of(Backend::Column);
+    frame(&mut state);
+    frame(&mut state);
+    let line = state.sheet_stand.clone();
+    assert!(line.contains("no field to march"), "the refusal is said: {line}");
+    for n in 0..3 {
+        frame(&mut state);
+        assert_eq!(state.sheet_stand, line, "still frame {n}: the uncut stock still shows");
+    }
+    state.field_view = view_of(Backend::Field { band: FIELD_BAND });
+    for _ in 0..3 {
+        frame(&mut state);
+    }
+    assert_eq!(state.sheet_stand, "", "the cut stock is drawn");
 }

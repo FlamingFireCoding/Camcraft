@@ -3,7 +3,7 @@
 //! close: it goes only when a later post succeeds or the document is
 //! switched; Details opens its notice), the uncut-stock notice when the
 //! device cannot draw the cut stock (#9589: an error dot, no lifetime and
-//! no close; it goes when the device can draw), the status message (an
+//! no close; it shows while a simulation is open), the status message (an
 //! error dot and no lifetime for a refusal, and no lifetime for a warning,
 //! until it is closed or replaced; else [`STATUS_SECONDS`] with the kit's
 //! countdown ring, paused while the pointer is on it), and an available
@@ -146,14 +146,14 @@ fn status(ui: &Ui, free: Rect, state: &State) -> Option<toast::Shown> {
 }
 
 /// #9589: the cut stock cannot be drawn. No lifetime and no close. The
-/// status line is replaced by the next command; this sentence stays while
-/// the simulation shows the uncut stock. It goes when the device can draw
-/// (`view_pass` clears `sheet_stand`).
+/// status line is replaced by the next command; this sentence stays while a
+/// simulation shows the uncut stock (`sheet_stand::shown`), in each project
+/// tab. It goes when the cut stock is drawn (`sheet_stand::after_frame`).
 fn sheet_stand(ui: &Ui, free: Rect, state: &State) -> Option<toast::Shown> {
-    let text = state.sheet_stand.as_str();
-    if text.is_empty() {
+    if !crate::egui_app::sheet_stand::shown(state) {
         return None;
     }
+    let text = state.sheet_stand.as_str();
     let words = if text.chars().count() > STATUS_CHARS {
         format!("{}\u{2026}", text.chars().take(STATUS_CHARS).collect::<String>())
     } else {

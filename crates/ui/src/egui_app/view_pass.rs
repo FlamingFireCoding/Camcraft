@@ -184,7 +184,7 @@ pub(crate) fn encode(
             Some(Ok(fv)) if !state.display.is_wireframe() => Some(fv),
             _ => None,
         };
-        match se.prepare(
+        let answer = se.prepare(
             device,
             queue,
             encoder,
@@ -201,14 +201,9 @@ pub(crate) fn encode(
                 dir: v.dir,
                 angle: v.angle,
             }),
-        ) {
-            Ok(t) => {
-                traced = t;
-                // The device drew this frame. A notice from an earlier refusal goes.
-                state.sheet_stand.clear();
-            }
-            Err(err) => say_sheet_stands(state, &err),
-        }
+        );
+        let asked = fv.is_some();
+        traced = super::sheet_stand::after_frame(state, asked, answer);
         // #3336: the eye took the layer frame but marches it on the CPU,
         // from a stock that lacks the layer's cut: the CPU playback runs.
         let held = state.field_view.as_ref().and_then(|r| r.as_ref().ok()).and_then(|fv| se.holds_on_gpu(fv));
