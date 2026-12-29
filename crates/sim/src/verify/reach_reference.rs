@@ -68,7 +68,7 @@ pub(super) fn band_reach_reference(
             samples.extend(boundary_samples(s));
         }
         if let Some(f) = cx.model {
-            let mut zs: Vec<(u64, usize)> = rest.cut().iter().map(|c| (c.2.to_bits(), c.3)).collect();
+            let mut zs: Vec<(u64, usize)> = rest.cut().iter().map(|c| (c.z_max().to_bits(), c.move_idx)).collect();
             zs.sort_unstable();
             zs.dedup_by_key(|p| p.0);
             for (k, at) in zs {

@@ -125,12 +125,12 @@ pub(super) fn uncut_in_capsule(
         .into_iter()
         .filter(|&k| {
             cuts.get(k).is_some_and(|c| {
-                c.3 < i
-                    && c.2 <= cap_hi_z
-                    && c.0.x.max(c.1.x) + r >= x0
-                    && c.0.x.min(c.1.x) - r <= x1
-                    && c.0.y.max(c.1.y) + r >= y0
-                    && c.0.y.min(c.1.y) - r <= y1
+                c.move_idx < i
+                    && c.z_min() <= cap_hi_z
+                    && c.a.x.max(c.b.x) + r >= x0
+                    && c.a.x.min(c.b.x) - r <= x1
+                    && c.a.y.max(c.b.y) + r >= y0
+                    && c.a.y.min(c.b.y) - r <= y1
             })
         })
         .collect();
@@ -180,7 +180,7 @@ pub(super) fn uncut_in_capsule(
             let tip = low + cutter.lift_at(d_seg);
             if tip < cx.stock_top_z {
                 let cleared = highest(cuts, &chords, p, tip, r2, 0.0, cutter, tool_r)
-                    .is_some_and(|c| cx.model.is_none_or(|f| !rest.island_holds(f, c.2, p, c.3)));
+                    .is_some_and(|c| cx.model.is_none_or(|f| !rest.island_holds(f, c.z_at(p), p, c.move_idx)));
                 if rest.law_failed() {
                     return false;
                 }
@@ -227,7 +227,7 @@ pub(super) fn uncut_in_capsule(
                 .copied()
                 .filter(|&k| {
                     cuts.get(k)
-                        .is_some_and(|c| dist2_seg(q, c.0, c.1) <= child_reach2)
+                        .is_some_and(|c| dist2_seg(q, c.a, c.b) <= child_reach2)
                 })
                 .collect();
             let child_walls = walls_near(&walls, q, child_half * std::f64::consts::SQRT_2);
@@ -280,8 +280,8 @@ fn highest<'r>(
     tool_r: f64,
 ) -> Option<&'r Cut> {
     chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| {
-        let d2 = dist2_seg(p, c.0, c.1);
-        d2 <= reach2 && c.2 + cutter.lift_at((d2.sqrt() + hd).min(tool_r)) <= tip
+        let d2 = dist2_seg(p, c.a, c.b);
+        d2 <= reach2 && c.z_hi_within(p, hd) + cutter.lift_at((d2.sqrt() + hd).min(tool_r)) <= tip
     })
 }
 
@@ -319,13 +319,13 @@ fn along_cut<'r>(
     if margin <= 0.0 {
         return None;
     }
-    let near = |c: &Cut, q: Point2| dist2_seg(q, c.0, c.1) <= margin * margin;
+    let near = |c: &Cut, q: Point2| dist2_seg(q, c.a, c.b) <= margin * margin;
     chords.iter().rev().filter_map(|&k| cuts.get(k)).find(|c| {
         if !near(c, piece.0) || !near(c, piece.1) {
             return false;
         }
-        let d_cut = (dist2_seg(p, c.0, c.1).sqrt() + hd).min(max_cut_rho).min(tool_r);
-        c.2 + cutter.lift_at(d_cut) <= tip
+        let d_cut = (dist2_seg(p, c.a, c.b).sqrt() + hd).min(max_cut_rho).min(tool_r);
+        c.z_hi_within(p, hd) + cutter.lift_at(d_cut) <= tip
     })
 }
 
@@ -341,9 +341,10 @@ fn clear_of_island(
     let Some(f) = rest.cx().model else {
         return true;
     };
-    let key = c.2.to_bits();
+    let z_island = c.z_min();
+    let key = z_island.to_bits();
     let entry = islands.entry(key).or_insert_with(|| {
-        let slice = rest.island_slice(f, c.2, c.3)?;
+        let slice = rest.island_slice(f, z_island, c.move_idx)?;
         let (lo, hi) = cap_box;
         // The root square is never under two smallest squares wide.
         let pad = (hi.x - lo.x).max(hi.y - lo.y).max(8.0 * MIN_HALF);

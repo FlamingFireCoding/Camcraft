@@ -524,3 +524,59 @@ fn a_ball_and_bull_rapid_beside_an_off_center_core_are_rapid_in_stock() {
         assert!(w.contains(&Warning::RapidInStock { at: link }), "#9420 {name} off-center strip: {w:?}");
     }
 }
+
+#[test]
+fn sloped_ball_cut_candidate_rapid_over_cleared_slope_is_clean() {
+    let stock_loop = Loop::new(vec![
+        Point2::new(4.0, 1.9),
+        Point2::new(6.0, 1.9),
+        Point2::new(6.0, 2.1),
+        Point2::new(4.0, 2.1),
+    ])
+    .expect("stock loop");
+    let stock = Region::new(vec![stock_loop]).expect("stock region");
+    let region = rect(30.0);
+    let tg = tool_geom(3.0, 3.0);
+    let ball = Cutter { corner_r: 3.0, ..Cutter::flat(&tg) };
+    let run = |z_rapid: f64| {
+        let mut moves = vec![
+            at(MoveKind::Rapid, (0.0, 0.0, 10.0), (0.0, 0.0, 3.0)),
+            at(MoveKind::Plunge, (0.0, 0.0, 3.0), (0.0, 0.0, 0.0)),
+            at(MoveKind::Feed, (0.0, 0.0, 0.0), (10.0, 0.0, -5.0)),
+            at(MoveKind::Rapid, (10.0, 0.0, -5.0), (10.0, 0.0, 10.0)),
+            at(MoveKind::Rapid, (10.0, 0.0, 10.0), (5.0, 2.0, 10.0)),
+        ];
+        let plunge_idx = moves.len();
+        moves.push(at(MoveKind::Rapid, (5.0, 2.0, 10.0), (5.0, 2.0, z_rapid)));
+        let lateral_idx = moves.len();
+        moves.push(at(MoveKind::Rapid, (5.0, 2.0, z_rapid), (5.2, 2.0, z_rapid)));
+        moves.push(at(MoveKind::Rapid, (5.2, 2.0, z_rapid), (5.2, 2.0, 10.0)));
+        let p = Toolpath { moves, ..Toolpath::default() };
+        let cx = VerifyContext {
+            region: &region,
+            stock: Some(&stock),
+            model: None,
+            tool: &tg,
+            cutter: Some(ball),
+            mode: Mode::Area,
+            stock_top_z: 2.0,
+            clearance_z: 10.0,
+            stock_to_leave: 0.0,
+            gouge_tol: 0.01,
+            z_tol: 1e-3,
+            finish_tol: None,
+            fixtures: &[],
+            spindle: None,
+            ..Default::default()
+        };
+        (verify(&p, &cx), plunge_idx, lateral_idx)
+    };
+    let (w_ok, _, _) = run(0.1);
+    assert!(w_ok.is_empty(), "sloped ball cut cleared (5,2) to <= -1.736, rapid at Z0.1 should be clean, got: {w_ok:?}");
+    let (w_hit, plunge_idx, lateral_idx) = run(-1.80);
+    assert!(
+        w_hit.contains(&Warning::RapidInStock { at: plunge_idx })
+            && w_hit.contains(&Warning::RapidInStock { at: lateral_idx }),
+        "rapid at Z-1.80 below cleared -1.736 must be convicted: {w_hit:?}"
+    );
+}

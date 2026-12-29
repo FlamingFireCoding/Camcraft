@@ -143,9 +143,27 @@ pub(super) fn rapids_in_stock(
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             // #904: the footprint gives a coarse model's excess back.
             let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
-            let samples = |c: Point2| {
+            let band_hit = |c: Point2, q: Point2, rad: f64, inner: f64, z: f64, tol: f64| {
+                let surf = rest.surface_before(q, i);
+                if z + cutter.lift_at(inner) >= surf - tol {
+                    return false;
+                }
+                if z + cutter.lift_at(rad) < surf - tol {
+                    return true;
+                }
+                let at_r = |rho: f64| {
+                    let s = if rad > 0.0 { rho / rad } else { 0.0 };
+                    Point2::new(c.x + (q.x - c.x) * s, c.y + (q.y - c.y) * s)
+                };
+                if !in_stock(at_r(inner)) {
+                    return true;
+                }
+                let mid = 0.5 * (inner + rad);
+                z + cutter.lift_at(mid) < rest.surface_before(at_r(mid), i) - tol
+            };
+            let extra_samples = |c: Point2| {
                 let on_bar = bar.into_iter().flat_map(move |b: RoundBar| b.toward(c, d));
-                footprint(c, d).chain(round.into_iter().flat_map(move |r| r.toward(c, d))).chain(on_bar)
+                round.into_iter().flat_map(move |r| r.toward(c, d)).chain(on_bar)
             };
             if dx * dx + dy * dy <= cx.z_tol * cx.z_tol {
                 // Issue #96: do not judge an upward retract by a stock
@@ -156,12 +174,21 @@ pub(super) fn rapids_in_stock(
                 // rapid in stock. A peck's re-entry stays above its
                 // own earlier plunge, so it is acquitted by the cuts.
                 let down = m.to.z < m.from.z - cx.z_tol;
-                let under = |(q, rho): (Point2, f64)| {
+                let under_extra = |(q, rho): (Point2, f64)| {
                     let tip = m.to.z + cutter.lift_at(rho);
                     let read = if in_stock(q) { tip < rest.surface_before(q, i) - cx.z_tol } else { past(q, i, tip, m.from.z) };
                     read || in_bar(q, tip, i)
                 };
-                if down && samples(a).any(under) {
+                let under_ring = |(q, rad, inner): (Point2, f64, f64)| {
+                    let tip = m.to.z + cutter.lift_at(inner);
+                    let read = if in_stock(q) {
+                        band_hit(a, q, rad, inner, m.to.z, cx.z_tol)
+                    } else {
+                        past(q, i, tip, m.from.z)
+                    };
+                    read || in_bar(q, tip, i)
+                };
+                if down && (footprint_bands(a, d).any(under_ring) || extra_samples(a).any(under_extra)) {
                     warns.push(Warning::RapidInStock { at: i });
                 }
                 if rest.law_failed() {
@@ -190,11 +217,25 @@ pub(super) fn rapids_in_stock(
                 && stations(a, b, d).is_none_or(|it| {
                     let ends = bar.into_iter().flat_map(|r| r.ends_on(a, b));
                     it.chain(round.map(|r| r.nearest_on(a, b))).chain(ends).any(|c| {
-                        samples(c).any(|(q, rho)| {
-                            let tip = low + cutter.lift_at(rho);
-                            let read = if in_stock(q) { tip < rest.surface_before(q, i) } else { past(q, i, tip, f64::INFINITY) };
+                        let ring_hit = footprint_bands(c, d).any(|(q, rad, inner)| {
+                            let tip = low + cutter.lift_at(inner);
+                            let read = if in_stock(q) {
+                                band_hit(c, q, rad, inner, low, 0.0)
+                            } else {
+                                past(q, i, tip, f64::INFINITY)
+                            };
                             read || in_bar(q, tip, i)
-                        })
+                        });
+                        ring_hit
+                            || extra_samples(c).any(|(q, rho)| {
+                                let tip = low + cutter.lift_at(rho);
+                                let read = if in_stock(q) {
+                                    tip < rest.surface_before(q, i)
+                                } else {
+                                    past(q, i, tip, f64::INFINITY)
+                                };
+                                read || in_bar(q, tip, i)
+                            })
                     })
                 });
             let bad = marched
@@ -233,15 +274,20 @@ pub(super) const RINGS: usize = 8;
 /// had before #106. Shared with law (d3) (#3679's plunge depth law
 /// reads the same disc).
 pub(super) fn footprint(c: Point2, d: f64) -> impl Iterator<Item = (Point2, f64)> {
+    footprint_bands(c, d).map(|(q, _, inner)| (q, inner))
+}
+
+/// Footprint samples `(point, sample_radius, inner_band_radius)`.
+pub(super) fn footprint_bands(c: Point2, d: f64) -> impl Iterator<Item = (Point2, f64, f64)> {
     let d = if d.is_finite() && d > 0.0 { d } else { 0.0 };
     let rings = if d > 0.0 { RINGS } else { 0 };
-    std::iter::once((c, 0.0)).chain((1..=rings).flat_map(move |k| {
+    std::iter::once((c, 0.0, 0.0)).chain((1..=rings).flat_map(move |k| {
         let rad = d * k as f64 / RINGS as f64;
         let inner = d * (k - 1) as f64 / RINGS as f64;
         let n = (RIM * k).div_ceil(RINGS).max(1);
         (0..n).map(move |j| {
             let t = std::f64::consts::TAU * j as f64 / n as f64;
-            (Point2::new(c.x + rad * t.cos(), c.y + rad * t.sin()), inner)
+            (Point2::new(c.x + rad * t.cos(), c.y + rad * t.sin()), rad, inner)
         })
     }))
 }

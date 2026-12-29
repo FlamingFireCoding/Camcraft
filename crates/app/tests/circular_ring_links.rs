@@ -404,9 +404,9 @@ fn circular_inside_keeps_the_post_closed_on_a_shank_hit() {
 fn bull_nose_peak_retract_rapid_is_refused_and_controls_post() {
     // #9658: Stock 60x60x10 (top Z10), Circular R12, stepdown 1.5, stepover 4,
     // clearance Z20, retract Z7.2, top Z7, bottom Z4, Retract links.
-    // A D10 R5 full-radius bull nose (or D10 ball nose) leaves a peak at X0 Y0 up
-    // to Z8.0 after the R3 ring at Z7, so the retract rapid at Z7.2 passes 0.8 mm
-    // deep through metal and must not post.
+    // A D10 R5 full-radius bull nose leaves a peak at X0 Y0 up to Z8.0 after the
+    // R3 ring at Z7, so the retract rapid at Z7.2 passes 0.8 mm deep through
+    // metal and must not post.
     let base = catalog().into_iter().find(|(n, _)| *n == "EM-1200-2FL").map(|(_, t)| t).expect("tool");
     let run_case = |tool_name: &str, tool: Tool, top_z: f64, retract_z: f64| {
         let world = new_world();
@@ -451,7 +451,7 @@ fn bull_nose_peak_retract_rapid_is_refused_and_controls_post() {
     );
     assert!(posted.is_err(), "full_bull: rapid through peak must not post");
 
-    // Four control cases that must post cleanly:
+    // Control cases that must post cleanly:
     for (label, tool, top_z, retract_z) in [
         ("corner_r_1", small_bull, 7.0, 7.2),
         ("flat_end_mill", flat, 7.0, 7.2),

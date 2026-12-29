@@ -164,8 +164,8 @@ impl<'a> Rest<'_, 'a> {
         // chord has `c.2 + lift_at >= c.2 > top` too.
         !self
             .near(q, 0)
-            .take_while(|c| c.2 <= top)
-            .any(|c| c.3 < upto && self.clears_at(c, q).is_some_and(|z| z <= top))
+            .take_while(|c| c.z_min() <= top)
+            .any(|c| c.move_idx < upto && self.clears_at(c, q).is_some_and(|z| z <= top))
     }
 
     /// The plane's hidden stock when it can stand within `reach` of the

@@ -41,7 +41,7 @@
 
 use super::laws::xy;
 use super::probe::Cutter;
-use super::rapids::footprint;
+use super::rapids::footprint_bands;
 use super::rest::Rest;
 use super::types::{Mode, VerifyContext, Warning};
 
@@ -90,7 +90,7 @@ pub(super) fn plunge_depth(
         // form: a non-finite stepdown or a NaN bite is no acquittal -
         // the dive is named, never passed.
         let mut worst: Option<f64> = None;
-        for (q, rho) in footprint(b, d) {
+        for (q, rho, _) in footprint_bands(b, d) {
             if !rest.in_stock(q) {
                 continue;
             }

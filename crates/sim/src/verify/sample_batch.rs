@@ -211,7 +211,7 @@ fn for_each_grid(
     let Some(facets) = cx.model else {
         return (0, max_raw, raw_sum);
     };
-    let mut zs: Vec<(u64, usize)> = rest.cut().iter().map(|c| (c.2.to_bits(), c.3)).collect();
+    let mut zs: Vec<(u64, usize)> = rest.cut().iter().map(|c| (c.z_max().to_bits(), c.move_idx)).collect();
     zs.sort_unstable();
     zs.dedup_by_key(|p| p.0);
     let mut slices = 0usize;

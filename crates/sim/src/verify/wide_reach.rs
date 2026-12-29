@@ -216,7 +216,7 @@ impl<'r, 'c, 'a> Law<'r, 'c, 'a> {
             return self.rest.less_partial(q, before, reach_cut(m, i, p, z).1.as_ref().map(|c| &c[..]));
         }
         let span = m.from.z.max(z);
-        let cut = |acc: f64, a: Point2, b: Point2, z: f64| self.rest.less_partial(q, acc, Some(&[(a, b, z, i)]));
+        let cut = |acc: f64, a: Point2, b: Point2, z: f64| self.rest.less_partial(q, acc, Some(&[super::rest::Cut::flat(a, b, z, i)]));
         let mut left = cut(before, p, p, z);
         if let Some(last) = run.last() {
             left = cut(left, last.0, p, span);

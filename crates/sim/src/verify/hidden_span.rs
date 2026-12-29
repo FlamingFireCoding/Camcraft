@@ -124,10 +124,10 @@ impl<'a> Rest<'_, 'a> {
         // chord is the lowest; every h under it less z_tol is uncut.
         let mut best = f64::INFINITY;
         for c in self.near(q, 0) {
-            if c.2 >= best {
+            if c.z_min() >= best {
                 break;
             }
-            if c.3 < upto && let Some(z) = self.clears_at(c, q) {
+            if c.move_idx < upto && let Some(z) = self.clears_at(c, q) {
                 best = best.min(z);
             }
         }
