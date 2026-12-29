@@ -330,6 +330,19 @@ built-in horizontal 5-axis machine (polygon, round and cross-shaped bars). In
 each of the 14 programs no cutter, shank or rapid is in the part or in the
 stock.
 
+**Only a move that is clear by a cell loses main's finding.** The field casts
+rays a cell apart (0.25 mm, wider on a large part) and does not see a thinner
+strike. Main's false turn of B often named such a strike by luck: on an oval
+bar on a machine with one A, a ball with 3.15 mm of flute rubs its shank
+0.1 mm deep in the standing stock; main refuses the program, and the posted
+words alone read nothing. So `rotary_hits_on` reads the path by the letters
+too. Where the letters give a shank, holder, sweep or rapid finding and the
+words give none, the move is read again by the words with the tool one ray
+pitch fuller all round. Only a move that is clear then loses the finding; the
+others keep it as main words it. The flute read is new here and takes the
+words alone. Cost: a second read of the path where the two turns differ, and
+some false holds of main stay (a shank that turns within a cell of the wall).
+
 **Fail closed.** Where the words are not known - the last table row, a pose
 out of the rotary's reach, joints out of the travel, no continuous branch, a
 C-axis live-tool move - the letters are lerped as on main, so no finding of

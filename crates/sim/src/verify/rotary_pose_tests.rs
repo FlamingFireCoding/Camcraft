@@ -118,11 +118,24 @@ fn a_shank_beside_a_wall_is_read_by_the_words_the_machine_turns() {
     // 5 mm of flute: the shank stands beside the wall. This check is
     // older than the flute read, and keeps its finding on B outer.
     for turns in [RotaryTurns::LoneA, a_outer()] {
-        let w = ring(&turns, 5.0, 0.1, &onto_y());
+        let w = ring(&turns, 5.0, 0.5, &onto_y());
         assert!(w.is_empty(), "{turns:?} turns A alone: {w:?}");
     }
-    let w = ring(&RotaryTurns::Letters, 5.0, 0.1, &onto_y());
+    let w = ring(&RotaryTurns::Letters, 5.0, 0.5, &onto_y());
     assert!(matches!(w.as_slice(), [Warning::ShankHit { at: 1, part: true, .. }]), "{w:?}");
+}
+
+#[test]
+fn a_shank_not_clear_by_a_cell_keeps_the_finding_of_the_letters() {
+    // 0.05 mm of shank in the wall, whose first ray stands 0.125 mm behind
+    // its face: the posted words alone read nothing there.
+    for turns in [RotaryTurns::LoneA, a_outer()] {
+        for gap in [-0.05, 0.1] {
+            let w = ring(&turns, 5.0, gap, &onto_y());
+            assert_eq!(w, ring(&RotaryTurns::Letters, 5.0, gap, &onto_y()), "{turns:?} {gap}");
+            assert!(matches!(w.as_slice(), [Warning::ShankHit { at: 1, part: true, .. }]), "{turns:?} {gap}: {w:?}");
+        }
+    }
 }
 
 #[test]

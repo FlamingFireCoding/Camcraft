@@ -107,6 +107,14 @@ impl Shape {
         }
     }
 
+    /// #7667: the piece fuller by `by` all round, both end faces too.
+    pub(super) fn grown(&self, by: f64) -> Shape {
+        match *self {
+            Shape::Sph { c, r } => Shape::Sph { c, r: r + by },
+            Shape::Cyl { p0, ax, len, r } => Shape::Cyl { p0: add_s(p0, ax, -by), ax, len: len + 2.0 * by, r: r + by },
+        }
+    }
+
     /// #7575: the piece shrunk by `by` - the points that stand `by` or
     /// more inside it: a ball's radius less `by`, a cylinder's radius
     /// less `by` and, where its foot is a free face (`free_foot`, the

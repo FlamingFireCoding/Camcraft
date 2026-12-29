@@ -69,7 +69,7 @@ use crate::geometry::{Point3, Triangle};
 
 use super::probe::{Atom, Cutter};
 use super::rotary_field::{Field, Hit};
-use super::rotary_pose::{RotaryTurns, Swing, Track};
+use super::rotary_pose::{rotary_turns_matter, RotaryTurns, Swing, Track};
 use super::types::Warning;
 use super::warning::{unjudged, EnvelopeUnjudgedWhy};
 
@@ -123,6 +123,11 @@ pub fn rotary_hits(
 /// the words of `turns`; ascending, one warning per move. A degenerate
 /// axis, field or tool fails closed (#7156): an
 /// [`Warning::EnvelopeUnjudged`] naming the refusal, never a pass.
+///
+/// A band or rapid finding that the pose letters give goes away only where
+/// the posted words prove the move clear by a whole cell (#7667): the field
+/// does not see a strike thinner than its cell, so a move the words read
+/// clear by less keeps the finding of the letters.
 pub fn rotary_hits_on(
     turns: &RotaryTurns,
     path: &Toolpath,
@@ -132,16 +137,43 @@ pub fn rotary_hits_on(
     cutter: &Cutter,
     law: &RotaryLaw,
 ) -> Vec<Warning> {
+    let known = *turns != RotaryTurns::Letters && rotary_turns_matter(turns, path);
+    let letters = if known { judged(&RotaryTurns::Letters, &[], path, ax, stock, part, cutter, law) } else { Vec::new() };
+    judged(turns, &letters, path, ax, stock, part, cutter, law).into_iter().map(|f| f.says).collect()
+}
+
+/// What the law says of a move, and the band finding there: the same one, or
+/// the one that a flute gouge outranks.
+struct Found {
+    says: Warning,
+    band: Option<(usize, Warning)>,
+}
+
+/// One read of the whole path. `letters`: the read by the pose letters,
+/// whose band findings stand on a move that is not clear by a cell.
+#[allow(clippy::too_many_arguments)]
+fn judged(
+    turns: &RotaryTurns,
+    letters: &[Found],
+    path: &Toolpath,
+    ax: &RotaryAxis,
+    stock: Option<&[Triangle]>,
+    part: &[Triangle],
+    cutter: &Cutter,
+    law: &RotaryLaw,
+) -> Vec<Found> {
+    let alone = |w: Vec<Warning>| w.into_iter().map(|says| Found { says, band: None }).collect();
+    let bands: std::collections::HashMap<usize, &Warning> = letters.iter().filter_map(|f| f.band.as_ref()).map(|(at, w)| (*at, w)).collect();
     let first_cut = path.moves.iter().position(|m| m.kind != MoveKind::Rapid);
     let atoms = cutter.atoms();
     let Some(mut f) = Field::build(ax, stock, part, law.cell) else {
-        return unjudged(first_cut, EnvelopeUnjudgedWhy::ScanRefused);
+        return alone(unjudged(first_cut, EnvelopeUnjudgedWhy::ScanRefused));
     };
     // #7575: a flute budget that is no number is a law that cannot judge
     // the flute, the same as a dead step (#7156's rule).
     let bad_budget = !(law.flute_allow.is_finite() && law.flute_allow >= 0.0);
     if atoms.is_empty() || !(law.step.is_finite() && law.step > 0.0) || bad_budget {
-        return unjudged(first_cut, EnvelopeUnjudgedWhy::Unjudgeable);
+        return alone(unjudged(first_cut, EnvelopeUnjudgedWhy::Unjudgeable));
     }
     let fl = cutter.flute_len;
     let pilot = cutter.pilot_band();
@@ -157,29 +189,33 @@ pub fn rotary_hits_on(
             continue; // the NonFinite law owns it
         }
         let ways = track.step(m);
-        let run = Run { atoms: &atoms, from: if i == 0 { m.from } else { at }, to: m.to, air: m.kind == MoveKind::Rapid, whole: i == 0, fl, pilot, law };
+        let run = Run { atoms: &atoms, from: if i == 0 { m.from } else { at }, to: m.to, air: m.kind == MoveKind::Rapid, whole: i == 0, fl, pilot, law, grow: 0.0 };
+        let before = bands.get(&i).map(|w| (*w, f.clone()));
         // Another arc that the post may turn is judged on a copy: only the
         // first one takes standing material away (#7667).
         let others: Vec<Read> = ways.also.iter().map(|w| run.read(&mut f.clone(), w)).collect();
         let Read { hit, gouge, swept } = others.into_iter().fold(run.read(&mut f, &ways.first), Read::join);
-        let air = run.air;
-        match (air, hit, swept) {
-            (true, Some(_), _) | (true, None, Some(_)) => out.push(Warning::RapidInStock { at: i }),
+        let band = match (run.air, hit, swept) {
+            (true, Some(_), _) | (true, None, Some(_)) => Some(Warning::RapidInStock { at: i }),
             (false, Some(h), _) => {
                 // #6716: the finding names the spot and the shortfall -
                 // a cell below the part's own surface where the part was
                 // touched, else the worst cell the scan read.
                 let spot = h.named();
-                out.push(Warning::ShankHit { at: i, part: h.part, point: Some(spot.point), short_mm: spot.short_mm })
+                Some(Warning::ShankHit { at: i, part: h.part, point: Some(spot.point), short_mm: spot.short_mm })
             }
-            // #7575: the flute in the part. A band hit on the same move
-            // keeps its named finding, in stock too (a shank or holder
-            // crash outranks the gouge, which shows once it is cleared);
-            // a flute gouge outranks the pose-sweep finding (all block).
-            (false, None, _) if gouge => out.push(Warning::Gouge { at: i }),
-            (false, None, Some(part)) => out.push(Warning::SweepHit { at: i, part }),
-            _ => {}
-        }
+            (false, None, Some(part)) => Some(Warning::SweepHit { at: i, part }),
+            (_, None, None) => before.filter(|(_, f)| {
+                let near = Run { grow: f.pitch(), ..run };
+                std::iter::once(&ways.first).chain(&ways.also).any(|w| near.read(&mut f.clone(), w).struck())
+            }).map(|(w, _)| *w),
+        };
+        // #7575: the flute in the part. A band hit on the same move
+        // keeps its named finding, in stock too (a shank or holder
+        // crash outranks the gouge, which shows once it is cleared);
+        // a flute gouge outranks the pose-sweep finding (all block).
+        let first = if gouge && !matches!(band, Some(Warning::ShankHit { .. })) { Some(Warning::Gouge { at: i }) } else { band };
+        out.extend(first.map(|says| Found { says, band: band.map(|w| (i, w)) }));
         at = m.to;
     }
     out
@@ -194,6 +230,11 @@ struct Read {
 }
 
 impl Read {
+    /// Whether a band (a rapid's whole tool) met anything.
+    fn struck(&self) -> bool {
+        self.hit.is_some() || self.swept.is_some()
+    }
+
     fn join(self, o: Read) -> Read {
         let hit = match (self.hit, o.hit) {
             (Some(a), Some(b)) => Some(a.join(b)),
@@ -205,6 +246,7 @@ impl Read {
 }
 
 /// One move as the law samples it, whatever way its rotaries turn.
+#[derive(Clone, Copy)]
 struct Run<'a> {
     atoms: &'a [Atom],
     from: Point3,
@@ -216,6 +258,8 @@ struct Run<'a> {
     /// Top of the steel at the tip that does not cut (#3370).
     pilot: f64,
     law: &'a RotaryLaw,
+    /// The checked solids stand this much fuller, mm (0: as they are).
+    grow: f64,
 }
 
 impl Run<'_> {
@@ -231,7 +275,7 @@ impl Run<'_> {
             if !self.air {
                 r.gouge |= f.carve(self.atoms, tip, a, (fl, self.pilot), law.flute_allow);
             }
-            if let Some(h) = f.check(self.atoms, tip, a, fl, self.pilot, allow) {
+            if let Some(h) = f.check(self.atoms, tip, a, (fl, self.pilot), allow, self.grow) {
                 r.hit = Some(r.hit.map_or(h, |prev| prev.join(h)));
             }
         }
@@ -239,7 +283,7 @@ impl Run<'_> {
             for &s in &GRID_PATH {
                 for &t in &TURN_FRACS {
                     let (tip, a) = (lerp(self.from, self.to, s), swing.axis(t));
-                    if let Some(h) = f.check(self.atoms, tip, a, fl, self.pilot, allow) {
+                    if let Some(h) = f.check(self.atoms, tip, a, (fl, self.pilot), allow, self.grow) {
                         r.swept = Some(r.swept.unwrap_or(false) || h.part);
                     }
                 }

@@ -149,6 +149,11 @@ impl<'a> Field<'a> {
         Some(f)
     }
 
+    /// The widest distance between two neighbouring rays, mm.
+    pub(super) fn pitch(&self) -> f64 {
+        self.dv.max(self.dth * self.top)
+    }
+
     fn ray(&self, iv: usize, j: usize) -> (V3, V3) {
         let v = self.v0 + (iv as f64 + 0.5) * self.dv;
         let (s, c) = self.cs[j];
@@ -321,8 +326,9 @@ impl<'a> Field<'a> {
     /// standing surface and the depth the band's leading edge stands
     /// inside it, and, where the part was touched, the same read on the
     /// part's own surface `P`. The part-hit stop can cut a worse cell
-    /// off; the stock readings are exact.
-    pub(super) fn check(&self, atoms: &[Atom], tip: Point3, a: V3, from_z: f64, pilot: f64, allow: f64) -> Option<Hit> {
+    /// off; the stock readings are exact. The solids stand `grow` fuller
+    /// all round ([`Shape::grown`], #7667).
+    pub(super) fn check(&self, atoms: &[Atom], tip: Point3, a: V3, (from_z, pilot): (f64, f64), allow: f64, grow: f64) -> Option<Hit> {
         let mut part = false;
         let mut convicted = false;
         let mut worst: Option<Spot> = None;
@@ -331,6 +337,7 @@ impl<'a> Field<'a> {
             if from_z > 0.0 && flute {
                 continue; // a cut's flute is the cut itself
             }
+            let s = s.grown(grow);
             self.cells(&s, |iv, j| {
                 if part {
                     return;
