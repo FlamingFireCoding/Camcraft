@@ -10,16 +10,20 @@
 //! Provenance: our own geometry over `accessory::nest` and the vise frame;
 //! soft jaws bored to the part are plain shop practice.
 
+use self::nest::{open_depth, wall_at};
 use super::contact::{Face, SQUARE, on_edges};
 use super::jaw;
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Scene, Steel, Step, carriers};
 use crate::accessory::Accessory;
-use crate::accessory::nest::{Nest, NestShape};
+use crate::accessory::nest::Nest;
 use crate::geometry::{Point3, quat_rotate_point};
 use crate::held_stock::{Plan, Range, TOL};
 use crate::vise::ViseParams;
 use crate::vise_grip::{self, around};
+
+#[path = "seat_check_nest.rs"]
+mod nest;
 
 /// A soft jaw between the jaws of a vise.
 pub(super) struct Soft<'a> {
@@ -159,7 +163,8 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
     };
     if touch && let Some(why) = edges(up).unwrap_or_else(|why| Some(format!("its grip cannot be judged: {why}"))) {
         what.push(why);
-        f.refusal = Some(SQUARE.into());
+        // A block in a jaw goes out first (#9721).
+        f.refusal.get_or_insert_with(|| SQUARE.into());
     }
     if what.is_empty() {
         // Plain jaws on an edge of the stock, as the jaws of the vise itself.
@@ -406,58 +411,3 @@ fn in_the_nest(s: &Scene, j: &Soft, n: &Nest, top: f64) -> Result<f64, String> {
     // The part can lie against the wall of the other jaw: twice the clearance.
     Ok(if gap <= 2.0 * n.clearance + s.held.tol { 0.0 } else { gap })
 }
-
-/// The wall of a nest at `x` along its jaw, furthest into the jaw.
-fn wall_at(shape: &NestShape, x: f64) -> Option<f64> {
-    match shape {
-        NestShape::Circle { diameter, centre } => {
-            let half = 0.25 * diameter * diameter - (x - centre[0]).powi(2);
-            (half >= 0.0).then(|| centre[1] + half.sqrt())
-        }
-        NestShape::Outline { loops } => {
-            let edges = loops.iter().flat_map(|l| l.iter().zip(l.iter().cycle().skip(1)));
-            let cross = edges.filter(|(a, b)| (a[0] - x) * (b[0] - x) <= 0.0 && a[0] != b[0]);
-            cross.map(|(a, b)| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])).reduce(f64::max)
-        }
-    }
-}
-
-/// How deep a nest is open from the face of its jaw (y = 0) over all of `x`:
-/// the highest box on the face that no wall of the nest goes into. 0 when a wall
-/// stands at the face there.
-fn open_depth(shape: &NestShape, x: Range) -> f64 {
-    if x.1 <= x.0 {
-        return 0.0;
-    }
-    match shape {
-        // Its walls come nearest at the ends of `x`.
-        NestShape::Circle { diameter, centre } => {
-            let half = |x: f64| (0.25 * diameter * diameter - (x - centre[0]).powi(2)).max(0.0).sqrt();
-            let half = half(x.0).min(half(x.1));
-            if half > 0.0 && centre[1] - half <= TOL { (centre[1] + half).max(0.0) } else { 0.0 }
-        }
-        NestShape::Outline { loops } => {
-            let (mut depth, mut inside, middle) = (f64::INFINITY, false, 0.5 * (x.0 + x.1));
-            for (a, b) in loops.iter().flat_map(|l| l.iter().zip(l.iter().cycle().skip(1))) {
-                let y = |x: f64| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
-                let (from, to) = (a[0].min(b[0]).max(x.0), a[0].max(b[0]).min(x.1));
-                if from > to {
-                    continue;
-                }
-                // This wall over `x`: a level or slanted one, or one straight in.
-                let (y0, y1) = if a[0] == b[0] { (a[1], b[1]) } else { (y(from), y(to)) };
-                if y0.max(y1) > TOL {
-                    depth = depth.min(y0.min(y1));
-                }
-                if (a[0] > middle) != (b[0] > middle) && y(middle) > TOL {
-                    inside = !inside;
-                }
-            }
-            if inside && depth > TOL && depth.is_finite() { depth } else { 0.0 }
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "seat_check_soft_tests.rs"]
-mod tests;

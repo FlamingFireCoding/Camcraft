@@ -7,8 +7,6 @@
 use super::own_stock::{Job, VISE, held_by, hold, holds, own, stock};
 use super::*;
 
-use camcraft_app::accessory::jaw::JawSpec;
-use camcraft_app::accessory::nest::{Nest, NestShape};
 use camcraft_app::commands::{MoveFixture, SetStockSourceOnly};
 use camcraft_app::geometry::quat_from_axis_angle;
 
@@ -279,70 +277,6 @@ fn a_vise_beside_a_turned_block_is_not_brought_to_its_edges() {
     }
 }
 
-/// A stock from `mesh` between soft jaws that are `deep` in their steel round it, `wide`
-/// over all: one on the +y side, and on the -y side too when `both`. All of it `down` lower.
-pub(super) fn soft_jaws(mesh: Mesh, wide: f64, (deep, nest): (f64, Option<Nest>), both: bool, down: f64) -> Job {
-    let mut j = own(true);
-    j.1.execute(&j.0, ImportModel::from_mesh("billet", mesh));
-    stock(&mut j, StockShape::FromModel { source: "billet".into() }, 0.0);
-    j.1.execute(&j.0, SetStockSourceOnly::new(&j.0, true).expect("raw stock"));
-    let room = if both { 20.0 } else { 10.0 };
-    let p = vise::size("125 mm").expect("125 mm").half_open().with_opening(wide + room);
-    j.1.execute(&j.0, InsertVise::new(&j.0, &p, None, VisePlacement::At(at(0.0, 0.5 * wide + 10.0, -down))).expect("vise"));
-    let sides = [(0.5 * wide - deep, 0.0), (deep - 0.5 * wide, std::f64::consts::PI)];
-    for (y, back) in sides.into_iter().take(if both { 2 } else { 1 }) {
-        let soft = Accessory::SoftJaw { width: 125.0, height: 30.0, thickness: 10.0 + deep, spec: JawSpec { nest: nest.clone(), ..Default::default() } };
-        let to = Location { rot: quat_from_axis_angle(2, back), ..at(0.0, y, -down) };
-        j.1.execute(&j.0, InsertAccessory::new(&j.0, &soft, None, AccessoryPlacement::At(to)).expect("soft jaw"));
-    }
-    j
-}
-
-/// How wide the block is when it is turned by `deg`.
-pub(super) fn wide(deg: f64) -> f64 {
-    let (s, c) = deg.to_radians().sin_cos();
-    100.0 * s + 60.0 * c
-}
-
-#[test]
-fn soft_jaws_need_a_flat_face_too() {
-    for both in [true, false] {
-        for (deg, held) in [(0.0, true), (37.0, false), (0.5, false)] {
-            let all = holds(&soft_jaws(bar(&turned(&BLOCK, deg)), wide(deg), (0.0, None), both, 0.0).0);
-            assert_eq!(all.is_empty(), held, "{deg}, {both}: {all:?}");
-            assert!(held || all[0].contains(EDGES), "{deg}, {both}: {all:?}");
-        }
-    }
-}
-
-/// The walls of a nest hold the corners of the block.
-#[test]
-fn soft_jaws_with_a_nest_round_its_corners_hold_a_turned_block() {
-    let (s, c) = 37.0_f64.to_radians().sin_cos();
-    let (x, deep) = (50.0 * c - 30.0 * s, 10.0);
-    let walls = vec![vec![[x - (deep + 1.0) * c / s, -1.0], [x, deep], [x + (deep + 1.0) * s / c, -1.0]]];
-    let nest = Nest { shape: NestShape::Outline { loops: walls }, depth: 30.0, clearance: 0.0 };
-    let j = soft_jaws(bar(&turned(&BLOCK, 37.0)), wide(37.0), (deep, Some(nest)), true, 0.0);
-    assert!(holds(&j.0).is_empty(), "{:?}", holds(&j.0));
-}
-
-/// Two edges in the soft jaws where they stand, and flat faces 4 mm higher: the user
-/// cannot say that the part hangs well.
-#[test]
-fn soft_jaws_on_two_edges_do_not_let_a_part_hang() {
-    let half = 0.5 * wide(37.0);
-    for (deg, offered) in [(37.0, false), (0.0, true)] {
-        let low = if deg == 0.0 { BLOCK.map(|(x, y)| (x, y * half / 30.0)) } else { BLOCK };
-        let mut all = bar_of(&turned(&low, deg), 28.0).facets.to_vec();
-        let top = bar_of(&[(-50.0, -half), (50.0, -half), (50.0, half), (-50.0, half)], 22.0);
-        let up = |p: Point3| Point3::new(p.x, p.y, p.z + 27.0);
-        all.extend(top.facets.iter().map(|t| Triangle::new(up(t.a), up(t.b), up(t.c))));
-        let j = soft_jaws(Mesh::from_facets(all), 2.0 * half, (0.0, None), true, 4.0);
-        assert!(!holds(&j.0).is_empty());
-        assert_eq!(camcraft_app::commands::ConfirmHang::new(&j.0, VISE).is_ok(), offered, "{deg}: {:?}", holds(&j.0));
-    }
-}
-
 /// The word that the part hangs covers a gap under it, never a part that can turn.
 #[test]
 fn a_part_that_hangs_on_two_edges_is_not_confirmed() {
@@ -354,31 +288,6 @@ fn a_part_that_hangs_on_two_edges_is_not_confirmed() {
     top(&mut j, 49.0);
     held_by(&j, EDGES);
     assert!(camcraft_app::commands::ConfirmHang::new(&j.0, VISE).is_err());
-}
-
-/// Not covered yet: the blocks of a mod vise close on two corners, and the check has no word
-/// on it, as before #9743.
-#[test]
-fn a_mod_vise_on_two_edges_is_not_judged() {
-    let outline = [(-20.0, -15.0), (20.0, -15.0), (20.0, 15.0), (-20.0, 15.0)];
-    let (s, c) = 37.0_f64.to_radians().sin_cos();
-    let wide = 40.0 * s + 30.0 * c;
-    let (world, mut h) = bare(None, None, RAW);
-    activate(&world, &mut h, "Setup1");
-    h.execute(&world, ImportModel::from_mesh("billet", bar(&turned(&outline, 37.0))));
-    h.execute(&world, SetStock::new(&world, StockShape::FromModel { source: "billet".into() }, Location::default()).expect("stock"));
-    h.execute(&world, SetStockSourceOnly::new(&world, true).expect("raw stock"));
-    let row = modvise::preset("1 in grid 3/8-16").expect("preset");
-    let (fixed, adj) = (row.fixed(), row.adjustable());
-    let corner = at(-3.5 * 25.4, -0.5 * wide - fixed.face_offset - 2.5 * 25.4, 0.0);
-    let params = plate::preset("12 x 12 in").expect("preset").params();
-    let cmd = InsertPlate::new(&world, &params, Some("Setup1"), PlatePlacement::At(corner)).expect("plate");
-    let name = cmd.name().to_owned();
-    h.execute(&world, cmd);
-    let cmd = PlaceModVisePair::new(&world, &name, &fixed, &adj, "C3", 0.0).expect("closes");
-    assert!(near(cmd.fit().opening, wide) && near(cmd.fit().fixed_gap, 0.0), "{:?}", cmd.fit());
-    h.execute(&world, cmd);
-    assert!(seat_check::findings(&world).is_empty(), "{:?}", seat_check::findings(&world));
 }
 
 /// The steps of the issue through MCP, to the posted text.

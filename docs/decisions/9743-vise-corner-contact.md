@@ -26,6 +26,8 @@
 
 **Two questions, one answer:** `vise_grip::on_faces` (#788) asks if a page can say that a grip is right, and if a turn in the vise can go. It is stricter: in a doubt there is no good word. This rule asks if the post must be held: in a doubt there is no hold. A page shows the finding of the check first, so it never calls a grip right that the post holds. `seat_fixture` and a raise do not close or keep the jaws on two edges, and a turn in the vise says it with its own words.
 
+**With the block rules of #9721 and #10009:** both are asked, and neither hides the other. A block that the seat has named in its hold is named one time. A vise with no stock in it has no grip to judge, and a block in its jaw is held by the rule of #10009. The hold names a block in a jaw or in the bed, and the two edges. A block in a jaw goes out first: "stand the block between the jaws" is the advice, and no step is offered. A block that carries the part sets the height at which the jaws are read. The steps of the seat and the walls of a nest are in files of their own now (`seat_check_steps.rs`, `seat_check_nest.rs`), with no change of the code, because of the limit of 400 lines.
+
 **Not covered:** the nest of a soft jaw, a stock that is tipped about the length of the jaws, a pair of mod vise blocks on a plate, a chuck, an ellipse on its long axis, rounded corners that are up to 0.27 of the width apart along the jaws (from a radius of about 0.25 mm; at a radius of 1 mm also up to 15 degrees off the opposite point), a D-shape on a blunt corner, and opposite flats of 0.2 mm or more.
 
 **Cost to change later:** The rule is one file, `seat_check_contact.rs`, with six numbers. The reading is `held_stock_outline.rs`. No stored field and no project format changes.
