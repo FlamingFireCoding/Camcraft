@@ -29,6 +29,7 @@
 pub(crate) mod api;
 mod generate;
 mod op_view;
+mod tool_files;
 mod model_import;
 mod call;
 mod origin_log;

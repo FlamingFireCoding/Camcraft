@@ -334,6 +334,9 @@ impl TurningData {
 #[cfg(test)]
 #[path = "tool_sanity_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tool_sanity_tap_tests.rs"]
+mod tap_tests;
 
 #[cfg(test)]
 #[path = "tool_sanity_groove_tests.rs"]

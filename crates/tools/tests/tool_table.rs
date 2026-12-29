@@ -16,7 +16,8 @@ use std::path::Path;
 mod tips; // #3372: tip-formed chamfer mills and form mills
 #[path = "tool_table/gauge.rs"] mod gauge; // #8035: a holder whose gauge length is unknown
 #[path = "tool_table/pathpilot_angles.rs"] mod pathpilot_angles; // #9469: the angle of a spot drill
-#[path = "tool_table/pathpilot_rows.rs"] mod pathpilot_rows; // #9464, #9469: taps and spot drills
+#[path = "tool_table/pathpilot_rows.rs"] mod pathpilot_rows; // #9469: the kind of a spot drill, the exports
+#[path = "tool_table/pathpilot_taps.rs"] mod pathpilot_taps; // #9464: taps and tap drills
 
 const PATHPILOT_SAMPLE: &str = "\
 Mill Tool Table,2026-11-18 19:09:05 - v1,This must be the first row - do not edit\r\n\
