@@ -56,18 +56,20 @@ struct Number {
 
 /// The point angle in the (lowercase) description. One number with a degree
 /// mark that can be a point angle wins over every other angle in the text.
-/// A number without a mark can be a length, and is named but not read.
+/// A number without a mark can be a length, and is named but not read. A
+/// half angle must never pass as the point angle, for it spots too deep: with
+/// a word for one anywhere in the name, only an "included" angle is read.
 pub(crate) fn point_angle(lower: &str) -> PointAngle {
     let numbers = numbers(lower);
+    let halves = speaks_of_a_half(&words(lower));
     let (mut stated, mut unclear): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
     for (i, n) in numbers.iter().enumerate() {
-        let list = match owner_word(lower, &numbers, i) {
-            Some("per" | "side" | "half") if n.degrees => &mut unclear,
-            Some(_) => continue,
-            None if n.degrees && is_point_angle(n.value) => &mut stated,
-            None if n.degrees || (n.bare && is_point_angle(n.value)) => &mut unclear,
-            None => continue,
-        };
+        let of = if n.degrees { angle_of(lower, &numbers, i) } else { Of::Point };
+        if of == Of::Other || !(n.degrees || (n.bare && is_point_angle(n.value))) {
+            continue;
+        }
+        let read = n.degrees && of == Of::Point && is_point_angle(n.value) && (!halves || is_included(lower, &numbers, i));
+        let list = if read { &mut stated } else { &mut unclear };
         if !list.contains(&n.value) {
             list.push(n.value);
         }
@@ -80,30 +82,69 @@ pub(crate) fn point_angle(lower: &str) -> PointAngle {
     }
 }
 
-/// The word that makes the degree number `i` another angle than that of the
-/// point: "30 deg helix", "rake 15 deg", "45 deg per side".
-fn owner_word<'a>(lower: &'a str, numbers: &[Number], i: usize) -> Option<&'a str> {
-    let n = numbers.get(i).filter(|n| n.degrees)?;
-    let before = i.checked_sub(1).and_then(|k| numbers.get(k));
-    let after = numbers.get(i + 1);
-    let gap = |from: usize, to: usize| -> Vec<&'a str> {
-        let text = lower.get(from..to).unwrap_or_default();
-        text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && *w != "angle").collect()
-    };
-    let other = |w: Option<&&'a str>| {
-        w.copied().filter(|w| matches!(*w, "helix" | "spiral" | "rake" | "relief" | "per" | "side" | "half"))
-    };
+/// The words of `text`, without those that only join an angle to its name.
+fn words(text: &str) -> Vec<&str> {
+    let all = text.split(|c: char| !c.is_alphanumeric());
+    all.filter(|w| !w.is_empty() && !matches!(*w, "angle" | "of" | "is" | "the")).collect()
+}
+
+/// "per side", "each side", "/side", "half angle", "p/s", "je Seite", "off axis".
+fn speaks_of_a_half(words: &[&str]) -> bool {
+    let part = |w: &str| ["side", "half", "halv", "seite", "halb"].iter().any(|p| w.contains(p));
+    words.iter().any(|w| part(w) || matches!(*w, "per" | "each" | "ea" | "je" | "ps" | "axis")) || words.windows(2).any(|w| w == ["p", "s"])
+}
+
+/// The words between number `i` and the one ahead of it, and behind it.
+fn gaps<'a>(lower: &'a str, numbers: &[Number], i: usize) -> (Vec<&'a str>, Vec<&'a str>) {
+    let gap = |from: usize, to: usize| words(lower.get(from..to).unwrap_or_default());
+    let before = i.checked_sub(1).and_then(|k| numbers.get(k)).map_or(0, |b| b.end);
+    let after = numbers.get(i + 1).map_or(lower.len(), |a| a.start);
+    numbers.get(i).map_or((Vec::new(), Vec::new()), |n| (gap(before, n.start), gap(n.end, after)))
+}
+
+/// Does the name call the angle `i` the included one, and nothing in it
+/// speak against that? "140 deg included (70 per side)".
+fn is_included(lower: &str, numbers: &[Number], i: usize) -> bool {
+    let Some(n) = numbers.get(i) else { return false };
+    let included = |w: Option<&&str>| w.is_some_and(|w| w.starts_with("incl"));
+    let (ahead, behind) = gaps(lower, numbers, i);
+    // "70 deg per side, included 140 deg": the half is the number ahead.
+    let half_ahead = i.checked_sub(1).and_then(|k| numbers.get(k)).is_some_and(|b| b.value * 2.0 == n.value);
+    (included(behind.first()) || (included(ahead.last()) && (half_ahead || !speaks_of_a_half(&ahead))))
+        && !speaks_of_a_half(&behind)
+        && numbers.iter().all(|o| !o.degrees || o.value <= n.value)
+}
+
+/// What a number with a degree mark is the angle of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Of {
+    Point,
+    /// "30 deg helix", "rake 15 deg".
+    Other,
+    /// "70 deg primary relief": it can be either.
+    Unclear,
+}
+
+fn angle_of(lower: &str, numbers: &[Number], i: usize) -> Of {
+    let Some(n) = numbers.get(i) else { return Of::Unclear };
+    let before = i.checked_sub(1).and_then(|k| numbers.get(k)).filter(|b| b.degrees);
+    let after = numbers.get(i + 1).filter(|a| a.degrees);
+    let ground = |w: &&str| matches!(*w, "rake" | "relief" | "clearance");
+    let other = |w: Option<&&str>| w.is_some_and(|w| ground(w) || matches!(*w, "helix" | "spiral"));
     // One word between two angles, "90 deg helix 30 deg", belongs to the
     // angle that is no point angle, else to the one ahead of it.
     let ahead_wins = |a: &Number, b: &Number| !is_point_angle(a.value) || is_point_angle(b.value);
-    let behind = gap(n.end, after.map_or(lower.len(), |a| a.start));
-    if let Some(w) = other(behind.first())
-        && !(behind.len() == 1 && after.is_some_and(|a| a.degrees && !ahead_wins(n, a)))
-    {
-        return Some(w);
+    let (ahead, behind) = gaps(lower, numbers, i);
+    if other(behind.first()) && !(behind.len() == 1 && after.is_some_and(|a| !ahead_wins(n, a))) {
+        return Of::Other;
     }
-    let ahead = gap(before.map_or(0, |b| b.end), n.start);
-    other(ahead.last()).filter(|_| !(ahead.len() == 1 && before.is_some_and(|b| b.degrees && ahead_wins(b, n))))
+    if other(ahead.last()) && !(ahead.len() == 1 && before.is_some_and(|b| ahead_wins(b, n))) {
+        // "70 deg primary relief 90 deg": the relief can be that of the 70.
+        return if before.is_some_and(|b| is_point_angle(b.value)) { Of::Unclear } else { Of::Other };
+    }
+    let last_is_theirs = other(behind.last()) && after.is_some_and(|a| !is_point_angle(a.value));
+    let own = behind.len() - usize::from(last_is_theirs);
+    if behind[..own].iter().any(ground) { Of::Unclear } else { Of::Point }
 }
 
 fn numbers(lower: &str) -> Vec<Number> {

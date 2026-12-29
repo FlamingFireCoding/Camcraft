@@ -57,7 +57,10 @@ drill, spot drill first" is a drill, and "M6 tap (spot drill first)" is a
 held tap. The answer asks for a check of the kind.
 
 One number with a degree mark, over 60 and up to 150, is the point angle. A
-helix, a rake or a half angle beside it does not change that. Two such
+helix or a rake beside it does not change that. With a word for a half angle
+anywhere in the name ("each side", "/side", "half", "off axis", "je Seite"),
+only an angle that the name calls included is read: a half angle of 70 taken
+as the point angle would spot about four times too deep. Two such
 numbers, or a number without a mark ("spot drill 90", which can be a length),
 are not read. Without an angle the tool gets 120 degrees, and the answer says
 that this is a guess and which numbers the name has.

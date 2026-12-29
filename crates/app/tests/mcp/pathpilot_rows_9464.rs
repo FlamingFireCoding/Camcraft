@@ -343,3 +343,25 @@ fn a_tap_that_lands_under_a_new_name_is_named_so_in_its_note() {
     assert!(said.len() == 1 && said[0].contains("'M6 tap (2)'") && said[0].contains("pitch"), "{answer}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Half of 140 degrees is no point angle: read as one it spots 2.142 mm
+/// deep for a mouth of 3 mm, and not 0.546. An included angle is read.
+#[test]
+fn a_half_angle_in_the_name_never_sets_the_posted_depth() {
+    let dir = tmp_dir("pathpilot-half-angle");
+    let mut c = client();
+    disc(&mut c, &dir);
+    let csv = "1,spot drill 70 deg each side,0,12,0,0,0\n2,spot drill 140 deg included (70 per side),0,12,0,0,0\n";
+    let said = notes(&import(&mut c, &table(&dir, "half.csv", csv), "add"));
+    assert!(said.len() == 1 && said[0].contains("each side") && said[0].contains("(70)") && said[0].contains("guess"), "{said:?}");
+    for (op, tool, z) in [("S1", "spot drill 70 deg each side", 9.134), ("S2", "spot drill 140 deg included (70 per side)", 9.454)] {
+        hole_op(&mut c, op, tool, json!({ "cycle": { "spot_to": { "mouth": 3.0 } } }));
+        c.ok("generate", json!({ "name": op }));
+        let nc = dir.join(format!("{op}.nc"));
+        c.ok("post", json!({ "output": nc.display().to_string(), "post": "Tormach PathPilot" }));
+        let text = std::fs::read_to_string(&nc).expect("program");
+        assert!(text.split_whitespace().any(|w| w == format!("Z{z}")), "{tool}: not Z{z}: {text}");
+        c.ok("delete_operation", json!({ "name": op }));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
