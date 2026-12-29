@@ -54,20 +54,16 @@ pub(super) fn corners(world: &World, op_name: &str, setup: Option<&str>) -> Vec<
             cut
         }
     };
-    let first = first_walked(world, op_name, setup);
+    // The walk of the sim starts on the block that its first setup stands on: its
+    // own, or the one it takes from a setup before it. A block before that one is
+    // not in the walk.
+    let order = crate::setup::names(world);
+    let first = crate::rest::standing_start(world, op_name, setup)
+        .map(|s| setup_stock::effective_stock_setup(world, Some(&s)).unwrap_or(s))
+        .map_or(0, |s| crate::setup::rank(&order, Some(&s)));
     let mut out = points(&|b| b.clipped && b.rank < first);
     out.extend(cut.iter().copied());
     out
-}
-
-/// The rank of the setup on whose block the walk of the sim starts: its first setup
-/// stands on its own, or on the one that it takes from a setup before it. A block
-/// before that one is not in the walk.
-pub(super) fn first_walked(world: &World, op_name: &str, setup: Option<&str>) -> usize {
-    let order = crate::setup::names(world);
-    crate::rest::standing_start(world, op_name, setup)
-        .map(|s| setup_stock::effective_stock_setup(world, Some(&s)).unwrap_or(s))
-        .map_or(0, |s| crate::setup::rank(&order, Some(&s)))
 }
 
 /// #9330: the corners of the uncut blocks that `setup` takes from the setups

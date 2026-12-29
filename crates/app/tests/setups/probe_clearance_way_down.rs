@@ -63,15 +63,7 @@ fn three_own_blocks(sizes: [Size; 3], drilled: usize) -> (World, History) {
     for (setup, size) in ["Setup1", "Setup2", "Setup3"].into_iter().zip(sizes) {
         block(&world, &mut h, setup, size);
     }
-    h.execute(&world, ActivateSetup::new(&world, Some(["Setup1", "Setup2"][drilled])).expect("activate"));
-    add_tool(&world, &mut h, "DR-0400");
-    let (mut hole, top) = (one_hole(), sizes[drilled][2]);
-    if let OpParams::Drill { holes, clearance_z, .. } = &mut hole {
-        (holes[0].entry_z, holes[0].floor_z) = (top, top - 6.0);
-        *clearance_z = Height::fixed(150.0);
-    }
-    h.execute(&world, CreateOperation::new(&world, "Drill1", "DR-0400", SrcRef::Stock, hole).expect("drill"));
-    h.execute(&world, GenerateOperation::new(&world, "Drill1").expect("generates"));
+    drilled_at(&world, &mut h, ["Setup1", "Setup2"][drilled], (-15.0, 0.0), (sizes[drilled][2], 6.0));
     probe_in(&world, &mut h, "Setup3", 2);
     (world, h)
 }
@@ -117,4 +109,85 @@ fn a_block_that_no_cut_makes_known_in_the_reach_of_the_shank_keeps_the_clearance
     };
     assert_eq!(of(64.0), Ok((14.0, 14.0 + OVER)));
     assert_eq!(of(40.0), Ok((14.0, 40.0 + OVER)), "lower than the shank");
+}
+
+/// A hole of `deep` at `(x, y)` in `setup`, from the top of its block at `top`.
+fn drilled_at(world: &World, h: &mut History, setup: &str, (x, y): (f64, f64), (top, deep): (f64, f64)) {
+    h.execute(world, ActivateSetup::new(world, Some(setup)).expect("activate"));
+    add_tool(world, h, "DR-0400");
+    let mut hole = one_hole();
+    if let OpParams::Drill { holes, clearance_z, .. } = &mut hole {
+        (holes[0].xy.x, holes[0].xy.y, holes[0].entry_z, holes[0].floor_z) = (x, y, top, top - deep);
+        *clearance_z = Height::fixed(150.0);
+    }
+    h.execute(world, CreateOperation::new(world, "Drill1", "DR-0400", SrcRef::Stock, hole).expect("drill"));
+    h.execute(world, GenerateOperation::new(world, "Drill1").expect("generates"));
+}
+
+/// The catalog probe in the narrow own block of `last`, beside a block of 75 that no
+/// operation cuts. `copied`: between the two is a setup with "Its own stock" whose
+/// block nobody edited.
+fn beside_a_block_with_no_cut(copied: bool) -> (World, History) {
+    let (world, mut h) = two(None, StockSource::Own);
+    off(&world, &mut h);
+    let mut last = "Setup2";
+    for (at, of) in [("Setup3", "Setup2"), ("Setup4", "Setup3")].into_iter().take(1 + usize::from(copied)) {
+        next(&world, &mut h, of, at, Some(StockSource::Own));
+        last = at;
+    }
+    let drilled = if copied { "Setup3" } else { "Setup2" };
+    for (setup, size) in [("Setup1", [120.0, 130.0, 75.0]), (drilled, [16.0, 120.0, 60.0]), (last, [16.0, 62.0, 8.0])] {
+        block(&world, &mut h, setup, size);
+    }
+    assert!(!copied || !camcraft_app::setup_stock::has_declared_stock(&world, Some("Setup2")), "nobody edited it");
+    drilled_at(&world, &mut h, drilled, (0.0, 45.0), (60.0, 4.0));
+    probe_in(&world, &mut h, last, 2);
+    (world, h)
+}
+
+/// The block of 75 stands from 8 out, and the shank reaches 10. A stock that nobody
+/// edited takes nothing of it away, and neither does the own block of the drilled
+/// setup, which no copy stands for: each of the two jobs is refused as with no raise.
+#[test]
+fn a_stock_between_takes_nothing_of_a_block_away() {
+    for copied in [true, false] {
+        let (world, mut h) = beside_a_block_with_no_cut(copied);
+        assert_eq!(path_of(&world, &mut h), Ok((8.0, 8.0 + OVER)), "copied {copied}");
+        let why = post_of(&world).expect_err("under the block of 60");
+        assert!(why.contains("ProbeWCS1: the first rapid (move 0)") && why.contains("under the stock top at Z60.000"), "{copied}: {why}");
+    }
+}
+
+/// A stock 1000 long is simulated in cells of 0.98. The own block is 19.2 wide, `x` off
+/// the middle, and the wall beside it is 0.4 in the reach of the shank, less than half
+/// a cell. Each place of the block in the cells gives the same answer.
+#[test]
+fn a_wall_less_than_half_a_cell_in_the_reach_keeps_the_clearance() {
+    assert_eq!(catalog_tool("PRB-0400").shank_d, 20.0);
+    let of = |wide: f64, x: f64| {
+        let (world, mut h) = two(None, StockSource::Own);
+        off(&world, &mut h);
+        block(&world, &mut h, "Setup1", [1000.0, 100.0, 60.0]);
+        h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+        let at = camcraft_app::schema::Location { pos: Point3::new(x, 0.0, 0.0), ..Default::default() };
+        h.execute(&world, SetStock::new(&world, StockShape::Box { dx: wide, dy: 40.0, dz: 15.0 }, at).expect("the own block"));
+        drilled_at(&world, &mut h, "Setup1", (400.0, 0.0), (60.0, 4.0));
+        probe_in(&world, &mut h, "Setup2", 2);
+        path_of(&world, &mut h)
+    };
+    for x in [0.0, 0.2, 0.4, 0.6, 0.8] {
+        assert_eq!(of(19.2, x), Ok((15.0, 15.0 + OVER)), "in the reach, {x} off");
+        assert_eq!(of(20.4, x), Ok((15.0, 60.0 + OVER)), "past the reach, {x} off");
+    }
+}
+
+/// A cancel in the read of the way ends the generation as a cancel. It is no answer
+/// "clear", and no answer "not clear".
+#[test]
+fn a_cancel_in_the_read_of_the_way_is_a_cancel() {
+    let (world, mut h) = in_a_well(20.0);
+    assert_eq!(path_of(&world, &mut h), Ok((20.0, 120.0 + OVER)));
+    let _flag = camcraft_motion::cancel::Scope::install(std::sync::Arc::new(true.into()));
+    let why = camcraft_app::commands::StagedGeneration::new(&world, "ProbeWCS1").err().map(|e| e.to_string());
+    assert!(why.as_deref().is_some_and(|w| w.contains("cancel")), "{why:?}");
 }

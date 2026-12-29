@@ -57,16 +57,22 @@ pub(in crate::operation) fn declared_hits_above_uncut(world: &World, setup: Opti
 /// (`room::clear_of`) and no block stands in the way down to the touch `at`
 /// ([`super::probe_way_down`]). `under` is how far under it the room is read, and
 /// `search` how far the probe goes.
-fn over_the_stock(world: &World, op_name: &str, (op, tool): (&Operation, &Tool), params: &OpParams, (at, under, search): ([f64; 3], f64, f64), asked: f64) -> f64 {
+///
+/// # Errors
+/// [`GenError::Cancelled`].
+fn over_the_stock(world: &World, op_name: &str, (op, tool): (&Operation, &Tool), params: &OpParams, (at, under, search): ([f64; 3], f64, f64), asked: f64) -> Result<f64, GenError> {
     let (setup, low) = (op.setup.as_deref(), at[2] - under);
     let held = super::probe_op::cycle_at(params, tool, asked).ok().and_then(|path| super::first_traverse_live::stock_over(world, op_name, op, &path));
     // The probe with the body that is mounted, as the room reads it.
     let body = || crate::model::find_by_name(world, &op.tool).and_then(|e| crate::tool_body::judged(world, &e, tool.clone()).ok()).map(|(t, _)| t);
-    let clear = |top: &f64| {
-        let way = Way { touch: Point3::new(at[0], at[1], at[2]), low: at[2] - search, start: top + OVER_STOCK };
-        body().is_some_and(|t| probe_way_down::is_clear(world, op_name, setup, &t, &way))
+    let over = match held.and_then(|top| body().map(|t| (top, t))) {
+        Some((top, t)) => {
+            let way = Way { touch: Point3::new(at[0], at[1], at[2]), low: at[2] - search, start: top + OVER_STOCK };
+            probe_way_down::is_clear(world, op_name, setup, &t, &way)?.then_some(top)
+        }
+        None => None,
     };
-    room::clear_of(asked, held.filter(clear), || room::room(world, op_name, setup, low))
+    Ok(room::clear_of(asked, over, || room::room(world, op_name, setup, low)))
 }
 
 /// Give the setup probe its target, and a clearance over the stock: at least 25 over
@@ -140,7 +146,7 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
             check_declared_at(cx, cy)?;
             let at = [cx, cy, top_z];
             *target = at;
-            *clearance = over_the_stock(world, op_name, (op, tool), params, (at, under, search), clearance.max(top_z + OVER_STOCK));
+            *clearance = over_the_stock(world, op_name, (op, tool), params, (at, under, search), clearance.max(top_z + OVER_STOCK))?;
             return Ok(judged);
         }
     }
@@ -156,6 +162,6 @@ pub(super) fn aim(world: &World, op_name: &str, setup: Option<&str>, (incoming, 
     }
     check_declared_at(at[0], at[1])?;
     *target = at;
-    *clearance = over_the_stock(world, op_name, (op, tool), params, (at, under, search), clearance.max(stock_top + OVER_STOCK));
+    *clearance = over_the_stock(world, op_name, (op, tool), params, (at, under, search), clearance.max(stock_top + OVER_STOCK))?;
     Ok(judged)
 }
