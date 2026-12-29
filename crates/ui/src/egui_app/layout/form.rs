@@ -58,7 +58,7 @@ pub fn prop_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> 
 /// row. Every control `add` draws is named by the label, as in `prop_row`.
 pub fn prop_row_wide<R>(ui: &mut Ui, label: &str, ctrl_w: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let w = (solidcraft_ui_kit::dimension(ui.available_width()) - label_gap() - ctrl_w).max(0.0);
-    kit_row::row(ui, label, w, None, add).0
+    kit_row::row(ui, label, w, None, |ui| super::card::several(ui, add)).0
 }
 
 /// A small result line under a [`prop_row_wide`] row, at the indent of its
@@ -81,7 +81,7 @@ pub fn prop_row_hint<R>(ui: &mut Ui, label: &str, help: &str, add: impl FnOnce(&
 /// a row that the search asked for scrolls into view, and its first
 /// control takes the focus.
 fn searched_row<R>(ui: &mut Ui, label: &str, tip: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let w = column(ui, CTRL_W);
+    let w = super::card::label_width(ui, label, column(ui, CTRL_W));
     let found = super::field_find::take(ui.ctx(), label);
     super::field_ring::want_focus(ui, found);
     let (out, control) = kit_row::row(ui, label, w, tip, add);
@@ -89,6 +89,7 @@ fn searched_row<R>(ui: &mut Ui, label: &str, tip: Option<&str>, add: impl FnOnce
     if found {
         ui.scroll_to_rect(control, Some(egui::Align::Center));
     }
+    super::field_mark::paint(ui, label, control);
     out
 }
 
@@ -119,7 +120,7 @@ pub(super) fn check_row_with(
 ) -> Response {
     let left = ui.cursor().left();
     let caption = ui.next_auto_id().with("camcraft.form.check_caption");
-    let w = column(ui, CTRL_W);
+    let w = super::card::label_width(ui, label, column(ui, CTRL_W));
     let (mut r, control) = kit_row::row(ui, label, w, None, |ui| draw_box(ui, v));
     // The caption toggles the box, as a check box's caption does. The kit
     // row names the box by the caption.
@@ -146,7 +147,7 @@ pub fn hint(ui: &mut Ui, help: &str) {
 /// may keep visible (e.g. what stands in when an entry cannot fit).
 pub fn consequence(ui: &mut Ui, text: &str) {
     ui.horizontal(|ui| {
-        let indent = column(ui, CTRL_W) + label_gap();
+        let indent = super::card::label_width(ui, "", column(ui, CTRL_W)) + label_gap();
         ui.add_space(indent);
         ui.add(Label::new(RichText::new(text).small().weak()).wrap());
     });
@@ -331,6 +332,9 @@ pub fn auto_value(
     seed: f64,
     edit: impl FnOnce(&mut Ui, &mut f64),
 ) -> bool {
+    if super::in_card(ui) {
+        return super::auto_row::card_value(ui, label, toggle, v, derived, seed, edit);
+    }
     let before = *v;
     prop_row(ui, label, |ui| {
         // The model's 0 is the Auto sentinel, and the keys "0", "0." and
@@ -354,39 +358,6 @@ pub fn auto_value(
                 ui.data_mut(|d| d.insert_temp(hold, true));
             } else {
                 ui.data_mut(|d| d.remove_temp::<bool>(hold));
-            }
-        }
-    });
-    *v != before
-}
-
-/// [`auto_value`] for a field the model keeps as an `Option`: `None` is
-/// the derived figure. Auto on writes `None`; off seeds `Some(seed)` for
-/// `edit` to draw. Returns whether the value moved this frame.
-pub fn auto_opt(
-    ui: &mut Ui,
-    label: &str,
-    toggle: &str,
-    v: &mut Option<f64>,
-    derived: &str,
-    seed: f64,
-    edit: impl FnOnce(&mut Ui, &mut f64),
-) -> bool {
-    let before = *v;
-    prop_row(ui, label, |ui| {
-        let mut auto = v.is_none();
-        let toggle_box = ui.checkbox(&mut auto, toggle);
-        if auto {
-            // #6443: on Auto the toggle is the row's only control.
-            super::field_ring::claim_focus(ui, toggle_box.id);
-        }
-        if toggle_box.changed() {
-            *v = if auto { None } else { Some(seed) };
-        }
-        match v {
-            Some(x) => edit(ui, x),
-            None => {
-                ui.add_enabled(false, Label::new(RichText::new(derived).weak()));
             }
         }
     });

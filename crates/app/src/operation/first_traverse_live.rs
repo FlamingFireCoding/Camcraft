@@ -19,7 +19,7 @@ use super::first_traverse::{
     rotaries_of, turned_axis,
 };
 use super::tilted_top::{exact_stock, tilted_stock_top};
-use super::{OpFrame, OpParams, Operation, SrcRef};
+use super::{OpFrame, OpParams, Operation, SrcRef}; #[path = "first_traverse_member.rs"] mod member; use member::merged; pub(super) use member::low_over;
 
 /// Live first-traverse clearance verdicts for one generated operation
 /// against the setup's current workholding and geometry (#5769).
@@ -31,17 +31,17 @@ use super::{OpFrame, OpParams, Operation, SrcRef};
 /// the caller posts through a given script: the rotary order and the entry
 /// order of the first traverse (`first_traverse_entry`) are then that
 /// script's, not the mount's (`None`: the setup's mounted post).
-fn live_warnings(
+fn live_over(
     world: &World,
     op_name: &str,
     op: &Operation,
     path: &Toolpath,
-    script: Option<&str>,
+    script: Option<&str>, standing: impl FnOnce() -> Vec<crate::geometry::Point3>,
 ) -> Option<Live> {
     if path.moves.is_empty() {
         return Some(Live::default());
     }
-    let tool = model::find_by_name(world, &op.tool).and_then(|t| model::tool_of(world, &t))?;
+    let tool = model::find_by_name(world, &op.tool).and_then(|t| model::tool_of(world, &t)).map(|t| super::planned_tool(t, &op.params))?;
     let lathe_tool = matches!(
         tool.kind,
         crate::tools::ToolKind::Turning
@@ -74,6 +74,7 @@ fn live_warnings(
         stock_facets = Some(facets);
         stock_aabb = Some(aabb);
     }
+    let standing = standing(); // #9164
     let stock_top = match frame.as_ref() {
         Some(f) => {
             let is_stock = matches!(op.src, SrcRef::Stock);
@@ -82,7 +83,9 @@ fn live_warnings(
             tilted_stock_top(f, stock_aabb, own, is_stock && stock_facets.is_none(), &material.facets)
         }
         None => material.top.max(stock_aabb.map(|(_, b)| b.z).unwrap_or(f64::NEG_INFINITY)),
-    };
+    }.max(standing.iter().map(|&p| frame.as_ref().map_or(p.z, |f| f.z_local(p))).fold(f64::NEG_INFINITY, f64::max));
+    let round = super::round_top::declared(world, setup, stock_facets.as_deref(), &op.src, &material.facets); // #9400
+    let stock_top = super::round_top::over_in(stock_top, round, frame.as_ref());
     let (names, fixtures): (Vec<String>, Vec<FixtureBox>) =
         crate::fixture::named_boxes_for(world, setup).into_iter().unzip();
     let workholding = crate::fixture::workholding_for(world, setup);
@@ -111,7 +114,7 @@ fn live_warnings(
         super::first_traverse_posed::turn_of_chain(world, setup, &op.params, mill_order, rots, wcs_origin).ok()?
     };
     let rides = if turned_axis.is_some() || posed_turn.is_some() {
-        rides_of(stock_facets.as_deref(), stock_aabb, &material.facets)
+        super::round_top::ride(rides_of(stock_facets.as_deref(), stock_aabb, &material.facets), round).into_iter().chain(standing.iter().copied()).collect()
     } else {
         Vec::new()
     };
@@ -173,6 +176,7 @@ fn live_warnings(
         rotaries: rots,
     };
     super::first_traverse_posed::judge(judged_path, &op.params, frame.as_ref(), &posed, &mut warns);
+    super::on_standing_top::judge(judged_path, &op.params, mill, frame.as_ref(), (&over, &posed), (&standing, &super::carried_top::Carried { world, op_name, setup, tool_r: tool.diameter * 0.5 }), &mut warns); // #9272, #9330
     Some(Live { warns, table_unjudged })
 }
 
@@ -198,22 +202,14 @@ struct Merged {
     held: Option<(Vec<Warning>, String)>,
 }
 
-/// The live read of [`traverse_merged`], and the rotary law on the chain
-/// that is mounted now (#7667, [`super::rotary_live`]).
-fn merged(world: &World, op_name: &str, op: &Operation, path: &Toolpath, cached: &[Warning], script: Option<&str>) -> Merged {
-    let mut m = traverse_merged(world, op_name, op, path, cached, script);
-    super::rotary_live::add(world, op_name, op, path, &mut m.warnings);
-    m
-}
-
 /// Drops the cached `FirstTraverseLow` / `FirstTraverseUnderTable`
 /// verdicts when the live read completes, and merges the live verdicts in.
 /// A live read that cannot judge the machine table proves nothing about
 /// it: the cached table verdicts then stand ([`of_table`]), so a refusal
 /// never clears on a machine that states less. An incomplete live read
 /// keeps `cached` unchanged.
-fn traverse_merged(world: &World, op_name: &str, op: &Operation, path: &Toolpath, cached: &[Warning], script: Option<&str>) -> Merged {
-    let Some(live) = live_warnings(world, op_name, op, path, script) else {
+fn merge(live: Option<Live>, cached: &[Warning]) -> Merged {
+    let Some(live) = live else {
         return Merged { warnings: cached.to_vec(), held: None };
     };
     let unjudged = live.table_unjudged.is_some();
@@ -272,8 +268,16 @@ pub fn post_warnings(
         .iter()
         .filter(|w| w.blocks_post())
         .map(|w| match &m.held {
+            // A kept refusal names its own generation's moves (#7469).
             Some((kept, note)) if kept.contains(w) => post_warning(op_name, format!("{op_name}: {w} - this refusal is kept from the last generation, because it cannot be judged again: {note}"), w),
-            _ => post_warning(op_name, format!("{op_name}: {w}"), w),
+            // #8351: a rapid held for main's walk names main's rapid, not this one.
+            _ => match *w {
+                Warning::RapidInStock { at } => match super::kept_note(path, at) {
+                    Some(n) => post_warning(op_name, format!("{op_name}: {n}"), w),
+                    None => post_warning(op_name, format!("{op_name}: {w}"), w),
+                },
+                _ => post_warning(op_name, format!("{op_name}: {w}{}", super::plunge_text::plunge_named(w, op, path)), w),
+            },
         })
         .collect()
 }
@@ -326,7 +330,7 @@ fn observe_rev<T: flecs_ecs::prelude::ComponentId + flecs_ecs::core::DataCompone
         });
 }
 
-fn cache_of(world: &World) -> crate::schema::FirstTraverseCache {
+pub(super) fn cache_of(world: &World) -> crate::schema::FirstTraverseCache {
     use flecs_ecs::core::WorldGet;
     if let Some(cache) = world.try_get::<&crate::schema::FirstTraverseCache>(Clone::clone) {
         return cache;
@@ -348,10 +352,13 @@ fn cache_of(world: &World) -> crate::schema::FirstTraverseCache {
     observe_rev::<crate::schema::ToolDef>(world, rev);
     observe_rev::<crate::schema::Operation>(world, rev);
     observe_rev::<crate::schema::Toolpath>(world, rev);
+    display_revision_inputs::observe(world, rev);
     cache
 }
 
-pub(super) fn cache_revision(world: &World) -> u64 {
+/// World-input revision for derived display reads. The post still judges fresh.
+#[must_use]
+pub fn cache_revision(world: &World) -> u64 {
     use flecs_ecs::core::WorldGet;
     use std::sync::atomic::Ordering;
 
@@ -362,6 +369,9 @@ pub(super) fn cache_revision(world: &World) -> u64 {
 
 /// Revision-keyed cached [`entity_warnings`] for UI state and banners (#5886).
 /// Unchanged frames hit the cache without cloning meshes or re-evaluating `OpFrame::material_of`.
+/// The key also carries the digest of the mounted post script (#8490): the
+/// axis-top trust reads that text, and an edit outside the app moves no
+/// observed component, revision included.
 #[must_use]
 pub fn entity_warnings_cached(world: &World, entity: &Entity) -> std::sync::Arc<Vec<Warning>> {
     use flecs_ecs::core::EntityViewGet;
@@ -371,7 +381,8 @@ pub fn entity_warnings_cached(world: &World, entity: &Entity) -> std::sync::Arc<
         .entity_view(world)
         .try_get::<&crate::schema::Toolpath>(|tp| tp.path_sig())
         .unwrap_or(0);
-    let key = (entity.0, sig);
+    let setup = entity.entity_view(world).try_get::<&crate::schema::Operation>(|o| o.setup.clone()).flatten();
+    let key = (entity.0, sig, super::first_traverse_entry::mounted_script_digest(world, setup.as_deref()));
     {
         let slots = match cache.slots.lock() {
             Ok(g) => g,
@@ -395,3 +406,6 @@ pub fn entity_warnings_cached(world: &World, entity: &Entity) -> std::sync::Arc<
     slots.1.insert(key, std::sync::Arc::clone(&computed));
     computed
 }
+
+#[path = "display_revision_inputs.rs"]
+mod display_revision_inputs;

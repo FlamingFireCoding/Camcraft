@@ -8,6 +8,7 @@ use super::*;
 
 /// One operation of the program, resolved for the sim: its cached
 /// moves and the atom its tool sweeps.
+#[derive(Clone)]
 pub(crate) struct Planned {
     /// The operation's name - the sim timeline's key for it.
     pub name: String,
@@ -64,6 +65,7 @@ pub(crate) struct Planned {
 }
 
 /// An undercut op's cut, for the field eye ([`Planned::undercut`]).
+#[derive(Clone)]
 pub(crate) struct UndercutPlan {
     pub cutter: camcraft_tools::undercut::Undercut,
     /// The neck's length above the head, mm.
@@ -118,6 +120,16 @@ pub(crate) fn plan_program(world: &flecs_ecs::prelude::World) -> Result<Vec<Plan
     plan_ops(world, &crate::posting::program_ops(world)?)
 }
 
+/// [`plan_program`] without the operations that a pattern folder cuts at its
+/// other copies only (#9101): what a setup takes over still has that material.
+/// The verdict keeps them in its plan, because it judges their gouges.
+pub(crate) fn plan_left_standing(world: &flecs_ecs::prelude::World) -> Result<Vec<Planned>, String> {
+    let off = crate::pattern_folder::off_their_place(world, None);
+    let mut planned = plan_program(world)?;
+    planned.retain(|p| !off.contains(&p.name));
+    Ok(planned)
+}
+
 /// The playback's plan (#2280): [`plan_program`] up to the first op
 /// with no toolpath, and that op and every op after it, in program
 /// order (empty when every op has a toolpath). The verdict and the
@@ -127,6 +139,33 @@ pub(crate) fn plan_program_until_ungenerated(
 ) -> Result<(Vec<Planned>, crate::posting::OpList), String> {
     let (ops, rest) = crate::posting::program_ops_until_ungenerated(world)?;
     Ok((plan_ops(world, &ops)?, rest))
+}
+
+/// The tools that the plan leaves out: they carve nothing in the column model.
+fn left_out(kind: crate::tools::ToolKind) -> bool {
+    matches!(kind, crate::tools::ToolKind::Probe | crate::tools::ToolKind::Torch | crate::tools::ToolKind::Wire)
+}
+
+/// What becomes of the material that an operation cuts, by the tests of [`plan_ops`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cut {
+    /// The simulation cuts it.
+    Counted,
+    /// It cuts nothing (a touch probe).
+    Nothing,
+    /// It cuts, and the simulation leaves that out (a wire, a torch, a jet).
+    NotCounted,
+}
+
+pub(crate) fn cut_of(world: &flecs_ecs::prelude::World, op: &crate::schema::Operation) -> Cut {
+    if wire::skips(op) || waterjet::skips(op) {
+        return Cut::NotCounted;
+    }
+    match crate::model::find_by_name(world, &op.tool).and_then(|t| crate::model::tool_of(world, &t)).map(|t| t.kind) {
+        Some(crate::tools::ToolKind::Probe) => Cut::Nothing,
+        Some(kind) if left_out(kind) => Cut::NotCounted,
+        _ => Cut::Counted,
+    }
 }
 
 pub(crate) fn plan_ops(world: &flecs_ecs::prelude::World, ops: &[(String, flecs_ecs::prelude::Entity)]) -> Result<Vec<Planned>, String> {
@@ -174,7 +213,7 @@ pub(crate) fn plan_ops(world: &flecs_ecs::prelude::World, ops: &[(String, flecs_
         // order, kerf crossings, the through-cut) are #672's laws, and
         // the generator certified that no lit move's kerf reaches the
         // part - so the torch carves nothing here, said not silenced.
-        if matches!(tool.kind, crate::tools::ToolKind::Probe | crate::tools::ToolKind::Torch | crate::tools::ToolKind::Wire) {
+        if left_out(tool.kind) {
             continue;
         }
         let cache = model::toolpath_of(world, e)
@@ -346,6 +385,10 @@ pub(crate) fn pilot_pass(face: &mut Planned, pr: f64, len: f64) -> Planned {
         insert_bores: Vec::new(),
     }
 }
+
+#[path = "stock_sim_plan_placed.rs"]
+mod placed;
+pub(crate) use placed::{active_folder_of, plan_placed_ops, MOST_PLACED_COPIES, MOST_PLACED_MOVES};
 
 #[cfg(test)]
 #[path = "stock_sim_plan_tests.rs"]

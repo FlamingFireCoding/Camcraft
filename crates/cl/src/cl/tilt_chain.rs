@@ -197,8 +197,7 @@ fn principal(a: f64, b: f64) -> [f64; 2] {
 }
 
 /// The tool axis of the joints [A, B] on the chain Rx(A)·Ry(B)·Z.
-#[must_use]
-pub fn chain_axis(j: [f64; 2]) -> [f64; 3] {
+#[must_use] pub fn chain_axis(j: [f64; 2]) -> [f64; 3] {
     let (sa, ca) = j[0].to_radians().sin_cos();
     let (sb, cb) = j[1].to_radians().sin_cos();
     [sb, -sa * cb, ca * cb]
@@ -294,10 +293,7 @@ impl Chain {
     }
 
     /// The nest of the pair ([`tilt_nest`]); None without the pair.
-    #[must_use]
-    pub fn nest(&self) -> Option<TiltNest> {
-        self.pair.as_ref().map(|(a, b)| tilt_nest(a, b))
-    }
+    #[must_use] pub fn nest(&self) -> Option<TiltNest> { self.pair.as_ref().map(|(a, b)| tilt_nest(a, b)) }
 
     /// The refusal of joints that leave a tilt rotary's travel, in the
     /// post's words. None on a machine without the pair.

@@ -36,6 +36,11 @@ pub(super) fn cutting_group(ui: &mut Ui, state: &mut State, name: &str) {
 }
 
 fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
+    // The rows show the tool and the speed of the page; what is not applied
+    // yet holds the suggestion back.
+    let dirty = state.has_page_edits();
+    let shown = state.drafted_operation(name, op.clone());
+    let op = &shown;
     let u = state.units();
     // #8143: the material is the setup's, read only. The Stock page states it
     // (the document's material speaks where the stock states none).
@@ -44,10 +49,8 @@ fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::O
         list_row_wrapped(ui, line)
     });
     if button_enabled(ui, true, "Open Stock page").on_hover_text("state the workpiece material on this setup's stock").clicked() {
-        match camcraft_app::setup::effective(&state.world, op.setup.as_deref()) {
-            Some(s) => super::browser_pane::click(state, super::browser_tree::Leaf::Stock(s)),
-            None => crate::actions::target(state, crate::state::UiTarget::Stock),
-        }
+        let of = camcraft_app::setup::effective(&state.world, op.setup.as_deref()).unwrap_or_default();
+        state.show_in(&of, crate::state::UiTarget::Stock);
     }
 
     // The op's tool: edge material and flutes, edited through ChangeTool
@@ -99,7 +102,11 @@ fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::O
     }
 
     // The suggestion readout, then the one explicit Apply.
-    match cutting::suggest(&state.world, name) {
+    // The table speaks for the operation as the document has it: with edits on
+    // the page (another tool, another diameter) its numbers would be those of the
+    // tool that the page no longer shows.
+    let suggestion = if dirty { Err("the page has edits that are not applied: apply or revert them first".to_owned()) } else { cutting::suggest(&state.world, name) };
+    match suggestion {
         Err(why) => {
             list_row(ui, egui::RichText::new(format!("No suggestion: {why}")).weak());
         }
@@ -155,7 +162,6 @@ fn body(ui: &mut Ui, state: &mut State, name: &str, op: &camcraft_app::schema::O
             for n in &s.notes {
                 hint(ui, n);
             }
-            let dirty = op.params != state.op_ui.params || op.area != state.op_ui.area;
             let same = data_same && (feed_now - s.feed).abs() < 1e-9 && (rpm_now - s.rpm).abs() < 1e-9;
             let why = if dirty {
                 Some("apply or revert the page's own edits first - a suggestion never overwrites typing")
@@ -211,14 +217,19 @@ fn op_chip_load_rows(ui: &mut Ui, state: &mut State, tool: &camcraft_app::tools:
             }
         });
     }
-    if let Some(plunge_mut) = plunge_feed_mut(&mut state.op_ui.params) {
+    // A tap feeds at its pitch: a feed per tooth would write a feed that does
+    // not post.
+    let taps = super::holes_page::says::tap_feed(state).is_some();
+    let mut typed = None;
+    if let Some(plunge_mut) = plunge_feed_mut(&mut state.op_ui.params).filter(|_| !taps) {
         let pfz = recipes_fill::feed_per_tooth(*plunge_mut, tool.rpm, tool.flutes).unwrap_or_default();
         let line = if let Some(why) = refusal {
             why.to_owned()
         } else {
             format!("{} per tooth (edits plunge feed)", recipes_derived::fz_text(pfz, u))
         };
-        prop_row(ui, "Plunge fz", |ui| {
+        let was = *plunge_mut;
+        let again = super::fields::numeric::typed_in(ui, |ui| prop_row(ui, "Plunge fz", |ui| {
             if let Some(v) = recipes_speeds::field(
                 ui,
                 recipes_speeds::fz_display(pfz, u),
@@ -232,7 +243,12 @@ fn op_chip_load_rows(ui: &mut Ui, state: &mut State, tool: &camcraft_app::tools:
             {
                 *plunge_mut = f;
             }
-        });
+        }));
+        typed = (again || was.to_bits() != plunge_mut.to_bits()).then_some(*plunge_mut);
+    }
+    // A drill has one feed (`holes_page::says::feed_row`).
+    if let (Some(f), camcraft_app::operation::OpParams::Drill { feed, .. }) = (typed, &mut state.op_ui.params) {
+        *feed = f;
     }
 }
 

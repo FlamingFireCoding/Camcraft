@@ -253,10 +253,10 @@ impl Field {
     /// radial depth on the rays it crosses (beside a wall that can
     /// over-read; between rays it can miss). The read rides the walk of
     /// the cells, in its order; the carve does not change.
-    pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, fl: f64, allow: f64) -> bool {
+    pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, (fl, pilot): (f64, f64), allow: f64) -> bool {
         let mut per: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
         let mut gouge = false;
-        let pieces: Vec<Shape> = shapes(atoms, tip, a, fl).into_iter().filter(|(_, flute, carve)| *flute && *carve).map(|(s, ..)| s).collect();
+        let pieces: Vec<Shape> = shapes(atoms, tip, a, fl, pilot).into_iter().filter(|(_, flute, carve)| *flute && *carve).map(|(s, ..)| s).collect();
         let low = pieces.iter().map(|s| s.foot(a)).fold(f64::INFINITY, f64::min);
         for s in &pieces {
             let inner = s.shrunk(allow, s.foot(a) <= low + 1e-9);
@@ -304,12 +304,12 @@ impl Field {
     /// inside it, and, where the part was touched, the same read on the
     /// part's own surface `P`. The part-hit stop can cut a worse cell
     /// off; the stock readings are exact.
-    pub(super) fn check(&self, atoms: &[Atom], tip: Point3, a: V3, from_z: f64, allow: f64) -> Option<Hit> {
+    pub(super) fn check(&self, atoms: &[Atom], tip: Point3, a: V3, from_z: f64, pilot: f64, allow: f64) -> Option<Hit> {
         let mut part = false;
         let mut convicted = false;
         let mut worst: Option<Spot> = None;
         let mut worst_part: Option<Spot> = None;
-        for (s, flute, _) in shapes(atoms, tip, a, from_z.max(1e-12)) {
+        for (s, flute, _) in shapes(atoms, tip, a, from_z.max(1e-12), pilot) {
             if from_z > 0.0 && flute {
                 continue; // a cut's flute is the cut itself
             }

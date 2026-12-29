@@ -44,7 +44,7 @@ const SAME_POSE: f64 = 1e-9;
 /// (radians) on the angle between `am` and ANY pose the interval
 /// holds - never under the end poses' own angles.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Interval {
+pub(crate) struct Interval {
     pub p0: Point3,
     pub p1: Point3,
     pub pm: Point3,
@@ -55,13 +55,13 @@ pub(super) struct Interval {
 }
 
 /// A move's pose as stated: an axis, or `None` for the upright.
-pub(super) type Pose = Option<[f64; 3]>;
+pub(crate) type Pose = Option<[f64; 3]>;
 
 /// The (from, to) pose of every move by the modal rule: the first
 /// move starts on its own stated pose; every move starts on the pose
 /// held coming in and ends on the one it states, or keeps the held
 /// one when it states nothing. `None` is the upright.
-pub(super) fn poses(path: &Toolpath) -> Vec<(Pose, Pose)> {
+pub(crate) fn poses(path: &Toolpath) -> Vec<(Pose, Pose)> {
     let mut held: Option<[f64; 3]> = path.moves.first().and_then(|m| m.axis);
     path.moves
         .iter()
@@ -90,13 +90,21 @@ pub(super) fn change(from: Pose, to: Pose) -> Option<([f64; 3], [f64; 3])> {
 /// Empty when the move is nowhere (non-finite) - a caller that must
 /// fail closed reads the move's endpoints itself.
 pub(super) fn intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
-    walk(m, a, b, reach, chord_tol, true, false)
+    walk(m, a, b, reach, chord_tol, Cut::Travel, false)
+}
+
+/// [`intervals`] cut by the travel of the letters ([`letter_rate`]) and not by
+/// the straight angle between the poses: a turn in two letters is longer than
+/// that angle, and it is not even. No interval then has more than [`STEP`] of
+/// travel at the stack's far end, but for a piece at its [`MAX_STEPS`].
+pub(super) fn even_intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, a, b, reach, chord_tol, Cut::Letters, false)
 }
 
 /// [`intervals`] on the [`short_letters`]: only for a move whose turn
 /// the machine posts about X the short way (the caller proves it).
 pub(super) fn intervals_short_way(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
-    walk(m, a, b, reach, chord_tol, true, true)
+    walk(m, a, b, reach, chord_tol, Cut::Travel, true)
 }
 
 /// [`intervals`] cut by the pose's turn alone - [`STEP`] of travel at
@@ -104,11 +112,22 @@ pub(super) fn intervals_short_way(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64
 /// a law that sweeps the tip segment exactly (the fixture mesh law,
 /// #339 slice 3) and needs the intervals only to bound the swing. A
 /// constant pose is one interval per chord piece.
-pub(super) fn turn_intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
-    walk(m, a, b, reach, chord_tol, false, false)
+pub(crate) fn turn_intervals(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64) -> Vec<Interval> {
+    walk(m, a, b, reach, chord_tol, Cut::Turn, false)
 }
 
-fn walk(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64, by_travel: bool, short: bool) -> Vec<Interval> {
+/// The travel at the stack's far end that a piece is cut by.
+#[derive(Clone, Copy)]
+enum Cut {
+    /// The tip's run and the angle between the piece's end poses.
+    Travel,
+    /// That angle alone.
+    Turn,
+    /// The tip's run and the letters' whole sweep.
+    Letters,
+}
+
+fn walk(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64, cut: Cut, short: bool) -> Vec<Interval> {
     if !(m.from.is_finite() && m.to.is_finite()) {
         return Vec::new();
     }
@@ -129,7 +148,11 @@ fn walk(m: &Move, a: [f64; 3], b: [f64; 3], reach: f64, chord_tol: f64, by_trave
         let len = dist(*pa, *pb);
         let frac = |s: f64| if total > 0.0 { (done + len * s) / total } else { s };
         let turn = angle(pose(la, lb, frac(0.0)), pose(la, lb, frac(1.0)));
-        let span = if by_travel { len + reach * turn } else { reach * turn };
+        let span = match cut {
+            Cut::Travel => len + reach * turn,
+            Cut::Turn => reach * turn,
+            Cut::Letters => len + reach * rate * (frac(1.0) - frac(0.0)),
+        };
         let n = if span.is_finite() { ((span / STEP).ceil() as usize).clamp(1, MAX_STEPS) } else { 1 };
         for j in 0..n {
             let (t0, t1) = (j as f64 / n as f64, (j + 1) as f64 / n as f64);

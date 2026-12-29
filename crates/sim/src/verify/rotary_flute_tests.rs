@@ -13,7 +13,7 @@ use crate::cl::{angles_to_axis, Move};
 /// A 6 mm ball on a 3 mm flute under a 10 mm shank: the shank's bottom
 /// stands 3 mm above the tip, wider than the cut.
 fn cutter() -> Cutter {
-    Cutter { radius: 3.0, corner_r: 3.0, tip_angle: 0.0, flute_len: 3.0, shank_radius: 5.0, shank_len: 20.0, holder_radius: 5.0, holder_len: 5.0, body: None, neck: None, undercut: None, pilot: None }
+    Cutter { radius: 3.0, corner_r: 3.0, tip_angle: 0.0, flute_len: 3.0, shank_radius: 5.0, shank_len: 20.0, holder_radius: 5.0, holder_len: 5.0, body: None, neck: None, undercut: None, pilot: None, outline: None }
 }
 
 /// A square bar along world X from -45 to 45: four flats `h` off the

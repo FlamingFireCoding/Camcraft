@@ -24,19 +24,23 @@ use crate::stock_sim::Columns;
 /// cell whose height is not a number, leaves the conviction standing -
 /// an unknown prior is the raw stock. Lateral rapids keep every
 /// conviction: only the vertical dive's verdict is re-read here.
+///
+/// #9581: a column counts here only where its centre is under the disc, so a
+/// contact thinner than half a cell reads as air. This read holds no post:
+/// generation reads [`super::acquit_dives_by_proof`].
 pub fn acquit_by_prior(path: &Toolpath, prior: &Columns<'_>, tool_r: f64, z_tol: f64, warns: &mut Vec<Warning>) {
+    acquit_dives_under(path, z_tol, warns, |_, q, tip| prior_surface(prior, q, tool_r).is_some_and(|top| tip >= top - z_tol));
+}
+
+/// `warns` without each vertical rapid down that `clear` clears, given its move,
+/// its point and the height that its tip goes to.
+pub(super) fn acquit_dives_under(path: &Toolpath, z_tol: f64, warns: &mut Vec<Warning>, clear: impl Fn(usize, Point2, f64) -> bool) {
     warns.retain(|w| {
         let Warning::RapidInStock { at } = *w else { return true };
         let Some(m) = path.moves.get(at) else { return true };
         let (dx, dy) = (m.to.x - m.from.x, m.to.y - m.from.y);
         let vertical_down = m.kind == MoveKind::Rapid && dx * dx + dy * dy <= z_tol * z_tol && m.to.z < m.from.z;
-        if !vertical_down {
-            return true;
-        }
-        match prior_surface(prior, Point2::new(m.to.x, m.to.y), tool_r) {
-            Some(top) => m.to.z < top - z_tol,
-            None => true,
-        }
+        !(vertical_down && clear(at, Point2::new(m.to.x, m.to.y), m.to.z))
     });
 }
 
@@ -194,17 +198,23 @@ pub(super) fn acquit_reach_by_prior(
             || rest.as_ref().is_some_and(|rest| {
                 let top = |q: Point2| {
                     let own = rest.surface_before(q, at);
-                    let ahead = match prior_surface(prior, q, 0.0) {
-                        None if past_the_stock(prior, q, 0.0) => Some(f64::NEG_INFINITY),
-                        None => prior_surface(prior, q, prior.cell()),
-                        t => t,
-                    };
-                    ahead.map_or(own, |t| own.min(t))
+                    column_ahead(prior, q).map_or(own, |t| own.min(t))
                 };
                 super::kerf_reach::buried(m, cx, &kerf, (chord_tol, kerf_step), &top, &|q| rest.in_stock(q))
                     || rest.failed_slice().is_some()
             })
     });
+}
+
+/// The program ahead's top at the point `q`: air past its columns, the
+/// boundary column at its rim, `None` where it cannot be read. Read by
+/// law (c4)'s re-read and by law (c5) ([`super::wide_reach`]).
+pub(super) fn column_ahead(prior: &Columns<'_>, q: Point2) -> Option<f64> {
+    match prior_surface(prior, q, 0.0) {
+        None if past_the_stock(prior, q, 0.0) => Some(f64::NEG_INFINITY),
+        None => prior_surface(prior, q, prior.cell()),
+        t => t,
+    }
 }
 
 /// Whether the disc (q, r) stands wholly past the prior's columns: q's
@@ -216,7 +226,7 @@ pub(super) fn acquit_reach_by_prior(
 /// boundary cell short of its centre is not past the stock, and the
 /// acquittal reads that cell instead. Input that is not a number is not
 /// air either: `false`, the conviction's side.
-fn past_the_stock(dex: &Columns<'_>, q: Point2, r: f64) -> bool {
+pub(super) fn past_the_stock(dex: &Columns<'_>, q: Point2, r: f64) -> bool {
     let cell = dex.cell();
     if !(r.is_finite() && r >= 0.0 && cell > 0.0 && q.x.is_finite() && q.y.is_finite()) {
         return false;
@@ -354,11 +364,17 @@ fn visit_disc_columns(
 
 /// Like [`prior_surface`], but reads retained continuous carried spans on a
 /// column grid when available so an undercut air gap or cut-through overhang
-/// is seen as air rather than a single column top (#5622). Falls back to
-/// [`prior_surface`] (fail-closed) when no finite continuous history is
-/// present or an exact ray exceeds its budget.
+/// is seen as air rather than a single column top (#5622). A record-free
+/// prior of a laid bar reads its tiles against the bar's analytic floor, so
+/// a through hole is air and not a phantom cone top below the underside
+/// (#8703). Falls back to [`prior_surface`] (fail-closed) when no finite
+/// continuous history is present, an exact ray exceeds its budget, or the
+/// grid is not a laid cylinder.
 pub fn prior_material_top(dex: &Columns<'_>, q: Point2, r: f64, z_slack: f64) -> Option<f64> {
     if let Some(Ok(top)) = dex.grid().and_then(|g| g.carried_top_in_disk(q, r, z_slack)) {
+        return top;
+    }
+    if let Some(top) = dex.grid().and_then(|g| g.record_free_top_in_disk(q, r)) {
         return top;
     }
     prior_surface(dex, q, r)
@@ -371,3 +387,7 @@ mod tests;
 #[cfg(test)]
 #[path = "prior_plunge_tests.rs"]
 mod plunge_tests;
+
+#[cfg(test)]
+#[path = "prior_record_free_tests.rs"]
+mod record_free_tests;

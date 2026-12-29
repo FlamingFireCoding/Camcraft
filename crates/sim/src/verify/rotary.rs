@@ -143,6 +143,7 @@ pub fn rotary_hits_on(
         return unjudged(first_cut, EnvelopeUnjudgedWhy::Unjudgeable);
     }
     let fl = cutter.flute_len;
+    let pilot = cutter.pilot_band();
     let mut out = Vec::new();
     let mut at = path.moves.first().map_or(Point3::ZERO, |m| m.from);
     // The first move starts on its own pose - the path holds
@@ -155,7 +156,7 @@ pub fn rotary_hits_on(
             continue; // the NonFinite law owns it
         }
         let ways = track.step(m);
-        let run = Run { atoms: &atoms, from: if i == 0 { m.from } else { at }, to: m.to, air: m.kind == MoveKind::Rapid, whole: i == 0, fl, law };
+        let run = Run { atoms: &atoms, from: if i == 0 { m.from } else { at }, to: m.to, air: m.kind == MoveKind::Rapid, whole: i == 0, fl, pilot, law };
         // Another arc that the post may turn is judged on a copy: only the
         // first one takes standing material away (#7667).
         let others: Vec<Read> = ways.also.iter().map(|w| run.read(&mut f.clone(), w)).collect();
@@ -211,6 +212,8 @@ struct Run<'a> {
     /// Sample the start too (the path's first move).
     whole: bool,
     fl: f64,
+    /// Top of the steel at the tip that does not cut (#3370).
+    pilot: f64,
     law: &'a RotaryLaw,
 }
 
@@ -225,9 +228,9 @@ impl Run<'_> {
             let s = k as f64 / n as f64;
             let (tip, a) = (lerp(self.from, self.to, s), swing.axis(s));
             if !self.air {
-                r.gouge |= f.carve(self.atoms, tip, a, fl, law.flute_allow);
+                r.gouge |= f.carve(self.atoms, tip, a, (fl, self.pilot), law.flute_allow);
             }
-            if let Some(h) = f.check(self.atoms, tip, a, fl, allow) {
+            if let Some(h) = f.check(self.atoms, tip, a, fl, self.pilot, allow) {
                 r.hit = Some(r.hit.map_or(h, |prev| prev.join(h)));
             }
         }
@@ -235,7 +238,7 @@ impl Run<'_> {
             for &s in &GRID_PATH {
                 for &t in &TURN_FRACS {
                     let (tip, a) = (lerp(self.from, self.to, s), swing.axis(t));
-                    if let Some(h) = f.check(self.atoms, tip, a, fl, allow) {
+                    if let Some(h) = f.check(self.atoms, tip, a, fl, self.pilot, allow) {
                         r.swept = Some(r.swept.unwrap_or(false) || h.part);
                     }
                 }

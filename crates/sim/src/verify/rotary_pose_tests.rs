@@ -13,7 +13,7 @@ use crate::cl::{axis_to_angles, Move};
 
 /// A 6 mm ball with `flute` mm of flute under a 6 mm shank.
 fn tool(flute: f64) -> Cutter {
-    Cutter { radius: 3.0, corner_r: 3.0, tip_angle: 0.0, flute_len: flute, shank_radius: 3.0, shank_len: 20.0, holder_radius: 3.0, holder_len: 5.0, body: None, neck: None, undercut: None, pilot: None }
+    Cutter { radius: 3.0, corner_r: 3.0, tip_angle: 0.0, flute_len: flute, shank_radius: 3.0, shank_len: 20.0, holder_radius: 3.0, holder_len: 5.0, body: None, neck: None, undercut: None, pilot: None, outline: None }
 }
 
 /// The side of a round bar of radius `r` along world X from `x0` to

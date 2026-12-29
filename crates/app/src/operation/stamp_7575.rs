@@ -11,7 +11,7 @@ use std::hash::Hasher;
 use super::OpParams;
 
 /// Write the #7575 salt for a rotary kind.
-pub(super) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
+pub(in crate::operation) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if super::rotary_law::rotary_tolerance(params).is_none() || skip_salt() {
         return;
     }

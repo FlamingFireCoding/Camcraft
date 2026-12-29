@@ -49,7 +49,7 @@ fn collect(world: &World, setup: Option<&str>, min_r: f64, ahead: &[Ahead], veri
                 #[cfg(test)]
                 super::record_move_copies(moves.len());
                 if !moves.is_empty() {
-                    cap_runs.push(Run { cutter, moves });
+                    cap_runs.push(Run { cutter, moves: moves.into() });
                 }
             }
         });
@@ -72,6 +72,10 @@ fn collect(world: &World, setup: Option<&str>, min_r: f64, ahead: &[Ahead], veri
         if dex.cell.to_bits() != cell.to_bits() || !dex.has_plain_column_history() {
             return Ok(None);
         }
+        // The chain is plain columns of one setup (#8212): its prior
+        // keeps no cut records; the tiles already carry each cut result.
+        let mut dex = dex;
+        dex.drop_cut_records();
         Some(Arc::new(dex))
     } else {
         None
@@ -83,11 +87,13 @@ fn collect(world: &World, setup: Option<&str>, min_r: f64, ahead: &[Ahead], veri
     let left = base(left)?;
     let sure = sure.map(base).transpose()?;
     let mut runs = Vec::new();
-    for &(entity, cutter, lift) in &sources[from..] {
-        let Some(moves) = path_moves(world, entity, lift) else { return Ok(None) };
+    // #9581: verify reads the moves of each operation ahead, also those whose grid is in the store.
+    let runs_from = if verify { 0 } else { from };
+    for (&(entity, cutter, lift), &key) in sources.iter().zip(&keys).skip(runs_from) {
+        let Some(moves) = store.path(key, || path_moves(world, entity, lift)) else { return Ok(None) };
         runs.push(Run { cutter, moves });
     }
-    Ok(Some(Plan { store, root, keys, left, sure, runs_from: from, runs, cap: bounds.map(|b| (b, cap_runs)), batch }))
+    Ok(Some(Plan { store, root, keys, left, sure, runs_from, runs, cap: bounds.map(|b| (b, cap_runs)), batch }))
 }
 
 /// The path of the column that the operation surely removed ([`raised`]).
