@@ -25,7 +25,7 @@ fn render_sheet_stand_status_9589() {
     let _ = std::fs::create_dir_all(&out);
     let mut h = Harness::builder()
         .with_size(Vec2::new(1280.0, 720.0))
-        .build_ui_state(frame, ShellUi::blank());
+        .build_ui_state(frame, ShellUi::seeded());
     *h.state_mut().state.status = "ready".to_owned();
     h.run_steps(2);
     assert!(

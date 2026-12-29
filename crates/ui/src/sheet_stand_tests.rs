@@ -124,6 +124,10 @@ fn only_a_drawn_stock_or_no_stock_asked_for_clears_the_notice() {
 fn the_notice_shows_only_where_a_cut_stock_is_expected() {
     let mut state = State::new();
     say_sheet_stands(&mut state, ERR);
+    state.sim = Some(crate::state::Sim::new());
+    assert!(!shown(&state), "a document without a stock draws no uncut stock");
+    state.sim = None;
+    crate::egui_app::world::seed(&mut state);
     assert!(!shown(&state), "no simulation is open");
     state.sim = Some(crate::state::Sim::new());
     assert!(shown(&state));
@@ -137,6 +141,40 @@ fn the_notice_shows_only_where_a_cut_stock_is_expected() {
     assert!(shown(&state));
     state.sheet_stand.clear();
     assert!(!shown(&state), "the device can draw");
+}
+
+/// The stock's slot of the scene: its vertex count, and is it judged?
+fn stock_slot(state: &State) -> Option<(usize, bool)> {
+    let scene = crate::egui_app::world::collect(state);
+    scene.parts.iter().find(|p| p.stock).map(|p| (p.verts.len(), !p.classes.is_empty()))
+}
+
+/// Without an eye the Deviate sheet still takes the stock's slot: it is the
+/// stock after the program, judged. The sentence must not call it uncut.
+#[test]
+fn the_notice_is_silent_while_the_judged_sheet_is_drawn() {
+    let mut state = State::new();
+    crate::egui_app::world::seed(&mut state);
+    say_sheet_stands(&mut state, ERR);
+    let line = state.sheet_stand.clone();
+    state.sim = Some(crate::state::Sim::new());
+    let raw = stock_slot(&state).expect("the raw block is drawn");
+    assert!(!raw.1, "no verdict is on the raw block");
+    assert!(shown(&state), "the raw block stands for the cut stock");
+
+    crate::actions::toggle_deviate(&mut state);
+    assert!(state.program_sim.is_some(), "the sheet stands: {}", *state.status);
+    let sheet = stock_slot(&state).expect("the sheet is drawn");
+    assert!(sheet.1 && sheet.0 != raw.0, "the judged sheet takes the slot: {sheet:?} against {raw:?}");
+    assert!(!shown(&state), "the cut stock is on the view, with the simulation open");
+    state.sim = None;
+    assert!(!shown(&state), "and with Deviate alone");
+
+    state.sim = Some(crate::state::Sim::new());
+    crate::actions::toggle_deviate(&mut state);
+    assert_eq!(stock_slot(&state), Some(raw), "the raw block is back");
+    assert!(shown(&state), "and the sentence with it");
+    assert_eq!(state.sheet_stand, line, "Deviate does not end the refusal");
 }
 
 /// The real pass on a real device: a stock that the march refuses keeps its

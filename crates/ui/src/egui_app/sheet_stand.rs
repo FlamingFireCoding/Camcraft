@@ -7,8 +7,8 @@
 //! The refusal belongs to the window and its device, not to one document:
 //! `State::swap_application` carries the sentence to each project tab. It
 //! goes only when the cut stock is drawn, or when a working eye is asked
-//! for no cut stock ([`after_frame`]). The toast is painted only while the
-//! view would draw a cut stock ([`shown`]).
+//! for no cut stock ([`after_frame`]). The toast is painted only while a
+//! simulation shows the raw block in place of a cut stock ([`shown`]).
 //! Provenance: our own words for the window. No vendor manual text.
 
 use crate::state::State;
@@ -65,14 +65,30 @@ pub(crate) fn after_frame(state: &mut State, asked: bool, answer: Result<bool, S
     }
 }
 
-/// Is the sentence on the view now? Only while a simulation or Deviate is
-/// open, the stock is not hidden and the display draws faces: else no cut
-/// stock is expected, and the uncut stock misleads nobody.
+/// Is the sentence on the view now? Only while a simulation is open, the
+/// display draws faces and the raw block stands in the stock's slot of the
+/// scene ([`raw_block_drawn`]): else the sentence is not true, or no cut
+/// stock is expected and the uncut stock misleads nobody.
 pub(crate) fn shown(state: &State) -> bool {
     !state.sheet_stand.is_empty()
-        && (state.sim.is_some() || state.program_sim.is_some())
+        && state.sim.is_some()
         && !state.display.is_wireframe()
-        && !crate::play_setup::seen(state, || state.active_stock_hidden())
+        && crate::play_setup::seen(state, || raw_block_drawn(state))
+}
+
+/// Does the scene draw the raw stock block of the active setup? The same
+/// questions as the stock's slot in `world::collect_parts`: the stock is not
+/// hidden, no Deviate sheet takes the slot (it is the stock after the
+/// program, drawn without an eye too), and the document has a stock. The
+/// slot's third guest, the extracted mesh (`machined::mesh`), stands only
+/// while no simulation is open, so [`shown`] never meets it.
+fn raw_block_drawn(state: &State) -> bool {
+    use camcraft_app::{model, setup};
+    if state.active_stock_hidden() || crate::play_setup::verdict(state).is_some() {
+        return false;
+    }
+    let name = setup::stock_entity_name(&state.world, setup::active(&state.world).as_deref());
+    model::find_by_name(&state.world, &name).is_some_and(|e| model::is_stock(&state.world, &e))
 }
 
 /// `text` in at most `room` characters. A cut keeps a final ellipsis.

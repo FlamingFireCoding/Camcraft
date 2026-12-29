@@ -46,6 +46,7 @@ fn the_uncut_stock_notice_stays_while_the_simulation_shows() {
     h.state_mut().state.project_path = Some("first-part.camproj".into());
     h.state_mut().state.new_document();
     assert_eq!(h.state().state.document_count(), 2);
+    crate::egui_app::world::seed(&mut h.state_mut().state);
     h.state_mut().state.sim = Some(crate::state::Sim::new());
     h.run_steps(2);
     let shown = painted_text(&h);

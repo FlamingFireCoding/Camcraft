@@ -3,7 +3,7 @@
 //! close: it goes only when a later post succeeds or the document is
 //! switched; Details opens its notice), the uncut-stock notice when the
 //! device cannot draw the cut stock (#9589: an error dot, no lifetime and
-//! no close; it shows while a simulation is open), the status message (an
+//! no close; it shows while a simulation draws the raw block), the status message (an
 //! error dot and no lifetime for a refusal, and no lifetime for a warning,
 //! until it is closed or replaced; else [`STATUS_SECONDS`] with the kit's
 //! countdown ring, paused while the pointer is on it), and an available
