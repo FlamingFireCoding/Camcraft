@@ -46,6 +46,8 @@ mod bodies;
 mod faces;
 #[path = "held_stock_memo.rs"]
 mod memo;
+#[path = "held_stock_outline.rs"]
+mod outline;
 #[path = "held_stock_piece.rs"]
 mod piece;
 #[path = "held_stock_uncut.rs"]
@@ -53,6 +55,7 @@ mod uncut_faces;
 pub use faces::{ALL, Foot, Plan, Range, overlap};
 pub use memo::clear;
 pub(crate) use memo::Meshes;
+pub(crate) use outline::{Jaw, Outline};
 
 /// Less than this is contact, mm: over the chord error of a contoured wall.
 /// The same number says what is a film, so the box here is the one that the pages
@@ -208,11 +211,6 @@ impl Held {
     #[must_use]
     pub fn cell(&self) -> f64 {
         self.kept.body.dex.cell
-    }
-
-    /// How far apart the lines are that its faces are read on, mm: 0 for its own surface.
-    pub(crate) fn pitch(&self) -> f64 {
-        if self.kept.whole.is_some() { 0.0 } else { self.cell() }
     }
 
     pub(crate) fn columns(&self) -> &[Vec<(f64, f64)>] {

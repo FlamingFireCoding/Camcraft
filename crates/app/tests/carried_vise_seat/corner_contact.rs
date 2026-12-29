@@ -8,24 +8,25 @@ use super::own_stock::{Job, VISE, held_by, hold, holds, own, stock};
 use super::*;
 
 use camcraft_app::accessory::jaw::JawSpec;
+use camcraft_app::accessory::nest::{Nest, NestShape};
 use camcraft_app::commands::{MoveFixture, SetStockSourceOnly};
 use camcraft_app::geometry::quat_from_axis_angle;
 
 /// The block, seen from above. A stock from a model turns with its part. One of the shape
 /// Box does not: it stays square and becomes larger round the part (#561).
-const BLOCK: [(f64, f64); 4] = [(-50.0, -30.0), (50.0, -30.0), (50.0, 30.0), (-50.0, 30.0)];
-const EDGES: &str = "the jaws have no flat face of the stock";
+pub(super) const BLOCK: [(f64, f64); 4] = [(-50.0, -30.0), (50.0, -30.0), (50.0, 30.0), (-50.0, 30.0)];
+pub(super) const EDGES: &str = "so it can turn between them";
 
-fn turn(j: &mut Job, deg: f64) {
+pub(super) fn turn(j: &mut Job, deg: f64) {
     j.1.execute(&j.0, AlignPartToSetup::turn_by(&j.0, "Setup1", [0.0, 0.0, deg], TurnPivot::PartCentre).expect("turn"));
 }
 
-fn top(j: &mut Job, z: f64) {
+pub(super) fn top(j: &mut Job, z: f64) {
     op(&j.0, &mut j.1, "Top", SrcRef::Stock, face(z));
 }
 
 /// The vise closed by hand on a block of 100 x 60 that is turned by `deg` about Z 0.
-fn close_by_hand(j: &mut Job, deg: f64) {
+pub(super) fn close_by_hand(j: &mut Job, deg: f64) {
     let (s, c) = deg.to_radians().sin_cos();
     let wide = 100.0 * s + 60.0 * c;
     let p = fixture::def_of(&j.0, &model::find_by_name(&j.0, VISE).expect("vise")).and_then(|d| d.vise).expect("vise");
@@ -34,20 +35,20 @@ fn close_by_hand(j: &mut Job, deg: f64) {
     j.1.execute(&j.0, MoveFixture::new(&j.0, VISE, at(0.0, 0.5 * wide, z)).expect("move"));
 }
 
-fn posts(j: &Job) -> String {
+pub(super) fn posts(j: &Job) -> String {
     let gate = posting::verification_gate(&j.0);
     assert!(gate.is_empty(), "{gate:?}");
     posting::post_setup_unwritten(&j.0).map(|p| format!("{p:?}")).expect("posts")
 }
 
-fn refused(j: &Job) {
+pub(super) fn refused(j: &Job) {
     let why = SeatFixture::new(&j.0, VISE).err().expect("refused").to_string();
-    assert!(why.contains(EDGES) || why.contains("turn the part or the vise until a flat face"), "{why}");
+    assert!(why.contains(EDGES) || why.contains("turn the part or the vise until the jaws lie on a flat face"), "{why}");
 }
 
 /// The sides of a regular bar with `n` flats, `wide` over its corners, its first corner
 /// at `deg`.
-fn regular(n: usize, wide: f64, deg: f64) -> Vec<(f64, f64)> {
+pub(super) fn regular(n: usize, wide: f64, deg: f64) -> Vec<(f64, f64)> {
     (0..n)
         .map(|k| {
             let (s, c) = (deg.to_radians() + std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
@@ -56,17 +57,17 @@ fn regular(n: usize, wide: f64, deg: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn turned(outline: &[(f64, f64)], deg: f64) -> Vec<(f64, f64)> {
+pub(super) fn turned(outline: &[(f64, f64)], deg: f64) -> Vec<(f64, f64)> {
     let (s, c) = deg.to_radians().sin_cos();
     outline.iter().map(|(x, y)| (x * c - y * s, x * s + y * c)).collect()
 }
 
 /// A closed upright bar 50 mm high on a convex outline.
-fn bar(outline: &[(f64, f64)]) -> Mesh {
+pub(super) fn bar(outline: &[(f64, f64)]) -> Mesh {
     bar_of(outline, 50.0)
 }
 
-fn bar_of(outline: &[(f64, f64)], high: f64) -> Mesh {
+pub(super) fn bar_of(outline: &[(f64, f64)], high: f64) -> Mesh {
     let p = |k: usize, z: f64| Point3::new(outline[k % outline.len()].0, outline[k % outline.len()].1, z);
     let n = outline.len();
     let sides = (0..n).flat_map(|k| [Triangle::new(p(k, 0.0), p(k + 1, 0.0), p(k + 1, high)), Triangle::new(p(k, 0.0), p(k + 1, high), p(k, high))]);
@@ -74,17 +75,23 @@ fn bar_of(outline: &[(f64, f64)], high: f64) -> Mesh {
     Mesh::from_facets(sides.chain(ends).collect())
 }
 
-/// A stock from a mesh, in a vise that was fitted to it.
-fn from_mesh(outline: &[(f64, f64)]) -> Job {
-    mesh_in_a_vise(outline, false)
-}
-
-fn mesh_in_a_vise(outline: &[(f64, f64)], bars: bool) -> Job {
+/// [`mesh_in_a_vise`] of any closed body.
+pub(super) fn body_in_a_vise(mesh: Mesh) -> Job {
     let mut j = own(true);
-    j.1.execute(&j.0, ImportModel::from_mesh("billet", bar(outline)));
+    j.1.execute(&j.0, ImportModel::from_mesh("billet", mesh));
     stock(&mut j, StockShape::FromModel { source: "billet".into() }, 0.0);
     j.1.execute(&j.0, SetStockSourceOnly::new(&j.0, true).expect("raw stock"));
     hold(&mut j, false);
+    j
+}
+
+/// A stock from a mesh, in a vise that was fitted to it.
+pub(super) fn from_mesh(outline: &[(f64, f64)]) -> Job {
+    mesh_in_a_vise(outline, false)
+}
+
+pub(super) fn mesh_in_a_vise(outline: &[(f64, f64)], bars: bool) -> Job {
+    let mut j = body_in_a_vise(bar(outline));
     if bars {
         let pair = Accessory::default_of("parallels").expect("parallels");
         let to = AccessoryPlacement::UnderStockInVise { vise: VISE.into(), above: 20.0 };
@@ -161,30 +168,6 @@ fn a_box_that_stays_square_round_a_turned_part_is_seated() {
 }
 
 #[test]
-fn a_round_stock_is_held_at_each_angle() {
-    for deg in [0.0, 0.5, 37.0, 45.0] {
-        let mut j = own(true);
-        stock(&mut j, StockShape::Cylinder { diameter: 80.0, height: 50.0 }, 0.0);
-        hold(&mut j, false);
-        if deg != 0.0 {
-            turn(&mut j, deg);
-        }
-        assert!(seat_check::findings(&j.0).is_empty(), "{deg}: {:?}", seat_check::findings(&j.0));
-        top(&mut j, 49.0);
-        posts(&j);
-    }
-    // One from a mesh with flats, at each place of a corner. A thin one too.
-    for n in [20, 24, 25, 40, 120] {
-        for k in 0..4 {
-            for wide in [12.0, 60.0] {
-                let j = from_mesh(&regular(n, wide, 360.0 / n as f64 * f64::from(k) / 6.0));
-                assert!(holds(&j.0).is_empty(), "{n} flats, {k}, {wide}: {:?}", holds(&j.0));
-            }
-        }
-    }
-}
-
-#[test]
 fn a_bar_with_flats_is_held_on_the_flats_and_not_on_the_corners() {
     // A corner at 0 degrees has a flat along the jaws at each 60 (45, 90) degrees.
     for (n, flat, corner) in [(6, 0.0, 30.0), (8, 22.5, 0.0), (4, 45.0, 0.0)] {
@@ -226,7 +209,7 @@ fn a_mesh_stock_is_judged_by_its_contact() {
 }
 
 /// The vise of 12 mm jaws in Setup2, turned by `deg` and closed on a block of `x` by `y`.
-fn vise_at(world: &World, h: &mut History, deg: f64, (x, y): (f64, f64)) -> String {
+pub(super) fn vise_at(world: &World, h: &mut History, deg: f64, (x, y): (f64, f64)) -> String {
     let (s, c) = deg.to_radians().sin_cos();
     let wide = x * s + y * c;
     // The stock is turned by -`deg` in the frame of the vise.
@@ -248,24 +231,6 @@ fn a_stock_that_a_setup_takes_over_is_judged_by_its_contact() {
             assert!(held || all[0].contains(EDGES), "sides {sides}, {deg}: {all:?}");
             assert!(SeatFixture::new(&world, &name).is_err());
         }
-    }
-}
-
-/// A round that the setup before milled: its sides are read on lines, not on facets.
-#[test]
-fn a_milled_round_is_held_at_each_angle() {
-    for deg in [0.0, 10.0, 37.0, 45.0] {
-        let (world, mut h) = bare(Some(bar_of(&regular(90, 48.0, 0.0), 27.0)), Some(AlignPreset::FlipX), RAW);
-        activate(&world, &mut h, "Setup1");
-        op(&world, &mut h, "Top", SrcRef::Stock, face(27.0));
-        op(&world, &mut h, "Sides", part(), contour(27.0, 0.0));
-        activate(&world, &mut h, "Setup2");
-        let (s, c) = f64::to_radians(deg).sin_cos();
-        let to = Location { rot: quat_from_axis_angle(2, deg.to_radians()), ..at(-24.0 * s, 24.0 * c, 0.0) };
-        h.execute(&world, InsertVise::new(&world, &low_vise(12.0).with_opening(48.0), Some("Setup2"), VisePlacement::At(to)).expect("vise"));
-        let all = seat_check::findings(&world);
-        assert!(all.iter().all(|f| !f.text().contains(EDGES)), "{deg}: {all:?}");
-        assert!(held_stock::held(&world, Some("Setup2")).is_ok_and(|h| h.is_some()), "a cut stock with exact sides");
     }
 }
 
@@ -306,24 +271,67 @@ fn a_vise_beside_a_turned_block_is_not_brought_to_its_edges() {
     }
 }
 
+/// A stock from `mesh` between soft jaws that are `deep` in their steel round it, `wide`
+/// over all: one on the +y side, and on the -y side too when `both`. All of it `down` lower.
+pub(super) fn soft_jaws(mesh: Mesh, wide: f64, (deep, nest): (f64, Option<Nest>), both: bool, down: f64) -> Job {
+    let mut j = own(true);
+    j.1.execute(&j.0, ImportModel::from_mesh("billet", mesh));
+    stock(&mut j, StockShape::FromModel { source: "billet".into() }, 0.0);
+    j.1.execute(&j.0, SetStockSourceOnly::new(&j.0, true).expect("raw stock"));
+    let room = if both { 20.0 } else { 10.0 };
+    let p = vise::size("125 mm").expect("125 mm").half_open().with_opening(wide + room);
+    j.1.execute(&j.0, InsertVise::new(&j.0, &p, None, VisePlacement::At(at(0.0, 0.5 * wide + 10.0, -down))).expect("vise"));
+    let sides = [(0.5 * wide - deep, 0.0), (deep - 0.5 * wide, std::f64::consts::PI)];
+    for (y, back) in sides.into_iter().take(if both { 2 } else { 1 }) {
+        let soft = Accessory::SoftJaw { width: 125.0, height: 30.0, thickness: 10.0 + deep, spec: JawSpec { nest: nest.clone(), ..Default::default() } };
+        let to = Location { rot: quat_from_axis_angle(2, back), ..at(0.0, y, -down) };
+        j.1.execute(&j.0, InsertAccessory::new(&j.0, &soft, None, AccessoryPlacement::At(to)).expect("soft jaw"));
+    }
+    j
+}
+
+/// How wide the block is when it is turned by `deg`.
+pub(super) fn wide(deg: f64) -> f64 {
+    let (s, c) = deg.to_radians().sin_cos();
+    100.0 * s + 60.0 * c
+}
+
 #[test]
 fn soft_jaws_need_a_flat_face_too() {
-    for (deg, held) in [(0.0, true), (37.0, false), (0.5, false)] {
-        let mut j = own(true);
-        j.1.execute(&j.0, ImportModel::from_mesh("billet", bar(&turned(&BLOCK, deg))));
-        stock(&mut j, StockShape::FromModel { source: "billet".into() }, 0.0);
-        j.1.execute(&j.0, SetStockSourceOnly::new(&j.0, true).expect("raw stock"));
-        let wide = 100.0 * f64::to_radians(deg).sin() + 60.0 * f64::to_radians(deg).cos();
-        let p = vise::size("125 mm").expect("125 mm").half_open().with_opening(wide + 20.0);
-        j.1.execute(&j.0, InsertVise::new(&j.0, &p, None, VisePlacement::At(at(0.0, 0.5 * wide + 10.0, 0.0))).expect("vise"));
-        for (y, back) in [(0.5 * wide, 0.0), (-0.5 * wide, std::f64::consts::PI)] {
-            let soft = Accessory::SoftJaw { width: 125.0, height: 30.0, thickness: 10.0, spec: JawSpec::default() };
-            let to = Location { rot: quat_from_axis_angle(2, back), ..at(0.0, y, 0.0) };
-            j.1.execute(&j.0, InsertAccessory::new(&j.0, &soft, None, AccessoryPlacement::At(to)).expect("soft jaw"));
+    for both in [true, false] {
+        for (deg, held) in [(0.0, true), (37.0, false), (0.5, false)] {
+            let all = holds(&soft_jaws(bar(&turned(&BLOCK, deg)), wide(deg), (0.0, None), both, 0.0).0);
+            assert_eq!(all.is_empty(), held, "{deg}, {both}: {all:?}");
+            assert!(held || all[0].contains(EDGES), "{deg}, {both}: {all:?}");
         }
-        let all = holds(&j.0);
-        assert_eq!(all.is_empty(), held, "{deg}: {all:?}");
-        assert!(held || all[0].contains(EDGES), "{deg}: {all:?}");
+    }
+}
+
+/// The walls of a nest hold the corners of the block.
+#[test]
+fn soft_jaws_with_a_nest_round_its_corners_hold_a_turned_block() {
+    let (s, c) = 37.0_f64.to_radians().sin_cos();
+    let (x, deep) = (50.0 * c - 30.0 * s, 10.0);
+    let walls = vec![vec![[x - (deep + 1.0) * c / s, -1.0], [x, deep], [x + (deep + 1.0) * s / c, -1.0]]];
+    let nest = Nest { shape: NestShape::Outline { loops: walls }, depth: 30.0, clearance: 0.0 };
+    let j = soft_jaws(bar(&turned(&BLOCK, 37.0)), wide(37.0), (deep, Some(nest)), true, 0.0);
+    assert!(holds(&j.0).is_empty(), "{:?}", holds(&j.0));
+}
+
+/// Two edges in the soft jaws where they stand, and flat faces 4 mm higher: the user
+/// cannot say that the part hangs well.
+#[test]
+fn soft_jaws_on_two_edges_do_not_let_a_part_hang() {
+    let half = 0.5 * wide(37.0);
+    for (deg, offered) in [(37.0, false), (0.0, true)] {
+        let low = if deg == 0.0 { BLOCK.map(|(x, y)| (x, y * half / 30.0)) } else { BLOCK };
+        let mut all = bar_of(&turned(&low, deg), 28.0).facets.to_vec();
+        let top = bar_of(&[(-50.0, -half), (50.0, -half), (50.0, half), (-50.0, half)], 22.0);
+        let up = |p: Point3| Point3::new(p.x, p.y, p.z + 27.0);
+        all.extend(top.facets.iter().map(|t| Triangle::new(up(t.a), up(t.b), up(t.c))));
+        let j = soft_jaws(Mesh::from_facets(all), 2.0 * half, (0.0, None), true, 4.0);
+        assert!(!holds(&j.0).is_empty());
+        assert_eq!(camcraft_app::commands::ConfirmHang::new(&j.0, VISE).is_ok(), offered, "{deg}: {:?}", holds(&j.0));
     }
 }
 

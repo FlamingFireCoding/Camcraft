@@ -11,8 +11,10 @@
 //!   Two edges that are apart along the jaws have it one way only, and two sharp
 //!   edges that are opposite each other have none.
 //! - **A round from a mesh has flats** that can miss each other. It is a round when
-//!   its contacts are opposite within the friction of steel ([`APART`]), and the stock
-//!   falls away from them on both sides as slowly as a round does ([`BLUNT`]).
+//!   its contacts are near opposite ([`APART`]) and no contact is a sharp edge ([`TURN`]).
+//! - **Only what is proved is a hold.** A stock that is known to a grid cell has the widest
+//!   contact that it can have, and a casting whose faces are less even than they are out
+//!   of square ([`uneven`]) stays as the other rules of the seat check have it.
 //! - Not judged here: a nest, whose walls hold the part, and a stock that is tipped
 //!   about the length of the jaws.
 //!
@@ -21,21 +23,22 @@
 //! in both friction cones, are public knowledge of grasp mechanics (Goldberg 1993,
 //! Nguyen 1988).
 
-use crate::held_stock::{Held, Plan, Range, TOL};
+use crate::held_stock::{Held, Jaw, Outline, Plan, Range, TOL};
 
 /// The least lever that keeps the stock from a turn, mm. Two edges of a hexagon bar that
-/// are opposite each other have 0.07 mm, a round of 10 mm has 0.9 mm.
+/// are opposite each other have 0.07 mm, a round of 2 mm has 0.4 mm.
 const LEVER: f64 = 10.0 * TOL;
 /// The most that the two contacts of a round are apart along the jaws, for each mm
-/// between the jaws: a friction of 0.16, dry steel on steel. A round with 20 flats or
-/// more is under it.
-const APART: f64 = 0.16;
+/// between the jaws: one side of a round with 12 flats (the tangent of 15 degrees).
+const APART: f64 = 0.27;
 /// How far under the contact the shape of a round is read, for each mm between the jaws.
 const DEPTH: f64 = 0.02;
-/// How far a round goes on along the jaws there, to each side of its contact, for each
-/// mm between them. A true round has 0.14, one with 20 flats 0.06 or more, and the edge
-/// of an octagon 0.048 or less.
-const BLUNT: f64 = 0.06;
+/// The most that the outline of a round turns at a contact, in degrees: 30 from flat to
+/// flat of one with 12 flats. An octagon has 45 at its edge, and a block 90.
+const TURN: f64 = 33.0;
+/// A side is a casting's when it goes down by no more than this many times what its
+/// middle point lies under it.
+const UNEVEN: f64 = 4.0;
 
 /// The face of one jaw: its heights, and its length along the frame of the vise.
 #[derive(Clone, Copy)]
@@ -50,67 +53,69 @@ pub(super) struct Face {
 /// # Errors
 /// The exact stock cannot be read.
 pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Option<String>, String> {
-    let grid = held.pitch();
-    if grid > 0.0 && !held.exact() && held.tol <= TOL {
-        return Ok(None); // Faces that are known to a grid cell say nothing at this contact.
+    let jaws = [(-1.0, faces[0]), (1.0, faces[1])].map(|(side, f)| Jaw { held, plan, side, z: f.z, wide: f.wide });
+    if held.exact() && held.cut() && flat(held, plan, jaws)? {
+            return Ok(None);
     }
-    let jaws = [Jaw { held, plan, side: -1.0, face: faces[0] }, Jaw { held, plan, side: 1.0, face: faces[1] }];
-    let (Some(low), Some(high)) = (jaws[0].out(faces[0].wide)?, jaws[1].out(faces[1].wide)?) else { return Ok(None) };
-    let (a, b) = (jaws[0].along(low - held.tol)?, jaws[1].along(high - held.tol)?);
-    // The columns of a cut stock can miss the ends of a contact.
-    let lever = if held.exact() { LEVER + 1.5 * grid } else { LEVER };
-    if (a.1 - b.0).min(b.1 - a.0) >= lever {
+    let (Some(low), Some(high)) = (jaws[0].outline(DEPTH)?, jaws[1].outline(DEPTH)?) else { return Ok(None) };
+    let (a, b) = (low.along(held.tol), high.along(held.tol));
+    if (a.1 - b.0).min(b.1 - a.0) >= LEVER {
         return Ok(None);
     }
-    let (wide, middle) = (low + high, |r: Range| 0.5 * (r.0 + r.1));
+    let (wide, middle) = (low.top + high.top, |r: Range| 0.5 * (r.0 + r.1));
     let apart = (middle(a) - middle(b)).abs();
-    if apart <= APART * wide {
-        let depth = (DEPTH * wide).max(2.0 * held.tol);
-        let blunt = |jaw: &Jaw, top: f64, on: Range| -> Result<bool, String> {
-            let round = jaw.along(top - depth)?;
-            Ok((middle(on) - round.0).min(round.1 - middle(on)) >= BLUNT * wide)
-        };
-        if blunt(&jaws[0], low, a)? && blunt(&jaws[1], high, b)? {
+    let depth = (DEPTH * wide).max(2.0 * held.tol);
+    let blunt = |o: &Outline, on: Range| {
+        let round = o.along(depth);
+        let slope = |run: f64| depth.atan2(run).to_degrees();
+        slope(middle(on) - round.0) + slope(round.1 - middle(on)) <= TURN
+    };
+    if apart <= APART * wide && blunt(&low, a) && blunt(&high, b) {
+        return Ok(None);
+    }
+    for (jaw, o) in jaws.iter().zip([&low, &high]) {
+        if uneven(jaw, o, -1.0)? || uneven(jaw, o, 1.0)? {
             return Ok(None);
         }
     }
-    Ok(Some(format!("the jaws have no flat face of the stock, only two edges {apart:.3} mm apart along the jaws, so it can turn between them")))
+    Ok(Some(if apart < LEVER {
+        "the jaws touch the stock on two sharp edges only, opposite each other, so it can turn between them".into()
+    } else {
+        format!("the jaws touch the stock on two edges only, {apart:.3} mm apart along the jaws, so it can turn between them")
+    }))
+}
+
+/// Do the lines of the grid already show two contacts of a cut stock that hold it? Most
+/// jobs do, and this asks one read a line. A summit between two lines can be missed, so
+/// the lever is one cell longer here: two edges do not have it.
+fn flat(held: &Held, plan: &Plan, jaws: [Jaw; 2]) -> Result<bool, String> {
+    let cell = held.cell();
+    let mut on = [(0.0, 0.0); 2];
+    for (jaw, on) in jaws.iter().zip(&mut on) {
+        let Some(faces) = held.faces(plan, jaw.z, jaw.wide)? else { return Ok(false) };
+        let top = if jaw.side < 0.0 { -faces.0 } else { faces.1 };
+        match jaw.lines_at(top - held.tol)? {
+            Some(r) => *on = r,
+            None => return Ok(false),
+        }
+    }
+    let [a, b] = on;
+    Ok((a.1 - b.0).min(b.1 - a.0) >= LEVER + cell)
+}
+
+/// Is the side of the stock that goes from its contact toward `way` less even than it is
+/// out of square? The high points of a casting are two edges too, but the jaws find others
+/// after a turn of less than its unevenness.
+fn uneven(jaw: &Jaw, o: &Outline, way: f64) -> Result<bool, String> {
+    let Some([p, q]) = o.side(way) else { return Ok(false) };
+    let parts = || (1..8).map(|k| f64::from(k) / 8.0);
+    let reads = jaw.reads(parts().map(|s| p.0 + s * (q.0 - p.0)))?;
+    let line = parts().map(|s| p.1 + s * (q.1 - p.1));
+    let mut under: Vec<f64> = line.zip(reads).map(|(line, out)| out.map_or(f64::INFINITY, |out| line - out)).collect();
+    under.sort_by(f64::total_cmp);
+    // Two places on the line are the lands of a face with a slot in it.
+    Ok(under[1] > TOL && p.1 - q.1 <= UNEVEN * under[3])
 }
 
 /// What the user can do about it.
-pub(super) const SQUARE: &str = "turn the part or the vise until a flat face of the stock lies along the jaws";
-
-/// One jaw, on `side` of the frame.
-struct Jaw<'a> {
-    held: &'a Held,
-    plan: &'a Plan,
-    side: f64,
-    face: Face,
-}
-
-impl Jaw<'_> {
-    /// How far out the stock comes toward this jaw, over `along`.
-    fn out(&self, along: Range) -> Result<Option<f64>, String> {
-        let on = self.held.faces(self.plan, self.face.z, along)?;
-        Ok(on.map(|on| if self.side < 0.0 { -on.0 } else { on.1 }))
-    }
-
-    /// From where to where along the jaw the stock comes out to `limit`.
-    fn along(&self, limit: f64) -> Result<Range, String> {
-        let (from, to) = self.face.wide;
-        // The end that moves away from `fixed` until the stock between them is out there.
-        let end = |fixed: f64, far: f64| -> Result<f64, String> {
-            let (mut no, mut yes) = (fixed, far);
-            while (yes - no).abs() > 0.25 * TOL {
-                let mid = 0.5 * (no + yes);
-                if self.out((fixed.min(mid), fixed.max(mid)))?.is_some_and(|out| out >= limit) {
-                    yes = mid;
-                } else {
-                    no = mid;
-                }
-            }
-            Ok(yes)
-        };
-        Ok((end(from, to)?, end(to, from)?))
-    }
-}
+pub(super) const SQUARE: &str = "turn the part or the vise until the jaws lie on a flat face of the stock, or opposite each other on a round one";
