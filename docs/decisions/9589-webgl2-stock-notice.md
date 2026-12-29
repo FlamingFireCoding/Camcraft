@@ -9,6 +9,7 @@
 - A new sentence. The prepare failure already tells the user the cut stock cannot be drawn.
 
 **Not covered:**
-- The browser shell was not started. The wasm call site shares `say_sheet_stands` with the native shells. The pin is the status line, not a painted frame.
+- The browser shell was not started. The wasm call site shares `say_sheet_stands` with the native shells.
+- The native window pictures (status `ready`, then the sentence) are evidence for the PR. They are not a pixel golden.
 
 **Cost / Change later:** one function in `view_pass`. A later shader that draws the cut stock on WebGL2 can stop calling it when the eye builds.
