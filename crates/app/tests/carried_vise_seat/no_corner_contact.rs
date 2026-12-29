@@ -122,8 +122,8 @@ fn casting(noise: f64, seed: u64, deg: f64) -> Mesh {
     };
     let (sin, cos) = deg.to_radians().sin_cos();
     let mut side = |way: f64| -> Vec<Point3> {
-        let mut at = |k: usize| (25.0 * (k / 3) as f64 - 50.0, way * (30.0 - back()), 25.0 * (k % 3) as f64);
-        (0..15).map(|k| at(k)).map(|(x, y, z)| Point3::new(x * cos - y * sin, x * sin + y * cos, z)).collect()
+        let at = |k: usize| (25.0 * (k / 3) as f64 - 50.0, way * (30.0 - back()), 25.0 * (k % 3) as f64);
+        (0..15).map(at).map(|(x, y, z)| Point3::new(x * cos - y * sin, x * sin + y * cos, z)).collect()
     };
     let (a, b) = (side(-1.0), side(1.0));
     let mut t = Vec::new();
