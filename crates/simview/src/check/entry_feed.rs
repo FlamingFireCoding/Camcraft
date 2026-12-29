@@ -12,7 +12,7 @@
 use camcraft_sim::cl::Move;
 use camcraft_sim::geometry::Point3;
 use camcraft_sim::stock_sim::Stock;
-use camcraft_sim::verify::PlungeChain;
+use camcraft_sim::verify::{PlungeChain, PlungeTool};
 
 use super::args::ToolSpec;
 use super::cutter::{cut, Cutter};
@@ -35,6 +35,8 @@ pub struct Feed<'a> {
     pub blind: bool,
     /// The move has a tool axis, or comes after a cut at one.
     pub posed: bool,
+    /// A turns during the move (#2224).
+    pub turns: bool,
     pub t_no: u32,
     pub tool: &'a ToolSpec,
     /// The shape that cuts the stock: a drill leaves its cone, a bull nose its corner.
@@ -42,6 +44,14 @@ pub struct Feed<'a> {
     /// The stock's Z span, and the cell of the check.
     pub z: [f64; 2],
     pub cell: f64,
+}
+
+/// What the plunge law reads of `tool`. A property that the T map does not state is named
+/// as not judged, and the law judges the other one. A tool that follows a hole (#9520) is
+/// read at its centre only, and its cutting length does not limit the depth of the hole.
+pub(super) fn plunge_tool(tool: &ToolSpec) -> PlungeTool {
+    let center_only = tool.hole.is_some();
+    PlungeTool { center_cutting: tool.center_cut.unwrap_or(true), flute: tool.flute.filter(|_| !center_only), center_only }
 }
 
 /// The steep feeds that the check names as not judged.
@@ -104,12 +114,14 @@ impl Entry {
     /// # Errors
     /// The stock engine refuses a pending move.
     pub fn visit(&mut self, f: &Feed<'_>, stock: &mut Stock, pending: &mut Vec<Move>, report: &mut Report) -> Result<(), String> {
-        let r = 0.5 * f.tool.diameter;
+        // The radius of the disc that is read: the centre alone for a tool that follows a hole,
+        // whose rim cuts the wall of that hole.
+        let r = if plunge_tool(f.tool).center_only { 0.0 } else { 0.5 * f.tool.diameter };
         // The plunge law reads the stock from above, so a posed cut before it stops it.
         if f.blind {
             self.unread();
         } else if f.posed {
-            self.posed(f.mv, f.line);
+            self.posed(f.mv, f.line, f.turns);
         } else if self.step(f.mv) {
             let plunge = Plunge { mv: f.mv, line: f.line, r, z: f.z };
             if self.needs_surface() {

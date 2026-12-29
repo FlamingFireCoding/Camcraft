@@ -19,11 +19,14 @@ mod limits;
 mod mechanical;
 pub(crate) mod model;
 mod posed;
+mod probe;
 pub mod program;
 pub mod report;
 mod sat;
 mod stock;
 mod stopped;
+pub(crate) mod tmap;
+pub mod turning;
 pub mod urdf;
 
 use std::sync::Arc;
@@ -87,6 +90,12 @@ pub fn read_inputs(a: &Args) -> Result<Inputs, String> {
     {
         return Err(format!("post {} does not serve the {:?} machine {} (its serves: {:?})", p.name, m.kind, m.name, p.serves));
     }
+    // #2224: the reader counts A in straight degrees, and a wrapped A can turn the short way.
+    if let (true, Some(m)) = (a.continuous_a, &machine)
+        && m.machine.axes.iter().any(|x| x.name.eq_ignore_ascii_case("A") && x.rollover == Some(true))
+    {
+        return Err(format!("--continuous-a: machine {} states that its A axis rolls over at 360 degrees, and A is read as a straight count of degrees", m.name));
+    }
     let dialect = inputs::choose_dialect(a.dialect.as_deref(), post.as_ref())?;
     let dialect_name = dialect.name.clone();
     let job = a.job.as_deref().map(|j| job::load(j, a.setup.as_deref())).transpose()?.map(Arc::new);
@@ -98,9 +107,16 @@ pub fn read_inputs(a: &Args) -> Result<Inputs, String> {
     // #4784: the cutter radii of G41/G42 are the `--tools` radii under the stated `--comp` reading.
     let radii: Vec<(u32, f64)> = tools.iter().map(|(n, t)| (*n, 0.5 * t.diameter)).collect();
     let comp = a.comp.map(|reading| (reading, radii.as_slice()));
-    let mut program = program::read_with(&text, dialect, &a.wcs, a.start, &a.passive_m, a.indexed_a, comp).map_err(|e| {
+    let a_axis = a.indexed_a.map(|sense| turning::AAxis { sense, continuous: a.continuous_a });
+    let mut program = program::read_with(&text, dialect, &a.wcs, a.start, &a.passive_m, a_axis, comp).map_err(|e| {
         // #5091: an A word refused for want of the flag names the flag; `--job` refuses that flag.
-        let hint = if a.job.is_none() && a.indexed_a.is_none() && e.contains("rotary axis word 'A'") { " (state an indexed A axis with --indexed-a +X or -X)" } else { "" };
+        let hint = match a.indexed_a {
+            None if a.job.is_none() && e.contains("rotary axis word 'A'") => {
+                " (state an indexed A axis with --indexed-a +X or -X, or one that turns while the tool moves with --continuous-a)"
+            }
+            Some(_) if !a.continuous_a && e.contains("an indexed A stands on its block") => " (state an A axis that turns while the tool moves with --continuous-a)",
+            _ => "",
+        };
         // #4784: a compensated program with no stated reading names the flag.
         let hint = if a.comp.is_none() && e.contains("cutter radius compensation") { COMP_HINT } else { hint };
         format!("{}: {e}{hint}", a.program)
@@ -145,7 +161,7 @@ pub fn judge(a: &Args) -> Result<Report, String> {
             &format!("line {line}: the starting position is unknown ({why}); only the end point can be judged"),
         );
     }
-    post_checks(&program, post.as_ref(), machine.as_ref(), &mut r);
+    post_checks(&program, post.as_ref(), a.no_post, machine.as_ref(), &mut r);
     let skipped = program.skipped_lines();
     if !skipped.is_empty() {
         let list: Vec<String> = skipped.iter().map(ToString::to_string).collect();
@@ -170,6 +186,7 @@ pub fn judge(a: &Args) -> Result<Report, String> {
             &format!("lines {first}-{last}: cut at A{index} (indexed A axis); the fixtures and the machine model are not judged on these moves (which fixtures turn with the A axis is not known)"),
         );
     }
+    turning::name_unjudged(&program, &mut r);
     match &job {
         Some(j) => j.check(&program, a.cell, &mut r),
         None => {
@@ -221,10 +238,19 @@ fn header(r: &mut Report, post: Option<&PostManifest>, machine: Option<&MachineF
 }
 
 /// What the post manifest states against what the program asks: the
-/// machine kind, the program units and the work offsets.
-fn post_checks(program: &Program, post: Option<&PostManifest>, machine: Option<&MachineFile>, r: &mut Report) {
+/// machine kind, the program units and the work offsets. `none` is the word
+/// of the caller that no CamCraft post wrote the program (`--post none`,
+/// #9522): there is then no post to compare with, and that is a note, not a
+/// check that did not run.
+fn post_checks(program: &Program, post: Option<&PostManifest>, none: bool, machine: Option<&MachineFile>, r: &mut Report) {
     let Some(p) = post else {
-        return r.not_judged(POST, "no post is given (--post): the units, work offsets and machine kind are not judged");
+        if none {
+            return r.note("post: none (--post none): the units and the work offsets of the program are NOT compared with a post");
+        }
+        return r.not_judged(
+            POST,
+            "no post is given (--post): the units, work offsets and machine kind are not judged (state a program that no CamCraft post wrote with --post none)",
+        );
     };
     let units = p.units.clone().unwrap_or_else(|| vec!["mm".to_owned()]);
     for (asks, word, g) in [(program.inch, "inch", "G20"), (program.mm, "mm", "G21")] {

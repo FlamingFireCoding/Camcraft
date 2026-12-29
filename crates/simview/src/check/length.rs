@@ -12,7 +12,6 @@
 //! not have to be the number of the tool, and H0 is the register with no length. Which
 //! posts write no `G43 H` is from our own `assets/posts`.
 
-use super::frames::unturned;
 use super::program::{Program, Section};
 use super::report::Report;
 
@@ -82,10 +81,10 @@ fn comp_of(s: &Section) -> Option<(u32, Comp)> {
 /// The reader splits such an arc at the top and at the bottom of its circle
 /// (`PathBuilder::push_arc_in`), and each piece has the line of the block.
 fn z_lines(s: &Section) -> impl Iterator<Item = usize> + '_ {
-    s.moves.iter().zip(&s.gauge).zip(&s.z_word).zip(&s.lines).filter_map(|(((mv, gauge), word), line)| {
-        // At an A index the moves are in the part frame, where Z is not the Z of the slide.
-        let at = unturned(mv);
-        (!gauge[1] && (*word || at.from.z != at.to.z)).then_some(*line)
+    s.moves.iter().zip(&s.gauge).zip(&s.z_word).zip(&s.lines).enumerate().filter_map(|(k, (((mv, gauge), word), line))| {
+        // At an A angle the moves are in the part frame, where Z is not the Z of the slide.
+        let at = s.at_words(k, mv);
+        (!gauge[1] && (*word || (at.from.z - at.to.z).abs() > 1e-6)).then_some(*line)
     })
 }
 

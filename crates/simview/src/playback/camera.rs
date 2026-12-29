@@ -41,6 +41,15 @@ impl Camera {
         self.elevation = (self.elevation + elevation).clamp(-MAX_ELEVATION, MAX_ELEVATION);
     }
 
+    /// Look from `azimuth` and `elevation`, in radians, at the same target
+    /// from the same distance. The elevation stops where an orbit stops.
+    pub fn look_from(&mut self, azimuth: f64, elevation: f64) {
+        if azimuth.is_finite() && elevation.is_finite() {
+            self.azimuth = azimuth;
+            self.elevation = elevation.clamp(-MAX_ELEVATION, MAX_ELEVATION);
+        }
+    }
+
     /// Come nearer by `factor` over 1, go away under it.
     pub fn zoom(&mut self, factor: f64) {
         if factor.is_finite() && factor > 0.0 {
@@ -91,8 +100,8 @@ impl Camera {
     }
 
     /// The pixels of the ends of the line `a`-`b`, cut off just in front of
-    /// the eye; `None` for a line that is all behind it. An edge of the
-    /// machine is long, and one that passes the eye must not vanish.
+    /// the eye; `None` for a line that is all behind it. A line of the
+    /// path of the tool that passes the eye must not vanish.
     #[must_use]
     pub fn project_line(&self, [a, b]: [Point3; 2], w: f64, h: f64) -> Option<[(f64, f64); 2]> {
         let eye = self.preview()?;

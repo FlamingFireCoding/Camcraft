@@ -5,7 +5,8 @@
 //! URDF `<limit>`. A move past a stop fails with its NC line; nothing is
 //! clamped. With no known tool length the nose is at the tip or higher: a Z that a reference
 //! move states is judged, a tip past a stop that a longer tool is only farther past fails, and
-//! each other Z is not judged. A section at an A index is not judged. Each joint is driven by one program axis (its
+//! each other Z is not judged. A move on a turned part is judged at its program words
+//! (#2224); a section at an indexed A with a `G28`, `G30` or `G53` Z is not judged. Each joint is driven by one program axis (its
 //! value is the joint zero plus the sign times the axis), so along a move
 //! it is extreme at an end or, on an arc, at a quarter point that the sweep
 //! passes: those points are judged, exactly. The `.mch` travel stays the
@@ -55,8 +56,11 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
             report.not_judged(CHECK, &format!("lines {first}-{last}: no machine position is given for G{} (--wcs)", 53 + s.offset));
             continue;
         };
-        // The moves at an A index are in the part frame, not at machine places.
-        if let Some(a) = s.index_a {
+        // #9060: a section at an indexed A keeps each G28, G30 or G53 Z at the gauge line
+        // (`gauge::settle`), so with such a move the tip is not known there.
+        if let Some(a) = s.index_a
+            && s.gauge.iter().any(|g| g[0] || g[1])
+        {
             left_out = true;
             report.not_judged(CHECK, &format!("lines {first}-{last}: the moves at A{a} are not judged"));
             continue;
@@ -68,16 +72,21 @@ pub fn check(program: &Program, m: Option<&MachineFile>, report: &mut Report) {
             left_out = true;
             report.not_judged(CHECK, &format!("lines {first}-{last}: {}; a tip that is not past the upper stop is not judged on Z", gauge::unknown(s.tool)));
         }
-        for (((mv, line), skip), stated) in s.moves.iter().zip(&s.lines).zip(&s.skip).zip(&s.gauge) {
+        for (k, ((mv, line), skip)) in s.moves.iter().zip(&s.lines).zip(&s.skip).enumerate() {
             if *skip {
                 continue;
             }
+            // A move on a turned part is in the part frame; the slides go to its program words.
+            let Some(words) = s.line_at_words(k, mv) else { continue };
             judged += 1;
             // The worst finding of the move: the extreme point farthest
             // past a stop. A chord stops short of an arc's bulge, so the
             // quarter points are read, not samples along the chords.
             let mut worst: Option<(LimitFinding, [f64; 3], Nose)> = None;
-            for (i, p) in move_extremes(mv).into_iter().enumerate() {
+            // A line that turns A starts where its first short move starts (#2224).
+            let mark = |j: usize, end: usize| s.gauge.get(j).is_some_and(|g| g[end]);
+            let stated = [mark(s.line_start(k), 0), mark(k, 1)];
+            for (i, p) in move_extremes(&words).into_iter().enumerate() {
                 // The two ends come first, then the quarter points.
                 let nose = match (lift, i, stated) {
                     (Some(_), ..) | (None, 0, [true, _]) | (None, 1, [_, true]) | (None, _, [true, true]) => Nose::There,

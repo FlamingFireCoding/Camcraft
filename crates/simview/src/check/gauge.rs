@@ -18,9 +18,9 @@
 use std::collections::BTreeMap;
 
 use camcraft_sim::cl::{ArcPlane, Move};
+use camcraft_sim::geometry::Point3;
 
 use super::args::ToolSpec;
-use super::frames::unturned;
 use super::program::Program;
 
 /// What a finding says of a tool whose length is not known.
@@ -58,17 +58,28 @@ pub fn settle(program: &mut Program, tools: &BTreeMap<u32, ToolSpec>) {
     for s in &mut program.sections {
         s.length = length(s.tool, tools);
         let Some(down) = s.length.filter(|_| s.origin.is_some() && s.index_a.is_none()) else { continue };
-        for (mv, [from, to]) in s.moves.iter_mut().zip(&s.gauge) {
+        let reversed = s.a_reversed;
+        for (k, (mv, [from, to])) in s.moves.iter_mut().zip(&s.gauge).enumerate() {
+            // #2224: with a continuous A the move is in the part frame, and Z of the work frame
+            // is there the tool axis at the angle of that end.
+            let (from_deg, to_deg) = s.a_angles.get(k).map_or((0.0, 0.0), |a| (a.from_deg, a.to_deg));
             if *from {
-                mv.from.z -= down;
+                lower(&mut mv.from, from_deg, reversed, down);
                 lower_centre(mv, down);
             }
             if *to {
-                mv.to.z -= down;
+                lower(&mut mv.to, to_deg, reversed, down);
             }
         }
         lower_middles(&mut s.moves, &s.gauge, &s.lines, down);
     }
+}
+
+/// Put `p`, at A `deg`, one tool length `down` along Z of the work frame.
+fn lower(p: &mut Point3, deg: f64, reversed: bool, down: f64) {
+    let (sin, cos) = if reversed { -deg } else { deg }.to_radians().sin_cos();
+    p.y += down * sin;
+    p.z -= down * cos;
 }
 
 /// The middle of a helix of one turn. The reader splits a full circle into two halves and puts the
@@ -110,10 +121,10 @@ pub fn stated_lines(program: &Program) -> Vec<usize> {
     let mut out = Vec::new();
     let mut first = true;
     for s in &program.sections {
-        for (((mv, [from, to]), line), skip) in s.moves.iter().zip(&s.gauge).zip(&s.lines).zip(&s.skip) {
-            // At an A index the moves are in the part frame, where Z is not the Z of the slide.
-            let at = unturned(mv);
-            let new = first || !from || at.from.z != at.to.z;
+        for (k, (((mv, [from, to]), line), skip)) in s.moves.iter().zip(&s.gauge).zip(&s.lines).zip(&s.skip).enumerate() {
+            // At an A angle the moves are in the part frame, where Z is not the Z of the slide.
+            let at = s.at_words(k, mv);
+            let new = first || !from || (at.from.z - at.to.z).abs() > 1e-6;
             first = false;
             if *to && new && !skip {
                 out.push(*line);

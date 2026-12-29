@@ -75,7 +75,7 @@ pub(super) fn check_options(a: &Args, stock: bool, tools: bool) -> Result<(), St
         (tools, "--tools", "the job gives the tools"),
         (!a.fixtures.is_empty(), "--fixture", "the job gives the workholding"),
         (a.no_fixture, "--no-fixture", "the job gives the workholding"),
-        (a.indexed_a.is_some(), "--indexed-a", "a sim job states no rotary work"),
+        (a.indexed_a.is_some(), if a.continuous_a { "--continuous-a" } else { "--indexed-a" }, "a sim job states no rotary work"),
     ] {
         if given {
             return Err(format!("{option} is refused with --job: {why}"));
@@ -222,5 +222,11 @@ impl Job {
             Ok(stock) => Ok(*stock),
             Err(why) => Err(format!("{why}: the play seed plays a box stock only")),
         }
+    }
+
+    /// The holder segments of T`n`, bottom-up, where the job states its stack in full:
+    /// what the holder law reads.
+    pub(crate) fn holder_segments(&self, n: u32) -> Option<&[HolderBand]> {
+        self.shapes.holder.get(&n).map(Vec::as_slice)
     }
 }

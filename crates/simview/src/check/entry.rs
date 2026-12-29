@@ -11,9 +11,10 @@
 use camcraft_sim::cl::{Move, MoveKind};
 use camcraft_sim::geometry::Point3;
 use camcraft_sim::stock_sim::Stock;
-use camcraft_sim::verify::{PlungeChain, PlungeFault, PlungeTool};
+use camcraft_sim::verify::{PlungeChain, PlungeFault};
 
 use super::args::ToolSpec;
+use super::entry_feed::plunge_tool;
 use super::posed::ring_least;
 use super::report::{Frame, Position, Report};
 use super::stock::disc_in_material;
@@ -148,9 +149,9 @@ impl Entry {
         }
     }
 
-    /// The section starts with this tool, work offset, origin and A index.
-    /// Keeps an open hole when all four match; the next move's start is
-    /// checked against the previous endpoint in [`Self::step`].
+    /// The section starts with this tool, work offset, origin and A index. Keeps an open hole
+    /// when all four match; the next move's start is checked against the previous endpoint in
+    /// [`Self::step`]. The tool is kept with the flute that the plunge law reads (`plunge_tool`).
     pub fn section(&mut self, t_no: u32, tool: &ToolSpec, offset: u8, origin: Option<[f64; 3]>, index_a: Option<f64>) {
         self.waiting = None;
         let key = (t_no, offset, origin, index_a);
@@ -161,16 +162,17 @@ impl Entry {
         }
         self.section = Some(key);
         self.t_no = t_no;
-        self.tool = Some(*tool);
+        self.tool = Some(ToolSpec { flute: plunge_tool(tool).flute, ..*tool });
     }
 
     /// A move at an indexed A, or after a cut at one: the law cannot read the
-    /// stock from above, so a straight feed down is named as not judged.
-    pub fn posed(&mut self, mv: &Move, line: usize) {
+    /// stock from above, so a straight feed down is named as not judged, and so is
+    /// one that `turns` A and goes down steeper than a ramp (#2224).
+    pub fn posed(&mut self, mv: &Move, line: usize, turns: bool) {
         self.finish_hole();
         self.chain = PlungeChain::default();
         self.last_end = None;
-        if feeds_down(mv) {
+        if feeds_down(mv) || (turns && mv.kind != MoveKind::Rapid && super::turning::feeds_down_steeply(mv)) {
             self.unread = Some(self.unread.map_or((line, line), |(a, b)| (a.min(line), b.max(line))));
         }
     }
@@ -317,7 +319,7 @@ impl Entry {
             self.plunges += 1;
             let missing = [
                 (tool.center_cut.is_none(), "if it cuts at its centre (center-cut or no-center-cut)"),
-                (tool.flute.is_none(), "its flute length (flute=)"),
+                (tool.flute.is_none() && tool.hole.is_none(), "its flute length (flute=)"),
             ];
             for (_, what) in missing.into_iter().filter(|(m, _)| *m) {
                 if !self.unstated.contains(&(t, what)) {
@@ -331,7 +333,7 @@ impl Entry {
         }
         self.chain.seed_top(hole.from.min(surface));
         // An unstated property is named above; the law judges the other one.
-        let law = PlungeTool { center_cutting: tool.center_cut.unwrap_or(true), flute: tool.flute, center_only: false };
+        let law = plunge_tool(tool);
         let to = p.mv.to;
         for fault in self.chain.judge(p.mv, surface, &law, TOL) {
             self.found += 1;
@@ -363,7 +365,7 @@ impl Entry {
             report.not_judged(CHECK, &format!("lines {a}-{b}: the stock check leaves these lines out, so a plunge in them is not judged"));
         }
         if let Some((a, b)) = self.unread {
-            report.not_judged(CHECK, &format!("lines {a}-{b}: a plunge at an indexed A, or after a cut at one, is not judged"));
+            report.not_judged(CHECK, &format!("lines {a}-{b}: a plunge at an indexed A or with a turn of A, or after a cut at one, is not judged"));
         }
         let why = "starts or ends at a position (X, Y or Z) that this run does not know (X, Y and Z must each be stated before the feed, by --start or by a G0 or G1 line in G90; a G28, G30 or G53 move with no --wcs loses all three)";
         for line in self.blind.iter().take(MAX_BLIND) {

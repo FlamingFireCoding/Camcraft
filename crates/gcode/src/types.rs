@@ -298,9 +298,15 @@ pub struct ParsedSection {
     /// aligned 1-to-1 with `toolpath.moves`. The moves are then stated in the part frame, a turning
     /// block as many short lines, and [`Self::index_a`] is `None`. Empty without that axis.
     ///
+    /// The angles are not always one chain. A short line with the end point and the tool axis of
+    /// the line before it is no move, and it has no entry here. That is the first short line of a
+    /// turn back when the tool point is on the A axis: after `A1` and then `A0`, the next move
+    /// starts at 0 and the last one ended at 1.
+    ///
     /// Under `G94` the feed of a turning move is the F word as it stands. Controls do not agree on
     /// its meaning (a rate of X Y Z, of all four words, or degrees a minute): it is no speed on the
-    /// part. Under `G93` it is the speed of the tool point on the part.
+    /// part. In an inch program it is that word times 25.4, as if it were a length: a reader that
+    /// takes F as degrees must take that out. Under `G93` it is the speed of the tool point on the part.
     pub a_angles: Vec<AAngles>,
 }
 

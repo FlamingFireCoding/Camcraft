@@ -20,7 +20,8 @@ use crate::types::{AAngles, DistanceMode, FeedMode, GcodeError, MotionMode};
 const CHORD_MM: f64 = 0.005;
 /// The largest turn (degrees) of one short line: its tool axis is held through it.
 const MAX_STEP_DEG: f64 = 1.0;
-/// The most short lines of one block: 277 turns. More is a typo, never a cut.
+/// The most short lines of one block: 277 turns up to 131 mm from the A axis, and fewer farther
+/// out, where the lines are shorter. More is a typo, never a cut.
 const MAX_PIECES: f64 = 100_000.0;
 
 /// One line of the tool in the machine's frame, with the A angle at its two ends.

@@ -8,8 +8,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use camcraft_simview::check::args::{self, Parsed};
-use camcraft_simview::viewer::{Job, load};
-use camcraft_simview::window::{Window, look};
+use camcraft_simview::window::{LEAST_SIZE, Window};
 use camcraft_simview::{EXIT_BAD_INPUT, EXIT_NOT_JUDGED, EXIT_OK};
 
 struct App {
@@ -37,7 +36,9 @@ fn main() -> ExitCode {
         Ok(Parsed::Help) => {
             println!(
                 "camcraft-sim-window takes the arguments of `camcraft-sim check` and shows the result in a window.\n\
-                 It exits with the code of the check when the window closes (3 if the check had not ended).\n"
+                 The Setup buttons edit the tools, the stock, the fixtures and the work offsets and check again,\n\
+                 and a program file that is dropped on the window takes the place of the program.\n\
+                 It exits with the code of the last check when the window closes (3 if that check had not ended).\n"
             );
             print!("{}", args::USAGE);
             return ExitCode::from(EXIT_OK);
@@ -47,16 +48,15 @@ fn main() -> ExitCode {
     let exit = Rc::new(Cell::new(EXIT_NOT_JUDGED));
     let shared = Rc::clone(&exit);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("camcraft-sim").with_inner_size([1100.0, 750.0]),
+        // The least size has room for the 3D view with its cards and the listing.
+        viewport: egui::ViewportBuilder::default().with_title("camcraft-sim").with_inner_size([1100.0, 750.0]).with_min_inner_size(LEAST_SIZE),
         ..Default::default()
     };
     let ran = eframe::run_native(
         "camcraft-sim-window",
         options,
         Box::new(move |cc| {
-            look::install(&cc.egui_ctx);
-            let path = a.program.clone();
-            let window = Window::new(path, Job::spawn(move || load(&a)));
+            let window = Window::with_setup(&cc.egui_ctx, *a);
             Ok(Box::new(App { window, exit: shared }))
         }),
     );

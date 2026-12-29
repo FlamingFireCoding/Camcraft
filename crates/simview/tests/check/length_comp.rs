@@ -15,6 +15,7 @@ use camcraft_simview::check::inputs::DIALECTS;
 use camcraft_simview::check::length::{self, LengthComp};
 use camcraft_simview::check::program as nc;
 use camcraft_simview::check::report::{Finding, Report};
+use camcraft_simview::check::turning::AAxis;
 
 use super::{at, check, program, text, tmp, tree_mch, STOCK, TOOLS};
 
@@ -44,7 +45,7 @@ fn note(source: &str, line: usize) -> String {
 fn named_with(body: &str, stated: Option<LengthComp>, dialect: &str) -> Vec<String> {
     let text = format!("G21\nG90 G17 G94 G54 G40 G49 G80\n{body}M30\n");
     let wcs = BTreeMap::from([(1, [0.0, 0.0, -500.0]), (2, [0.0, 0.0, -500.0])]);
-    let read = nc::read_with(&text, Dialect::fanuc(), &wcs, None, &[], Some(IndexedA { reversed: false }), None).expect("the program parses");
+    let read = nc::read_with(&text, Dialect::fanuc(), &wcs, None, &[], Some(AAxis { sense: IndexedA { reversed: false }, continuous: false }), None).expect("the program parses");
     let mut report = Report::default();
     length::check(&read, stated, dialect, &mut report);
     report.findings().iter().map(Finding::text).collect()

@@ -298,3 +298,41 @@ fn a_turn_keeps_the_kind_of_z_that_the_program_gave() {
     // The slide moves with the axis that A holds, not with the axis of the last short line.
     assert!(moves_of(&p, 5).iter().chain(&moves_of(&p, 6)).all(|(m, a)| (lean(m).abs() - 3.0).abs() < 1e-9 && a.to_deg == 3.0));
 }
+
+#[test]
+fn a_turn_back_on_the_a_axis_leaves_a_gap_in_the_angles() {
+    // On the axis the point stands still, so a short line with the tool axis of the last one is no move.
+    let angles = |z: f64, a: f64| {
+        let p = ok(&format!("G21 G90\nG0 X0 Y0 Z{z}\nG1 A{a} F200.\nG1 A0.\nG1 X5.\n"));
+        (3..=5).flat_map(|line| moves_of(&p, line)).map(|(_, a)| (a.from_deg, a.to_deg)).collect::<Vec<_>>()
+    };
+    assert_eq!(angles(0.0, 1.0), [(0.0, 1.0), (0.0, 0.0)]);
+    assert_eq!(angles(0.0, 2.0), [(0.0, 1.0), (1.0, 2.0), (1.0, 0.0), (0.0, 0.0)]);
+    // Off the axis each short line moves the point, and the angles are one chain.
+    assert_eq!(angles(20.0, 1.0), [(0.0, 1.0), (1.0, 0.0), (0.0, 0.0)]);
+}
+
+#[test]
+fn a_is_a_straight_count_of_degrees_with_no_rollover() {
+    let turn = moves_of(&ok("G21 G90\nG0 X0 Y0 Z20.\nG0 A350.\nG1 A10. F200.\n"), 4);
+    assert_eq!((turn.len(), turn[0].1.from_deg, turn[339].1.to_deg), (340, 350.0, 10.0));
+    assert!(turn.iter().all(|(_, a)| a.to_deg < a.from_deg), "it turns back all the way");
+}
+
+#[test]
+fn a_home_with_no_axis_word_is_refused_while_a_is_turned() {
+    let home = Some(Point3::ZERO);
+    let mut o = turning(false);
+    (o.references.g28, o.references.g30) = (home, home);
+    for continuous_a in [true, false] {
+        let o = ParseOptions { continuous_a, ..o.clone() };
+        for code in ["G28", "G30"] {
+            let read = |body: &str| parse_in_time(&format!("G21 G90 G0 X0 Y0 Z20.\n{body}\n"), &o);
+            let e = read(&format!("G0 A5.\n{code}")).expect_err("A turns home too");
+            assert!(e.line() == 3 && format!("{e}").contains("turns A back from A5"), "{code}: {e}");
+            for good in [format!("G0 A5.\n{code} Z20."), format!("G0 A5.\nG0 A0.\n{code}"), code.to_owned()] {
+                read(&good).unwrap_or_else(|e| panic!("{good:?}: {e}"));
+            }
+        }
+    }
+}

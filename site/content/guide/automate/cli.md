@@ -349,14 +349,29 @@ replaces a regular file.
 `camcraft-sim` is a stand-alone program. `camcraft-sim check` reads a posted
 G-code file back and judges it on the stock, the tools, the machine file and
 the fixtures, without a window. Its exit code is 0 when each check ran and
-passed (this needs `--start`, and `--fixture` or `--no-fixture` when no
-`--job` is given), 1 for bad input, 2 when a check failed (each finding names
-its NC line) and 3 when a check was not judged.
+passed (the inputs that this needs are listed below), 1 for bad input, 2 when
+a check failed (each finding names its NC line) and 3 when a check was not
+judged.
 
 ```sh
 camcraft-sim check part.nc --stock -50,-50,-20,50,50,0 --tools T1=6 \
     --dialect linuxcnc --start 0,0,25 --no-fixture
 ```
+
+**What exit code 0 needs.** Each check must run. Give `--start`, `--machine`,
+a `--wcs` for each work offset that the program uses, and `--post`. When no
+`--job` is given, give also `--fixture` or `--no-fixture`, and state `flute=`
+and `holder=` for each tool that the program uses. A check that did not run
+is named as not judged, and its line says what it needs.
+
+**A program that no CamCraft post wrote.** `--post <file.cps>` names the post
+that wrote the program: the check compares the units and the work offsets of
+the program with those that the post states. For a program of other CAM
+software, give `--post none` and name the dialect with `--dialect`. The post
+check is then a note, and the exit code can be 0. With `--dialect` and no
+`--post`, the post check is named as not judged, and the exit code is not 0:
+the check does not guess that the program has no post. `--post none` is
+refused with a post file.
 
 `--stock` and each `--fixture` take a box `x0,y0,z0,x1,y1,z1` in mm, in the
 frame of the program's first work offset. A `--fixture` box is a vise, a
@@ -402,7 +417,10 @@ end. A drill point and a bull corner leave material that a flat end removes,
 and a later move into that material is a finding. A tool that states no end
 is cut as a flat end, and a note names each such tool that the program uses.
 State the end of each tool: a stock with too little material hides a
-collision. A spot drill, and a chamfer mill with a sharp point, have the
+collision. A rapid that takes the tool straight out along its own axis reads
+the tool with that end, so backing out of a cut is clear. Every other rapid
+reads the full diameter of the tool down to its tip, so it can report material
+that a round end or a point would miss. A spot drill, and a chamfer mill with a sharp point, have the
 cone of a drill: state them with `point=`. The T map has no word for another
 tool that is not a cylinder (a chamfer mill with a flat tip, a tapered mill,
 a T-slot cutter): such a tool is cut as the cylinder of its diameter.
@@ -433,6 +451,18 @@ judged, by NC line; give `--wcs` and `--start`, or state X, Y and Z in
 rapids before the plunge. A touch probe (`probe`) that feeds straight into
 material is named as not judged also, and needs no `center-cut` or `flute=`
 word.
+
+**A tool that follows a hole.** A tap, a reamer, a boring bar, a counterbore
+and a thread mill go into a hole that another tool made. State the kind of
+such a tool in `--tools` with `tap`, `reamer`, `bore`, `counterbore` or
+`thread-mill`, for example `T4=6:flute=15:holder=40x50:tap`. The tool has no
+edge at its centre, and it needs no `no-center-cut`. The `entry` check reads
+the centre of the tool only: a feed down is a finding where material stands
+at the centre, and the material at the rim is the cut of the tool. The depth
+of the feed is not judged against `flute=`, which still gives the place of
+the shank and the holder. The stock check cuts the tool as a flat end, or
+with its `corner=`. `center-cut`, `ball`, `point=` and `probe` are refused
+with a kind: state a tool that cuts at its centre as a mill or a drill.
 
 **The tool length compensation.** The check reads each Z of the program as
 the place of the tool tip. That is true while `G43 H<n>` is active with the
@@ -471,10 +501,11 @@ table with no fixture model is such a list). A fixture whose mesh is not
 closed is judged as its bounding box.
 
 A drill is cut with its point cone, through each peck of its canned cycle. A
-rapid that goes straight up reads the drill with that cone, so backing out of
-a hole is clear. Every other rapid reads the full diameter of the drill down to
-its tip, so it can report material that the point would miss, for example a
-rapid back down into a drilled hole. A stopped spindle that only touches a
+rapid straight out along the tool axis reads a drill, a ball and a bull nose
+with its end, so backing out of a hole or a slot is clear, also at an indexed
+A. Every other rapid reads the full diameter of the tool down to its tip, so it
+can report material that the end would miss, for example a rapid back down into
+a drilled hole. A stopped spindle that only touches a
 drilled hole is not judged. A tool with no stated kind in `tools.json` is
 judged as an end, ball or bull mill, and a note names it.
 
@@ -524,6 +555,19 @@ offset differs from the stock's in Y or Z is named as not judged in the stock
 check. A block that has an A word beside X, Y or Z, an arc word, a tool
 change, a plane, units or cutter compensation word, an arc or a canned cycle
 at an index other than 0, or any B or C word, is refused by line.
+
+**A continuous A axis.** `--continuous-a +X` (or `-X`) states an A axis that
+also turns while the tool moves. An A word can then stand beside X, Y and Z on
+a G0 or G1 line, and `G93` inverse-time feeds are read. Each such line is
+judged on the part as short moves of at most 1 degree. A block with an A word
+alone is a motion too, so the check reads what the tool meets while the part
+turns. The X, Y and Z travel is judged at the program words. The feed and the A
+travel of a turning line are named as not judged, and so are the fixtures and
+the machine model on each move that is not at A0. So a program that turns A
+does not exit 0. A is a straight count of degrees: `A350` to `A10` turns back by
+340 degrees. So a machine file whose A axis states `rollover: true` is refused
+with this option. A program with many turns takes minutes. An arc, a canned cycle or cutter compensation at an angle
+other than 0, and any B or C word, is refused by line.
 
 **The generated machine model.** A machine file with no `urdf` gets a
 generated model: a block for each slide that states a `travel`, a table as

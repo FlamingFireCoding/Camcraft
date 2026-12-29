@@ -8,27 +8,31 @@
 //! The seed plays what the check reads, in the stock's frame (the first
 //! section's work offset). It refuses what it cannot place, by NC line:
 //! a G28, G30 or G53 move with no known position, a section in another
-//! work offset whose origin is not given, and a section cut at an A index
-//! about another line than the stock's Y0 Z0. The moves of a section cut
-//! at an A index are in the part frame, each with its tool axis: the field
-//! cuts them as they are.
+//! work offset whose origin is not given, and a section on a turned part
+//! about another line than the stock's Y0 Z0. The moves on a turned part
+//! are in the part frame, each with its tool axis: the field cuts them as
+//! they are.
+//! A turn of A before the first move of X, Y or Z has no known tool
+//! position (#2224). It is left out and not refused: it cuts nothing, the
+//! next move states its own angle, and the check names its line.
 //! With no part model the seed plays material, not a verdict.
 //!
 //! Provenance: our own mapping over the `check` read path and the
 //! `camcraft_sim::play` seed types; the box facets are the outward
 //! quad split of our own app's `accessory::mesh::cuboid`.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use camcraft_sim::cl::Move;
 use camcraft_sim::geometry::{Point3, Triangle};
 use camcraft_sim::play::{PlayInputs, PlayOpPlan};
 use camcraft_sim::stock_sim::auto_cell;
 
-use crate::check::args::Args;
+use crate::check::args::{Args, ToolSpec};
 use crate::check::frames::{shift, shifted, span};
 use crate::check::{read_inputs, Inputs};
-use crate::playback::Rig;
+use crate::playback::{Band, Rig, Said};
 
 /// A program ready to play: the inputs of `FieldPlay::from_seed` and the
 /// NC line of each move it plays.
@@ -40,9 +44,19 @@ pub struct PlaySeed {
     pub lines: Vec<usize>,
     /// The whole length of the tool of each played move, mm, where it is stated (#9060).
     pub lengths: Vec<Option<f64>>,
-    /// The A index (degrees, as the program states it) that each played
-    /// move is cut at; 0 for a move that is not turned.
+    /// The A angle (degrees, as the program states it) that each played
+    /// move is cut at, the middle one while A turns (#2224); 0 for a move
+    /// that is not turned.
     pub index_a: Vec<f64>,
+    /// What the program says of each played move besides its path (#9456):
+    /// its tool, its work offset and where that offset is in the stock's frame.
+    pub said: Vec<Arc<Said>>,
+    /// Each played move at its program words, in the stock's frame: what
+    /// the slides of the machine do.
+    pub words: Vec<Move>,
+    /// The shank and the holder of the tool of each played move (#9061); none where the
+    /// whole length is not stated.
+    pub bands: Vec<Arc<[Band]>>,
     /// The machine to pose at the playhead, or why there is none.
     pub machine: Result<Rig, String>,
 }
@@ -86,13 +100,32 @@ fn cuboid(lo: Point3, hi: Point3) -> Vec<Triangle> {
         .collect()
 }
 
+/// The shank and the holder of `tool` over its tip, from the flute up.
+fn stack(tool: &ToolSpec) -> Vec<Band> {
+    let (Some(mut from), Some(holder)) = (tool.flute, tool.holder) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (diameter, length) in tool.shank.into_iter().chain([holder]) {
+        out.push(Band { radius: 0.5 * diameter, from, to: from + length });
+        from += length;
+    }
+    out
+}
+
 /// The play seed of the program of `a`.
 ///
 /// # Errors
 /// The bad input of [`read_inputs`], and each move the seed cannot place,
 /// named by its NC lines.
 pub fn seed(a: &Args) -> Result<PlaySeed, String> {
-    let Inputs { program, job, machine, .. } = read_inputs(a)?;
+    seed_of(a, read_inputs(a)?)
+}
+
+/// The play seed of `inputs`, which the caller read for `a` ([`read_inputs`]).
+///
+/// # Errors
+/// Each move the seed cannot place, named by its NC lines.
+pub fn seed_of(a: &Args, inputs: Inputs) -> Result<PlaySeed, String> {
+    let Inputs { program, job, machine, .. } = inputs;
     let name = &a.program;
     // A sim job (#2588) gives the stock and the tools; a seed never plays the empty box.
     let (tools, stock_box) = match &job {
@@ -108,7 +141,8 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         ));
     }
     let base = program.sections.first().map(|s| (s.offset, s.origin));
-    let (mut ops, mut lines, mut lengths, mut index_a) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut ops, mut lines, mut lengths, mut bands) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut index_a, mut said, mut words) = (Vec::new(), Vec::new(), Vec::new());
     for s in &program.sections {
         let Some((first, last)) = span(&s.lines, &s.skip) else { continue };
         let Some(d) = base.and_then(|b| shift(b, (s.offset, s.origin))) else {
@@ -117,9 +151,9 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
                 53 + s.offset
             ));
         };
-        // The law of the stock check (#5120): an indexed section turns about its own offset's
+        // The law of the stock check (#5120): the part turns about the section's own offset's
         // Y0 Z0, and that is the stock's line only when the two offsets differ along X alone.
-        if let Some(a) = s.index_a
+        if let Some(a) = s.first_on_part()
             && (d[1] != 0.0 || d[2] != 0.0)
         {
             return Err(format!(
@@ -146,7 +180,12 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         });
         lines.extend_from_slice(&s.lines);
         lengths.extend(s.moves.iter().map(|_| s.length));
-        index_a.extend(std::iter::repeat_n(s.index_a.unwrap_or(0.0), s.lines.len()));
+        index_a.extend((0..s.moves.len()).map(|k| s.on_part(k).unwrap_or(0.0)));
+        words.extend(s.moves.iter().enumerate().map(|(k, mv)| shifted(&s.at_words(k, mv), d)));
+        let section = Arc::new(Said { tool: n, offset: format!("G{}", 53 + s.offset), shift: d });
+        said.extend(std::iter::repeat_n(section, s.lines.len()));
+        let stack: Arc<[Band]> = stack(tool).into();
+        bands.extend(s.moves.iter().map(|_| Arc::clone(&stack)));
     }
     if ops.is_empty() {
         return Err(format!("{name}: the program has no move to play"));
@@ -164,5 +203,5 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
         clock: monotonic,
     };
     let machine = Rig::new(machine.as_ref(), program.sections.first().and_then(|s| s.origin));
-    Ok(PlaySeed { inputs, lines, lengths, index_a, machine })
+    Ok(PlaySeed { inputs, lines, lengths, index_a, said, words, bands, machine })
 }

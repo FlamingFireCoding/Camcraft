@@ -16,7 +16,7 @@ use camcraft_sim::geometry::Point3;
 use camcraft_simview::check::args::{parse, Parsed, ToolSpec};
 use camcraft_simview::check::{gauge, program as nc};
 use camcraft_simview::play_seed::seed;
-use camcraft_simview::playback::Playback;
+use camcraft_simview::playback::{Playback, Side};
 
 use super::urdf_mill::{mch, Mill, URDF, URDF_BLOCK};
 use super::{at, check, program, text, tmp, tree_mch, STOCK};
@@ -100,7 +100,7 @@ fn a_tool_with_no_stated_length_is_named_and_only_z_is_left_out() {
 }
 
 fn spec(flute: f64, holder: f64) -> ToolSpec {
-    ToolSpec { diameter: 10.0, ball: false, probe: false, flute: Some(flute), shank: None, holder: Some((40.0, holder)), center_cut: None, flat: false, corner: None, point: None }
+    ToolSpec { diameter: 10.0, ball: false, probe: false, flute: Some(flute), shank: None, holder: Some((40.0, holder)), center_cut: None, flat: false, corner: None, point: None, hole: None }
 }
 
 /// The Z of the end of each move of `body` (tip, work frame, `G54` at
@@ -199,9 +199,28 @@ fn the_picture_has_the_nose_one_length_over_the_tip() {
     let p = playback("gauge-picture.nc", "T1=10:flute=20:holder=40x50:center-cut");
     let tool = p.tool_at(3, 0.5).expect("a tool");
     assert_eq!(tool.nose(), Some(Point3::new(tool.tip.x, tool.tip.y, tool.tip.z + 70.0)));
-    let edges = p.machine_at(3, 0.5).expect("poses");
-    let low = edges.iter().filter(|e| e.head).flat_map(|e| [e.from.z, e.to.z]).fold(f64::INFINITY, f64::min);
+    let faces = p.machine_at(3, 0.5).expect("poses");
+    let zs = |side: Side| faces.iter().filter(move |f| f.side == side).flat_map(|f| f.corners).map(|p| p.z);
+    let low = zs(Side::Head).fold(f64::INFINITY, f64::min);
     assert!((low - (tool.tip.z + 70.0)).abs() < 1e-9, "the lowest of the spindle side is at {low}");
+    // #9061: the holder fills the room from the end of the flute to the nose.
+    let (from, to) = (zs(Side::Tool).fold(f64::INFINITY, f64::min), zs(Side::Tool).fold(f64::NEG_INFINITY, f64::max));
+    assert!((from - (tool.tip.z + 20.0)).abs() < 1e-9 && (to - (tool.tip.z + 70.0)).abs() < 1e-9, "the holder is at {from}..{to}");
+    let wide = faces.iter().filter(|f| f.side == Side::Tool).flat_map(|f| f.corners).map(|p| (p.x - tool.tip.x).hypot(p.y - tool.tip.y)).fold(0.0, f64::max);
+    assert!((wide - 20.0).abs() < 1e-9, "a holder of 40 mm: {wide}");
+    // With a shank there are two bands with no gap, up to the nose.
+    let p = playback("gauge-picture-shank.nc", "T1=10:flute=20:shank=12x15:holder=40x50:center-cut");
+    let (tip, faces) = (p.tool_at(3, 0.5).expect("a tool").tip, p.machine_at(3, 0.5).expect("poses"));
+    let mut bands: Vec<(usize, [f64; 2])> = Vec::new();
+    for f in faces.iter().filter(|f| f.side == Side::Tool) {
+        for z in f.corners.map(|c| ((c.z - tip.z) * 1e6).round() / 1e6) {
+            match bands.iter_mut().find(|b| b.0 == f.body) {
+                Some((_, [lo, hi])) => (*lo, *hi) = (lo.min(z), hi.max(z)),
+                None => bands.push((f.body, [z, z])),
+            }
+        }
+    }
+    assert_eq!(bands.iter().map(|b| b.1).collect::<Vec<_>>(), [[20.0, 35.0], [35.0, 85.0]]);
     // With no length the stock and the tool play on, and the machine says why.
     let p = playback("gauge-picture-none.nc", "T1=10");
     assert!(p.machine().is_ok() && p.tool_at(3, 0.5).is_some_and(|t| t.nose().is_none()));

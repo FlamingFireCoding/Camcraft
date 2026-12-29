@@ -12,6 +12,9 @@ mod g10_frame;
 // #2588: `--job`.
 mod job;
 mod job_drill;
+
+// #9649: a rapid out along the tool axis reads the round end.
+mod round_end;
 mod job_project;
 mod job_shapes;
 mod linuxcnc_dialect;
@@ -19,6 +22,8 @@ mod linuxcnc_dialect;
 mod shipped_nested;
 // #9517: a part of the generated machine model that has no body.
 mod model_bodies;
+// #9069: the shipped generic VMC and its URDF model.
+mod shipped_vmc;
 // #3641: a `.mch` that states a URDF machine model.
 mod urdf;
 mod urdf_mill;
@@ -30,18 +35,64 @@ mod playback;
 mod indexed_play;
 // #2587: the machine at the playhead.
 mod machine_pose;
+// #9456: the tools of a run as the window lists them, with no UI.
+mod tool_rows;
 // #9060: the tool length between the tip and the spindle nose.
 mod gauge;
+// #9456: what the window reads out at the playhead.
+mod readout;
+// #9456: the path of the tool, with no UI.
+mod path;
 #[cfg(feature = "window")]
 mod window;
+// #9456: the cards over the 3D view.
+#[cfg(feature = "window")]
+mod window_cards;
 #[cfg(feature = "window")]
 mod window_contrast;
+// #9456: the view cube of the 3D view.
+#[cfg(feature = "window")]
+mod window_cube;
+// #9456: the path of the tool follows the playhead and the eye.
+#[cfg(feature = "window")]
+mod window_follow;
+// #9456: the key to the lines of the path, in the ribbon.
+#[cfg(feature = "window")]
+mod window_key;
+// #9456: the layout of the window.
+#[cfg(feature = "window")]
+mod window_layout;
 #[cfg(feature = "window")]
 mod window_look;
+// #9456: what a screen reader gets of the window.
+#[cfg(feature = "window")]
+mod window_names;
+// #9456: the path of the tool over the picture.
+#[cfg(feature = "window")]
+mod window_path;
 #[cfg(feature = "window")]
 mod window_playback;
+// #9456: the top bar and the ribbon.
+#[cfg(feature = "window")]
+mod window_ribbon;
 #[cfg(feature = "window")]
 mod window_machine;
+// The pop-ups that edit the setup of a run and check it again.
+#[cfg(feature = "window")]
+mod window_setup;
+#[cfg(feature = "window")]
+mod window_setup_look;
+#[cfg(feature = "window")]
+mod window_setup_run;
+// #9456: the drawing of a tool in its pop-up.
+#[cfg(feature = "window")]
+mod window_tool_drawing;
+// #9456: the pop-up of a tool.
+#[cfg(feature = "window")]
+mod window_tool_popup;
+// #9456: the tool list of the window.
+#[cfg(feature = "window")]
+mod window_tools;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -100,6 +151,9 @@ mod smoothing;
 // #5091: the `--indexed-a` flag.
 mod indexed_a;
 
+// #2224: the `--continuous-a` flag.
+mod continuous_a;
+
 // #5120: the indexed-A sections judged against the stock and the travel.
 mod indexed_judge;
 
@@ -117,6 +171,9 @@ mod play_seed;
 
 // #9519: the cutter ends of the T map.
 mod tmap_ends;
+
+// #9520: the tools of the T map that follow a hole.
+mod tmap_hole;
 
 // #9518: the tool length compensation (`G43 H`, `G49`, `--length-comp`).
 mod length_comp;

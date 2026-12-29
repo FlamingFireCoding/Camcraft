@@ -1,8 +1,9 @@
 //! The cutter shape in the stock check: the atom that cuts the stock, the bands over the
-//! flute, and the point of a drill as a rapid reads it. Also the notes on the cutter ends
-//! of a T map (#9519).
-//! Provenance: the drill point cone and the flute, shank and holder stack are standard
-//! machine-tool handbook descriptions; the ring scan is the one of `posed`.
+//! flute, and the end of the cutter as a rapid along the tool axis reads it. Also the notes
+//! on the cutter ends of a T map (#9519).
+//! Provenance: the drill point cone, the ball and corner circles and the flute, shank and
+//! holder stack are standard machine-tool handbook descriptions; the ring scan is the one of
+//! `posed`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,15 +37,21 @@ pub(super) fn draws_cone(diameter: f64, angle: f64) -> bool {
 }
 
 /// The notes on the cutter ends of a T map (#9519), for the tools that the program uses: the
-/// point of each drill, and the tools that state no end. Such a tool is cut as a flat end,
-/// and a flat end removes the most stock: a later move into the material that the real tool
-/// leaves is then read as a move in air.
+/// point of each drill, each tool that follows a hole (#9520), and the tools that state no
+/// end. A tool with no end is cut as a flat end, and a flat end removes the most stock: a later
+/// move into the material that the real tool leaves is then read as a move in air.
 pub(super) fn end_notes(program: &Program, tools: &BTreeMap<u32, ToolSpec>, report: &mut Report) {
     let used: BTreeSet<u32> = program.sections.iter().filter_map(|s| s.tool).collect();
     let mut unstated = Vec::new();
     for (n, tool) in used.iter().filter_map(|n| tools.get(n).map(|t| (*n, t))) {
         if let Some(angle) = tool.point {
             report.note(&point_note(n, angle));
+        } else if let Some(kind) = tool.hole {
+            let end = if tool.end_stated() { "" } else { "; with no end word it is cut as a flat end" };
+            report.note(&format!(
+                "T{n}: {}, a tool that follows a hole: a straight plunge is a finding only where material stands at its centre, and its depth is not judged against its flute length{end}",
+                kind.name()
+            ));
         } else if !tool.end_stated() && !tool.probe {
             unstated.push(format!("T{n}"));
         }
@@ -85,6 +92,17 @@ impl Cutter {
     pub(super) fn of(tool: &ToolSpec) -> Self {
         Self { r: 0.5 * tool.diameter, ball: tool.ball, corner: tool.corner, point: tool.cone() }
     }
+
+    /// The height of the end of the cutter over its tip, `radius` from the tool axis: the cone
+    /// of a drill, the sphere of a ball, the corner circle of a bull nose, 0 on a flat bottom.
+    pub(super) fn rise(&self, radius: f64) -> f64 {
+        if let Some(cot) = self.point {
+            return radius * cot;
+        }
+        let corner = if self.ball { self.r } else { self.corner.unwrap_or(0.0) };
+        let out = (radius - (self.r - corner)).clamp(0.0, corner);
+        corner - (corner * corner - out * out).max(0.0).sqrt()
+    }
 }
 
 /// Cut the pending moves into the stock, and empty the list.
@@ -100,25 +118,31 @@ pub(super) fn cut(stock: &mut Stock, pending: &mut Vec<Move>, t: Cutter) -> Resu
     Ok(())
 }
 
-/// Whether a move goes straight up (or stands), the way a drill leaves its hole.
-pub(super) fn straight_up(mv: &Move) -> bool {
-    mv.arc.is_none() && (mv.to.x - mv.from.x).abs() <= 1e-9 && (mv.to.y - mv.from.y).abs() <= 1e-9 && mv.to.z >= mv.from.z
+/// Whether a move takes the tool out along its own axis (or stands), the way a cutter leaves
+/// its cut: straight up, or along the turned axis at an A index (#9649). The space that the
+/// cutter passes is then the space over its end at the start of the move.
+pub(super) fn backs_out(mv: &Move) -> bool {
+    let w = mv.axis.unwrap_or([0.0, 0.0, 1.0]);
+    let d = [mv.to.x - mv.from.x, mv.to.y - mv.from.y, mv.to.z - mv.from.z];
+    let size = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+    let along = (d[0] * w[0] + d[1] * w[1] + d[2] * w[2]) / size;
+    mv.arc.is_none() && along >= 0.0 && (0..3).all(|k| (d[k] - along * w[k] / size).abs() <= 1e-9)
 }
 
-/// Whether an upright drill with its apex at `p` holds material deeper than `thr`, on a
-/// stock that only upright moves have cut: at each radius the drill starts `radius * cot`
-/// above the apex, and it reaches `flute_top` over it. `r` is the radius that is read, and
-/// `floor` the lowest plane that shows material over the stock bottom.
+/// Whether the upright cutter `end` with its tip at `p` holds material deeper than `thr`, on
+/// a stock that only upright moves have cut: at each radius it starts [`Cutter::rise`] above
+/// the tip, and it reaches `flute_top` over it. `r` is the radius that is read, and `floor`
+/// the lowest plane that shows material over the stock bottom.
 #[allow(clippy::too_many_arguments)] // the stock and its Z span, the tool and the budget
-pub(super) fn point_in_material(
-    st: &Stock, p: Point3, (r, cot): (f64, f64), flute_top: f64, z: [f64; 2], floor: f64, thr: f64, reads: &mut usize,
+pub(super) fn end_in_material(
+    st: &Stock, p: Point3, (r, end): (f64, Cutter), flute_top: f64, z: [f64; 2], floor: f64, thr: f64, reads: &mut usize,
 ) -> Result<bool, ()> {
     let top = p.z + flute_top;
     if p.z > z[1] || top <= z[0] {
         return Ok(false);
     }
     ring_scan(st.cell(), r, reads, |a, b, radius| {
-        let low = p.z + radius * cot;
+        let low = p.z + end.rise(radius);
         if low > z[1] {
             return false;
         }
@@ -126,3 +150,7 @@ pub(super) fn point_in_material(
         d.is_finite() && d < -thr
     })
 }
+
+#[cfg(test)]
+#[path = "cutter_tests.rs"]
+mod tests;
