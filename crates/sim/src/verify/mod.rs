@@ -66,8 +66,8 @@
 //!   move's commanded letters includes every lerp of them at every
 //!   point along (and down) the path. Both endpoints pass (c); the
 //!   grid in between may not. Area/Boundary paths only; moves (c)
-//!   already convicted are skipped; advisory by nature - the same
-//!   angles the replay timeline turns on screen.
+//!   already convicted are skipped; advisory by nature - the
+//!   canonical letters, not the joints of one machine.
 //! - [`Warning::RapidInStock`] - a lateral rapid whose XY path still
 //!   has material above it - under the clearance plane or (#2121) at
 //!   it: a plane set inside the stock is no promise of air, so every
