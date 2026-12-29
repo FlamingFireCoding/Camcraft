@@ -300,6 +300,7 @@ fn stamp_full(
     super::stamp_8488::write(src, params, &mut h); // #8488: 3D paths on picked faces - the face map of another facet order
     super::stamp_9318::write(world, setup, src, params, &mut h); // #9318: a lateral rapid through a core thinner than a ring of the march
     super::stamp_8995::write(params, &mut h); // #8995: the tabs of one depth band, cut by the next one
+    super::stamp_9439::write(params, &mut h); // #9439: close radial finish bands (< 0.15 mm apart)
     super::stamp_8137::write(params, &mut h); // #8137: every Trochoidal Slot - the cusp law reads the channel width too
     super::stamp_8835::write(params, &mut h); // #8835: a Contour's Helix transition into a new column
     super::stamp_8870::write(params, &mut h); // #8870: the link of that helix to the lead-in
@@ -311,6 +312,7 @@ fn stamp_full(
     super::stamp_9122::write(params, &mut h); // #9122: a Thread with no turn below its top
     super::stamp_9142::write(params, &mut h); // #9142: the default run past the exit of a Thread with more than 4 starts
     super::stamp_9391::write(params, &mut h); // #9391: the feed of the arcs into and out of a Thread
+    super::stamp_9418::write(params, &mut h); // #9418: a leaned contour leaves along the tool axis
     // #3406: turning the part changes generation and verification (the axial Drill law too). A mode edit invalidates the cache.
     if crate::part_in_spindle::of(world, setup).is_some() {
         h.write(crate::part_in_spindle::work_kind(world, setup).word().as_bytes());

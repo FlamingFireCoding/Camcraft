@@ -125,6 +125,9 @@ mod lying_round_cutter_9335;
 mod first_traverse_round_9400;
 #[path = "drill_prior/standing_round_9404.rs"]
 mod standing_round_9404;
+// #9418: a leaned contour leaves round the stock that the operations ahead left.
+#[path = "drill_prior/leaning_leave_9418.rs"]
+mod leaning_leave_9418;
 mod thread_support;
 
 use flecs_ecs::prelude::World;
