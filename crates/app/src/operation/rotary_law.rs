@@ -67,8 +67,6 @@ pub(super) fn rotary_tolerance(params: &OpParams) -> Option<f64> {
 /// `None` (a selection source, a refused fit) falls back to today's
 /// own fit here, which fails closed as a Gouge at the first cut,
 /// never a silent pass.
-/// `turns` is what the machine's post writes for a pose (#7667,
-/// [`super::rotary_turns`]).
 /// `excess` is the judged model's chord error past the import promise
 /// (`Material::excess`): each allowance shrinks by it while a positive
 /// one is left - past that the program gate refuses the operation
@@ -80,14 +78,10 @@ pub(super) fn rotary_into(
     stock: Option<&[Triangle]>,
     cutter: &verify::Cutter,
     (tolerance, excess): (f64, f64),
-    (axis, turns): (Option<&crate::verify::RotaryAxis>, &verify::RotaryTurns),
+    axis: Option<&crate::verify::RotaryAxis>,
 ) {
-    let run = || match axis
-        .map(|a| verify::RotaryAxis { origin: a.origin, dir: a.dir })
-        .or_else(|| crate::multiaxis::axis::fit(part).ok().map(|ax| verify::RotaryAxis { origin: ax.origin, dir: [ax.dir.x, ax.dir.y, ax.dir.z] }))
-    {
-        Some(ax) => verify::rotary_hits_on(
-            turns,
+    let hits = match line_of(axis, part) {
+        Some(ax) => verify::rotary_hits(
             path,
             &ax,
             stock,
@@ -98,8 +92,6 @@ pub(super) fn rotary_into(
                 step: STEP,
                 allow: tightened(GOUGE_TOL, excess),
                 rapid_allow: tightened(tolerance.max(GOUGE_TOL), excess),
-                // #7575: the flute against the part, on the same budget.
-                flute_allow: tightened(tolerance.max(GOUGE_TOL), excess),
             },
         ),
         None => {
@@ -111,7 +103,6 @@ pub(super) fn rotary_into(
                 .unwrap_or_default()
         }
     };
-    let hits = super::rotary_live::once(path, (part, stock), &format!("{cutter:?} {tolerance} {excess} {axis:?} {turns:?}"), run);
     for w in hits {
         if !warns.contains(&w) {
             warns.push(w);
@@ -119,10 +110,37 @@ pub(super) fn rotary_into(
     }
 }
 
-#[cfg(test)]
-#[path = "rotary_law_tests.rs"]
-mod tests;
+/// The line the field reads about: the job's own, else the part's fit.
+fn line_of(axis: Option<&verify::RotaryAxis>, part: &[Triangle]) -> Option<verify::RotaryAxis> {
+    axis.map(|a| verify::RotaryAxis { origin: a.origin, dir: a.dir })
+        .or_else(|| crate::multiaxis::axis::fit(part).ok().map(|ax| verify::RotaryAxis { origin: ax.origin, dir: [ax.dir.x, ax.dir.y, ax.dir.z] }))
+}
+
+/// Append the flute pass (#7575: the flute in the finished part) to
+/// `warns`, after [`rotary_into`]: it only adds, and a move that the field
+/// law names keeps that finding. `turns` is what the machine's post writes
+/// for a pose (#7667, [`super::rotary_turns`]). The budget is the finish
+/// budget, tightened by the `excess` as there. With no axis to read about,
+/// [`rotary_into`] has failed closed already.
+pub(super) fn flute_into(
+    warns: &mut Vec<Warning>,
+    path: &crate::cl::Toolpath,
+    (part, stock): (&[Triangle], Option<&[Triangle]>),
+    cutter: &verify::Cutter,
+    (tolerance, excess): (f64, f64),
+    (axis, turns): (Option<&verify::RotaryAxis>, &verify::RotaryTurns),
+) {
+    let Some(ax) = line_of(axis, part) else { return };
+    let law = verify::FluteLaw { cell: CELL, step: STEP, allow: tightened(tolerance.max(GOUGE_TOL), excess) };
+    let run = || verify::rotary_flute_hits(turns, path, &ax, (stock, part), cutter, &law);
+    let found = super::rotary_live::once(path, (part, stock), &format!("{cutter:?} {law:?} {ax:?} {turns:?}"), run);
+    verify::add_flute_hits(warns, found);
+}
 
 #[cfg(test)]
 #[path = "rotary_law_flute_tests.rs"]
 mod flute_tests;
+
+#[cfg(test)]
+#[path = "rotary_law_tests.rs"]
+mod tests;

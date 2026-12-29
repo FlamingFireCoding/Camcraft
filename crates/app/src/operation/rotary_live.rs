@@ -1,4 +1,5 @@
-//! The rotary law read again on the machine that is mounted now (#7667).
+//! The rotary flute pass (`rotary_law::flute_into`, #7575) read again on
+//! the machine that is mounted now (#7667).
 //! What a rotary step does depends on the machine's chain (one A alone,
 //! a pair with A or B outer: [`super::rotary_turns`]), and a machine is
 //! no part of an operation's stamp: the post's live gate judges it here
@@ -10,7 +11,8 @@
 //!   read again (`verify::rotary_turns_matter`); every other path keeps
 //!   its verdict for each machine.
 //! - The read only adds findings. A cached finding stands until the
-//!   operation is generated again.
+//!   operation is generated again. The field law's own findings do not
+//!   depend on the machine, so they are not read a second time.
 //! - An operation whose inputs moved is not read: the post refuses it as
 //!   out of date already. Inputs that cannot be read fail closed.
 //!
@@ -38,7 +40,7 @@ thread_local! {
     static MEMO: RefCell<VecDeque<(u64, Vec<Warning>)>> = const { RefCell::new(VecDeque::new()) };
 }
 
-/// The runs of the radial law by their full input, for every thread: the
+/// The runs of the flute pass by their full input, for every thread: the
 /// worker that generates pays for the first live read on the same chain.
 static RUNS: Mutex<VecDeque<(u64, Vec<Warning>)>> = Mutex::new(VecDeque::new());
 
@@ -61,7 +63,7 @@ fn write_path(path: &Toolpath, h: &mut DefaultHasher) {
     }
 }
 
-/// The law's findings on this very input: `run` once, then remembered.
+/// The pass's findings on this very input: `run` once, then remembered.
 /// `rest` spells the inputs that are neither path nor mesh.
 pub(super) fn once(path: &Toolpath, (part, stock): (&[Triangle], Option<&[Triangle]>), rest: &str, run: impl FnOnce() -> Vec<Warning>) -> Vec<Warning> {
     let mut h = DefaultHasher::new();
@@ -82,7 +84,7 @@ pub(super) fn once(path: &Toolpath, (part, stock): (&[Triangle], Option<&[Triang
     w
 }
 
-/// Add what the radial law finds on the mounted machine's chain to `out`.
+/// Add what the flute pass finds on the mounted machine's chain to `out`.
 pub(super) fn add(world: &World, op_name: &str, op: &Operation, path: &Toolpath, out: &mut Vec<Warning>) {
     let setup = op.setup.as_deref();
     if super::rotary_law::rotary_tolerance(&op.params).is_none() {
@@ -108,12 +110,7 @@ pub(super) fn add(world: &World, op_name: &str, op: &Operation, path: &Toolpath,
             vec![Warning::EnvelopeUnjudged { at, why: EnvelopeUnjudgedWhy::Unjudgeable }]
         }
     };
-    for w in found {
-        // A saved path holds fewer digits: the same finding by kind and move.
-        if !out.iter().any(|o| verify::kind_and_move(o) == verify::kind_and_move(&w)) {
-            out.push(w);
-        }
-    }
+    verify::add_flute_hits(out, found);
 }
 
 /// The verdict kept under `key`, or the one `read` gives. A refusal is
@@ -135,15 +132,8 @@ fn judged(world: &World, op_name: &str, op: &Operation, path: &Toolpath, turns: 
     let geom = job.tool.geom();
     let holder = crate::tool_body::stack(&geom, job.body.as_ref()).with_neck(job.neck);
     let cutter = verify::Cutter::of(&job.tool).with_body(&geom, &holder);
-    super::rotary_law::rotary_into(
-        &mut warns,
-        path,
-        &job.material.facets,
-        job.stock_facets.as_deref(),
-        &cutter,
-        (tolerance, job.material.excess),
-        (job.rotary_axis.0.as_ref(), turns),
-    );
+    let meshes = (&job.material.facets[..], job.stock_facets.as_deref());
+    super::rotary_law::flute_into(&mut warns, path, meshes, &cutter, (tolerance, job.material.excess), (job.rotary_axis.0.as_ref(), turns));
     Ok(warns)
 }
 

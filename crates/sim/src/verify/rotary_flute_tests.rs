@@ -3,7 +3,7 @@
 //! budget a `Gouge`, inside it silent, along the face's normal wherever
 //! the face stands (a flat off the crown, a shoulder wall normal to the
 //! axis that no ray reads), the flute cylinder as well as the ball,
-//! never ranked under the sweep finding, and not judged (never a pass)
+//! never shown over a finding of the field law, and not judged (never a pass)
 //! on a budget no number holds. Our own fixtures: square bars, a
 //! stepped shaft and a tapered bar; no vendor material.
 
@@ -58,8 +58,7 @@ fn flat_pass(y: f64, push: f64, flute_allow: f64) -> Vec<Warning> {
 fn flat_pass_on(part: &[Triangle], y: f64, push: f64, flute_allow: f64) -> Vec<Warning> {
     let z = 6.0 - push;
     let p = path(vec![feed(Point3::new(-2.0, y, z), Point3::new(2.0, y, z), [0.0, 0.0, 1.0])]);
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.1, flute_allow };
-    rotary_hits(&p, &X_AXIS, Some(&square(7.0)), part, &long_flute(), &law)
+    both(&RotaryTurns::Letters, &p, &X_AXIS, (Some(&square(7.0)), part), &long_flute(), flute_allow)
 }
 
 #[test]
@@ -141,19 +140,19 @@ fn lean_away_from_a_flange(z: f64) -> Vec<Warning> {
         feed(Point3::new(s * 10.0, 0.0, 20.0), Point3::new(s * 10.0, 0.0, z), up),
         feed(Point3::new(s * 10.0, 0.0, z), Point3::new(-s * 30.0, 0.0, z), lean),
     ];
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.1, flute_allow: 0.01 };
-    rotary_hits(&path(moves), &X_AXIS, Some(&stock), &square(6.0), &long_flute(), &law)
+    both(&RotaryTurns::Letters, &path(moves), &X_AXIS, (Some(&stock), &square(6.0)), &long_flute(), 0.01)
 }
 
 #[test]
-fn a_flute_gouge_is_never_ranked_under_the_sweep_finding() {
+fn a_finding_of_the_field_law_stays_the_one_shown() {
     // Tip 2 mm above the flat: the flute stays clear through the lean,
     // and the one finding is the sweep's.
     let w = lean_away_from_a_flange(8.0);
     assert!(matches!(w.as_slice(), [Warning::SweepHit { at: 1, .. }]), "the fixture's sweep finding: {w:?}");
-    // Tip 0.5 mm in the flat: both moves gouge, and the turning move
-    // says so by name.
-    assert_eq!(lean_away_from_a_flange(5.5), vec![Warning::Gouge { at: 0 }, Warning::Gouge { at: 1 }]);
+    // Tip 0.5 mm in the flat: both moves gouge. The turning move keeps the
+    // sweep's finding, the plunge has none and is named for the flute.
+    let w = lean_away_from_a_flange(5.5);
+    assert!(matches!(w.as_slice(), [Warning::SweepHit { at: 1, .. }, Warning::Gouge { at: 0 }]), "{w:?}");
 }
 
 #[test]
@@ -162,8 +161,7 @@ fn a_band_hit_on_the_same_move_keeps_its_named_finding() {
     // the part and the shank behind it is too. The band's finding, with
     // its spot and depth, is the one kept.
     let p = path(vec![feed(Point3::new(-2.0, 0.0, 2.5), Point3::new(2.0, 0.0, 2.5), [0.0, 0.0, 1.0])]);
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.1, flute_allow: 0.01 };
-    let w = rotary_hits(&p, &X_AXIS, None, &square(6.0), &cutter(), &law);
+    let w = both(&RotaryTurns::Letters, &p, &X_AXIS, (None, &square(6.0)), &cutter(), 0.01);
     assert!(matches!(w.as_slice(), [Warning::ShankHit { at: 0, part: true, point: Some(_), .. }]), "{w:?}");
 }
 
@@ -198,13 +196,12 @@ fn shoulder(w: f64) -> Vec<Triangle> {
 /// low step's top flat with its side `into` mm into the shoulder's wall,
 /// fed 2 mm across the crown, at a flute budget `budget`.
 fn shoulder_sweep(budget: f64, into: f64) -> usize {
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: budget, flute_allow: budget };
     (0..50)
         .filter(|&i| {
             let w = 0.005 * i as f64;
             let x = w + 3.0 - into;
             let p = path(vec![feed(Point3::new(x, -1.0, 4.0), Point3::new(x, 1.0, 4.0), [0.0, 0.0, 1.0])]);
-            let got = rotary_hits(&p, &X_AXIS, None, &shoulder(w), &long_flute(), &law);
+            let got = both(&RotaryTurns::Letters, &p, &X_AXIS, (None, &shoulder(w)), &long_flute(), budget);
             assert!(got.iter().all(|g| *g == Warning::Gouge { at: 0 }), "wall at {w}: only the flute is read: {got:?}");
             !got.is_empty()
         })
@@ -255,8 +252,7 @@ fn lying_flute(into: f64) -> Vec<Warning> {
     let z = 6.0 + 0.05 * 7.0 + 3.0 - into * (1.0f64 + 0.05 * 0.05).sqrt();
     let p = path(vec![feed(Point3::new(27.0, -1.0, z), Point3::new(27.0, 1.0, z), lie)]);
     let tool = Cutter { flute_len: 10.0, shank_radius: 1.5, holder_radius: 1.5, ..cutter() };
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
-    rotary_hits(&p, &X_AXIS, None, &taper(), &tool, &law)
+    both(&RotaryTurns::Letters, &p, &X_AXIS, (None, &taper()), &tool, 0.01)
 }
 
 #[test]
@@ -287,8 +283,7 @@ fn turned_pass(deg: f64, y: f64, push: f64, a: [f64; 3]) -> Vec<Warning> {
     let tip = |x: f64| turned(Point3::new(c.x + x - 3.0 * a[0], c.y - 3.0 * a[1], c.z - 3.0 * a[2]), deg);
     let ax = turned(Point3::new(a[0], a[1], a[2]), deg);
     let part: Vec<Triangle> = square(6.0).iter().map(|t| Triangle::new(turned(t.a, deg), turned(t.b, deg), turned(t.c, deg))).collect();
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
-    rotary_hits(&path(vec![feed(tip(-2.0), tip(2.0), [ax.x, ax.y, ax.z])]), &X_AXIS, None, &part, &long_flute(), &law)
+    both(&RotaryTurns::Letters, &path(vec![feed(tip(-2.0), tip(2.0), [ax.x, ax.y, ax.z])]), &X_AXIS, (None, &part), &long_flute(), 0.01)
 }
 
 #[test]
@@ -315,8 +310,7 @@ fn a_flat_end_mills_bottom_is_read_by_its_depth_too() {
     // A 6 mm flat end mill upright on the top flat: its flat bottom is a
     // free face, shrunk upward by the budget like its side inward.
     let flat = Cutter { corner_r: 0.0, flute_len: 10.0, shank_radius: 3.0, ..cutter() };
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
-    let pass = |push: f64| rotary_hits(&path(vec![feed(Point3::new(-2.0, 1.0, 6.0 - push), Point3::new(2.0, 1.0, 6.0 - push), [0.0, 0.0, 1.0])]), &X_AXIS, None, &square(6.0), &flat, &law);
+    let pass = |push: f64| both(&RotaryTurns::Letters, &path(vec![feed(Point3::new(-2.0, 1.0, 6.0 - push), Point3::new(2.0, 1.0, 6.0 - push), [0.0, 0.0, 1.0])]), &X_AXIS, (None, &square(6.0)), &flat, 0.01);
     for push in [0.0, 0.005, 0.009] {
         assert!(pass(push).is_empty(), "{push} mm in: {:?}", pass(push));
     }
@@ -332,11 +326,10 @@ fn a_tool_no_wider_than_the_budget_is_read_by_its_distance_from_the_skin() {
     // samples on the row centres over the crown column, past the budget
     // it is a gouge, inside it silent.
     let tool = Cutter { radius: 0.04, corner_r: 0.04, flute_len: 10.0, shank_radius: 3.0, holder_radius: 5.0, ..cutter() };
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.05, flute_allow: 0.05 };
     let pass = |push: f64| {
         let z = 6.0 - push;
         let p = path(vec![feed(Point3::new(-1.875, 0.0, z), Point3::new(2.125, 0.0, z), [0.0, 0.0, 1.0])]);
-        rotary_hits(&p, &X_AXIS, None, &square(6.0), &tool, &law)
+        both(&RotaryTurns::Letters, &p, &X_AXIS, (None, &square(6.0)), &tool, 0.05)
     };
     for push in [0.06, 0.2, 2.0] {
         assert_eq!(pass(push), vec![Warning::Gouge { at: 0 }], "{push} mm in");
@@ -354,8 +347,7 @@ fn a_ball_across_the_axis_is_read_where_the_part_is_thinner_than_the_budget() {
     // so only the on-axis arm admits the read. The ball's centre on
     // the axis holds the rod deep inside the shrunk ball: a gouge. The
     // ball's tip on the axis (0.005 mm into the rod): silent.
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
-    let pass = |z: f64| rotary_hits(&path(vec![feed(Point3::new(-2.0, 0.0, z), Point3::new(2.0, 0.0, z), [0.0, 0.0, 1.0])]), &X_AXIS, None, &square(0.005), &long_flute(), &law);
+    let pass = |z: f64| both(&RotaryTurns::Letters, &path(vec![feed(Point3::new(-2.0, 0.0, z), Point3::new(2.0, 0.0, z), [0.0, 0.0, 1.0])]), &X_AXIS, (None, &square(0.005)), &long_flute(), 0.01);
     assert_eq!(pass(-3.0), vec![Warning::Gouge { at: 0 }], "the ball's centre on the axis");
     let w = pass(0.0);
     assert!(w.is_empty(), "the ball's tip on the axis: {w:?}");

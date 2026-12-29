@@ -1,4 +1,4 @@
-//! Which rotary words the rotary verify reads on a mounted machine
+//! Which rotary words the rotary flute pass reads on a mounted machine
 //! (#7667): the ones that the posts write for it, so a finding is about
 //! the motion of the posted program.
 //!
@@ -10,7 +10,7 @@
 //!   letters as they are, and its control turns B where they jump, but a B
 //!   that turns without end counts on past 180.
 //! - Any other machine keeps the pose letters: where the chain is not
-//!   known nothing is assumed (no finding is taken away).
+//!   known nothing is assumed.
 //!
 //! Provenance: our own posts and `cl::tilt_chain`; no vendor material.
 

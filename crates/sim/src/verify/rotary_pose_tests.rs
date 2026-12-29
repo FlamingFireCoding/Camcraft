@@ -1,4 +1,4 @@
-//! Pins of the turns the rotary law reads (#7667): the words that the
+//! Pins of the turns the rotary flute pass reads (#7667): the words that the
 //! post writes for the machine. A ring step onto ±Y jumps the letter B
 //! from 0 to 180. A machine with one A rotary, or a pair with A outer,
 //! turns A alone there, so nothing beside the ring is met. A pair with B
@@ -7,7 +7,7 @@
 //! own fixtures: a round shaft with a round flange; no vendor material.
 
 use super::*;
-use super::super::rotary_pose::rotary_turns_matter;
+use super::super::rotary_pose::{rotary_turns_matter, Swing};
 use crate::cl::tilt_chain::Chain;
 use crate::cl::{axis_to_angles, Move};
 
@@ -88,9 +88,8 @@ fn path_of(x: f64, axes: &[[f64; 3]]) -> Toolpath {
 /// ends of each step (its chord keeps clear) and its side `gap` mm short
 /// of the flange's wall, at a 0.01 mm budget.
 fn ring(turns: &RotaryTurns, flute: f64, gap: f64, axes: &[[f64; 3]]) -> Vec<Warning> {
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
     let x_axis = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
-    rotary_hits_on(turns, &path_of(3.0 - gap, axes), &x_axis, None, &flanged(), &tool(flute), &law)
+    both(turns, &path_of(3.0 - gap, axes), &x_axis, (None, &flanged()), &tool(flute), 0.01)
 }
 
 /// One step of 11.25 degrees that ends on +Y in float dust: the
@@ -114,25 +113,14 @@ fn a_flute_beside_a_wall_is_read_by_the_words_the_machine_turns() {
 }
 
 #[test]
-fn a_shank_beside_a_wall_is_read_by_the_words_the_machine_turns() {
-    // 5 mm of flute: the shank stands beside the wall. This check is
-    // older than the flute read, and keeps its finding on B outer.
-    for turns in [RotaryTurns::LoneA, a_outer()] {
-        let w = ring(&turns, 5.0, 0.5, &onto_y());
-        assert!(w.is_empty(), "{turns:?} turns A alone: {w:?}");
-    }
-    let w = ring(&RotaryTurns::Letters, 5.0, 0.5, &onto_y());
-    assert!(matches!(w.as_slice(), [Warning::ShankHit { at: 1, part: true, .. }]), "{w:?}");
-}
-
-#[test]
-fn a_shank_not_clear_by_a_cell_keeps_the_finding_of_the_letters() {
-    // 0.05 mm of shank in the wall, whose first ray stands 0.125 mm behind
-    // its face: the posted words alone read nothing there.
-    for turns in [RotaryTurns::LoneA, a_outer()] {
-        for gap in [-0.05, 0.1] {
+fn a_shank_finding_of_the_letters_stands_on_every_chain() {
+    // 5 mm of flute: the shank stands beside the wall. The field law reads
+    // the letters on each machine, and nothing takes its finding away: not
+    // 0.5 mm of clear air on the posted words, and not 0.05 mm of shank in
+    // the wall that those words miss between two rays (#7667).
+    for turns in [RotaryTurns::LoneA, a_outer(), RotaryTurns::Letters] {
+        for gap in [-0.05, 0.1, 0.5] {
             let w = ring(&turns, 5.0, gap, &onto_y());
-            assert_eq!(w, ring(&RotaryTurns::Letters, 5.0, gap, &onto_y()), "{turns:?} {gap}");
             assert!(matches!(w.as_slice(), [Warning::ShankHit { at: 1, part: true, .. }]), "{turns:?} {gap}: {w:?}");
         }
     }
@@ -190,19 +178,18 @@ fn block(side: f64) -> Vec<Triangle> {
 }
 
 /// Turns through `axes` with the tip standing 8 mm out from the axis on
-/// the far side of the block, all of one kind.
-fn turn_beside(side: f64, kind: MoveKind, axes: &[[f64; 3]]) -> Toolpath {
+/// the far side of the block, all of them feeds.
+fn turn_beside(side: f64, axes: &[[f64; 3]]) -> Toolpath {
     let mut p = path_of(0.0, axes);
     for m in &mut p.moves {
-        (m.from, m.to, m.kind) = (Point3::new(-9.0, 0.0, -8.0 * side), Point3::new(-9.0, 0.0, -8.0 * side), kind);
+        (m.from, m.to) = (Point3::new(-9.0, 0.0, -8.0 * side), Point3::new(-9.0, 0.0, -8.0 * side));
     }
     p
 }
 
-fn beside(turns: &RotaryTurns, side: f64, kind: MoveKind, axes: &[[f64; 3]]) -> Vec<Warning> {
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
+fn beside(turns: &RotaryTurns, side: f64, axes: &[[f64; 3]]) -> Vec<Warning> {
     let x_axis = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
-    rotary_hits_on(turns, &turn_beside(side, kind, axes), &x_axis, None, &block(side), &tool(30.0), &law)
+    both(turns, &turn_beside(side, axes), &x_axis, (None, &block(side)), &tool(30.0), 0.01)
 }
 
 #[test]
@@ -213,8 +200,7 @@ fn a_half_turn_of_a_lone_a_is_read_on_both_sides() {
     // Back again the count goes over the top by itself.
     for (axes, turns) in [axes, [axes[1], axes[0]]].iter().flat_map(|a| [(a, RotaryTurns::LoneA), (a, a_outer())]) {
         for side in [-1.0, 1.0] {
-            assert_eq!(beside(&turns, side, MoveKind::Feed, axes), vec![Warning::Gouge { at: 1 }], "{turns:?} {side} {axes:?}");
-            assert_eq!(beside(&turns, side, MoveKind::Rapid, axes), vec![Warning::RapidInStock { at: 1 }], "{turns:?} {side} {axes:?}");
+            assert_eq!(beside(&turns, side, axes), vec![Warning::Gouge { at: 1 }], "{turns:?} {side} {axes:?}");
         }
     }
     // The letters still stand first, and the count goes on from the end.
@@ -233,31 +219,30 @@ fn a_half_turn_of_a_lone_a_is_read_on_both_sides() {
 }
 
 #[test]
-fn a_pair_whose_joints_go_the_long_way_is_read_on_the_short_way_too() {
-    // A rapid from 150 to -150 degrees about X: inside 200 degrees of
-    // travel the joints turn A 300 degrees over the top, and a post that
-    // writes one angle about X turns 60 degrees underneath.
+fn a_cut_from_150_to_minus_150_turns_underneath_on_each_chain() {
     let tilt = |t: f64| [0.0, -t.to_radians().sin(), t.to_radians().cos()];
     let axes = [tilt(150.0), tilt(-150.0)];
-    for side in [-1.0, 1.0] {
-        assert_eq!(beside(&a_outer(), side, MoveKind::Rapid, &axes), vec![Warning::RapidInStock { at: 1 }], "{side}");
+    for turns in [RotaryTurns::LoneA, a_outer()] {
+        assert_eq!(beside(&turns, -1.0, &axes), vec![Warning::Gouge { at: 1 }], "{turns:?}");
+        assert_eq!(beside(&turns, 1.0, &axes), vec![], "{turns:?}");
     }
-    // A lone A has the short way alone.
-    assert_eq!(beside(&RotaryTurns::LoneA, -1.0, MoveKind::Rapid, &axes), vec![Warning::RapidInStock { at: 1 }]);
-    assert_eq!(beside(&RotaryTurns::LoneA, 1.0, MoveKind::Rapid, &axes), vec![]);
 }
 
 #[test]
-fn the_other_arc_of_a_half_turn_takes_no_stock_away() {
-    // The block is stock. The half turn may pass over the top and leave
-    // it standing, so the rapid that then points at it is a finding.
-    let axes = [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]];
-    let mut p = turn_beside(-1.0, MoveKind::Feed, &axes);
-    p.moves[2].kind = MoveKind::Rapid;
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
-    let x_axis = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
-    let w = rotary_hits_on(&RotaryTurns::LoneA, &p, &x_axis, Some(&block(-1.0)), &round(4.0, -4.0, 10.0), &tool(30.0), &law);
-    assert_eq!(w, vec![Warning::RapidInStock { at: 2 }]);
+fn where_the_joints_of_a_pair_change_branch_the_one_angle_is_read_too() {
+    // Round and round in 10 degree steps: 200 degrees of travel end, and
+    // the joints turn B by 180 in one block. A post that writes one angle
+    // about X turns 10 degrees there.
+    let axes: Vec<_> = (0..=72).map(|k| radial(90.0 - 10.0 * f64::from(k))).collect();
+    let p = path_of(0.0, &axes);
+    let turns = a_outer();
+    let mut t = Track::new(&turns, p.moves.first());
+    let far: Vec<_> = p.moves.iter().map(|m| t.step(m)).filter(|w| w.first.widest() > 90.0).collect();
+    assert!(!far.is_empty(), "the travel ends inside two turns");
+    for w in &far {
+        assert_eq!(w.also.len(), 1, "{w:?}");
+        assert!((w.also[0].widest() - 10.0).abs() < 1e-3, "{w:?}");
+    }
 }
 
 #[test]
@@ -272,11 +257,10 @@ fn a_c_axis_move_leaves_no_known_words() {
         assert_eq!(known, [true, false, true, true], "{turns:?}");
     }
     // The jump of B in the C-axis move itself stays a finding.
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
     let x_axis = RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] };
     let mut p = path_of(2.9, &onto_y());
     p.moves[1].rotary = Some(0.0);
-    let w = rotary_hits_on(&RotaryTurns::LoneA, &p, &x_axis, None, &flanged(), &tool(10.0), &law);
+    let w = both(&RotaryTurns::LoneA, &p, &x_axis, (None, &flanged()), &tool(10.0), 0.01);
     assert_eq!(w, vec![Warning::Gouge { at: 1 }]);
 }
 
@@ -352,9 +336,8 @@ fn a_cut_across_b_180_is_read_by_the_turn_that_the_machine_makes() {
         (m.from, m.to) = (onto(m.from, from.expect("stated")), onto(m.to, m.axis.expect("stated")));
     }
     p.moves[0].from = p.moves[0].to;
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: 0.01, flute_allow: 0.01 };
     let y_axis = RotaryAxis { origin: Point3::ZERO, dir: [0.0, 1.0, 0.0] };
-    let read = |turns: &RotaryTurns| rotary_hits_on(turns, &p, &y_axis, None, &bar, &tool(10.0), &law);
+    let read = |turns: &RotaryTurns| both(turns, &p, &y_axis, (None, &bar), &tool(10.0), 0.01);
     let w = read(&b_outer(None));
     assert!(w.is_empty(), "B counts on: {w:?}");
     for turns in [b_outer(Some(720.0)), RotaryTurns::Letters] {

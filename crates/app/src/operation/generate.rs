@@ -5364,8 +5364,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     stock_facets.as_deref(),
                     &cutter,
                     (tol, material.excess),
-                    (rotary_axis.as_ref(), &rotary_turns),
+                    rotary_axis.as_ref(),
                 );
+                // #7575: the flute in the finished part, on the posted words.
+                super::rotary_law::flute_into(&mut warns, &path, (&material.facets, stock_facets.as_deref()), &cutter, (tol, material.excess), (rotary_axis.as_ref(), &rotary_turns));
             }
             // The all-air verdict (M13.8; a Face too, #7910): an op that provably cuts
             // nothing says so by name instead of passing silent.

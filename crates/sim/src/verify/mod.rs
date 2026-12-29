@@ -318,7 +318,7 @@ mod slice_refusal_tests;
 mod rotary;
 // #6716: the radial field the rotary law reads, and the spots it names.
 mod rotary_field;
-mod rotary_geom; mod rotary_pose; mod rotary_solid; // #7667: the rotary words the law reads, the part along a ray
+mod rotary_geom; mod rotary_flute; mod rotary_pose; mod rotary_solid; // #7575: the flute against the part, on the posted words (#7667)
 pub(crate) mod seat;
 mod shaped_rest;
 mod section;
@@ -421,7 +421,7 @@ pub use workholding::{
 };
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
-pub use rotary::{rotary_hits, rotary_hits_on, RotaryAxis, RotaryLaw}; pub use rotary_pose::{rotary_turns_matter, RotaryTurns};
+pub use rotary::{rotary_hits, RotaryAxis, RotaryLaw}; pub use rotary_flute::{add_flute_hits, rotary_flute_hits, FluteLaw}; pub use rotary_pose::{rotary_turns_matter, RotaryTurns};
 pub use table_turn::{HeadTilt, MachinePath, TablePose, machine_path};
 pub use turning_chain::{ChainLink, ChainSpan, TurningChain};
 pub use chain_steel::{chain_work_hits, WorkHit, STEP_MM};

@@ -1,5 +1,5 @@
 //! Which stretches of a ray out of the work's axis stand in the finished
-//! part (#7667): the flute read of [`super::rotary_field`] judges a cut
+//! part (#7667): the flute pass ([`super::rotary_flute`]) judges a cut
 //! against these, not against the outermost radius `P` alone. Beside the
 //! wall of a keyway a ray leaves the part at the slot's floor, crosses
 //! the open slot and enters the part again: `P` is on the far side, and

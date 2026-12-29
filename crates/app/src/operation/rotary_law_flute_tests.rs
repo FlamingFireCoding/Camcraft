@@ -1,4 +1,4 @@
-//! Unit pins of `rotary_law`'s flute read (#7575): through `rotary_into`, the flute laid on the obround of #7565 is judged against the part on a rotary feed - past the operation's finish budget a blocking `Gouge`, in tangent contact or inside the budget silent, and the budget shrinks by a coarse model's excess like the band and rapid allowances. Kept apart from `rotary_law_tests` so the two files take their pins without touching each other. Our own fixtures; no vendor material.
+//! Unit pins of `rotary_law`'s flute read (#7575): through `rotary_into` and `flute_into`, the flute laid on the obround of #7565 is judged against the part on a rotary feed - past the operation's finish budget a blocking `Gouge`, in tangent contact or inside the budget silent, and the budget shrinks by a coarse model's excess like the band and rapid allowances. Kept apart from `rotary_law_tests` so the two files take their pins without touching each other. Our own fixtures; no vendor material.
 
 use super::*;
 use crate::cl::{Move, MoveKind, Toolpath};
@@ -43,7 +43,9 @@ fn flute_pass(push: f64, tolerance: f64, excess: f64) -> Vec<Warning> {
     let cut = verify::Cutter { radius: r, corner_r: r, tip_angle: 0.0, flute_len: 22.0, shank_radius: r, shank_len: 16.0, holder_radius: 16.0, holder_len: 20.0, body: None, neck: None, undercut: None, pilot: None, outline: None };
     let ax = verify::RotaryAxis { origin: Point3::new(0.0, 0.0, 0.0), dir: [1.0, 0.0, 0.0] };
     let mut warns = Vec::new();
-    rotary_into(&mut warns, &path, &obround(0.0), Some(&obround(0.3)), &cut, (tolerance, excess), (Some(&ax), &verify::RotaryTurns::Letters));
+    let (part, stock) = (obround(0.0), obround(0.3));
+    rotary_into(&mut warns, &path, &part, Some(&stock), &cut, (tolerance, excess), Some(&ax));
+    flute_into(&mut warns, &path, (&part, Some(&stock)), &cut, (tolerance, excess), (Some(&ax), &verify::RotaryTurns::Letters));
     warns
 }
 

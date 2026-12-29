@@ -6,7 +6,8 @@
 
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geometry::{Point3, Triangle};
-use crate::verify::{rotary_hits, Cutter, RotaryAxis, RotaryLaw, Warning};
+use crate::verify::rotary_flute::both;
+use crate::verify::{Cutter, RotaryAxis, RotaryTurns, Warning};
 
 /// A bar along world X from -4 to 4 with the outline `o` (y, z), open ends.
 fn bar(o: &[(f64, f64)]) -> Vec<Triangle> {
@@ -40,8 +41,7 @@ fn pass(part: &[Triangle], r: f64, [from, to]: [[f64; 3]; 2], a: [f64; 3], budge
     let m = Move { rotary: None, kind: MoveKind::Feed, from: at(from), to: at(to), feed: Some(300.0), arc: None, axis: Some(a) };
     let path = Toolpath { moves: vec![m], cycles: Vec::new(), notes: Vec::new(), comps: Vec::new(), threads: Vec::new(), probes: Vec::new(), breaks: Vec::new(), plasma: None, skipped: 0, lost: Vec::new() };
     let tool = Cutter { radius: r, corner_r: r, tip_angle: 0.0, flute_len: 25.0, shank_radius: r, shank_len: 20.0, holder_radius: r, holder_len: 5.0, body: None, neck: None, undercut: None, pilot: None, outline: None };
-    let law = RotaryLaw { cell: 0.25, step: 0.25, allow: 0.01, rapid_allow: budget, flute_allow: budget };
-    rotary_hits(&path, &RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] }, None, part, &tool, &law)
+    both(&RotaryTurns::Letters, &path, &RotaryAxis { origin: Point3::ZERO, dir: [1.0, 0.0, 0.0] }, (None, part), &tool, budget)
 }
 
 /// A ball of 8 mm along the slot of a 15 mm square bar, on the slot's two

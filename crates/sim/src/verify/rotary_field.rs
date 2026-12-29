@@ -10,14 +10,11 @@
 //! literature; the ray geometry is [`super::rotary_geom`]'s (sources
 //! cited there). Our own design; no vendor source consulted.
 
-use std::sync::Arc;
-
 use crate::geometry::{Point3, Triangle};
 
 use super::probe::Atom;
 use super::rotary::RotaryAxis;
 use super::rotary_geom::{add_s, cross, dot, p3, ray_tri, shapes, sub, unit, Shape, V3};
-use super::rotary_solid::{self, Solids};
 
 /// Field size cap: the cell grows until the grid fits.
 const MAX_CELLS: usize = 2_000_000;
@@ -76,27 +73,41 @@ impl Hit {
 }
 
 /// The developed field: rows of stations, columns of azimuth.
-#[derive(Clone)]
-pub(super) struct Field<'a> {
-    o: V3,
-    u: V3,
-    e1: V3,
-    e2: V3,
+pub(super) struct Field {
+    pub(super) o: V3,
+    pub(super) u: V3,
+    pub(super) e1: V3,
+    pub(super) e2: V3,
     v0: f64,
     dv: f64,
     nv: usize,
     dth: f64,
-    nth: usize,
+    pub(super) nth: usize,
     cs: Vec<(f64, f64)>,
     m: Vec<f64>,
-    p: Vec<f64>,
-    /// Which stretches of each ray stand in the part, out to `p` (#7667).
-    solid: Arc<Solids<'a>>,
-    top: f64,
+    pub(super) p: Vec<f64>,
+    pub(super) top: f64,
 }
 
-impl<'a> Field<'a> {
-    pub(super) fn build(ax: &RotaryAxis, stock: Option<&[Triangle]>, part: &'a [Triangle], cell: f64) -> Option<Self> {
+impl Field {
+    pub(super) fn build(ax: &RotaryAxis, stock: Option<&[Triangle]>, part: &[Triangle], cell: f64) -> Option<Self> {
+        let mut f = Self::grid(ax, stock, part, cell)?;
+        if f.nv == 0 {
+            return Some(f); // no material: nothing to meet
+        }
+        let stock_m = stock.map(|s| f.cast(s));
+        f.p = f.cast(part);
+        f.m = match stock_m {
+            Some(s) => s.iter().zip(&f.p).map(|(a, b)| a.max(*b)).collect(),
+            None => f.p.clone(),
+        };
+        f.top = f.m.iter().copied().fold(0.0, f64::max);
+        Some(f)
+    }
+
+    /// The cells over the stock and the part, no radius cast yet; none
+    /// (`nv` 0) where there is no material.
+    pub(super) fn grid(ax: &RotaryAxis, stock: Option<&[Triangle]>, part: &[Triangle], cell: f64) -> Option<Self> {
         let u = unit(ax.dir)?;
         let o = p3(ax.origin);
         if !o.iter().all(|x| x.is_finite()) || !(cell.is_finite() && cell > 0.0) {
@@ -119,9 +130,9 @@ impl<'a> Field<'a> {
                 rmax = rmax.max(dot(add_s(d, u, -v), add_s(d, u, -v)).sqrt());
             }
         }
-        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), solid: Arc::default(), top: 0.0 };
+        let mut f = Field { o, u, e1, e2, v0: 0.0, dv: 1.0, nv: 0, dth: 1.0, nth: 0, cs: Vec::new(), m: Vec::new(), p: Vec::new(), top: 0.0 };
         if vhi < vlo || rmax <= 0.0 {
-            return Some(f); // no material: nothing to meet
+            return Some(f);
         }
         let mut cell = cell;
         let (nth, nv) = loop {
@@ -138,23 +149,10 @@ impl<'a> Field<'a> {
         f.nth = nth;
         f.dth = std::f64::consts::TAU / nth as f64;
         f.cs = (0..nth).map(|j| ((j as f64 + 0.5) * f.dth).sin_cos()).collect();
-        let stock_m = stock.map(|s| f.cast(s));
-        let (p, solid) = rotary_solid::cast(part, f.rows(part), nth, |iv, j| f.ray(iv, j), add_s(add_s(u, e1, 0.7), e2, 0.4));
-        (f.p, f.solid) = (p, Arc::new(solid));
-        f.m = match stock_m {
-            Some(s) => s.iter().zip(&f.p).map(|(a, b)| a.max(*b)).collect(),
-            None => f.p.clone(),
-        };
-        f.top = f.m.iter().copied().fold(0.0, f64::max);
         Some(f)
     }
 
-    /// The widest distance between two neighbouring rays, mm.
-    pub(super) fn pitch(&self) -> f64 {
-        self.dv.max(self.dth * self.top)
-    }
-
-    fn ray(&self, iv: usize, j: usize) -> (V3, V3) {
+    pub(super) fn ray(&self, iv: usize, j: usize) -> (V3, V3) {
         let v = self.v0 + (iv as f64 + 0.5) * self.dv;
         let (s, c) = self.cs[j];
         let d = [self.e1[0] * c + self.e2[0] * s, self.e1[1] * c + self.e2[1] * s, self.e1[2] * c + self.e2[2] * s];
@@ -162,7 +160,7 @@ impl<'a> Field<'a> {
     }
 
     /// The facets that reach into each station row.
-    fn rows(&self, tris: &[Triangle]) -> Vec<Vec<usize>> {
+    pub(super) fn rows(&self, tris: &[Triangle]) -> Vec<Vec<usize>> {
         let mut rows: Vec<Vec<usize>> = vec![Vec::new(); self.nv];
         for (k, t) in tris.iter().enumerate() {
             let vs = [t.a, t.b, t.c].map(|q| dot(sub(p3(q), self.o), self.u));
@@ -194,20 +192,14 @@ impl<'a> Field<'a> {
         out
     }
 
-    fn row(&self, v: f64) -> usize {
+    pub(super) fn row(&self, v: f64) -> usize {
         let r = ((v - self.v0) / self.dv).floor();
         if r.is_finite() { r.clamp(0.0, (self.nv.max(1) - 1) as f64) as usize } else { 0 }
     }
 
-    /// [`Solids::deeper`] on a ray of the field.
-    fn deeper(&self, by: f64, (o, d): (V3, V3), stretch: (f64, f64)) -> bool {
-        let v = dot(sub(o, self.o), self.u);
-        self.solid.deeper(by, (o, d), stretch, self.row(v - by)..=self.row(v + by))
-    }
-
     /// The cells whose rays may meet `s`, or none when its nearest
     /// point stands outside every standing radius.
-    fn cells(&self, s: &Shape, mut each: impl FnMut(usize, usize)) {
+    pub(super) fn cells(&self, s: &Shape, mut each: impl FnMut(usize, usize)) {
         if self.nv == 0 || self.nth == 0 {
             return;
         }
@@ -262,44 +254,16 @@ impl<'a> Field<'a> {
     /// The flute's pieces (ball, flute cylinder) are one solid: per ray
     /// their intervals are merged before the carve rule reads them, so
     /// the ball's reach below the cylinder is never lost.
-    ///
-    /// #7575: the flute is also read against the part's own solid
-    /// stretches ([`Solids`], #7667), which no cut lowers: the
-    /// flute SHRUNK by `allow` ([`Shape::shrunk`]) meeting one on any ray
-    /// is the flute more than `allow` deep in the finished part, whatever
-    /// face it meets (a plane at any angle to the ray, a 45 degree flank,
-    /// a concave corner, a keyway's wall with the open slot before it, a
-    /// wall normal to the axis that no ray reads: the ray past the wall
-    /// reads the higher step's top, never the wall), on the rays the
-    /// field casts. A piece too thin to shrink is in the part where one
-    /// of its points on a ray stands more than `allow` from the skin.
-    /// Between rays both can miss. The read rides the walk of the cells,
-    /// in its order; the carve does not change.
-    pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, (fl, pilot): (f64, f64), allow: f64) -> bool {
+    pub(super) fn carve(&mut self, atoms: &[Atom], tip: Point3, a: V3, fl: f64, pilot: f64) {
         let mut per: std::collections::HashMap<usize, Vec<(f64, f64)>> = std::collections::HashMap::new();
-        let mut gouge = false;
-        let pieces: Vec<Shape> = shapes(atoms, tip, a, fl, pilot).into_iter().filter(|(_, flute, carve)| *flute && *carve).map(|(s, ..)| s).collect();
-        let low = pieces.iter().map(|s| s.foot(a)).fold(f64::INFINITY, f64::min);
-        for s in &pieces {
-            let inner = s.shrunk(allow, s.foot(a) <= low + 1e-9);
-            self.cells(s, |iv, j| {
+        for (s, flute, carve) in shapes(atoms, tip, a, fl, pilot) {
+            if !(flute && carve) {
+                continue;
+            }
+            self.cells(&s, |iv, j| {
                 let (o, d) = self.ray(iv, j);
                 if let Some(iv_) = s.interval(o, d) {
-                    let k = iv * self.nth + j;
-                    // A shrunk entry below `P` puts the whole piece's
-                    // entry more than `allow` below it along the ray (or
-                    // on the axis, where the piece holds the axis and the
-                    // part stands within `allow` of it on this ray):
-                    // most cells stop at this subtraction.
-                    let p = self.p[k];
-                    if !gouge && (p - iv_.0 > allow || iv_.0 <= 0.0) {
-                        gouge = match inner.map(|sh| sh.interval(o, d)) {
-                            Some(None) => false,
-                            Some(Some((lo, hi))) => self.solid.on(k, p).any(|(a, b)| lo < b && hi > a),
-                            None => self.solid.on(k, p).any(|(a, b)| self.deeper(allow, (o, d), (iv_.0.max(a), iv_.1.min(b)))),
-                        };
-                    }
-                    per.entry(k).or_default().push(iv_);
+                    per.entry(iv * self.nth + j).or_default().push(iv_);
                 }
             });
         }
@@ -317,7 +281,6 @@ impl<'a> Field<'a> {
                 self.m[k] = m.min(tin.max(self.p[k]));
             }
         }
-        gouge
     }
 
     /// Whether the assembly above `from_z` (the bands for a cut, the
@@ -326,9 +289,8 @@ impl<'a> Field<'a> {
     /// standing surface and the depth the band's leading edge stands
     /// inside it, and, where the part was touched, the same read on the
     /// part's own surface `P`. The part-hit stop can cut a worse cell
-    /// off; the stock readings are exact. The solids stand `grow` fuller
-    /// all round ([`Shape::grown`], #7667).
-    pub(super) fn check(&self, atoms: &[Atom], tip: Point3, a: V3, (from_z, pilot): (f64, f64), allow: f64, grow: f64) -> Option<Hit> {
+    /// off; the stock readings are exact.
+    pub(super) fn check(&self, atoms: &[Atom], tip: Point3, a: V3, from_z: f64, pilot: f64, allow: f64) -> Option<Hit> {
         let mut part = false;
         let mut convicted = false;
         let mut worst: Option<Spot> = None;
@@ -337,7 +299,6 @@ impl<'a> Field<'a> {
             if from_z > 0.0 && flute {
                 continue; // a cut's flute is the cut itself
             }
-            let s = s.grown(grow);
             self.cells(&s, |iv, j| {
                 if part {
                     return;

@@ -14,14 +14,16 @@ shift, a lean, the side contact of #7565) had no verify behind it.
 
 **What was decided.**
 
-- `Field::carve` walks the cells of each of the flute's carving solids
-  (the ball, the flute cylinder up to `flute_len`). The same walk now
-  reads the flute against the part itself, which no cut lowers: each
-  piece SHRUNK by `flute_allow` (`Shape::shrunk`: a ball's radius less
-  the budget, a cylinder's radius less it and a free flat bottom raised
-  by it) that meets a stretch of a ray in the part is the flute more than
-  `flute_allow` deep in the part. This reads every rotary feed sample,
-  whatever the pose.
+- A second pass, `verify::rotary_flute_hits`, beside the field law. **It only
+  adds.** The field law's code and every finding of it stay as they are; a
+  move that the field law names keeps that finding (`add_flute_hits`).
+- On each sample of a rotary feed the pass walks the cells of the flute's
+  carving solids (the ball, the flute cylinder up to `flute_len`) and reads
+  them against the part itself, which no cut lowers: each piece SHRUNK by the
+  budget (`Shape::shrunk`: a ball's radius less the budget, a cylinder's
+  radius less it and a free flat bottom raised by it) that meets a stretch
+  of a ray in the part is the flute more than the budget deep in the part,
+  whatever the pose. The standing stock plays no part in it.
 - **The solid stretches of a ray** (#7667, `verify::rotary_solid`). The
   first form of the read took each ray as part from the axis out to the
   part's outermost radius `P`. On a bar with a slot or a keyway along it
@@ -31,7 +33,7 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   findings on each of three programs that main posts). Now all crossings
   of a ray pair up from the outside in, whatever way the facets are
   wound, and only the stretches between them are part. A ray that meets
-  the part once is read as before, bit for bit. The time of the whole law did
+  the part once is read as before, bit for bit. The time of the first form did
   not change by more than the noise of the host: best of several runs in
   a release build, before and after, 0.25 s each on a contour of a keyed
   bar, and 0.49 and 0.43 s on a mesh of 204,800 facets.
@@ -42,7 +44,7 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   from an origin moved by some nanometres. Where closed bodies overlap,
   the shared part reads as air: less is judged there, never more.
 - Why the shrunk flute. A point of the shrunk flute inside the part is
-  a part point with the whole `flute_allow` ball around it cut away:
+  a part point with the whole budget ball around it cut away:
   the cut stands more than the budget off the model there, along the
   face's own normal, whatever face it is. It is exact for a plane at any
   angle to the ray (a flat far off the crown, a 45 degree flank: a
@@ -58,7 +60,7 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   read is silent at all 50 there and needs no normals.
 - A pre-filter keeps the cost: a shrunk entry below the part's outermost
   radius `P` puts the whole
-  piece's entry more than `flute_allow` below `P` along the same ray
+  piece's entry more than the budget below `P` along the same ray
   (or on the axis), so most cells stop at one subtraction. The on-axis
   arm matters only where the part stands within the budget of the axis
   on the ray (pinned on a rod thinner than the budget). The foot of the
@@ -84,11 +86,11 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   (`a_tool_no_wider_than_the_budget_is_read_by_its_distance_from_the_skin`)
   and beside a wall
   (`a_tool_thinner_than_the_budget_beside_a_wall_is_clear_and_in_it_held`).
-- `flute_allow` is the operation's finish budget,
+- The budget (`FluteLaw::allow`) is the operation's finish budget,
   `tolerance.max(GOUGE_TOL)`, tightened by the model's excess like the
   other two allowances. A cut may stand that far off the model, as the
   envelope law's gouge gate allows for a 3-D finish. A non-finite or
-  negative `flute_allow` is a law that cannot judge the flute: the path
+  negative budget is a law that cannot judge the flute: the path
   reads `EnvelopeUnjudged { why: Unjudgeable }` at the first cut, as
   main's #7156 reads a dead step, never a pass. It holds the post. (The
   first head of this PR said `Gouge` there; main's #7156 moved every
@@ -96,23 +98,11 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   refusal follows it.)
 - The finding is the existing blocking `Warning::Gouge { at }` ("move N
   cuts past the finish surface"). There is no new variant, so the cache
-  format does not change. One warning per move: a band hit on the same
-  move keeps its named `ShankHit`, so the verdict of every case that
-  was convicted before stays the same. That holds for a band hit in
-  standing stock too (`ShankHit { part: false }`): it outranks a flute
-  gouge in the part on the same move, and the gouge shows once the
-  crash is cleared. The post is held either way. The order stays: a
-  band in standing stock is a shank or holder crash, more severe than
-  the gouge, and a reorder would hide it. A flute gouge outranks the
-  pose-sweep `SweepHit` (both block the post).
-- The read rides the carve's own walk of the cells: each flute piece is
-  read on a ray where the carve gathers its interval. The carve rule
-  and its hash map are main's, unchanged. A first cut sorted
-  the intervals into a vector instead, and that cost 25 % on the
-  oval-scale verify (13.5 s → 16.8 s for 1,984 moves in the test
-  profile, three interleaved runs of each binary). Read in the walk it
-  costs 0.5 % (13.49 s → 13.56 s); the shrunk read's cost is in the
-  PR body.
+  format does not change. A move that has a
+  `ShankHit` or `SweepHit` keeps it, and the gouge shows once that is
+  cleared; the post is held either way.
+- The pass has its own walk of the field's cells and stops at the first
+  strike of a move. Its cost is in the PR body.
 - A legitimately side-cutting program stays silent: a flute that rides
   the part within the finish budget (the Contact mode of #7565/#7566)
   is read at its depth along the face's normal, and tangent contact or a
@@ -141,7 +131,7 @@ pre-review of this PR.
   the band is one column pitch at that radius (`cell·ρ/rmax`). Budget
   0.05 mm, part turned through 50 phases: 0.05 mm in 0 of 50, 0.1 mm 14
   of 50, 0.15 mm 34, 0.2 mm 49, 0.3 mm 50. Main 0 of 50 throughout.
-- **Thin flutes.** A flute whose `r − flute_allow` is under half a
+- **Thin flutes.** A flute whose `r − budget` is under half a
   pitch can pass between the samples at any depth: a 0.2 mm radius
   ball at a 0.1 mm budget, 1 mm into the crown flat, fed along the
   axis with its samples midway between rows, is silent (main is silent
@@ -207,7 +197,7 @@ exact ray never false-flags, so denser rays can only add true
 detections. Where `P` steps by more than the budget between a cell and
 its neighbour row or column, cast the part again on sub-rays across
 that cell and gouge if any sub-ray's shrunk entry stands below its own
-`P`; for thin flutes, cap the feed sample step at `r − flute_allow`.
+`P`; for thin flutes, cap the feed sample step at `r − budget`.
 That would narrow the wall band to a fraction of a pitch at a cost only
 where a flute stands next to a step. Reading a cone by an inscribed
 solid and a bull-nose corner by a ring of spheres of radius `cr` on the
@@ -235,11 +225,11 @@ matching ideas for the tips.
   beside the wall again (the higher row's `P` is not where the flute
   is). Dilating the sample by half a cell does the same (a tangent ball
   flagged whenever a row centre lies within half a cell past the wall).
-- Ranking a flute gouge over a band hit in stock: it would hide a shank
-  or holder crash in standing stock (above).
+- Ranking a flute gouge over a band hit: it would hide a shank or holder
+  crash (above).
 
 **Pins.** On main's own fixtures. In `operation::rotary_law_flute_tests`
-(the obround of #7565, through `rotary_into`; a module of its own so
+(the obround of #7565, through `rotary_into` and `flute_into`; a module of its own so
 it and #7664's pins in `rotary_law_tests` do not touch):
 `a_flute_in_the_part_is_a_gouge_that_blocks_the_post` (0.02, 0.05 and
 0.5 mm into the flat are a `Gouge` that blocks the post; 2 mm keeps its
@@ -251,7 +241,7 @@ axis, a stepped shaft and a tapered bar):
 (on the crown and 4 mm off it), `the_flute_depth_is_read_along_the_flats_normal_not_the_ray`,
 `the_flute_read_does_not_hang_on_the_facets_winding`,
 `a_flute_budget_no_number_holds_fails_closed` (`EnvelopeUnjudged`),
-`a_flute_gouge_is_never_ranked_under_the_sweep_finding`,
+`a_finding_of_the_field_law_stays_the_one_shown`,
 `a_band_hit_on_the_same_move_keeps_its_named_finding`,
 `a_flute_against_a_shoulder_wall_is_read_by_its_depth_into_the_wall`
 (the 50-station sweep: 0 inside the budget, 50 a cell past it),
@@ -271,11 +261,11 @@ keyed bars with the poses of posted programs:
 themselves (a slot, a rib thinner than a pitch, a bar beside the axis, a
 ray on an edge or in a wall's plane, one open station, the winding).
 
-**Cost to change later.** Low. One field allowance, one read in the
-carve, and one shrunk interval on the cells past the pre-filter. A named flute variant can replace the
+**Cost to change later.** Low. One pass of its own over the
+field's cells, with one shrunk interval past the pre-filter. A named flute variant can replace the
 `Gouge` word later, with no change to the law.
 
-## #7667 - the rotary verify reads the letters that the post writes
+## #7667 - the flute pass reads the letters that the post writes
 
 **Found.** With main after #7508 (Rotary Contour rings on non-round parts),
 the flute read gave 10 `Gouge` findings on
@@ -305,8 +295,7 @@ the A-only machine and true on a B-outer pair.
 **Chosen.** One rule: the verify reads the words that the post writes
 (`verify::rotary_pose`). `operation::rotary_turns` names them from the
 setup's machine; the law steps them over the path as the post does and lerps
-each word on its own line. The same poses go to every check of the law
-(flute, shank, holder, sweep, rapid). Verify and post agree because they
+each word on its own line. Only the flute pass reads them. Verify and post agree because they
 share the code or its rule: `cl::posted_words` for the pair (`Chain::solve`
 with the held joints stepped as the post's prelude steps them),
 `cl::x_tool_angle` (moved out of the machine check, which reads it
@@ -315,51 +304,42 @@ too) with the posts' own rounding for the lone A.
 **One source for a pair, either nest.** The first head read a pair with B
 outer by the pose letters. On the built-in horizontal 5-axis machine B rides
 on A and turns without end (#7522): the post counts B on, 177.352 then
-182.726, while the letters jump from 180 to -180. So the law drew a turn of
+182.726, while the letters jump from 180 to -180. So the pass drew a turn of
 355 degrees that no program holds, and refused a contour round a bar along Y
 that main posts (6 findings; 0.015 mm deep at a tolerance of 0.1). Both nests
 now take their words from `cl::posted_words`. Where B has a stated travel the
 solver gives the letters, jump and all, so a cut that turns back through the
 part there stays held.
 
-**Main's false holds that go away.** The turn of about 355 degrees was in
-main's reading of that machine too, so main held programs for a rapid through
-stock or for a shank or holder in the part or the stock where no such turn is
-posted. Of 2,446 test jobs 14 were held by main and post now, all on the
-built-in horizontal 5-axis machine (polygon, round and cross-shaped bars). In
-each of the 14 programs no cutter, shank or rapid is in the part or in the
-stock.
-
-**Only a move that is clear by a cell loses main's finding.** The field casts
-rays a cell apart (0.25 mm, wider on a large part) and does not see a thinner
-strike. Main's false turn of B often named such a strike by luck: on an oval
-bar on a machine with one A, a ball with 3.15 mm of flute rubs its shank
-0.1 mm deep in the standing stock; main refuses the program, and the posted
-words alone read nothing. So `rotary_hits_on` reads the path by the letters
-too. Where the letters give a shank, holder, sweep or rapid finding and the
-words give none, the move is read again by the words with the tool one ray
-pitch fuller all round. Only a move that is clear then loses the finding; the
-others keep it as main words it. The flute read is new here and takes the
-words alone. Cost: a second read of the path where the two turns differ, and
-some false holds of main stay (a shank that turns within a cell of the wall).
+**Only the flute pass takes the posted words; main's findings all stand.**
+Two heads of this PR read the shank, the holder and the rapids by the posted
+words too, so that main's false holds went away (a turn of 355 degrees on the
+horizontal machine that no program holds). The second one took a finding away
+only where the words read clear with the tool one ray pitch fuller. An
+independent check of 4,040 jobs ended that: 32 programs that main holds were
+posted and strike. Main names one move for the turn that is not posted, and
+the strike is on another move, where no law sees it: the shank up to 0.32 mm
+in standing stock (round stock is read as a 32-sided prism, a ball above a
+short flute carves as a whole sphere), or the first positioning rapid through
+the bar (its turn is not read). Four held jobs lost a finding at a real
+contact. A margin at the named move cannot cover another move. So the field
+law reads the letters on every machine, as on main, with nothing taken away.
+Its false holds on the horizontal machine stay too. They can go only after
+those gaps are closed.
 
 **Fail closed.** Where the words are not known - the last table row, a pose
 out of the rotary's reach, joints out of the travel, no continuous branch, a
-C-axis live-tool move - the letters are lerped as on main, so no finding of
-main is taken away there.
+C-axis live-tool move - the flute pass lerps the letters.
 
 **Two arcs where the posts can differ.** The machine does not name its post.
 Tormach, Haas and LinuxCNC write one angle about X, counted on the short
 way, also on a machine that has a second rotary; Fanuc and Doosan write the
 joints. So on an A-outer pair a move is read by the joints and, where these
-turn B or turn A another way round, by the one angle too: a rapid from 170
-to -170 about X turns the joints 340 degrees over the top and the one angle
-20 degrees underneath. A half turn in one move (180 degrees within 0.01) is
+turn B or turn A another way round, by the one angle too. A half turn in one move (180 degrees within 0.01) is
 read as on that machine (the letters on a lone A, the joints on a pair) and
 on both sides: Fanuc and Doosan write A-90 then A90, the others round, where
-float dust picks the side. The other arc is judged on a copy of the field,
-so it adds findings and takes no standing stock away. So on these two
-machines the verdict covers both kinds of post.
+float dust picks the side. So on these two machines the pass covers both
+kinds of post.
 
 **The A-outer pair still reports its branch change.** On 200 degrees of
 travel a whole ring cannot stay on one branch; the block that comes back
@@ -369,7 +349,7 @@ words. The post refuses such a program already.
 **The machine is judged live.** A machine is no part of an operation's stamp
 (the M2.3 law: "load the roomy one and the same program still posts"); the
 post's gate reads it here and now. The chain follows that law:
-`operation::rotary_live` runs the radial law again on the chain that is
+`operation::rotary_live` runs the flute pass again on the chain that is
 mounted now, for the post, the verify tool and the operation rows alike (the
 live read of #5769). It runs only for a path with a move that two chains can
 turn differently (`verify::rotary_turns_matter`), keeps each verdict by
@@ -377,7 +357,7 @@ stamp, path and chain (a refused read is not kept), only adds findings, and
 fails closed when the inputs cannot be read. So a program judged clean on an
 A-only machine is refused on a pair with B outer and posts again on the
 first machine, with no regenerate. A finding of the generate stands until
-the next generate. The law's runs are remembered by their full input for all
+the next generate. The pass's runs are remembered by their full input for all
 threads, so the read after a generate on the same machine costs no second
 run.
 
@@ -398,7 +378,7 @@ said so. Loosening the flute budget.
 **Limit.** On a pair with B outer that a lone-A post writes, and on a machine whose chain is not
 known, a post that writes one angle about X turns another arc than the
 letters that are read, as on main. A feed of half a turn whose letter B
-jumps carves the stock along the letters, as on main. A post script of the
+jumps is read along the letters too, beside both sides of the turn. A post script of the
 user's own that turns an A-only machine by other words than one short-way
 angle is not read. The replay timeline turns the letters on an A-only
 machine, as before. After a change of the machine, and after a document is
@@ -411,11 +391,13 @@ round and back on every built-in machine with an A and B pair, through both
 posts that write a pair, and holds the A and B words of the text to
 `cl::posted_words`, block for block; a new machine of that kind turns the pin
 red until it is looked at. `verify::rotary_pose_tests` (B counting on through
-three turns and back, a cut across B 180 on both kinds of B outer, flute and shank beside a wall on each
-chain, a flute really in it, a step across ±Y, A counting on, the refused
-poses, both sides of a half turn, the long and the short way of a pair, a
+three turns and back, a cut across B 180 on both kinds of B outer, a flute beside a wall on each
+chain and really in it, a shank finding of the letters that stands on every chain, a step across ±Y, A counting on, the refused
+poses, both sides of a half turn, the branch change of a pair, a
 C-axis move), `operation::rotary_turns`, `rotary_live` and `stamp_7575` tests, and end to
-end `operations::rotary_contour_chain`: the lone A posts without a B word, B
+end `operations::rotary_field_findings` (six jobs of the check: each finding of
+the field law stands; one that only the flute pass holds) and
+`operations::rotary_contour_chain`: the lone A posts without a B word, B
 outer reports 10 and the post refuses, A outer reports only where its joints
 turn B, and a changed chain is judged again.
 

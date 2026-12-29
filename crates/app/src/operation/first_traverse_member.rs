@@ -13,7 +13,7 @@ use crate::geometry::Point3;
 use crate::verify::Warning;
 
 /// [`merge`] of the live read, and for a member of a folder of the two reads;
-/// then the rotary law on the mounted chain ([`super::super::rotary_live`]).
+/// then the rotary flute pass on the mounted chain ([`super::super::rotary_live`]).
 pub(super) fn merged(world: &World, op_name: &str, op: &Operation, path: &Toolpath, cached: &[Warning], script: Option<&str>) -> Merged {
     let read = || merge(live_warnings(world, op_name, op, path, script), cached);
     let mut first = crate::rest::as_alone(read);
@@ -25,7 +25,7 @@ pub(super) fn merged(world: &World, op_name: &str, op: &Operation, path: &Toolpa
         first.warnings.extend(new);
         first.held = first.held.or(more.held);
     }
-    // #7667: the rotary law on the chain that is mounted now.
+    // #7667: the rotary flute pass on the chain that is mounted now.
     super::super::rotary_live::add(world, op_name, op, path, &mut first.warnings);
     first
 }

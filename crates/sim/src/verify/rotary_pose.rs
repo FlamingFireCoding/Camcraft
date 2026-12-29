@@ -1,6 +1,6 @@
-//! The turns the rotary law reads between two poses (#7667): the rotary
+//! The turns the rotary flute pass reads between two poses (#7667): the rotary
 //! words that the posted block commands, each on its own straight line.
-//! One rule: the verify reads the letters that the post writes. The
+//! One rule: the pass reads the letters that the post writes. The
 //! pose letters jump where the axis passes ±Y (A = ±90: B is free there
 //! and `atan2` reads 0 on one side and 180 on the other), so what that
 //! jump does depends on the machine:
@@ -17,8 +17,8 @@
 //!
 //! A move that the post refuses (a pose out of reach, a joint out of
 //! its travel, no continuous branch), a C-axis live-tool move and a half
-//! turn of a lone A are read by their letters too: where the words or
-//! their direction are not known, no finding is taken away.
+//! turn of a lone A are read by their letters too, where the words or
+//! their direction are not known.
 //!
 //! The machine does not name its post, and the posts can turn two ways
 //! round between the same two poses. Then both arcs are read
@@ -70,7 +70,7 @@ pub(super) enum Swing {
     Words([f64; 2], [f64; 2]),
 }
 
-/// The turns of one move: the one that cuts, and the others that a post
+/// The turns of one move: the one of the words, and the others that a post
 /// for this machine may write instead.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Ways {

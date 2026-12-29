@@ -5,7 +5,8 @@
 //!   the part. With a keyway that the leaning flute does not fit, it cuts
 //!   0.56 mm into the keyway's edge: held;
 //! - a round bar along Y on the built-in horizontal 5-axis machine, whose B
-//!   turns without end: the post counts B on past 180. With a stated travel
+//!   turns without end: the post counts B on past 180. The flute is long, so
+//!   that the field law, which reads the letters, is silent. With a stated travel
 //!   of B the post turns back through the part: held.
 //!
 //! Provenance: our own fixtures, machine files and posts. No vendor
@@ -70,11 +71,12 @@ fn bar(r: f64, keyway: Option<(f64, f64)>) -> Vec<Triangle> {
 }
 
 /// The contour rings of `part` (outermost radius `r`) along `axis` with the
-/// catalog ball `ball` of radius `rb`, on `machine`.
-fn rings(part: Vec<Triangle>, r: f64, axis: [f64; 3], (ball, rb): (&str, f64), mount: impl FnOnce(&World) -> LoadMachine) -> World {
+/// catalog ball `ball` of radius `rb`, `flute` mm of flute or more, on `machine`.
+fn rings(part: Vec<Triangle>, r: f64, axis: [f64; 3], (ball, rb, flute): (&str, f64, f64), mount: impl FnOnce(&World) -> LoadMachine) -> World {
     let world = camcraft_app::world::new_world();
     let mut h = History::default();
-    let tool = catalog().into_iter().find(|(n, _)| *n == ball).map(|(_, t)| t).expect("catalog ball");
+    let mut tool = catalog().into_iter().find(|(n, _)| *n == ball).map(|(_, t)| t).expect("catalog ball");
+    tool.flute_len = tool.flute_len.max(flute);
     h.execute(&world, AddTool::new(&world, ball, tool).expect("tool"));
     h.execute(&world, mount(&world));
     h.execute(&world, CreateSetup::new(&world, None, None).expect("setup"));
@@ -136,11 +138,11 @@ const X: [f64; 3] = [1.0, 0.0, 0.0];
 #[test]
 fn a_contour_in_an_open_keyway_posts_and_one_into_its_edge_is_held() {
     let on = |w: &World| LoadMachine::builtin(w, MICROARC).expect("machine");
-    let world = rings(bar(14.788, Some((6.901, 9.188))), 14.788, X, ("BN-0600", 3.0), on);
+    let world = rings(bar(14.788, Some((6.901, 9.188))), 14.788, X, ("BN-0600", 3.0, 0.0), on);
     assert_eq!(blocking(&world), vec![], "the slot is air");
     post(&world, "wide", TORMACH).unwrap_or_else(|e| panic!("posts: {e}"));
 
-    let world = rings(bar(7.567, Some((2.621, 3.3176))), 7.567, X, ("BN-0300", 1.5), on);
+    let world = rings(bar(7.567, Some((2.621, 3.3176))), 7.567, X, ("BN-0300", 1.5, 0.0), on);
     let found = blocking(&world);
     assert!(!found.is_empty() && found.iter().all(|w| matches!(w, Warning::Gouge { .. })), "the keyway's edge: {found:?}");
     post(&world, "narrow", TORMACH).expect_err("held");
@@ -157,15 +159,14 @@ fn a_ring_round_a_bar_along_y_posts_where_b_counts_on_and_is_held_where_it_turns
         m.axes.iter_mut().filter(|a| a.name == "B").for_each(|a| a.travel = travel);
         LoadMachine::new(w, "h.mch".into(), Some(m)).expect("machine")
     };
-    let world = rings(along_y(), 8.0, [0.0, 1.0, 0.0], ("BN-0600", 3.0), on(None));
+    let world = rings(along_y(), 8.0, [0.0, 1.0, 0.0], ("BN-0600", 3.0, 40.0), on(None));
     assert_eq!(blocking(&world), vec![], "B counts on");
     let nc = post(&world, "on", FANUC).unwrap_or_else(|e| panic!("posts: {e}"));
     let (step, most) = widest(&nc, 'B');
     assert!(step < 20.0 && most > 185.0, "B turns on past 180 in small steps: {step} to {most}");
 
-    let world = rings(along_y(), 8.0, [0.0, 1.0, 0.0], ("BN-0600", 3.0), on(Some((-720.0, 720.0))));
+    let world = rings(along_y(), 8.0, [0.0, 1.0, 0.0], ("BN-0600", 3.0, 40.0), on(Some((-720.0, 720.0))));
     let found = blocking(&world);
-    // The shank crashes too, and a crash outranks the flute's gouge.
-    assert!(!found.is_empty() && found.iter().all(|w| matches!(w, Warning::ShankHit { part: true, .. })), "the turn back: {found:?}");
+    assert!(!found.is_empty() && found.iter().all(|w| matches!(w, Warning::Gouge { .. })), "the turn back: {found:?}");
     post(&world, "back", FANUC).expect_err("held");
 }
