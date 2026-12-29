@@ -40,6 +40,9 @@ const TURN: f64 = 33.0;
 /// middle point lies under it.
 const UNEVEN: f64 = 4.0;
 
+/// How the word on two edges starts.
+pub(crate) const TWO: &str = "the jaws touch the stock on two ";
+
 /// The face of one jaw: its heights, and its length along the frame of the vise.
 #[derive(Clone, Copy)]
 pub(super) struct Face {
@@ -79,9 +82,9 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
         }
     }
     Ok(Some(if apart < LEVER {
-        "the jaws touch the stock on two sharp edges only, opposite each other, so it can turn between them".into()
+        format!("{TWO}sharp edges only, opposite each other, so it can turn between them")
     } else {
-        format!("the jaws touch the stock on two edges only, {apart:.3} mm apart along the jaws, so it can turn between them")
+        format!("{TWO}edges only, {apart:.3} mm apart along the jaws, so it can turn between them")
     }))
 }
 

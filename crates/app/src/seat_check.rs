@@ -56,7 +56,7 @@ use crate::vise::ViseParams;
 #[path = "seat_check_alone.rs"]
 mod alone;
 #[path = "seat_check_contact.rs"]
-mod contact;
+pub(crate) mod contact;
 #[path = "seat_check_beside.rs"]
 mod beside;
 #[path = "seat_check_carriers.rs"]
