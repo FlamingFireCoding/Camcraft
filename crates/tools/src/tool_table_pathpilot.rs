@@ -169,6 +169,11 @@ fn parse_data_row(
     Ok(Some(ToolTableEntry { number, name, tool }))
 }
 
+/// Whether the point angle of `tool` is the guess of this reader (#9469).
+pub(crate) fn angle_is_a_guess(name: &str, tool: &Tool) -> bool {
+    tool.kind == ToolKind::SpotDrill && point_angle(&name.to_ascii_lowercase()).note().is_some()
+}
+
 /// What the row of `tool` does not state and the user must set or check.
 pub(crate) fn unstated(name: &str, tool: &Tool) -> Vec<String> {
     let lower = name.to_ascii_lowercase();

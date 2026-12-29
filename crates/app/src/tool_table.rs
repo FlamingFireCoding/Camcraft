@@ -115,8 +115,26 @@ pub fn parse_import_for(
 ///
 /// [`ImportTools::with_notes`]: crate::commands::ImportTools::with_notes
 #[must_use]
-pub fn import_notes(format: ToolTableFormat, library: &[LibraryTool]) -> Vec<(String, Vec<String>)> {
-    library.iter().map(|l| (l.name.clone(), camcraft_tools::tool_table::import_notes(format, &l.name, &l.tool))).collect()
+pub fn import_notes(format: ToolTableFormat, library: &[LibraryTool]) -> Vec<ToolNotes> {
+    use camcraft_tools::tool_table::{angle_is_a_guess, import_notes};
+    library
+        .iter()
+        .map(|l| ToolNotes {
+            name: l.name.clone(),
+            notes: import_notes(format, &l.name, &l.tool),
+            guessed_angle: angle_is_a_guess(format, &l.name, &l.tool),
+        })
+        .collect()
+}
+
+/// What a table does not state of one tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolNotes {
+    /// The name in the file.
+    pub name: String,
+    pub notes: Vec<String>,
+    /// Its point angle is a guess: the window warns until it is set.
+    pub guessed_angle: bool,
 }
 
 /// Export all document tools in `format` (`camtools`, `pathpilot`, or `hurco`).

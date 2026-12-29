@@ -78,6 +78,8 @@ pub struct ImportReport {
     /// #9464, #9469: what the file does not state of a tool that landed (a
     /// pitch that is not set, an angle that is a guess), with its name.
     pub notes: Vec<String>,
+    /// #9469: the spot drills that landed with a guessed point angle.
+    pub guessed_angles: Vec<String>,
 }
 
 fn list(names: &[String]) -> String {
@@ -94,14 +96,17 @@ impl ImportReport {
 
     /// Keep the notes, by the name in the file, of each tool that landed,
     /// under the name that it landed with.
-    pub(super) fn take_notes(&mut self, notes: Vec<(String, Vec<String>)>) {
-        for (name, notes) in notes {
+    pub(super) fn take_notes(&mut self, notes: Vec<crate::tool_table::ToolNotes>) {
+        for crate::tool_table::ToolNotes { name, notes, guessed_angle } in notes {
             let landed = match self.renamed.iter().find(|(from, _)| *from == name) {
                 Some((_, free)) => free,
                 None if [&self.added, &self.updated, &self.replaced].iter().any(|l| l.contains(&name)) => &name,
                 None => continue,
             };
             self.notes.extend(notes.iter().map(|n| format!("tool '{landed}': {n}")));
+            if guessed_angle {
+                self.guessed_angles.push(landed.clone());
+            }
         }
     }
 

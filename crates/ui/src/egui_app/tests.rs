@@ -433,6 +433,7 @@ mod model_vouch;
 mod step_budget;
 // #1573 review: what a STEP import changed is said on the status line.
 mod import_notes;
+mod guessed_angles; // #9469
 // #709 hand check: both points of a two-point axis stay marked.
 mod two_point_marks;
 // #979: the viewport box select.

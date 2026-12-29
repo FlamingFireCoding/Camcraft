@@ -108,9 +108,11 @@ impl State {
         match planned {
             Ok(command) => {
                 let summary = command.report().summary();
+                let guessed = command.report().guessed_angles.clone();
                 self.history.execute(&self.world, command);
                 self.doc_version += 1;
                 *self.status = summary;
+                self.warn_guessed_angles(&guessed);
             }
             Err(err) => self.refuse(ErrorScope::Tool, format!("tool library not imported: {err}")),
         }

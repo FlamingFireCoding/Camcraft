@@ -78,6 +78,13 @@ deep and mark the part when the real tool is 120. For a blunter tool, 135 or
 142 degrees, the guess still makes the spot wider than asked: 4.18 or 5.03 mm
 for 3 mm. The 118 degrees of the drill that the row was before went deeper.
 
+**The warning:** the maintainer of this PR chose 120 with a warning. The
+answer of the import says it for each tool. In the window the status line goes
+after six seconds and is cut at 240 characters, so a "Review" row of the Issues
+card names the tools and says what to do. It stands until each point angle is
+set, or the user dismisses it. It is view state: a project that is opened again
+does not have it.
+
 **Dropped:** 90 degrees, the start value of the tool page, for that reason.
 118 degrees, the twist drill value: it is no usual spot drill angle. 142
 degrees: a real tool of 90 would leave a spot of a third of the size. A hold

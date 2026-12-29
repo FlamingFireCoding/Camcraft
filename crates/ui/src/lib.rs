@@ -83,6 +83,7 @@ pub(crate) mod hidden_poll;
 mod hidden_poll_tests;
 pub mod operation_state;
 pub mod issues_view;
+mod guessed_angles; // #9469
 pub mod op_draft;
 pub mod op_groups;
 pub mod setup_groups;

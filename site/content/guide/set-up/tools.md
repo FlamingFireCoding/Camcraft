@@ -557,10 +557,11 @@ that needs a look:
   with a degree mark, such as `90 deg` or `120°`, is read. A number of 75 or
   less can be a half angle ("2x70 deg") and is read only when the name calls
   it included ("70 deg included"). Without one clear angle, the tool gets 120
-  degrees, and the answer says that this is a guess. With a real
+  degrees, and you get a warning that this is a guess: **Issues** names
+  each such tool until you set its point angle or dismiss the row. With a real
   tool of 90 degrees the spot is then too small. With one of 135 or 142
   degrees it is too wide. The point angle sets the depth of a spot to a
-  diameter, so check it on the tool.
+  diameter, so set it on the tool.
 
 **Send CamCraft tools to PathPilot Hub or the machine:**
 

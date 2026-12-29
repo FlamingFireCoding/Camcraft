@@ -47,7 +47,7 @@ impl PointAngle {
                 format!("its name does not state one clear point angle ({})", seen.join(", "))
             }
         };
-        Some(format!("{why}: {GUESSED_ANGLE} degrees is a guess and sets the depth of a spot, check it on the tool"))
+        Some(format!("warning: {why}: {GUESSED_ANGLE} degrees is a guess and sets the depth of a spot, set the point angle of the tool"))
     }
 }
 

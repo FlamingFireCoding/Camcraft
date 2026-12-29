@@ -321,7 +321,7 @@ impl ImportTools {
 
     /// The import with what its table does not state ([`crate::tool_table::import_notes`]) in its report.
     #[must_use]
-    pub fn with_notes(mut self, notes: Vec<(String, Vec<String>)>) -> Self {
+    pub fn with_notes(mut self, notes: Vec<crate::tool_table::ToolNotes>) -> Self {
         self.report.take_notes(notes);
         self
     }

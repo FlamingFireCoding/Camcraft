@@ -253,6 +253,12 @@ pub fn import_notes(format: ToolTableFormat, name: &str, tool: &Tool) -> Vec<Str
     }
 }
 
+/// Whether the point angle of the imported tool `name` is a guess (#9469).
+#[must_use]
+pub fn angle_is_a_guess(format: ToolTableFormat, name: &str, tool: &Tool) -> bool {
+    format == ToolTableFormat::PathPilot && crate::tool_table_pathpilot::angle_is_a_guess(name, tool)
+}
+
 /// What an exported table would not give back as it is (#9469), by tool name.
 #[must_use]
 pub fn export_notes(format: ToolTableFormat, rows: &[ToolTableExportRow<'_>], unit: Unit) -> Vec<String> {
