@@ -6,7 +6,9 @@ height of the path. Nothing is held at the post by this change.
 
 1. **When the path is made.** The path at the clearance of the user is made, and the law
    of the first rapid reads it (`first_traverse_live::stock_over`: the same read that
-   holds the post, with the mounted post and the stock that stands in the setup). Where
+   holds the post, with the mounted post, the stock that stands in the setup and the
+   blocks that the pattern folders show beside it). Where it finds more than one top, the
+   highest counts. Where
    the law does not hold that path, it is the path of the probe: the one of `main`, byte
    for byte. Where the law holds it under a stock, or on it, the clearance goes to 25
    over the top that the law names, when the Z travel and the Z stroke of the machine
@@ -22,8 +24,8 @@ height of the path. Nothing is held at the post by this change.
 No stamp moves. A path from before this change never reads Stale because of it.
 
 **Which program posts, and which probe is raised, is the decision of `main`.** The law of
-the first rapid (#9164, #9176, #9272, #9330; `operation/standing_top.rs`,
-`on_standing_top.rs`, `carried_top.rs`) refuses each probe that starts under the highest
+the first rapid (#9164, #9176, #9272, #9330, #9377; `operation/standing_top.rs`,
+`on_standing_top.rs`, `carried_top.rs`, `blocks_beside.rs`) refuses each probe that starts under the highest
 stock that stands, or on it, on every post. This change reads no stock of its own. It
 asks that law, and it raises a probe only where the law refuses the clearance of the
 user. So a raise can lose no program: without it the post is refused.
@@ -60,6 +62,10 @@ from the programs:
 No post is judged apart by this change. Two tests read this from the real programs:
 `no_post_states_a_height_under_the_start_of_the_path` and
 `haas_goes_down_then_across_on_a_machine_that_states_no_safe_retract`.
+
+**Steel does not raise the probe.** The law holds a first rapid under a fixture or under
+the machine table too. That is no stock: the clearance stays as the user set it, and the
+post refuses it as before.
 
 **The stock that the probe goes over** is the top that the law names in its finding,
 and no other. The message of a refusal of the slide or of the stroke names that height.

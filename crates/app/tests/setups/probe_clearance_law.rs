@@ -10,6 +10,9 @@
 use super::*;
 use camcraft_app::commands::{AddTool, TagFixture};
 
+#[path = "probe_clearance_copies.rs"]
+mod copies;
+
 /// Setup1 (a block of 20, a Face), Setup2 in a new hold with a block of 80 x 80 x
 /// 311 and no operation, Setup3 in that hold with a stock from a model that is as
 /// wide, 80 x 80 x 14, and the probe. On the machine whose Z slide is 336.55 long.
