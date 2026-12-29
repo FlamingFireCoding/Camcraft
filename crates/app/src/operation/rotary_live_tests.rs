@@ -72,7 +72,7 @@ fn cut_through_a_cube(stock: bool, top: f64) -> (World, Operation, Toolpath) {
     assert!(stamp.is_some(), "the inputs have a stamp");
     let op = Operation { tool: "BN-0600".into(), src, params, stamp, setup: None, area: Default::default(), coolant: Default::default(), after: Default::default(), suppressed: false, spindle_rpm: None };
     let mut p = path([0.0, 0.0, 1.0], None);
-    p.moves.push(Move { axis: Some([0.6, 0.0, 0.8]), from: p.moves[0].to, to: Point3::ZERO, ..p.moves[0].clone() });
+    p.moves.push(Move { axis: Some([0.6, 0.0, 0.8]), from: p.moves[0].to, to: Point3::ZERO, ..p.moves[0] });
     (world, op, p)
 }
 
