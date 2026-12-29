@@ -104,6 +104,25 @@ fn a_rapid_that_does_not_back_out_along_the_tool_axis_reads_the_full_disc() {
     }
 }
 
+/// With no `--start` the first rapid comes from a place that is not known, so it is no way out.
+/// The tool axis is 3.2 mm outside of the edge X-40, and the edge is over 1 mm in the end.
+#[test]
+fn the_first_rapid_with_no_start_reads_the_full_disc() {
+    let no_start = |body: &str, end: &str| {
+        let (file, t1) = (nc(body), t(1, 10.0, end));
+        text(&check(&[&file, "--dialect", "fanuc", "--stock", STOCK, "--tools", &t1]))
+    };
+    for (end, z) in [("ball", "-3."), ("corner=2", "-1.1"), ("point=118", "-3.")] {
+        let out = no_start(&format!("G21 G90 G17\nG54\nT1 M6\nS8000 M3\nG0 X-43.2 Y0. Z{z}\nG0 Z10.\nM30\n"), end);
+        assert_eq!(found(&out), [5], "{end}: {out}");
+        assert!(out.contains("NOT JUDGED  first move sweep"), "{end}: {out}");
+    }
+    // A program that starts with a canned cycle: only the first move of the line has no known
+    // start, and the way out of the hole is clear.
+    let out = no_start("G21 G90 G17\nG54\nT1 M6\nS8000 M3\nG99 G81 X0. Y0. Z-6. R2. F100.\nG80\nM30\n", "point=118");
+    assert!(found(&out).is_empty(), "{out}");
+}
+
 /// At A90, T1 cuts a 2 mm slot along X in the face that the index turns up (lines 5-10).
 /// `after` starts at line 11.
 fn turned(after: &str) -> String {

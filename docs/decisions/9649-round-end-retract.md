@@ -21,6 +21,19 @@ defect.
   Dropped: the real end for each rapid. The read has points along the move,
   one cell apart, and it accepts one cell of material. A thin rib that a
   round end meets between two points is then easier to miss.
+- **The first move with no known start reads the full disc.** With no usable
+  `--start` the check lets that move stand at its end. But the tool comes
+  there from a place that is not known, so the move is not a way out. This is
+  also the rule for a drill, which had the read of its cone there before.
+- **The limit of the read.** The outer ring that is read is one cell inside
+  the rim, and a round end is steep there. So more than one cell of material
+  can stand under a round end with no finding. For a straight wall and a
+  10 mm tool at the default cell (0.625 mm), the most is 2.1 mm for a ball,
+  1.2 mm for `corner=2` and 1.4 mm for `point=118`. A flat end has 0.6 mm. A
+  smaller `--cell` makes this smaller. This is accepted: the tool came to that
+  place by a feed that cut the material, or by a rapid that was read with the
+  full disc. After a turn of the A axis the way out can be the first read of
+  that place, and the report names the turn as not judged.
 - **The same rule at an A index (#5120).** The axis of the move is the tool
   axis in the part frame. The read of the column along that axis starts at
   the end of the cutter. Before, the cone of a drill was not read there, so

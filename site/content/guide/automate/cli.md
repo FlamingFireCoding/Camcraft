@@ -405,7 +405,8 @@ State the end of each tool: a stock with too little material hides a
 collision. A rapid that takes the tool straight out along its own axis reads
 the tool with that end, so backing out of a cut is clear. Every other rapid
 reads the full diameter of the tool down to its tip, so it can report material
-that a round end or a point would miss. A spot drill, and a chamfer mill with a sharp point, have the
+that a round end or a point would miss. The first rapid of a run with no
+`--start` is read in this way too. A spot drill, and a chamfer mill with a sharp point, have the
 cone of a drill: state them with `point=`. The T map has no word for another
 tool that is not a cylinder (a chamfer mill with a flat tip, a tapered mill,
 a T-slot cutter): such a tool is cut as the cylinder of its diameter.
