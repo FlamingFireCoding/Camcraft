@@ -280,7 +280,7 @@ fn a_tap_drill_row_lands_as_a_drill_that_drills() {
 #[test]
 fn a_left_hand_tap_row_posts_the_left_hand_cycle() {
     let dir = tmp_dir("pathpilot-left-hand");
-    for (tap, cycle, spindle, other) in [("M7 LH tap", "G74", "M4", "G84"), ("M7 tap", "G84", "M3", "G74")] {
+    for (tap, cycle, spindle, other) in [("M7 LH tap", "G74", "M4", "G84"), ("M7 tap L-hand", "G74", "M4", "G84"), ("M7 tap", "G84", "M3", "G74")] {
         let mut c = client();
         disc(&mut c, &dir);
         import(&mut c, &table(&dir, "tap.csv", &format!("1,5.8 mm drill,0,5.8,0,0,0\n2,{tap},0,7,0,0,0\n")), "add");

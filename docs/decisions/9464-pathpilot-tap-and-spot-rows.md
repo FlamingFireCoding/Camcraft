@@ -23,10 +23,13 @@ it loses the tool and its number.
 A Hurco `.TCM` export refuses it by name and says to set the pitch: the
 format states a pitch for each tap, and the reader refuses a tap without one.
 
-**The hand:** "LH", "L.H.", "M6x1LH" and "left hand" in the name give a
-left-hand tap, and the answer says it. Where the words can speak of the
-flutes ("LH spiral") or name both hands, the tap is right-hand and the answer
-asks for a check. A thread mill keeps the right hand, as before.
+**The hand:** "LH", "L.H.", "M6x1LH", "L-hand" and "left hand" in the name
+give a left-hand tap, and the note says it. "RH" and "right hand" give a
+right-hand tap. For every other name the note says that it states no thread
+hand that the reader knows, and that the tap is taken as right-hand. This
+covers other languages, names with both hands, and words that can speak of
+the flutes ("LH spiral"), with no list of words. A thread mill keeps the
+right hand, as before.
 
 ## #9464 - "tap drill" is a drill
 

@@ -133,11 +133,22 @@ fn numbers(lower: &str) -> Vec<Number> {
     out
 }
 
-/// The number at `start` and its end. "90,5" is read as 90 and 5.
+/// The number at `start` and its end. "90,5 deg" has a decimal comma; in
+/// "82,90 deg" and "12,90 deg" the comma parts two numbers.
 fn number_at(lower: &str, start: usize) -> (f64, usize) {
-    let text = lower.get(start..).unwrap_or_default();
-    let len = text.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(text.len());
-    (text[..len].trim_end_matches('.').parse::<f64>().unwrap_or(0.0), start + len)
+    let end_of = |from: usize| {
+        let text = lower.get(from..).unwrap_or_default();
+        from + text.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(text.len())
+    };
+    let value = |from: usize, to: usize| lower[from..to].trim_end_matches('.').replace(',', ".").parse::<f64>().unwrap_or(0.0);
+    let end = end_of(start);
+    if lower[end..].starts_with(',') {
+        let long = end_of(end + 1);
+        if long > end + 1 && is_point_angle(value(start, long)) && !is_point_angle(value(end + 1, long)) && after_degrees(&lower[long..]).is_some() {
+            return (value(start, long), long);
+        }
+    }
+    (value(start, end), end)
 }
 
 /// The text behind a degree mark at the start of `text`, or `None` when the

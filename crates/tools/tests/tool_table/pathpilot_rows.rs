@@ -70,7 +70,11 @@ fn the_words_for_a_spot_drill_give_the_kind_and_the_angle_that_they_state() {
         ("spot drill 12-90 deg", 90.0),
         ("spot drill 12,90 deg", 90.0),
         ("spot drill 90,0 deg", 90.0),
+        ("spot drill 90,5 deg", 90.5),
+        ("spot drill 142,50°", 142.5),
         ("spot drill 90 Grad", 90.0),
+        ("spot drill 90 deg 70 deg rake", 90.0),
+        ("spot drill 150 deg", 150.0),
         ("spot drill 90 deg 120 mm long", 90.0),
         ("spot drill 135 deg", 135.0),
         ("spot drill bit 90 deg", 90.0),
@@ -107,6 +111,11 @@ fn an_angle_that_the_words_do_not_state_is_a_named_guess() {
         ("spot drill 90-120 deg", "(90, 120)"),
         ("spot drill 90 deg 120 deg", "(90, 120)"),
         ("spot drill 180 deg", "(180)"),
+        ("spot drill 151 deg", "(151)"),
+        ("spot drill 82,90 deg", "(82, 90)"),
+        ("spot drill 12/30 deg", "(30)"),
+        ("spot drill 70 deg rake", ""),
+        ("spot drill relief 70 deg", ""),
         ("spot drill 0 deg", "(0)"),
     ] {
         let e = row(desc);
@@ -188,6 +197,11 @@ fn the_words_for_a_spot_drill_beside_another_tool_change_nothing() {
         ("spot drill threads", Drill),
         ("countersink spot drill", Drill),
         ("spot drill csk", Drill),
+        ("c'sink spot drill", Drill),
+        ("spot drill reamer", Drill),
+        ("cbore spot drill", Drill),
+        ("spot drill endmil", Drill),
+        ("spot drill E/M", Drill),
         ("counter spot drill", Drill),
         ("center spot drill", Drill),
         ("spot drill centre", Drill),
@@ -215,37 +229,45 @@ fn the_words_for_a_spot_drill_beside_another_tool_change_nothing() {
 #[test]
 fn the_name_of_a_tap_gives_its_hand_or_says_that_it_does_not() {
     use camcraft_tools::thread_hand::ThreadHand::{Left, Right};
-    for (desc, hand, said) in [
-        ("M6 tap", Right, ""),
-        ("M6 RH tap", Right, ""),
-        ("M6 right hand tap", Right, ""),
-        ("M6 RH spiral flute tap", Right, ""),
-        ("M6 LH tap", Left, "it is a left-hand tap"),
-        ("LH M6 tap", Left, "it is a left-hand tap"),
-        ("tap M6x1-LH", Left, "it is a left-hand tap"),
-        ("tap M6x1LH", Left, "it is a left-hand tap"),
-        ("1/4-20 L.H. tap", Left, "it is a left-hand tap"),
-        ("M6 left hand tap", Left, "it is a left-hand tap"),
-        ("tap, Left-Hand, M6", Left, "it is a left-hand tap"),
-        ("M6 left handed tap", Left, "it is a left-hand tap"),
-        ("M6 lefthand tap", Left, "it is a left-hand tap"),
-        ("M6 tap LH spiral", Right, "check the thread hand"),
-        ("M6 left hand helix tap", Right, "check the thread hand"),
-        ("M6 spiral LH tap", Right, "check the thread hand"),
-        ("M6 left hand flutes tap", Right, "check the thread hand"),
-        ("M6 tap RH or LH", Right, "check the thread hand"),
-        ("M6 tap LH, right hand spindle", Right, "check the thread hand"),
-        ("M6 tap, not LH", Right, "check the thread hand"),
-        ("M6 tap left", Right, "check the thread hand"),
-        ("M6LHtap tap", Right, "check the thread hand"),
-        ("M6 reverse tap", Right, "check the thread hand"),
-        ("M6 tap CCW", Right, "check the thread hand"),
+    let (left, unread) = ("it is a left-hand tap", "states no thread hand that the reader knows: it is taken as right-hand");
+    for (hand, said, names) in [
+        (
+            Right,
+            "",
+            vec![
+                "M6 RH tap", "M6x1RH tap", "M6 R.H. tap", "M6 right hand tap", "M6 right-handed tap", "tap M6 righthand", "M6 R-hand tap",
+            ],
+        ),
+        (
+            Left,
+            left,
+            vec![
+                "M6 LH tap", "LH M6 tap", "tap M6x1-LH", "tap M6x1LH", "1/4-20 L.H. tap", "M6 left hand tap", "tap, Left-Hand, M6",
+                "M6 left handed tap", "M6 lefthand tap", "M9 tap L-hand", "M9 tap l.hand", "M9 tap lhand", "M9 tap lft hand",
+                "M9 tap LEFTH",
+            ],
+        ),
+        (
+            Right,
+            unread,
+            vec![
+                // Nothing of a hand, or words that the reader does not know.
+                "M6 tap", "M9 tap links", "M9 tap linksdraaiend", "M9 tap a gauche", "M9 tap izquierda", "M9 tap sinistro",
+                "M6 reverse tap", "M6 tap CCW", "M6 tap left", "M6 tap lft",
+                // The hand of the flutes, both hands, or a "not".
+                "M6 tap LH spiral", "M6 left hand helix tap", "M6 spiral LH tap", "M6 left hand flutes tap", "M6 RH spiral flute tap",
+                "M6 tap RH or LH", "M6 tap LH, right hand spindle", "M6 tap LH, right", "M6 tap RH, left", "M6 tap, not LH",
+                "M6 LH tap, not RH", "M6LHtap RH tap",
+            ],
+        ),
     ] {
-        let e = row(desc);
-        assert_eq!((e.tool.kind, e.tool.thread_hand), (ToolKind::Tap, hand), "{desc}");
-        assert_eq!(e.notes.len(), if said.is_empty() { 1 } else { 2 }, "{desc}: {:?}", e.notes);
-        assert!(e.notes.iter().any(|n| n.contains(said)), "{desc}: {:?}", e.notes);
-        assert!(export(desc, &e.tool).is_ok(), "{desc}: the table keeps it");
+        for desc in names {
+            let e = row(desc);
+            assert_eq!((e.tool.kind, e.tool.thread_hand), (ToolKind::Tap, hand), "{desc}");
+            assert!(e.notes.len() == 1 && e.notes[0].contains("set the pitch"), "{desc}: {:?}", e.notes);
+            assert!(e.notes[0].contains(said) && (!said.is_empty() || !e.notes[0].contains("hand")), "{desc}: {:?}", e.notes);
+            assert!(export(desc, &e.tool).is_ok(), "{desc}: the table keeps it");
+        }
     }
     // A thread mill keeps the hand that the reader always gave it.
     assert_eq!(row("M16 LH thread mill").tool.thread_hand, Right);
@@ -267,6 +289,8 @@ fn a_hurco_library_takes_a_spot_drill_as_a_drill_and_no_tap_without_a_pitch() {
         assert!(notes.len() == 1 && notes[0].contains(desc) && notes[0].contains("written as a drill"), "{notes:?}");
     }
     assert_eq!(hurco("12 mm drill", &row("12 mm drill").tool).expect("a drill").1, Vec::<String>::new());
+    let blunt = Tool { tip_angle: 0.0, ..row("12 mm Spot Drill").tool };
+    assert!(hurco("12 mm Spot Drill", &blunt).is_err(), "an angle that the file does not give back");
     let why = hurco("M12 tap", &row("M12 tap").tool).unwrap_err();
     assert!(why.contains("'M12 tap'") && why.contains("set the pitch on the tool"), "{why}");
     assert!(hurco("M12 tap", &Tool { pitch: 1.75, ..row("M12 tap").tool }).is_ok());

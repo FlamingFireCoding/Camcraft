@@ -33,41 +33,52 @@ pub(crate) fn is_drill_for_a_tap(lower: &str, diameter_mm: f64) -> bool {
     named || ahead
 }
 
-/// The hand of a tap in its (lowercase) description.
+/// The thread hand that the (lowercase) description of a tap states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TapHand {
     Right,
     Left,
-    /// It speaks of a left hand, and that can be the flutes: "LH spiral".
-    Unclear,
+    /// No hand, both hands, words that this reader does not know, or a hand
+    /// that can be the one of the flutes: "LH spiral".
+    Unstated,
 }
 
-/// "LH", "L.H.", "M6LH", "left hand", "left-hand", "left-handed".
+/// "LH", "L.H.", "M6LH", "L-hand", "left hand", "left-handed", "lft hand",
+/// and the same words for the right hand.
 pub(crate) fn tap_hand(lower: &str) -> TapHand {
     let words: Vec<&str> = words(lower).into_iter().map(|w| w.text).collect();
+    let states = |letter: &str, sides: &[&str]| states_hand(&words, letter, sides);
+    let speaks = |letter: &str, side: &str| words.iter().any(|w| *w == side || w.contains(letter));
+    match (states("l", &["left", "lft"]), states("r", &["right"])) {
+        (true, false) if !speaks("rh", "right") => TapHand::Left,
+        (false, true) if !speaks("lh", "left") => TapHand::Right,
+        _ => TapHand::Unstated,
+    }
+}
+
+/// Is a hand stated, and at no place beside a word for the flutes or a "not"?
+fn states_hand(words: &[&str], letter: &str, sides: &[&str]) -> bool {
     let word = |k: usize| words.get(k).copied().unwrap_or_default();
     let flutes = |w: &str| w.starts_with("spiral") || w.starts_with("heli") || w.starts_with("flute");
-    let (mut left, mut unclear) = (false, false);
+    let short = format!("{letter}h");
+    let mut found = false;
     for (i, w) in words.iter().enumerate() {
-        let glued = w.strip_suffix("lh").is_some_and(|size| size.is_empty() || size.ends_with(|c: char| c.is_ascii_digit()));
-        let len = if glued || w.starts_with("lefthand") {
-            1
-        } else if (*w == "l" && word(i + 1) == "h") || (*w == "left" && word(i + 1).starts_with("hand")) {
-            2
-        } else {
-            unclear |= *w == "left" || w.contains("lh") || matches!(*w, "ccw" | "reverse");
+        let glued = w.strip_suffix(short.as_str()).is_some_and(|size| size.is_empty() || size.ends_with(|c: char| c.is_ascii_digit()));
+        let one_word = w.strip_prefix(letter).is_some_and(|t| t.starts_with("hand"))
+            || sides.iter().any(|side| w.strip_prefix(side).is_some_and(|t| t.starts_with('h')));
+        let two_words = (*w == letter && (word(i + 1) == "h" || word(i + 1).starts_with("hand")))
+            || (sides.contains(w) && word(i + 1).starts_with("hand"));
+        if !(glued || one_word || two_words) {
             continue;
-        };
-        left = true;
+        }
         let ahead = i.checked_sub(1).map_or("", word);
-        unclear |= flutes(word(i + len)) || flutes(ahead) || matches!(ahead, "no" | "not" | "or" | "and");
+        let behind = word(i + if two_words { 2 } else { 1 });
+        if flutes(behind) || flutes(ahead) || matches!(ahead, "no" | "not" | "or" | "and") {
+            return false;
+        }
+        found = true;
     }
-    unclear |= left && words.iter().any(|w| matches!(*w, "rh" | "right"));
-    match (left, unclear) {
-        (_, true) => TapHand::Unclear,
-        (true, false) => TapHand::Left,
-        (false, false) => TapHand::Right,
-    }
+    found
 }
 
 struct Word<'a> {

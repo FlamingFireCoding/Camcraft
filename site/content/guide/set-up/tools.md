@@ -546,6 +546,8 @@ that needs a look:
   thread pitch on the tool. A `.camtools` library with such a tap is
   written, but it does not import, and a Hurco export refuses it: set the
   pitch first, then export. "LH" or "left hand" gives a left-hand tap.
+  When the name states no hand, the answer says that the tap is taken as
+  right-hand: check it on the tool.
 - A **tap drill** ("M4 tap drill", "drill for M4 tap") lands as a drill. A
   row as wide as its thread, or a tool that can be a drill and a tap in one,
   lands as a tap.

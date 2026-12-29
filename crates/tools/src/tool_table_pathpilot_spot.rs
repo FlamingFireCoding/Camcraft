@@ -14,9 +14,9 @@ pub(crate) enum SpotWords {
 
 /// Parts of a word that name another tool than the spot drill. The words
 /// that give a kind of their own ("ball", "bore") stand in the reader.
-const TOOL_PARTS: [&str; 18] = [
+const TOOL_PARTS: [&str; 20] = [
     "drill", "drl", "tap", "ream", "chamf", "thread", "sink", "csk", "counter", "center", "centre", "cutter", "face",
-    "facing", "weld", "burr", "saw", "broach",
+    "facing", "weld", "burr", "saw", "broach", "cbore", "endmil",
 ];
 
 /// Words of a job: they speak of a hole, or of the tool before or after.
@@ -46,7 +46,7 @@ pub(crate) fn spot_words(lower: &str) -> SpotWords {
     }
     if !found {
         SpotWords::None
-    } else if words.iter().any(|w| is_other_tool(w) || JOB_WORDS.contains(w)) {
+    } else if words.windows(2).any(|w| w == ["e", "m"]) || words.iter().any(|w| is_other_tool(w) || JOB_WORDS.contains(w)) {
         SpotWords::WithOthers
     } else {
         SpotWords::Alone

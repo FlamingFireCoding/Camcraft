@@ -176,14 +176,12 @@ fn unstated(name: &str, tool: &Tool) -> Vec<String> {
     let mut notes = Vec::new();
     match tool.kind {
         ToolKind::Tap => {
-            notes.push("the table has no thread pitch: set the pitch on the tool, no operation uses the tap before that".into());
-            match tap_hand(&lower) {
-                TapHand::Left => notes.push("its name states a left-hand thread: it is a left-hand tap".into()),
-                TapHand::Unclear => notes.push(
-                    "it is a right-hand tap, but its name also speaks of the left hand: check the thread hand on the tool".into(),
-                ),
-                TapHand::Right => {}
-            }
+            let hand = match tap_hand(&lower) {
+                TapHand::Right => "",
+                TapHand::Left => "; its name states a left-hand thread: it is a left-hand tap",
+                TapHand::Unstated => "; its name states no thread hand that the reader knows: it is taken as right-hand, check it on the tool",
+            };
+            notes.push(format!("the table has no thread pitch: set the pitch on the tool, no operation uses the tap before that{hand}"));
         }
         ToolKind::SpotDrill => notes.extend(point_angle(&lower).note()),
         _ => {}
