@@ -123,6 +123,22 @@ fn no_good_word_on_a_block_that_is_held_by_its_edges() {
     assert_eq!(j.pos(&v), was);
 }
 
+/// A vise at 37 degrees that was seated on a round stays when a block comes: its jaws would meet
+/// two edges, and the user reads why.
+#[test]
+fn a_vise_that_would_meet_two_edges_of_a_new_stock_stays_and_says_why() {
+    let mut j = Job::new(Some("Setup1"), (40.0, 40.0));
+    j.h.execute(&j.w, SetStock::new(&j.w, StockShape::Cylinder { diameter: 60.0, height: 30.0 }, Location::default()).expect("a bar"));
+    let a = 37.0_f64.to_radians();
+    let to = Location { pos: Point3::new(-60.0 * a.sin(), 60.0 * a.cos(), 0.0), rot: quat_from_axis_angle(2, a) };
+    let v = j.vise(&listed("125 mm").with_opening(120.0), VisePlacement::At(to));
+    j.h.execute(&j.w, SeatFixture::new(&j.w, &v).expect("a round has its lines at each angle"));
+    let was = j.pos(&v);
+    let said = j.follow(100.0, 70.0);
+    assert!(said.moved.is_empty() && said.stayed.len() == 1 && said.stayed[0].1.contains("an edge of it and no flat face"), "{:?}", said.stayed);
+    assert_eq!(j.pos(&v), was);
+}
+
 /// A stock with a flat back at Y -30 and a ridge at Y 30, 100 high: one jaw meets the face and
 /// the other one the ridge, whichever way round it lies in the vise.
 #[test]

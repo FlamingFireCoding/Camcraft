@@ -205,6 +205,19 @@ impl Outline {
         (end(first, first.and_then(|k| k.checked_sub(1))), end(last, last.map(|k| k + 1)))
     }
 
+    /// The turns that lay one of its sides flat on the jaw, in radians toward its low end.
+    pub(crate) fn turns(&self) -> impl Iterator<Item = f64> + '_ {
+        self.hull.windows(2).map(|s| (s[0].1 - s[1].1).atan2(s[1].0 - s[0].0))
+    }
+
+    /// From where to where it touches the jaw after a turn by `t`, as in [`Outline::turns`].
+    pub(crate) fn turned(&self, t: f64) -> Range {
+        let (sin, cos) = t.sin_cos();
+        let hull: Vec<_> = self.hull.iter().map(|&(a, out)| (a * cos - out * sin, out * cos + a * sin)).collect();
+        let top = hull.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+        Self { hull, top }.along(SAME)
+    }
+
     /// The straight side that goes down from its top toward `way` (+1 or -1): its two ends.
     pub(crate) fn side(&self, way: f64) -> Option<[(f64, f64); 2]> {
         let on = |p: &(f64, f64)| p.1 >= self.top - SAME;

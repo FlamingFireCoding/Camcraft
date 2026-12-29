@@ -5,7 +5,8 @@
 **Why:** The check compared only the width between the outermost points with the opening. Two corners of a turned block have that width too. The hold after a turn was only "a jaw stands in the stock", so the seat closed the jaws on the corners and the hold was gone.
 
 - The contact decides, not an angle. A true round touches on two lines that are opposite each other, and has a lever of 0.4 mm at 2 mm diameter. A flat face over a point is held too, because a turn opens the jaws.
-- A block of 100 mm along the jaws is held from about 0.023 degrees: there it is 0.04 mm out of square, two times the contact. A shorter block is held from a larger angle. An angle from rounding is far under this, and 0.01 degrees passes on a block of 300 mm in jaws of up to 203 mm.
+- **A turn of 0.12 degrees or less does not count.** Closing jaws turn a stock that they touch on two edges until a side of it lies flat, and then it stands. The high points of a casting (points 25 mm apart, up to 1 mm deep) need 0.03 to 0.11 degrees for that, and `main` posts such a part. The issue wants 0.5 degrees held. A block of 100 mm is held at 0.13 degrees and accepted at 0.11. A small part can be accepted a little over 0.12 degrees too, while it is out of square by less than 0.04 mm, two times the contact.
+- Two opposite corners never settle by a small turn: the width between the jaws is at its largest there.
 - **Only what is proved is a hold.** A false hold stops a good job, so each doubt keeps the answer of the other rules:
   - The contact of a small milled round is shorter than a grid cell. A cut stock with exact sides is read between the columns, not on them.
   - A stock that is known to a grid cell only has the widest contact that it can have.
@@ -18,12 +19,13 @@
 
 - A limit on the angle of the turn: a round can have each angle, and a hexagon bar has a flat at each 60 degrees.
 - A refusal in `seat_fixture` only: the same state comes from a vise that is moved by hand, and from a saved project.
+- A limit on how far the jaws close, about 0.1 mm: it also accepts small bars that turn by some degrees.
 - A least width of the contact: 0.5 degrees on a block gives 2.3 mm, more than a round of 60 mm has.
 - The contact on the columns of the grid: it held milled rounds of 3 to 8 mm.
 - A hold on a Box stock whose part is turned by an odd angle: its faces are flat in the document, so the contact rule has nothing to say there.
 
 **Two questions, one answer:** `vise_grip::on_faces` (#788) asks if a page can say that a grip is right, and if a turn in the vise can go. It is stricter: in a doubt there is no good word. This rule asks if the post must be held: in a doubt there is no hold. A page shows the finding of the check first, so it never calls a grip right that the post holds. `seat_fixture` and a raise do not close or keep the jaws on two edges, and a turn in the vise says it with its own words.
 
-**Not covered:** the nest of a soft jaw, a stock that is tipped about the length of the jaws, a pair of mod vise blocks on a plate, a chuck, an ellipse on its long axis, rounded corners that are opposite each other (from a radius of about 0.25 mm), and opposite flats of 0.2 mm or more.
+**Not covered:** the nest of a soft jaw, a stock that is tipped about the length of the jaws, a pair of mod vise blocks on a plate, a chuck, an ellipse on its long axis, rounded corners that are up to 0.27 of the width apart along the jaws (from a radius of about 0.25 mm; at a radius of 1 mm also up to 15 degrees off the opposite point), a D-shape on a blunt corner, and opposite flats of 0.2 mm or more.
 
-**Cost to change later:** The rule is one file, `seat_check_contact.rs`, with five numbers. The reading is `held_stock_outline.rs`. No stored field and no project format changes.
+**Cost to change later:** The rule is one file, `seat_check_contact.rs`, with six numbers. The reading is `held_stock_outline.rs`. No stored field and no project format changes.

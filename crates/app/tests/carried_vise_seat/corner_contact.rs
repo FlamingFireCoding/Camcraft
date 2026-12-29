@@ -103,9 +103,7 @@ pub(super) fn mesh_in_a_vise(outline: &[(f64, f64)], bars: bool) -> Job {
 #[test]
 fn a_block_that_is_not_square_to_the_jaws_is_not_seated_on_two_edges() {
     for bars in [false, true] {
-        // 100 mm at 0.05 degrees is 0.087 mm out of square: the ends of the two contacts,
-        // 0.02 mm deep, do not reach each other.
-        for deg in [37.0, 5.0, 0.5, 0.2, 0.1, 0.05] {
+        for deg in [37.0, 5.0, 0.5, 0.2, 0.13] {
             let mut j = mesh_in_a_vise(&BLOCK, bars);
             turn(&mut j, deg);
             top(&mut j, 49.0);
@@ -118,7 +116,7 @@ fn a_block_that_is_not_square_to_the_jaws_is_not_seated_on_two_edges() {
 
 #[test]
 fn jaws_closed_by_hand_on_two_edges_hold_the_post_also_from_a_file() {
-    for deg in [37.0, 5.0, 0.5, 0.2, 0.1, 0.05] {
+    for deg in [37.0, 5.0, 0.5, 0.2, 0.13] {
         let mut j = from_mesh(&BLOCK);
         turn(&mut j, deg);
         close_by_hand(&mut j, deg);
@@ -144,9 +142,19 @@ fn a_block_that_is_square_to_the_jaws_is_seated_and_posts() {
         top(&mut j, 49.0);
         posts(&j);
     }
-    // 0.02 degrees: 0.035 mm out of square, and the two contacts lie over each other.
-    let j = from_mesh(&turned(&BLOCK, 0.02));
-    assert!(seat_check::findings(&j.0).is_empty(), "{:?}", seat_check::findings(&j.0));
+}
+
+/// The closing jaws turn the block by so little until it stands between them.
+#[test]
+fn a_block_that_the_jaws_turn_square_by_a_tenth_of_a_degree_posts() {
+    for (deg, way) in [(0.11, 1.0), (0.11, -1.0), (0.05, 1.0), (0.02, 1.0)] {
+        let mut j = from_mesh(&turned(&BLOCK, way * deg));
+        assert!(seat_check::findings(&j.0).is_empty(), "{deg}: {:?}", seat_check::findings(&j.0));
+        top(&mut j, 49.0);
+        posts(&j);
+    }
+    let all = holds(&from_mesh(&turned(&BLOCK, -0.13)).0);
+    assert!(all.len() == 1 && all[0].contains("so it can turn between them (0.13 degrees to a flat face)"), "{all:?}");
 }
 
 /// A stock of the shape Box stays square to the setup when its part turns, so the jaws
@@ -346,6 +354,31 @@ fn a_part_that_hangs_on_two_edges_is_not_confirmed() {
     top(&mut j, 49.0);
     held_by(&j, EDGES);
     assert!(camcraft_app::commands::ConfirmHang::new(&j.0, VISE).is_err());
+}
+
+/// Not covered yet: the blocks of a mod vise close on two corners, and the check has no word
+/// on it, as before #9743.
+#[test]
+fn a_mod_vise_on_two_edges_is_not_judged() {
+    let outline = [(-20.0, -15.0), (20.0, -15.0), (20.0, 15.0), (-20.0, 15.0)];
+    let (s, c) = 37.0_f64.to_radians().sin_cos();
+    let wide = 40.0 * s + 30.0 * c;
+    let (world, mut h) = bare(None, None, RAW);
+    activate(&world, &mut h, "Setup1");
+    h.execute(&world, ImportModel::from_mesh("billet", bar(&turned(&outline, 37.0))));
+    h.execute(&world, SetStock::new(&world, StockShape::FromModel { source: "billet".into() }, Location::default()).expect("stock"));
+    h.execute(&world, SetStockSourceOnly::new(&world, true).expect("raw stock"));
+    let row = modvise::preset("1 in grid 3/8-16").expect("preset");
+    let (fixed, adj) = (row.fixed(), row.adjustable());
+    let corner = at(-3.5 * 25.4, -0.5 * wide - fixed.face_offset - 2.5 * 25.4, 0.0);
+    let params = plate::preset("12 x 12 in").expect("preset").params();
+    let cmd = InsertPlate::new(&world, &params, Some("Setup1"), PlatePlacement::At(corner)).expect("plate");
+    let name = cmd.name().to_owned();
+    h.execute(&world, cmd);
+    let cmd = PlaceModVisePair::new(&world, &name, &fixed, &adj, "C3", 0.0).expect("closes");
+    assert!(near(cmd.fit().opening, wide) && near(cmd.fit().fixed_gap, 0.0), "{:?}", cmd.fit());
+    h.execute(&world, cmd);
+    assert!(seat_check::findings(&world).is_empty(), "{:?}", seat_check::findings(&world));
 }
 
 /// The steps of the issue through MCP, to the posted text.

@@ -10,6 +10,8 @@
 //!   does a flat face over a point, and a round: its two lines are opposite each other.
 //!   Two edges that are apart along the jaws have it one way only, and two sharp
 //!   edges that are opposite each other have none.
+//! - **A turn that is very small does not count** ([`SETTLES`]): the closing jaws turn the
+//!   stock until a side of it lies flat, and it stands. On two opposite corners it never does.
 //! - **A round from a mesh has flats** that can miss each other. It is a round when
 //!   its contacts are near opposite ([`APART`]) and no contact is a sharp edge ([`TURN`]).
 //! - **Only what is proved is a hold.** A stock that is known to a grid cell has the widest
@@ -40,6 +42,10 @@ const TURN: f64 = 33.0;
 /// middle point lies under it.
 const UNEVEN: f64 = 4.0;
 
+/// The most that the jaws turn a stock that they hold until it stands, in degrees. The high
+/// points of a casting need 0.03 to 0.11; a block at 0.5 is on two edges (#9743).
+const SETTLES: f64 = 0.12;
+
 /// How the word on two edges starts.
 pub(crate) const TWO: &str = "the jaws touch the stock on two ";
 
@@ -58,11 +64,11 @@ pub(super) struct Face {
 pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Option<String>, String> {
     let jaws = [(-1.0, faces[0]), (1.0, faces[1])].map(|(side, f)| Jaw { held, plan, side, z: f.z, wide: f.wide });
     if held.exact() && held.cut() && flat(held, plan, jaws)? {
-            return Ok(None);
+        return Ok(None);
     }
     let (Some(low), Some(high)) = (jaws[0].outline(DEPTH)?, jaws[1].outline(DEPTH)?) else { return Ok(None) };
     let (a, b) = (low.along(held.tol), high.along(held.tol));
-    if (a.1 - b.0).min(b.1 - a.0) >= LEVER {
+    if holds(a, b) {
         return Ok(None);
     }
     let (wide, middle) = (low.top + high.top, |r: Range| 0.5 * (r.0 + r.1));
@@ -76,16 +82,35 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
     if apart <= APART * wide && blunt(&low, a) && blunt(&high, b) {
         return Ok(None);
     }
+    let turn = settles(&low, &high);
+    if turn.is_some_and(|t| t <= SETTLES) {
+        return Ok(None);
+    }
     for (jaw, o) in jaws.iter().zip([&low, &high]) {
         if uneven(jaw, o, -1.0)? || uneven(jaw, o, 1.0)? {
             return Ok(None);
         }
     }
+    let off = turn.map_or_else(String::new, |t| format!(" ({t:.2} degrees to a flat face)"));
     Ok(Some(if apart < LEVER {
-        format!("{TWO}sharp edges only, opposite each other, so it can turn between them")
+        format!("{TWO}sharp edges only, opposite each other, so it can turn between them{off}")
     } else {
-        format!("{TWO}edges only, {apart:.3} mm apart along the jaws, so it can turn between them")
+        format!("{TWO}edges only, {apart:.3} mm apart along the jaws, so it can turn between them{off}")
     }))
+}
+
+/// Do the contacts `a` and `b` have a lever each way?
+fn holds(a: Range, b: Range) -> bool {
+    (a.1 - b.0).min(b.1 - a.0) >= LEVER
+}
+
+/// The least turn after which the stock stands between the jaws, in degrees. The width
+/// between them is least where a side lies flat on a jaw, so closing jaws bring it there.
+/// `None` when the outlines do not show such a turn: they are read near the jaws only.
+fn settles(low: &Outline, high: &Outline) -> Option<f64> {
+    let flat = low.turns().map(|t| -t).chain(high.turns());
+    let there = flat.filter(|t| holds(low.turned(-t), high.turned(*t)));
+    there.map(|t| t.abs().to_degrees()).reduce(f64::min)
 }
 
 /// Do the lines of the grid already show two contacts of a cut stock that hold it? Most
