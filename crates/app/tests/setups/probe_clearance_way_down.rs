@@ -158,6 +158,30 @@ fn a_stock_between_takes_nothing_of_a_block_away() {
     }
 }
 
+/// Setup2 has the copy that a new setup gets, and nobody edited it. After that the
+/// block of Setup1 was made 75 high. The copy is an old one, and it declares nothing:
+/// the block of 75 stands over the touch. The twin is the same block, set by the user.
+#[test]
+fn an_old_copy_in_the_setup_of_the_probe_takes_nothing_away() {
+    let of = |edited: bool| {
+        let (world, mut h) = two(None, StockSource::Own);
+        off(&world, &mut h);
+        let old = camcraft_app::model::stock_world_aabb_for(&world, Some("Setup2")).expect("the copy");
+        let size = [old.max.x - old.min.x, old.max.y - old.min.y, old.max.z - old.min.z];
+        assert!(size[0] > 20.0 && size[2] + OVER < 75.0, "{size:?}");
+        block(&world, &mut h, "Setup1", [120.0, 130.0, 75.0]);
+        if edited {
+            block(&world, &mut h, "Setup2", size);
+        }
+        assert_eq!(camcraft_app::setup_stock::has_declared_stock(&world, Some("Setup2")), edited);
+        drilled_at(&world, &mut h, "Setup1", (50.0, 50.0), (75.0, 4.0));
+        probe_in(&world, &mut h, "Setup2", 2);
+        path_of(&world, &mut h).map(|(touch, start)| (touch == size[2], start - touch))
+    };
+    assert_eq!(of(false), Ok((true, OVER)), "the copy");
+    assert_eq!(of(true).map(|(top, over)| (top, over > OVER)), Ok((true, true)), "set by the user");
+}
+
 /// A stock 1000 long is simulated in cells of 0.98. The own block is 19.2 wide, `x` off
 /// the middle, and the wall beside it is 0.4 in the reach of the shank, less than half
 /// a cell. Each place of the block in the cells gives the same answer.
