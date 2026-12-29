@@ -61,6 +61,8 @@ mod contact;
 mod beside;
 #[path = "seat_check_carriers.rs"]
 mod carriers;
+#[path = "seat_check_facts.rs"]
+pub mod facts;
 #[path = "seat_check_inside.rs"]
 mod inside;
 #[path = "seat_check_judged.rs"]

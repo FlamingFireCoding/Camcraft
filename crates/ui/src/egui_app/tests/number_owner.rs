@@ -84,8 +84,6 @@ fn type_in(h: &mut H, label: &str, window: bool) {
 /// user goes on: the number is on no field and `owner` is named.
 fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go: Go) {
     type_in(h, label, window);
-    // A page that has registered its field (`typed_first`) takes the number
-    // before the door runs: it lands where it was typed, in a step of its own.
     let waits = h.state().state.op_page.typing_here;
     let steps = h.state().state.history.done_len();
     go(h);
@@ -96,10 +94,17 @@ fn never_lands(h: &mut H, label: &str, window: bool, owner: &str, way: &str, go:
     let landed = waits && h.state().state.history.done_len() > steps;
     assert!(landed || said.iter().any(|w| status(h).contains(w)), "{way}, {label}: {}", status(h));
     press(h, egui::pos2(3.0, 1397.0));
-    // A number that landed in its own thing is in the draft of the stock-fit
-    // room too, which the next setup reads until its own stock has sides.
     let on: Vec<_> = fields(h, window).into_iter().filter(|(.., v)| v.contains(TYPED)).collect();
-    assert!(landed || on.is_empty(), "{way}, {label}: the number is on {on:?}");
+    assert!((landed && ["Add sides", "Depth"].contains(&label)) || on.is_empty(), "{way}, {label}: the number is on {on:?}");
+    if landed && label.ends_with(" origin") {
+        let at = |h: &H, setup: &str| {
+            let w = &h.state().state.world;
+            let p = model::transform_of(w, &model::find_by_name(w, &setup::wcs_entity_name(w, Some(setup)))?)?.pos;
+            Some([p.x, p.y, p.z][usize::from(label.starts_with('Y')) + 2 * usize::from(label.starts_with('Z'))])
+        };
+        assert_eq!(at(h, "Setup1"), TYPED.parse().ok(), "{way}, {label}: Setup1 has the number");
+        assert_ne!(at(h, "Setup2"), TYPED.parse().ok(), "{way}, {label}: Setup2 did not change");
+    }
 }
 
 fn add_op(h: &mut H, name: &str, kind: OpType) {
@@ -170,7 +175,6 @@ fn setups() -> H {
 
 fn setup_two(h: &mut H) {
     command(h, CommandKind::ActivateSetup(Some("Setup2".into())));
-    // A number that is typed on the page ends first: the command runs after it.
     h.run_steps(6);
     assert_eq!(setup::active(&h.state().state.world).as_deref(), Some("Setup2"));
 }
