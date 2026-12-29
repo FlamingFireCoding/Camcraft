@@ -194,5 +194,5 @@ fn top_of(c: &[Point3; 8], x: f64, y: f64) -> Option<f64> {
 }
 
 #[cfg(test)]
-#[path = "way_down_tests.rs"]
+#[path = "probe_way_down_tests.rs"]
 mod tests;

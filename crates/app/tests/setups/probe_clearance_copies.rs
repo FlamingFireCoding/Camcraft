@@ -2,7 +2,7 @@
 //! too (#9377). The setup probe is raised by the read that holds the post, and only
 //! where such a block is not over its touch.
 //! Gate map: covers app::operation::first_traverse_live (stock_over) and
-//! app::operation::way_down.
+//! app::operation::probe_way_down.
 //! Provenance: our own blocks, our own numbers.
 
 use super::*;

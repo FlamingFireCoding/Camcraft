@@ -77,7 +77,7 @@ it at the post and does not hold the program (#9375). The law of the first rapid
 not hold the probe under such a block, so this change does not raise it. Equal to
 `main`.
 
-**The way down is clear, or there is no raise** (`operation/way_down.rs`). A raised probe
+**The way down is clear, or there is no raise** (`operation/probe_way_down.rs`). A raised probe
 goes straight down to its touch. The touch is a height that the simulation gives, and
 the law can read a block there that the simulation does not have. An example is a block
 of 75 in a setup with no operation, whose stock the setup of the probe takes, with the
@@ -163,4 +163,4 @@ price of no stamp. The law of `main` judges the path that exists.
   (#9175 on `main` reads the shank and the holder in the moves of the path).
 
 **Cost to change later.** Small: the rule is `over_the_stock` in
-`operation/setup_probe_aim.rs`, `room::clear_of` and `operation/way_down.rs`.
+`operation/setup_probe_aim.rs`, `room::clear_of` and `operation/probe_way_down.rs`.

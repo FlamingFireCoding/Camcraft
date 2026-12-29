@@ -7,7 +7,7 @@ use flecs_ecs::prelude::World;
 use super::super::carried_stock::Incoming;
 use super::{GenError, OpParams, Operation};
 use crate::commands::setup_probe::{OVER_STOCK, room};
-use super::super::way_down::{self, Way};
+use super::super::probe_way_down::{self, Way};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 use crate::stock_sim::{Columns, Dexel, TiltRead, auto_cell};
@@ -55,7 +55,7 @@ pub(in crate::operation) fn declared_hits_above_uncut(world: &World, setup: Opti
 /// first rapid does not hold the path that starts there. Where it does, over the
 /// stock that the law names, when the machine has room for that
 /// (`room::clear_of`) and no block stands in the way down to the touch `at`
-/// ([`super::way_down`]). `under` is how far under it the room is read, and
+/// ([`super::probe_way_down`]). `under` is how far under it the room is read, and
 /// `search` how far the probe goes.
 fn over_the_stock(world: &World, op_name: &str, (op, tool): (&Operation, &Tool), params: &OpParams, (at, under, search): ([f64; 3], f64, f64), asked: f64) -> f64 {
     let (setup, low) = (op.setup.as_deref(), at[2] - under);
@@ -64,7 +64,7 @@ fn over_the_stock(world: &World, op_name: &str, (op, tool): (&Operation, &Tool),
     let body = || crate::model::find_by_name(world, &op.tool).and_then(|e| crate::tool_body::judged(world, &e, tool.clone()).ok()).map(|(t, _)| t);
     let clear = |top: &f64| {
         let way = Way { touch: Point3::new(at[0], at[1], at[2]), low: at[2] - search, start: top + OVER_STOCK };
-        body().is_some_and(|t| way_down::is_clear(world, op_name, setup, &t, &way))
+        body().is_some_and(|t| probe_way_down::is_clear(world, op_name, setup, &t, &way))
     };
     room::clear_of(asked, held.filter(clear), || room::room(world, op_name, setup, low))
 }

@@ -1,4 +1,4 @@
-//! Gate map: covers app::operation::way_down. Provenance: our own numbers.
+//! Gate map: covers app::operation::probe_way_down. Provenance: our own numbers.
 
 use super::*;
 

@@ -2,7 +2,7 @@
 //! touch. Where a block that the law of the first rapid reads stands over the
 //! touch, or in the way of the probe body, the clearance stays, and the post
 //! refuses the first rapid as it does with no raise.
-//! Gate map: covers app::operation::way_down and app::operation::setup_probe_aim.
+//! Gate map: covers app::operation::probe_way_down and app::operation::setup_probe_aim.
 //! Provenance: our own blocks, our own numbers.
 
 use super::*;
