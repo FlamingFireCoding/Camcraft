@@ -212,6 +212,13 @@ fn an_upper_ring_near_a_held_ring_does_not_cut_the_wall_to_the_band_boundary() {
             } else {
                 // The review measured 6.2 mm here with the fix; the defect cut 48.8 mm.
                 assert!((4.0..8.0).contains(&cut), "{label}: the wall is cut {cut:.3} mm at Z10; notes {:?}", t.notes);
+                // #10140: the cut that is left is named: the ring, the height that
+                // the wall stands to, and the tab height that was asked for.
+                assert!(
+                    t.notes.iter().any(|n| n.contains("loop ") && n.contains("stands to Z10") && n.contains("tab height 12")),
+                    "{label}: no note names the cut wall; notes {:?}",
+                    t.notes
+                );
             }
         }
     }

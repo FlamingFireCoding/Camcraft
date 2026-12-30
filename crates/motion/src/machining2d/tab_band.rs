@@ -88,10 +88,29 @@ pub(super) fn band_fits(
                     keep_off(ring, fit, &cores, picked, p, legal);
                 }
                 super::tab_above::fit_under(band, lad.ring(li), ring, fit, picked, p, |z| is_tabbed(p, z));
+                if off.iter().any(|t| t.holds_whole()) {
+                    note_low_wall(li, lad.ring(li), fit, p);
+                }
             }
         }
     }
     (levels, fits)
+}
+
+/// #10140: a ring of a band above that keeps a cut beside a ring that stands
+/// whole under the tab top cuts its wall down to its own lowest tabbed level,
+/// lower than the tab height that was asked for. The note names the ring, the
+/// height that is left and the tab height.
+fn note_low_wall(li: usize, levels: &[f64], fit: &mut TabFit, p: &ContourParams) {
+    let low = levels.iter().copied().filter(|&z| is_tabbed(p, z)).fold(f64::INFINITY, f64::min);
+    if fit.keeps.is_empty() || !low.is_finite() {
+        return;
+    }
+    fit.notes.push(format!(
+        "tabs: loop {li} of this band is cut at Z{low:.3} beside a loop below that stands whole; \
+         its wall stands to Z{low:.3} there, lower than the tab height {} that was asked for",
+        p.tab_height
+    ));
 }
 
 /// Gives each planned band the tab cores of the bands below it, then the
@@ -121,6 +140,11 @@ pub(super) struct TabsBelow {
 }
 
 impl TabsBelow {
+    /// True when this ring is held whole: it has no cut and stands whole.
+    fn holds_whole(&self) -> bool {
+        self.cuts.is_empty() && !self.stands.is_empty()
+    }
+
     /// True when `ring` runs on this ring's line all the way round: one wall
     /// that two bands cut. Read at its vertices and at each half tool radius.
     fn goes_on(&self, ring: &Ring, p: &ContourParams) -> bool {
