@@ -138,16 +138,16 @@ pub(crate) fn raised_in_the_span(world: &World, entity: &Entity, op: &Operation,
     Some(format!("its clearance went {OVER_STOCK:.0} over the stock beside its block, which stands to Z{top:.3}: to Z{goes:.3}, which is part of the Z span of its setup - generate it again"))
 }
 
-/// The heights that the post states for `op`. The setup probe starts over all the
-/// stock that stands in its setup (#8908), which can be over its own clearance, and
-/// a post goes down to the stated clearance, then across at it. So the clearance is
-/// the start of its path.
+/// The heights that the post states for `op`. A setup probe that is one plain touch
+/// starts over all the stock that stands in its setup (#8908), which can be over its own
+/// clearance, and a post goes down to the stated clearance, then across at it. So the
+/// clearance is the start of its path. Each other probe states its own clearance.
 ///
 /// # Errors
 /// A height that does not resolve.
 pub(crate) fn posted_heights(world: &World, entity: &Entity, op: &Operation, path: &Toolpath) -> Result<ResolvedHeights, String> {
     let mut heights = resolve_params(world, op.setup.as_deref(), Some(&op.src), &op.params)?;
-    if model::operation_meta_of(world, entity).setup_work_offset_probe && matches!(op.params, OpParams::Probe { .. }) {
+    if model::operation_meta_of(world, entity).setup_work_offset_probe && crate::operation::probe_plain::is_plain(path) {
         let start = path.start().map(|p| p.z).filter(|z| z.is_finite());
         heights.clearance = start.map_or(heights.clearance, |z| z.max(heights.clearance));
     }

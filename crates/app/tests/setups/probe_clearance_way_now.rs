@@ -9,6 +9,9 @@
 use super::*;
 use camcraft_app::commands::ChangeTool;
 
+#[path = "probe_clearance_modes.rs"]
+mod modes;
+
 /// The words of the refusal, for the probe of these documents.
 const NOT_CLEAR: &str = "operation ProbeWCS1: its clearance went over the stock beside its block, to Z85.000, and from there the way down to its touch at Z8.000 is not clear of the stock that stands in its setup now";
 

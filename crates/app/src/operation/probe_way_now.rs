@@ -8,17 +8,19 @@
 //!   holds for a file that was opened, and for a path of an earlier build.
 //! - **Refused** is each raised way that is not clear, or that cannot be read. A new path
 //!   is then made for the blocks of today.
-//! - **A path that `main` makes too is not raised**: one from the clearance of the user, or
-//!   from the margin over the stock that the probe touches.
+//! - **Only one plain touch** is raised ([`super::probe_plain`]), so no other path is read
+//!   here: a boss has touches at several places, and each is under the top of the boss.
+//! - **A plain path that `main` makes too is not raised**: one from the clearance of the user,
+//!   or from the margin over the stock that the probe touches. The heights of an operation
+//!   that is no plain touch any more say nothing about a path that is one.
 //!
 //! Provenance: our own design over our own stock laws.
 
 use flecs_ecs::prelude::{Entity, World};
 
 use super::job::setup_probe_aim::is_setup_probe;
-use super::probe_way_down::{self, Way};
+use super::{probe_plain, probe_way_down::{self, Way}};
 use super::{OpStatus, Operation};
-use crate::cl::Toolpath;
 use crate::commands::setup_probe::{OVER_STOCK, room::TOUCHES};
 use crate::tools::Tool;
 use crate::{model, setup_stock};
@@ -34,7 +36,7 @@ fn problem(world: &World, name: &str, e: &Entity) -> Option<String> {
         return None;
     }
     let (op, cache) = (model::operation_of(world, e)?, model::toolpath_of(world, e)?);
-    let way = way_of(&cache.path)?;
+    let way = probe_plain::way(&cache.path)?;
     if free(world, name, &op, &way) || super::status_of(world, e) != OpStatus::Ok {
         return None;
     }
@@ -44,17 +46,12 @@ fn problem(world: &World, name: &str, e: &Entity) -> Option<String> {
     ))
 }
 
-/// The way of the first touch, as the path has it.
-fn way_of(path: &Toolpath) -> Option<Way> {
-    let probe = path.probes.first()?;
-    Some(Way { touch: path.moves.get(probe.index)?.to, low: probe.target.z, start: path.start()?.z })
-}
-
 /// Whether the way starts where it does with no raise, or is clear.
 fn free(world: &World, name: &str, op: &Operation, way: &Way) -> bool {
     let setup = op.setup.as_deref();
     // A height that does not resolve is not known, so the way is read.
-    let asked = super::resolve_params(world, setup, Some(&op.src), &op.params).map_or(f64::NEG_INFINITY, |h| h.clearance);
+    let plain = crate::commands::turn_places::finds_its_target(&op.params);
+    let asked = super::resolve_params(world, setup, Some(&op.src), &op.params).ok().filter(|_| plain).map_or(f64::NEG_INFINITY, |h| h.clearance);
     if way.start <= asked.max(way.touch.z + OVER_STOCK) + TOUCHES {
         return true;
     }
@@ -67,7 +64,7 @@ fn free(world: &World, name: &str, op: &Operation, way: &Way) -> bool {
     }
     // With no cut in the stock at the touch, the margin is the one over the whole block.
     let block = setup_stock::effective_stock_aabb(world, setup).map_or(f64::NEG_INFINITY, |b| b.max.z + OVER_STOCK);
-    way.start <= block + TOUCHES && !cuts_made_the_touch(world, name, setup, &tool)
+    plain && way.start <= block + TOUCHES && !cuts_made_the_touch(world, name, setup, &tool)
 }
 
 /// Whether cuts before it made the height of the touch in a stock that the setup takes,

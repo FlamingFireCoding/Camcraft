@@ -58,11 +58,12 @@ fn a_block_past_the_reach_of_the_shank_does_not_stop_the_raise() {
 }
 
 /// Three setups in one hold, each with an own block. The one of `drilled` has a
-/// hole of 6 deep, and Setup3 the probe.
+/// hole of 6 deep, and Setup3 the probe. Nobody picked the own stock of Setup3: `main`
+/// refuses a probe on a picked one that has other cuts (#9854), and says that first.
 fn three_own_blocks(sizes: [Size; 3], drilled: usize) -> (World, History) {
     let (world, mut h) = two(None, StockSource::Own);
     off(&world, &mut h);
-    next(&world, &mut h, "Setup2", "Setup3", Some(StockSource::Own));
+    next(&world, &mut h, "Setup2", "Setup3", None);
     for (setup, size) in ["Setup1", "Setup2", "Setup3"].into_iter().zip(sizes) {
         block(&world, &mut h, setup, size);
     }
