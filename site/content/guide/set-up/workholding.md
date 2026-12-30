@@ -58,7 +58,8 @@ Each vise has these rows:
 Nothing can stand lower than the floor of a vise. When a block, parallels, a step
 block, a soft jaw or a fixture from a file is drawn in the bed of a vise, the post
 is refused, and the text names the piece and says how deep it is. CamCraft reads
-the shape that you see, also after you import another one over a block. Lift the
+the shape that you see, also after you import another one over a block. It reads a
+soft jaw that you draw in a jaw where it stands on the machine: against that jaw. Lift the
 piece until it stands on the floor. If you imported a shape over the vise itself,
 CamCraft does not know its floor: it compares the two shapes, and where it cannot
 tell, it says that nothing was checked. Compare those with the machine.

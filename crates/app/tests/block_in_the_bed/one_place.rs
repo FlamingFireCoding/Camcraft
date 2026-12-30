@@ -88,3 +88,25 @@ fn two_pieces_in_each_other_are_named_one_time() {
         assert_eq!(named, usize::from(held), "{:?}", j.holds());
     }
 }
+
+/// The soft jaw is drawn in the plus jaws of two vises, with the faces at Y42 and Y37. Against the
+/// first one it is Y22 to Y42, and in the higher bed of a third vise. Against the second one it is
+/// Y17 to Y37: clear of all where that bed starts at Y39, and that place lets it go. Where the bed
+/// starts at Y30, no place is clear.
+#[test]
+fn one_clear_place_lets_a_soft_jaw_go() {
+    for (start, held) in [(39.0, false), (30.0, true)] {
+        let mut j = two_vises(CENTRED, at(1000.0, 0.0, 0.0));
+        let mut last = String::new();
+        for (opening, place) in [(84.0, at(A, 0.0, 0.0)), (74.0, at(A + 125.0, 0.0, 0.0)), (84.0, at(A + 250.0, start + 130.0, 5.0))] {
+            let p = vise::size(CENTRED).expect(CENTRED).half_open().with_opening(opening);
+            let cmd = InsertVise::new(&j.world, &p, None, VisePlacement::At(place)).expect("a vise");
+            last = cmd.name().to_owned();
+            j.h.execute(&j.world, cmd);
+        }
+        let what = Accessory::SoftJaw { width: 170.0, height: 20.0, thickness: 20.0, spec: JawSpec::default() };
+        let jaw = j.insert(&what, at(A + 125.0, 27.0, 0.0));
+        let text = words("the soft jaw", &jaw, 5.0);
+        j.answers(&last, AWAY, held.then_some(text.as_str()), &format!("the third bed from Y{start}"));
+    }
+}
