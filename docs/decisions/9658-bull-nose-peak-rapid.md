@@ -32,6 +32,8 @@
 - `drop_blocked_hits`, the search that `surface_steps` had for itself, is not necessary with this and is taken out.
 - Dropped: to test each cut at its own plane only. Under walls with no lids there is no section, so a cut below the part counts as one that cleared the column.
 
+**The merge with #10002.** `main` now reads an upright rapid after a leaning cut in law (d7), but only the metal that law (d) does not see. It takes that border from `Rest::surface_before`, so the border moved with #9658 from the tip plane of a cut to the end of its cutter, in the two laws together. The random test of #10002 had the tip plane in its own metal and failed at one ball job that law (d) names now. It asks the end result for an upright rapid now: with 0.4 mm of any metal in its way, law (d) or law (d7) names it. No code of the law changed.
+
 **The two reviews of `ce881bace6`.** They found that the finer height lost holds of `main`, and held good programs. Two rules now close the two classes.
 
 1. **A hold of `main` is taken back only where a read with no gap says that the way is clear.** The samples of the march have gaps between them. `main` read a slope at its high end and each band at its inner lift, and those two errors hid the gaps in some jobs. With the right heights the gaps showed: a rapid straight down went into a wall of an earlier level, up to 3.45 mm deep, or into the edge of the stock.
