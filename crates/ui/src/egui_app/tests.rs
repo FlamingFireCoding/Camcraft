@@ -208,7 +208,7 @@ mod contour_plunge_feed;
 mod contour_finish;
 // #7529: one label for each row of "Tool and cutting data".
 mod row_labels_unique;
-mod operation_seed_parity; mod feeds_nobody_gave; mod feeds_typed_again; mod feeds_another_kind; mod feeds_held_speed; // #6882: the page and MCP seed and name a new op alike.
+mod operation_seed_parity; mod feeds_nobody_gave; mod new_operation_feeds; mod feeds_typed_again; mod feeds_another_kind; mod feeds_held_speed; // #6882: the page and MCP seed and name a new op alike.
 // #1119: the census of unnamed widgets, run from the layout tests.
 mod name_census;
 // #1119 slice 6: the setup rows with their own label name each control.
@@ -467,7 +467,7 @@ mod menu_set;
 mod menu_shots;
 // #5959: each kind of app bar menu row, and the title hover switch.
 mod menu_acts;
-mod menu_ways; // the bar without the five menus: each command keeps another way in
+mod card_drag; mod view_menu; mod menu_ways; // #9758: the drag of a card, the View menu in the bar; the bar without the five menus: each command keeps another way in
 // #5232: the kit's application bar, its document tab and quick actions.
 mod app_bar;
 mod app_bar_caption;

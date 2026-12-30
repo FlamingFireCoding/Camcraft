@@ -65,7 +65,7 @@ pub mod select_entity;
 pub mod set_stock;
 pub mod wcs_follow_stock;
 pub mod stock_source_only;
-pub mod stock_material;
+pub mod stock_material; pub mod piece_material;
 pub mod setup;
 pub mod setup_delete;
 pub mod turn_places;

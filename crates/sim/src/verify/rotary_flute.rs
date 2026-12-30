@@ -122,7 +122,7 @@ struct Part<'a> {
 
 impl<'a> Part<'a> {
     fn build(ax: &RotaryAxis, stock: Option<&[Triangle]>, part: &'a [Triangle], cell: f64) -> Option<Self> {
-        let mut f = Field::grid(ax, stock, part, cell)?;
+        let mut f = Field::grid(ax, stock, None, part, cell)?;
         let off = add_s(add_s(f.u, f.e1, 0.7), f.e2, 0.4);
         let (p, solid) = rotary_solid::cast(part, f.rows(part), f.nth, |iv, j| f.ray(iv, j), off);
         f.top = p.iter().copied().fold(0.0, f64::max);

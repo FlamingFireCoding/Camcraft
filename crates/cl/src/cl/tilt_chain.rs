@@ -69,7 +69,7 @@ pub struct Rotary {
 /// Y. None when the machine does not state both.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chain {
-    pair: Option<(Rotary, Rotary)>,
+    pub pair: Option<(Rotary, Rotary)>,
 }
 
 /// A finite number out of a JSON value, or nothing.
@@ -197,7 +197,7 @@ fn principal(a: f64, b: f64) -> [f64; 2] {
 }
 
 /// The tool axis of the joints [A, B] on the chain Rx(A)·Ry(B)·Z.
-#[must_use] pub fn chain_axis(j: [f64; 2]) -> [f64; 3] {
+pub fn chain_axis(j: [f64; 2]) -> [f64; 3] {
     let (sa, ca) = j[0].to_radians().sin_cos();
     let (sb, cb) = j[1].to_radians().sin_cos();
     [sb, -sa * cb, ca * cb]
@@ -235,7 +235,7 @@ pub fn posts_a_turn_short(rotaries: &Value) -> bool {
 }
 
 /// The tool axis of the pose-law letters [A, B]: Ry(B)·Rx(A)·Z.
-fn letters_axis(j: [f64; 2]) -> [f64; 3] {
+pub fn letters_axis(j: [f64; 2]) -> [f64; 3] {
     let (sa, ca) = j[0].to_radians().sin_cos();
     let (sb, cb) = j[1].to_radians().sin_cos();
     [sb * ca, -sa, cb * ca]
@@ -294,6 +294,8 @@ impl Chain {
 
     /// The nest of the pair ([`tilt_nest`]); None without the pair.
     #[must_use] pub fn nest(&self) -> Option<TiltNest> { self.pair.as_ref().map(|(a, b)| tilt_nest(a, b)) }
+    /// A is the outer factor of the pair (#9876): its joints turn on [`chain_axis`].
+    pub fn a_outer(&self) -> bool { self.pair.as_ref().is_some_and(|(a, b)| tilt_nest(a, b) == TiltNest::AOuter) }
 
     /// The refusal of joints that leave a tilt rotary's travel, in the
     /// post's words. None on a machine without the pair.

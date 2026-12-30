@@ -13,9 +13,9 @@ use flecs_ecs::prelude::{EntityViewGet, World};
 
 use super::across::{Chain, chain_of};
 use super::ahead::Ahead;
-use super::copies::{Placing, V, back, near, turned, turns_after};
+use super::copies::{MOST_COPIES, Placing, V, back, near, sub, turned, turns_after};
 use super::on_the_table::cut_behind;
-use super::plate::in_one_block;
+use super::plate::{Rect, a_step_short, in_one_block};
 use crate::stock_sim::CarryTurn;
 use crate::stock_sim::carry::{Entry, entry, one_machine};
 
@@ -91,6 +91,29 @@ fn blocks_at(world: &World, name: &str, setup: Option<&str>, own: bool) -> Resul
     Ok(elsewhere(&p, ahead.chain(outside).chain(on_own_box).collect(), own))
 }
 
+/// The box of the stock of `own`, where that setup has a box of its own: x0, x1, y0, y1, and z0, z1 with a second axis of no meaning.
+fn own_box(world: &World, own: Option<&str>, chain: &Chain) -> Option<(Rect, Rect)> {
+    let own = Some(own).filter(|s| !chain.crosses() && !crate::setup_stock::uses_carried_stock(world, *s))?;
+    crate::stock_sim::stock_box_xy(world, own)?;
+    crate::stock_sim::stock_bounds(world, own).map(|(lo, hi)| ([lo.x, hi.x, lo.y, hi.y], [lo.z, hi.z, 0.0, 1.0]))
+}
+
+/// For the stamp: can a path that was made before #9402 have a verdict that took two blocks for one? So it is where two places are
+/// a rounding step nearer than the block is wide: the one of the setup's own, or one that stands there from an earlier setup (#9445).
+/// For a stock that is no box of the setup's own there is no proof, and it can.
+pub(super) fn a_step_under_the_width(world: &World, p: &Placing, name: &str, setup: Option<&str>, chain: &Chain) -> bool {
+    let Some((block, _)) = own_box(world, crate::setup::effective(world, setup).as_deref(), chain) else { return true };
+    let behind = super::BehindClip::of(world, name, setup);
+    let short = |v: V| a_step_short(v, block, p.stretch) || behind.a_step_short(v);
+    let own: Vec<V> = std::iter::once([0.0; 3]).chain(p.own.iter().map(|(_, c)| *c)).collect();
+    // More copies than that are not read one by one, and what is not read is held. Copy 1 does not count when it is off.
+    let read = if p.own.len() - usize::from(p.first_off) > MOST_COPIES { &[] } else { own.as_slice() };
+    let ahead = cut_ahead(p, chain, &turns_after(chain), |a| shows(world, a)).into_iter().map(|(v, _)| v);
+    let shown = ahead.chain(shown_outside(world, p, name, chain)).map(|v| (v, Proof::Part)).collect();
+    elsewhere(p, shown, false).into_iter().any(|(v, _)| short(v))
+        || read.iter().enumerate().any(|(i, a)| read[..i].iter().any(|b| short(sub(*a, *b))))
+}
+
 /// The places of the other folders that the chain does not have, where `name` is not cut itself, in the frame of `name`: of the
 /// operations after it (#9299), in its setup and in each later one that the stock goes on to (#9356), and of the operations in the
 /// setups before the chain that this stock comes from (#9431: a chain starts at a setup with its own stock).
@@ -141,11 +164,11 @@ fn outside(world: &World, p: &Placing, name: &str, chain: &Chain, with_own: bool
             places.extend(shifts.iter().map(|v| if turns.is_empty() { *v } else { here(*v).map(level) }));
         }
     }
-    let own_box = Some(own.as_deref()).filter(|s| !chain.crosses() && !crate::setup_stock::uses_carried_stock(world, *s));
-    let plate = own_box.filter(|s| crate::stock_sim::stock_box_xy(world, *s).is_some()).and_then(|s| crate::stock_sim::stock_bounds(world, s));
-    // Two boxes that are not one stand at least one box apart along an axis. A turned setup can have its copies along Z of this one.
+    let plate = own_box(world, own.as_deref(), chain);
+    // Two boxes that are not one stand at least one box apart along an axis. A turned setup can have its copies along Z of this one, and a
+    // pitch can be the height of the block, rounded (#9402).
     let behind = super::BehindClip::of(world, name, own.as_deref());
-    let on_the_first = |v: &V| behind.one_block(*v) && plate.is_some_and(|(lo, hi)| in_one_block(*v, [lo.x, hi.x, lo.y, hi.y]) && in_one_block([v[2], 0.0, 0.0], [lo.z, hi.z, 0.0, 1.0]));
+    let on_the_first = |v: &V| behind.one_block(*v) && plate.is_some_and(|(xy, z)| in_one_block(*v, xy, p.stretch) && in_one_block([v[2], 0.0, 0.0], z, p.stretch));
     let (on_own_box, places) = places.into_iter().partition(on_the_first);
     (places, on_own_box)
 }

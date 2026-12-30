@@ -17,6 +17,7 @@ use super::across::{Chain, Segment, carried_body, chain_of};
 use super::ahead::{Ahead, digest_of};
 use super::copies::{MOST_MOVES, Placing, V, all_places, moved, places};
 use super::declared_past::{CLOSE_TOL, turned_facets};
+use super::plate::{Rect, in_one_block};
 use super::stock_state::load_moves;
 use crate::pick::winding::closed_bodies;
 use crate::stock_sim::{CarryTurn, TiltRead, first_posed};
@@ -74,6 +75,12 @@ impl OnePart {
             Self::Cut(part) => c[2] == 0.0 && part.as_ref().is_some_and(|p| p.meets_itself([c[0], c[1]])),
         }
     }
+
+    /// Can one of the blocks at `others` stand where an earlier setup cut the first part? This holds more, so it takes each shift as it
+    /// is: with a longer one it would hold less (#9402).
+    pub(super) fn is_met_in_its_cut(&self, others: &[V], block: Rect) -> bool {
+        self.is_cut() && others.iter().any(|v| in_one_block(*v, block, 1.0))
+    }
 }
 
 /// `a` as the columns follow it, at all its copies. None for an operation that has no moves or no width to read, for a tilted tool, and for
@@ -126,6 +133,7 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
     }
     let Ok(chain) = chain_of(world, name, setup, false) else { return h.write(b"the program ahead is refused") };
     let placing = Placing::of_each(world, name);
+    write_step(world, &placing, name, setup, &chain, h);
     chain.term(world, h);
     let put = |places: Vec<V>, h: &mut std::hash::DefaultHasher| {
         h.write_usize(places.len());
@@ -141,5 +149,135 @@ pub(crate) fn write_ahead(world: &World, name: &str, setup: Option<&str>, h: &mu
             put(places(world, &a.name), h);
         }
         h.write_u8(0xfe);
+    }
+}
+
+/// #9402: one word more, with the factor, where it can change what a reader says of `name`.
+pub(super) fn write_step(world: &World, p: &Placing, name: &str, setup: Option<&str>, chain: &Chain, h: &mut std::hash::DefaultHasher) {
+    if !skip_step() && super::others::a_step_under_the_width(world, p, name, setup, chain) {
+        h.write(b"a-rounding-step-under-the-width-9402");
+        h.write_u64(p.stretch.to_bits());
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test seam: digest as a document saved before #9402 did.
+    static SKIP_STEP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn skip_step() -> bool {
+    SKIP_STEP.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn skip_step() -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::{AddTool, CreateOperation, CreatePatternFolder, History, SetStock};
+    use crate::operation::{OpType, SrcRef, seed_params};
+    use crate::schema::{Location, PatternKind};
+    use crate::stock::StockShape;
+
+    /// Does the word of #9402 move the digest of "Op"? The folder has `member` in it, 3 copies `pitch` apart along Y, on a stock that
+    /// is 40 mm wide there.
+    fn moved(shape: StockShape, member: &str, pitch: f64) -> bool {
+        moved_with(shape, member, pitch, 3, false)
+    }
+
+    fn moved_with(shape: StockShape, member: &str, pitch: f64, count: u32, first_off: bool) -> bool {
+        let world = crate::world::new_world();
+        let mut h = History::default();
+        let mill = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("end mill");
+        h.execute(&world, AddTool::new(&world, "EM8", mill).expect("tool"));
+        h.execute(&world, SetStock::new(&world, shape, Location::default()).expect("stock"));
+        for name in ["Op", "Later"] {
+            h.execute(&world, CreateOperation::new(&world, name, "EM8", SrcRef::Stock, seed_params(OpType::Face.ordinal())).expect("operation"));
+        }
+        let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count, spacing: pitch };
+        h.execute(&world, CreatePatternFolder::new(&world, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
+        if first_off {
+            let key = crate::pattern_folder::folder_of_member(&world, member).expect("a folder").0;
+            h.execute(&world, crate::commands::SetPatternInstanceEnabled::new(&world, &key, 1, false).expect("copy 1"));
+        }
+        moves_the_digest(&world, None)
+    }
+
+    fn moves_the_digest(world: &World, setup: Option<&str>) -> bool {
+        let digest = |before: bool| {
+            SKIP_STEP.with(|c| c.set(before));
+            let mut d = std::hash::DefaultHasher::new();
+            write_ahead(world, "Op", setup, &mut d);
+            SKIP_STEP.with(|c| c.set(false));
+            d.finish()
+        };
+        digest(true) != digest(false)
+    }
+
+    /// #9445: Setup2 declares a stock that is 60 mm wide in the hold of Setup1, where the block is 40 mm wide. That block decides too.
+    #[test]
+    fn a_pitch_a_rounding_step_under_the_block_that_stands_reads_stale_once() {
+        use crate::commands::{ActivateSetup, CreateSetup, SetSetupStockSource};
+        use crate::setup_stock::{StockSource, effective};
+        let block = |dy| StockShape::Box { dx: 100.0, dy, dz: 30.0 };
+        for member in ["Op", "Later"] {
+            for (pitch, stale) in [(1.5748 * 25.4, true), (39.9, false), (40.0, false)] {
+                let world = crate::world::new_world();
+                let mut h = History::default();
+                let mill = crate::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0800-4FL").map(|(_, t)| t).expect("end mill");
+                h.execute(&world, AddTool::new(&world, "EM8", mill).expect("tool"));
+                h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+                h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate"));
+                h.execute(&world, SetStock::new(&world, block(40.0), Location::default()).expect("stock"));
+                let face = |name: &str| CreateOperation::new(&world, name, "EM8", SrcRef::Stock, seed_params(OpType::Face.ordinal())).expect("operation");
+                h.execute(&world, face("Ahead"));
+                h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+                h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate"));
+                if effective(&world, "Setup2") != Some(StockSource::Own) {
+                    h.execute(&world, SetSetupStockSource::new(&world, "Setup2", StockSource::Own).expect("own stock"));
+                }
+                h.execute(&world, SetStock::new(&world, block(60.0), Location::default()).expect("stock"));
+                ["Op", "Later"].into_iter().for_each(|name| h.execute(&world, face(name)));
+                let kind = PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 2, spacing: pitch };
+                h.execute(&world, CreatePatternFolder::new(&world, &kind, Default::default(), &[member.to_owned()]).expect("folder"));
+                assert_eq!(moves_the_digest(&world, Some("Setup2")), stale, "{member}, {pitch}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pitch_a_rounding_step_under_the_width_reads_stale_once() {
+        let block = || StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 };
+        for member in ["Op", "Later"] {
+            for (pitch, stale) in [(1.5748 * 25.4, true), (1.574_803 * 25.4, true), (40.0, false), (39.9, false), (20.0, false), (0.787 * 25.4, true)] {
+                assert_eq!(moved(block(), member, pitch), stale, "{member}, {pitch}");
+            }
+        }
+        assert!(moved(StockShape::Cylinder { diameter: 40.0, height: 30.0 }, "Op", 20.0), "no proof for a round stock");
+    }
+
+    /// A block that is a rounding step under the width away still meets the cut of the first part, as before #9402. A part that nothing cut has
+    /// no such place.
+    #[test]
+    fn a_block_a_rounding_step_away_is_met_in_the_cut_of_the_first_part() {
+        let block = [-50.0, 50.0, -20.0, 20.0];
+        for (y, met) in [(30.0, true), (1.5748 * 25.4, true), (40.0, false)] {
+            assert_eq!(OnePart::Cut(None).is_met_in_its_cut(&[[0.0, 60.0, 0.0], [0.0, -y, 0.0]], block), met, "{y}");
+            assert!(!OnePart::Uncut.is_met_in_its_cut(&[[0.0, -y, 0.0]], block), "{y}, nothing cut before");
+        }
+    }
+
+    /// 257 copies with copy 1 off are 256, and each reader of the rapids reads so many one by one.
+    #[test]
+    fn the_most_copies_that_are_read_count_without_copy_1() {
+        let block = || StockShape::Box { dx: 100.0, dy: 40.0, dz: 30.0 };
+        for (count, off, stale) in [(256, false, true), (257, true, true), (257, false, false), (258, true, false)] {
+            assert_eq!(moved_with(block(), "Op", 1.5748 * 25.4, count, off), stale, "{count}, copy 1 off: {off}");
+        }
     }
 }

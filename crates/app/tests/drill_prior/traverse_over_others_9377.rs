@@ -174,6 +174,22 @@ fn the_copies_on_one_plate_ask_for_no_higher_clearance() {
     }
 }
 
+/// #9402: the pitch is half the width of the block (40 mm) in inches, rounded. Copy 3 has a block of its own. The second pitch is short by
+/// more than the rounding: one plate.
+#[test]
+fn a_rounded_pitch_of_another_folder_is_a_higher_block() {
+    for (inches, two) in [(0.787, true), (0.7865, false)] {
+        let mut d = slot_on(Doc::new(30.0, None), &PatternKind::Linear { dir: [0.0, -1.0, 0.0], count: 3, spacing: inches * 25.4 });
+        slot_copy(&mut d, 2, false);
+        let (d, top) = drilled(d, -90.0, 10.0, false);
+        if two {
+            held("two blocks", &d, "Drill1", top + 2.0 * inches * 25.4);
+        } else {
+            posts("one plate", &d, "Drill1");
+        }
+    }
+}
+
 /// The path is made with copy 3 off. The post reads the blocks again, with no new Generate.
 #[test]
 fn a_copy_that_is_switched_on_later_holds_the_old_path() {

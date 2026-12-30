@@ -6,7 +6,7 @@
 //! - A place counts, unless it is proved to be on the part of the first place. No proof is no credit. That holds for a copy of the
 //!   operation itself too: that it cuts there does not say on which block.
 //! - Where the blocks are uncut the proof is a point that is in the uncut stock and in its copy there: two blocks cannot be in one
-//!   place. After an earlier setup the parts can be narrower, so the proof is the part that they left
+//!   place. A pitch that is the size of the block, rounded, is two blocks (#9402). After an earlier setup the parts can be narrower, so the proof is the part that they left
 //!   ([`OnTheTable`]), also where a setup with its own stock in the same hold starts a chain without their cuts.
 //! - A setup in the same hold can declare a stock of another size than the block that stands (#9445). The block of another folder has
 //!   the size of the one that stands, and that one must agree with the proof ([`super::rapid_clip::ClippedBlocks`]).
@@ -86,7 +86,8 @@ pub(super) fn points(world: &World, op_name: &str, setup: Option<&str>, carried:
         Some(None) => return Err(no_height()),
         None => exact.cloned(),
     };
-    let meets = |v| behind.shared(v) && uncut.as_ref().is_some_and(|f| super::rapid_stack::share_a_point(f, f, v));
+    let stretch = crate::rest::pitch_stretch(world); // #9402
+    let meets = |v| behind.shared(v) && uncut.as_ref().is_some_and(|f| super::rapid_stack::share_a_point(f, f, v, stretch));
     // It sweeps the program ahead only where a place needs that.
     let mut table = OnTheTable::of(world, op_name, setup);
     let mut out = Vec::new();
