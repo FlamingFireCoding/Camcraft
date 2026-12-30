@@ -192,7 +192,9 @@ fn drawn_in(world: &World, declared: Option<&str>) -> (Vec<Drawn>, Vec<Drawn>, V
         let mut bars: Vec<Drawn> = Vec::new();
         for ([length, width, height], at) in bed::blocks_of(pair, &at) {
             let (lo, hi) = (Point3::new(-0.5 * length, -0.5 * width, 0.0), Point3::new(0.5 * length, 0.5 * width, height));
-            bars.push(Drawn { name: name.clone(), def: as_block(length, width, height), at, mesh: cuboid(lo, hi).into(), reshaped: false, bar: true });
+            // A pair with no shape has none for its bars.
+            let mesh = if mesh.is_empty() { mesh.clone() } else { cuboid(lo, hi).into() };
+            bars.push(Drawn { name: name.clone(), def: as_block(length, width, height), at, mesh, reshaped: false, bar: true });
         }
         by_size.extend(bars.iter().cloned());
         if reshaped {

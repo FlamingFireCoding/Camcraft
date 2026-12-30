@@ -5,6 +5,7 @@
 //! #9983.
 
 use super::imported_shapes::{other_vise, stop_shape};
+use super::imported_vise_soft_jaws::base_only;
 use super::*;
 
 use camcraft_app::accessory::mesh::cuboid;
@@ -12,6 +13,8 @@ use camcraft_app::commands::{ImportFixture, ImportModel, InsertFixture};
 use camcraft_app::fixture_library::FixtureEntry;
 use camcraft_app::geometry::{Mesh, Triangle};
 use camcraft_app::modvise;
+use camcraft_app::schema::Facets;
+use flecs_ecs::prelude::*;
 
 fn solid(lo: [f64; 3], hi: [f64; 3]) -> Vec<Triangle> {
     cuboid(Point3::new(lo[0], lo[1], lo[2]), Point3::new(hi[0], hi[1], hi[2]))
@@ -292,6 +295,73 @@ fn a_soft_jaw_in_other_steel_keeps_the_hold() {
         match held {
             Some(words) => j.still_held(&["the soft jaw '", words], &case),
             None => j.posts(AWAY, &case),
+        }
+    }
+}
+
+/// A fixture with no loaded shape has no box, so nothing says that it is clear: the hold of
+/// `main` stays. With its shape the same job is free, and with no old hold there is no new one.
+#[test]
+fn a_fixture_with_no_shape_keeps_the_hold() {
+    for what in ["plain", "mod vise jaw", "block", "pair"] {
+        for (old_hold, lost, held) in [(true, true, true), (true, false, false), (false, true, false)] {
+            let case = format!("{what}, held by the old sizes {old_hold}, its shape is lost {lost}");
+            let mut j = only_the_old_sizes(old_hold);
+            let name = match what {
+                "plain" => j.plain([118.5, 200.0, 0.0], [138.5, 220.0, 20.0]),
+                "mod vise jaw" => j.mod_jaw(128.5, 300.0),
+                "block" => j.block([20.0, 20.0, 20.0], spot(128.5, 200.0, 0.0, 0.0)),
+                _ => j.insert(&Accessory::Parallels { height: 20.0, thickness: 4.0, length: 20.0, spacing: 12.0 }, spot(128.5, 200.0, 0.0, 0.0)),
+            };
+            if lost {
+                let (_, e) = camcraft_app::model::named_entities(&j.world).into_iter().find(|(n, _)| *n == name).expect("the fixture");
+                e.entity_view(&j.world).remove(Facets::id());
+            }
+            if held {
+                j.still_held(&[&format!("the fixture '{name}' has no shape that can be read")], &case);
+                assert_eq!(j.holds()[0].refusal.as_deref(), Some("import the shape of that fixture again"), "{case}");
+            } else {
+                assert!(j.holds().is_empty(), "{case}: {:?}", j.holds());
+            }
+        }
+    }
+}
+
+/// A soft jaw in the box round an imported vise: that shape does not say where its jaws are. The
+/// job that `main` holds stays held, with the way round in the text. In a vise that has its sizes
+/// the same soft jaw is free, and so is one that stands on the box. It makes no new hold.
+#[test]
+fn a_soft_jaw_in_an_imported_vise_keeps_the_hold() {
+    for (shape, y, old_hold, held) in [
+        (Some(other_vise(true)), 27.0, true, true),
+        (Some(other_vise(true)), 22.0, true, true),
+        (None, 27.0, true, false),
+        (None, 22.0, true, false),
+        (Some(base_only()), 22.0, true, false),
+        (Some(other_vise(true)), 27.0, false, false),
+    ] {
+        for imported in [false, true] {
+            let case = format!("an imported vise {}, a soft jaw at Y{y}, imported {imported}, held by the old sizes {old_hold}", shape.is_some());
+            let mut j = empty_beside();
+            let vise = j.empty.clone();
+            if let Some(shape) = shape.clone() {
+                j.import_over(&vise, shape);
+            }
+            let jaw = j.insert(&soft(125.0), spot(128.5, y, 0.0, 0.0));
+            if imported {
+                j.import_over(&jaw, solid([-62.5, 1.0, 0.0], [62.5, 20.0, 20.0]));
+            }
+            if old_hold {
+                // By its old sizes in the soft jaw, and its real shape is far from each fixture.
+                let name = j.block([20.0, 20.0, 20.0], spot(75.5, 23.0, 0.0, 0.0));
+                j.import_over(&name, solid([-10.0, 277.0, 0.0], [10.0, 297.0, 20.0]));
+            }
+            if held {
+                let words = format!("the soft jaw '{jaw}' stands ");
+                j.still_held(&[&words, &format!("mm in the vise '{vise}'"), &format!("make the vise '{vise}' by its sizes in CamCraft")], &case);
+            } else {
+                j.posts(AWAY, &case);
+            }
         }
     }
 }
