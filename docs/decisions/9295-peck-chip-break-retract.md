@@ -202,6 +202,9 @@ version 115, a conditional step above every other one, so that an older build re
 and never drops the retract and posts the canned cycle in its place. A document that states none keeps the
 version and the bytes it had. The number must be above the highest of `main` at the merge; #9690 has 116.
 Whoever merges later renumbers.
+The cut recipe library has the same step: a library with a recipe that states the retract is version 4, so an
+older build refuses it, and every other library keeps its version and its bytes. Both ask one function,
+`ParamsDto::states_chip_break_retract`.
 
 **Page.** One row "Chip-break retract" in Passes, under "Dwell at bottom", drawn for Peck and for Auto, and while
 a retract is stated on another cycle, so that it can be cleared there. With none stated, "Control: set by the

@@ -25,11 +25,20 @@ pub(super) const fn newest_with(prev: u32) -> u32 {
     if CHIP_BREAK_PROJECT_VERSION > prev { CHIP_BREAK_PROJECT_VERSION } else { prev }
 }
 
+impl ParamsDto {
+    /// Does the stored form need a reader that knows the chip-break
+    /// retract? The one place that says so: the project file and the cut
+    /// recipe library (`cut_recipe.rs`) both ask it.
+    pub(crate) fn states_chip_break_retract(&self) -> bool {
+        matches!(self, Self::Drill { chip_break_retract: Some(_), .. })
+    }
+}
+
 /// Whether the document holds a stated retract: an operation that states
 /// it, or a cached path with a cycle that carries it.
 pub(super) fn holds(entities: &[EntityDto]) -> bool {
     entities.iter().filter_map(|entity| entity.operation.as_ref()).any(|op| {
-        matches!(&op.params, ParamsDto::Drill { chip_break_retract: Some(_), .. })
+        op.params.states_chip_break_retract()
             || op.cache.as_ref().is_some_and(|c| c.cycles.iter().any(|cy| cy.chip_break_retract.is_some()))
     })
 }
