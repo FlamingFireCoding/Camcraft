@@ -292,8 +292,7 @@ impl Chain {
         self.pair.is_some()
     }
 
-    /// The nest of the pair ([`tilt_nest`]); None without the pair.
-    #[must_use] pub fn nest(&self) -> Option<TiltNest> { self.pair.as_ref().map(|(a, b)| tilt_nest(a, b)) }
+    #[must_use] pub fn nest(&self) -> Option<TiltNest> { self.pair.as_ref().map(|(a, b)| tilt_nest(a, b)) } // None without the pair
     /// A is the outer factor of the pair (#9876): its joints turn on [`chain_axis`].
     pub fn a_outer(&self) -> bool { self.pair.as_ref().is_some_and(|(a, b)| tilt_nest(a, b) == TiltNest::AOuter) }
 
