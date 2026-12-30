@@ -193,6 +193,38 @@ fn the_margin_over_a_rim_behind_a_cut_in_another_hold_is_no_raise() {
     not_named(&world);
 }
 
+/// The same margin in two more places. First an own block over a hole that an operation cut
+/// in the same hold: the probe touches the bottom of the hole, and the margin is over the
+/// block. Then a stock that Setup3 takes, with an operation before it that cuts nothing.
+#[test]
+fn the_margin_over_a_hole_or_after_a_probe_is_no_raise() {
+    let (world, mut h) = two(None, StockSource::Own);
+    off(&world, &mut h);
+    block(&world, &mut h, "Setup1", [80.0, 80.0, 14.0]);
+    block(&world, &mut h, "Setup2", [40.0, 40.0, 14.0]);
+    drilled_at(&world, &mut h, "Setup1", (0.0, 0.0), (14.0, 2.0));
+    h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), true).expect("the probe"));
+    clearance(&world, &mut h, 20.0);
+    let (touch, start) = path_of(&world, &mut h).expect("the probe");
+    assert!(touch < 13.0 && start == 14.0 + OVER, "{touch} {start}");
+    not_named(&world);
+
+    let rims = [[[-20.0, -20.0, 0.0], [20.0, 20.0, 2.0]], [[-24.0, -20.0, 0.0], [-20.0, 20.0, 14.0]], [[20.0, -20.0, 0.0], [24.0, 20.0, 14.0]]];
+    let (world, mut h) = two(None, StockSource::Own);
+    off(&world, &mut h);
+    next(&world, &mut h, "Setup2", "Setup3", Some(StockSource::FromPrevious));
+    block(&world, &mut h, "Setup1", [120.0, 130.0, 5.0]);
+    model_block(&world, &mut h, "Setup2", "blank", of_boxes(&rims));
+    probe_in(&world, &mut h, "Setup3", 2);
+    h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), true).expect("the probe"));
+    body(&world, &mut h, 60.0);
+    clearance(&world, &mut h, 20.0);
+    assert_eq!(path_of(&world, &mut h), Ok((2.0, 14.0 + OVER)));
+    grown(&world, &mut h, 38.0);
+    assert_eq!(on_record(&world), (OpStatus::Ok, 14.0 + OVER));
+    not_named(&world);
+}
+
 /// The other side: a carried block of 20 that is tilted by 35 degrees. The probe touches
 /// its middle, and the law holds it under the high side. 25 over that side is 25 over the
 /// whole block too, and here it is a raise. The block of Setup1 that grew holds it.
