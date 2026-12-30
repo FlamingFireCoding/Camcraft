@@ -308,3 +308,6 @@ fn a_lower_feature_wall_below_exit_is_refused_while_a_straight_hole_stays_clean(
     let under_step = ThreadBore { exit: Some(4.8), ..thread() };
     assert!(!law(&stacked.0, under_step, helix(MAJOR, 3.0), 1.0, SLIM, SLIM).is_empty(), "lower plate wall below step must be refused");
 }
+
+#[path = "thread_bore_upper_tests.rs"]
+mod upper_tests;

@@ -227,7 +227,7 @@ impl<'a> SolidIndex<'a> {
                         });
                         let wall_other = bores.iter().any(|b| {
                             b.valid()
-                                && !(b.exit.is_some() && b.vertical_wall_reach(&self.facets[f as usize]).is_some())
+                                && b.vertical_wall_reach(&self.facets[f as usize]).is_none()
                                 && b.reach(&self.facets[f as usize]).is_some_and(|wall| b.holds(wall, p0, q0, radius, allow))
                         });
                         let wall = cut_opening && (wall_connected || wall_other);

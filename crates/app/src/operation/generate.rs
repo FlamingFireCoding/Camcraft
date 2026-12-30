@@ -5285,8 +5285,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // answer the same law inside `verify` (b2), real tip (M13.7).
             if depth_law == DepthLaw::Contain {
                 let start = warns.len();
-                contain_into(&mut warns, &path, &material.facets, &cutter, depth_law, stl, material.excess, material.file_tolerance, &params, &thread_bores);
-                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
+                let solid = contain_into(&mut warns, &path, &material.facets, &cutter, depth_law, stl, material.excess, material.file_tolerance, &params, &thread_bores);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &material.facets, &cutter, solid, &thread_bores, &mut warns[start..]);
             }
             // #1603: the pocket family keeps the part - its own mesh
             // for a whole-model source, the setup's parts for a stock one
@@ -5300,8 +5300,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // containment law, its declared holes' modelled walls excused.
             if parts_holed {
                 let start = warns.len();
-                contain_into(&mut warns, &path, &keep_parts, &cutter, DepthLaw::Contain, stl.max(0.0), material.excess, material.file_tolerance, &params, &thread_bores);
-                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
+                let solid = contain_into(&mut warns, &path, &keep_parts, &cutter, DepthLaw::Contain, stl.max(0.0), material.excess, material.file_tolerance, &params, &thread_bores);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &keep_parts, &cutter, solid, &thread_bores, &mut warns[start..]);
             }
             // #1595: an Engrave or Trace on the part may lower its
             // surface by the mark budget and no more (`mark_law`);
@@ -5579,8 +5579,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // answer the same law inside `verify` (b2), real tip (M13.7).
             if depth_law == DepthLaw::Contain {
                 let start = warns.len();
-                contain_into(&mut warns, &path, &m_gen.facets, &cutter, depth_law, stl, material.excess, material.file_tolerance, &params, &thread_bores);
-                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
+                let solid = contain_into(&mut warns, &path, &m_gen.facets, &cutter, depth_law, stl, material.excess, material.file_tolerance, &params, &thread_bores);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &m_gen.facets, &cutter, solid, &thread_bores, &mut warns[start..]);
             }
             // #1603: the keep law in the plane's frame.
             let keep_local = (!keep_parts.is_empty()).then(|| f.local_facets(&keep_parts));
@@ -5592,8 +5592,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #1631: a hole kind off the stock, in the plane's frame.
             if let Some(kept) = keep_local.as_ref().filter(|_| parts_holed) {
                 let start = warns.len();
-                contain_into(&mut warns, &path, kept, &cutter, DepthLaw::Contain, stl.max(0.0), material.excess, material.file_tolerance, &params, &thread_bores);
-                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, &mut warns[start..]);
+                let solid = contain_into(&mut warns, &path, kept, &cutter, DepthLaw::Contain, stl.max(0.0), material.excess, material.file_tolerance, &params, &thread_bores);
+                super::thread_rims::note_thread_break_through_gouges(&params, hl.bottom.is_some(), &path, kept, &cutter, solid, &thread_bores, &mut warns[start..]);
             }
             // #1595: the mark law in the plane's frame - local path,
             // local part, the budget measured along the tool (#1607:
@@ -5753,7 +5753,7 @@ pub(super) fn contain_into(
     file_tolerance: bool,
     params: &OpParams,
     bores: &[verify::ThreadBore],
-) {
+) -> verify::SolidLaw {
     let law = verify::SolidLaw {
         step: CONTAIN_STEP,
         // #864: less a coarse model's excess, while that is honest.
@@ -5771,4 +5771,5 @@ pub(super) fn contain_into(
             warns.push(w);
         }
     }
+    law
 }

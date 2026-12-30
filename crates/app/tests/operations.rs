@@ -84,6 +84,8 @@ mod do_not_touch_support;
 mod thread_bore_exit;
 #[path = "operations/thread_bore_lower_feature.rs"]
 mod thread_bore_lower_feature;
+#[path = "operations/thread_bore_upper_feature.rs"]
+mod thread_bore_upper_feature;
 #[path = "operations/thread_bore_mouth.rs"]
 mod thread_bore_mouth;
 #[path = "operations/rotary_flow_exit.rs"]

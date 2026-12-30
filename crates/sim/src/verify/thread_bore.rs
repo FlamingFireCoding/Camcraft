@@ -152,30 +152,34 @@ impl ThreadBore {
     fn wall_on(&self, t: &Triangle, circle: f64) -> Option<f64> {
         let (nearest, vertical) = self.wall_probe(t, circle)?;
         if vertical {
+            let lo = t.a.z.min(t.b.z).min(t.c.z);
+            let hi = t.a.z.max(t.b.z).max(t.c.z);
             if let Some(exit) = self.exit.filter(|e| e.is_finite())
-                && t.a.z.max(t.b.z).max(t.c.z) <= exit + WALL_BAND
-                && t.a.z.min(t.b.z).min(t.c.z) < exit - WALL_BAND
+                && hi <= exit + WALL_BAND
+                && lo < exit - WALL_BAND
             {
+                return None;
+            }
+            if hi > self.top + WALL_BAND && lo >= self.top - WALL_BAND {
                 return None;
             }
             return Some(nearest);
         }
         let on = |r: f64| (r - circle).abs() <= (WALL_BAND_SHARE * circle).max(WALL_BAND);
-        let at_top = t.a.z.min(t.b.z).min(t.c.z) >= self.top - WALL_BAND;
+        let at_top = self.at_top(t, on);
         (at_top || self.exit.is_some_and(|exit| self.at_exit(t, exit, on))).then_some(nearest)
     }
 
-    /// Whether `t` lies on a through hole's exit face at `exit`: no
-    /// vertex rises above the exit plane (within [`WALL_BAND`], so a
-    /// blind floor or an intermediate shelf never passes), and every
-    /// vertex on the minor circle stands at `exit` (so a lower plate or
-    /// feature below the exit never passes, even when the exit face
-    /// itself slopes downward away from the hole).
+    /// Non-vertical entry facet at `top`: on-circle vertices stay `<= top + WALL_BAND`.
+    fn at_top(&self, t: &Triangle, on: impl Fn(f64) -> bool) -> bool {
+        t.a.z.min(t.b.z).min(t.c.z) >= self.top - WALL_BAND
+            && [t.a, t.b, t.c].into_iter().all(|p| !on(self.rho(p)) || p.z <= self.top + WALL_BAND)
+    }
+
+    /// Exit-face check at `exit`: no vertex above `exit + WALL_BAND`, on-circle `>= exit - WALL_BAND`.
     fn at_exit(&self, t: &Triangle, exit: f64, on: impl Fn(f64) -> bool) -> bool {
         t.a.z.max(t.b.z).max(t.c.z) <= exit + WALL_BAND
-            && [t.a, t.b, t.c]
-                .into_iter()
-                .all(|p| !on(self.rho(p)) || p.z >= exit - WALL_BAND)
+            && [t.a, t.b, t.c].into_iter().all(|p| !on(self.rho(p)) || p.z >= exit - WALL_BAND)
     }
 
     /// The plan distance from the axis to triangle `t`: 0 when the axis
