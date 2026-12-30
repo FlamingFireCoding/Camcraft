@@ -129,6 +129,11 @@ mod thread_step;
 #[path = "drill_prior/stored_solid.rs"]
 mod stored_solid;
 #[path = "drill_prior/tap_drill_pair.rs"] mod tap_drill_pair;
+// #9909: that drill in the stock simulation, at its true radius.
+#[path = "drill_prior/tap_drill_true_radius_9909.rs"]
+mod tap_drill_true_radius_9909;
+#[path = "drill_prior/tap_drill_each_hole_9909.rs"]
+mod tap_drill_each_hole_9909;
 // #7547: a boring bar into solid stock is refused; its credit follows the tools.
 #[path = "drill_prior/bar_on_solid_7547.rs"] mod bar_on_solid_7547;
 // #7453: a tap in a cycle that does not tap is refused by tool and cycle.

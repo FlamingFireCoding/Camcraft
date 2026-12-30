@@ -97,7 +97,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         spindle,
         fixtures,
         fixture_names,
-        unread_steel,
+        unread_steel, lifts,
         z_ceiling,
         z_stroke,
         workholding,
@@ -3958,8 +3958,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     if let Some(note) = drilling::r_plane_on_top_note(&t.cycles, &note_tops, unit) {
                         t.notes.push(note);
                     }
-                    // #7189: the spot law shortened a hole - say so.
-                    if let Some(note) = hl.bottom.is_none().then(|| drilling::spot_depth_note(&t.cycles, holes, unit)).flatten() {
+                    // #7189, #9467: the spot law shortened a hole - say so.
+                    if let Some(note) = hl.bottom.is_none().then(|| drilling::spot_depth_note(&t.cycles, holes, *cycle, unit)).flatten() {
                         t.notes.push(note);
                     }
                     // #5180, #4990: a tap cuts only the thread form, a pilot nothing - each hole must be drilled ahead, or refused by name.
@@ -4882,8 +4882,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         }
         _ => None,
     };
+    let lifts = (lifts && is_mill).then(|| super::lifted_links::Lifts::of(&tool, hl.clearance, stock_top_z));
     match &frame {
-        None => {
+        // #8946: all the laws of a finished path. A tilted path (below) keeps its links.
+        #[allow(clippy::needless_borrow)] // the cell is a borrow here only
+        None => super::lifted_links::judged(path, lifts.as_ref(), &mut verify_prior, |mut path, mut verify_prior| {
             // #9000: the stock beside a region that is less than it (a Slot off the stock).
             let outline = super::stock_top_law::outline(stock_region.as_ref(), super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets));
             let ctx = VerifyContext {
@@ -5326,7 +5329,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 }
             }
             // #266: a tap's cutting moves re-read at its thread's core.
-            super::tap_core::acquit(&mut warns, &tool, &params, super::tap_pair::on_path(tap_pair.as_ref(), &path), |core| {
+            let own = super::tap_pair::on_path(tap_pair.as_ref(), &path, (&tool, &params), &[&material.facets, &keep_parts, &neighbour_parts]);
+            super::tap_core::acquit(&mut warns, &tool, &params, own, |core| {
                 let g = core.geom();
                 let c = verify::Cutter::of(core).with_body(&g, &crate::tool_body::stack(&g, body.as_ref()).with_neck(holder.neck.clone()));
                 let mut w = verify::verify_bodies(&path, &VerifyContext { tool: &g, cutter: Some(c), ..ctx.clone() }, &material.bodies);
@@ -5429,7 +5433,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 return Err(GenError::Invalid(why));
             }
             Ok((path, warns))
-        }
+        }),
         Some(f) => {
             // The split verdict (M5.1 B): the planar laws walk the
             // LOCAL path, because they are rigid-invariant - XY

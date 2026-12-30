@@ -91,6 +91,12 @@ fn table_and_head(m: &Machine) -> Option<(HeadTilt, &AxisLimits)> {
     }
 }
 
+/// True when `m` tilts the head on A over a B table: a post that writes A
+/// alone never turns that table.
+pub(crate) fn a_head_over_b_table(m: &Machine) -> bool {
+    table_and_head(m).is_some_and(|(tilt, _)| tilt == HeadTilt::A)
+}
+
 /// True when the line of rotary `a` stands on the positive world axis `k` (0 is X, 1 is Y).
 fn along(a: &AxisLimits, k: usize) -> bool {
     matches!(index_swing::rotary_line(a), RotaryLine::Horizontal(u) if u[k] >= 1.0 - 1e-9)

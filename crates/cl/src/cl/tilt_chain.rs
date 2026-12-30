@@ -69,7 +69,7 @@ pub struct Rotary {
 /// Y. None when the machine does not state both.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chain {
-    pair: Option<(Rotary, Rotary)>,
+    pub pair: Option<(Rotary, Rotary)>,
 }
 
 /// A finite number out of a JSON value, or nothing.
@@ -235,7 +235,7 @@ pub fn posts_a_turn_short(rotaries: &Value) -> bool {
 }
 
 /// The tool axis of the pose-law letters [A, B]: Ry(B)·Rx(A)·Z.
-fn letters_axis(j: [f64; 2]) -> [f64; 3] {
+pub fn letters_axis(j: [f64; 2]) -> [f64; 3] {
     let (sa, ca) = j[0].to_radians().sin_cos();
     let (sb, cb) = j[1].to_radians().sin_cos();
     [sb * ca, -sa, cb * ca]
