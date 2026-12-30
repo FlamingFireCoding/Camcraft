@@ -66,6 +66,7 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         Warning::PlungeNotJudged { at } => (K::PlungeNotJudged, *at),
         Warning::CenterCutPlunge { at } | Warning::PlungeTooDeep { at, .. } => (K::Plunge, *at),
         Warning::FirstTraverseLow { at, .. }
+        | Warning::HeadTurnHit { at, .. }
         | Warning::AvoidHit { at, .. }
         | Warning::NonFinite { at }
         | Warning::Envelope { at, .. }

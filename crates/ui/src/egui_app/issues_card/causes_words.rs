@@ -277,6 +277,12 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
             format!("lower the clearance plane to {} or under", at_most(*limit_mm, u)),
             CLEARANCE,
         ),
+        Warning::HeadTurnHit { fixture, clear_mm, .. } => say(
+            if *fixture { "head turn fixture" } else { "head turn stock" },
+            format!("the first rapid turns the head, and the tool can go through the {}", if *fixture { "fixture" } else { "stock" }),
+            clear_mm.map_or_else(|| "use a different setup or tool".into(), |z| format!("raise the clearance height to {}", at_least(z, u))),
+            CLEARANCE,
+        ),
         Warning::NoseInStock { short_mm, near, .. } => {
             let met = if *near { "is too close to the stock to be judged clear" } else { "goes into the stock that still stands" };
             let remedy = format!("use a tool that is at least {} longer, or cut that stock away before", at_least(*short_mm, u));

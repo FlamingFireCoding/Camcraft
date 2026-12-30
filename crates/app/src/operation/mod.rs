@@ -102,6 +102,10 @@ mod stamp;
 mod stamp_modules;
 use stamp_modules::*;
 mod stamp_air_stock;
+// #9651: the scoped salt for a Drill whose clearance stands at or below the
+// R plane - the opening rapid moved inside the cycle group, so those cached
+// chains changed.
+mod stamp_9651;
 mod finish_links;
 mod waterline_reach;
 mod stamp_deburr;
@@ -386,7 +390,9 @@ mod rotary_gate;
 mod rotary_guided_arm; // #6462: the Rotary Guided generate arm.
 mod rotary_flow_lean; // #7342: Rotary Flow's lean or shift, one or the other.
 mod rotary_traverse;
-mod rotary_first_law; // #9914: the turn from the upright tool to the first pose.
+pub(crate) mod rotary_first_law; // #9914: the turn from the upright tool to the first pose.
+mod rotary_first_steel; // #9993: the fixtures on that turn.
+mod rotary_first_words;
 pub(crate) mod rotary_turn_law; // #9876: a rapid on the joints that the post writes.
 mod rotary_picks;
 mod air_law;
@@ -420,6 +426,7 @@ pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
 pub(crate) use first_traverse_posed::turns_work;
 mod first_traverse_table; mod tilted_retract; // #9847
+mod first_traverse_head;
 mod nose_in_stock; pub use nose_in_stock::not_judged as nose_not_judged; // #10179
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;

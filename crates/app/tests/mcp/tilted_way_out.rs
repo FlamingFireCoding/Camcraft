@@ -229,6 +229,12 @@ fn over_stock(part: Part, mm: f64) -> Value {
     json!({ "clearance_z": { "reference": "fixed", "offset": top + mm } })
 }
 
+/// `clearance_z` over the top of `part` and out of the box round it: the upright tool of
+/// the first rapids is clear too, and it turns beside the part (#9727).
+fn over_top(part: Part) -> Value {
+    json!({ "clearance_z": { "reference": "fixed", "offset": part.top + 5.0 } })
+}
+
 /// The built-in head machine with rotary `on_table` ("A" or "B") under the part
 /// and the other one in the head; with "AB" the two of them turn the part.
 fn write_table(path: &Path, on_table: &str) {
@@ -294,7 +300,7 @@ fn the_doosan_post_with_its_clamp_codes_is_held() {
     job.c.ok("set_post_options", json!({ "script_options": { "rotaryClamp": "M10", "rotaryUnclamp": "M11" } }));
     job.assert_held("P1", "Doosan DNM");
     // The same post and codes write the job when the way up is clear.
-    let mut clear = Job::issue("doosan_clear", LOWER, over_stock(LOWER, 15.0));
+    let mut clear = Job::issue("doosan_clear", LOWER, over_top(LOWER));
     clear.c.ok("select_post", json!({ "post": "Doosan DNM" }));
     clear.c.ok("set_post_options", json!({ "script_options": { "rotaryClamp": "M10", "rotaryUnclamp": "M11" } }));
     clear.assert_posts("Doosan DNM");
@@ -306,13 +312,13 @@ fn the_doosan_post_with_its_clamp_codes_is_held() {
 fn the_retract_between_two_operations_is_read() {
     let mut job = Job::issue("two", LOWER, json!({}));
     job.tool("T17");
-    job.pocket("P2", "T17", LOWER, over_stock(LOWER, 15.0));
+    job.pocket("P2", "T17", LOWER, over_top(LOWER));
     job.assert_held("P1", "Fanuc");
 }
 
 #[test]
 fn a_larger_clearance_posts() {
-    let nc = Job::issue("clear", ISSUE, over_stock(ISSUE, 15.0)).assert_posts("Fanuc");
+    let nc = Job::issue("clear", ISSUE, over_top(ISSUE)).assert_posts("Fanuc");
     let (up, back) = (nc.rfind("G91 G28 Z0").expect("Z goes home"), nc.rfind("B0.").expect("the head goes back"));
     assert!(up < back, "{nc}");
 }
@@ -332,13 +338,14 @@ fn a_head_up_to_the_side_posts_and_so_does_a_plain_job() {
     job.assert_posts("Fanuc");
 }
 
-/// A clamp over the tool, clear of the part and of each move of the path.
+/// A clamp over the tool, clear of the part and of each move of the path. Its top is under
+/// the clearance height, so the upright tool of the first rapids is clear of the far one.
 #[test]
 fn a_clamp_beside_the_way_up_is_read() {
     let clamp = |tag: &str, y: f64| {
-        let mut job = Job::issue(tag, ISSUE, over_stock(ISSUE, 15.0));
+        let mut job = Job::issue(tag, ISSUE, over_top(ISSUE));
         let stl = job.dir.join("clamp.stl");
-        write_box(&stl, [24.0, y - 10.0, 75.0], [45.0, y + 10.0, 95.0]);
+        write_box(&stl, [45.0, y - 10.0, 40.0], [66.0, y + 10.0, 60.0]);
         job.c.ok("import_model", json!({ "path": stl.display().to_string() }));
         job.c.ok("add_fixture", json!({ "model": "clamp" }));
         job.c.ok("generate", json!({ "name": "P1" }));
@@ -375,7 +382,7 @@ fn a_table_that_turns_the_part_is_clear_and_a_head_beside_a_table_is_not() {
 fn undo_a_loaded_file_and_an_old_path_do_not_get_round_the_hold() {
     let mut job = Job::issue("undo", ISSUE, json!({}));
     job.assert_held("P1", "Fanuc");
-    let raise = json!({ "name": "P1", "params": over_stock(ISSUE, 15.0) });
+    let raise = json!({ "name": "P1", "params": over_top(ISSUE) });
     job.c.ok("edit_operation", raise);
     job.c.ok("generate", json!({ "name": "P1" }));
     job.assert_posts("Fanuc");
@@ -408,14 +415,15 @@ fn holds(c: &mut Client) -> Vec<String> {
 #[test]
 fn stock_over_a_side_slot_is_held_by_the_laws_of_the_path() {
     // The second slot is in the floor of the first one, which is 30 mm deep. Its
-    // clearance is 10 mm inside of the first slot, or 15 mm out of the stock.
-    for (tag, clear, want) in [("slot_in", -10.0, &["first_traverse_low", "rapid_in_stock"][..]), ("slot_out", 15.0, &["rapid_in_stock"][..])] {
+    // clearance is 10 mm inside of the first slot, or 35 mm out of the stock.
+    for (tag, clear, want) in [("slot_in", -10.0, &["first_traverse_low", "head_turn_hit", "rapid_in_stock"][..]), ("slot_out", 35.0, &["rapid_in_stock"][..])] {
         let mut job = Job { dir: tmp_dir(&format!("tilted_way_out_{tag}")), c: Client::new() };
         job.c.ok("load_machine", json!({ "builtin": HEAD }));
         job.c.ok("set_stock", json!({ "box": { "dx": 60.0, "dy": 60.0, "dz": 60.0 }, "origin": [0.0, 0.0, 0.0] }));
         job.tool_with("T16", 45.0);
         let at = |z: f64| json!({ "reference": "fixed", "offset": 30.0 + z });
-        for (name, width, top, bottom, clear) in [("S1", 20.0, 0.0, -30.0, 15.0), ("S2", 17.0, -30.0, -32.0, clear)] {
+        // The first slot starts over the top of the block, so its first rapids are clear.
+        for (name, width, top, bottom, clear) in [("S1", 20.0, 0.0, -30.0, 35.0), ("S2", 17.0, -30.0, -32.0, clear)] {
             let params = json!({
                 "tilt": { "basis_version": 1, "a_deg": 0.0, "b_deg": 90.0, "origin": [30.0, 0.0, 30.0] },
                 "a": [0.0, -10.0], "b": [0.0, 10.0], "width": width, "stepdown": 5.0,

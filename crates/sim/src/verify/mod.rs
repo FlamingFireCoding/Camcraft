@@ -327,6 +327,7 @@ mod rotary;
 // #6716: the radial field the rotary law reads, and the spots it names.
 mod rotary_field;
 mod rotary_first; // #9914: the turn from the upright tool to the first pose.
+mod rotary_first_steel; // #9993: that turn against a fixture.
 mod rotary_geom;
 mod rotary_turn; // #9876: a rapid's turn on the joints that the post writes.
 pub(crate) mod seat;
@@ -356,6 +357,8 @@ mod turn_hidden;
 mod turning_chain;
 // #9778: the path in the machine frame, a table turning under a tilting head.
 mod table_turn;
+// #9929: the other way round of that table, in the frame of the part.
+mod part_turn;
 mod types;
 mod warning;
 pub(crate) mod wall_sliver;
@@ -437,8 +440,10 @@ pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
 pub use rotary::{rotary_hits, rotary_hits_in, RotaryAxis, RotaryLaw};
 pub use rotary_first::{turn_ways, FirstTurn, FirstTurnLaw, TurnWay};
+pub use rotary_first_steel::{FirstTurnSteel, TurnTable};
 pub use rotary_turn::{rapid_turn_hit, turns_off_the_letters, RapidTurn};
 pub use table_turn::{HeadTilt, MachinePath, TablePose, machine_path, other_ways};
+pub use part_turn::{PartTurn, part_turns};
 pub use turning_chain::{ChainLink, ChainSpan, TurningChain};
 pub use chain_steel::{chain_work_hits, WorkHit, STEP_MM};
 pub use hole_wall::{HoleAxis, WALL_SAG, hole_is_round};
