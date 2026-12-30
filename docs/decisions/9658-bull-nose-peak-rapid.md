@@ -3,7 +3,7 @@
 **Decided.**
 1. `Rest` computes `Cutter::judged(cx.tool, cx.cutter)` once in `Rest::new` and replaces `Rest::clears` with `Rest::clears_at(&self, c: &Cut, q: Point2) -> Option<f64>`, returning `Some(z + self.cutter.lift_at(d.min(r)))`.
 2. `Cut` carries endpoint tip heights `(za, zb)` instead of one chord-wide `span`: flat chords and arcs behave identically (`za == zb`), while straight sloped feeds linearly interpolate `Cut::z_at(q)` at the closest point on the chord (`Cut::z_hi_within` bounds the rapid capsule sweep; the height search reads its own list of planes, see "The merge with #9327" below).
-3. `#3704` saved-path salt (`crates/app/src/operation/stamp_9658.rs`) invalidates each operation whose cuts fall below `stock_top_z`, with each cutter (excluding modes `Undercut | Radial | Rotary | Revolve` and `own_law`). The saved stamps of 16 example projects and `LEGACY_AUTOMATIC_STAMP` in `crates/app/tests/deburr_cache_stamp.rs` were renewed.
+3. `#3704` saved-path salt (`crates/app/src/operation/stamp_9658.rs`) invalidates each operation whose cuts fall below `stock_top_z`, with each cutter (excluding modes `Undercut | Radial | Rotary | Revolve` and `own_law`). The saved stamps were renewed in 16 catalog projects (`cargo xtask catalog`), in `examples/first-4axis-part.camproj` and `examples/first-router-part.camproj` (each saved stamp was first shown to be the digest without this salt; nothing else in the two files changed), and in the pins of `deburr_cache_stamp.rs`, `contour_auto_level.rs` and `open_chain_side_compat.rs`. Example projects that `main` reads as stale already are left as they are.
 
 **Why.** Every rest-column query (`surface_under`, `less_partial`, `surface_steps`, `hidden`, `hidden_span`) and quadtree pruning in `rapids_capsule` assumed each cutting chord cleared its full tool-radius disc down to tip Z. A ball nose or corner-radius bull nose leaves an uncut peak up to `z + cutter.lift_at(dist)`. On Circular jobs with Retract links below that peak (`#9658`), `Verify` reported ok and posted a rapid through solid stock. Collapsing sloped straight feeds to `z0.max(z1)` also caused false `RapidInStock` convictions above already-cleared slope portions; storing `(za, zb)` on `Cut` avoids both defects. Pre-#9658 saved programs generated for non-flat tools below `stock_top_z` could carry stale "ok" verdicts, so `stamp_9658` forces regeneration before posting while leaving open-air caches valid. A flat end mill was left out at first. It is in now, because the disc of a rapid straight down is read whole (see "The two reviews" below), and that can hold a flat end that had a clean verdict.
 
@@ -42,7 +42,7 @@
    - The section at the highest plane of the path under that height answers, so no new plane is cut. Between two planes the top of the part over the point answers where it is one plain block.
    - Where neither knows, the reading of `main` stays: a slope cleared down to its high end when the part is open there. So a flat end is not held on a long slope over a part.
    - In a capsule read each cut in reach is asked at a point, not the last one alone. "The chords ascend in Z" is true for level cuts only.
-- `plunge_depth` (advice, holds no post) reads an uncut band at its inner lift, as `main` does. Where a cut lowered it, 8 points of the band are read at their own lift, and the deepest counts. It named less than the true bite before.
+- `plunge_depth` (advice, holds no post) reads an uncut band at its inner lift, as `main` does. Where a cut lowered a point of the band, it is read in 8 steps, each point at its own lift, and the deepest counts; between a lowered point and an uncut one a search finds where the uncut stock starts. It named less than the true bite before. One look at the rim alone is not enough: a ball leaves the stock top standing at the rim of a deep cut, and the whole band then counted as uncut. A second level of 2.5 mm was named as 2.97 mm so (`the_shell_switch_sends_the_pocket_to_the_offset_engine`).
 
 **Measured** with `crates/sim/tests/reach_laws/rapid_field.rs`: random jobs of 1 to 5 feeds, some over a finished level, and one rapid, set near the height where it just touches. The field has its own profile of each tool (flat, bull, ball, cone, flat-tip taper, roundover) and takes, at each point of a 0.05 mm grid, the lowest place of each feed and of the rapid. A hit is metal more than 0.05 mm deep. `main` is `3e20eb7b8d`, with the same seeds.
 
@@ -67,7 +67,7 @@
 
 **Limits.**
 
-- A slope is read at its place nearest to the point. The tool was lower at a place farther down the slope that still reaches the point, so the height errs high. In the random jobs below 5 rapids with more than 0.05 mm of air (0.24 mm at most) are held that `main` passes.
+- A slope is read at its place nearest to the point. The tool was lower at a place farther down the slope that still reaches the point, so the height errs high. In the random jobs above, 5 rapids with more than 0.05 mm of air (0.24 mm at most) are held that `main` passes.
 - A mesh that is not one closed shell has no known top between two planes of the path. There a cut counts as before #9658, so a ball on a slope of such a mesh can be held where it is clear.
 - Metal narrower than some hundredths of a millimetre can pass, as in `rapids_capsule` before.
 
