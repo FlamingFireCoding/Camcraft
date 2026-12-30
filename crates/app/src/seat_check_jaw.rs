@@ -51,6 +51,11 @@ pub(super) fn steel(p: &ViseParams) -> Vec<JawSteel> {
 }
 
 impl JawSteel {
+    /// The steel of one soft jaw in its own frame: from `across.0`, its face, to its back.
+    pub(super) fn of_soft(across: Range, up: Range) -> Self {
+        Self { plus: true, across, up, body: false }
+    }
+
     /// The face that a block must stand clear of.
     pub(super) fn face(&self) -> f64 {
         if self.plus { self.across.0 } else { self.across.1 }
@@ -81,6 +86,13 @@ impl JawSteel {
     /// How deep the span `across` stands in this steel.
     pub(super) fn depth(&self, across: Range) -> f64 {
         (across.1.min(self.across.1) - across.0.max(self.across.0)).max(0.0)
+    }
+
+    /// The way out of this steel for the span `across`: past the face, or past the back where
+    /// that is nearer. `None` for a touch.
+    pub(super) fn out_of(&self, across: Range) -> Option<f64> {
+        let way = (across.1 - self.across.0).min(self.across.1 - across.0);
+        (self.depth(across) > TOL).then_some(way)
     }
 
     /// How far the span `across` reaches past the face, for a vise with soft jaws. What stands

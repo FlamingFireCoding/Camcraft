@@ -15,25 +15,51 @@
 //!   beside the stock offers none either (`bed::say`).
 //! - **In the frame of the vise**: each piece is read as it stands from the vise, so a tilted
 //!   vise has the same rule as an upright one.
-//! - **Not read here**: the jaws of a mod vise (#9966, #9984).
+//! - **An imported shape has no sizes** (#9966): the box round its real shape is read. Where
+//!   that box meets another fixture, a setup that the old sizes hold stays held (`by_a_box`):
+//!   a soft jaw is also read where it stands on the machine, and not only as it is drawn. It
+//!   stays held too where any two fixtures of the setup stand in each other. The box can hold a
+//!   job that is right. In each other setup the post says that nothing checked the two
+//!   ([`unread`]).
+//! - **It takes away its own sizes only**: a piece and a soft jaw that have theirs are read
+//!   against each other, also in a vise with an imported shape ([`in_a_soft_jaw`]).
+//! - **Not read here**, where no old size holds the setup: the jaws of a mod vise (#9966, #9984),
+//!   a block in another block or in a plain fixture, and two other fixtures in each other.
 //!
 //! Provenance: our own geometry over `seat_check_jaw`.
 
+use std::sync::Arc;
+
 use flecs_ecs::prelude::World;
 
-use super::{Finding, Steel, bed, soft};
+use self::by_a_box::by_the_boxes;
+use super::mod_jaw::{Solid, boxes_meet};
+use super::steel::is_reshaped;
+use super::{Finding, Level, NOT_CHECKED, Steel, bed, finding, jaw::JawSteel, shims, soft};
 use crate::accessory::Accessory;
-use crate::geometry::{Aabb, Point3, quat_conjugate, quat_mul, transform_inverse_point, transform_point};
+use crate::accessory::jaw::JawSpec;
+use crate::accessory::mesh::cuboid;
+use crate::geometry::{Aabb, Point3, Triangle, quat_conjugate, quat_mul, transform_inverse_point, transform_point};
 use crate::held_stock::{Plan, TOL};
 use crate::schema::{FixtureDef, Location};
+use crate::vise_grip::around;
 use crate::{fixture, model};
 
+#[path = "seat_check_by_a_box.rs"]
+mod by_a_box;
+
 /// A vise, a block, a bar of a pair or a soft jaw, and where it stands in the setup.
+#[derive(Clone)]
 struct Drawn {
     name: String,
     def: FixtureDef,
     at: Location,
-    /// It is one of the two bars of the parallels `name`, and `def` has that bar as a block.
+    /// Its real steel, in its own frame.
+    mesh: Arc<[Triangle]>,
+    /// Its sizes say nothing of that steel: a model was imported over it.
+    reshaped: bool,
+    /// It is one of the two bars of the parallels `name`, and `def` has that bar as a block. A
+    /// pair with an imported shape is one piece, the two bars and the room between them.
     bar: bool,
 }
 
@@ -45,40 +71,236 @@ struct InJaw {
     whose: String,
 }
 
+impl InJaw {
+    /// "the block 'B' stands 11.000 mm in a jaw", and what to do.
+    fn words(&self) -> (String, &'static str) {
+        let (words, advice) = if self.bar {
+            (format!("the parallels '{}' stand", self.name), soft::PAIR_ADVICE)
+        } else {
+            (format!("the block '{}' stands", self.name), soft::BLOCK_ADVICE)
+        };
+        (format!("{words} {:.3} mm in {}", self.deep, self.whose), advice)
+    }
+}
+
 /// Name each block and each pair in a jaw of a vise of setup `declared`, whose stock is from
 /// `from`, where the seat has not named it.
 pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut Vec<Finding>) {
     let setup = declared.unwrap_or_default();
-    let mut drawn: Vec<Drawn> = Vec::new();
-    for (name, e) in fixture::tagged(world, declared) {
-        let Some(def) = fixture::def_of(world, &e) else { continue };
-        let at = model::transform_of(world, &e).unwrap_or_default();
-        match def.accessory {
-            Some(ref pair @ Accessory::Parallels { .. }) => {
-                for ([length, width, height], at) in bed::blocks_of(pair, &at) {
-                    let def = FixtureDef { accessory: Some(Accessory::Block { length, width, height }), ..def.clone() };
-                    drawn.push(Drawn { name: name.clone(), def, at, bar: true });
-                }
-            }
-            Some(Accessory::Block { .. } | Accessory::SoftJaw { .. }) => drawn.push(Drawn { name, def, at, bar: false }),
-            _ if def.vise.is_some() => drawn.push(Drawn { name, def, at, bar: false }),
-            _ => {}
-        }
-    }
+    let (drawn, by_size, others) = drawn_in(world, declared);
+    // Only these are what their sizes say.
+    let sized: Vec<Drawn> = drawn.iter().filter(|d| !d.reshaped).cloned().collect();
+    // Each vise with the pieces that a hold on it names. The seat of a vise with the stock reads
+    // the sizes: its hold has said more.
+    let mut named: Vec<(String, String)> = Vec::new();
     for v in drawn.iter().filter(|d| d.def.vise.is_some()) {
-        for found in in_a_jaw(&drawn, v) {
-            if out.iter().any(|f| bed::is_hold_on(f, &v.name, setup) && f.in_jaw.contains(&found.name)) {
+        let seat = out.iter().filter(|f| bed::is_hold_on(f, &v.name, setup)).flat_map(|f| f.in_jaw.clone());
+        named.extend(seat.map(|piece| (v.name.clone(), piece)));
+    }
+    let is_named = |named: &[(String, String)], vise: &str, piece: &str| named.iter().any(|(v, p)| v == vise && p == piece);
+    for v in drawn.iter().filter(|d| d.def.vise.is_some()) {
+        for found in held(&drawn, &sized, v) {
+            if is_named(&named, &v.name, &found.name) {
                 continue;
             }
-            let (named, advice) = if found.bar {
-                (format!("the parallels '{}' stand", found.name), soft::PAIR_ADVICE)
-            } else {
-                (format!("the block '{}' stands", found.name), soft::BLOCK_ADVICE)
-            };
-            let what = format!("{named} {:.3} mm in {}", found.deep, found.whose);
+            let (what, advice) = found.words();
+            named.push((v.name.clone(), found.name));
+            // Two vises with imported shapes can be asked for the same soft jaw.
+            if v.reshaped && out.iter().any(|f| f.level == Level::Hold && f.setup == setup && f.what.contains(&what)) {
+                continue;
+            }
             bed::say(out, (&v.name, setup, from), what, advice, |_| true);
         }
     }
+    // The pieces that only the old sizes of an imported shape hold.
+    let let_go: Vec<(&str, String)> = by_size
+        .iter()
+        .flat_map(|v| in_a_jaw(&by_size, v).into_iter().map(|f| (v.name.as_str(), f.name)))
+        .filter(|(vise, piece)| !is_named(&named, vise, piece))
+        .collect();
+    let pieces: Vec<&str> = let_go.iter().map(|(_, piece)| piece.as_str()).collect();
+    for b in by_the_boxes(&drawn, &others, &pieces) {
+        // In a fixture that is no vise the hold stays on the vise that had it.
+        let had = let_go.iter().find(|(_, piece)| piece == b.name).or(let_go.first());
+        let Some(vise) = b.vise.or(had.map(|(vise, _)| *vise)) else { continue };
+        if is_named(&named, vise, b.name) {
+            continue;
+        }
+        named.push((vise.to_owned(), b.name.to_owned()));
+        bed::say(out, (vise, setup, from), b.what, b.advice, |_| true);
+    }
+    for v in drawn.iter().filter(|d| d.def.vise.is_some()) {
+        for b in drawn.iter().filter(|d| d.is_block()) {
+            if is_named(&named, &v.name, &b.name) {
+                continue;
+            }
+            let Some(shape) = unread(&drawn, &sized, v, b) else { continue };
+            // One time for the two bars of a pair.
+            named.push((v.name.clone(), b.name.clone()));
+            let what = format!(
+                "it stands at the vise '{}', and '{}' has an imported shape: nothing checked if the two are in each other",
+                v.name, shape.name
+            );
+            out.push(finding(&b.name, setup, from, Level::Unchecked, NOT_CHECKED, what));
+        }
+    }
+}
+
+/// The vises, the blocks, the pairs and the soft jaws of setup `declared`: as they are, and
+/// each one as its sizes say, also under an imported shape. Then each other fixture, as it is.
+fn drawn_in(world: &World, declared: Option<&str>) -> (Vec<Drawn>, Vec<Drawn>, Vec<Drawn>) {
+    let (mut drawn, mut by_size, mut others): (Vec<Drawn>, Vec<Drawn>, Vec<Drawn>) = (Vec::new(), Vec::new(), Vec::new());
+    for (name, e) in fixture::tagged(world, declared) {
+        let Some(def) = fixture::def_of(world, &e) else { continue };
+        let read = matches!(def.accessory, Some(Accessory::Parallels { .. } | Accessory::Block { .. } | Accessory::SoftJaw { .. }));
+        let (at, mesh) = (model::transform_of(world, &e).unwrap_or_default(), model::facets_of(world, &e).unwrap_or_default());
+        if !read && def.vise.is_none() {
+            let reshaped = def.mod_jaw.is_some() && !mesh.is_empty() && is_reshaped(world, &e, &def);
+            others.push(Drawn { name, def, at, mesh, reshaped, bar: false });
+            continue;
+        }
+        // Asked of the pair: a bar alone never has the mesh of the two.
+        // With no shape at all, its sizes are what there is.
+        let reshaped = !mesh.is_empty() && is_reshaped(world, &e, &def);
+        let Some(ref pair @ Accessory::Parallels { height, thickness, length, spacing }) = def.accessory else {
+            by_size.push(Drawn { name: name.clone(), def: def.clone(), at, mesh: mesh.clone(), reshaped: false, bar: false });
+            drawn.push(Drawn { name, def, at, mesh, reshaped, bar: false });
+            continue;
+        };
+        let as_block = |length, width, height| FixtureDef { accessory: Some(Accessory::Block { length, width, height }), ..def.clone() };
+        let mut bars: Vec<Drawn> = Vec::new();
+        for ([length, width, height], at) in bed::blocks_of(pair, &at) {
+            let (lo, hi) = (Point3::new(-0.5 * length, -0.5 * width, 0.0), Point3::new(0.5 * length, 0.5 * width, height));
+            bars.push(Drawn { name: name.clone(), def: as_block(length, width, height), at, mesh: cuboid(lo, hi).into(), reshaped: false, bar: true });
+        }
+        by_size.extend(bars.iter().cloned());
+        if reshaped {
+            drawn.push(Drawn { name, def: as_block(length, spacing + 2.0 * thickness, height), at, mesh, reshaped, bar: true });
+        } else {
+            drawn.extend(bars);
+        }
+    }
+    (drawn, by_size, others)
+}
+
+impl Drawn {
+    fn is_block(&self) -> bool {
+        matches!(self.def.accessory, Some(Accessory::Block { .. }))
+    }
+
+    fn is_soft_jaw(&self) -> bool {
+        matches!(self.def.accessory, Some(Accessory::SoftJaw { .. }))
+    }
+
+    /// The box round its real shape, as it stands; `None` for no shape.
+    fn solid(&self) -> Option<Solid> {
+        real_box(&self.at, self).map(|b| Solid::new(&self.at, b.min, b.max))
+    }
+}
+
+/// The one with an imported shape, where the block `b` can be in the steel of the vise `v` or
+/// of a soft jaw in it, and no sizes tell. It is read by the box round the real shape.
+fn unread<'a>(drawn: &'a [Drawn], sized: &[Drawn], v: &'a Drawn, b: &'a Drawn) -> Option<&'a Drawn> {
+    let room = |d: &Drawn| real_box(&v.at, d);
+    let meet = |d: &Drawn| room(b).zip(room(d)).is_none_or(|(a, b)| boxes_meet(&a, &b));
+    if v.reshaped && meet(v) {
+        return Some(v);
+    }
+    if b.reshaped {
+        // The box is asked for the jaws that have their sizes, not for the room between them.
+        let Some(boxed) = as_its_box(b) else { return Some(b) };
+        let mut all: Vec<Drawn> = sized.iter().filter(|d| !d.is_block()).cloned().collect();
+        all.push(boxed);
+        if !held(drawn, &all, v).is_empty() {
+            return Some(b);
+        }
+    }
+    let jaws = drawn.iter().filter(|d| d.reshaped && d.is_soft_jaw());
+    let at_it = |j: &Drawn| if v.reshaped { answers_for(drawn, v, j) } else { room(v).zip(room(j)).is_none_or(|(a, b)| boxes_meet(&a, &b)) };
+    jaws.filter(|j| at_it(j)).find(|j| meet(j))
+}
+
+/// The blocks and the pairs of `sized` that stand in steel at the vise `v`, as far as sizes tell.
+fn held(drawn: &[Drawn], sized: &[Drawn], v: &Drawn) -> Vec<InJaw> {
+    if v.reshaped { in_a_soft_jaw(drawn, sized, v) } else { in_a_jaw(sized, v) }
+}
+
+/// The blocks and the pairs of `sized` in a soft jaw at the vise `v`, whose own sizes say
+/// nothing. Each is named one time, in the soft jaw where it stands deepest.
+fn in_a_soft_jaw(drawn: &[Drawn], sized: &[Drawn], v: &Drawn) -> Vec<InJaw> {
+    let jaws: Vec<&Drawn> = sized.iter().filter(|j| answers_for(drawn, v, j)).collect();
+    let mut found: Vec<InJaw> = Vec::new();
+    for b in sized {
+        for j in &jaws {
+            let Some(deep) = depth_in(b, j) else { continue };
+            keep_deeper(&mut found, InJaw { name: b.name.clone(), bar: b.bar, deep, whose: format!("the soft jaw '{}'", j.name) });
+        }
+    }
+    found
+}
+
+/// Put `new` in `found`, or in the place of the one of its name that is less deep.
+fn keep_deeper(found: &mut Vec<InJaw>, new: InJaw) {
+    match found.iter_mut().find(|f| f.name == new.name) {
+        Some(f) if new.deep > f.deep => *f = new,
+        Some(_) => {}
+        None => found.push(new),
+    }
+}
+
+/// Is the vise `v`, which has an imported shape, asked for the soft jaw `j`? Its old sizes can
+/// miss a soft jaw that stands in its real shape. So it is asked for each one that no other
+/// vise has between its jaws.
+fn answers_for(drawn: &[Drawn], v: &Drawn, j: &Drawn) -> bool {
+    let has = |o: &Drawn| {
+        let steel = [seen_from(&o.at, j)];
+        o.def.vise.as_ref().is_some_and(|p| !soft::in_the_jaws(&steel, &own_steel(o), p, &Plan::WORLD).is_empty())
+    };
+    j.is_soft_jaw() && (has(v) || !drawn.iter().any(has))
+}
+
+/// How deep the block or the bar `b` stands in the soft jaw `j`, mm, from the face of the jaw
+/// or the wall of its nest, or from its back where that is nearer; `None` for a touch. Only the
+/// sizes of the two are read, in the frame of the jaw.
+fn depth_in(b: &Drawn, j: &Drawn) -> Option<f64> {
+    let Some(Accessory::Block { length, width, height }) = b.def.accessory else { return None };
+    let Some(Accessory::SoftJaw { width: wide, height: tall, thickness, .. }) = j.def.accessory else { return None };
+    let (block, jaw, plan) = (seen_from(&j.at, b), seen_from(&j.at, j), Plan::WORLD);
+    let foot = (around(0.0, length), around(0.0, width));
+    let [along, _, up] = shims::block_spans(&block, foot, height, &plan);
+    let face = soft::Soft::of(&jaw, true)?.open(along, up, &plan);
+    let steel = JawSteel::of_soft((face, thickness), (0.0, tall));
+    steel.out_of(steel.span(&block, foot, height, &plan, 0.0, around(0.0, wide))?)
+}
+
+/// The box round the real shape of `d` in the frame of a vise at `vise`; `None` for no shape.
+fn real_box(vise: &Location, d: &Drawn) -> Option<Aabb> {
+    let at = frame_in(vise, &d.at);
+    let points = d.mesh.iter().flat_map(|t| [t.a, t.b, t.c]).map(|q| transform_point(q, at.pos, at.rot));
+    Some(round(points)).filter(|b| b.min.x <= b.max.x)
+}
+
+/// The block, the pair or the soft jaw `d` with the sizes of the box round its real shape: a
+/// pair is one block, and a soft jaw has no nest. `None` for no shape, and for a vise.
+fn as_its_box(d: &Drawn) -> Option<Drawn> {
+    with_box(d, &real_box(&d.at, d)?)
+}
+
+/// `d` with the sizes and the place of `own`, a box in its own frame.
+fn with_box(d: &Drawn, own: &Aabb) -> Option<Drawn> {
+    let (lo, hi) = (own.min, own.max);
+    let (length, width, height) = (hi.x - lo.x, hi.y - lo.y, hi.z - lo.z);
+    // The frame of a block is under its middle, and that of a soft jaw is at its face.
+    let (what, y) = match d.def.accessory {
+        Some(Accessory::Block { .. }) => (Accessory::Block { length, width, height }, 0.5 * (lo.y + hi.y)),
+        Some(Accessory::SoftJaw { .. }) => (Accessory::SoftJaw { width: length, height, thickness: width, spec: JawSpec::default() }, lo.y),
+        _ => return None,
+    };
+    let mut out = d.clone();
+    out.def.accessory = Some(what);
+    out.at.pos = transform_point(Point3::new(0.5 * (lo.x + hi.x), y, lo.z), d.at.pos, d.at.rot);
+    (out.reshaped, out.bar) = (false, false);
+    Some(out)
 }
 
 /// The blocks and the pairs of `drawn` that stand in a jaw of the vise `v`, or in a soft jaw
@@ -86,7 +308,7 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut
 fn in_a_jaw(drawn: &[Drawn], v: &Drawn) -> Vec<InJaw> {
     let Some(p) = v.def.vise.as_ref() else { return Vec::new() };
     let steel: Vec<Steel> = drawn.iter().filter(|d| d.def.vise.is_none()).map(|d| seen_from(&v.at, d)).collect();
-    let own = Steel { name: v.name.clone(), def: v.def.clone(), at: Location::default(), solid: None, outline: None, mesh: None };
+    let own = own_steel(v);
     let plan = Plan::WORLD;
     let jaws = soft::in_the_jaws(&steel, &own, p, &plan);
     let mut found: Vec<InJaw> = Vec::new();
@@ -107,36 +329,47 @@ fn in_a_jaw(drawn: &[Drawn], v: &Drawn) -> Vec<InJaw> {
         if deep <= TOL {
             continue;
         }
-        match found.iter_mut().find(|f| f.name == *name) {
-            Some(f) if deep > f.deep => (f.deep, f.whose) = (deep, whose),
-            Some(_) => {}
-            None => found.push(InJaw { name: name.clone(), bar, deep, whose }),
-        }
+        keep_deeper(&mut found, InJaw { name: name.clone(), bar, deep, whose });
     }
     found
 }
 
+/// The vise `v` in its own frame.
+fn own_steel(v: &Drawn) -> Steel {
+    Steel { name: v.name.clone(), def: v.def.clone(), at: Location::default(), solid: None, outline: None, mesh: None, reshaped: v.reshaped }
+}
+
 /// `d` as it stands in the frame of a vise at `vise`.
 fn seen_from(vise: &Location, d: &Drawn) -> Steel {
-    let at = Location { pos: transform_inverse_point(d.at.pos, vise.pos, vise.rot), rot: quat_mul(quat_conjugate(vise.rot), d.at.rot) };
+    let at = frame_in(vise, &d.at);
     // Only a soft jaw is asked for its box: its frame is at its face, its body behind it.
     let solid = match d.def.accessory {
         Some(Accessory::SoftJaw { width, height, thickness, .. }) => Some(box_of(&at, [width, thickness, height])),
         _ => None,
     };
-    Steel { name: d.name.clone(), def: d.def.clone(), at, solid, outline: None, mesh: None }
+    Steel { name: d.name.clone(), def: d.def.clone(), at, solid, outline: None, mesh: None, reshaped: d.reshaped }
+}
+
+/// The frame `at` as it stands in the frame of a vise at `vise`.
+fn frame_in(vise: &Location, at: &Location) -> Location {
+    Location { pos: transform_inverse_point(at.pos, vise.pos, vise.rot), rot: quat_mul(quat_conjugate(vise.rot), at.rot) }
 }
 
 /// The box round a soft jaw of `width`, `thickness` and `height` that stands at `at`.
 fn box_of(at: &Location, [width, thickness, height]: [f64; 3]) -> Aabb {
-    let far = f64::INFINITY;
-    let (mut min, mut max) = (Point3::new(far, far, far), Point3::new(-far, -far, -far));
-    for k in 0..8 {
+    round((0..8).map(|k| {
         let pick = |bit: i32, a: f64, b: f64| if k & bit == 0 { a } else { b };
         let corner = Point3::new(pick(1, -0.5, 0.5) * width, pick(2, 0.0, thickness), pick(4, 0.0, height));
-        let q = transform_point(corner, at.pos, at.rot);
-        min = Point3::new(min.x.min(q.x), min.y.min(q.y), min.z.min(q.z));
-        max = Point3::new(max.x.max(q.x), max.y.max(q.y), max.z.max(q.z));
-    }
-    Aabb { min, max }
+        transform_point(corner, at.pos, at.rot)
+    }))
+}
+
+/// The box round `points`; with none, its `min` is over its `max`.
+fn round(points: impl Iterator<Item = Point3>) -> Aabb {
+    let far = f64::INFINITY;
+    let none = Aabb { min: Point3::new(far, far, far), max: Point3::new(-far, -far, -far) };
+    points.fold(none, |b, q| Aabb {
+        min: Point3::new(b.min.x.min(q.x), b.min.y.min(q.y), b.min.z.min(q.z)),
+        max: Point3::new(b.max.x.max(q.x), b.max.y.max(q.y), b.max.z.max(q.z)),
+    })
 }

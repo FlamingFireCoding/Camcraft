@@ -5,7 +5,8 @@ use camcraft_sim::fixture_mesh::FixtureMesh;
 use flecs_ecs::prelude::World;
 
 use super::carriers;
-use crate::geometry::Aabb;
+use crate::accessory::mesh::same_facets;
+use crate::geometry::{Aabb, Triangle};
 use crate::held_stock::{Foot, Plan};
 use crate::schema::{FixtureDef, Location};
 use crate::{fixture, model};
@@ -21,6 +22,9 @@ pub(super) struct Steel {
     pub(super) outline: Option<Foot>,
     /// Its steel, where only that says if it can carry.
     pub(super) mesh: Option<FixtureMesh>,
+    /// A vise, an accessory or a mod vise jaw whose mesh is not the one that its
+    /// sizes make: a model was imported over it.
+    pub(super) reshaped: bool,
 }
 
 impl Steel {
@@ -41,6 +45,15 @@ fn outline_of(world: &World, e: &flecs_ecs::prelude::Entity) -> Option<Foot> {
     (x.0 <= x.1 && y.0 <= y.1).then_some((x, y))
 }
 
+/// Is the drawn mesh of `e` another one than the sizes in `def` make?
+pub(super) fn is_reshaped(world: &World, e: &flecs_ecs::prelude::Entity, def: &FixtureDef) -> bool {
+    let drawn = model::facets_of(world, e);
+    let drawn = drawn.as_deref().unwrap_or_default();
+    let other = |made: Result<Vec<Triangle>, String>| !made.is_ok_and(|made| same_facets(&made, drawn));
+    let block = def.accessory.as_ref().is_some_and(|a| !a.is_drawn_as(drawn));
+    block || def.mod_jaw.as_ref().is_some_and(|j| other(j.mesh())) || def.vise.as_ref().is_some_and(|p| other(p.mesh()))
+}
+
 /// The workholding of setup `declared`.
 pub(super) fn steel_of(world: &World, declared: Option<&str>) -> Vec<Steel> {
     fixture::tagged(world, declared)
@@ -51,7 +64,8 @@ pub(super) fn steel_of(world: &World, declared: Option<&str>) -> Vec<Steel> {
                 .then(|| model::world_facets(world, &e).and_then(|f| FixtureMesh::build(&f).ok()))
                 .flatten();
             let at = model::transform_of(world, &e).unwrap_or_default();
-            Some(Steel { name: n, def, at, solid: model::entity_world_aabb(world, &e), outline: outline_of(world, &e), mesh })
+            let (solid, outline, reshaped) = (model::entity_world_aabb(world, &e), outline_of(world, &e), is_reshaped(world, &e, &def));
+            Some(Steel { name: n, def, at, solid, outline, mesh, reshaped })
         })
         .collect()
 }

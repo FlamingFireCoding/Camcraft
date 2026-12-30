@@ -144,7 +144,7 @@ fn still_in(steps: &[Step], vise: (&String, &ViseParams, &Location), piece: &Pie
 }
 
 /// The bed in the frame of its vise: along the jaws, across them, and up.
-fn bed(p: &ViseParams) -> [Range; 3] {
+pub(super) fn bed(p: &ViseParams) -> [Range; 3] {
     let across = match p.style {
         ViseStyle::Standard => (p.jaw_body_depth - p.length, p.jaw_body_depth),
         ViseStyle::SelfCentering(_) => (-0.5 * p.length, 0.5 * p.length),
