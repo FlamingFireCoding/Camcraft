@@ -32,6 +32,8 @@
 - `drop_blocked_hits`, the search that `surface_steps` had for itself, is not necessary with this and is taken out.
 - Dropped: to test each cut at its own plane only. Under walls with no lids there is no section, so a cut below the part counts as one that cleared the column.
 
+**The reported program and #8946.** `main` now gives a held 2D program out with its links over the clearance plane, when that posts. The reported Circular program is such a one: the plan crosses at Z 7.2, under the peak at Z 8, and is held. Alone it now posts with the links at Z 20 and the same cuts. `bull_nose_peak_retract_rapid_is_refused_and_controls_post` reads the plan in a pattern folder, where no link is lifted, and also pins the lifted program. The control programs must not be lifted, so that a wrong refusal cannot hide behind the lift.
+
 **Considered and dropped.**
 
 - Lifting `Cut` Z globally by corner radius in `move_cuts`: false positives everywhere inside the flat/center zone, because lift depends on radial distance to each queried column `q`.
