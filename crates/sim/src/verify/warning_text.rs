@@ -297,6 +297,20 @@ impl core::fmt::Display for Warning {
                 "the V-Carve goes round a shape that is lower than the picked face, from move {at}: it cuts the face and not \
                  the shape - to carve the shape, pick its edges and not the face (the post is not held)"
             ),
+            Warning::NoseInStock { at, short_mm, near } => {
+                // Rounded up: the number is a way out.
+                let mm = (short_mm * 10.0 - 1e-6).ceil() / 10.0;
+                let met = if *near {
+                    format!("is too close to the stock that still stands to be judged clear ({mm:.1} mm under its top)")
+                } else {
+                    format!("goes {mm:.1} mm into the stock that still stands")
+                };
+                write!(
+                    f,
+                    "the spindle nose {met}, from move {at}: use a tool that is at least {mm:.1} mm longer from its tip to the spindle nose, or \
+                     cut that stock away with an operation before this one"
+                )
+            }
             Warning::TiltedRetract { at, what, tilt_deg, raise_clears } => {
                 // Where nothing was read, no clearance height is a way out.
                 let met = match what {
@@ -344,6 +358,20 @@ impl core::fmt::Display for Warning {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #10179: the length that the text asks for is never under the length that is missing.
+    #[test]
+    fn a_nose_in_the_stock_asks_for_a_tool_that_is_long_enough() {
+        let text = |short_mm, near| Warning::NoseInStock { at: 4, short_mm, near }.to_string();
+        assert_eq!(
+            text(22.0, false),
+            "the spindle nose goes 22.0 mm into the stock that still stands, from move 4: use a tool that is at least 22.0 mm longer from its \
+             tip to the spindle nose, or cut that stock away with an operation before this one"
+        );
+        assert!(text(22.01, false).contains("at least 22.1 mm longer"));
+        assert!(text(3.0, true).starts_with("the spindle nose is too close to the stock that still stands to be judged clear (3.0 mm under its top), from"));
+        assert!(Warning::NoseInStock { at: 4, short_mm: 3.0, near: true }.blocks_post());
+    }
 
     /// #9847: a way up that cannot be read does not ask for a larger clearance
     /// height, which does not help. It names what does.

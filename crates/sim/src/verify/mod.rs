@@ -365,6 +365,7 @@ mod wall_sliver_tests;
 mod warning_text;
 mod way_out;
 pub use way_out::WayOut;
+mod nose_cut; pub use nose_cut::{Nose, NoseHit, NoseRead, OwnCut}; // #10179
 // #6716: the moves a warning names and the display fold of a list.
 mod warning_fold;
 pub use warning_fold::{first_move, fold_warnings_located, moves_named};

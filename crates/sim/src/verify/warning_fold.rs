@@ -64,6 +64,8 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::RestMaterialLeft { at, .. }
         // #9847: the last move, where the way up starts.
         | Warning::TiltedRetract { at, .. }
+        // #10179: the first cut with the nose in the stock.
+        | Warning::NoseInStock { at, .. }
         // #9123: the first cut of a carve that goes round a lower shape.
         | Warning::CarvesRoundRecess { at } => [Some(*at), None],
         // #3035: the fallback names areas in the notes, not one move;
@@ -199,6 +201,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             // #9847: the posted way up of a tilted tool holds the post, one line
             // for each thing that it meets.
             Warning::TiltedRetract { what, .. } => (242 + *what as u8, false),
+            // #10179: 242 to 247 are the ways up.
+            Warning::NoseInStock { near, .. } => (248, *near),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -247,6 +251,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::GrooveThreadPattern { at }
             | Warning::RestMaterialLeft { at, .. }
             | Warning::TiltedRetract { at, .. }
+            | Warning::NoseInStock { at, .. }
             | Warning::CarvesRoundRecess { at } => *at,
         }
     }

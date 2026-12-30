@@ -52,5 +52,6 @@ pub fn kind_and_move(w: &Warning) -> (&'static str, usize) {
         Warning::RestMaterialLeft { at, .. } => ("rest_material_left", *at),
         Warning::CarvesRoundRecess { at } => ("carves_round_recess", *at),
         Warning::TiltedRetract { at, .. } => ("tilted_retract", *at),
+        Warning::NoseInStock { at, .. } => ("nose_in_stock", *at),
     }
 }
