@@ -44,7 +44,7 @@ fn flute_pass(push: f64, tolerance: f64, excess: f64) -> Vec<Warning> {
     let ax = verify::RotaryAxis { origin: Point3::new(0.0, 0.0, 0.0), dir: [1.0, 0.0, 0.0] };
     let mut warns = Vec::new();
     let (part, stock) = (obround(0.0), obround(0.3));
-    rotary_into(&mut warns, &path, &part, Some(&stock), &cut, (tolerance, excess), Some(&ax));
+    rotary_into(&mut warns, &path, &part, (Some(&stock), None), &cut, (tolerance, excess), Some(&ax));
     flute_into(&mut warns, &path, (&part, Some(&stock)), &cut, (tolerance, excess), (Some(&ax), &verify::RotaryTurns::Letters));
     warns
 }

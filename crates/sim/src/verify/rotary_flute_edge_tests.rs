@@ -102,18 +102,41 @@ fn a_ball_over_the_end_of_its_flute_is_the_shanks_to_judge() {
     assert_eq!(alone(&p, &square(6.0), &whole, 0.01), vec![Warning::Gouge { at: 0 }]);
 }
 
+/// A ball of R 3 with `flute` mm of flute at a budget of 1 mm, lying along X
+/// over a plate from `x0` to `x1`, its middle at X 0 and 1.15 mm deep.
+fn over_a_plate(flute: f64, x0: f64, x1: f64) -> Vec<Warning> {
+    let q = |p: Point3| Point3::new(if p.x < 0.0 { x0 } else { x1 }, p.y, p.z);
+    let plate: Vec<Triangle> = square(6.0).iter().map(|t| Triangle::new(q(t.a), q(t.b), q(t.c))).collect();
+    let at = Point3::new(-3.0, 0.0, 6.0 + 3.0 - 1.15);
+    alone(&path(vec![feed(at, at, [1.0, 0.0, 0.0])]), &plate, &Cutter { flute_len: flute, ..long_flute() }, 1.0)
+}
+
 #[test]
 fn the_part_of_a_ball_that_is_in_the_flute_is_read_by_its_depth() {
-    // The same short flute, its end 0.03 mm in the flat, then 0.33 mm.
-    let deep = |d: f64| {
-        let (p, short) = lying(2.0, d + 3.0 - 8f64.sqrt());
-        alone(&p, &square(6.0), &short, 0.1)
+    let short = |flute: f64| Cutter { flute_len: flute, ..long_flute() };
+    let upright = |y: f64, push: f64, flute: f64| {
+        let (a, b) = (Point3::new(-2.0, y, 6.0 - push), Point3::new(2.0, y, 6.0 - push));
+        alone(&path(vec![feed(a, b, UP)]), &square(6.0), &short(flute), 0.1)
     };
-    assert_eq!(deep(0.03), vec![], "inside the 0.1 mm budget");
-    assert_eq!(deep(0.33), vec![Warning::Gouge { at: 0 }]);
-    // Upright on its tip the end of the flute plays no part.
-    let short = Cutter { flute_len: 2.0, ..long_flute() };
-    let upright = |push: f64| alone(&path(vec![feed(Point3::new(-2.0, 0.0, 6.0 - push), Point3::new(2.0, 0.0, 6.0 - push), UP)]), &square(6.0), &short, 0.1);
-    assert_eq!(upright(0.09), vec![]);
-    assert_eq!(upright(0.12), vec![Warning::Gouge { at: 0 }]);
+    // Off the crown, where the slanting ray reads 0.122 mm for 0.09 mm.
+    assert_eq!(upright(5.5, 0.09, 2.0), vec![], "along the normal, inside the budget");
+    assert_eq!(upright(5.5, 0.12, 2.0), vec![Warning::Gouge { at: 0 }]);
+    // Less flute than the budget: nothing of it is left when it shrinks.
+    assert_eq!(upright(0.0, 0.5, 0.05), vec![Warning::Gouge { at: 0 }]);
+    // Lying across the bar, the flute ends 1 mm under the middle of the ball
+    // and 0.97 mm deep; the middle is 1.2 mm deep. Budget 1 mm.
+    let at = |x: f64| Point3::new(x, 1.0, 6.0 + 3.0 - 1.2);
+    let lying = |flute: f64| alone(&path(vec![feed(at(-2.0), at(2.0), [0.0, 1.0, 0.0])]), &square(6.0), &short(flute), 1.0);
+    assert_eq!(lying(2.0), vec![], "the ball over the flute is not read");
+    assert_eq!(lying(6.0), vec![Warning::Gouge { at: 0 }]);
+}
+
+#[test]
+fn a_flute_that_ends_in_the_ball_shrinks_at_its_skin_only() {
+    // The flute ends 0.1 mm under the middle; the plate is 0.3 to 0.5 mm
+    // under it: the end of the flute is no skin, so it is read to the end.
+    assert_eq!(over_a_plate(2.9, -0.5, -0.3), vec![Warning::Gouge { at: 0 }]);
+    // The flute ends 2.9 mm over the middle: the cylinder starts at the
+    // middle also when it shrinks, and is wider there than the shrunk ball.
+    assert_eq!(over_a_plate(5.9, 0.8, 1.0), vec![Warning::Gouge { at: 0 }]);
 }

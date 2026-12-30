@@ -103,6 +103,11 @@ shift, a lean, the side contact of #7565) had no verify behind it.
   cleared; the post is held either way.
 - The pass has its own walk of the field's cells and stops at the first
   strike of a move. Its cost is in the PR body.
+- **A flute that ends inside its ball** (#9852, `Shape::Nose`): the pass
+  reads the ball up to the end of the flute, shrunk like a whole ball, its top
+  left where the shank goes on. The ball over it is no flute. The field law
+  reads the shank there, with the bands that the tool states, so one contact
+  gives one finding.
 - A legitimately side-cutting program stays silent: a flute that rides
   the part within the finish budget (the Contact mode of #7565/#7566)
   is read at its depth along the face's normal, and tangent contact or a
@@ -155,15 +160,14 @@ pre-review of this PR.
   A fail-closed `Unjudgeable` for these tools would block programs main
   posts; the fail-closed law covers a tool the law cannot model, not
   one it reads with fewer solids.
-- **How often a cut is still missed.** In 18 of 707 posted programs (#7667;
+- **How often a cut is still missed.** In 13 of 637 posted programs (#7667;
   `main` posts them too) a separate reader of the posted text finds the cutter
   deeper in the part than the tolerance on a cut. The deepest is 0.166 mm at a
-  tolerance of 0.1 mm; the farthest past the budget is 0.159 mm at 0.02 mm.
-- **Rapids and the retract at the end** are not read by this pass. They stay
-  the field law's, which reads the letters and starts on the first pose of the
-  path. On a head it does not see a turn back of A where A carries B (#9876),
-  the first rapid that tilts the head on its way down, also where B carries A
-  (up to 5 mm in the part), and the lift with the head tilted (#9847).
+  tolerance of 0.1 mm; the farthest past the budget is 0.121 mm at 0.05 mm.
+- **Rapids and the retract at the end** are not read by this pass. The field
+  law reads the rapids by the letters; the post gate has laws of their own for a
+  turn back of A where A carries B (#9876), the first turn from the upright
+  tool (#9914) and the lift with the head tilted (#9847).
 - **Cuts at an edge, between two rays.** A cut past the budget by less
   than one pitch may fall between two rays, as at a wall. The first form
   of the read held some programs with such a cut, for the slot beside it.
@@ -327,14 +331,14 @@ horizontal machine that no program holds). The second one took a finding away
 only where the words read clear with the tool one ray pitch fuller. An
 independent check of 4,040 jobs ended that: 32 programs that main holds were
 posted and strike. Main names one move for the turn that is not posted, and
-the strike is on another move, where no law sees it: the shank up to 0.32 mm
-in standing stock (round stock is read as a 32-sided prism, a ball above a
-short flute carves as a whole sphere), or the first positioning rapid through
-the bar (its turn is not read). Four held jobs lost a finding at a real
+the strike is on another move, where no law saw it: the shank up to 0.32 mm
+in standing stock (round stock was read as a 32-sided prism, a ball above a
+short flute carved as a whole sphere; #9852 has closed both), or the first
+positioning rapid through the bar (#9914 reads its turn now). Four held jobs lost a finding at a real
 contact. A margin at the named move cannot cover another move. So the field
 law reads the letters on every machine, as on main, with nothing taken away.
-Its false holds on the horizontal machine stay too. They can go only after
-those gaps are closed.
+Its false holds on the horizontal machine stay too. To take them away is a
+change of its own, with its own proof.
 
 **Fail closed.** Where the words are not known - the last table row, a pose
 out of the rotary's reach, joints out of the travel, no continuous branch, a
