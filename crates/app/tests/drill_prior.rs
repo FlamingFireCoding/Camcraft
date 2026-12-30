@@ -20,6 +20,14 @@ mod common;
 // #9716: a neck in stock over the flutes, in a path of short moves.
 #[path = "drill_prior/neck_short_moves_9716.rs"]
 mod neck_short_moves_9716;
+// #9814: the neck and the shank on a Trace or an Engrave of the outline of the stock.
+#[path = "drill_prior/stock_outline_9814.rs"]
+mod stock_outline_9814;
+// #9822: the neck and the shank on a Trace or an Engrave of a part under raw stock.
+#[path = "drill_prior/part_under_stock_9822.rs"]
+mod part_under_stock_9822;
+#[path = "drill_prior/part_under_stock_tilted_9822.rs"]
+mod part_under_stock_tilted_9822;
 // #2443: Auto reads the depth in material over the stock the program
 // ahead leaves.
 #[path = "drill_prior/auto_material.rs"]
@@ -42,6 +50,9 @@ mod low_hop_stack_8959;
 // #9056: a leaning link whose tip rides over the stock and whose holder does not.
 #[path = "drill_prior/leaning_link_9056.rs"]
 mod leaning_link_9056;
+// #9103: a drill beside the stock in a setup turned 30 degrees about Z.
+#[path = "drill_prior/r_plane_turn_9103.rs"]
+mod r_plane_turn_9103;
 
 #[path = "drill_prior/half_turn_9729.rs"]
 mod half_turn_9729;
@@ -86,6 +97,9 @@ mod faced_side_9365;
 // #9392: the same, where cusps or a slope stand at that side.
 #[path = "drill_prior/cusped_side_9392.rs"]
 mod cusped_side_9392;
+// #9670: steep flanks, thin crossing teeth, fine cusps, and non-quarter thin posts.
+#[path = "drill_prior/edge_cases_9670.rs"]
+mod edge_cases_9670;
 // #9373: a low rapid through a rib of a carried model that no grid column shows.
 #[path = "drill_prior/carried_rib_9373.rs"]
 mod carried_rib_9373;
@@ -129,6 +143,9 @@ mod round_cutter_9289;
 // #9335: the same beside a round that lies on its side.
 #[path = "drill_prior/lying_round_cutter_9335.rs"]
 mod lying_round_cutter_9335;
+// #9921: the shank and the neck on a feed in a round that lies on its side.
+#[path = "drill_prior/lying_round_feed_9921.rs"]
+mod lying_round_feed_9921;
 // #9400: the first traverse over a round.
 #[path = "drill_prior/first_traverse_round_9400.rs"]
 mod first_traverse_round_9400;
