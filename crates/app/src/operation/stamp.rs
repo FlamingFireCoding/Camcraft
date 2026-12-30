@@ -309,6 +309,7 @@ fn stamp_full(
     super::stamp_9318::write(world, setup, src, params, &mut h); // #9318: a lateral rapid through a core thinner than a ring of the march
     super::stamp_9658::write(world, tool_name, setup, src, params, &mut h); // #9658: a cut column lowered by the cutter profile at its radial offset
     super::stamp_8995::write(params, &mut h); // #8995: the tabs of one depth band, cut by the next one
+    super::stamp_9257::write(params, &mut h); // #9257: the ring the tab fit holds whole stands whole under the tab top
     super::stamp_9439::write(params, &mut h); // #9439: close radial finish bands (< 0.15 mm apart)
     super::stamp_8137::write(params, &mut h); // #8137: every Trochoidal Slot - the cusp law reads the channel width too
     super::stamp_8835::write(params, &mut h); // #8835: a Contour's Helix transition into a new column

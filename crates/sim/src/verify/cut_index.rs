@@ -40,32 +40,6 @@ impl Steps {
     }
 }
 
-/// Drops leading island-blocked `(move_idx, z_cleared, z_tip)` hits via binary search.
-pub(super) fn drop_blocked_hits(
-    hits: &mut Vec<(usize, f64, f64)>,
-    holds: impl Fn(f64, usize) -> bool,
-) {
-    if hits.len() <= 4 || !hits.iter().all(|h| h.2.is_finite()) {
-        return;
-    }
-    hits.sort_by(|a, b| a.2.total_cmp(&b.2));
-    let (mut lo, mut hi, mut last) = (0usize, hits.len(), None);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let (m, _, z) = hits[mid];
-        let blocked = match last {
-            Some((k, h)) if k == z.to_bits() => h,
-            _ => {
-                let h = holds(z, m);
-                last = Some((z.to_bits(), h));
-                h
-            }
-        };
-        if blocked { lo = mid + 1; } else { hi = mid; }
-    }
-    hits.drain(..lo);
-}
-
 /// A cutting chord: its XY ends, tip heights at those ends, and move index.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Cut {
@@ -172,7 +146,9 @@ impl CutIndex {
             return idx; // no finite chord: nothing ever clears
         }
         let span = (x1 - x0).max(y1 - y0);
-        let cell = (2.0 * r).max(span / MAX_SIDE).max(1e-3);
+        // #9327: a cell files each chord in reach of any of its points. At the
+        // tool's width that was six times the chords that reach one of them.
+        let cell = r.max(span / MAX_SIDE).max(1e-3);
         let nx = (((x1 - x0) / cell).ceil() as usize).clamp(1, MAX_SIDE as usize + 1);
         let ny = (((y1 - y0) / cell).ceil() as usize).clamp(1, MAX_SIDE as usize + 1);
         idx.cell = cell;

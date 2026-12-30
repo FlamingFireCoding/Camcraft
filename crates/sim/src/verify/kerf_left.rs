@@ -42,7 +42,8 @@ impl Left<'_, '_, '_> {
         if cap <= clear || cap.is_nan() {
             return false; // no cut is read: over air no section of the part is asked
         }
-        let (cuts, floor) = (self.rest.cut(), self.rest.island_threshold(q));
+        let (cuts, part) = (self.rest.cut(), self.rest.part_up_to(q));
+        let floor = self.rest.first_over(part);
         // Each step looks for a cut that starts under `clear` and ends over it: first those proved under it, from the highest
         // down (in a ladder of levels the one next under it), then the sloped ones that were under it only in a part of their
         // run. When there is none, what is over `clear` stands. A slope counts by its high end (`Cut::z_max`): the height that
@@ -50,7 +51,7 @@ impl Left<'_, '_, '_> {
         while cap > clear {
             let end = cuts.partition_point(|c| c.z_min() <= clear);
             let top = |k: usize, under: bool| {
-                let c = cuts.get(k).filter(|c| (c.z_max() <= clear) == under)?;
+                let c = cuts.get(k).filter(|c| (c.z_max() <= clear) == under && c.z_at(q) > part)?;
                 let m = self.path.moves.get(c.move_idx).filter(|_| c.move_idx < self.at)?;
                 // The ends hold each point of a move: no reading of the column for a cut that is too low or too high.
                 let near = m.from.z.min(m.to.z) <= clear && m.from.z.max(m.to.z) + more > clear;
@@ -70,7 +71,7 @@ impl Left<'_, '_, '_> {
     /// [`Rest::surface_before`] with a slope at its high end.
     pub(in crate::verify) fn stands_if_cut_whole(&self, q: Point2, limit: f64) -> bool {
         let high = |c: &Cut| self.rest.clears_at(c, q).map(|z| z + (c.z_max() - c.z_at(q)));
-        let cuts = self.rest.near(q, self.rest.island_threshold(q)).filter(|c| c.move_idx < self.at);
+        let cuts = self.rest.open_cuts(q).filter(|c| c.move_idx < self.at);
         cuts.filter_map(high).fold(self.rest.cx().stock_top_z, f64::min) > limit + self.tol
     }
 

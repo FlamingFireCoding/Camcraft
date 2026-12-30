@@ -315,6 +315,8 @@ mod sample_close;
 // #4816: the one guard of the stock-solid acquittal.
 mod solid_cap;
 mod rest;
+mod column_top;
+mod island_threshold;
 // #3831: the prismatic Z slabs a ramped path sections once.
 mod slab;
 #[cfg(test)]

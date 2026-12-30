@@ -1,10 +1,11 @@
 //! The rest-material model the verifier's laws share - per-plane island sections and column surface heights; our own conservative approximation, stated in `verify`'s module law (split from `engine.rs` by M13.7; structure only).
 
-use super::cut_index::{drop_blocked_hits, move_cuts, CutIndex};
+use super::cut_index::{move_cuts, CutIndex};
 pub(super) use super::cut_index::{Cut, Steps};
 #[path = "island_cache.rs"]
 mod island_cache;
 use island_cache::IslandCache;
+use super::island_threshold::{Planes, Threshold};
 use super::slab::Slabs;
 use super::slice_index::IndexedSlice;
 use super::types::VerifyContext;
@@ -61,12 +62,14 @@ pub(super) struct Rest<'c, 'a> {
     /// judged only against the chords cut BEFORE it, never against
     /// stock a later move removes.
     cut: Vec<Cut>,
-    /// Monotone prefix max of `cut[..=k].z_max()` for [`Self::island_threshold`].
-    prefix_max_z: Vec<f64>,
+    /// The planes that [`Self::island_threshold`] reads.
+    pub(super) planes: Planes,
     /// The chords' grid broad phase (M13.7 cut order): with order a
     /// query can no longer stop at the first in-reach chord, so it walks
     /// only the chords that can reach its column.
     pub(super) index: CutIndex,
+    /// What [`Self::island_threshold`] keeps (#9327).
+    pub(super) threshold: Threshold,
     /// The stock hidden under overhangs per plane (M13.7 B) - read by
     /// [`super::hidden`]; `None` is a failed slice, failing closed.
     pub(super) hidden_cache: RefCell<HashMap<u64, Option<Rc<super::hidden::Hidden>>>>,
@@ -97,15 +100,6 @@ impl<'c, 'a> Rest<'c, 'a> {
             .flat_map(|(i, m)| move_cuts(m, chord_tol, i))
             .collect();
         cut.sort_by(|a, b| a.z_min().total_cmp(&b.z_min()));
-        let mut prefix_max_z = Vec::with_capacity(cut.len());
-        let mut hi = f64::NEG_INFINITY;
-        for c in &cut {
-            let z = c.z_max();
-            if z.total_cmp(&hi).is_gt() {
-                hi = z;
-            }
-            prefix_max_z.push(hi);
-        }
         let index = CutIndex::new(&cut, cx.tool.radius + 1e-9);
         let flat = path
             .moves
@@ -121,9 +115,10 @@ impl<'c, 'a> Rest<'c, 'a> {
             slab_cache: RefCell::new(HashMap::new()),
             flat,
             sliced: Cell::new(0),
+            planes: Planes::of(&cut),
             cut,
-            prefix_max_z,
             index,
+            threshold: Threshold::default(),
             hidden_cache: RefCell::new(HashMap::new()),
             overhead_cache: RefCell::new(HashMap::new()),
             failed_slice: Cell::new(None),
@@ -236,10 +231,11 @@ impl<'c, 'a> Rest<'c, 'a> {
     }
 
     /// This rest with every plane sectioned on its own, as before #3831:
-    /// the reference the tests compare the slab reading against.
+    /// the reference the tests compare the slab reading against. It halves the
+    /// whole list for each island threshold also, as before #9327.
     #[cfg(test)]
     pub(super) fn plane_exact(self) -> Self {
-        Self { slabs: OnceCell::from(None), ..self }
+        Self { slabs: OnceCell::from(None), threshold: Threshold::halving(), ..self }
     }
 
     /// The model's section strictly above plane `z` (cached).
@@ -282,11 +278,10 @@ impl<'c, 'a> Rest<'c, 'a> {
     /// [`Self::surface_before`] with `top` as the height of the uncut stock over
     /// q, where a law knows it better than the one top of the context (#9335).
     pub(super) fn surface_under(&self, q: Point2, upto: usize, top: f64) -> f64 {
-        let lo = self.island_threshold(q);
         // The walk is tip-z ascending and `lift_at >= 0`, so once `c.z_min() >= best`
         // no later chord can lower the column further.
         let mut best = top;
-        for c in self.near(q, lo) {
+        for c in self.open_cuts(q) {
             if c.z_min() >= best {
                 break;
             }
@@ -329,14 +324,11 @@ impl<'c, 'a> Rest<'c, 'a> {
     /// [`Self::surface_before`] for every `upto`.
     pub(super) fn surface_steps(&self, q: Point2) -> Steps {
         let mut hits: Vec<(usize, f64, f64)> = self
-            .near(q, 0)
+            .open_cuts(q)
             .filter_map(|c| self.cleared_z(c, q).map(|(z, z_cleared)| (c.move_idx, z_cleared, z)))
             .collect();
         if hits.is_empty() {
             return Steps { steps: Vec::new(), top: self.cx.stock_top_z };
-        }
-        if let Some(f) = self.cx.model {
-            drop_blocked_hits(&mut hits, |z, m| self.island_holds(f, z, q, m));
         }
         hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
         let mut steps: Vec<(usize, f64)> = Vec::new();
@@ -370,31 +362,4 @@ impl<'c, 'a> Rest<'c, 'a> {
         let (z, z_cleared) = self.cleared_z(c, q)?;
         (!self.cx.model.is_some_and(|f| self.island_holds(f, z, q, c.move_idx))).then_some(z_cleared)
     }
-
-    /// The first chord at or above q's island threshold. The island
-    /// clause is a monotone threshold in z, not a scan (M2.5 E): `q`
-    /// sits inside the plane-z island exactly while z < h(q) - the
-    /// slice IS the part above z - so below the threshold every chord
-    /// fails the island test whatever its reach or move index, and above
-    /// it every chord clears iff it reaches. Binary-searched over log
-    /// probed planes, no clones (`island_holds`).
-    pub(super) fn island_threshold(&self, q: Point2) -> usize {
-        let cut = &self.cut;
-        let mut lo = 0usize;
-        let mut hi = cut.len();
-        if let Some(f) = self.cx.model {
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if let (Some(c), Some(&z)) = (cut.get(mid), self.prefix_max_z.get(mid))
-                    && self.island_holds(f, z, q, c.move_idx)
-                {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-        }
-        lo
-    }
 }
-

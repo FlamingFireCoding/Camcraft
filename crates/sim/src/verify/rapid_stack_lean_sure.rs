@@ -48,7 +48,7 @@ fn surface_round(rest: &Rest, q: Point2, upto: usize, round: f64) -> f64 {
         return cx.stock_top_z;
     }
     let read = CutRead { cuts: rest.cut(), cutter: rest.cutter(), radius: cx.tool.radius, wider: 0.0 };
-    let before = rest.near(q, rest.island_threshold(q)).filter(|c| c.move_idx < upto);
+    let before = rest.open_cuts(q).filter(|c| c.move_idx < upto);
     read.column(rest, before, (q, round), cx.stock_top_z, r * r)
 }
 

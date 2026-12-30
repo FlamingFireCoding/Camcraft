@@ -2,7 +2,7 @@
 
 **Decided.**
 1. `Rest` computes `Cutter::judged(cx.tool, cx.cutter)` once in `Rest::new` and replaces `Rest::clears` with `Rest::clears_at(&self, c: &Cut, q: Point2) -> Option<f64>`, returning `Some(z + self.cutter.lift_at(d.min(r)))`.
-2. `Cut` carries endpoint tip heights `(za, zb)` instead of one chord-wide `span`: flat chords and arcs behave identically (`za == zb`), while straight sloped feeds linearly interpolate `Cut::z_at(q)` at the closest point on the chord (`Cut::z_hi_within` bounds the rapid capsule sweep, and `prefix_max_z` preserves monotone binary search in `island_threshold`).
+2. `Cut` carries endpoint tip heights `(za, zb)` instead of one chord-wide `span`: flat chords and arcs behave identically (`za == zb`), while straight sloped feeds linearly interpolate `Cut::z_at(q)` at the closest point on the chord (`Cut::z_hi_within` bounds the rapid capsule sweep; the height search reads its own list of planes, see "The merge with #9327" below).
 3. `#3704` saved-path salt (`crates/app/src/operation/stamp_9658.rs`) invalidates only non-flat cutters (`tip_height() > 0.0 || pilot_band() > 0.0`) whose cuts fall below `stock_top_z` (excluding modes `Undercut | Radial | Rotary | Revolve` and `own_law`). The 7 affected saved stamps in `examples/catalog/{2d/edge-work/edge-work.camproj,multiaxis/five-axis/five-axis.camproj,3d/rough-finish/rough-finish.camproj}` and `LEGACY_AUTOMATIC_STAMP` in `crates/app/tests/deburr_cache_stamp.rs` were renewed.
 
 **Why.** Every rest-column query (`surface_under`, `less_partial`, `surface_steps`, `hidden`, `hidden_span`) and quadtree pruning in `rapids_capsule` assumed each cutting chord cleared its full tool-radius disc down to tip Z. A ball nose or corner-radius bull nose leaves an uncut peak up to `z + cutter.lift_at(dist)`. On Circular jobs with Retract links below that peak (`#9658`), `Verify` reported ok and posted a rapid through solid stock. Collapsing sloped straight feeds to `z0.max(z1)` also caused false `RapidInStock` convictions above already-cleared slope portions; storing `(za, zb)` on `Cut` avoids both defects. Pre-#9658 saved programs generated for non-flat tools below `stock_top_z` could carry stale "ok" verdicts, so `stamp_9658` forces regeneration before posting while leaving flat end mill and open-air caches valid.
@@ -25,10 +25,17 @@
 - **The neck law (#9716)** proves a slope at its high end only, and a pin of `main` says so. `kerf_left.rs` keeps that with `Cut::z_max`; the finer height on a slope of point 2 is not used there.
 - Dropped: an adapter with the tip plane of a cut (lift 0). It compiles and each older pin passes, but a peak past the outline then has no finding.
 
+**The merge with #9327.** `main` finds the height at which the part ends over a point by a new search on the planes of the cuts, and pins it on walls with no lids (`open_mesh.rs`).
+
+- This branch sorts the cuts by the deeper end of a slope, and it read the search on the highest end so far in that order. One plunge from over the part to under it then hid each plane between its ends. On a closed part each cut's own section still held the point. On walls with no lids a rapid through the stock had no finding. The two pins of `main` found this.
+- **Now the search has a list of its own** (`Planes`): the higher end of each cut, as `main` reads them. `Rest::open_cuts` leaves out each cut whose tip at the point is not over the highest plane that holds it. The surface, its steps, the neck law and the leaning stack take their cuts from there, so that they have one answer.
+- `drop_blocked_hits`, the search that `surface_steps` had for itself, is not necessary with this and is taken out.
+- Dropped: to test each cut at its own plane only. Under walls with no lids there is no section, so a cut below the part counts as one that cleared the column.
+
 **Considered and dropped.**
 
 - Lifting `Cut` Z globally by corner radius in `move_cuts`: false positives everywhere inside the flat/center zone, because lift depends on radial distance to each queried column `q`.
 - Keeping chord-wide `span = z0.max(z1)` on sloped straight feeds: caused false `RapidInStock` over cleared portions of a slope (`sloped_ball_cut_candidate_rapid_over_cleared_slope_is_clean`).
 - Salting all toolpaths globally: unnecessary cache churn on flat end mills and above-stock rapid moves.
 
-**Limits.** `island_holds` slices model islands at the interpolated tip height `z = c.z_at(q)` (and at `prefix_max_z` in `island_threshold`). `Clearance` / `Sweep` / `Finish` laws read `Rest::surface_before` or `Rest::surface_steps` and inherit this fix automatically. Reversible within `crates/sim/src/verify/{cut_index,cut_read,rest,hidden,hidden_span,kerf_left,rapid_stack_lean_sure,rapids,rapids_capsule,sliced_stock_capsule,reach_points,sample_batch,reach_reference,wide_reach}.rs` and `crates/app/src/operation/stamp_9658.rs`.
+**Limits.** `island_holds` slices model islands at the interpolated tip height `z = c.z_at(q)` (and at the higher end of each cut in `island_threshold`). `Clearance` / `Sweep` / `Finish` laws read `Rest::surface_before` or `Rest::surface_steps` and inherit this fix automatically. Reversible within `crates/sim/src/verify/{cut_index,cut_read,island_threshold,rest,hidden,hidden_span,kerf_left,rapid_stack_lean_sure,rapids,rapids_capsule,sliced_stock_capsule,reach_points,sample_batch,reach_reference,wide_reach}.rs` and `crates/app/src/operation/stamp_9658.rs`.
