@@ -152,7 +152,7 @@ fn a_block_that_the_jaws_turn_square_by_a_tenth_of_a_degree_posts() {
         posts(&j);
     }
     let all = holds(&from_mesh(&turned(&BLOCK, -0.13)).0);
-    assert!(all.len() == 1 && all[0].contains("so it can turn between them (0.13 degrees to a flat face)"), "{all:?}");
+    assert!(all.len() == 1 && all[0].contains("so it can turn between them (0.13 degrees counterclockwise to a flat face, seen from above)"), "{all:?}");
 }
 
 /// A stock of the shape Box stays square to the setup when its part turns, so the jaws

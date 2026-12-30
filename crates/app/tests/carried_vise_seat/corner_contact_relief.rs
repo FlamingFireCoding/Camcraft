@@ -1,0 +1,71 @@
+//! #9743, review 8204680189 of PR #9820: a block that is relieved between its ends stands on
+//! two edges as a plain one does, a rough side does not, and the words say which way to turn.
+//! Provenance: our own fixtures; the relieved block is that of the review.
+
+use super::corner_contact::*;
+use super::no_corner_contact::casting;
+use super::own_stock::holds;
+use super::*;
+
+/// A block of 100 x 60 x 50, turned by `deg`. Both long sides stand back by `deep` between
+/// lands of `land` at the ends.
+fn relieved(land: f64, deep: f64, deg: f64) -> Mesh {
+    let (x, y) = (50.0 - land, 30.0 - deep);
+    let half = [(-50.0, -30.0), (-x, -30.0), (-x, -y), (x, -y), (x, -30.0), (50.0, -30.0)];
+    let all: Vec<(f64, f64)> = half.into_iter().chain(half.map(|(x, y)| (-x, -y))).collect();
+    let all = turned(&all, deg);
+    let p = |k: usize, z: f64| Point3::new(all[k % 12].0, all[k % 12].1, z);
+    let sides = (0..12).flat_map(|k| [Triangle::new(p(k, 0.0), p(k + 1, 0.0), p(k + 1, 50.0)), Triangle::new(p(k, 0.0), p(k + 1, 50.0), p(k, 50.0))]);
+    let caps = [[0, 1, 10], [0, 10, 11], [1, 2, 9], [1, 9, 10], [2, 3, 8], [2, 8, 9], [3, 4, 7], [3, 7, 8], [4, 5, 6], [4, 6, 7]];
+    let ends = caps.iter().flat_map(|[a, b, c]| [Triangle::new(p(*a, 0.0), p(*c, 0.0), p(*b, 0.0)), Triangle::new(p(*a, 50.0), p(*b, 50.0), p(*c, 50.0))]);
+    Mesh::from_facets(sides.chain(ends).collect())
+}
+
+#[test]
+fn a_block_with_a_relief_in_its_sides_is_on_two_edges() {
+    for (land, deep) in [(10.0, 10.0), (12.0, 10.0), (10.0, 15.0), (20.0, 10.0)] {
+        for (deg, held) in [(0.0, true), (90.0, true), (3.5, false), (5.0, false), (20.0, false), (37.0, false)] {
+            let mut j = body_in_a_vise(relieved(land, deep, deg));
+            let all = holds(&j.0);
+            assert_eq!(all.is_empty(), held, "{land}, {deep}, {deg}: {all:?}");
+            assert!(held || all[0].contains(EDGES), "{land}, {deep}, {deg}: {all:?}");
+            if land == 10.0 && deep == 10.0 && (deg == 0.0 || deg == 5.0) {
+                top(&mut j, 49.0);
+                assert_eq!(posting::post_setup_unwritten(&j.0).is_ok(), held, "{deg}");
+            }
+        }
+    }
+}
+
+/// Points up to 3 mm deep: the sides lean by more than a degree, and it is still a casting.
+#[test]
+fn a_very_rough_side_is_not_two_edges() {
+    for seed in 0..60 {
+        let all = holds(&body_in_a_vise(casting(3.0, seed, 0.0)).0);
+        assert!(all.iter().all(|t| !t.contains(EDGES)), "{seed}: {all:?}");
+    }
+}
+
+/// The turn that the words give, its number and its way, brings the block to a flat face.
+#[test]
+fn the_turn_in_the_words_helps() {
+    for deg in [5.0, -5.0, 20.0, -20.0, 0.5, -0.5] {
+        let all = holds(&from_mesh(&turned(&BLOCK, deg)).0);
+        let way = if deg > 0.0 { "clockwise" } else { "counterclockwise" };
+        assert!(all.len() == 1 && all[0].contains(&format!("({:.2} degrees {way} to a flat face", f64::abs(deg))), "{deg}: {all:?}");
+        assert!(holds(&from_mesh(&turned(&turned(&BLOCK, deg), -deg)).0).is_empty(), "{deg}");
+    }
+}
+
+/// Ends that lean by up to 0.12 mm: the small turn takes the end past the upright at the
+/// jaw that has no side of its own flat then.
+#[test]
+fn a_block_with_ends_that_lean_is_judged_as_one_with_square_ends() {
+    for lean in [-0.12, -0.06, 0.06, 0.12] {
+        let o = [(-50.0 - lean, -30.0), (50.0 - lean, -30.0), (50.0 + lean, 30.0), (-50.0 + lean, 30.0)];
+        for (deg, held) in [(0.0, true), (0.1, true), (-0.1, true), (0.2, false), (-0.2, false), (5.0, false), (-5.0, false)] {
+            let all = holds(&from_mesh(&turned(&o, deg)).0);
+            assert_eq!(all.is_empty(), held, "{lean}, {deg}: {all:?}");
+        }
+    }
+}

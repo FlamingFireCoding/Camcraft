@@ -40,6 +40,8 @@ mod behind_clip;
 mod carriers;
 #[path = "carried_vise_seat/corner_contact.rs"]
 mod corner_contact;
+#[path = "carried_vise_seat/corner_contact_relief.rs"]
+mod corner_contact_relief;
 #[path = "carried_vise_seat/corner_contact_soft.rs"]
 mod corner_contact_soft;
 #[path = "carried_vise_seat/no_corner_contact.rs"]

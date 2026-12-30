@@ -114,7 +114,7 @@ fn a_round_that_is_known_to_a_cell_is_not_two_edges() {
 
 /// A block of 100 x 60 x 50, turned by `deg`. Its two long sides have a point each 25 mm
 /// that stands back by up to `noise`.
-fn casting(noise: f64, seed: u64, deg: f64) -> Mesh {
+pub(super) fn casting(noise: f64, seed: u64, deg: f64) -> Mesh {
     let mut s = seed;
     let mut back = || {
         s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);

@@ -41,6 +41,10 @@ const TURN: f64 = 33.0;
 /// A side is a casting's when it goes down by no more than this many times what its
 /// middle point lies under it.
 const UNEVEN: f64 = 4.0;
+/// The most that the side of a casting leans to the jaw, in degrees. With points 5 to 50 mm
+/// apart and up to 3 mm deep, a side of 100 mm needs up to 1.6. A side with a relief in its
+/// middle looks as uneven at each angle, and it stands on its lands.
+const LEANS: f64 = 3.0;
 
 /// The most that the jaws turn a stock that they hold until it stands, in degrees. The high
 /// points of a casting need 0.03 to 0.11; a block at 0.5 is on two edges (#9743).
@@ -83,7 +87,7 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
         return Ok(None);
     }
     let turn = settles(&low, &high);
-    if turn.is_some_and(|t| t <= SETTLES) {
+    if turn.is_some_and(|t| t.abs() <= SETTLES) {
         return Ok(None);
     }
     for (jaw, o) in jaws.iter().zip([&low, &high]) {
@@ -91,7 +95,10 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
             return Ok(None);
         }
     }
-    let off = turn.map_or_else(String::new, |t| format!(" ({t:.2} degrees to a flat face)"));
+    let off = turn.map_or_else(String::new, |t| {
+        let way = if t < 0.0 { "clockwise" } else { "counterclockwise" };
+        format!(" ({:.2} degrees {way} to a flat face, seen from above)", t.abs())
+    });
     Ok(Some(if apart < LEVER {
         format!("{TWO}sharp edges only, opposite each other, so it can turn between them{off}")
     } else {
@@ -104,13 +111,14 @@ fn holds(a: Range, b: Range) -> bool {
     (a.1 - b.0).min(b.1 - a.0) >= LEVER
 }
 
-/// The least turn after which the stock stands between the jaws, in degrees. The width
+/// The least turn after which the stock stands between the jaws, in degrees, counterclockwise
+/// from above when it is positive. The width
 /// between them is least where a side lies flat on a jaw, so closing jaws bring it there.
 /// `None` when the outlines do not show such a turn: they are read near the jaws only.
 fn settles(low: &Outline, high: &Outline) -> Option<f64> {
     let flat = low.turns().map(|t| -t).chain(high.turns());
     let there = flat.filter(|t| holds(low.turned(-t), high.turned(*t)));
-    there.map(|t| t.abs().to_degrees()).reduce(f64::min)
+    there.map(f64::to_degrees).min_by(|a, b| a.abs().total_cmp(&b.abs()))
 }
 
 /// Do the lines of the grid already show two contacts of a cut stock that hold it? Most
@@ -136,6 +144,9 @@ fn flat(held: &Held, plan: &Plan, jaws: [Jaw; 2]) -> Result<bool, String> {
 /// after a turn of less than its unevenness.
 fn uneven(jaw: &Jaw, o: &Outline, way: f64) -> Result<bool, String> {
     let Some([p, q]) = o.side(way) else { return Ok(false) };
+    if (p.1 - q.1).atan2((q.0 - p.0).abs()).to_degrees() > LEANS {
+        return Ok(false);
+    }
     let parts = || (1..8).map(|k| f64::from(k) / 8.0);
     let reads = jaw.reads(parts().map(|s| p.0 + s * (q.0 - p.0)))?;
     let line = parts().map(|s| p.1 + s * (q.1 - p.1));
@@ -145,5 +156,28 @@ fn uneven(jaw: &Jaw, o: &Outline, way: f64) -> Result<bool, String> {
     Ok(under[1] > TOL && p.1 - q.1 <= UNEVEN * under[3])
 }
 
+/// The words on the grip `read` by [`on_edges`], and what the user can do about it.
+pub(super) fn said(read: Result<Option<String>, String>) -> Option<(String, &'static str)> {
+    match read {
+        Ok(why) => why.map(|why| (why, SQUARE)),
+        // A turn does not help here.
+        Err(why) => Some((format!("its grip cannot be judged: {why}"), "the stock at the jaws must be read first")),
+    }
+}
+
 /// What the user can do about it.
 pub(super) const SQUARE: &str = "turn the part or the vise until the jaws lie on a flat face of the stock, or opposite each other on a round one";
+
+#[cfg(test)]
+mod tests {
+    use super::{SQUARE, said};
+
+    /// A stock that cannot be read is not turned to a flat face.
+    #[test]
+    fn a_grip_that_cannot_be_read_has_its_own_advice() {
+        assert_eq!(said(Ok(None)), None);
+        assert_eq!(said(Ok(Some("two edges".into()))), Some(("two edges".into(), SQUARE)));
+        let (what, advice) = said(Err("no body".into())).expect("said");
+        assert!(what.contains("cannot be judged: no body") && advice != SQUARE, "{what}: {advice}");
+    }
+}

@@ -11,7 +11,7 @@
 //! soft jaws bored to the part are plain shop practice.
 
 use self::nest::{open_depth, wall_at};
-use super::contact::{Face, SQUARE, on_edges};
+use super::contact::{Face, on_edges, said};
 use super::jaw;
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Scene, Steel, Step, carriers};
@@ -161,10 +161,10 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
         let faces = [false, true].map(|fixed| soft.iter().find(|j| j.fixed_side == fixed).map_or(own, of));
         if soft.iter().any(|j| j.nest.is_some()) { Ok(None) } else { on_edges(&s.held, plan, faces) }
     };
-    if touch && let Some(why) = edges(up).unwrap_or_else(|why| Some(format!("its grip cannot be judged: {why}"))) {
+    if touch && let Some((why, advice)) = said(edges(up)) {
         what.push(why);
         // A block in a jaw goes out first (#9721).
-        f.refusal.get_or_insert_with(|| SQUARE.into());
+        f.refusal.get_or_insert_with(|| advice.into());
     }
     if what.is_empty() {
         // Plain jaws on an edge of the stock, as the jaws of the vise itself.
