@@ -1,18 +1,20 @@
-//! A block or a pair of parallels that stands in the bed of a built-in vise (#9674, #10061,
-//! `seat_check`): the steel under the floor, down to the table. No block can stand
-//! there on a machine. It stands on the floor, higher than it is drawn, and a program that
-//! clears the drawn one can cut into the real one.
+//! A block, a pair of parallels, a soft jaw or a fixture from a file that stands in the bed of a
+//! built-in vise (#9674, #10061, #10164, `seat_check`): the steel under the floor, down to the
+//! table. No steel can stand there on a machine. It stands on the floor, higher than it is
+//! drawn, and a program that clears the drawn one can cut into the real one.
 //!
 //! - **One rule for each vise**: with plain jaws, with soft jaws, with no stock in it,
 //!   tilted, or beside a stock that cannot be read. So it is asked here, one time, after
 //!   the seat was judged, and not in one of its paths.
-//! - **Each bar of a pair is a block of its own** (#10061, [`blocks_of`]): one bar can be over
-//!   the bed while the other is beside it. The deeper one is said.
+//! - **The shape as it is drawn** (#10164, [`depth`]): the facets of the piece, never its sizes.
+//!   An import over a block keeps the sizes of the old block. So a bar of a pair, a notch
+//!   and a leg of a fixture are each read where they are, and no box stands for them.
 //! - **A touch is not steel in steel**: a share of up to [`TOL`] on an axis of the vise is
 //!   none. A block that stands on the floor, against a side of the vise, or under the
 //!   vise has no finding.
-//! - **The depth is a height**: how much of the block stands between the floor and the
-//!   underside of the vise, where it is over the bed.
+//! - **The depth is a height**: from the lowest to the highest steel of the piece between the
+//!   floor and the underside of the vise, where it is over the bed.
+//! - **Not read here**: a strap clamp, a plate, a rotary subplate, a chuck and a mod vise.
 //! - **Not read here**: the jaws, and the step of a grip jaw. `seat_check_in_a_jaw` asks them
 //!   for each vise in the same way, and says it with [`say`].
 //!
@@ -20,13 +22,15 @@
 //! `vise::self_centering`; the cut at a plane is the one of
 //! `seat_check_shims`.
 
+use std::sync::Arc;
+
 use flecs_ecs::prelude::World;
 
-use super::{Finding, HOLDS_NOTHING, Level, OFF_THE_STOCK, Step, finding};
+use super::{Finding, HOLDS_NOTHING, Level, OFF_THE_STOCK, Step, finding, is_plain};
 use crate::accessory::Accessory;
-use crate::geometry::{Point3, transform_inverse_point, transform_point};
+use crate::geometry::{Point3, Triangle, transform_inverse_point, transform_point};
 use crate::held_stock::{Range, TOL};
-use crate::schema::Location;
+use crate::schema::{FixtureDef, Location};
 use crate::vise::{ViseParams, ViseStyle};
 use crate::{fixture, model};
 
@@ -48,29 +52,47 @@ pub(super) fn blocks_of(what: &Accessory, at: &Location) -> Vec<(Sizes, Location
     }
 }
 
-/// Name each block and each pair in the bed of a vise of setup `declared`, whose stock is from
-/// `from`: in the hold that its vise has already, else in one of its own.
+/// A piece that can stand in the bed: its name, what it is, its facets in its own frame, and
+/// where it stands.
+struct Piece {
+    name: String,
+    noun: &'static str,
+    facets: Arc<[Triangle]>,
+    at: Location,
+}
+
+/// What a fixture that is asked here is called; `None` for one that is not asked.
+fn noun_of(def: &FixtureDef) -> Option<&'static str> {
+    match def.accessory {
+        Some(Accessory::Block { .. }) => Some("block"),
+        Some(Accessory::Parallels { .. }) => Some("parallels"),
+        Some(Accessory::StepBlock { .. }) => Some("step block"),
+        Some(Accessory::SoftJaw { .. }) => Some("soft jaw"),
+        _ => is_plain(def).then_some("fixture"),
+    }
+}
+
+/// Name each piece in the bed of a vise of setup `declared`, whose stock is from `from`: in the
+/// hold that its vise has already, else in one of its own.
 pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut Vec<Finding>) {
     let setup = declared.unwrap_or_default();
     let (mut vises, mut pieces) = (Vec::new(), Vec::new());
     for (name, e) in fixture::tagged(world, declared) {
         let Some(def) = fixture::def_of(world, &e) else { continue };
         let at = model::transform_of(world, &e).unwrap_or_default();
-        if let Some(what @ (Accessory::Block { .. } | Accessory::Parallels { .. })) = def.accessory {
-            pieces.push((name, what, at));
-        } else if let Some(p) = def.vise {
+        if let Some(p) = def.vise {
             vises.push((name, p, at));
+        } else if let Some((noun, facets)) = noun_of(&def).zip(model::facets_of(world, &e)) {
+            pieces.push(Piece { name, noun, facets, at });
         }
     }
     for (vise, p, at) in &vises {
-        for (name, piece, stands) in &pieces {
-            let Some(deep) = deepest(p, at, piece, stands) else { continue };
-            let (named, advice) = match piece {
-                Accessory::Parallels { .. } => (format!("the parallels '{name}' stand"), PAIR_ADVICE),
-                _ => (format!("the block '{name}' stands"), ADVICE),
-            };
-            let still = |steps: &[Step]| still_in(steps, (vise, p, at), (name, piece, stands));
-            say(out, (vise, setup, from), format!("{named} {deep:.3} mm in the bed of the vise"), advice, still);
+        for piece in &pieces {
+            let Some(deep) = depth(p, at, &piece.facets, &piece.at) else { continue };
+            let stands = if piece.noun == "parallels" { "stand" } else { "stands" };
+            let what = format!("the {} '{}' {stands} {deep:.3} mm in the bed of the vise", piece.noun, piece.name);
+            let advice = format!("lift the {} out of the bed of the vise", piece.noun);
+            say(out, (vise, setup, from), what, &advice, |steps: &[Step]| still_in(steps, (vise, p, at), piece));
         }
     }
 }
@@ -107,26 +129,18 @@ pub(super) fn say(out: &mut Vec<Finding>, (vise, setup, from): (&str, &str, &str
     }
 }
 
-const ADVICE: &str = "lift the block out of the bed of the vise";
-const PAIR_ADVICE: &str = "lift the parallels out of the bed of the vise";
-
-/// Does the block or the pair stand in the bed after `steps` too?
-fn still_in(steps: &[Step], vise: (&String, &ViseParams, &Location), piece: (&String, &Accessory, &Location)) -> bool {
-    let (mut p, mut at, mut stands) = (vise.1, vise.2, piece.2);
+/// Does the piece stand in the bed after `steps` too?
+fn still_in(steps: &[Step], vise: (&String, &ViseParams, &Location), piece: &Piece) -> bool {
+    let (mut p, mut at, mut stands) = (vise.1, vise.2, &piece.at);
     for s in steps {
         match s {
             Step::Vise(n, to) if n == vise.0 => p = to,
             Step::Move(n, to) if n == vise.0 => at = to,
-            Step::Move(n, to) if n == piece.0 => stands = to,
+            Step::Move(n, to) if *n == piece.name => stands = to,
             _ => {}
         }
     }
-    deepest(p, at, piece.1, stands).is_some()
-}
-
-/// [`depth`] of the block, or of the bar of the pair that is deeper in the bed.
-fn deepest(p: &ViseParams, at: &Location, what: &Accessory, stands: &Location) -> Option<f64> {
-    blocks_of(what, stands).iter().filter_map(|(sizes, stands)| depth(p, at, *sizes, stands)).reduce(f64::max)
+    depth(p, at, &piece.facets, stands).is_some()
 }
 
 /// The bed in the frame of its vise: along the jaws, across them, and up.
@@ -140,30 +154,91 @@ fn bed(p: &ViseParams) -> [Range; 3] {
     [(-0.5 * p.width, 0.5 * p.width), across, (floor - p.base_height, floor)]
 }
 
-/// How much of the height of a block stands in the bed of the vise `p` at `at`; `None` for
-/// no more than a touch.
+/// How much of the height of a body stands in the bed of the vise `p` at `at`; `None` for no
+/// more than a touch.
 ///
-/// The block is convex, and so is the part of it over the bed: its heights are one range,
-/// with the ends on the faces of the block.
-fn depth(p: &ViseParams, at: &Location, [length, width, height]: Sizes, stands: &Location) -> Option<f64> {
+/// Its surface in the bed gives the heights. Where the lowest or the highest of it is a face
+/// with steel on its far side, the steel goes on to the next face, or out of the bed. A body
+/// with no surface in the bed is clear of it, or has all of it inside.
+fn depth(p: &ViseParams, at: &Location, facets: &[Triangle], stands: &Location) -> Option<f64> {
     let [along, across, up] = bed(p);
-    let corner = |k: usize| {
-        let pick = |bit: usize, a: f64, b: f64| if k & bit == 0 { a } else { b };
-        let own = Point3::new(pick(1, -0.5, 0.5) * length, pick(2, -0.5, 0.5) * width, pick(4, 0.0, height));
-        let q = transform_inverse_point(transform_point(own, stands.pos, stands.rot), at.pos, at.rot);
+    let seen = |q: Point3| {
+        let q = transform_inverse_point(transform_point(q, stands.pos, stands.rot), at.pos, at.rot);
         [q.x, q.y, q.z]
     };
-    let mut z = (f64::INFINITY, f64::NEG_INFINITY);
-    for face in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
-        let mut poly = face.map(corner).to_vec();
-        for (axis, r) in [(0, along), (1, across)] {
+    let facets: Vec<[[f64; 3]; 3]> = facets.iter().map(|t| [seen(t.a), seen(t.b), seen(t.c)]).collect();
+    // The lowest and the highest surface in the bed, each with a point of a face at that height.
+    let (mut low, mut high) = ((f64::INFINITY, None), (f64::NEG_INFINITY, None));
+    for f in &facets {
+        let mut poly = f.to_vec();
+        for (axis, r) in [(0, along), (1, across), (2, up)] {
             poly = cut(&poly, axis, r.0 + TOL, 1.0);
             poly = cut(&poly, axis, r.1 - TOL, -1.0);
         }
-        z = poly.iter().fold(z, |z, q| (z.0.min(q[2]), z.1.max(q[2])));
+        if poly.is_empty() {
+            continue;
+        }
+        let z = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |z, q| (z.0.min(q[2]), z.1.max(q[2])));
+        let n = poly.len() as f64;
+        let mid = [0, 1].map(|k| poly.iter().map(|q| q[k]).sum::<f64>() / n);
+        // A wall has no steel over it or under it to ask for. At one height a face goes first.
+        let face = (area_from_above(f) > 0.0).then_some(mid);
+        if z.0 < low.0 || (z.0 == low.0 && low.1.is_none()) {
+            low = (z.0, face);
+        }
+        if z.1 > high.0 || (z.1 == high.0 && high.1.is_none()) {
+            high = (z.1, face);
+        }
     }
-    let deep = z.1.min(up.1) - z.0.max(up.0);
+    let middle = 0.5 * (up.0 + up.1);
+    if low.0 > high.0 {
+        let mid = [0.5 * (along.0 + along.1), 0.5 * (across.0 + across.1)];
+        let (under, over) = faces_at(&facets, mid, middle);
+        return (under.len() % 2 == 1 && over.len() % 2 == 1).then_some(up.1 - up.0);
+    }
+    let (mut z0, mut z1) = (low.0, high.0);
+    if let Some(mid) = low.1 {
+        let (under, _) = faces_at(&facets, mid, z0 - TOL);
+        if under.len() % 2 == 1 {
+            z0 = under.into_iter().fold(f64::NEG_INFINITY, f64::max);
+        }
+    }
+    if let Some(mid) = high.1 {
+        let (_, over) = faces_at(&facets, mid, z1 + TOL);
+        if over.len() % 2 == 1 {
+            z1 = over.into_iter().fold(f64::INFINITY, f64::min);
+        }
+    }
+    // What was cut at the touch goes on to the end of the bed.
+    let z0 = if z0 <= up.0 + TOL { up.0 } else { z0 };
+    let z1 = if z1 >= up.1 - TOL { up.1 } else { z1 };
+    let deep = z1 - z0;
     (deep > TOL).then_some(deep)
+}
+
+/// Two times the area of a facet as it is seen from above.
+fn area_from_above([a, b, c]: &[[f64; 3]; 3]) -> f64 {
+    ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs()
+}
+
+/// The heights of the facets on the vertical line at `at`: those under `z`, and those over it.
+/// A line through the common edge of two facets meets one of them.
+fn faces_at(facets: &[[[f64; 3]; 3]], at: [f64; 2], z: f64) -> (Vec<f64>, Vec<f64>) {
+    let meets = |f: &&[[f64; 3]; 3]| {
+        let right = |a: usize, b: usize| {
+            // The same order for the two facets of an edge, so that the two agree.
+            let (p, q) = if (f[a][1], f[a][0]) <= (f[b][1], f[b][0]) { (f[a], f[b]) } else { (f[b], f[a]) };
+            (p[1] > at[1]) != (q[1] > at[1]) && at[0] < p[0] + (q[0] - p[0]) * (at[1] - p[1]) / (q[1] - p[1])
+        };
+        right(0, 1) ^ right(1, 2) ^ right(2, 0)
+    };
+    let height = |f: &[[f64; 3]; 3]| {
+        let [a, b, c] = *f;
+        let (u, v) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        a[2] - (n[0] * (at[0] - a[0]) + n[1] * (at[1] - a[1])) / n[2]
+    };
+    facets.iter().filter(meets).map(height).filter(|h| h.is_finite()).partition(|h| *h < z)
 }
 
 /// The part of the convex `poly` on the side `sign` of the plane at `bound` on `axis`.
