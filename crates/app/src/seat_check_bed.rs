@@ -15,9 +15,9 @@
 //! - **The depth is a height**: from the lowest to the highest steel of the piece between the
 //!   floor and the underside of the vise, where it is over the bed.
 //! - **A vise with an imported shape has no known bed** (#9983, [`Vise::steel`]): its old sizes say
-//!   nothing. A piece in the old bed is held only where the two real shapes share steel. Where
-//!   that cannot be read, and for a soft jaw, which belongs in such a vise, the post says that
-//!   nothing checked the two.
+//!   nothing. A piece in the old bed is held only where the two real shapes share steel. A piece
+//!   in that steel away from the old bed, and a soft jaw, which belongs in such a vise, are said
+//!   and not held. Where the meshes cannot tell, the post says that nothing checked the two.
 //! - **One fault, one time**: what `seat_check_in_a_jaw` has said of a piece in the bed is not
 //!   said again ([`judge`]). It also keeps the holds of the old sizes that this rule lets go.
 //! - **Not read here**: a strap clamp, a plate, a rotary subplate, a chuck and a mod vise.
@@ -93,6 +93,8 @@ enum Says {
     Deep(f64),
     /// It is in the real steel of a vise with an imported shape.
     InSteel,
+    /// The same away from the old bed, or a soft jaw: it is said, and not held.
+    Drawn,
     /// It can be in that steel, and nothing tells.
     Unread,
 }
@@ -100,7 +102,7 @@ enum Says {
 impl InBed {
     /// Is it the hold on the piece `piece` at the vise `vise`?
     pub(super) fn holds(&self, vise: &str, piece: &str) -> bool {
-        self.says != Says::Unread && self.vise.name == vise && self.piece.name == piece
+        matches!(self.says, Says::Deep(_) | Says::InSteel) && self.vise.name == vise && self.piece.name == piece
     }
 }
 
@@ -134,10 +136,10 @@ pub(super) fn found(world: &World, declared: Option<&str>) -> Vec<InBed> {
     let mut all = Vec::new();
     for vise in &vises {
         for piece in &pieces {
-            let Some(deep) = depth(&vise.p, &vise.at, &piece.facets, &piece.at) else { continue };
+            let deep = depth(&vise.p, &vise.at, &piece.facets, &piece.at);
             let says = match &vise.steel {
-                None => Some(Says::Deep(deep)),
-                Some(steel) => in_steel(steel, piece),
+                None => deep.map(Says::Deep),
+                Some(steel) => in_steel(steel, piece, deep.is_some()),
             };
             all.extend(says.map(|says| InBed { vise: vise.clone(), piece: piece.clone(), says }));
         }
@@ -145,13 +147,14 @@ pub(super) fn found(world: &World, declared: Option<&str>) -> Vec<InBed> {
     all
 }
 
-/// Is `piece` in `steel`, the real shape of a vise? `None` where the two are clear.
-fn in_steel(steel: &[Triangle], piece: &Piece) -> Option<Says> {
+/// Is `piece` in `steel`, the real shape of a vise? `None` where the two are clear. `in_the_bed`:
+/// is it in the bed that the old sizes of the vise make?
+fn in_steel(steel: &[Triangle], piece: &Piece, in_the_bed: bool) -> Option<Says> {
     let body: Vec<Triangle> = piece.facets.iter().map(|t| place(*t, piece.at)).collect();
     let (body, steel) = (Solid::new(&body), Solid::new(steel));
     if body.clash(&steel, TOL).is_some() {
         // A soft jaw stands against a jaw that nobody knows the place of.
-        return Some(if piece.noun == "soft jaw" { Says::Unread } else { Says::InSteel });
+        return Some(if in_the_bed && piece.noun != "soft jaw" { Says::InSteel } else { Says::Drawn });
     }
     body.unread(&steel, TOL).then_some(Says::Unread)
 }
@@ -176,7 +179,11 @@ pub(super) fn judge(found: &[InBed], told: &[(String, String)], (setup, from): (
                 say(out, on, format!("{named} in the steel of the vise, which has an imported shape"), &advice, |_| true);
             }
             // `seat_check_in_a_jaw` says it of a block and of a pair.
-            Says::Unread if ["block", "parallels"].contains(&piece.noun) => {}
+            Says::Drawn | Says::Unread if ["block", "parallels"].contains(&piece.noun) => {}
+            Says::Drawn => {
+                let what = format!("it is drawn in the steel of the vise '{}', which has an imported shape: compare the two with the machine", vise.name);
+                out.push(finding(&piece.name, setup, from, Level::Unchecked, NOT_CHECKED, what));
+            }
             Says::Unread => out.push(finding(&piece.name, setup, from, Level::Unchecked, NOT_CHECKED, unchecked(&vise.name, &vise.name))),
         }
     }
