@@ -179,6 +179,7 @@ impl State {
             link_watch: crate::model_link_watch::LinkWatch::default(),
             gen_jobs: crate::gen_worker::GenJobs::default(),
             post_jobs: crate::post_job::PostJobs::default(),
+            sim_door: Default::default(),
             checks_cache: Default::default(),
             stock_ui: StockUi::default(),
             wcs_ui: WcsUi {

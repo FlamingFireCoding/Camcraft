@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use camcraft_app::posting;
+use camcraft_app::sim_launch::Origin;
 
 use crate::state::{PostView, State};
 
@@ -37,6 +38,7 @@ impl State {
             }
             Ok(files) => {
                 let Some(first) = files.into_iter().next() else { return false };
+                let origin = Origin::of_mount(&first.mount);
                 let (path, posted) = (first.path, first.posted);
                 self.post_last_dir = path
                     .parent()
@@ -92,6 +94,7 @@ impl State {
                     not_judged,
                 });
                 self.bind_post_warning();
+                self.bind_simulator(origin);
             }
             // A refused post leaves any previous program (file and viewer)
             // exactly as it was - the gate writes nothing on refusal. The

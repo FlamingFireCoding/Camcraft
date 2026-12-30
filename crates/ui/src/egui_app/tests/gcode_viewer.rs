@@ -9,6 +9,9 @@ use egui_kittest::kittest::NodeT;
 
 #[path = "gcode_viewer_note.rs"]
 mod gcode_viewer_note;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "gcode_viewer_simulate.rs"]
+mod gcode_viewer_simulate;
 
 /// A program whose lines differ a lot in length, plus one comment far
 /// wider than the viewer's default 560 px.

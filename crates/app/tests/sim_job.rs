@@ -33,6 +33,8 @@ use camcraft_sim::sim_bundle::{BundleToolKind, LoadedStock, SimBundle, load_bund
 mod doors;
 #[path = "sim_job/drill.rs"]
 mod drill;
+#[path = "sim_job/launch.rs"]
+mod launch;
 #[path = "sim_job/machine.rs"]
 mod machine;
 #[path = "sim_job/refusals.rs"]

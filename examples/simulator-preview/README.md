@@ -1,4 +1,4 @@
-# Simulator preview: three sample programs
+# Simulator preview: three sample programs and the Simulate button
 
 Three programs to try in the window of the simulator (`camcraft-sim-window`).
 They are our own, written for this preview. They are samples: do not run them on
@@ -57,3 +57,24 @@ NOT JUDGED  entry: lines 22-69: a plunge at an indexed A or with a turn of A, or
 ```
 
 While the part is turned by A the window does not draw the machine, and says so.
+
+## 4. From CamCraft, with the Simulate button
+
+Build the simulator window first, then start CamCraft. The button looks for
+`camcraft-sim-window` in the folder that CamCraft runs from, so both must be
+release builds.
+
+```powershell
+cargo build --release -p camcraft-simview --features window --bin camcraft-sim-window
+cargo run --release -p camcraft-ui
+```
+
+Open a project, for example `examples/guide-3d.camproj`, generate it and press
+"Post". "Simulate" is then in the header of the G-code window. It opens the
+posted program in the simulator, with the stock, the tools and the fixtures of
+the project. It does not pass a machine yet. The "Simulate" button in the ribbon
+is the older playback in the view of CamCraft.
+
+The result is `NOT JUDGED` for most projects that come in this way: without a
+machine and a start position the simulator does not judge the travel limits and
+the first move, and it says so. The checks of the stock and of the holder run.

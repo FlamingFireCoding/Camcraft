@@ -292,6 +292,7 @@ pub mod stock_fit;
 // #1094: the geometry fingerprint a raw-stock-only mark is checked by.
 pub mod stock_print;
 pub mod sim_job;
+pub mod sim_launch; // #2589
 pub mod stock_export;
 // #561: a square stock keeps its allowance round a located part.
 pub mod stock_follow;

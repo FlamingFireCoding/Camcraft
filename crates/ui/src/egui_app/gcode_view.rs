@@ -22,7 +22,10 @@ const TRACE_LIST_W: f32 = 300.0;
 /// from the same engine run, so a highlighted line always highlights
 /// the move that line posts, even if something edits the file after.
 pub(crate) fn gcode_window(ctx: &egui::Context, state: &mut State) {
+    // #2589: answers a press of the Simulate button.
+    super::sim_door::run(ctx, state);
     let warning_current = state.post_warning_current();
+    let simulator = state.post_view.as_ref().is_some_and(|v| v.open).then(|| super::sim_door::offer(state)).flatten();
     let Some(view) = state.post_view.as_mut() else {
         return;
     };
@@ -66,6 +69,7 @@ pub(crate) fn gcode_window(ctx: &egui::Context, state: &mut State) {
             .position(|b| ln >= b.first && ln < b.last.max(b.first + 1))
     };
     let jump = std::cell::Cell::new(None::<usize>);
+    let simulate = std::cell::Cell::new(false);
     super::window_chrome::window(ctx, format!("G-code - {stem}"))
         .id(Id::unique("gcode-viewer"))
         .open(&mut open)
@@ -76,6 +80,9 @@ pub(crate) fn gcode_window(ctx: &egui::Context, state: &mut State) {
                 // explains. Off by default - the plain viewer draws
                 // exactly as it always did.
                 ui.checkbox(trace, "trace");
+                if let Some(missing) = &simulator {
+                    simulate.set(super::sim_door::draw(ui, missing.as_deref()));
+                }
                 // The header's not-judged line: same row as the
                 // checkbox, so a judged program's viewer geometry is
                 // untouched. The word only (#6300): the reason is the
@@ -152,6 +159,10 @@ pub(crate) fn gcode_window(ctx: &egui::Context, state: &mut State) {
         ctx.request_repaint();
     }
     view.open = open;
+    if simulate.get() {
+        state.sim_door.ask();
+        ctx.request_repaint();
+    }
 }
 
 const PENDING_ID: &str = "gcode-click-pending";

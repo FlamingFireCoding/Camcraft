@@ -1524,6 +1524,8 @@ pub struct State {
     pub gen_jobs: crate::gen_worker::GenJobs,
     /// #7054: the post that is checked on a worker (`crate::post_job`).
     pub post_jobs: crate::post_job::PostJobs,
+    /// #2589: the "Simulate" button of a posted program (view state).
+    pub(crate) sim_door: crate::egui_app::sim_door::SimDoor,
     /// #5504: the Issues card's Checks rows, keyed by their inputs.
     pub(crate) checks_cache: crate::egui_app::issues_card::checks_cache::ChecksCache,
     /// Setup pane drafts (ephemeral; see [`StockUi`]).

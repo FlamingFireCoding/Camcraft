@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use camcraft_app::posting;
+use camcraft_app::sim_launch::Origin;
 
 use super::{ErrorScope, PostView, State};
 
@@ -122,6 +123,7 @@ impl State {
                 let warnings: Vec<String> = files.iter().flat_map(|f| f.posted.warnings.iter().cloned()).collect();
                 self.append_post_warnings(warnings.iter().map(String::as_str));
                 if let Some(first) = files.into_iter().next() {
+                    let origin = Origin::of_operation(&self.world, &first.op);
                     let p = first.posted;
                     let not_judged = PostView::header_note(p.not_judged, &p.warnings);
                     self.post_view = Some(PostView {
@@ -135,6 +137,7 @@ impl State {
                         not_judged,
                     });
                     self.bind_post_warning();
+                    self.bind_simulator(origin);
                 }
             }
             Err(err) => {
@@ -160,6 +163,7 @@ impl State {
         let warnings: Vec<String> = files.iter().flat_map(|f| f.posted.warnings.iter().cloned()).collect();
         self.append_post_warnings(warnings.iter().map(String::as_str));
         if let Some(first) = files.into_iter().next() {
+            let origin = Origin::of_mount(&first.mount);
             let p = first.posted;
             let not_judged = PostView::header_note(p.not_judged, &p.warnings);
             self.post_view = Some(PostView {
@@ -173,6 +177,7 @@ impl State {
                 not_judged,
             });
             self.bind_post_warning();
+            self.bind_simulator(origin);
         }
     }
 

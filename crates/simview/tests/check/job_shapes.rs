@@ -6,6 +6,8 @@
 //! Provenance: the jobs of `job.rs`; the cone of a tapered holder and the corner circle of a
 //! bull nose are textbook geometry.
 
+use camcraft_simview::check::args::{parse, Parsed};
+
 use super::job::{analytic, job, run, tool, Job};
 
 #[test]
@@ -39,4 +41,16 @@ fn a_stopped_spindle_is_proved_on_the_flat_bottom_of_a_bull_nose_only() {
     let corner = judged("-44.");
     assert!(corner.contains("NOT JUDGED  spindle: line 6: the spindle is stopped and T1 runs within the stock resolution"), "{corner}");
     assert!(!corner.contains("FAIL        spindle") && !corner.contains("PASS        spindle"), "{corner}");
+}
+
+/// #2589: the arguments that CamCraft's Simulate button gives to the window binary, which
+/// parses them with this parser and no subcommand (`camcraft_app::sim_launch`).
+#[test]
+fn the_command_line_of_the_simulate_button_is_read_whole() {
+    let raw = ["--job", "/tmp/x/job", "--post", "/tmp/x/post/haas.cps", "/tmp/x/nc/op 10.nc"].map(str::to_owned);
+    let Ok(Parsed::Run(a)) = parse(&raw) else { panic!("the button's command line is refused") };
+    assert_eq!((a.job.as_deref(), a.post.as_deref(), a.program.as_str()), (Some("/tmp/x/job"), Some("/tmp/x/post/haas.cps"), "/tmp/x/nc/op 10.nc"));
+    // The word `check` belongs to `camcraft-sim`: here it would be a second program.
+    let with_check: Vec<String> = std::iter::once("check".to_owned()).chain(raw).collect();
+    assert!(parse(&with_check).is_err());
 }

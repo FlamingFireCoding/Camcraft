@@ -199,7 +199,7 @@ pub fn check(
                 },
             };
             let mode = match (mv.kind == MoveKind::Rapid, watch) {
-                (true, _) => ProbeMode::Rapid { end: backs_out(&mv).then_some(shape) },
+                (true, _) => ProbeMode::Rapid { end: (backs_out(&mv) && !program.unknown_start(*line, &mv)).then_some(shape) },
                 (false, true) => ProbeMode::WatchedFeed {
                     core: if tool.ball || shape.point.is_some() { 0.0 } else { r - shape.corner.unwrap_or(0.0) },
                 },
