@@ -46,6 +46,28 @@ fn a_very_rough_side_is_not_two_edges() {
     }
 }
 
+/// The side of a casting with points 25 mm apart that leans the most of 8000: 1.56 degrees.
+#[test]
+fn a_rough_side_that_leans_by_more_than_a_degree_is_not_two_edges() {
+    let near = [0.23, 0.96, 2.67, 1.68, 2.74];
+    let far = [2.0, 0.17, 1.83, 1.99, 1.89];
+    let p = |k: usize, back: f64, way: f64, z: f64| Point3::new(25.0 * k as f64 - 50.0, way * (30.0 - back), z);
+    let mut t = Vec::new();
+    let mut quad = |p: Point3, q: Point3, r: Point3, u: Point3| t.extend([Triangle::new(p, q, r), Triangle::new(p, r, u)]);
+    let a = |k: usize, z: f64| p(k, near[k], -1.0, z);
+    let b = |k: usize, z: f64| p(k, far[k], 1.0, z);
+    for k in 0..4 {
+        quad(a(k, 0.0), a(k + 1, 0.0), a(k + 1, 50.0), a(k, 50.0));
+        quad(b(k + 1, 0.0), b(k, 0.0), b(k, 50.0), b(k + 1, 50.0));
+        quad(b(k, 0.0), b(k + 1, 0.0), a(k + 1, 0.0), a(k, 0.0));
+        quad(a(k, 50.0), a(k + 1, 50.0), b(k + 1, 50.0), b(k, 50.0));
+    }
+    quad(b(0, 0.0), a(0, 0.0), a(0, 50.0), b(0, 50.0));
+    quad(a(4, 0.0), b(4, 0.0), b(4, 50.0), a(4, 50.0));
+    let all = holds(&body_in_a_vise(Mesh::from_facets(t)).0);
+    assert!(all.is_empty(), "{all:?}");
+}
+
 /// The turn that the words give, its number and its way, brings the block to a flat face.
 #[test]
 fn the_turn_in_the_words_helps() {
