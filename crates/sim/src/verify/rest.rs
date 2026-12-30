@@ -80,6 +80,10 @@ pub(super) struct Rest<'c, 'a> {
     overhead_cache: RefCell<HashMap<u64, Option<Rc<Region>>>>,
     /// The active cutter profile for lowering cut columns (#9658).
     cutter: super::Cutter,
+    /// How high that cutter stands over its tip at its rim.
+    pub(super) max_lift: f64,
+    /// For each move: the height of its cut on a slope is known ([`Cut::sure`]).
+    upright: Vec<bool>,
 }
 
 impl<'c, 'a> Rest<'c, 'a> {
@@ -92,12 +96,18 @@ impl<'c, 'a> Rest<'c, 'a> {
         // #1444: an undercut head cuts under a roof - no column is cleared.
         let clears = cx.mode != super::types::Mode::Undercut;
         let cutter = super::Cutter::judged(cx.tool, cx.cutter);
+        // #9658: a slope is read at its own height only where the shape of the cut is known.
+        let tip = |c: &super::Cutter| (c.corner_r, c.tip_angle, c.outline, c.undercut, c.pilot);
+        let stated = cx.cutter.is_some_and(|c| tip(&c) == tip(&cutter));
+        let upright: Vec<bool> = super::midpose::poses(path).into_iter().map(|p| stated && !super::rapids_posed::leaning(p)).collect();
+        let sure = |i: usize| upright.get(i).is_some_and(|u| *u);
         let mut cut: Vec<Cut> = path
             .moves
             .iter()
             .enumerate()
             .filter(|(_, m)| clears && m.kind != MoveKind::Rapid)
-            .flat_map(|(i, m)| move_cuts(m, chord_tol, i))
+            .flat_map(|(i, m)| move_cuts(m, chord_tol, i).into_iter().map(move |c| (i, c)))
+            .map(|(i, c)| Cut { sure: sure(i), ..c })
             .collect();
         cut.sort_by(|a, b| a.z_min().total_cmp(&b.z_min()));
         let index = CutIndex::new(&cut, cx.tool.radius + 1e-9);
@@ -123,7 +133,9 @@ impl<'c, 'a> Rest<'c, 'a> {
             overhead_cache: RefCell::new(HashMap::new()),
             failed_slice: Cell::new(None),
             law_failed: Cell::new(false),
+            max_lift: cutter.lift_at(cx.tool.radius),
             cutter,
+            upright,
         }
     }
 
@@ -281,16 +293,16 @@ impl<'c, 'a> Rest<'c, 'a> {
         // The walk is tip-z ascending and `lift_at >= 0`, so once `c.z_min() >= best`
         // no later chord can lower the column further.
         let mut best = top;
-        for c in self.open_cuts(q) {
+        let from = self.island_threshold(q);
+        for c in self.open_cuts(q, from) {
             if c.z_min() >= best {
                 break;
             }
             if c.move_idx < upto
-                && let Some((z, z_cleared)) = self.cleared_z(c, q)
-                && z_cleared < best
-                && !self.cx.model.is_some_and(|f| self.island_holds(f, z, q, c.move_idx))
+                && let Some(z) = self.left(c, q).filter(|z| *z < best)
+                && let Some(z) = self.opened(c, q, z, from)
             {
-                best = z_cleared;
+                best = best.min(z);
             }
         }
         best
@@ -307,11 +319,11 @@ impl<'c, 'a> Rest<'c, 'a> {
     pub(super) fn less_partial(&self, q: Point2, before: f64, partial: Option<&[Cut]>) -> f64 {
         let mut acc = before;
         for c in partial.unwrap_or_default() {
-            if let Some((z, z_cleared)) = self.cleared_z(c, q)
-                && z_cleared < acc
-                && !self.cx.model.is_some_and(|f| self.island_holds(f, z, q, c.move_idx))
+            let c = Cut { sure: self.upright.get(c.move_idx).is_some_and(|u| *u), ..*c };
+            if let Some(z) = self.left(&c, q).filter(|z| *z < acc)
+                && let Some(z) = self.opened(&c, q, z, 0)
             {
-                acc = z_cleared;
+                acc = acc.min(z);
             }
         }
         acc
@@ -323,20 +335,21 @@ impl<'c, 'a> Rest<'c, 'a> {
     /// decreasing cleared Z so [`Steps::before`] agrees with
     /// [`Self::surface_before`] for every `upto`.
     pub(super) fn surface_steps(&self, q: Point2) -> Steps {
-        let mut hits: Vec<(usize, f64, f64)> = self
-            .open_cuts(q)
-            .filter_map(|c| self.cleared_z(c, q).map(|(z, z_cleared)| (c.move_idx, z_cleared, z)))
-            .collect();
+        let from = self.island_threshold(q);
+        let mut hits: Vec<(usize, f64, &Cut)> =
+            self.open_cuts(q, from).filter_map(|c| self.left(c, q).map(|z| (c.move_idx, z, c))).collect();
         if hits.is_empty() {
             return Steps { steps: Vec::new(), top: self.cx.stock_top_z };
         }
         hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
         let mut steps: Vec<(usize, f64)> = Vec::new();
         let mut min_z = self.cx.stock_top_z;
-        for (m, z_cleared, z) in hits {
-            if z_cleared < min_z && !self.cx.model.is_some_and(|f| self.island_holds(f, z, q, m)) {
-                steps.push((m, z_cleared));
-                min_z = z_cleared;
+        for (m, z, c) in hits {
+            if z < min_z
+                && let Some(z) = self.opened(c, q, z, from).filter(|z| *z < min_z)
+            {
+                steps.push((m, z));
+                min_z = z;
             }
         }
         Steps { steps, top: self.cx.stock_top_z }
@@ -350,16 +363,20 @@ impl<'c, 'a> Rest<'c, 'a> {
 
     pub(super) fn near_capsule(&self, a: Point2, b: Point2, d: f64) -> Vec<usize> { self.index.near_capsule(a, b, d) }
 
-    /// Tip height and cutter-profile cleared Z at `q` when `c` reaches `q`.
-    fn cleared_z(&self, c: &Cut, q: Point2) -> Option<(f64, f64)> {
-        c.cleared_z(q, self.cx.tool.radius, &self.cutter)
+    /// How high `c` leaves the stock at `q` when it reaches `q`, the part not asked.
+    fn left(&self, c: &Cut, q: Point2) -> Option<f64> {
+        c.left_at(q, self.cx.tool.radius, &self.cutter)
     }
 
-    /// Cleared surface Z at column `q` (`tip Z + cutter.lift_at(dist)`) when
-    /// chord `c` covers `q` within the tool radius and is not blocked by an
-    /// island on its own plane.
+    /// The height to which `c` cleared the column of `q`: it reaches `q`, and the
+    /// part leaves the column open there ([`Self::opened`]).
     pub(super) fn clears_at(&self, c: &Cut, q: Point2) -> Option<f64> {
-        let (z, z_cleared) = self.cleared_z(c, q)?;
-        (!self.cx.model.is_some_and(|f| self.island_holds(f, z, q, c.move_idx))).then_some(z_cleared)
+        self.opened(c, q, self.left(c, q)?, 0)
+    }
+
+    /// [`Self::clears_at`] with the tip of a slope at its high end, and no cut under
+    /// the plane `from` ([`Self::island_threshold`]).
+    pub(super) fn clears_high(&self, c: &Cut, q: Point2, from: usize) -> Option<f64> {
+        self.opened(c, q, self.left(&Cut { za: c.z_max(), zb: c.z_max(), ..*c }, q)?, from)
     }
 }

@@ -41,6 +41,9 @@ impl Steps {
 }
 
 /// A cutting chord: its XY ends, tip heights at those ends, and move index.
+/// `sure` says that the height of the cutter over a point of a slope is known: the
+/// tool stands upright and its tip is stated. Where it is not, the cut leaves
+/// nothing lower than its higher end, as each slope was read before #9658.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Cut {
     pub(super) a: Point2,
@@ -48,15 +51,16 @@ pub(super) struct Cut {
     pub(super) za: f64,
     pub(super) zb: f64,
     pub(super) move_idx: usize,
+    pub(super) sure: bool,
 }
 
 impl Cut {
     pub(super) fn flat(a: Point2, b: Point2, z: f64, move_idx: usize) -> Self {
-        Self { a, b, za: z, zb: z, move_idx }
+        Self { a, b, za: z, zb: z, move_idx, sure: true }
     }
 
     pub(super) fn sloped(a: Point2, b: Point2, za: f64, zb: f64, move_idx: usize) -> Self {
-        Self { a, b, za, zb, move_idx }
+        Self { a, b, za, zb, move_idx, sure: true }
     }
 
     pub(super) fn z_min(&self) -> f64 {
@@ -81,32 +85,39 @@ impl Cut {
         self.za + t * (self.zb - self.za)
     }
 
-    /// Upper bound on `z_at(q)` for every `q` within `hd` of `p`.
-    pub(super) fn z_hi_within(&self, p: Point2, hd: f64) -> f64 {
+    /// The height that the cut leaves with its tip at `z` and its cutter `lift` over the tip.
+    pub(super) fn leaves(&self, z: f64, lift: f64) -> f64 {
+        if self.sure { z + lift } else { (z + lift).max(self.z_max()) }
+    }
+
+    /// The bounds of `z_at(q)` for every `q` within `hd` of `p`, the lower one first.
+    pub(super) fn z_within(&self, p: Point2, hd: f64) -> (f64, f64) {
         if self.za == self.zb {
-            return self.za;
+            return (self.za, self.za);
         }
         let (abx, aby) = (self.b.x - self.a.x, self.b.y - self.a.y);
         let len2 = abx * abx + aby * aby;
-        if len2 <= 0.0 || !hd.is_finite() {
-            return self.z_max();
+        if len2 <= 0.0 {
+            return (self.z_max(), self.z_max());
+        }
+        if !hd.is_finite() {
+            return (self.z_min(), self.z_max());
         }
         let tp = ((p.x - self.a.x) * abx + (p.y - self.a.y) * aby) / len2;
         let dt = hd.max(0.0) / len2.sqrt();
         let z0 = self.za + (tp - dt).clamp(0.0, 1.0) * (self.zb - self.za);
         let z1 = self.za + (tp + dt).clamp(0.0, 1.0) * (self.zb - self.za);
-        z0.max(z1)
+        (z0.min(z1), z0.max(z1))
     }
 
-    /// Tip height and cutter-profile cleared Z at `q` when within `r` of this chord.
-    pub(super) fn cleared_z(&self, q: Point2, r: f64, cutter: &super::Cutter) -> Option<(f64, f64)> {
+    /// How high this chord leaves the stock at `q`, when `q` is within `r` of it.
+    pub(super) fn left_at(&self, q: Point2, r: f64, cutter: &super::Cutter) -> Option<f64> {
         let r2 = (r + 1e-9) * (r + 1e-9);
         let d2 = dist2_seg(q, self.a, self.b);
         if d2 > r2 {
             return None;
         }
-        let z = self.z_at(q);
-        Some((z, z + cutter.lift_at(d2.sqrt().min(r))))
+        Some(self.leaves(self.z_at(q), cutter.lift_at(d2.sqrt().min(r))))
     }
 }
 

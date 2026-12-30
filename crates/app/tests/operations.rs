@@ -165,6 +165,9 @@ mod face_flat_rest;
 // #5617: 3D Finish envelope hidden-rest check against the setup stock solid.
 #[path = "operations/finish_hidden_rest.rs"]
 mod finish_hidden_rest;
+// #9658: a ball on a slope with its retract height under the stock top.
+#[path = "operations/finish_low_retract.rs"]
+mod finish_low_retract;
 // A ball's 3D Finish over a closed cross bore: the stock in the bore is beyond its reach.
 #[path = "operations/finish_cross_bore.rs"]
 mod finish_cross_bore;

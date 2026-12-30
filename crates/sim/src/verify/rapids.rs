@@ -48,8 +48,9 @@
 //! thinned to fit - it fails closed and is convicted, a refusal with a
 //! name rather than a silent pass.
 //!
-//! Refined (#9318): a rapid that this march passes is read once more by
-//! [`super::rapids_capsule`], which finds a core thinner than a ring spacing.
+//! Refined (#9318, #9658): a rapid that this march passes, sideways or straight
+//! down, is read once more by [`super::rapids_capsule`], which finds a core thinner
+//! than a ring spacing.
 //!
 //! A round stock (#9289): its mesh stands inside the true circle at the
 //! middle of each side, so a sample there is in stock too
@@ -66,10 +67,15 @@
 //! A cut leaves the stock as its cutter stood there (#9658), so a round end that
 //! goes back through its own slot stands on the stock at each sample, and under it
 //! at the lift of the ring before. Where a cut lowered the column of a sample, the
-//! reading above thus counts only when the cutter is in the stock at one of three
-//! points of the band, each at its own lift: the sample, the middle of the band,
-//! and the first point of the stock when the band begins off it. A column that no
-//! cut lowered, and a cutter with no lift in the band, keep the reading above.
+//! reading above is thus read again, at points of the band that each have their own
+//! lift: the sample, the middle of the band, and the first point of the stock when
+//! the band begins off it. These points alone prove no band clear: a wall that an
+//! earlier level left can stand between two of them. So a finding is taken back only
+//! where a second read has no such gap. Over the outline of the stock and past it
+//! that is the capsule read behind the march, which a rapid straight down gets too.
+//! A round stock and a bar have none, so there [`BAND`] points of the band are read.
+//! A column that no cut lowered, a cutter with no lift in the band, a rapid that
+//! leans and one near the cut of a tool that leans keep the reading above.
 //!
 //! The outline is joined from slices, and the widest line of a stock that leans
 //! or lies can be between two of them (#9360). Where the outline has no stock,
@@ -88,6 +94,7 @@ use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::Point2;
+use std::cell::OnceCell;
 
 /// (d) Rapids: lateral travel inside stock - under the clearance plane
 /// or at it (issue #2121: the plane itself may be set inside the stock,
@@ -149,6 +156,16 @@ pub(super) fn rapids_in_stock(
                 continue;
             }
             let (a, b) = (xy(&m.from), xy(&m.to));
+            let pose = poses.get(i).copied().unwrap_or((m.axis, m.axis));
+            let leans = rapids_posed::leaning(pose);
+            // The second reading of a sample is for an upright rapid over cuts whose shape is known.
+            let known = OnceCell::new();
+            let known = || {
+                *known.get_or_init(|| {
+                    let near = rest.near_capsule(a, b, cx.tool.radius);
+                    !leans && near.iter().filter_map(|&k| rest.cut().get(k)).all(|c| c.sure || c.move_idx >= i)
+                })
+            };
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             // #904: the footprint gives a coarse model's excess back.
             let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
@@ -168,7 +185,7 @@ pub(super) fn rapids_in_stock(
                 }
                 let own = (q.x - c.x).hypot(q.y - c.y).min(d);
                 let top = bar.and_then(|b| b.top_at(q)).unwrap_or(cx.stock_top_z);
-                if cutter.lift_at(own) <= cutter.lift_at(rho) || rest.surface_under(q, i, top) >= top {
+                if cutter.lift_at(own) <= cutter.lift_at(rho) || rest.surface_under(q, i, top) >= top || !known() {
                     return true;
                 }
                 let at = |r: f64| Point2::new(c.x + (q.x - c.x) * (r / own), c.y + (q.y - c.y) * (r / own));
@@ -183,7 +200,8 @@ pub(super) fn rapids_in_stock(
                     }
                     in_it(wall)
                 };
-                in_it(own) || in_it(0.5 * (rho + own)) || (stock(own) && !stock(rho) && first())
+                let steps = if bar.is_some() || round.is_some() { BAND } else { 2 };
+                (1..=steps).any(|k| in_it(rho + (own - rho) * k as f64 / steps as f64)) || (stock(own) && !stock(rho) && first())
             };
             if dx * dx + dy * dy <= cx.z_tol * cx.z_tol {
                 // Issue #96: do not judge an upward retract by a stock
@@ -194,8 +212,11 @@ pub(super) fn rapids_in_stock(
                 // rapid in stock. A peck's re-entry stays above its
                 // own earlier plunge, so it is acquitted by the cuts.
                 let down = m.to.z < m.from.z - cx.z_tol;
+                // #9658: the samples have gaps, so the disc is read as a sideways rapid is,
+                // with the tolerance in Z of the samples. That read is of an upright tool.
                 let bad = down
                     && (samples(a).any(|s| hit(a, s, m.to.z, m.from.z, cx.z_tol))
+                        || (!leans && super::rapids_capsule::uncut_in_capsule(rest, cutter, a, a, m.to.z + cx.z_tol, d, i))
                         || (!crate::stop::cut_short()
                             && sliced
                                 .as_ref()
@@ -244,8 +265,7 @@ pub(super) fn rapids_in_stock(
             if !bad {
                 continue;
             }
-            let pose = poses.get(i).copied().unwrap_or((m.axis, m.axis));
-            if rapids_posed::leaning(pose) && !rapids_posed::in_rest(m, i, pose, cx, rest, cutter, &mut part) {
+            if leans && !rapids_posed::in_rest(m, i, pose, cx, rest, cutter, &mut part) {
                 continue; // the solid reading cleared what the column misread
             }
             if rest.law_failed() {
@@ -255,6 +275,9 @@ pub(super) fn rapids_in_stock(
         }
     }
 }
+
+/// The points of a band that are read again where no capsule read stands behind the march.
+const BAND: usize = 32;
 
 /// The halvings that find the first point of the stock between two rings.
 const WALL_STEPS: usize = 24;

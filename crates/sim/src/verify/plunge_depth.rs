@@ -29,7 +29,11 @@
 //! The disc is [`super::rapids::footprint`]'s rings, judged as law (d)
 //! judges a dive: each sample at the height the tool's own profile
 //! stands at its radius ([`Cutter::lift_at`]), so a ball or a point
-//! whose lifted rim clears the floor is air there. One finding per
+//! whose lifted rim clears the floor is air there. A sample that no cut
+//! lowered is read at the lift of the ring inward, as law (d) reads it: the
+//! stock can begin anywhere in the band. Where a cut lowered it, the floor
+//! rises toward the rim as the tool does (#9658), so the band is read at
+//! [`BAND`] points, each at its own lift, and the deepest counts. One finding per
 //! move, at the worst convicting sample. A reading that cannot be
 //! compared - a non-finite limit, a NaN bite - convicts: the
 //! `partial_cmp` form of `!(depth <= limit + z_tol)` reads NaN as no
@@ -46,6 +50,10 @@ use super::rest::Rest;
 use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{MoveKind, Toolpath};
+use crate::geo2d::Point2;
+
+/// The points of a band between two rings that are read where a cut lowered the stock.
+const BAND: usize = 8;
 
 /// (d3) Feed plunge depth (#3679): every non-rapid axial descent whose
 /// disc meets stock that the cuts before it did not clear below one
@@ -90,11 +98,22 @@ pub(super) fn plunge_depth(
         // form: a non-finite stepdown or a NaN bite is no acquittal -
         // the dive is named, never passed.
         let mut worst: Option<f64> = None;
-        for (q, rho, _) in footprint_bands(b, d) {
+        for (q, rho, inner) in footprint_bands(b, d) {
             if !rest.in_stock(q) {
                 continue;
             }
-            let depth = m.from.z.min(rest.surface_before(q, i)) - (m.to.z + cutter.lift_at(rho));
+            let floor = rest.surface_before(q, i);
+            let bite = |floor: f64, r: f64| m.from.z.min(floor) - (m.to.z + cutter.lift_at(r));
+            let depth = if floor < cx.stock_top_z && rho > inner {
+                let at = |r: f64| Point2::new(b.x + (q.x - b.x) * (r / rho), b.y + (q.y - b.y) * (r / rho));
+                (0..BAND)
+                    .map(|k| inner + (rho - inner) * k as f64 / BAND as f64)
+                    .filter(|r| rest.in_stock(at(*r)))
+                    .map(|r| bite(rest.surface_before(at(r), i), r))
+                    .fold(bite(floor, rho), f64::max)
+            } else {
+                bite(floor, inner)
+            };
             if depth.partial_cmp(&(limit + cx.z_tol)).is_none_or(|o| o.is_gt()) {
                 worst = Some(match worst {
                     // The deepest convicting sample is the named one;

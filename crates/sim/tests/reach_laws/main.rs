@@ -3,6 +3,7 @@
 //! module keeps its own provenance and Gate map.
 
 mod axis_door;
+mod beside_a_cut;
 mod leaning_holder;
 mod engrave_in_stock;
 mod envelope_lateral_rapid;
@@ -21,6 +22,7 @@ mod overhang_laws;
 mod plunge_depth;
 mod posed_rapids;
 mod radial_rapids;
+mod rapid_field;
 mod ramp_descents;
 mod ramp_limit;
 mod ramp_rest;

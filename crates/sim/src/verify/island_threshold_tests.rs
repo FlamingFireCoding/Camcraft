@@ -135,13 +135,14 @@ fn a_plunge_and_a_slope_do_not_hide_the_planes_between_their_ends() {
     for ix in 0..36 {
         for iy in 0..36 {
             let q = Point2::new(-3.13 + 2.97 * f64::from(ix), -3.29 + 2.99 * f64::from(iy));
-            let part = with.part_up_to(q);
+            let part = with.part_under(with.island_threshold(q));
             // The deeper ends are at Z -1, in the plate: a point over it has at least that plane.
-            assert_eq!(part.max(-1.0), plain.part_up_to(q).max(-1.0), "{q:?}");
+            assert_eq!(part.max(-1.0), plain.part_under(plain.island_threshold(q)).max(-1.0), "{q:?}");
             for rest in [&plain, &with] {
-                let part = rest.part_up_to(q);
-                let from = rest.first_over(part);
-                let open = rest.cut().iter().enumerate().find(|(k, c)| (*k < from || c.z_max() <= part) && !rest.island_holds(&model, c.z_max(), q, c.move_idx));
+                let from = rest.island_threshold(q);
+                let part = rest.part_under(from);
+                let first = rest.first_open(from);
+                let open = rest.cut().iter().enumerate().find(|(k, c)| (*k < first || c.z_max() <= part) && !rest.island_holds(&model, c.z_max(), q, c.move_idx));
                 assert!(open.is_none(), "{q:?}: {open:?} is left out");
             }
         }

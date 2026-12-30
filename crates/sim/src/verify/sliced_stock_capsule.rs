@@ -24,7 +24,7 @@
 
 use std::collections::HashMap;
 
-use super::super::cut_read::{CutRead, Over};
+use super::super::cut_read::{Beside, CutRead, Over};
 use super::super::laws::dist2_seg;
 use super::super::probe::Cutter;
 use super::super::rapids_capsule::{
@@ -196,7 +196,7 @@ impl SlicedStock<'_> {
             let d2 = dist2_seg(c, a, b);
             if d2 <= d2_max && !rest.in_stock(c) {
                 let tip = low + cutter.lift_at(d2.sqrt());
-                let top = read.column(rest, local.iter().filter_map(|&k| cuts.get(k)), (c, 0.0), top_z, r2);
+                let top = read.column(rest, local.iter().filter_map(|&k| cuts.get(k)), (c, 0.0), top_z, r2, 0);
                 if rest.law_failed() {
                     return false;
                 }
@@ -268,7 +268,7 @@ impl SlicedStock<'_> {
 
             if d_seg <= d && !in_stock {
                 let tip = low + cutter.lift_at(d_seg);
-                let top = read.column(rest, chords.iter().filter_map(|&k| cuts.get(k)), (p, 0.0), top_z, r2);
+                let top = read.column(rest, chords.iter().filter_map(|&k| cuts.get(k)), (p, 0.0), top_z, r2, 0);
                 if rest.law_failed() {
                     return false;
                 }
@@ -277,11 +277,10 @@ impl SlicedStock<'_> {
                 }
             }
 
-            let at = Over { p, hd, low, min_tip };
-            let whole = if r > hd { read.highest(&chords, &at, (r - hd) * (r - hd)) } else { None };
-            let max_rho = (d_seg + hd).min(d) + (r - d);
-            let cover = whole.or_else(|| read.along_cut(&chords, &at, piece_near(a, b, p, hd), r - d, max_rho));
-            let covered = cover.is_some_and(|c| clear_of_island(rest, c, p, hd, cap_box, &mut islands));
+            let at = Over { p, hd, low, min_tip, slack };
+            let beside = Beside { piece: piece_near(a, b, p, hd), margin: r - d, max_rho: (d_seg + hd).min(d) + (r - d) };
+            let cover = read.cover(&chords, &at, &beside, cx.model.is_some());
+            let covered = cover.is_some_and(|z| clear_of_island(rest, z, p, hd, cap_box, &mut islands));
             if rest.law_failed() {
                 return false;
             }

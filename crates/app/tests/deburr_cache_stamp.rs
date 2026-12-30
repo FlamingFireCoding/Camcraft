@@ -24,7 +24,7 @@ const LEGACY_SELECTED_STAMP: u64 = 10_384_171_768_072_239_596;
 // the #5781 bump (3 -> 4), and at the #5640 bump (4 -> 5), and at the
 // #6048 bump (5 -> 6), and at the #6138 bump (6 -> 7), and at the #6555 bump (7 -> 8),
 // and at the #9318 scoped salt, and at the #9658 scoped salt.
-const LEGACY_AUTOMATIC_STAMP: u64 = 14_697_852_621_613_447_725;
+const LEGACY_AUTOMATIC_STAMP: u64 = 1_699_870_685_334_952_536;
 
 fn generated(selected: bool, excluded: bool) -> (World, History) {
     let world = camcraft_app::world::new_world();

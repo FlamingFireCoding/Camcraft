@@ -28,17 +28,16 @@ fn at(x: f64, y: f64) -> Point2 {
 fn over(cutter: &Cutter, (a, b): (Point2, Point2), p: Point2, half: f64, low: f64) -> Over {
     let hd = half * std::f64::consts::SQRT_2;
     let min_rho = (dist2_seg(p, a, b).sqrt() - hd).max(0.0);
-    Over { p, hd, low, min_tip: low + cutter.lift_at(min_rho) }
+    Over { p, hd, low, min_tip: low + cutter.lift_at(min_rho), slack: 0.01 }
 }
 
-/// Whether one of the two reads drops the square.
+/// Whether the read drops the square.
 fn dropped(read: &CutRead, (a, b): (Point2, Point2), sq: &Over) -> bool {
     let chords: Vec<usize> = (0..read.cuts.len()).collect();
     let r = R + 0.01;
-    let whole = (r > sq.hd).then(|| read.highest(&chords, sq, (r - sq.hd) * (r - sq.hd))).flatten();
     let max_rho = (dist2_seg(sq.p, a, b).sqrt() + sq.hd).min(D) + (r - D);
     let piece = super::super::rapids_capsule::piece_near(a, b, sq.p, sq.hd);
-    whole.or_else(|| read.along_cut(&chords, sq, piece, r - D, max_rho)).is_some()
+    read.cover(&chords, sq, &Beside { piece, margin: r - D, max_rho }, false).is_some()
 }
 
 #[test]
@@ -109,7 +108,7 @@ fn a_column_with_a_round_reads_the_farthest_point_of_it() {
     let round = 0.25;
     let column = |cutter: &Cutter, y: f64| {
         let read = CutRead { cuts: &cut, cutter, radius: R, wider: 0.0 };
-        read.column(&rest, cut.iter(), (at(0.0, y), round), 9.0, (R - round) * (R - round))
+        read.column(&rest, cut.iter(), (at(0.0, y), round), 9.0, (R - round) * (R - round), 0)
     };
     for (name, cutter) in &cutters() {
         for y in [0.0, 1.0, -2.5] {

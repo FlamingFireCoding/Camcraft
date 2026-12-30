@@ -22,7 +22,7 @@
 //! cut, so a square over the rim of the rapid is inside a cut as a whole only
 //! when it is almost the smallest one. But only its part inside the capsule
 //! counts: a cut whose centre line runs along that piece of the rapid clears it
-//! ([`CutRead::along_cut`]). A rapid back through its own slot thus needs few squares.
+//! ([`CutRead::cover`]). A rapid back through its own slot thus needs few squares.
 //!
 //! Bounded: a rapid that needs more than [`max_squares`] squares fails closed
 //! and is convicted, as one with too many stations is. A seam between two
@@ -37,10 +37,10 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::cut_read::{CutRead, Over};
+use super::cut_read::{Beside, CutRead, Over};
 use super::laws::{dist2_seg, dist2_segs};
 use super::probe::Cutter;
-use super::rest::{Cut, Rest};
+use super::rest::Rest;
 use super::slice_index::IndexedSlice;
 
 use crate::geo2d::{Point2, Region};
@@ -181,9 +181,7 @@ pub(super) fn uncut_in_capsule(
         if d_seg <= d && in_stock {
             let tip = low + cutter.lift_at(d_seg);
             if tip < cx.stock_top_z {
-                let cleared = read
-                    .highest(&chords, &Over { p, hd: 0.0, low, min_tip: tip }, r2)
-                    .is_some_and(|c| cx.model.is_none_or(|f| !rest.island_holds(f, c.z_at(p), p, c.move_idx)));
+                let cleared = read.clears_point(rest, &chords, p, tip, r2);
                 if rest.law_failed() {
                     return false;
                 }
@@ -201,11 +199,10 @@ pub(super) fn uncut_in_capsule(
         if min_tip >= cx.stock_top_z {
             continue;
         }
-        let at = Over { p, hd, low, min_tip };
-        let whole = if r > hd { read.highest(&chords, &at, (r - hd) * (r - hd)) } else { None };
-        let max_rho = (d_seg + hd).min(d) + (r - d);
-        let cover = whole.or_else(|| read.along_cut(&chords, &at, piece_near(a, b, p, hd), r - d, max_rho));
-        let covered = cover.is_some_and(|c| clear_of_island(rest, c, p, hd, cap_box, &mut islands));
+        let at = Over { p, hd, low, min_tip, slack };
+        let beside = Beside { piece: piece_near(a, b, p, hd), margin: r - d, max_rho: (d_seg + hd).min(d) + (r - d) };
+        let cover = read.cover(&chords, &at, &beside, cx.model.is_some());
+        let covered = cover.is_some_and(|z| clear_of_island(rest, z, p, hd, cap_box, &mut islands));
         if rest.law_failed() {
             return false;
         }
@@ -274,10 +271,11 @@ pub(super) fn piece_near(a: Point2, b: Point2, p: Point2, hd: f64) -> (Point2, P
     (on((s - hd).max(0.0)), on((s + hd).min(len)))
 }
 
-/// True when no part island at the lowest tip of `c` intersects the disc of radius `hd` about `p`.
+/// True when no part island at `z` intersects the disc of radius `hd` about `p`. It is read
+/// at the highest plane of the path at or under `z`, where an island is no smaller.
 pub(super) fn clear_of_island(
     rest: &Rest,
-    c: &Cut,
+    z: f64,
     p: Point2,
     hd: f64,
     cap_box: (Point2, Point2),
@@ -286,10 +284,12 @@ pub(super) fn clear_of_island(
     let Some(f) = rest.cx().model else {
         return true;
     };
-    let z_island = c.z_min();
+    let Some((_, (z_island, at))) = rest.plane_under(z) else {
+        return false;
+    };
     let key = z_island.to_bits();
     let entry = islands.entry(key).or_insert_with(|| {
-        let slice = rest.island_slice(f, z_island, c.move_idx)?;
+        let slice = rest.island_slice(f, z_island, at)?;
         let (lo, hi) = cap_box;
         // The root square is never under two smallest squares wide.
         let pad = (hi.x - lo.x).max(hi.y - lo.y).max(8.0 * MIN_HALF);

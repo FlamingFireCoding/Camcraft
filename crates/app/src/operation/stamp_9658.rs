@@ -1,9 +1,11 @@
 //! The scoped salt of #9658. Cut columns in `Rest::clears_at` and
 //! `rapids_capsule` now lift by the cutter profile at the column's radial
 //! offset instead of clearing the full tool radius at tip height. A cache made
-//! before with a non-flat cutter tip under the stock top can hold a rapid
-//! through an uncut peak with a clean verdict, so it reads `Stale` once and
-//! cannot post before regeneration. Flat end mills, undercut and rotary/radial/
+//! before under the stock top can hold a rapid through an uncut peak with a
+//! clean verdict, so it reads `Stale` once and cannot post before regeneration.
+//! A flat end mill is no exception: a rapid straight down is now read over its
+//! whole disc and not at its samples alone, so a thin rib or an edge between two
+//! of them can hold a program that had a clean verdict. Undercut and rotary/radial/
 //! lathe modes, own-law operations, and operations entirely at or above the
 //! stock top keep their stamp.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9318
@@ -14,7 +16,6 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::World;
 
 use super::{OpParams, SrcRef};
-use crate::model;
 use crate::verify::Mode;
 
 /// The kinds that `generate` judges by a law of their own.
@@ -33,19 +34,10 @@ fn own_law(params: &OpParams) -> bool {
 }
 
 /// Whether this op's rapid/rest verdict can change under #9658.
-fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
+fn applies(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
     if matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve)
         || own_law(params)
     {
-        return false;
-    }
-    let has_tip_lift = model::find_by_name(world, tool_name)
-        .and_then(|e| model::tool_of(world, &e))
-        .is_none_or(|t| {
-            let c = crate::verify::Cutter::of(&t);
-            c.tip_height() > 0.0 || c.pilot_band() > 0.0
-        });
-    if !has_tip_lift {
         return false;
     }
     let excess = super::material::judged_excess(world, setup, src).max(0.0);
@@ -55,14 +47,13 @@ fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, pa
 /// Write the #9658 salt into `h` where [`applies`] holds.
 pub(in crate::operation) fn write(
     world: &World,
-    tool_name: &str,
     setup: Option<&str>,
     src: &SrcRef,
     params: &OpParams,
     h: &mut std::hash::DefaultHasher,
 ) {
-    if !skip_salt() && applies(world, tool_name, setup, src, params) {
-        h.write(b"cutter-profile-cut-column-9658");
+    if !skip_salt() && applies(world, setup, src, params) {
+        h.write(b"cut-column-and-dive-disc-9658");
     }
 }
 
@@ -85,6 +76,7 @@ const fn skip_salt() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model;
     use crate::commands::{AddTool, CreateOperation, GenerateOperation, History, SetStock};
     use crate::operation::{Height, OpStatus, OpType, current_stamp, seed_params, status_of};
     use crate::schema::Location;
@@ -120,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn only_non_flat_cutters_under_stock_top_move_their_stamp() {
+    fn each_cutter_under_the_stock_top_moves_its_stamp() {
         let w = world(&mut History::default());
         let p = circular(7.0, 4.0, 7.2);
         let bull_now = current_stamp(&w, "BULL5", &SrcRef::Stock, &p, "C1", None).expect("bull");
@@ -129,7 +121,7 @@ mod tests {
 
         let flat_now = current_stamp(&w, "FLAT10", &SrcRef::Stock, &p, "C1", None).expect("flat");
         let flat_old = as_before(|| current_stamp(&w, "FLAT10", &SrcRef::Stock, &p, "C1", None).expect("flat old"));
-        assert_eq!(flat_now, flat_old, "flat end mill keeps its stamp");
+        assert_ne!(flat_now, flat_old, "a flat end mill can hold a dive that is refused now");
 
         let above = circular(12.0, 11.0, 13.0);
         let above_now = current_stamp(&w, "BULL5", &SrcRef::Stock, &above, "C1", None).expect("above");
@@ -172,6 +164,6 @@ mod tests {
     #[test]
     fn the_stamp_writes_the_salt() {
         let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/operation/stamp.rs")).expect("stamp.rs");
-        assert!(src.contains("stamp_9658::write(world, tool_name, setup, src, params, &mut h)"), "stamp_full must call stamp_9658");
+        assert!(src.contains("stamp_9658::write(world, setup, src, params, &mut h)"), "stamp_full must call stamp_9658");
     }
 }

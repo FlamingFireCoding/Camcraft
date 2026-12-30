@@ -42,8 +42,8 @@ impl Left<'_, '_, '_> {
         if cap <= clear || cap.is_nan() {
             return false; // no cut is read: over air no section of the part is asked
         }
-        let (cuts, part) = (self.rest.cut(), self.rest.part_up_to(q));
-        let floor = self.rest.first_over(part);
+        let (cuts, from) = (self.rest.cut(), self.rest.island_threshold(q));
+        let floor = self.rest.first_open(from);
         // Each step looks for a cut that starts under `clear` and ends over it: first those proved under it, from the highest
         // down (in a ladder of levels the one next under it), then the sloped ones that were under it only in a part of their
         // run. When there is none, what is over `clear` stands. A slope counts by its high end (`Cut::z_max`): the height that
@@ -51,11 +51,11 @@ impl Left<'_, '_, '_> {
         while cap > clear {
             let end = cuts.partition_point(|c| c.z_min() <= clear);
             let top = |k: usize, under: bool| {
-                let c = cuts.get(k).filter(|c| (c.z_max() <= clear) == under && c.z_at(q) > part)?;
+                let c = cuts.get(k).filter(|c| (c.z_max() <= clear) == under)?;
                 let m = self.path.moves.get(c.move_idx).filter(|_| c.move_idx < self.at)?;
                 // The ends hold each point of a move: no reading of the column for a cut that is too low or too high.
                 let near = m.from.z.min(m.to.z) <= clear && m.from.z.max(m.to.z) + more > clear;
-                (near && self.rest.clears_at(c, q).is_some()).then(|| self.high_over(m, c, q, clear))?.filter(|high| high + more > clear)
+                (near && self.rest.clears_high(c, q, from).is_some()).then(|| self.high_over(m, c, q, clear))?.filter(|high| high + more > clear)
             };
             let next = self.rest.index.near_down(q, floor, end).find_map(|k| top(k, true));
             let next = next.or_else(|| (!self.stands_if_cut_whole(q, limit)).then(|| self.rest.index.near(q, floor).find_map(|k| top(k, false)))?);
@@ -70,8 +70,9 @@ impl Left<'_, '_, '_> {
     /// The reading before #9716, each cut column cleared whole: whether law (c4) named a move without the length of the flutes. It is
     /// [`Rest::surface_before`] with a slope at its high end.
     pub(in crate::verify) fn stands_if_cut_whole(&self, q: Point2, limit: f64) -> bool {
-        let high = |c: &Cut| self.rest.clears_at(c, q).map(|z| z + (c.z_max() - c.z_at(q)));
-        let cuts = self.rest.open_cuts(q).filter(|c| c.move_idx < self.at);
+        let from = self.rest.island_threshold(q);
+        let high = |c: &Cut| self.rest.clears_high(c, q, from);
+        let cuts = self.rest.open_cuts(q, from).filter(|c| c.move_idx < self.at);
         cuts.filter_map(high).fold(self.rest.cx().stock_top_z, f64::min) > limit + self.tol
     }
 
