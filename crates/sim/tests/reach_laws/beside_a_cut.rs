@@ -187,3 +187,57 @@ fn a_slope_that_a_leaning_tool_cut_is_read_at_its_high_end() {
         assert_eq!(job.held(&[slope, turn, dive]), stock_left, "tilt {tilt}");
     }
 }
+
+/// A cut that is under the top of the part by more than its tolerance clears no stock over it, and a rapid
+/// through that stock is held. A pass that is under it by less than its tolerance takes the stock.
+#[test]
+fn a_cut_under_a_roof_clears_no_stock_over_it() {
+    let q = |(x, z): (f64, f64), y: f64| Point3::new(x, y, z);
+    let ring = [(-10.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 8.0), (-10.0, 6.0)];
+    let mut roof = Vec::new();
+    for k in 1..4 {
+        roof.push(Triangle::new(q(ring[0], -10.0), q(ring[k], -10.0), q(ring[k + 1], -10.0)));
+        roof.push(Triangle::new(q(ring[0], 10.0), q(ring[k + 1], 10.0), q(ring[k], 10.0)));
+    }
+    for k in 0..5 {
+        let (a, b) = (ring[k], ring[(k + 1) % 5]);
+        roof.push(Triangle::new(q(a, -10.0), q(a, 10.0), q(b, 10.0)));
+        roof.push(Triangle::new(q(a, -10.0), q(b, 10.0), q(b, -10.0)));
+    }
+    // Without its floor it is an open mesh.
+    let open: Vec<Triangle> = roof.iter().filter(|t| t.a.z.max(t.b.z).max(t.c.z) > 0.1).copied().collect();
+    assert_eq!(open.len(), roof.len() - 2);
+    let stock = rect(20.0);
+    for (name, part) in [("closed", &roof), ("no floor", &open)] {
+        for corner in [0.0, 1.0, 3.0] {
+            let job = Job { stock: &stock, model: Some(part), top: 12.0, radius: 3.0, corner };
+            // Along the crest, and across it, so that points of the read are in line with the crest.
+            for (from, to) in [((0.0, -30.0), (0.0, 30.0)), ((-30.0, 0.0), (30.0, 0.0))] {
+                let pass = |z: f64| at(MoveKind::Feed, (from.0, from.1, z), (to.0, to.1, z));
+                let back = |deep: f64, z: f64| [pass(deep), at(MoveKind::Rapid, (from.0 / 6.0, from.1 / 6.0, z), (to.0 / 6.0, to.1 / 6.0, z))];
+                for deep in [1.0, 5.0, 7.0, 7.95] {
+                    assert!(job.held(&back(deep, 10.0)), "{name}, corner {corner}: 2 mm into the stock on the roof, over a cut at Z{deep}");
+                }
+                assert!(!job.held(&back(7.996, 8.1)), "{name}, corner {corner}: over the pass on the roof");
+                assert!(job.held(&back(7.996, 7.5)), "{name}, corner {corner}: into the roof");
+            }
+        }
+    }
+}
+
+/// The walls of a block with a floor and no lid. The one facet over a point in them is the floor, but the section
+/// at the cut is solid there. So a cut through the walls, over the floor, clears no stock.
+#[test]
+fn a_cut_over_the_floor_of_an_open_block_clears_no_stock() {
+    let block = cube(Point3::new(-10.0, -10.0, 0.0), Point3::new(10.0, 10.0, 6.0)).facets;
+    let open: Vec<Triangle> = block.iter().filter(|t| t.a.z.min(t.b.z).min(t.c.z) < 5.9).copied().collect();
+    assert_eq!(open.len(), 10);
+    let stock = rect(20.0);
+    for corner in [0.0, 1.0, 3.0] {
+        let job = Job { stock: &stock, model: Some(&open), top: 12.0, radius: 3.0, corner };
+        for deep in [0.5, 3.0, 5.5] {
+            let cut = at(MoveKind::Feed, (-30.0, 0.5, deep), (30.0, 0.5, deep));
+            assert!(job.held(&[cut, at(MoveKind::Rapid, (5.0, 0.5, 8.0), (-5.0, 0.5, 8.0))]), "corner {corner}, over a cut at Z{deep}");
+        }
+    }
+}

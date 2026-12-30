@@ -4,6 +4,8 @@
 
 mod axis_door;
 mod beside_a_cut;
+mod edge_field;
+mod edge_judge;
 mod leaning_holder;
 mod engrave_in_stock;
 mod envelope_lateral_rapid;

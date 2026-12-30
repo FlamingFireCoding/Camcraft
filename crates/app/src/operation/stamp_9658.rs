@@ -5,9 +5,11 @@
 //! clean verdict, so it reads `Stale` once and cannot post before regeneration.
 //! A flat end mill is no exception: a rapid straight down is now read over its
 //! whole disc and not at its samples alone, so a thin rib or an edge between two
-//! of them can hold a program that had a clean verdict. Undercut and rotary/radial/
+//! of them can hold a program that had a clean verdict. That holds for an undercut
+//! too: no cut clears stock in its law, but its rapids get the same read. Rotary/radial/
 //! lathe modes, own-law operations, and operations entirely at or above the
-//! stock top keep their stamp.
+//! stock top keep their stamp. A round that lies is higher than its mesh, so
+//! `stamp_9335` has its own word for it.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9318
 //! pattern); no vendor material.
 
@@ -35,7 +37,7 @@ fn own_law(params: &OpParams) -> bool {
 
 /// Whether this op's rapid/rest verdict can change under #9658.
 fn applies(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
-    if matches!(params.kind().info().mode, Mode::Undercut | Mode::Radial | Mode::Rotary | Mode::Revolve)
+    if matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve)
         || own_law(params)
     {
         return false;
@@ -122,6 +124,13 @@ mod tests {
         let flat_now = current_stamp(&w, "FLAT10", &SrcRef::Stock, &p, "C1", None).expect("flat");
         let flat_old = as_before(|| current_stamp(&w, "FLAT10", &SrcRef::Stock, &p, "C1", None).expect("flat old"));
         assert_ne!(flat_now, flat_old, "a flat end mill can hold a dive that is refused now");
+
+        // No cut clears stock for an undercut, but its dives get the read of the whole disc too.
+        let undercut = seed_params(OpType::SlotUndercut.ordinal());
+        assert_eq!(undercut.kind().info().mode, Mode::Undercut);
+        let under_now = current_stamp(&w, "FLAT10", &SrcRef::Stock, &undercut, "C1", None);
+        let under_old = as_before(|| current_stamp(&w, "FLAT10", &SrcRef::Stock, &undercut, "C1", None));
+        assert!(under_now.is_some() && under_now != under_old, "an undercut can hold a dive that is refused now");
 
         let above = circular(12.0, 11.0, 13.0);
         let above_now = current_stamp(&w, "BULL5", &SrcRef::Stock, &above, "C1", None).expect("above");

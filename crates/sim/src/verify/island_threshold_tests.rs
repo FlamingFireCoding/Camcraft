@@ -155,6 +155,9 @@ fn a_plunge_and_a_slope_do_not_hide_the_planes_between_their_ends() {
 fn a_cut_under_walls_with_no_lids_clears_nothing_over_them() {
     let block = cube(Point3::new(20.0, 20.0, 0.0), Point3::new(80.0, 80.0, 9.5)).facets;
     let walls: Vec<Triangle> = block.iter().filter(|t| t.normal().z.abs() < 0.5).copied().collect();
+    // With its floor, the one facet over a point in the block is the floor.
+    let floor: Vec<Triangle> = block.iter().filter(|t| t.normal().z < 0.5).copied().collect();
+    assert_eq!((walls.len(), floor.len()), (8, 10));
     let ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)].map(|(x, y)| Point2::new(x, y));
     let region = Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region");
     let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 20.0, shank_radius: 3.0, shank_len: 20.0, holder_radius: 3.0, holder_len: 30.0 };
@@ -166,12 +169,16 @@ fn a_cut_under_walls_with_no_lids_clears_nothing_over_them() {
     let path = Toolpath { moves, ..Toolpath::default() };
     for corner_r in [0.0, 3.0] {
         let cutter = crate::verify::Cutter { corner_r, ..crate::verify::Cutter::flat(&tool) };
-        for (name, model) in [("walls", &walls), ("closed", &block.to_vec())] {
+        for (name, model) in [("walls", &walls), ("walls and floor", &floor), ("closed", &block.to_vec())] {
             let cx = VerifyContext { region: &region, model: Some(model), tool: &tool, cutter: Some(cutter), mode: Mode::Area, stock_top_z: 10.0, clearance_z: 12.0, ..Default::default() };
             let rest = Rest::new(&path, &cx, 0.01, &[]);
             for q in [Point2::new(50.0, 50.0), Point2::new(55.0, 51.5)] {
                 assert_eq!(rest.surface_before(q, 6), 10.0, "{name}, corner {corner_r}, {q:?}");
                 assert_eq!(rest.surface_steps(q).before(6), 10.0, "{name}, corner {corner_r}, {q:?}: the steps");
+                // A cut is asked alone too, as the capsule read does.
+                for z in [2.0, 3.1, 6.0, 9.4] {
+                    assert_eq!(rest.opened(&Cut::flat(q, q, z, 0), q, z, 0), None, "{name}, corner {corner_r}, {q:?}: a cut at Z{z}");
+                }
             }
         }
     }

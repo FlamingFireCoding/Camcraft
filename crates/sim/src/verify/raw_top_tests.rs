@@ -23,6 +23,7 @@ struct Case<'a> {
     model: Option<&'a [Triangle]>,
     analytic: bool,
     excess: f64,
+    exact: bool,
 }
 
 impl Case<'_> {
@@ -41,6 +42,7 @@ impl Case<'_> {
             round_bar: if self.analytic { RoundBar::of(self.stock) } else { None },
             model_excess: self.excess,
             stock_facets: Some(self.stock),
+            stock_mesh_exact: self.exact,
             ..Default::default()
         };
         let path = Toolpath::default();
@@ -53,7 +55,7 @@ impl Case<'_> {
 #[test]
 fn a_stock_with_a_slope_has_the_height_of_the_slope() {
     let stock = wedge();
-    let case = Case { stock: &stock, model: None, analytic: false, excess: 0.0 };
+    let case = Case { stock: &stock, model: None, analytic: false, excess: 0.0, exact: true };
     for x in [-12.0, -7.3, 0.0, 4.4, 12.0] {
         let want = 7.5 + x * 2.5 / 12.0;
         for y in [-12.0, -3.1, 0.0, 12.0] {
@@ -73,13 +75,14 @@ fn a_top_that_is_not_sure_is_the_one_top_of_the_context() {
     let q = (-9.0, 2.0);
     let flat = (10.0, 10.0);
     for (name, excess) in [("coarse", 0.004), ("no number", f64::NAN)] {
-        assert_eq!(Case { stock: &stock, model: None, analytic: false, excess }.read(q, 1.0), flat, "{name}");
+        assert_eq!(Case { stock: &stock, model: None, analytic: false, excess, exact: true }.read(q, 1.0), flat, "{name}");
     }
-    assert_eq!(Case { stock: &stock, model: None, analytic: true, excess: 0.0 }.read(q, 1.0), flat, "a declared shape that is no bar");
+    assert_eq!(Case { stock: &stock, model: None, analytic: true, excess: 0.0, exact: true }.read(q, 1.0), flat, "a declared shape that is no bar");
+    assert_eq!(Case { stock: &stock, model: None, analytic: false, excess: 0.0, exact: false }.read(q, 1.0), flat, "a stock model that is coarse, or gone");
     for k in 0..stock.len() {
         let mut open = stock.clone();
         open.remove(k);
-        assert_eq!(Case { stock: &open, model: None, analytic: false, excess: 0.0 }.read(q, 1.0), flat, "facet {k} is missing");
+        assert_eq!(Case { stock: &open, model: None, analytic: false, excess: 0.0, exact: true }.read(q, 1.0), flat, "facet {k} is missing");
     }
 }
 
@@ -88,7 +91,7 @@ fn a_top_that_is_not_sure_is_the_one_top_of_the_context() {
 fn the_top_is_never_under_the_part() {
     let stock = wedge();
     let part = cube(Point3::new(-10.0, -4.0, 0.0), Point3::new(-6.0, 4.0, 9.0)).facets.to_vec();
-    let case = |model| Case { stock: &stock, model: Some(model), analytic: false, excess: 0.0 };
+    let case = |model| Case { stock: &stock, model: Some(model), analytic: false, excess: 0.0, exact: true };
     assert_eq!(case(&part[..]).read((-8.0, 1.0), 0.5), (9.0, 9.0));
     assert!((case(&part[..]).read((-8.0, 8.0), 0.5).0 - (7.5 - 8.0 * 2.5 / 12.0)).abs() < 1e-9, "beside the part");
     assert_eq!(case(&part[1..]).read((-8.0, 8.0), 0.5), (10.0, 10.0), "an open part has no sure top");
@@ -100,7 +103,7 @@ fn a_bar_that_lies_has_the_height_of_its_round() {
         let turn = |p: Point3| Point3::new(p.z - 15.0, p.y, -p.x);
         Triangle::new(turn(t.a), turn(t.b), turn(t.c))
     }).collect();
-    let case = Case { stock: &bar, model: None, analytic: true, excess: 0.0 };
+    let case = Case { stock: &bar, model: None, analytic: true, excess: 0.0, exact: true };
     for y in [0.0, 3.0, -6.0, 8.0] {
         let (top, near) = case.read((2.0, y), 0.5);
         let at = |y: f64| (100.0 - y * y).sqrt();

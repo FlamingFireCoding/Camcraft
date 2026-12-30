@@ -2,8 +2,8 @@
 
 **Decided.**
 1. `Rest` computes `Cutter::judged(cx.tool, cx.cutter)` once in `Rest::new` and replaces `Rest::clears` with `Rest::clears_at(&self, c: &Cut, q: Point2) -> Option<f64>`, returning `Some(z + self.cutter.lift_at(d.min(r)))`.
-2. `Cut` carries endpoint tip heights `(za, zb)` instead of one chord-wide `span`: flat chords and arcs behave identically (`za == zb`), while straight sloped feeds linearly interpolate `Cut::z_at(q)` at the closest point on the chord (`Cut::z_hi_within` bounds the rapid capsule sweep; the height search reads its own list of planes, see "The merge with #9327" below).
-3. `#3704` saved-path salt (`crates/app/src/operation/stamp_9658.rs`) invalidates each operation whose cuts fall below `stock_top_z`, with each cutter (excluding modes `Undercut | Radial | Rotary | Revolve` and `own_law`). The saved stamps were renewed in 16 catalog projects (`cargo xtask catalog`), in `examples/first-4axis-part.camproj` and `examples/first-router-part.camproj` (each saved stamp was first shown to be the digest without this salt; nothing else in the two files changed), and in the pins of `deburr_cache_stamp.rs`, `contour_auto_level.rs` and `open_chain_side_compat.rs`. Example projects that `main` reads as stale already are left as they are.
+2. `Cut` carries endpoint tip heights `(za, zb)` instead of one chord-wide `span`: flat chords and arcs behave identically (`za == zb`), while straight sloped feeds linearly interpolate `Cut::z_at(q)` at the closest point on the chord (`Cut::z_within` bounds the rapid capsule sweep; the height search reads its own list of planes, see "The merge with #9327" below).
+3. `#3704` saved-path salt (`crates/app/src/operation/stamp_9658.rs`) invalidates each operation whose cuts fall below `stock_top_z`, with each cutter (excluding modes `Radial | Rotary | Revolve` and `own_law`). The saved stamps were renewed in 16 catalog projects (`cargo xtask catalog`), in `examples/first-4axis-part.camproj` and `examples/first-router-part.camproj` (each saved stamp was first shown to be the digest without this salt; nothing else in the two files changed), and in the pins of `deburr_cache_stamp.rs`, `contour_auto_level.rs` and `open_chain_side_compat.rs`. Example projects that `main` reads as stale already are left as they are.
 
 **Why.** Every rest-column query (`surface_under`, `less_partial`, `surface_steps`, `hidden`, `hidden_span`) and quadtree pruning in `rapids_capsule` assumed each cutting chord cleared its full tool-radius disc down to tip Z. A ball nose or corner-radius bull nose leaves an uncut peak up to `z + cutter.lift_at(dist)`. On Circular jobs with Retract links below that peak (`#9658`), `Verify` reported ok and posted a rapid through solid stock. Collapsing sloped straight feeds to `z0.max(z1)` also caused false `RapidInStock` convictions above already-cleared slope portions; storing `(za, zb)` on `Cut` avoids both defects. Pre-#9658 saved programs generated for non-flat tools below `stock_top_z` could carry stale "ok" verdicts, so `stamp_9658` forces regeneration before posting while leaving open-air caches valid. A flat end mill was left out at first. It is in now, because the disc of a rapid straight down is read whole (see "The two reviews" below), and that can hold a flat end that had a clean verdict.
 
@@ -38,7 +38,7 @@
 
 1. **A hold of `main` is taken back only where a read with no gap says that the way is clear.** The samples of the march have gaps between them. `main` read a slope at its high end and each band at its inner lift, and those two errors hid the gaps in some jobs. With the right heights the gaps showed: a rapid straight down went into a wall of an earlier level, up to 3.45 mm deep, or into the edge of the stock.
    - A rapid straight down now gets the capsule read that a sideways one had. It reads the whole disc.
-   - A round stock and a bar have no capsule read, so 32 points of the band are read there, not 3.
+   - The capsule read does not see the metal between a round stock and its mesh, so 32 points of the band are read there, not 3. A bar that lies has both: the capsule read up to its true height, and the 32 points (see "The review of `60483476c9`").
    - Where the shape of a cut is not known (a tool that leans, or a tip that the context does not state: `Cut::sure`), a slope stays at its high end as on `main`. The second read of a band is then not used, and not for a rapid that leans.
 2. **One height decides for a cut at a point, for the stock and for the part: the height that the cut leaves there** (`Rest::opened`). The part was asked at the tip of the cut. Beside a ball on a slope the part stands over the tip and under the ball, so each true cut was dropped and the stock stayed too high.
    - The section at the highest plane of the path under that height answers, so no new plane is cut. Between two planes the top of the part over the point answers where it is one plain block.
@@ -57,7 +57,55 @@
 "No hit" has the jobs that are clear and those less than 0.05 mm deep. In 4200 more jobs the cuts are of a tool that leans. The field does not measure these; none that `main` holds is freed. The reviewed head freed 44 jobs with a real hit in the same set, 43 of them straight down.
 
 - Dropped: the capsule read only for a dive that starts over the stock. A dive from lower goes through the same metal.
-- Dropped: a finer height on a slope (the lowest place in reach, not the nearest). It would free a few more good jobs, but each bound over a square would need it too, and a bound that is too low lets a rapid through metal.
+- Dropped then, and taken now for a point only (see "The review of `60483476c9`"): a finer height on a slope, the lowest place in reach and not the nearest.
+
+**The review of `60483476c9`: a height is a number, also at an edge.** The part was "not known" at each edge of a facet, in line with a crest, at an end wall, and for each mesh that is not one closed shell. There no cut counted, and right programs of 3D Finish did not post. Two questions had one answer. They are separate now:
+
+1. **Where does the search for the part start?** `ColumnTops::over`. It can still say `Unsure`. That costs time only.
+2. **Does the part keep the column?** `ColumnTops::highest`: the highest facet over the point or within 0.0001 mm of it. It is a number at each edge. A facet with no area in the plan is left out, because the facets beside it have the same points.
+
+| What | The height that is used |
+|---|---|
+| The part, closed shells of any number | the highest facet. Under a slab, or with two bodies, it is the top of them all |
+| The part, an open mesh | the same, but it counts only when the first plane of the path over it leaves the point open, or when it is the top of the mesh. Walls with no lids have metal with no facet over it. No new plane is cut |
+| A cut a little under the part | it counts up to the gouge tolerance: a pass of a finish is under the part by up to its own tolerance. `first_open` and `opened` have the same limit |
+| A cut on a slope, at a point | the lowest place of the cutter in reach (`Cut::lowest_at`). Each place of the tool took the stock down to its own height, so each place that is tried is a true bound. A square keeps its high bound |
+| The raw stock (`Rest::raw_top`) | a bar that lies: its true height. A mesh of closed shells whose model is at full fidelity: its highest facet. Never under a closed part that stands out of it |
+
+**Where the code is not sure of metal it takes the higher value**, and a height that is too high can only hold a rapid:
+
+- an open part, a stock mesh that is open, coarse or of unknown fidelity (its model is deleted or changed; `VerifyContext::stock_mesh_exact`), a declared shape that is no bar: the one flat top of the context, as on `main`;
+- an open part mesh with no plane of the path over the facet: the cut does not count, and the high end of a slope is asked as on `main`;
+- the cut of a tool that leans, or of a tip that is not stated: the high end of a slope. The move in hand is read so too now (`Rest::known`); it was read as upright.
+
+A lying bar: `main` now has a capsule read of its own for the metal of a bar (#9421). It stays beside the read of the outline, and a rapid straight down gets it too. The read of the outline and the march take the true height of the bar. The law for a leaning rapid (`rapids_posed_bar`) read an earlier cut of a ball at its tip plane, which is the fault of #9658. It reads the height that the cutter left there now.
+
+**Stamps.** The word `cut-column-and-dive-disc-9658` is new against `main`, so each cache that `main` saved under the stock top is stale one time, and it did not change. An undercut is in it now: no cut clears stock in that law, but its rapids straight down get the read of the whole disc. A bar that lies is higher than its mesh, so its own word (`stamp_9335.rs`) is a new one too.
+
+**Measured** with `crates/sim/tests/reach_laws/edge_field.rs`: rapids and dives in line with edges, crests, walls and rims, or with their rim there. Its judge is plane geometry and has no code of the laws. A hit is more than 0.05 mm of metal, clear is more than 0.05 mm of air. The three trees ran the same seeds: 0 to 59, 1000 to 1299, 20000 to 20499 and 30000 to 30499, the last two not used before. `main` is `9bc86e1250`, the head before is `60483476c9`.
+
+| Set | Jobs | Real hits | Hits that pass: `main` / head before / **now** | Clear, `main` passes, held: head before / **now** | Clear, held: `main` / head before / **now** |
+|---|---|---|---|---|---|
+| part with slopes | 1360 | 502 | 5 / 0 / **0** | 9 / **0** | 299 / 227 / **70** |
+| the same, no floor facets | 1360 | 499 | 6 / 0 / **0** | 10 / **1** | 247 / 242 / **69** |
+| two bodies | 1360 | 455 | 6 / 0 / **0** | 16 / **0** | 309 / 273 / **42** |
+| flat face with diagonals | 1360 | 491 | 44 / 0 / **0** | 0 / **0** | 62 / 54 / **54** |
+| lying bar | 1360 | 429 | 14 / 0 / **0** | 16 / **0** | 369 / 383 / **73** |
+| upright round | 1360 | 417 | 28 / 0 / **0** | 0 / **0** | 54 / 45 / **45** |
+| stock with a sloped top | 1360 | 490 | 19 / 0 / **0** | 18 / **1** | 457 / 472 / **66** |
+| `rapid_field`: down, across, over a part | 7200 | 4912 | 759 / 0 / **0** | 2 / **2** | 19 / 15 / **10** |
+
+The four that are left: in two the rim of the tool touches a wall or the side of the stock to the last digit. The other two are slanted rapids of `rapid_field`. The law reads a slanted rapid at its lower end over its whole length, as on `main`; read so, the cone of seed 7049 is 0.01 mm in metal. In 2400 more jobs with cuts of a leaning tool, none that `main` holds is freed.
+
+Real programs: 216 Parallel finishes (2 balls, 4 parts, 3 stepovers, 3 angles, retract 0.2, 0.5 and 1 mm under the stock top), and the same with the floor facets of the part left out. The lines of `main` and of the head before are those of the review, with `main` at `6ae7380146`.
+
+| Part | Programs | Post: `main` / head before / **now** | Post with a hit: `main` / head before / **now** | Clear, `main` posts, held: head before / **now** | `main` holds, posts: head before / **now** |
+|---|---|---|---|---|---|
+| closed | 216 | 113 / 92 / **113** | 0 / 0 / **0** | 21 / **0** | 0 / **0** |
+| no floor facets | 216 | 113 / 61 / **113** | 0 / 0 / **0** | 51 / **0** | 0 / **0** |
+
+- Dropped: "not known holds" with a longer list of exceptions. Each edge would need its own.
+- Dropped: to take the highest facet of an open mesh with no question. A wall with no lid has metal beside it that no facet covers.
 
 **The reported program and #8946.** `main` now gives a held 2D program out with its links over the clearance plane, when that posts. The reported Circular program is such a one: the plan crosses at Z 7.2, under the peak at Z 8, and is held. Alone it now posts with the links at Z 20 and the same cuts. `bull_nose_peak_retract_rapid_is_refused_and_controls_post` reads the plan in a pattern folder, where no link is lifted, and also pins the lifted program. The control programs must not be lifted, so that a wrong refusal cannot hide behind the lift.
 
@@ -69,8 +117,10 @@
 
 **Limits.**
 
-- A slope is read at its place nearest to the point. The tool was lower at a place farther down the slope that still reaches the point, so the height errs high. In the random jobs above, 5 rapids with more than 0.05 mm of air (0.24 mm at most) are held that `main` passes.
-- A mesh that is not one closed shell has no known top between two planes of the path. There a cut counts as before #9658, so a ball on a slope of such a mesh can be held where it is clear.
+- A slanted rapid is read at its lower end over its whole length, as on `main`.
+- Beside a cut on a slope a square of the plan is read at the nearest place of the cut, so its height errs high. The point in its middle is read at the lowest place, and that decides.
+- A cut that passes under a separate slab clears the stock on the slab, when the section at the height of the cut is open there. `main` has the same, seen with a flat end.
+- Past the sliced outline of a stock that leans, the smallest square is refused when the part is at the plane under the height of the cut. This is by reading only; no program shows it.
 - Metal narrower than some hundredths of a millimetre can pass, as in `rapids_capsule` before.
 
-`Clearance` / `Sweep` / `Finish` laws read `Rest::surface_before` or `Rest::surface_steps` and inherit this fix automatically. Reversible within `crates/sim/src/verify/{cut_index,cut_read,island_threshold,rest,hidden,hidden_span,kerf_left,rapid_stack_lean_sure,rapids,rapids_capsule,sliced_stock_capsule,reach_points,sample_batch,reach_reference,wide_reach}.rs` and `crates/app/src/operation/stamp_9658.rs`.
+`Clearance` / `Sweep` / `Finish` laws read `Rest::surface_before` or `Rest::surface_steps` and inherit this fix automatically. Reversible within `crates/sim/src/verify/{column_top,raw_top,rapids_posed_bar,posed_cuts,cut_index,cut_read,island_threshold,rest,hidden,hidden_span,kerf_left,rapid_stack_lean_sure,rapids,rapids_capsule,sliced_stock_capsule,reach_points,sample_batch,reach_reference,wide_reach}.rs` and `crates/app/src/operation/{stamp_9658,stamp_9335}.rs`.

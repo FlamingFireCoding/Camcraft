@@ -8,7 +8,7 @@
 //! |---|---|
 //! | a declared round that lies | [`super::RoundBar::top_at`] |
 //! | a mesh of closed shells | its highest facet over the point |
-//! | each other one: a flat top, an open mesh, a mesh coarser than promised, a declared shape that is no bar | the one top of the context |
+//! | each other one: a flat top, an open mesh, a mesh coarser than promised or of unknown fidelity, a declared shape that is no bar | the one top of the context |
 //!
 //! In the last row the top is flat or it is not sure, and the one top of the context is
 //! over all metal. The height is never under the part at the point, for a part that
@@ -29,7 +29,7 @@ impl Rest<'_, '_> {
     fn sloped(&self) -> Option<&ColumnTops> {
         let cx = self.cx();
         let read = || {
-            let facets = cx.stock_facets.filter(|f| !cx.analytic_stock && !cx.model_excess.is_nan() && cx.model_excess <= 0.0 && !outline_is_exact(f))?;
+            let facets = cx.stock_facets.filter(|f| cx.stock_mesh_exact && !cx.analytic_stock && !cx.model_excess.is_nan() && cx.model_excess <= 0.0 && !outline_is_exact(f))?;
             ColumnTops::of(facets).filter(ColumnTops::closed)
         };
         self.raw.0.get_or_init(read).as_ref()

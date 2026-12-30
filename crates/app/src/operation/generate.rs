@@ -73,6 +73,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         analytic_stock,
         stock_fidelity_known,
         stack_excess,
+        stock_mesh_exact,
         stack_carried,
         blocks_beside,
         mut section_z,
@@ -4896,6 +4897,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 analytic_stock, // #9289
                 round_bar: super::stock_top_law::round_bar(analytic_stock, super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets)), // #9335
                 stock_facets: super::stock_top_law::kerf_stock(judged_stock, &src, &material.facets), // #9360
+                stock_mesh_exact, // #9658
                 // Only the mesh-driven kinds' laws are depth-dependent;
                 // every other op verifies against its static region,
                 // untouched.
@@ -5477,6 +5479,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 analytic_stock, // #9289
                 round_bar: lying_bar,
                 stock_facets: stack_stock.as_deref(), // #9360
+                stock_mesh_exact, // #9658
                 // The local facets: the path is local here, and
                 // the depth law reads the part in the same frame.
                 model: (depth_law == DepthLaw::Section).then_some(&m_gen.facets[..]),
