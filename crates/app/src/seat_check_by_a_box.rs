@@ -49,6 +49,8 @@ pub(super) struct Boxed<'a> {
     /// The vise and the piece in its bed, or in its whole steel, that are named here: `bed` does
     /// not say them again. A soft jaw is here with each fixture that it is named with.
     pub(super) pair: Option<(String, String)>,
+    /// The fixture that it stands in, where that is known.
+    pub(super) other: Option<String>,
     deep: f64,
 }
 
@@ -92,7 +94,7 @@ pub(super) fn by_the_boxes<'a>(drawn: &'a [Drawn], others: &'a [Drawn], let_go: 
 /// `d` has no shape, so there is no box to read.
 fn not_read(d: &Drawn) -> Boxed<'_> {
     let what = format!("the fixture '{}' has no shape that can be read, so nothing checked if it stands in another fixture", d.name);
-    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again, or, if it has sizes, make it again in CamCraft", pair: None, deep: 0.0 }
+    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again, or, if it has sizes, make it again in CamCraft", pair: None, other: None, deep: 0.0 }
 }
 
 /// What the rule for known sizes holds with the box of each imported piece in place of its old
@@ -221,6 +223,7 @@ fn boxed_in<'a>(b: &'a Drawn, o: Option<&Drawn>, vise: Option<&'a Drawn>, deep: 
         Some(o) if b.def.vise.is_some() => Some((b.name.clone(), o.name.clone())),
         _ => o.filter(all_of_it).map(|o| (o.name.clone(), b.name.clone())),
     };
+    let other = o.map(|o| o.name.clone());
     let (mut what, advice) = if b.is_block() {
         InJaw { name: b.name.clone(), bar: b.bar, deep, whose }.words()
     } else {
@@ -244,7 +247,7 @@ fn boxed_in<'a>(b: &'a Drawn, o: Option<&Drawn>, vise: Option<&'a Drawn>, deep: 
         }
     }
     let at_a_vise = o.is_none_or(|o| o.def.vise.is_some() || o.is_soft_jaw());
-    Boxed { name: &b.name, vise: vise.map(|v| v.name.as_str()), what, advice: if at_a_vise { advice } else { APART }, pair, deep }
+    Boxed { name: &b.name, vise: vise.map(|v| v.name.as_str()), what, advice: if at_a_vise { advice } else { APART }, pair, other, deep }
 }
 
 /// Where `b` stands deepest in another fixture of the setup.

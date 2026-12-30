@@ -71,3 +71,20 @@ fn a_fixture_in_an_imported_vise_is_named_one_time() {
     let named: usize = holds.iter().map(|f| f.what.matches(&format!("fixture '{name}'")).count()).sum();
     assert!(holds.len() == 1 && named == 1, "{holds:?}");
 }
+
+/// Two imported blocks that only their old sizes hold, with their real shapes in each other: it is
+/// said of the one, and not of the other one again. Clear of each other the job posts.
+#[test]
+fn two_pieces_in_each_other_are_named_one_time() {
+    for (to, held) in [(286.0, true), (287.0, false)] {
+        let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
+        for (y, lo, hi) in [(17.0, 260.0, 270.0), (-17.0, to + 17.0, to + 27.0)] {
+            let name = j.block([20.0, 10.0, 7.0], at(75.5, y, -5.0));
+            j.import_over(&name, box_of([-10.0, lo, 0.0], [10.0, hi, 7.0]));
+        }
+        let vise = j.vise.clone();
+        j.answers(&vise, AWAY, held.then_some(" stands 1.000 mm in the block '"), &format!("the second one from Y{to}"));
+        let named: usize = j.holds().iter().map(|f| f.what.matches(" mm in the block ").count()).sum();
+        assert_eq!(named, usize::from(held), "{:?}", j.holds());
+    }
+}

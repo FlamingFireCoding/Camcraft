@@ -125,7 +125,7 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, beds: &[b
         .filter(|(vise, piece)| !is_named(&named, vise, piece))
         .collect();
     let pieces: Vec<&str> = let_go.iter().map(|(_, piece)| piece.as_str()).collect();
-    let mut told: Vec<(String, String)> = Vec::new();
+    let (mut told, mut said): (Vec<(String, String)>, Vec<(String, String)>) = (Vec::new(), Vec::new());
     for b in by_the_boxes(&drawn, &others, &pieces) {
         // In a fixture that is no vise the hold stays on the vise that had it.
         let had = let_go.iter().find(|(_, piece)| piece == b.name).or(let_go.first());
@@ -135,6 +135,11 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, beds: &[b
         }
         named.push((vise.to_owned(), b.name.to_owned()));
         told.extend(b.pair);
+        // "A stands in B" is "B stands in A" too: one fault.
+        if b.other.as_ref().is_some_and(|other| is_named(&said, other, b.name)) {
+            continue;
+        }
+        said.extend(b.other.map(|other| (b.name.to_owned(), other)));
         bed::say(out, (vise, setup, from), b.what, b.advice, |_| true);
     }
     for v in drawn.iter().filter(|d| d.def.vise.is_some()) {
