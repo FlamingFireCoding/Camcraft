@@ -79,7 +79,7 @@ fn clear(world: &World, op_name: &str, setup: Option<&str>, tool: &Tool, way: &W
         standing.push((corners_of(&stock), None));
     }
     let Ok(carried) = super::carried_stock::judged(world, op_name, setup, tool.diameter * 0.5) else { return Ok(None) };
-    let Ok(copies) = super::blocks_beside::each(world, op_name, setup, carried.stock.as_ref()) else { return Ok(None) };
+    let Ok(copies) = super::blocks_beside::by_place(world, op_name, setup, carried.stock.as_ref()) else { return Ok(None) };
     standing.extend(copies.iter().filter_map(|points| box_round(points)).map(|corners| (corners, None)));
     for (corners, taken) in &standing {
         cancel::check_inner()?;

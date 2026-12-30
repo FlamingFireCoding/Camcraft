@@ -217,6 +217,7 @@ mod setup_row_names;
 mod page_layout_tool_library;
 // #3893: the tool editor in the tool library window.
 mod tool_library_editor;
+mod tool_row_feed;
 // #7697: the tool editor's Delete of a document tool, after a named confirm.
 mod tool_library_delete_tool;
 // #4334: the frame (header and footer) of the tool library window.

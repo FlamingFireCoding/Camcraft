@@ -13,7 +13,7 @@
 
 use flecs_ecs::prelude::World;
 
-use crate::commands::turn_places::{Changes, LOOSE, Placed, VERSION, tagged_on, write_note};
+use crate::commands::turn_places::{Changes, Placed, tagged_on, write_note};
 use crate::commands::{Command, CommandError, ImportModel, UpdateModel};
 use crate::fixture::{self, MACHINE_TABLE};
 use crate::model;
@@ -37,9 +37,10 @@ pub struct ImportFixture {
     next: FixtureDef,
     /// #819: a re-import drops a plate's grid, so its riders leave it.
     riders: crate::plate::mount::Unmounts,
-    /// #10015, #10018: the operations that ask for a check, because the solid of the new
-    /// fixture is in a stock that they cut. An update of a marked model asks by itself.
-    asked: Placed,
+    /// #10015, #10018, #10060: the operations that ask for a check, because the solid of the
+    /// new fixture is in a stock that they cut, and their note. An update that gives a marked
+    /// model another shape asks by itself.
+    asked: (Placed, &'static str),
 }
 
 impl ImportFixture {
@@ -74,7 +75,7 @@ impl ImportFixture {
                 "an operation cuts '{name}' in a setup that holds the part turned: mark '{name}' as a fixture first, then import it again"
             )));
         }
-        let asked = if prev.is_none() { tagged_on(world, &name, &import.mesh().facets) } else { Placed::new() };
+        let asked = tagged_on(world, &name, &import.mesh().facets, setup_name);
         // #819: a re-import drops a plate's grid, so its riders leave it.
         let riders = if prev.as_ref().is_some_and(|d| d.plate.plate.is_some()) {
             crate::plate::mount::Unmounts::of(world, &name)
@@ -137,11 +138,6 @@ impl ImportFixture {
             Landing::Update(u) => Some(u.summary()),
         }
     }
-
-    /// A body that was not there is no new version: it asks as a jaw that moved in.
-    fn note(&self) -> &'static str {
-        if matches!(self.landing, Landing::Fresh(_)) { LOOSE } else { VERSION }
-    }
 }
 
 impl Command for ImportFixture {
@@ -154,11 +150,11 @@ impl Command for ImportFixture {
             entity.entity_view(world).set(self.next.clone());
         }
         self.riders.write(world, true);
-        write_note(world, &self.asked, self.note(), true);
+        write_note(world, &self.asked.0, self.asked.1, true);
     }
 
     fn invert(&self, world: &World) {
-        write_note(world, &self.asked, self.note(), false);
+        write_note(world, &self.asked.0, self.asked.1, false);
         self.riders.write(world, false);
         if let Some(entity) = model::find_by_name(world, &self.name) {
             match &self.prev {

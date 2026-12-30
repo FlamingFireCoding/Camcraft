@@ -79,8 +79,12 @@ fn vise_of(label: &str) -> ViseParams {
 }
 
 fn insert_plate(world: &World, h: &mut History, pos: Point3) -> String {
+    insert_plate_in(world, h, "Setup2", pos)
+}
+
+pub(super) fn insert_plate_in(world: &World, h: &mut History, setup: &str, pos: Point3) -> String {
     let at = Location { pos, ..Default::default() };
-    let cmd = InsertPlate::new(world, &plate_of("300 x 300 mm"), Some("Setup2"), PlatePlacement::At(at)).expect("the plate of Setup2");
+    let cmd = InsertPlate::new(world, &plate_of("300 x 300 mm"), Some(setup), PlatePlacement::At(at)).expect("the plate of the setup");
     let name = cmd.name().to_owned();
     h.execute(world, cmd);
     name
@@ -194,7 +198,7 @@ fn a_vise_of_camcraft_that_moves_into_the_casting_asks_nothing() {
 }
 
 /// The end of the mesh along X, and its middle along Y.
-fn end_and_middle(tris: &[Triangle]) -> (f64, f64) {
+pub(super) fn end_and_middle(tris: &[Triangle]) -> (f64, f64) {
     let points = || tris.iter().flat_map(|t| [t.a, t.b, t.c]);
     let (lo, hi) = points().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
     (points().fold(f64::NEG_INFINITY, |hi, p| hi.max(p.x)), f64::midpoint(lo, hi))

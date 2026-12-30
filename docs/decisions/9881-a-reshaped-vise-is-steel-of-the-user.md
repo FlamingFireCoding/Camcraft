@@ -30,7 +30,8 @@ copy, and a casting.
 
 **The same shape again asks nothing,** also when an import takes the marker of a plate away
 (a note of the pre-read of #9862). The body can be the part from then on, but its solid and
-its place do not change, so the places of the operation stay correct.
+its place do not change, so the places of the operation stay correct. An import of the same
+shape that also gives the body another fixture tag is different: it asks (#10060).
 
 **Decided (3), #10015 and #10018, by the coordinator on the PR.** The solid of a fixture
 that comes into a stock asks each operation that cuts that stock, as a move of the fixture

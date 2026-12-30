@@ -102,6 +102,10 @@ mod stamp;
 mod stamp_modules;
 use stamp_modules::*;
 mod stamp_air_stock;
+// #9651: the scoped salt for a Drill whose clearance stands at or below the
+// R plane - the opening rapid moved inside the cycle group, so those cached
+// chains changed.
+mod stamp_9651;
 mod finish_links;
 mod waterline_reach;
 mod stamp_deburr;
@@ -419,7 +423,8 @@ pub use first_traverse_live::{cache_revision as display_revision, effective_warn
 pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
 pub(crate) use first_traverse_posed::turns_work;
-mod first_traverse_table;
+mod first_traverse_table; mod tilted_retract; // #9847
+mod first_traverse_head;
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;
 mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;

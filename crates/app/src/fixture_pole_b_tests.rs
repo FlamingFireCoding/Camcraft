@@ -228,6 +228,133 @@ fn a_strike_at_the_posted_b_is_not_called_one_of_the_other_way() {
     }
 }
 
+/// An A head over a B table, with the `rollover` of its B as given.
+fn a_head_b_table(rollover: Option<bool>) -> Machine {
+    let mut m = endless_b_table();
+    m.axes.iter_mut().find(|a| a.rotary && a.name == "B").expect("the B").rollover = rollover;
+    m
+}
+
+/// [`a_head_b_table`] with `rollover: false` and a travel: the post writes B-120 after B120, back through B 0.
+/// With no travel it writes B240, on through B 180.
+fn a_b_table_that_goes_back() -> Machine {
+    let mut m = a_head_b_table(Some(false));
+    m.axes.iter_mut().find(|a| a.rotary && a.name == "B").expect("the B").travel = Some((-360.0, 360.0));
+    m
+}
+
+/// The two machines of #9929, each with a turn from 120 to -120 of its table and the place of a jaw that
+/// rides the part, on the shank of the tool at the table angle `at`. As posted the table goes through 0.
+fn half_turns(rollover: Option<bool>, kind: MoveKind, at: f64) -> [(&'static str, Machine, Toolpath, FixtureBox); 2] {
+    [
+        ("A table", a_table_b_head(rollover), swing(kind, &[[120.0, 0.0], [-120.0, 0.0]]), on_the_tool(15.0, at, 0.0)),
+        ("B table", a_head_b_table(rollover), swing(kind, &[[30.0, 120.0], [30.0, -120.0]]), on_the_tool(15.0, 30.0, at)),
+    ]
+}
+
+/// #9929: a table that can wrap takes the tool round the part through 180. A jaw there that rides the
+/// part is found, as one of the other way only. With `rollover: false` it is clear where the post turns the
+/// table back through 0. A B table with no travel posts B240: the jaw is on the posted way (#9954). A jaw off
+/// the ways is clear on each machine.
+#[test]
+fn a_jaw_that_rides_the_part_is_judged_on_the_other_way_round() {
+    for kind in KINDS {
+        for rollover in [Some(true), None, Some(false)] {
+            // A feed that stands at 120 or 240 is read as a column too, and that column is on the jaw at 150 or 210.
+            let places = if kind == MoveKind::Rapid { &[150.0, 180.0, 210.0][..] } else { &[180.0][..] };
+            for at in places {
+                for (what, m, path, jaw) in half_turns(rollover, kind, *at) {
+                    let want = match (rollover, what) {
+                        (Some(false), "B table") => (vec![1], vec![]),
+                        (Some(false), _) => (vec![], vec![]),
+                        _ => (vec![1], vec![1]),
+                    };
+                    assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), want, "{what} {kind:?} {rollover:?} at {at}");
+                    if rollover == Some(false) && what == "B table" {
+                        let back = struck_on(&a_b_table_that_goes_back(), &path, (&[jaw], &[]), 3.0);
+                        assert_eq!(back, (vec![], vec![]), "{kind:?} at {at}: back through B 0");
+                    }
+                }
+            }
+            for (what, m, path, mut jaw) in half_turns(rollover, kind, 180.0) {
+                // 10 mm to the side of the plane that the tool turns in, past its 3 mm.
+                let side = if what == "A table" { &mut [&mut jaw.min.x, &mut jaw.max.x] } else { &mut [&mut jaw.min.y, &mut jaw.max.y] };
+                side.iter_mut().for_each(|v| **v += 10.0);
+                assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), (vec![], vec![]), "{what} {kind:?} {rollover:?}: off the ways");
+            }
+        }
+    }
+}
+
+/// A jaw that the posted way strikes is not called one of the other way, also where that way strikes it too.
+#[test]
+fn a_jaw_on_the_posted_way_is_not_called_one_of_the_other_way() {
+    for (what, m, path, posted) in half_turns(None, MoveKind::Rapid, 0.0) {
+        let [a, b] = half_turns(None, MoveKind::Rapid, 180.0).map(|(_, _, _, jaw)| jaw);
+        let far = if what == "A table" { a } else { b };
+        assert_eq!(struck_on(&m, &path, (&[posted], &[]), 3.0), (vec![1], vec![]), "{what}");
+        assert_eq!(struck_on(&m, &path, (&[posted, far], &[]), 3.0), (vec![1], vec![]), "{what}: the two");
+    }
+}
+
+/// The refusal of the post says that the strike is on the other way round, and names the table and the key.
+#[test]
+fn the_refusal_for_a_jaw_on_the_part_names_the_other_way() {
+    let (world, _h, _) = seam_world();
+    let e = crate::model::find_by_name(&world, "OP").expect("op");
+    let op = crate::model::operation_of(&world, &e).expect("operation");
+    for (what, m, path, jaw) in half_turns(None, MoveKind::Rapid, 180.0) {
+        machine::set(&world, "m.mch", Some(&m));
+        let rides = [jaw];
+        let hits = crate::fixture_struck::op_hits(&world, &op, &path, &rides, &[], &[]).expect("judged");
+        assert_eq!(crate::fixture_struck::warned_moves(&hits), vec![1], "{what}");
+        let said = crate::fixture_struck::live_messages(&world, (None, &op), &path, (None, true), (&rides, &[]), &[], &hits).join("\n");
+        assert!(said.contains(&format!("on the other way round of table {}", &what[..1])) && said.contains("rollover false"), "{said}");
+    }
+}
+
+/// A turn that the gate cannot read is a refusal by name, and only where the table can wrap.
+#[test]
+fn a_jaw_on_the_part_is_refused_by_name_when_the_table_cannot_be_read() {
+    let (world, _h, _) = seam_world();
+    let e = crate::model::find_by_name(&world, "OP").expect("op");
+    let op = crate::model::operation_of(&world, &e).expect("operation");
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    // The table is B and the head is A. A line 2.3 deg off is one that the solver of the post takes as exact.
+    for (name, line) in [("B", [0.0, h, h]), ("B", [0.04, 0.9992, 0.0]), ("A", [0.9992, 0.04, 0.0])] {
+        let said = |rollover: Option<bool>, to: f64| {
+            let [_, (_, mut m, mut path, jaw)] = half_turns(rollover, MoveKind::Rapid, 180.0);
+            path.moves[1].axis = angles_to_axis([30.0, to, 0.0]);
+            m.axes.iter_mut().find(|a| a.rotary && a.name == name).expect("a rotary").axis = Some(line);
+            machine::set(&world, "m.mch", Some(&m));
+            crate::fixture_struck::op_hits(&world, &op, &path, &[jaw], &[], &[])
+        };
+        let why = said(None, -120.0).expect_err("a line off X and Y");
+        assert!(why.starts_with("a fixture that rides the part is not judged") && why.contains("table B") && why.contains("rollover false"), "{why}");
+        assert!(said(Some(false), -120.0).is_ok(), "{name} {line:?}: one way, as before");
+        if line[2] == 0.0 {
+            assert!(said(None, 60.0).is_ok(), "{name} {line:?}: a turn with one way, as before");
+        }
+    }
+}
+
+/// The head tilts while the table turns: halfway, at A 40 B 180, the jaw is on the shank. And from B 160
+/// to B -160 the posted way is 320 deg, and the other one is 40 deg through B 180. With `rollover: false` and
+/// no travel the post writes B240 and B200, so the jaw is on the posted way (#9954).
+#[test]
+fn a_jaw_is_found_in_a_turn_that_tilts_and_in_a_short_one() {
+    for (poses, jaw) in [([[30.0, 120.0], [50.0, -120.0]], on_the_tool(15.0, 40.0, 180.0)), ([[30.0, 160.0], [30.0, -160.0]], on_the_tool(15.0, 30.0, 180.0))] {
+        let path = swing(MoveKind::Rapid, &poses);
+        for (what, m, want) in [
+            ("can wrap", a_head_b_table(None), (vec![1], vec![1])),
+            ("turns on", a_head_b_table(Some(false)), (vec![1], vec![])),
+            ("goes back", a_b_table_that_goes_back(), (vec![], vec![])),
+        ] {
+            assert_eq!(struck_on(&m, &path, (&[jaw], &[]), 3.0), want, "{poses:?}: {what}");
+        }
+    }
+}
+
 /// The same moves on a lone A table and on an A table under a B head. The first turns about X, in pieces that
 /// each report their own move (#9863). The second goes to B 0, and can wrap (#9841). No machine has the two
 /// laws: a table with no head beside it is not read on the other way round.
