@@ -212,8 +212,9 @@ fn depth(p: &ViseParams, at: &Location, facets: &[Triangle], stands: &Location) 
     // What was cut at the touch goes on to the end of the bed.
     let z0 = if z0 <= up.0 + TOL { up.0 } else { z0 };
     let z1 = if z1 >= up.1 - TOL { up.1 } else { z1 };
-    let deep = z1 - z0;
-    (deep > TOL).then_some(deep)
+    // A sheet, or a face of an open mesh with no other face behind it: steel is there all the
+    // same, and what is known of it is how far it is under the floor.
+    Some(if z1 - z0 > TOL { z1 - z0 } else { up.1 - z0 })
 }
 
 /// Two times the area of a facet as it is seen from above.

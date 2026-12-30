@@ -17,7 +17,8 @@ rule read a block that is not there.
   block and for a pair on one level that is the number of before.
 - **A body that is wider than the bed** has no wall in it. The vertical line through its face, or
   through the middle of the bed, tells where its steel is.
-- **An open mesh** is read by the faces that it has. A face in the bed is a hold.
+- **A sheet and an open mesh** can have one height only in the bed. That is a hold too, and the
+  depth is how far this height is under the floor.
 
 **Why.** On the machine the piece stands on the floor, higher than it is drawn. The checks then
 read the cutter against steel in the wrong place, and the program posts.

@@ -281,6 +281,30 @@ fn a_body_wider_than_the_bed_is_held_with_its_true_depth() {
     }
 }
 
+/// A sheet that is thinner than a touch, and a plate whose top is missing in the file: each has
+/// one height only in the bed. It is said, and never passed over.
+#[test]
+fn a_sheet_and_an_open_mesh_in_the_bed_are_held() {
+    let plate = |z: (f64, f64)| box_of([450.0, -200.0, z.0], [750.0, 200.0, z.1]);
+    let open = |z: (f64, f64)| {
+        let whole = plate(z);
+        let under = |t: &&Triangle| [t.a, t.b, t.c].iter().any(|q| q.z < z.1 - 1e-6);
+        Mesh::from_facets(whole.facets.iter().filter(under).copied().collect::<Vec<_>>())
+    };
+    for (case, m, held) in [
+        ("a sheet in the bed", plate((-5.0, -4.99)), true),
+        ("a sheet on the floor", plate((0.0, 0.01)), false),
+        ("an open plate in the bed", open((-5.0, 7.0)), true),
+        ("an open plate on the floor", open((0.0, 7.0)), false),
+    ] {
+        let mut j = two_vises(CENTRED, at(600.0, 0.0, 0.0));
+        let name = j.file("Plate", m);
+        let holds: Vec<String> = j.holds().into_iter().map(|f| f.what).collect();
+        let right = if held { holds.len() == 1 && holds[0].contains(&words("the fixture", &name, 5.0)) } else { holds.is_empty() };
+        assert!(right, "{case}: {holds:?}");
+    }
+}
+
 /// The old size is in the bed, and the shape that is drawn stands on the floor: no hold. Undo
 /// brings the old shape and its hold back.
 #[test]
