@@ -145,3 +145,7 @@ impl<'c, 'a> Upright<'c, 'a> {
         at.iter().flat_map(|&(tip, a)| self.bands.iter().map(move |&b| Swept::new((tip, tip), a, b, grow))).collect()
     }
 }
+
+#[cfg(test)]
+#[path = "rapid_stack_lean_sure_10017_tests.rs"]
+mod tests_10017;

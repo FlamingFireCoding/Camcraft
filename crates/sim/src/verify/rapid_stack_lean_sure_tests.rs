@@ -82,38 +82,24 @@ fn metal_past_the_end_of_the_flutes_is_named() {
     assert_eq!(named(&t, 0.625, path(-1.0)), 0, "1 mm short of it");
 }
 
-/// #10017: a wall of 0.02 to 0.6 mm between two **upright** slots, with a
-/// leaning row beside them so `Upright::sure` reads the upright cuts via
-/// `surface_round`. Without shrinking the upright cuts by half a cell, the
-/// rapid is wrongly cleared.
+/// #10017: a wall of `wall` mm between two **upright** slots, 1 mm beside the middle of the
+/// holder. Leaning rows beside them take the low end of the holder's place. No line is in the
+/// wall at some of the places, and only the half cell round a line shows it.
 #[test]
 fn a_thin_wall_between_two_upright_slots_beside_leaning_rows_is_named() {
-    let t = straight(10.0, 5.0, 4.0, 12.0);
-    for (wall, cell) in [(0.02, 1.0), (0.1, 1.0), (0.3, 1.0), (0.6, 1.0)] {
-        let path = |y0: f64| {
-            let up1 = go(MoveKind::Feed, (-25.0, y0 - 5.0 - 0.5 * wall, 4.0), (25.0, y0 - 5.0 - 0.5 * wall, 4.0), [0.0, 0.0, 1.0]);
-            let up2 = go(MoveKind::Feed, (-25.0, y0 + 5.0 + 0.5 * wall, 4.0), (25.0, y0 + 5.0 + 0.5 * wall, 4.0), [0.0, 0.0, 1.0]);
-            let lean_row = go(MoveKind::Feed, (-25.0, y0 + 20.0, 4.0), (25.0, y0 + 20.0, 4.0), lean_x(45.0));
-            let rapid = go(MoveKind::Rapid, (-5.0, y0, 12.0), (5.0, y0, 12.0), lean_x(10.0));
-            vec![up1, up2, lean_row, rapid]
-        };
-        assert_eq!(named(&t, cell, path), 40, "upright wall {wall} mm, cell {cell} mm");
-    }
-}
-
-/// #10017: a turning rapid whose holder passes a thin wall between two of its
-/// sampled poses. The `0.5 * widest` growth in `Upright::swept` keeps the wall
-/// named across all 40 offsets.
-#[test]
-fn a_turning_rapid_passing_a_thin_wall_between_poses_is_named() {
-    let t = straight(10.0, 5.0, 4.0, 12.0);
-    let path = |y0: f64| {
-        let cut_l = go(MoveKind::Feed, (-25.0, y0 - 5.1, 4.0), (25.0, y0 - 5.1, 4.0), [0.0, 0.0, 1.0]);
-        let cut_r = go(MoveKind::Feed, (-25.0, y0 + 5.1, 4.0), (25.0, y0 + 5.1, 4.0), [0.0, 0.0, 1.0]);
-        let lean_row = go(MoveKind::Feed, (-25.0, y0 + 20.0, 4.0), (25.0, y0 + 20.0, 4.0), lean_x(45.0));
-        let start = go(MoveKind::Rapid, (0.0, y0, 12.0), (0.0, y0, 12.0), lean_x(-15.0));
-        let turn = go(MoveKind::Rapid, (0.0, y0, 12.0), (0.0, y0, 12.0), lean_x(15.0));
-        vec![cut_l, cut_r, lean_row, start, turn]
+    let t = straight(60.0, 5.0, 4.0, 12.0);
+    let up = [0.0, 0.0, 1.0];
+    let path = |wall: f64| {
+        move |y: f64| {
+            let row = |dy: f64| go(MoveKind::Feed, (-62.0, y + dy, -20.7), (-50.0, y + dy, -20.7), lean_x(45.0));
+            let slot = |y: f64| go(MoveKind::Feed, (-20.0, y, 4.0), (25.0, y, 4.0), up);
+            let far = |a: [f64; 3]| go(MoveKind::Rapid, (-64.3, y, 500.0), (-64.3, y, 500.0), a);
+            let (left, right) = (slot(y + 1.0 - 5.0 - 0.5 * wall), slot(y + 1.0 + 5.0 + 0.5 * wall));
+            let rapid = go(MoveKind::Rapid, (-64.3, y, -27.8), (-61.3, y, -27.8), lean_x(45.0));
+            vec![far(lean_x(45.0)), row(-6.0), row(0.0), row(6.0), far(up), left, right, far(lean_x(45.0)), rapid]
+        }
     };
-    assert_eq!(named(&t, 1.0, path), 40, "turning rapid over a 0.2 mm wall");
+    for wall in [0.02, 0.1, 0.3, 0.6] {
+        assert_eq!(named(&t, 0.625, path(wall)), 40, "a wall of {wall} mm");
+    }
 }
