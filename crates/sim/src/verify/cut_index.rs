@@ -110,6 +110,33 @@ impl Cut {
         (z0.min(z1), z0.max(z1))
     }
 
+    /// The lowest that the cutter came to `q` on this slope, with the radius `r` and with
+    /// the cut `wider` at each height ([`super::cut_read::CutRead::wider`]); never over `near`,
+    /// the height at the place next to `q`. Each place of the tool within `r` of `q` took the
+    /// stock there down to its own height. So each place that is tried gives a true bound,
+    /// and the search needs no proof. It is for a point: it is no bound for a square.
+    pub(super) fn lowest_at(&self, q: Point2, r: f64, wider: f64, cutter: &super::Cutter, near: f64) -> f64 {
+        let (dx, dy, dz) = (self.b.x - self.a.x, self.b.y - self.a.y, self.zb - self.za);
+        let len2 = dx * dx + dy * dy;
+        if !self.sure || dz == 0.0 || !(dz.is_finite() && len2.is_finite() && len2 > 0.0) {
+            return near;
+        }
+        let far = |t: f64| (self.a.x + dx * t - q.x).hypot(self.a.y + dy * t - q.y);
+        let mid = ((q.x - self.a.x) * dx + (q.y - self.a.y) * dy) / len2;
+        let half = ((r * r - far(mid).powi(2)).max(0.0) / len2).sqrt();
+        let (mut lo, mut hi) = ((mid - half).max(0.0), (mid + half).min(1.0));
+        let deepest = self.za + dz * if dz < 0.0 { hi } else { lo };
+        if lo > hi || deepest.partial_cmp(&near) != Some(std::cmp::Ordering::Less) {
+            return near;
+        }
+        let z = |t: f64| self.za + dz * t + cutter.lift_at((far(t) - wider).max(0.0).min(r));
+        for _ in 0..LOWEST_STEPS {
+            let (u, v) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+            if z(u) <= z(v) { hi = v } else { lo = u }
+        }
+        near.min(z(lo)).min(z(hi))
+    }
+
     /// How high this chord leaves the stock at `q`, when `q` is within `r` of it.
     pub(super) fn left_at(&self, q: Point2, r: f64, cutter: &super::Cutter) -> Option<f64> {
         let r2 = (r + 1e-9) * (r + 1e-9);
@@ -117,10 +144,13 @@ impl Cut {
         if d2 > r2 {
             return None;
         }
-        Some(self.leaves(self.z_at(q), cutter.lift_at(d2.sqrt().min(r))))
+        let near = self.leaves(self.z_at(q), cutter.lift_at(d2.sqrt().min(r)));
+        Some(self.lowest_at(q, r, 0.0, cutter, near))
     }
 }
 
+/// The steps of [`Cut::lowest_at`]: the last one is under a ten-thousandth of the way in reach.
+const LOWEST_STEPS: usize = 24;
 /// Cells per axis at most.
 const MAX_SIDE: f64 = 512.0;
 /// A chord whose box covers more cells than this is filed as wide.

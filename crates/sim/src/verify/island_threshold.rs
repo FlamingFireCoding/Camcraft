@@ -15,6 +15,8 @@ pub(super) struct Threshold {
     /// Sections asked by [`Rest::island_threshold`], counted always - one
     /// integer add - and read only by the tests (#9327).
     probes: Cell<usize>,
+    /// The tests read the search before #9327 with this: each threshold halves the whole list.
+    halve: bool,
 }
 
 /// The planes that the search reads: the higher end of each cut, with its move,
@@ -41,9 +43,8 @@ impl Planes {
 
 #[cfg(test)]
 impl Threshold {
-    /// The search before #9327: each threshold halves the whole list.
     pub(super) fn halving() -> Self {
-        Self { tops: OnceCell::from(None), ..Self::default() }
+        Self { halve: true, ..Self::default() }
     }
 }
 
@@ -55,10 +56,11 @@ impl Rest<'_, '_> {
         self.near(q, self.first_open(from))
     }
 
-    /// The first cut whose cutter stands over the plane before `from`: no cut before it does.
+    /// The first cut whose cutter stands over the plane before `from`, or under it by the
+    /// tolerance: no cut before it does.
     pub(super) fn first_open(&self, from: usize) -> usize {
-        let part = self.part_under(from);
-        self.planes.highest.partition_point(|z| (z + self.max_lift).partial_cmp(&part) != Some(std::cmp::Ordering::Greater))
+        let (part, tol) = (self.part_under(from), self.under_part());
+        self.planes.highest.partition_point(|z| (z + self.max_lift + tol).partial_cmp(&part) != Some(std::cmp::Ordering::Greater))
     }
 
     /// The highest plane of the cuts at which the part is known to hold a point:
@@ -67,13 +69,19 @@ impl Rest<'_, '_> {
         from.checked_sub(1).and_then(|k| self.planes.at.get(k)).map_or(f64::NEG_INFINITY, |p| p.0)
     }
 
+    /// How far (mm) a cut can be under the part and still have cleared the stock over it: a
+    /// pass of a finish is under the part by up to its own tolerance.
+    fn under_part(&self) -> f64 {
+        Some(self.cx().gouge_tol).filter(|t| t.is_finite()).map_or(LEVEL, |t| t.max(LEVEL))
+    }
+
     /// The height to which the cut `c` cleared the column of `q`, where its cutter
     /// stands at `z` there. `None` where the part keeps the column.
     ///
     /// The part is asked at the height that the cut leaves, not at its tip: beside a
     /// ball on a slope the part stands over the tip plane and under the ball. Where
-    /// the part is not known to end under `z`, the reading before #9658 stays: a
-    /// slope cleared the column down to its high end when the part is open there.
+    /// the part stands over `z`, the reading before #9658 stays: a slope cleared
+    /// the column down to its high end when the part is open there.
     pub(super) fn opened(&self, c: &Cut, q: Point2, z: f64, from: usize) -> Option<f64> {
         let Some(f) = self.cx().model else { return Some(z) };
         let high = c.z_max();
@@ -87,17 +95,25 @@ impl Rest<'_, '_> {
     /// Whether the part is known to leave `q` open at `z`. The section at the highest
     /// plane of the path at or under `z` decides, so no plane is cut that the path has
     /// not. No plane under `from` does: walls with no lids have no section under them.
-    /// Between two planes the top of one plain block over `q` decides, when it is known.
+    ///
+    /// Between two planes the highest facet over `q` decides, with the tolerance of
+    /// [`Self::under_part`]. "Not sure" is no answer here: it would hold a right program
+    /// at each edge of a facet. An open mesh has metal with no facet over it, in walls with
+    /// no lids. So there a facet decides only when it is the top of the mesh, or when the
+    /// first plane of the path over it leaves `q` open.
     fn open_at(&self, f: &[Triangle], q: Point2, z: f64, from: usize) -> bool {
         let under = self.plane_under(z).filter(|(k, _)| *k >= from);
         if under.is_some_and(|(_, (z, at))| !self.island_holds(f, z, q, at)) {
             return true;
         }
-        match self.tops(f).map(|t| t.over(q)) {
-            Some(Over::Nothing) => true,
-            Some(Over::Block { top, .. }) => z + LEVEL >= top,
-            Some(Over::Unsure) | None => false,
-        }
+        let Some(tops) = self.tops(f) else { return false };
+        let Some(top) = tops.highest(q) else { return tops.closed() };
+        let tol = self.under_part();
+        let ends = || {
+            let k = self.planes.at.partition_point(|p| p.0 < top);
+            self.planes.at.get(k).is_some_and(|&(z, at)| !self.island_holds(f, z, q, at))
+        };
+        z + tol >= top && (tops.closed() || top + tol >= tops.summit() || ends())
     }
 
     /// The highest plane at or under `z`, with its place in the list and its move.
@@ -106,8 +122,8 @@ impl Rest<'_, '_> {
         self.planes.at.get(k).map(|p| (k, *p))
     }
 
-    fn tops(&self, f: &[Triangle]) -> Option<&ColumnTops> {
-        self.threshold.tops.get_or_init(|| ColumnTops::new(f)).as_ref()
+    pub(super) fn tops(&self, f: &[Triangle]) -> Option<&ColumnTops> {
+        self.threshold.tops.get_or_init(|| ColumnTops::of(f)).as_ref()
     }
 
     /// The first plane at or above q's island threshold. The island
@@ -147,7 +163,7 @@ impl Rest<'_, '_> {
     /// The first plane at or above the top of the part over `q`, where the part
     /// there is one block that starts at or below the deepest plane.
     fn threshold_start(&self, f: &[Triangle], q: Point2) -> Option<usize> {
-        if !reads_each_plane(self.cx().mode) {
+        if self.threshold.halve || !reads_each_plane(self.cx().mode) {
             return None;
         }
         let deepest = self.planes.at.first()?.0;

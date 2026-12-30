@@ -14,7 +14,7 @@ use camcraft_tools::holder_profile::HolderStack;
 use crate::cl::Toolpath;
 use crate::fixture::MeshedFixture;
 use crate::fixture_struck::padded_hits;
-use crate::fixture_table_head::{machine_path_of, same_move, standing_hits};
+use crate::fixture_table_head::{machine_path_of, riding_hits, same_move, standing_hits};
 use crate::machine;
 use crate::operation;
 use crate::schema::Operation;
@@ -29,11 +29,12 @@ use crate::verify::{Warning, Workholding};
 /// the joints of the solver ([`crate::pole_swing::JointsOf`]).
 ///
 /// The second list has those of the hits that only the other way round of the
-/// table has (#9841): no strike on the posted way, and none on the steel that
-/// rides the part, is known for the move.
+/// table has (#9841): no strike on the posted way is known for the move. The
+/// steel that rides the part is read on the other way too (#9929).
 ///
 /// # Errors
-/// By name, when the pose of the machine cannot be read.
+/// By name, when the pose of the machine cannot be read, or the pose or the turn of the
+/// steel that rides the part (#9934).
 pub(crate) fn swept_hits(
     world: &World,
     op: &Operation,
@@ -57,7 +58,11 @@ pub(crate) fn swept_hits(
         }
     }
     let m = machine::of_setup(world, op.setup.as_deref()).1;
-    if let Some((m, swings)) = m.and_then(|m| crate::pole_swing::of(&m, path, joints).map(|s| (m, s))) {
+    let swings = m.as_ref().and_then(|m| crate::pole_swing::of(m, path, joints));
+    if let Some(m) = m.as_ref().filter(|_| !wh.turning.is_empty()) {
+        crate::fixture_posted_turn::readable(m, path, swings.as_ref(), joints)?;
+    }
+    if let Some((m, swings)) = m.zip(swings) {
         // The track of stacked rotaries has the joints of each move of the
         // whole path, not of the pieces: its steel is read above.
         let stacked = wh.chain.is_some_and(crate::verify::TurningChain::stacked);
@@ -80,6 +85,12 @@ pub(crate) fn swept_hits(
             if !known {
                 hits.push((w, false));
             }
+        }
+    }
+    // The other ways are those of the joints of the solver: one reading for the whole path.
+    for w in riding_hits(world, op, path, tool, wh.turning, (spindle, meshes, swell))? {
+        if !hits.iter().any(|(h, _)| same_move(h, &w)) {
+            hits.push((w, true));
         }
     }
     let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| *w).collect();

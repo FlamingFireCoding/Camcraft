@@ -154,6 +154,7 @@ fn move_key(mut warning: Warning) -> Option<(Warning, usize)> {
         | Warning::RapidInPart { at }
         | Warning::FirstTraverseLow { at, .. }
         | Warning::FirstTraverseUnderTable { at, .. }
+        | Warning::HeadTurnHit { at, .. }
         | Warning::FixtureHit { at, .. }
         | Warning::NonFinite { at }
         | Warning::Envelope { at, .. }

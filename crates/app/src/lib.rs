@@ -67,6 +67,7 @@ pub mod fixture_stack;
 pub mod fixture_struck;
 // #9778: steel that stands still beside a turning table under a tilting head.
 mod fixture_table_head;
+mod fixture_posted_turn; // #9934: the steel that rides the part, where the joints cannot be read
 // #9833: the same beside a machine with one rotary only, a table.
 mod fixture_lone_table;
 pub mod fixture_turning;

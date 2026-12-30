@@ -5610,6 +5610,22 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     "the thin-stock plunge check did not run on this tilted plane: a cutting program stands ahead that cannot be staged, or a proved hole stands ahead, and the plane reads no prior grid, so the part metal above Top of Part is not judged",
                 ));
             }
+            // #10008: a stock-outline Trace or Engrave on a tilted plane is judged
+            // on the declared stock, because the plane's verify reads no prior grid.
+            // A cutting program ahead - a Face that faced the side away, for one -
+            // therefore does not clear the neck, and the job is held even so. The
+            // hold stays (taking a refusal away needs a council vote); the note names
+            // the limit and the way through, as the #9441 note names the thin-stock
+            // limit.
+            if matches!(src, SrcRef::Stock)
+                && matches!(params.kind(), OpType::Trace | OpType::Engrave)
+                && doubted
+                && warns.iter().any(|w| matches!(w, Warning::ShankHit { part: false, .. }))
+            {
+                path_world.notes.push(String::from(
+                    "this tilted stock-outline operation is judged on the declared stock, not on what the operation ahead left: the plane reads no prior grid, so a cutting program ahead does not clear the neck, and such a job is lost on a tilted plane; a longer flute clears it, or run the outline upright",
+                ));
+            }
             let mark_part = (depth_law == DepthLaw::Mark).then_some(&m_gen.facets).or(keep_local.as_ref().filter(|_| parts_marked));
             if let Some(part) = mark_part {
                 let marked = super::mark_law::mark_into(&mut warns, &path, part, &cutter, mark_budget, material.excess, material.file_tolerance);

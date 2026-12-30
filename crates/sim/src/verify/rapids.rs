@@ -72,8 +72,9 @@
 //! the band begins off it. These points alone prove no band clear: a wall that an
 //! earlier level left can stand between two of them. So a finding is taken back only
 //! where a second read has no such gap. Over the outline of the stock and past it
-//! that is the capsule read behind the march, which a rapid straight down gets too.
-//! A round stock and a bar have none, so there [`BAND`] points of the band are read.
+//! that is the capsule read behind the march, which a rapid straight down gets too,
+//! up to the true top of the raw stock ([`Rest::raw_top`]). It does not see the metal
+//! between a round stock and its mesh, so there [`BAND`] points of the band are read.
 //! A column that no cut lowered, a cutter with no lift in the band, a rapid that
 //! leans and one near the cut of a tool that leans keep the reading above.
 //!
@@ -84,7 +85,9 @@ use super::cut_read::LEVEL;
 use super::laws::xy;
 use super::midpose;
 use super::probe::Cutter;
+use super::rapids_capsule::{Ground, uncut_in_capsule};
 use super::rapids_posed::{self, PartIndex};
+use super::rapids_posed_bar;
 use super::rapids_radial;
 use super::rest::Rest;
 use super::round_bar::RoundBar;
@@ -175,7 +178,7 @@ pub(super) fn rapids_in_stock(
             };
             // Metal at `q` over the tip height `tip` and under `below`, less the cuts before this move.
             let meets = |q: Point2, tip: f64, below: f64, tol: f64| {
-                let read = if in_stock(q) { tip < rest.surface_before(q, i) - tol } else { past(q, i, tip, below) };
+                let read = if in_stock(q) { tip < rest.surface_under(q, i, rest.raw_top(q)) - tol } else { past(q, i, tip, below) };
                 read || in_bar(q, tip, i)
             };
             // The sample `q` about `c`, with the radius `rho` that its lift is read at (module doc).
@@ -184,7 +187,7 @@ pub(super) fn rapids_in_stock(
                     return false;
                 }
                 let own = (q.x - c.x).hypot(q.y - c.y).min(d);
-                let top = bar.and_then(|b| b.top_at(q)).unwrap_or(cx.stock_top_z);
+                let top = bar.and_then(|b| b.top_at(q)).unwrap_or_else(|| rest.raw_top(q));
                 if cutter.lift_at(own) <= cutter.lift_at(rho) || rest.surface_under(q, i, top) >= top || !known() {
                     return true;
                 }
@@ -216,7 +219,8 @@ pub(super) fn rapids_in_stock(
                 // with the tolerance in Z of the samples. That read is of an upright tool.
                 let bad = down
                     && (samples(a).any(|s| hit(a, s, m.to.z, m.from.z, cx.z_tol))
-                        || (!leans && super::rapids_capsule::uncut_in_capsule(rest, cutter, a, a, m.to.z + cx.z_tol, d, i))
+                        || (!leans && uncut_in_capsule(rest, cutter, Ground::Outline, (a, a), m.to.z + cx.z_tol, d, i))
+                        || (!leans && bar.is_some_and(|round| uncut_in_capsule(rest, cutter, Ground::Bar(round), (a, a), m.to.z + cx.z_tol, d, i)))
                         || (!crate::stop::cut_short()
                             && sliced
                                 .as_ref()
@@ -254,7 +258,9 @@ pub(super) fn rapids_in_stock(
                     })
                 });
             let bad = marched
-                || (!above && super::rapids_capsule::uncut_in_capsule(rest, cutter, a, b, low, d, i))
+                || (!above && uncut_in_capsule(rest, cutter, Ground::Outline, (a, b), low, d, i))
+                // #9421: the metal of a lying bar over its mesh and beside the outline.
+                || (!above && bar.is_some_and(|round| uncut_in_capsule(rest, cutter, Ground::Bar(round), (a, b), low + cx.z_tol, d, i)))
                 || (!above
                     && !crate::stop::cut_short()
                     && sliced.as_ref().is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, b, (low, f64::INFINITY, d), i)))
@@ -265,18 +271,25 @@ pub(super) fn rapids_in_stock(
             if !bad {
                 continue;
             }
-            if leans && !rapids_posed::in_rest(m, i, pose, cx, rest, cutter, &mut part) {
-                continue; // the solid reading cleared what the column misread
-            }
-            if rest.law_failed() {
+            let cleared = leans
+                && !rapids_posed::in_rest(m, i, pose, cx, rest, cutter, &mut part)
+                // #9421: that reading knows the mesh of the bar only.
+                && !bar.is_some_and(|round| {
+                    let pieces = rapids_posed::pieces(m, pose, cutter, cx.gouge_tol);
+                    rapids_posed_bar::in_bar(rest, cutter, round, (&pieces, path, &poses), (a, b), d, i)
+                });
+            if rest.law_failed() || crate::stop::cut_short() {
                 return;
+            }
+            if cleared {
+                continue; // the solid reading cleared what the column misread
             }
             warns.push(Warning::RapidInStock { at: i });
         }
     }
 }
 
-/// The points of a band that are read again where no capsule read stands behind the march.
+/// The points of a band that are read again on a round: the outline has not all of its metal.
 const BAND: usize = 32;
 
 /// The halvings that find the first point of the stock between two rings.

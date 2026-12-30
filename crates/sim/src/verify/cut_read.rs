@@ -89,9 +89,11 @@ pub(super) struct Beside {
 
 impl<'r> CutRead<'r> {
     /// No point within `hd` of `p` and within `rho` of the centre line of `c` is
-    /// left higher than this by the cut.
-    fn left(&self, c: &Cut, p: Point2, hd: f64, rho: f64) -> f64 {
-        c.leaves(c.z_within(p, hd).1, self.cutter.lift_at((rho - self.wider).min(self.radius)))
+    /// left higher than this by the cut. At one point (`hd` = 0) that is the lowest place
+    /// of the cutter over it ([`Cut::lowest_at`]).
+    pub(super) fn left(&self, c: &Cut, p: Point2, hd: f64, rho: f64) -> f64 {
+        let near = c.leaves(c.z_within(p, hd).1, self.cutter.lift_at((rho - self.wider).min(self.radius)));
+        if hd > 0.0 { near } else { c.lowest_at(p, self.radius, self.wider, self.cutter, near) }
     }
 
     /// Whether some cut leaves the stock at `p` not over `tip`, with the part open

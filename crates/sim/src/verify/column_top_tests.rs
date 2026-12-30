@@ -84,3 +84,51 @@ fn a_point_near_an_edge_or_a_mesh_that_is_not_one_shell_is_not_placed() {
     bad[0].a.x = f64::NAN;
     assert!(ColumnTops::new(&bad).is_none() && ColumnTops::new(&[]).is_none());
 }
+
+/// The height of the part over a point is a number at each edge, crest and corner too (#9658).
+#[test]
+fn the_highest_facet_is_known_at_each_edge() {
+    let tops = |f: &[Triangle]| ColumnTops::of(f).expect("a grid");
+    let at = |t: &ColumnTops, x: f64, y: f64| t.highest(Point2::new(x, y));
+    let p = tops(&pyramid());
+    for (x, y, want) in [(5.0, 5.0, 10.0), (3.0, 3.0, 6.0), (5.0, 1.0, 2.0), (0.0, 4.0, 0.0), (0.0, 0.0, 0.0)] {
+        let z = at(&p, x, y).expect("over the pyramid");
+        assert!((z - want).abs() < 1e-3, "{x} {y}: {z}, not {want}");
+    }
+    assert_eq!(at(&p, 11.0, 5.0), None);
+    assert_eq!(at(&p, f64::NAN, 5.0), None);
+    // The walls have no area in the plan: the lid beside them has the same points.
+    let b = tops(&block((0.0, 0.0, 0.0), (10.0, 10.0, 5.0)));
+    for (x, y) in [(5.0, 5.0), (10.0, 4.0), (10.0 + 0.5 * EDGE, 4.0), (0.0, 0.0), (10.0, 10.0)] {
+        assert_eq!(at(&b, x, y), Some(5.0), "{x} {y}");
+    }
+    assert_eq!(at(&b, 10.0 + 3.0 * EDGE, 4.0), None);
+    // The top of all metal under a roof, and with two bodies.
+    let roof = tops(&overhang(Point3::new));
+    assert!(roof.closed() && at(&roof, 7.0, 6.0) == Some(12.0) && roof.summit() == 12.0);
+    let two = tops(&[block((0.0, 0.0, 0.0), (10.0, 10.0, 2.0)), block((2.0, 2.0, 3.0), (8.0, 8.0, 6.0))].concat());
+    assert!(two.closed() && at(&two, 5.0, 5.0) == Some(6.0) && at(&two, 1.0, 5.0) == Some(2.0));
+    assert_eq!(two.over(Point2::new(1.0, 5.0)), Over::Unsure, "the start of the search is for one shell");
+    // An open mesh says so.
+    assert!(!tops(&block((0.0, 0.0, 0.0), (10.0, 10.0, 5.0))[1..]).closed());
+    assert!(ColumnTops::of(&[]).is_none());
+}
+
+/// No point of a disc is over the height that is given for the disc.
+#[test]
+fn the_height_near_a_point_is_over_each_height_in_the_disc() {
+    for f in [pyramid(), overhang(Point3::new), block((0.0, 0.0, 0.0), (10.0, 10.0, 5.0))] {
+        let t = ColumnTops::of(&f).expect("a grid");
+        for (x, y) in [(5.0, 5.0), (3.0, 3.1), (0.0, 0.0), (9.9, 5.0), (12.0, 5.0), (-0.4, 4.0)] {
+            for r in [0.05, 0.5, 3.0, 40.0] {
+                let near = t.highest_near(Point2::new(x, y), r);
+                for k in 0..200 {
+                    let (rho, turn) = (r * f64::from(k % 10) / 9.0, f64::from(k) * 0.7);
+                    if let Some(z) = t.highest(Point2::new(x + rho * turn.cos(), y + rho * turn.sin())) {
+                        assert!(near.is_some_and(|n| n >= z - 1e-6), "{x} {y}, {r}: {near:?} under {z}");
+                    }
+                }
+            }
+        }
+    }
+}

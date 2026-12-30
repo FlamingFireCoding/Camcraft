@@ -65,6 +65,23 @@ impl Job {
         self.c.ok("set_operation_suppressed", json!({ "name": AHEAD, "suppressed": on }));
     }
 
+    /// The way up is clear. The law of the first rapids (#9727) reads the stock at the
+    /// start of the setup and not the cut ahead, so it holds this clearance and names a
+    /// higher one. With that one the slot posts.
+    fn assert_way_up_clear(&mut self) -> String {
+        assert_eq!(self.found(), Vec::new());
+        assert_eq!(holds(&mut self.c), ["head_turn_hit"]);
+        let why = self.post("Fanuc").expect_err("the turn is held");
+        assert!(why.contains(SLOT) && why.contains("93"), "names a clear height: {why}");
+        let raise = |z: f64| json!({ "name": SLOT, "params": { "clearance_z": at(z) } });
+        self.c.ok("edit_operation", raise(93.0));
+        self.make(SLOT);
+        let nc = self.assert_posts("Fanuc");
+        self.c.ok("edit_operation", raise(76.0));
+        self.make(SLOT);
+        nc
+    }
+
     /// The law holds the slot for the stock, and nothing is posted.
     fn assert_in_the_stock(&mut self, what: &str) {
         let found = self.found();
@@ -77,7 +94,7 @@ impl Job {
 /// The control: a job past upright posts, because the program takes the stock over the tool away first.
 #[test]
 fn a_cut_in_the_program_clears_the_stock_over_the_tool() {
-    let nc = Job::cut_ahead("ahead").assert_posts("Fanuc");
+    let nc = Job::cut_ahead("ahead").assert_way_up_clear();
     assert!(nc.contains("B120."), "{nc}");
 }
 
@@ -92,7 +109,7 @@ fn a_suppressed_cut_ahead_clears_nothing() {
     job.reopened(|_| {});
     job.assert_in_the_stock("saved and opened");
     job.suppress(false);
-    job.assert_posts("Fanuc");
+    job.assert_way_up_clear();
 }
 
 #[test]
@@ -104,7 +121,7 @@ fn a_deleted_a_moved_and_a_not_generated_cut_clear_nothing() {
     job.assert_in_the_stock("moved after the slot");
     job.c.ok("reorder_operation", json!({ "name": AHEAD, "target": SLOT, "place": "before" }));
     job.make(AHEAD);
-    job.assert_posts("Fanuc");
+    job.assert_way_up_clear();
     job.c.ok("delete_operation", json!({ "name": AHEAD }));
     job.assert_in_the_stock("deleted");
 
@@ -131,11 +148,11 @@ fn a_second_suppressed_operation_stops_the_credit_only_with_a_cut() {
     job.c.ok("add_operation", json!({ "kind": "slot", "tool": "T9", "name": "W2", "source": "stock", "params": small }));
     job.c.ok("set_operation_suppressed", json!({ "name": "W2", "suppressed": true }));
     job.leaning_slot();
-    job.assert_posts("Fanuc");
+    job.assert_way_up_clear();
     job.c.ok("set_operation_suppressed", json!({ "name": "W2", "suppressed": false }));
     job.make("W2");
     job.make(SLOT);
-    job.assert_posts("Fanuc");
+    job.assert_way_up_clear();
     job.c.ok("set_operation_suppressed", json!({ "name": "W2", "suppressed": true }));
     job.assert_in_the_stock("the cut of W2 is not in the program");
 }

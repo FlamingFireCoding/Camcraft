@@ -30,6 +30,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::UndercutLift { at }
         | Warning::FirstTraverseLow { at, .. }
         | Warning::FirstTraverseUnderTable { at, .. }
+        | Warning::HeadTurnHit { at, .. }
         | Warning::FixtureHit { at, .. }
         | Warning::AvoidHit { at, .. }
         | Warning::HolderHit { at, .. }
@@ -113,6 +114,9 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             // #3081: a down-pointing tool axis under the table top - the
             // opposite fix (lower the clearance plane), so its own line.
             Warning::FirstTraverseUnderTable { .. } => (224, false),
+            // #9727: the rapid that turns the head, stock and fixture apart,
+            // clear of the range of TiltedRetract (242..=247).
+            Warning::HeadTurnHit { fixture, .. } => (248, *fixture),
             Warning::NonFinite { .. } => (4, false),
             Warning::Envelope { .. } => (5, false),
             // Fixture hits group by the part that hit (M3.2 stage B): a
@@ -221,6 +225,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::UndercutLift { at }
             | Warning::FirstTraverseLow { at, .. }
             | Warning::FirstTraverseUnderTable { at, .. }
+            | Warning::HeadTurnHit { at, .. }
             | Warning::FixtureHit { at, .. }
             | Warning::AvoidHit { at, .. }
             | Warning::NonFinite { at }
@@ -294,6 +299,17 @@ mod tests {
         let line = &located[0].0;
         assert!(line.contains("move 4") && line.contains("X1.000 Y2.000 Z3.000"), "{line}");
         assert!(line.contains("0.132 mm short of the standing stock") && line.contains("repeated on 2 more moves (to 6)"), "{line}");
+    }
+
+    /// #9727: a turn of the head and each way up of #9847 are findings of their own.
+    #[test]
+    fn a_head_turn_shares_no_line_with_a_way_up() {
+        use crate::verify::InTheWay::{Fixture, LineNotRead, NotJudged, Part, PoseNotRead, Stock};
+        let turn = |fixture| Warning::HeadTurnHit { at: 1, height_mm: 5.0, fixture, clear_mm: None };
+        let mut w = vec![turn(false), turn(true)];
+        w.extend([Part, Stock, Fixture, NotJudged, PoseNotRead, LineNotRead].map(|what| Warning::TiltedRetract { at: 2, what, tilt_deg: 90.0, raise_clears: true }));
+        let located = fold_warnings_located(&w);
+        assert_eq!(located.len(), w.len(), "{located:?}");
     }
 
     #[test]

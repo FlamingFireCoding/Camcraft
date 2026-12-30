@@ -78,6 +78,8 @@ pub(super) struct Rest<'c, 'a> {
     /// plane, read by the posed rapid reading ([`super::rapids_posed`]);
     /// `None` is a failed slice, failing closed.
     overhead_cache: RefCell<HashMap<u64, Option<Rc<Region>>>>,
+    /// The top of the raw stock over a point ([`super::raw_top`]).
+    pub(super) raw: super::raw_top::RawTop,
     /// The active cutter profile for lowering cut columns (#9658).
     cutter: super::Cutter,
     /// How high that cutter stands over its tip at its rim.
@@ -129,6 +131,7 @@ impl<'c, 'a> Rest<'c, 'a> {
             cut,
             index,
             threshold: Threshold::default(),
+            raw: Default::default(),
             hidden_cache: RefCell::new(HashMap::new()),
             overhead_cache: RefCell::new(HashMap::new()),
             failed_slice: Cell::new(None),
@@ -319,7 +322,7 @@ impl<'c, 'a> Rest<'c, 'a> {
     pub(super) fn less_partial(&self, q: Point2, before: f64, partial: Option<&[Cut]>) -> f64 {
         let mut acc = before;
         for c in partial.unwrap_or_default() {
-            let c = Cut { sure: self.upright.get(c.move_idx).is_some_and(|u| *u), ..*c };
+            let c = self.known(c);
             if let Some(z) = self.left(&c, q).filter(|z| *z < acc)
                 && let Some(z) = self.opened(&c, q, z, 0)
             {
@@ -327,6 +330,11 @@ impl<'c, 'a> Rest<'c, 'a> {
             }
         }
         acc
+    }
+
+    /// A cut of the run so far, with what the path knows of its tool ([`Cut::sure`]).
+    pub(super) fn known(&self, c: &Cut) -> Cut {
+        Cut { sure: self.upright.get(c.move_idx).is_some_and(|u| *u), ..*c }
     }
 
     /// q's whole cut-order staircase (see [`Steps`]), for a reader that
