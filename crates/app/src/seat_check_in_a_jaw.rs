@@ -215,9 +215,11 @@ impl Drawn {
         matches!(self.def.accessory, Some(Accessory::SoftJaw { .. }))
     }
 
-    /// The box round its real shape, as it stands; `None` for no shape.
+    /// The box round its real shape, as it stands; `None` for no shape, and for one with a point
+    /// that is so far away (1000 km) that the box cannot be computed with.
     fn solid(&self) -> Option<Solid> {
-        real_box(&self.at, self).map(|b| Solid::new(&self.at, b.min, b.max))
+        let near = |p: Point3| [p.x, p.y, p.z].iter().all(|v| v.abs() < 1e9);
+        real_box(&self.at, self).filter(|b| near(b.min) && near(b.max)).map(|b| Solid::new(&self.at, b.min, b.max))
     }
 }
 
@@ -322,6 +324,8 @@ fn with_box(d: &Drawn, own: &Aabb) -> Option<Drawn> {
     let mut out = d.clone();
     out.def.accessory = Some(what);
     out.at.pos = transform_point(Point3::new(0.5 * (lo.x + hi.x), y, lo.z), d.at.pos, d.at.rot);
+    // Its shape is that box too, in the new frame.
+    out.mesh = cuboid(Point3::new(-0.5 * length, lo.y - y, 0.0), Point3::new(0.5 * length, hi.y - y, height)).into();
     (out.reshaped, out.bar) = (false, false);
     Some(out)
 }

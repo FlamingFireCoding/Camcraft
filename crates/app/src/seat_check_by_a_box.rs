@@ -11,6 +11,8 @@
 //! - **A soft jaw is read at two places**: as it is drawn, and where it stands on the machine
 //!   when it is drawn in the jaw of its vise ([`against_the_jaw`]). It stands against that jaw,
 //!   nearer to the cut, so a block that is clear of the drawn one can be in the real one.
+//! - **A soft jaw has one place in the whole setup** ([`no_place`]): the hold goes away only if
+//!   one of its possible places is clear of every other fixture at the same time.
 //! - **The old rule is asked one more time**, with each imported piece as its box
 //!   ([`by_the_old_rule`]): what it still holds stays held.
 //! - **The box is in the own frame of the shape**, so a turned one is not read wider.
@@ -70,7 +72,7 @@ pub(super) fn by_the_boxes<'a>(drawn: &'a [Drawn], others: &'a [Drawn], let_go: 
             None => all.push(new),
         }
     }
-    for old in by_the_old_rule(drawn).into_iter().chain(in_each_other(drawn, others)) {
+    for old in by_the_old_rule(drawn).into_iter().chain(in_each_other(drawn, others)).chain(no_place(drawn, others)) {
         if !all.iter().any(|o| o.name == old.name) {
             all.push(old);
         }
@@ -87,7 +89,7 @@ pub(super) fn by_the_boxes<'a>(drawn: &'a [Drawn], others: &'a [Drawn], let_go: 
 /// `d` has no shape, so there is no box to read.
 fn not_read(d: &Drawn) -> Boxed<'_> {
     let what = format!("the fixture '{}' has no shape that can be read, so nothing checked if it stands in another fixture", d.name);
-    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again", bed_of: None, deep: 0.0 }
+    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again, or, if it has sizes, make it again in CamCraft", bed_of: None, deep: 0.0 }
 }
 
 /// What the rule for known sizes holds with the box of each imported piece in place of its old
@@ -105,20 +107,21 @@ fn by_the_old_rule(drawn: &[Drawn]) -> Vec<Boxed<'_>> {
     all
 }
 
-/// The fixtures that stand in another one, where [`in_a_box`] does not ask the two: no block, no
-/// pair and no imported piece, and each soft jaw against each vise. It is read only in a setup
-/// that the old sizes hold.
+/// The fixtures that stand in another one, where [`in_a_box`] does not ask the two at each place:
+/// no block, no pair and no imported vise, and each soft jaw against each of them. It is read only
+/// in a setup that the old sizes hold.
 fn in_each_other<'a>(drawn: &'a [Drawn], others: &'a [Drawn]) -> Vec<Boxed<'a>> {
     let read: Vec<&Drawn> = drawn.iter().filter(|d| !d.is_block()).chain(others).collect();
     let mut all: Vec<Boxed> = Vec::new();
     for (i, first) in read.iter().enumerate() {
         for second in &read[i + 1..] {
-            // The words name the vise as the steel.
-            let (b, o) = if first.def.vise.is_some() { (*second, *first) } else { (*first, *second) };
             let imported = |d: &Drawn| d.is_soft_jaw() && d.reshaped;
+            // The words name the vise as the steel, and an imported soft jaw as the piece, as
+            // `in_a_box` does: it is said one time.
+            let turn = first.def.vise.is_some() || (imported(second) && !imported(first));
+            let (b, o) = if turn { (*second, *first) } else { (*first, *second) };
             // An imported vise is asked for the soft jaws only.
-            let imported_vise = [b, o].iter().any(|d| d.def.vise.is_some() && d.reshaped);
-            if imported(o) || (imported(b) && o.def.vise.is_none()) || (imported_vise && !b.is_soft_jaw()) {
+            if [b, o].iter().any(|d| d.def.vise.is_some() && d.reshaped) && !b.is_soft_jaw() {
                 continue;
             }
             let (steel, other) = (steel_at(drawn, b, o), steel_at(drawn, o, b));
@@ -131,20 +134,59 @@ fn in_each_other<'a>(drawn: &'a [Drawn], others: &'a [Drawn]) -> Vec<Boxed<'a>> 
     all
 }
 
-/// The steel of `d` for a look at `o`: the parts of a vise and of a mod vise jaw that have their
-/// sizes, else the box round it. A soft jaw is at the two places of [`against_the_jaw`]; for the
-/// vise that it is drawn in, only where it stands. An imported vise says not where that is, so
-/// there it is as it is drawn.
+/// The steel of `d` for a look at `o`: [`steel_of`] it. A soft jaw is also at each place of
+/// [`against_the_jaw`]; for the vise that it is drawn in, only where it stands. An imported vise
+/// says not where that is, so there it is as it is drawn. If the soft jaw has one place that is
+/// clear of all, [`no_place`] says.
 fn steel_at(drawn: &[Drawn], d: &Drawn, o: &Drawn) -> Vec<Solid> {
-    match (&d.def.vise, &d.def.mod_jaw) {
-        (Some(p), _) if !d.reshaped => return vise_steel(p, &d.at).into_iter().map(|(s, _)| s).collect(),
-        (_, Some(j)) if !d.reshaped => return mod_jaw::steel_of(j, &d.at).into(),
-        _ if o.def.vise.is_some() && o.reshaped => return d.solid().into_iter().collect(),
-        _ => {}
+    if !d.is_soft_jaw() || (o.def.vise.is_some() && o.reshaped) {
+        return steel_of(d);
     }
-    let there = if d.is_soft_jaw() { against_the_jaw(drawn, d) } else { Vec::new() };
+    let there = against_the_jaw(drawn, d);
     let in_it: Vec<Solid> = there.iter().filter(|(_, v)| v.name == o.name).filter_map(|(j, _)| j.solid()).collect();
     if in_it.is_empty() { d.solid().into_iter().chain(there.iter().filter_map(|(j, _)| j.solid())).collect() } else { in_it }
+}
+
+/// The steel of `d` as it is drawn: the parts of a vise and of a mod vise jaw that have their
+/// sizes, else the box round it.
+fn steel_of(d: &Drawn) -> Vec<Solid> {
+    match (&d.def.vise, &d.def.mod_jaw) {
+        (Some(p), _) if !d.reshaped => vise_steel(p, &d.at).into_iter().map(|(s, _)| s).collect(),
+        (_, Some(j)) if !d.reshaped => mod_jaw::steel_of(j, &d.at).into(),
+        _ => d.solid().into_iter().collect(),
+    }
+}
+
+/// The places that `d` can have in the setup. A soft jaw that is drawn in the jaw of a vise with
+/// its sizes stands against that jaw: one place for each such vise. Each other fixture, and each
+/// other soft jaw, has the one where it is drawn.
+fn places_of(drawn: &[Drawn], d: &Drawn) -> Vec<Vec<Solid>> {
+    let there = if d.is_soft_jaw() { against_the_jaw(drawn, d) } else { Vec::new() };
+    let known: Vec<Vec<Solid>> = there.iter().filter(|(_, v)| !v.reshaped).map(|(j, _)| steel_of(j)).collect();
+    if known.is_empty() { vec![steel_of(d)] } else { known }
+}
+
+/// The soft jaws that have no place in the setup. A soft jaw has one place, so one of
+/// [`places_of`] it must be clear of each other fixture at the same time: clear of one vise at one
+/// place and of the next vise at another place is not clear. The one that is nearest to clear is
+/// said. Another soft jaw is read at each of its own places. A block and a pair are not asked
+/// here: [`in_a_box`] reads them at each place, and with the nest.
+fn no_place<'a>(drawn: &'a [Drawn], others: &'a [Drawn]) -> Vec<Boxed<'a>> {
+    let steel: Vec<(&Drawn, Vec<Vec<Solid>>)> = drawn.iter().filter(|d| !d.is_block()).chain(others).map(|d| (d, places_of(drawn, d))).collect();
+    let mut all = Vec::new();
+    for (j, places) in steel.iter().filter(|(d, _)| d.is_soft_jaw()) {
+        let deepest = |place: &Vec<Solid>| {
+            let rest = steel.iter().filter(|(o, _)| o.name != j.name);
+            let depths = rest.flat_map(|(o, its)| its.iter().flatten().flat_map(move |t| place.iter().map(move |s| (s.depth_in(t), *o))));
+            depths.filter(|(deep, _)| *deep > TOL).max_by(|a, b| a.0.total_cmp(&b.0))
+        };
+        // One place that is clear of all is `None` for the whole.
+        let Some(hits) = places.iter().map(deepest).collect::<Option<Vec<_>>>() else { continue };
+        if let Some((deep, o)) = hits.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)) {
+            all.push(boxed_in(j, Some(o), None, deep, o.called()));
+        }
+    }
+    all
 }
 
 /// `b` stands `deep` in `whose`, the steel of `o` where that can have an imported shape.

@@ -319,7 +319,7 @@ fn a_fixture_with_no_shape_keeps_the_hold() {
             }
             if held {
                 j.still_held(&[&format!("the fixture '{name}' has no shape that can be read")], &case);
-                assert_eq!(j.holds()[0].refusal.as_deref(), Some("import the shape of that fixture again"), "{case}");
+                assert_eq!(j.holds()[0].refusal.as_deref(), Some("import the shape of that fixture again, or, if it has sizes, make it again in CamCraft"), "{case}");
             } else {
                 assert!(j.holds().is_empty(), "{case}: {:?}", j.holds());
             }
@@ -362,6 +362,148 @@ fn a_soft_jaw_in_an_imported_vise_keeps_the_hold() {
             } else {
                 j.posts(AWAY, &case);
             }
+        }
+    }
+}
+
+/// The soft jaw of [`too_deep`] with a block that `main` holds by its old sizes, 11 mm in the soft
+/// jaw. The real shape of the block is far from each fixture. A `wide` one goes 44 mm past the end
+/// of its vise, away from the vise with the stock.
+fn too_deep_and_held(wide: bool, imported: bool) -> (Job, String) {
+    if wide { wide_and_held(170.0, 150.0, imported) } else { wide_and_held(125.0, 128.5, imported) }
+}
+
+/// The same with a soft jaw `width` wide and its middle at `x`.
+fn wide_and_held(width: f64, x: f64, imported: bool) -> (Job, String) {
+    let mut j = empty_beside();
+    let jaw = j.insert(&soft(width), spot(x, 27.0, 0.0, 0.0));
+    if imported {
+        let mut shape = solid([-0.5 * width, 0.0, 0.0], [0.5 * width, 20.0, 20.0]);
+        shape.extend(solid([-1.0, 5.0, 5.0], [1.0, 6.0, 6.0]));
+        j.import_over(&jaw, shape);
+    }
+    let name = j.block([20.0, 20.0, 20.0], spot(75.5, 23.0, 0.0, 0.0));
+    j.import_over(&name, solid([-10.0, 277.0, 0.0], [10.0, 297.0, 20.0]));
+    (j, jaw)
+}
+
+/// The soft jaw is drawn from Y27, and it stands from Y22, against the jaw of its own vise. The
+/// other fixture ends at Y26: 1 mm clear of the drawn one and 4 mm in the real one. With its end
+/// at Y15 it is clear of the two.
+#[test]
+fn a_soft_jaw_where_it_stands_in_each_other_fixture_keeps_the_hold() {
+    for what in ["an imported vise", "a vise", "a plain fixture", "a mod vise jaw", "a soft jaw", "an imported soft jaw"] {
+        for imported in [false, true] {
+            for (end, held) in [(26.0, true), (15.0, false)] {
+                let case = format!("{what} to Y{end}, the soft jaw imported {imported}");
+                // Past the end of its vise there is room for a vise or a mod vise jaw.
+                let past = matches!(what, "a vise" | "a mod vise jaw");
+                let (mut j, jaw) = too_deep_and_held(past, imported);
+                let other = match what {
+                    "an imported vise" => {
+                        let second = j.vise(&sized(CENTRED, 44.0), spot(500.0, 0.0, 0.0, 0.0));
+                        j.import_over(&second, solid([-381.5, end - 3.0, 0.0], [-361.5, end, 20.0]));
+                        second
+                    }
+                    "a vise" => {
+                        let p = sized(CENTRED, 44.0);
+                        j.vise(&p, spot(254.0, end - 22.0 - p.jaw_body_depth, 0.0, 0.0))
+                    }
+                    "a plain fixture" => j.plain([118.5, end - 3.0, 0.0], [138.5, end, 20.0]),
+                    "a mod vise jaw" => {
+                        let half = 0.5 * modvise::preset("1 in grid 3/8-16").expect("preset").fixed().body_width;
+                        j.mod_jaw(192.0 + half, end)
+                    }
+                    _ => {
+                        let second = j.insert(&soft(60.0), spot(128.5, end - 20.0, 0.0, 0.0));
+                        if what == "an imported soft jaw" {
+                            j.import_over(&second, solid([-30.0, 1.0, 0.0], [30.0, 20.0, 20.0]));
+                        }
+                        second
+                    }
+                };
+                if held {
+                    let one = format!("'{jaw}' stands 4.000 mm in ");
+                    let two = format!("'{other}' stands 4.000 mm in ");
+                    let holds = j.holds();
+                    assert!(holds.iter().any(|f| f.what.contains(&one) || f.what.contains(&two)), "{case}: {holds:?}");
+                    j.still_held(&[&format!("'{jaw}'"), &format!("'{other}'")], &case);
+                } else {
+                    j.posts(AWAY, &case);
+                }
+            }
+        }
+    }
+}
+
+/// A soft jaw has one place in the setup. It is drawn in the plus jaw of its vise and in a jaw of a
+/// second vise, and it is clear of each of the two at the place against that one. The hold of
+/// `main` goes away only where one place is clear of the two vises: it does not reach the second
+/// one, or there is room, or the faces are in one line, or one place is before the two faces.
+#[test]
+fn a_soft_jaw_between_two_vises_keeps_the_hold() {
+    for (wide, x, opening, at, held) in [
+        // The row of the review. This soft jaw goes into the vise with the stock too, so it has
+        // three places. The one at that vise, Y2 to Y22, is the nearest to clear.
+        (170.0, 128.5, 84.0, (258.5, 74.0), Some("15.000")),
+        // Clear of that vise: Y22 to Y42 is in the second vise, Y32 to Y52 in the first one.
+        (170.0, 150.0, 84.0, (258.5, 74.0), Some("10.000")),
+        (125.0, 128.5, 84.0, (258.5, 74.0), None),
+        // Room for 12 mm between the two jaws, then for 22 mm.
+        (200.0, 166.0, 84.0, (253.5, 72.0), Some("8.000")),
+        (200.0, 166.0, 84.0, (253.5, 62.0), None),
+        // The two plus jaws, in one line, and one of them 1 mm nearer.
+        (170.0, 150.0, 84.0, (254.0, 0.0), None),
+        (170.0, 150.0, 82.0, (254.0, 0.0), None),
+    ] {
+        for imported in [false, true] {
+            let case = format!("{wide} wide, the second vise {opening} open at {at:?}, imported {imported}");
+            let (mut j, jaw) = wide_and_held(wide, x, imported);
+            j.vise(&sized(CENTRED, opening), spot(at.0, at.1, 0.0, 0.0));
+            match held {
+                Some(deep) => j.still_held(&[&format!("the soft jaw '{jaw}' stands {deep} mm in the vise '")], &case),
+                None => j.posts(AWAY, &case),
+            }
+        }
+    }
+}
+
+/// A corrupt mesh with one point too far away to compute with: its box says nothing, so the plain
+/// fixture 5 mm in the jaw is not clear. A far point that can be read makes a box over all.
+#[test]
+fn a_box_that_is_too_large_to_read_keeps_the_hold() {
+    for far in [-1e6, -1e160, -1e300] {
+        let mut j = only_the_old_sizes(true);
+        let mut shape = solid([110.0, 17.0, 0.0], [147.0, 27.0, 20.0]);
+        shape.push(Triangle { a: Point3::new(far, far, far), ..shape[0] });
+        let model = ImportModel::from_mesh("steel", Mesh::from_facets(shape));
+        let cmd = ImportFixture::new(&j.world, model, j.setup).expect("a plain fixture");
+        let name = cmd.name().to_owned();
+        j.h.execute(&j.world, cmd);
+        j.still_held(&[&format!("fixture '{name}'")], &format!("a point at {far}"));
+    }
+}
+
+/// A turned soft jaw at the corner of an imported vise can stand each place in front of the one
+/// where it is drawn, up to the other end of that vise. A plain fixture 8 mm in front of it is
+/// there; behind the soft jaw it is clear.
+#[test]
+fn a_soft_jaw_at_an_imported_vise_is_read_up_to_the_other_end_of_it() {
+    for (x, y, imported, held) in [(217.0, 10.0, false, true), (180.0, 60.0, false, false), (217.0, 10.0, true, true), (180.0, 60.0, true, false)] {
+        let mut j = two_vises(false);
+        stop(&mut j, 1.0, 11.0, 0.0);
+        let vise = j.empty.clone();
+        j.import_over(&vise, solid([-62.5, -100.0, -30.0], [62.5, 13.0, 30.0]));
+        let jaw = j.insert(&soft(40.0), spot(211.0, 25.0, 0.0, 45.0));
+        if imported {
+            j.import_over(&jaw, solid([-20.0, 0.5, 0.0], [20.0, 20.0, 20.0]));
+        }
+        let other = j.plain([x, y, 0.0], [x + 9.0, y + 9.0, 20.0]);
+        let case = format!("a plain fixture at X{x} Y{y}, the soft jaw imported {imported}");
+        if held {
+            j.still_held(&[&format!("the soft jaw '{jaw}' stands "), &format!("mm in the box round the fixture '{other}'")], &case);
+        } else {
+            j.posts(AWAY, &case);
         }
     }
 }
