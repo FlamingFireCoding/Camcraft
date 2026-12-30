@@ -173,6 +173,18 @@ fn a_path_that_nothing_raised_posts_for_another_mode_too() {
     }
 }
 
+/// The limit of that: 90 of the user over the 60, with the block of 50 in the way, called
+/// current for a boss whose clearance the 60 refuses. The heights are the ones of a raise.
+#[test]
+fn a_changed_file_with_the_heights_of_a_raise_is_read_as_one() {
+    let (world, mut h) = over_the_sixty(50.0, Some(90.0));
+    assert_eq!(on_record(&world), (OpStatus::Ok, 90.0));
+    posts(&world);
+    mode(&world, &mut h, (M::Boss, D::ZNeg, [0.0; 2]), Some(5.0));
+    called_current(&world);
+    assert!(each_way_out(&world).iter().all(|why| why.as_deref().is_some_and(|why| why.contains("to Z90.000") && why.contains(WAY))));
+}
+
 /// The place of the touch: the user can type another target, and move the zero, and the
 /// probe has a longer stylus. The path goes down over the middle of the stock, and that is
 /// the place that is read: a hold of 50 beside it is in the way there.
