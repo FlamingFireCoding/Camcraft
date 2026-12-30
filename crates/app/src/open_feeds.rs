@@ -197,7 +197,10 @@ fn runs(p: &OpParams, stored: (f64, f64), open: OpenFeeds, gives: Gives) -> (f64
     if gives.named && holds(p, gives.cap).is_some() || matches!(p, OpParams::Face { .. }) {
         return (feed, plunge);
     }
-    (if open.feed { feed.min(MOST) } else { feed }, if open.plunge_feed { plunge.min(plunge_of(MOST)) } else { plunge })
+    // #10022: a material row under LEAST leaves the stored cutting feed below 10;
+    // still cap an open plunge feed to a quarter of that (at least 1 mm/min, never F0).
+    let plunge_cap = if gives.named && feed < LEAST { plunge_of(feed) } else { plunge_of(MOST) };
+    (if open.feed { feed.min(MOST) } else { feed }, if open.plunge_feed { plunge.min(plunge_cap) } else { plunge })
 }
 
 /// The feeds that the stored operation `op` runs when its tool has the numbers of `tool`.

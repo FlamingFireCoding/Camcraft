@@ -284,3 +284,47 @@ fn an_operation_says_that_its_tool_states_no_feed() {
 fn advice(w: &World) -> Option<String> {
     camcraft_app::chip_pair::warning_texts(w, None).into_iter().find(|t| t.contains("states no feed"))
 }
+
+/// #10022: a material row under 10 mm/min (F5, F9.9, F1) caps an open plunge feed
+/// to at most the cutting feed (at least 1 mm/min), and posts never emit `F0` in mm or inches.
+#[test]
+fn a_material_row_under_10_caps_plunge_feed_and_never_posts_f0() {
+    for row_feed in [5.0, 9.9, 1.0] {
+        let low_row = CuttingRow::plain(Some(WorkMaterial::MildSteel), 3100.0, row_feed);
+        let t = Tool { cutting: vec![low_row], ..mill(600.0) };
+        let (w, mut h) = (new_world(), History::default());
+        h.execute(&w, SetWorkMaterial::new(&w, Some(WorkMaterial::MildSteel)).expect("material"));
+        h.execute(&w, AddTool::new(&w, "T", t).expect("tool"));
+        h.execute(&w, SetStock::new(&w, StockShape::Box { dx: 60.0, dy: 60.0, dz: 20.0 }, Default::default()).expect("stock"));
+        let tool = model::find_by_name(&w, "T").and_then(|e| model::tool_of(&w, &e)).expect("tool");
+        let mut p = operation::seed_params(OpType::Pocket.ordinal());
+        operation::seed_for_tool(&w, &mut p, &tool);
+        if let camcraft_app::operation::OpParams::Pocket { clearance_z, top_z, bottom_z, .. } = &mut p {
+            *clearance_z = camcraft_app::operation::Height::fixed(25.0);
+            *top_z = camcraft_app::operation::Height::fixed(20.0);
+            *bottom_z = camcraft_app::operation::Height::fixed(18.0);
+        }
+        h.execute(&w, WithOpenFeeds::new(CreateOperation::new(&w, "Op", "T", SrcRef::Stock, p).expect("pocket"), "Op", OpenFeeds::BOTH));
+
+        let (feed, plunge) = runs(&w, "Op");
+        assert_eq!(feed, row_feed, "row F{row_feed} cutting feed");
+        assert!(plunge <= feed && plunge >= 1.0, "row F{row_feed}: expected 1.0 <= plunge ({plunge}) <= feed ({feed})");
+
+        h.execute(&w, GenerateOperation::new(&w, "Op").expect("generate"));
+        for (unit, label) in [(camcraft_app::units::Unit::Millimeters, "mm"), (camcraft_app::units::Unit::Inches, "in")] {
+            if unit != camcraft_app::units::of(&w) {
+                h.execute(&w, camcraft_app::commands::SetUnits::new(&w, unit).expect("units"));
+            }
+            let nc = posted(&w, &format!("low-{row_feed}-{label}"));
+            let words = f_words(&nc);
+            assert!(
+                words.iter().all(|fw| {
+                    fw.strip_prefix('F')
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .is_some_and(|v| v > 0.0)
+                }),
+                "row F{row_feed} ({label}) must never emit F0: {words:?}"
+            );
+        }
+    }
+}

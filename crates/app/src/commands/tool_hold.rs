@@ -120,14 +120,26 @@ impl ChangeTool {
             let over = |feed: f64| feed / (top * f64::from(flutes)) > upper + 1e-9;
             let Some(stored) = crate::model::stored_operation_of(world, e) else { continue };
             let open = crate::open_feeds::of(world, e);
-            let Some(feed) = face_feed(world, &stored, open, held, over).or_else(|| crate::cutting::feed_of(&stored.params)) else { continue };
+            let (feed, is_plunge) = match face_feed(world, &stored, open, held, over) {
+                Some(pair) => pair,
+                None => match crate::cutting::feed_of(&stored.params) {
+                    Some(feed) => (feed, false),
+                    None => continue,
+                },
+            };
             if !(feed.is_finite() && feed > 0.0) {
                 continue;
             }
             let fz = feed / (top * f64::from(flutes));
             if fz > upper + 1e-9 {
                 let is_face = matches!(stored.params, crate::operation::OpParams::Face { .. });
-                let runs = if open.feed && !is_face { "has the start value" } else { "runs" };
+                let runs = if is_plunge {
+                    "runs plunge feed"
+                } else if open.feed && !is_face {
+                    "has the stored feed"
+                } else {
+                    "runs"
+                };
                 return Some(CommandError::Invalid(format!(
                     "tool '{name}': {op_name} {runs} {feed:.0} at the held {top:.0} rpm. \
                      The chip load is {fz:.4} mm/tooth, over the material's stated {upper:.4}. \
@@ -154,12 +166,23 @@ impl ChangeTool {
     }
 }
 
-/// The feed at which the Face `op` is judged on the tool `held`: the cutting feed that will run. Where the
-/// stored one is `over` the limit, a plunge feed that the user gave keeps the refusal too. `None`: no Face.
-fn face_feed(world: &World, op: &crate::schema::Operation, open: crate::open_feeds::OpenFeeds, held: &Tool, over: impl Fn(f64) -> bool) -> Option<f64> {
+/// The feed at which the Face `op` is judged on the tool `held`: the cutting feed that will run,
+/// and whether the reported value is a given plunge feed. Where the stored cutting feed is `over`
+/// the limit, a plunge feed that the user gave keeps the refusal too. `None`: no Face.
+fn face_feed(
+    world: &World,
+    op: &crate::schema::Operation,
+    open: crate::open_feeds::OpenFeeds,
+    held: &Tool,
+    over: impl Fn(f64) -> bool,
+) -> Option<(f64, bool)> {
     let stored = crate::open_feeds::pair(&op.params).filter(|_| matches!(op.params, crate::operation::OpParams::Face { .. }))?;
     let (feed, plunge) = crate::open_feeds::with_tool(world, op, open, held)?;
-    Some(if open.feed && over(stored.0) && over(plunge) { feed.max(plunge) } else { feed })
+    if open.feed && over(stored.0) && over(plunge) && plunge > feed {
+        Some((plunge, true))
+    } else {
+        Some((feed, false))
+    }
 }
 
 /// The speed that `rpm` is held to: the whole speed at or under the stated
