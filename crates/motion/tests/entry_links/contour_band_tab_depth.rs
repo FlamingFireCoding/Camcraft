@@ -207,19 +207,66 @@ fn an_upper_ring_near_a_held_ring_does_not_cut_the_wall_to_the_band_boundary() {
             let label = format!("{word} step {s} X-45 4 tabs");
             assert_safe(&label, &t);
             let cut = cut_at(&t, -45.0, 10.0);
+            let places = low_wall_places(&t);
             if s < 6.0 {
                 assert!(cut < 1e-6, "{label}: the wall is cut {cut:.3} mm at Z10; notes {:?}", t.notes);
+                // #10140 pre-read: no cut is left beside the held ring, so no note.
+                assert!(places.is_empty(), "{label}: a low-wall note with no cut; notes {:?}", t.notes);
             } else {
                 // The review measured 6.2 mm here with the fix; the defect cut 48.8 mm.
                 assert!((4.0..8.0).contains(&cut), "{label}: the wall is cut {cut:.3} mm at Z10; notes {:?}", t.notes);
-                // #10140: the cut that is left is named: the ring, the height that
-                // the wall stands to, and the tab height that was asked for.
+                // #10140: the cut that is left is named at the tower (X -45, not the
+                // boss at X 0): the height left above Bottom Z and the tab height.
+                assert!(!places.is_empty(), "{label}: no note names the cut wall; notes {:?}", t.notes);
+                for (x, y) in &places {
+                    assert!((-70.0..-20.0).contains(x) && y.abs() < 25.0, "{label}: the note is not at the tower: ({x}, {y}); {:?}", t.notes);
+                }
                 assert!(
-                    t.notes.iter().any(|n| n.contains("loop ") && n.contains("stands to Z10") && n.contains("tab height 12")),
-                    "{label}: no note names the cut wall; notes {:?}",
+                    t.notes.iter().any(|n| n.contains(&format!("{LOW_WALL} 10.000 mm above Bottom Z")) && n.contains("tab height 12.000")),
+                    "{label}: the note does not give the height left; notes {:?}",
                     t.notes
                 );
             }
+        }
+    }
+}
+
+/// The words of the #10140 note before the height left.
+const LOW_WALL: &str = "beside a loop below that stands whole; its wall is left";
+
+/// The places ("near (x, y)") of the #10140 notes of `t`.
+fn low_wall_places(t: &Toolpath) -> Vec<(f64, f64)> {
+    let place = |n: &str| -> Option<(f64, f64)> {
+        let rest = n.strip_prefix("tabs: the loop near (")?;
+        let (xy, _) = rest.split_once(')')?;
+        let (x, y) = xy.split_once(", ")?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    };
+    t.notes.iter().filter(|n| n.contains("beside a loop below that stands whole")).map(|n| place(n).unwrap_or((f64::NAN, f64::NAN))).collect()
+}
+
+/// #10140 pre-read, the far pin: a held ring 77 mm away from the upper ring
+/// of the stepped body gives that ring no low-wall note. Its lower ring has
+/// its ordinary tabs; the pin's ring (55 mm, less than 4 windows) is held.
+/// The second row has the lower ring 3 mm off the upper ring's line, with its
+/// ordinary tabs: a ring below that is not held gives no note either.
+#[test]
+fn a_held_ring_far_away_gives_no_low_wall_note() {
+    let p = ContourParams { tab_count: 4, ..tabbed(Lead::None, 12.0) };
+    for lower in [30.0, 13.0] {
+        let mut f = stepped(0.0, 0.0, &[(lower, 10.0), (10.0, 25.0)]);
+        let n = f.len();
+        f.extend(stepped(100.0, 0.0, &[(3.0, 25.0)]));
+        let b = [0..n, n..f.len()];
+        let top = slice::slice(&f, 25.0 - 1e-3).unwrap();
+        let rows = [
+            ("plain", contour_whole_bodies(&top, &f, &b, &p).unwrap()),
+            ("avoid", contour_whole_bodies_with_avoid(&top, &f, &b, &p, &far_item(), &mut Ok).unwrap().0),
+        ];
+        for (word, t) in rows {
+            let label = format!("{word} far pin, lower half {lower}");
+            assert_safe(&label, &t);
+            assert!(low_wall_places(&t).is_empty(), "{label}: a low-wall note; notes {:?}", t.notes);
         }
     }
 }

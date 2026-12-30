@@ -92,36 +92,43 @@ mod tests {
         (now, before)
     }
 
+    /// `A1` of `world` saved, its stamp `now` written as `as_stamp`, and loaded
+    /// back: its status and the loaded world.
+    fn reload(world: &flecs_ecs::prelude::World, now: u64, as_stamp: u64, tag: &str) -> (OpStatus, flecs_ecs::prelude::World) {
+        let path = std::env::temp_dir().join(format!("camcraft-10140-{tag}-{}.camproj", std::process::id()));
+        crate::project::save(world, &path).expect("save");
+        let text = std::fs::read_to_string(&path).expect("read");
+        let stamp = format!("\"stamp\": {now}");
+        assert_eq!(text.matches(&stamp).count(), 1, "the file holds the stamp one time");
+        std::fs::write(&path, text.replace(&stamp, &format!("\"stamp\": {as_stamp}"))).expect("write");
+        let back = crate::world::new_world();
+        let loaded = crate::project::load(&back, &path);
+        let _ = std::fs::remove_file(&path);
+        loaded.expect("load");
+        let e = crate::model::find_by_name(&back, "A1").expect("A1");
+        (status_of(&back, &e), back)
+    }
+
     #[test]
     fn a_tabbed_contour_saved_before_the_salt_reads_stale_and_does_not_post() {
         let (world, mut h) = world(4);
         h.execute(&world, GenerateOperation::new(&world, "A1").expect("generate"));
         let (now, before) = stamps(&world);
         assert_ne!(now, before, "the running stamp of a tabbed contour carries the salt");
-        let path = std::env::temp_dir().join(format!("camcraft-10140-{}.camproj", std::process::id()));
-        crate::project::save(&world, &path).expect("save");
-        let text = std::fs::read_to_string(&path).expect("read");
-        let stamp = format!("\"stamp\": {now}");
-        assert_eq!(text.matches(&stamp).count(), 1, "the file holds the stamp one time");
-        let status = |text: &str| {
-            std::fs::write(&path, text).expect("write");
-            let back = crate::world::new_world();
-            crate::project::load(&back, &path).expect("load");
-            let e = crate::model::find_by_name(&back, "A1").expect("A1");
-            (status_of(&back, &e), back)
-        };
-        assert_ne!(status(&text).0, OpStatus::Stale, "control: a cache of this build is current");
-        let (old, back) = status(&text.replace(&stamp, &format!("\"stamp\": {before}")));
-        let _ = std::fs::remove_file(&path);
+        assert_ne!(reload(&world, now, now, "now").0, OpStatus::Stale, "control: a cache of this build is current");
+        let (old, back) = reload(&world, now, before, "before");
         assert_eq!(old, OpStatus::Stale);
         let err = crate::posting::post_setup_unwritten(&back).map(|_| ()).expect_err("a stale path does not post");
         assert!(err.contains("A1: inputs moved since generation"), "{err}");
     }
 
+    /// The issue: a contour without tabs saved before the salt loads Ok, not Stale.
     #[test]
-    fn a_contour_without_tabs_keeps_its_stamp_before_the_salt() {
-        let (world, _h) = world(0);
+    fn a_contour_without_tabs_saved_before_the_salt_stays_ok_after_a_load() {
+        let (world, mut h) = world(0);
+        h.execute(&world, GenerateOperation::new(&world, "A1").expect("generate"));
         let (now, before) = stamps(&world);
         assert_eq!(now, before, "no tabs: the salt is not written");
+        assert_eq!(reload(&world, now, before, "notabs").0, OpStatus::Ok);
     }
 }

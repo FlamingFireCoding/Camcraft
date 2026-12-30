@@ -88,8 +88,9 @@ pub(super) fn band_fits(
                     keep_off(ring, fit, &cores, picked, p, legal);
                 }
                 super::tab_above::fit_under(band, lad.ring(li), ring, fit, picked, p, |z| is_tabbed(p, z));
-                if off.iter().any(|t| t.holds_whole()) {
-                    note_low_wall(li, lad.ring(li), fit, p);
+                let held: Vec<&Vec<Point2>> = off.iter().filter(|t| t.holds_whole()).map(|t| &t.line).collect();
+                if !held.is_empty() {
+                    note_low_wall(ring, lad.ring(li), fit, &held, p);
                 }
             }
         }
@@ -99,18 +100,45 @@ pub(super) fn band_fits(
 
 /// #10140: a ring of a band above that keeps a cut beside a ring that stands
 /// whole under the tab top cuts its wall down to its own lowest tabbed level,
-/// lower than the tab height that was asked for. The note names the ring, the
-/// height that is left and the tab height.
-fn note_low_wall(li: usize, levels: &[f64], fit: &mut TabFit, p: &ContourParams) {
+/// lower than the tab height that was asked for. The note names the place,
+/// the height that is left above Bottom Z and the tab height. Only a held
+/// ring whose line comes within reach of this ring counts: a held ring far
+/// away leaves this ring's wall alone (#10140 pre-read).
+fn note_low_wall(ring: &Ring, levels: &[f64], fit: &mut TabFit, held: &[&Vec<Point2>], p: &ContourParams) {
     let low = levels.iter().copied().filter(|&z| is_tabbed(p, z)).fold(f64::INFINITY, f64::min);
     if fit.keeps.is_empty() || !low.is_finite() {
         return;
     }
+    let Some(at) = beside(ring, held, p) else { return };
     fit.notes.push(format!(
-        "tabs: loop {li} of this band is cut at Z{low:.3} beside a loop below that stands whole; \
-         its wall stands to Z{low:.3} there, lower than the tab height {} that was asked for",
+        "tabs: the loop near ({:.3}, {:.3}) is cut at Z{low:.3} beside a loop below that stands whole; \
+         its wall is left {:.3} mm above Bottom Z there, less than the tab height {:.3} that was asked for",
+        at.x,
+        at.y,
+        low - p.bottom_z,
         p.tab_height
     ));
+}
+
+/// The point of `ring` nearest to a `held` line, when that is nearer than a
+/// tool diameter: the cutter discs of the two lines then overlap. A ring a
+/// tool diameter off reads as clear (the boss of the #9944 rows stands
+/// 10.000 mm off with a 10 mm tool). Sampled as `arcs_where` does.
+fn beside(ring: &Ring, held: &[&Vec<Point2>], p: &ContourParams) -> Option<Point2> {
+    let reach = p.tool_diameter - SLACK;
+    let lines = Lines::new(held.iter().copied(), reach);
+    let best = std::cell::Cell::new((reach, None));
+    let steps = ((ring.len / 0.05).ceil() as usize).clamp(64, 200_000);
+    for k in 0..=steps {
+        let q = ring.at(k as f64 * ring.len / steps as f64);
+        lines.any(q, |g| {
+            if g < best.get().0 {
+                best.set((g, Some(q)));
+            }
+            false
+        });
+    }
+    best.get().1
 }
 
 /// Gives each planned band the tab cores of the bands below it, then the
