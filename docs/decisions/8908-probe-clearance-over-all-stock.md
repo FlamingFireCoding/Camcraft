@@ -56,8 +56,8 @@ read each place: the issue is about the touch on the top of the stock.
 
 **An operation whose mode was edited** has a stale path, and no way out gives it. Where a
 file says that such a path is current, the path decides that it is one plain touch, and
-the operation says nothing about its clearance: a clearance of the user or a margin over
-the block counts only for an operation that is a plain touch too. So the way is read.
+the operation says nothing about its clearance: the clearance of the user counts only for
+an operation that is a plain touch too. So the way is read.
 
 No stamp moves. A path from before this change never reads Stale because of it.
 

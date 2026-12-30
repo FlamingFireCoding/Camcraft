@@ -11,8 +11,8 @@
 //! - **Only one plain touch** is raised ([`super::probe_plain`]), so no other path is read
 //!   here: a boss has touches at several places, and each is under the top of the boss.
 //! - **A plain path that `main` makes too is not raised**: one from the clearance of the user,
-//!   or from the margin over the stock that the probe touches. The heights of an operation
-//!   that is no plain touch any more say nothing about a path that is one.
+//!   or from the margin over the stock that the probe touches. The clearance of an operation
+//!   that is no plain touch any more says nothing about a path that is one.
 //!
 //! Provenance: our own design over our own stock laws.
 
@@ -50,8 +50,8 @@ fn problem(world: &World, name: &str, e: &Entity) -> Option<String> {
 fn free(world: &World, name: &str, op: &Operation, way: &Way) -> bool {
     let setup = op.setup.as_deref();
     // A height that does not resolve is not known, so the way is read.
-    let plain = crate::commands::turn_places::finds_its_target(&op.params);
-    let asked = super::resolve_params(world, setup, Some(&op.src), &op.params).ok().filter(|_| plain).map_or(f64::NEG_INFINITY, |h| h.clearance);
+    let asked = super::resolve_params(world, setup, Some(&op.src), &op.params).ok();
+    let asked = asked.filter(|_| crate::commands::turn_places::finds_its_target(&op.params)).map_or(f64::NEG_INFINITY, |h| h.clearance);
     if way.start <= asked.max(way.touch.z + OVER_STOCK) + TOUCHES {
         return true;
     }
@@ -64,7 +64,7 @@ fn free(world: &World, name: &str, op: &Operation, way: &Way) -> bool {
     }
     // With no cut in the stock at the touch, the margin is the one over the whole block.
     let block = setup_stock::effective_stock_aabb(world, setup).map_or(f64::NEG_INFINITY, |b| b.max.z + OVER_STOCK);
-    plain && way.start <= block + TOUCHES && !cuts_made_the_touch(world, name, setup, &tool)
+    way.start <= block + TOUCHES && !cuts_made_the_touch(world, name, setup, &tool)
 }
 
 /// Whether cuts before it made the height of the touch in a stock that the setup takes,

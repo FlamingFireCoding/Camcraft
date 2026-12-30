@@ -112,7 +112,9 @@ fn a_boss_that_a_cut_made_lower_posts_as_before() {
             let all = posting::verify_report(&world).problems.join("\n");
             assert!(!all.contains(WAY), "{of:?} {asked}: {all}");
             if matches!(of.0, M::Boss | M::RectBoss) {
-                post_of(&world).unwrap_or_else(|why| panic!("{of:?} {asked}: {why}"));
+                // The program of `main`, also the height that it states: the clearance of the user.
+                let program = post_of(&world).unwrap_or_else(|why| panic!("{of:?} {asked}: {why}"));
+                assert!(program.contains(&format!("G43 H01 Z{asked}.\n")), "{of:?} {asked}: {program}");
             }
         }
     }
