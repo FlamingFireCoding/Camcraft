@@ -53,7 +53,7 @@ declaredOptions = {
     type: "enum",
     title: "Retract before tool change and at the end",
     group: "Machine",
-    description: "How Z goes up before each tool change and at the program end. G53 uses the machine file's safe Z (machine coordinates); G28 / G30 move Z only to the control's stored position; None leaves it to the control (the INI tool-change position or the M6 remap)",
+    description: "How Z goes up before each tool change and at the program end. G53 uses the machine file's safe Z (machine coordinates); G28 / G30 move Z only to the control's stored position; None leaves it to the control (the INI tool-change position or the M6 remap), and a stop between two setups or a tool loaded by hand is then refused",
     choices: [
       { id: "g53", title: "G53 G0 Z (machine file's safe Z)" },
       { id: "g28", title: "G28 stored position (Z only)" },
@@ -140,7 +140,7 @@ var seatKnown = false;     // #994: this section moved, so the stream's Start is
 var hopZ = null;           // #1028: the section's RetractPlane (its hop), null when unstated
 var clearZ = null;         // #1614: the section's ClearancePlane, null when unstated
 var afterAsk = "";         // the section's PARAM AfterOperation, none when unstated
-var setupNext = "";        // the section's PARAM SetupChange: the setup the program changes to after it
+var setupNext = null;      // the section's PARAM SetupChange: the setup the program changes to after it; null: none, "": a name that cleans to nothing
 var coolant = "";          // the M-code this section started, if any
 var coolantAsk = "flood";  // the section's PARAM Coolant (#112), flood when unstated
 var sectionOpen = false;   // preamble written (a legacy .cl carries no SECTION)
@@ -164,9 +164,11 @@ function fu(v) {  // a length, in the program's unit
   if (!has(v)) return "0";
   return trim(Number(len(v)).toFixed(inch ? 4 : 3));
 }
-function ff(v) {  // a feed: whole mm/min, or in/min at two decimals
+function ff(v) {  // a feed: mm/min at three decimals, or in/min at two decimals
   if (!has(v) || v <= 0) return "0";
-  return inch ? trim((v / 25.4).toFixed(2)) : String(Math.round(v));
+  // #9426: the mm feed keeps three decimals, so a low feed posts as its
+  // own value instead of a whole mm/min that rounds it to F0.
+  return inch ? trim((v / 25.4).toFixed(2)) : trim(Number(v).toFixed(3));
 }
 function ni(v) { return has(v) ? String(Math.round(v)) : "0"; } // integer word
 function w(letter, v) { return has(v) ? letter + fu(v) : ""; }
@@ -493,6 +495,7 @@ function onOpen() {
     note("RETRACT TO THE STORED " + mode.toUpperCase() + " Z - SET IT ABOVE THE WORK");
   } else if (mode === "none") {
     note("NO RETRACT WRITTEN - THE CONTROL MOVES Z AT M6");
+    if (handLoadedTools()) note("A TOOL LOADED BY HAND GETS NO M6 - REFUSED WITH NO RETRACT");
   }
   writeStartProgramLines();
 }
@@ -510,7 +513,9 @@ function onOpen() {
 //   stored in parameters 5163 / 5183. The stored position is the
 //   operator's statement; an unset one is the machine origin.
 // - none: nothing is written; the control's M6 (the INI tool-change
-//   position or a remap) moves the tool.
+//   position or a remap) moves the tool. A stop with no M6 before it - at
+//   a setup change (#9835), or for a hand-loaded tool (#9867) - has no Z
+//   lift then, so it is refused by name.
 function retractMode() {
   var m = optStr("retractMode", "g53");
   if (m === "g53" || m === "g28" || m === "g30" || m === "none") return m;
@@ -544,6 +549,22 @@ function liftZ() {
   if (z === null) return false;
   block(["G53", "G0", "Z" + fu(z)]);
   return true;
+}
+// #9867: Z up before a stop that puts a hand at the spindle. False: refused
+// by name (one time for each tool), and the caller writes no stop.
+var handRefused = {};
+function liftForHand(n, name) {
+  if (retractMode() !== "none") return liftZ();
+  if (!handRefused["T" + ni(n)]) {
+    handRefused["T" + ni(n)] = true;
+    msg("tool T" + ni(n) + (name ? " " + name : "") + inOp() + " is loaded by hand, and the Retract option None states no height to lift Z to before the stop to put it in or the stop to take it out - choose G53, G28 or G30");
+  }
+  return false;
+}
+function handLoadedTools() {  // true: the program has a tool that is loaded by hand
+  if (typeof programTools === "undefined") return false;
+  for (var i = 0; i < programTools.length; i++) if (programTools[i].manual === true) return true;
+  return false;
 }
 
 // Cutter compensation in the control: not stated by this post -
@@ -674,20 +695,21 @@ function startPreamble() {
   planeG = 17;              // the preamble states the plane
   if (toolWait) {
     // #7144: a hand-loaded tool comes out before any other tool goes in.
-    if (manualIn !== null && (!toolManual || manualIn !== tNo)) unloadManual(true);
+    if (manualIn !== null && (!toolManual || manualIn !== tNo)) unloadManual(liftForHand(manualIn, manualName));
     toolNote();
     if (toolManual) {
       // #7144: a tool loaded by hand never goes through the changer: one
       // stop after retract to insert it, and no later stop for it.
       if (manualIn !== tNo) {
-        liftZ();
-        if (secIdx > 0 && optBool("optionalStop", false)) block(["M1"]);
-        if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
-        block(["M5"]);
-        spindleOn = false;
-        stopped = true;
-        block(["(MSG, LOAD T" + ni(tNo) + (toolName ? " " + toolName : "") + " BY HAND - NO TOOL CHANGE)"]);
-        block(["M0"]);
+        if (liftForHand(tNo, toolName)) {  // #9867: else refused, no stop
+          if (secIdx > 0 && optBool("optionalStop", false)) block(["M1"]);
+          if (optStr("showSequenceNumbers", "off") === "tool-change") seqNextForce = true;
+          block(["M5"]);
+          spindleOn = false;
+          stopped = true;
+          block(["(MSG, LOAD T" + ni(tNo) + (toolName ? " " + toolName : "") + " BY HAND - NO TOOL CHANGE)"]);
+          block(["M0"]);
+        }
         manualIn = tNo;
         manualName = toolName;
       }
@@ -750,14 +772,18 @@ function endPreamble() {
 
 // The op's after-action, written once its spindle has stopped: M1 / M0
 // from PARAM AfterOperation. At a setup change (PARAM SetupChange) Z goes
-// up first and a (MSG, ..) names the next setup (LinuxCNC "Messages"). A
+// up first and a (MSG, ..) names the next setup (LinuxCNC "Messages"); the
+// Retract option None states no height, so there the change is refused by
+// name: the control moves Z at M6, not at M0 / M1 (#9835). A
 // trip home is refused by name: G28 / G30 go to stored positions this
 // post cannot see.
 function afterOp() {
   var ask = afterAsk;
   var next = setupNext;
   afterAsk = "";
-  setupNext = "";
+  setupNext = null;
+  // #9835: a setup change stops the program, also with no ask beside it.
+  if (next !== null && (!ask || ask === "none")) ask = "stop";
   if (!ask) return;
   if (ask !== "optional-stop" && ask !== "stop") {
     msg(ask === "home"
@@ -765,22 +791,27 @@ function afterOp() {
       : "unknown after-operation ask " + ask);
     return;
   }
-  if (next) {
-    liftZ();
-    block(["(MSG, SETUP CHANGE - NEXT: " + next + ")"]);
+  if (next !== null) {
+    if (retractMode() === "none") {
+      msg("the program changes to setup '" + (next || "UNNAMED SETUP") + "'" + (secOp ? " after operation " + secOp : "") + ", and the Retract option None states no height to lift Z to before the stop - choose G53, G28 or G30, or choose One file per setup or Run straight on under Between setups");
+      return;
+    }
+    if (!liftZ()) return;   // refused by name: no stop where Z did not go up
+    block(["(MSG, SETUP CHANGE - NEXT: " + (next || "UNNAMED SETUP") + ")"]);
   }
   block([ask === "stop" ? "M0" : "M1"]);
   loadedTool = null;         // the operator may remove the tool at either stop
 }
 
 // #7144: the stop to take a hand-loaded tool out, after its last operation:
-// before the next tool goes in, or before M30.
-function unloadManual(lift) {
-  if (manualIn === null) return;
-  if (lift) liftZ();
-  if (spindleOn) { block(["M5"]); spindleOn = false; }
-  block(["(MSG, REMOVE T" + ni(manualIn) + (manualName ? " " + manualName : "") + " BY HAND)"]);
-  block(["M0"]);
+// before the next tool goes in, or before M30. `up`: Z was lifted for it. A
+// lift that was refused (#9867) leaves no stop.
+function unloadManual(up) {
+  if (up) {
+    if (spindleOn) { block(["M5"]); spindleOn = false; }
+    block(["(MSG, REMOVE T" + ni(manualIn) + (manualName ? " " + manualName : "") + " BY HAND)"]);
+    block(["M0"]);
+  }
   manualIn = null;
   manualName = "";
   loadedTool = null;
@@ -1782,8 +1813,9 @@ function endUnitsWord() {
 }
 function onClose() {
   endPreamble();
-  liftZ();
-  unloadManual(false);  // #7144: the hand-loaded tool comes out before the end
+  // #7144: the hand-loaded tool comes out before the end, after the lift.
+  if (manualIn !== null) unloadManual(liftForHand(manualIn, manualName));
+  else liftZ();
   probeSummaryTask(false); // #7108: the measure-only results, all passed
   var u = endUnitsWord();
   if (u) block([u]);

@@ -403,9 +403,17 @@ and a later move into that material is a finding. A tool that states no end
 is cut as a flat end, and a note names each such tool that the program uses.
 State the end of each tool: a stock with too little material hides a
 collision. A spot drill, and a chamfer mill with a sharp point, have the
-cone of a drill: state them with `point=`. The T map has no word for another
-tool that is not a cylinder (a chamfer mill with a flat tip, a tapered mill,
-a T-slot cutter): such a tool is cut as the cylinder of its diameter.
+cone of a drill: state them with `point=`.
+
+State another tool that is not a cylinder with `form` and its largest
+diameter, for example `T2=10:form`: a chamfer mill with a flat tip, a tapered
+mill, a T-slot, keyseat or dovetail cutter. The check does not know what such
+a tool cuts. So its feeds do not cut the stock, the `stock` check names them as
+not judged, and the exit code is not 0. All the material stays for the moves
+after them. A later rapid into that material is a finding, also where the form
+tool removed it in truth: the check can report too much there, and never too
+little. The rapid that takes a form tool out of its own cut is reported for the
+same reason. The playback refuses a program with a `form` tool.
 
 **Straight plunges.** The `entry` check reads each straight feed down into
 the stock. It fails, by NC line, when the tool has no edge at its centre or
@@ -433,6 +441,21 @@ judged, by NC line; give `--wcs` and `--start`, or state X, Y and Z in
 rapids before the plunge. A touch probe (`probe`) that feeds straight into
 material is named as not judged also, and needs no `center-cut` or `flute=`
 word.
+
+**The tool length compensation.** The check reads each Z of the program as
+the place of the tool tip. That is true while `G43 H<n>` is active with the
+number of the tool in the spindle, and after a `G28`, `G30` or `G53` move.
+Where a tool goes to another Z with the compensation off (no `G43`, or after
+`G49`), or with the H of another number, the `tool length` heading names the
+lines as not judged: the control does not add the length of that tool, and
+the tip is not where the check reads it. A move along X and Y before the
+`G43` block is not named. `--length-comp machine` states a machine that sets
+the tool length with no word of the program: a tool setter, a tool change
+macro that applies the length, a sender that measures each tool, or a work Z
+that is set with each tool. A Z with no `G43` is then read as the place of
+the tip, and a note says so. That is the default of the `grblhal`, `tinyg`
+and `carvera` dialects. `--length-comp program` states a control with a tool
+table, and it is the default of the other dialects.
 
 ### Check against a sim job
 

@@ -116,7 +116,7 @@ var seatKnown = false;     // #994: this section moved, so the stream's Start is
 var hopZ = null;           // #1028: the section's RetractPlane (its hop), null when unstated
 var clearZ = null;         // #1614: the section's ClearancePlane, null when unstated
 var afterAsk = "";         // the section's PARAM AfterOperation (#1532), none when unstated
-var setupNext = "";        // the section's PARAM SetupChange (#1532): the setup the program changes to after it
+var setupNext = null;      // the section's PARAM SetupChange (#1532): the setup the program changes to after it; null: none, "": a name that cleans to nothing
 var coolant = "";          // the M-code this program started, if any
 var coolantAsk = "flood";  // #3446: the section's PARAM Coolant, flood when unstated
 var sectionOpen = false;   // preamble written (a legacy .cl carries no SECTION)
@@ -142,9 +142,11 @@ function fu(v) {  // a length, in the program's unit
   if (!has(v)) return "0";
   return trim(Number(len(v)).toFixed(inch ? 4 : 3));
 }
-function ff(v) {  // a feed: whole mm/min, or in/min at two decimals
+function ff(v) {  // a feed: mm/min at three decimals, or in/min at two decimals
   if (!has(v) || v <= 0) return "0";
-  return inch ? trim((v / 25.4).toFixed(2)) : String(Math.round(v));
+  // #9426: the mm feed keeps three decimals, so a low feed posts as its
+  // own value instead of a whole mm/min that rounds it to F0.
+  return inch ? trim((v / 25.4).toFixed(2)) : trim(Number(v).toFixed(3));
 }
 function ni(v) { return has(v) ? String(Math.round(v)) : "0"; } // integer word
 function w(letter, v) { return has(v) ? letter + fu(v) : ""; }
@@ -947,10 +949,12 @@ function afterOp() {
   var ask = afterAsk;
   var next = setupNext;
   afterAsk = "";
-  setupNext = "";
+  setupNext = null;
+  // #9835: a setup change stops the program, also with no ask beside it.
+  if (next !== null && (!ask || ask === "none")) ask = "stop";
   // #6139: a stop or a setup change after the op stops the spindle and
   // the coolant first, as before; only a plain run-on is held.
-  if (ask || next) stopHeld();
+  if (ask) stopHeld();
   if (!ask) return;
   if (ask !== "optional-stop" && ask !== "stop") {
     msg(ask === "home"
@@ -958,9 +962,9 @@ function afterOp() {
       : "unknown after-operation ask " + ask);
     return;
   }
-  if (next) {
-    liftZ();
-    block(["(MSG, SETUP CHANGE - NEXT: " + next + ")"]);
+  if (next !== null) {
+    if (liftZ() === null) return;   // refused by name: no stop where Z did not go up
+    block(["(MSG, SETUP CHANGE - NEXT: " + (next || "UNNAMED SETUP") + ")"]);
   }
   block([ask === "stop" ? "M0" : "M1"]);
   // The operator may remove the tool at either stop, even an optional one.

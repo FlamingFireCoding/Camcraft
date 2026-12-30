@@ -16,6 +16,7 @@ pub struct EditOperationLinks {
     name: String,
     prev: Operation,
     next: Operation,
+    review: crate::commands::turn_places::Review,
 }
 
 impl EditOperationLinks {
@@ -28,7 +29,7 @@ impl EditOperationLinks {
         let Some(entity) = model::find_by_name(world, name) else {
             return Err(CommandError::NotFound(name.to_string()));
         };
-        let prev = model::operation_of(world, &entity)
+        let prev = model::stored_operation_of(world, &entity)
             .ok_or_else(|| CommandError::Invalid(format!("'{name}' is not an operation")))?;
         if let Some(why) = prev.params.face_floor_stock_refusal() {
             return Err(CommandError::Invalid(why.into()));
@@ -102,7 +103,8 @@ impl EditOperationLinks {
             }
             next.src = src;
         }
-        Ok(EditOperationLinks { name: name.to_string(), prev, next })
+        let review = crate::commands::turn_places::Review::edit(world, name, &prev, &next, Default::default());
+        Ok(EditOperationLinks { name: name.to_string(), prev, next, review })
     }
 }
 
@@ -110,12 +112,14 @@ impl Command for EditOperationLinks {
     fn apply(&self, world: &World) {
         if let Some(entity) = model::find_by_name(world, &self.name) {
             entity.entity_view(world).set(self.next.clone());
+            self.review.write(world, &entity, true);
         }
     }
 
     fn invert(&self, world: &World) {
         if let Some(entity) = model::find_by_name(world, &self.name) {
             entity.entity_view(world).set(self.prev.clone());
+            self.review.write(world, &entity, false);
         }
     }
 }

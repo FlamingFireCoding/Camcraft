@@ -1,10 +1,10 @@
 //! The short rows under each setup in the Browser (owner decision, 22 Dec:
-//! D2 to its fallback, and D39): Stock, Work zero, Tools and Fixtures. A
+//! see docs/decisions/343-setup-rows-and-fixtures-in-the-browser.md): Stock, Work zero, Tools and Fixtures. A
 //! click opens the matching group of the setup's page (`setup_home`). Tools
 //! lists the setup's tools (the document's while no operation uses one) and
 //! Fixtures the setup's fixtures: a fixture stands here, never among the
 //! Models. Amends slice 9's tree law.
-//! Provenance: our own tree layout (flow v1 2.3, its fallback D2; D39).
+//! Provenance: our own tree layout (flow v1 2.3, docs/decisions/343-setup-rows-and-fixtures-in-the-browser.md).
 
 use camcraft_app::{fixture, setup};
 

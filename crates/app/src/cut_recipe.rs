@@ -18,6 +18,7 @@
 use flecs_ecs::prelude::World;
 use serde_json::{Value, json};
 
+use crate::open_feeds::OpenFeeds;
 use crate::model;
 use crate::operation::OpParams;
 use crate::project;
@@ -34,6 +35,9 @@ pub const VERSION: u64 = 1;
 const FLOOR_STOCK_VERSION: u64 = 2;
 /// #7206: some recipe keeps the operation's spindle speed override.
 const SPINDLE_RPM_VERSION: u64 = 3;
+/// A recipe of another kind than a Face says that nobody gave its feeds. A build that reads the mark
+/// on a Face only would run the stored numbers.
+const OPEN_FEEDS_VERSION: u64 = 4;
 
 /// One saved recipe.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +55,9 @@ pub struct CutRecipe {
     /// The operation's spindle speed override in rpm (#7206); `None` = the
     /// tool's speed. Kept so the saved feed meets the saved speed.
     pub spindle_rpm: Option<f64>,
+    /// The feeds of `params` that nobody gave (`open_feeds`): they run at most what the
+    /// tool gives where the recipe is used. An older build ignores the key.
+    pub open_feeds: OpenFeeds,
 }
 
 impl CutRecipe {
@@ -61,11 +68,11 @@ impl CutRecipe {
         if name.is_empty() {
             return Err("a cut recipe needs a name".into());
         }
-        let op = model::find_by_name(world, operation)
-            .and_then(|e| model::operation_of(world, &e))
+        let (op, open_feeds) = model::find_by_name(world, operation)
+            .and_then(|e| Some((model::stored_operation_of(world, &e)?, crate::open_feeds::of(world, &e))))
             .ok_or_else(|| format!("no operation named '{operation}'"))?;
         let material = crate::stock_material::in_force(world, op.setup.as_deref()).map(|m| m.word().to_owned());
-        Ok(Self { name: name.to_owned(), tool: op.tool, material, params: op.params, spindle_rpm: op.spindle_rpm })
+        Ok(Self { name: name.to_owned(), tool: op.tool, material, params: op.params, spindle_rpm: op.spindle_rpm, open_feeds })
     }
 
     /// The recipe's material as the table knows it. A word the table no
@@ -89,6 +96,9 @@ fn entry_to_json(r: &CutRecipe) -> Result<(Value, u64), String> {
         return Err(format!("cut recipe '{}': its parameters cannot be written", r.name));
     }
     let mut entry = json!({ "name": r.name, "tool": r.tool, "material": r.material, "params": params });
+    if let Some(obj) = entry.as_object_mut().filter(|_| r.open_feeds.any()) {
+        obj.insert("open_feeds".into(), json!(r.open_feeds));
+    }
     // #7206: no key when the op has no override, so such libraries stay byte-stable.
     if let Some(rpm) = r.spindle_rpm {
         let rpm = valid_rpm(&r.name, &json!(rpm))?;
@@ -97,7 +107,15 @@ fn entry_to_json(r: &CutRecipe) -> Result<(Value, u64), String> {
         }
         version = SPINDLE_RPM_VERSION;
     }
+    if marks_another_kind(r) {
+        version = OPEN_FEEDS_VERSION;
+    }
     Ok((entry, version))
+}
+
+/// Does the recipe of another kind than a Face say that nobody gave its feeds?
+fn marks_another_kind(r: &CutRecipe) -> bool {
+    r.open_feeds.any() && !matches!(r.params, OpParams::Face { .. })
 }
 
 /// A stored spindle speed: a finite number over 0, else refused by name.
@@ -130,7 +148,11 @@ fn entry_from_json(v: &Value, index: usize) -> Result<CutRecipe, String> {
         None | Some(Value::Null) => None,
         Some(rpm) => Some(valid_rpm(&name, rpm)?),
     };
-    Ok(CutRecipe { name, tool, material, params, spindle_rpm })
+    let open_feeds = match v.get("open_feeds") {
+        None | Some(Value::Null) => OpenFeeds::default(),
+        Some(open) => serde_json::from_value(open.clone()).map_err(|e| format!("cut recipe '{name}': open_feeds: {e}"))?,
+    };
+    Ok(CutRecipe { name, tool, material, params, spindle_rpm, open_feeds })
 }
 
 /// The library text for `recipes`. Two recipes with one name are refused.
@@ -156,18 +178,24 @@ pub fn parse(text: &str) -> Result<Vec<CutRecipe>, String> {
     if doc.get("format").and_then(Value::as_str) != Some(FORMAT) {
         return Err(format!("not a cut recipe library (format is not '{FORMAT}')"));
     }
-    match doc.get("version").and_then(Value::as_u64) {
-        Some(VERSION | FLOOR_STOCK_VERSION | SPINDLE_RPM_VERSION) => {}
+    let version = doc.get("version").and_then(Value::as_u64);
+    match version {
+        Some(VERSION | FLOOR_STOCK_VERSION | SPINDLE_RPM_VERSION | OPEN_FEEDS_VERSION) => {}
         other => {
             return Err(format!(
-                "cut recipe library version {other:?} is not {VERSION}, {FLOOR_STOCK_VERSION} or {SPINDLE_RPM_VERSION}"
+                "cut recipe library version {other:?} is not {VERSION}, {FLOOR_STOCK_VERSION}, {SPINDLE_RPM_VERSION} or {OPEN_FEEDS_VERSION}"
             ));
         }
     }
     let list = doc.get("recipes").and_then(Value::as_array).ok_or("cut recipe library has no recipes list")?;
     let mut out: Vec<CutRecipe> = Vec::with_capacity(list.len());
     for (i, v) in list.iter().enumerate() {
-        let r = entry_from_json(v, i)?;
+        let mut r = entry_from_json(v, i)?;
+        // Put there by hand: the numbers run as in each build that knows this version.
+        if marks_another_kind(&r) && version != Some(OPEN_FEEDS_VERSION) {
+            tracing::warn!("cut recipe '{}': the library says that nobody gave its feeds, and its version does not know that for this kind; it runs the feeds in the file", r.name);
+            r.open_feeds = OpenFeeds::default();
+        }
         if out.iter().any(|o| o.name == r.name) {
             return Err(format!("cut recipe '{}' is in the library twice", r.name));
         }

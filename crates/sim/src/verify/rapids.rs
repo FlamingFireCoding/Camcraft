@@ -63,9 +63,18 @@
 //! the reading above. It gets the same samples, toward its axis, and a station
 //! at each of its ends.
 //!
+//! A cut leaves the stock as its cutter stood there (#9658), so a round end that
+//! goes back through its own slot stands on the stock at each sample, and under it
+//! at the lift of the ring before. Where a cut lowered the column of a sample, the
+//! reading above thus counts only when the cutter is in the stock at one of three
+//! points of the band, each at its own lift: the sample, the middle of the band,
+//! and the first point of the stock when the band begins off it. A column that no
+//! cut lowered, and a cutter with no lift in the band, keep the reading above.
+//!
 //! The outline is joined from slices, and the widest line of a stock that leans
 //! or lies can be between two of them (#9360). Where the outline has no stock,
 //! a sample is read against the metal of the facets ([`super::sliced_stock`]).
+use super::cut_read::LEVEL;
 use super::laws::xy;
 use super::midpose;
 use super::probe::Cutter;
@@ -143,27 +152,38 @@ pub(super) fn rapids_in_stock(
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             // #904: the footprint gives a coarse model's excess back.
             let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
-            let band_hit = |c: Point2, q: Point2, rad: f64, inner: f64, z: f64, tol: f64| {
-                let surf = rest.surface_before(q, i);
-                if z + cutter.lift_at(inner) >= surf - tol {
+            let samples = |c: Point2| {
+                let on_bar = bar.into_iter().flat_map(move |b: RoundBar| b.toward(c, d));
+                footprint(c, d).chain(round.into_iter().flat_map(move |r| r.toward(c, d))).chain(on_bar)
+            };
+            // Metal at `q` over the tip height `tip` and under `below`, less the cuts before this move.
+            let meets = |q: Point2, tip: f64, below: f64, tol: f64| {
+                let read = if in_stock(q) { tip < rest.surface_before(q, i) - tol } else { past(q, i, tip, below) };
+                read || in_bar(q, tip, i)
+            };
+            // The sample `q` about `c`, with the radius `rho` that its lift is read at (module doc).
+            let hit = |c: Point2, (q, rho): (Point2, f64), z: f64, below: f64, tol: f64| {
+                if !meets(q, z + cutter.lift_at(rho), below, tol) {
                     return false;
                 }
-                if z + cutter.lift_at(rad) < surf - tol {
+                let own = (q.x - c.x).hypot(q.y - c.y).min(d);
+                let top = bar.and_then(|b| b.top_at(q)).unwrap_or(cx.stock_top_z);
+                if cutter.lift_at(own) <= cutter.lift_at(rho) || rest.surface_under(q, i, top) >= top {
                     return true;
                 }
-                let at_r = |rho: f64| {
-                    let s = if rad > 0.0 { rho / rad } else { 0.0 };
-                    Point2::new(c.x + (q.x - c.x) * s, c.y + (q.y - c.y) * s)
+                let at = |r: f64| Point2::new(c.x + (q.x - c.x) * (r / own), c.y + (q.y - c.y) * (r / own));
+                let in_it = |r: f64| meets(at(r), z + cutter.lift_at(r) + LEVEL, below, tol);
+                let stock = |r: f64| in_stock(at(r)) || bar.is_some_and(|b| b.top_at(at(r)).is_some());
+                let first = || {
+                    // An uncut wall there is hit, one that a pass of this cutter took is not.
+                    let (mut air, mut wall) = (rho, own);
+                    for _ in 0..WALL_STEPS {
+                        let mid = 0.5 * (air + wall);
+                        if stock(mid) { wall = mid } else { air = mid }
+                    }
+                    in_it(wall)
                 };
-                if !in_stock(at_r(inner)) {
-                    return true;
-                }
-                let mid = 0.5 * (inner + rad);
-                z + cutter.lift_at(mid) < rest.surface_before(at_r(mid), i) - tol
-            };
-            let extra_samples = |c: Point2| {
-                let on_bar = bar.into_iter().flat_map(move |b: RoundBar| b.toward(c, d));
-                round.into_iter().flat_map(move |r| r.toward(c, d)).chain(on_bar)
+                in_it(own) || in_it(0.5 * (rho + own)) || (stock(own) && !stock(rho) && first())
             };
             if dx * dx + dy * dy <= cx.z_tol * cx.z_tol {
                 // Issue #96: do not judge an upward retract by a stock
@@ -174,24 +194,16 @@ pub(super) fn rapids_in_stock(
                 // rapid in stock. A peck's re-entry stays above its
                 // own earlier plunge, so it is acquitted by the cuts.
                 let down = m.to.z < m.from.z - cx.z_tol;
-                let under_extra = |(q, rho): (Point2, f64)| {
-                    let tip = m.to.z + cutter.lift_at(rho);
-                    let read = if in_stock(q) { tip < rest.surface_before(q, i) - cx.z_tol } else { past(q, i, tip, m.from.z) };
-                    read || in_bar(q, tip, i)
-                };
-                let under_ring = |(q, rad, inner): (Point2, f64, f64)| {
-                    let tip = m.to.z + cutter.lift_at(inner);
-                    let read = if in_stock(q) {
-                        band_hit(a, q, rad, inner, m.to.z, cx.z_tol)
-                    } else {
-                        past(q, i, tip, m.from.z)
-                    };
-                    read || in_bar(q, tip, i)
-                };
-                if down && (footprint_bands(a, d).any(under_ring) || extra_samples(a).any(under_extra)) {
+                let bad = down
+                    && (samples(a).any(|s| hit(a, s, m.to.z, m.from.z, cx.z_tol))
+                        || (!crate::stop::cut_short()
+                            && sliced
+                                .as_ref()
+                                .is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, a, (m.to.z, m.from.z, d), i))));
+                if bad {
                     warns.push(Warning::RapidInStock { at: i });
                 }
-                if rest.law_failed() {
+                if rest.law_failed() || crate::stop::cut_short() {
                     return;
                 }
                 continue;
@@ -217,29 +229,14 @@ pub(super) fn rapids_in_stock(
                 && stations(a, b, d).is_none_or(|it| {
                     let ends = bar.into_iter().flat_map(|r| r.ends_on(a, b));
                     it.chain(round.map(|r| r.nearest_on(a, b))).chain(ends).any(|c| {
-                        let ring_hit = footprint_bands(c, d).any(|(q, rad, inner)| {
-                            let tip = low + cutter.lift_at(inner);
-                            let read = if in_stock(q) {
-                                band_hit(c, q, rad, inner, low, 0.0)
-                            } else {
-                                past(q, i, tip, f64::INFINITY)
-                            };
-                            read || in_bar(q, tip, i)
-                        });
-                        ring_hit
-                            || extra_samples(c).any(|(q, rho)| {
-                                let tip = low + cutter.lift_at(rho);
-                                let read = if in_stock(q) {
-                                    tip < rest.surface_before(q, i)
-                                } else {
-                                    past(q, i, tip, f64::INFINITY)
-                                };
-                                read || in_bar(q, tip, i)
-                            })
+                        samples(c).any(|s| hit(c, s, low, f64::INFINITY, 0.0))
                     })
                 });
             let bad = marched
                 || (!above && super::rapids_capsule::uncut_in_capsule(rest, cutter, a, b, low, d, i))
+                || (!above
+                    && !crate::stop::cut_short()
+                    && sliced.as_ref().is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, b, (low, f64::INFINITY, d), i)))
                 || (!crate::stop::cut_short() && rest.hidden_along(a, b, low, d, i));
             if rest.law_failed() || crate::stop::cut_short() {
                 return; // #9318: a read that the job's stop ended is no verdict
@@ -259,6 +256,9 @@ pub(super) fn rapids_in_stock(
     }
 }
 
+/// The halvings that find the first point of the stock between two rings.
+const WALL_STEPS: usize = 24;
+
 /// Rim samples of the footprint disc (#106) - [`super::rapids_radial`]'s count.
 const RIM: usize = 16;
 
@@ -277,7 +277,7 @@ pub(super) fn footprint(c: Point2, d: f64) -> impl Iterator<Item = (Point2, f64)
     footprint_bands(c, d).map(|(q, _, inner)| (q, inner))
 }
 
-/// Footprint samples `(point, sample_radius, inner_band_radius)`.
+/// The points of [`footprint`], each with its own radius and that of the ring inward.
 pub(super) fn footprint_bands(c: Point2, d: f64) -> impl Iterator<Item = (Point2, f64, f64)> {
     let d = if d.is_finite() && d > 0.0 { d } else { 0.0 };
     let rings = if d > 0.0 { RINGS } else { 0 };

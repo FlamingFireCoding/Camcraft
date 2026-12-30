@@ -10,6 +10,7 @@
 
 use super::sideways_rapids::{FLOOR, R, at, judge_in, judge_part, rect};
 use camcraft_sim::cl::{Move, MoveKind, Toolpath};
+use camcraft_sim::geo2d::{Loop, Point2, Region};
 use camcraft_sim::geometry::{Point3, Triangle, cube};
 use camcraft_sim::verify::{Cutter, Mode, ToolGeom, VerifyContext, Warning, verify};
 
@@ -160,4 +161,81 @@ fn a_sub_march_peak_between_two_bull_nose_passes_is_caught_in_capsule() {
     assert!(check(Some(1.0), 7.95).is_empty(), "corner_r 1.0 at Z7.95");
     assert!(check(Some(0.0), 7.95).is_empty(), "flat at Z7.95");
     assert!(check(Some(5.0), 8.10).is_empty(), "full-radius bull at Z8.10 over peak");
+}
+
+/// #9658: a pass of a ball along the edge of a box, with its rim alone over the stock.
+/// The rapid back over it is clear; the same rapid with no pass before it, or under the
+/// pass, goes through the edge.
+#[test]
+fn a_rapid_back_along_the_edge_of_the_stock_posts_and_an_uncut_edge_is_held() {
+    let stock = rect(30.0);
+    let tool = ToolGeom { radius: 5.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 5.0, shank_len: 20.0, holder_radius: 5.0, holder_len: 1.0 };
+    // The edge of the stock is 4.6 mm from the axis, between the last two rings of the march.
+    let y = 34.6;
+    let run = |corner: f64, cut: bool, z: f64| {
+        let mut moves = Vec::new();
+        if cut {
+            moves.push(at(MoveKind::Feed, (-36.0, y, 5.0), (36.0, y, 5.0)));
+        }
+        let link = moves.len();
+        moves.push(at(MoveKind::Rapid, (20.0, y, z), (-20.0, y, z)));
+        let cx = VerifyContext {
+            region: &stock,
+            stock: Some(&stock),
+            tool: &tool,
+            cutter: Some(Cutter { corner_r: corner, ..Cutter::flat(&tool) }),
+            mode: Mode::Area,
+            stock_top_z: 10.0,
+            clearance_z: 20.0,
+            gouge_tol: 0.01,
+            z_tol: 1e-3,
+            ..Default::default()
+        };
+        verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at: link })
+    };
+    for (name, corner) in [("ball", 5.0), ("bull nose", 1.0), ("flat", 0.0)] {
+        for up in [0.0, 0.2, 1.0] {
+            assert!(!run(corner, true, 5.0 + up), "{name}: {up} mm over its own pass");
+        }
+        assert!(run(corner, true, 4.9), "{name}: 0.1 mm under its own pass");
+        assert!(run(corner, false, 5.0), "{name}: an edge that no pass cut");
+    }
+}
+
+/// #9658: a ball of radius 5 goes down at rapid beside the stock, whose edge is 4.5 mm from its
+/// axis. It stands 5 - sqrt(25 - 4.5^2) = 2.82 mm over its tip there. No sample is on that point.
+#[test]
+fn a_ball_that_dives_into_an_edge_between_the_samples_is_held() {
+    let tool = ToolGeom { radius: 5.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 5.0, shank_len: 20.0, holder_radius: 5.0, holder_len: 1.0 };
+    // The stock is the half plane past the edge, seen from the axis at X0 Y0 at `deg` degrees.
+    let run = |deg: f64, top: f64, passes: &[Move]| {
+        let (s, c) = deg.to_radians().sin_cos();
+        let p = |along: f64, side: f64| Point2::new(along * c - side * s, along * s + side * c);
+        let stock = Region::new(vec![Loop::new(vec![p(4.5, -20.0), p(40.0, -20.0), p(40.0, 20.0), p(4.5, 20.0)]).expect("a loop")]).expect("a region");
+        let mut moves = passes.to_vec();
+        let dive = moves.len();
+        moves.push(at(MoveKind::Rapid, (0.0, 0.0, 20.0), (0.0, 0.0, 0.0)));
+        let cx = VerifyContext {
+            region: &stock,
+            stock: Some(&stock),
+            tool: &tool,
+            cutter: Some(Cutter { corner_r: 5.0, ..Cutter::flat(&tool) }),
+            mode: Mode::Area,
+            stock_top_z: top,
+            clearance_z: 20.0,
+            gouge_tol: 0.01,
+            z_tol: 1e-3,
+            ..Default::default()
+        };
+        verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at: dive })
+    };
+    // Uncut, 0.08 mm deep, with the nearest point between two samples of the rim.
+    assert!(run(11.25, 2.9, &[]), "an uncut edge");
+    assert!(!run(11.25, 2.5, &[]), "under the ball");
+    // A pass at 7.99 mm lowered the stock at the sample alone; its edge still stands 3.05 mm high.
+    let pass = at(MoveKind::Feed, (7.99, -30.0, 1.7), (7.99, 30.0, 1.7));
+    assert!(run(0.0, 3.05, &[pass]), "the edge that the pass left");
+    // One at 4.5 mm took the edge down to 0.2 mm.
+    let deep = at(MoveKind::Feed, (4.5, -30.0, 0.2), (4.5, 30.0, 0.2));
+    assert!(!run(0.0, 3.05, &[deep]), "an edge that a pass took");
 }

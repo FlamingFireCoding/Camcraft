@@ -4,8 +4,7 @@
 //! active setup) shows when there is a choice. A document that names no setup
 //! has one node "Setup" for its implicit one. The machine, the stock, the work
 //! zero, the tools and the workholding of a setup are the groups of its page
-//! (`setup_home`); since the owner's test of 22 Dec (D2 to its fallback,
-//! D39) each also has a short row under the setup that opens its group, the
+//! (`setup_home`); since the owner's test of 22 Dec (see docs/decisions/343-setup-rows-and-fixtures-in-the-browser.md) each also has a short row under the setup that opens its group, the
 //! tools and the fixtures as children (`browser_setup_props`). Models follow,
 //! with the placed profiles among them; a fixture is never among them.
 //! Rows are pure data (`tree_rows::Row` plus a parallel `Leaf`), so the
@@ -57,7 +56,7 @@ pub(crate) enum Leaf {
     Op(String),
     /// A Pause / Home entry of the operation list (#155).
     Entry(String),
-    /// A setup's Stock, Work zero, Tools or Fixtures row (D2 fallback).
+    /// A setup's Stock, Work zero, Tools or Fixtures row (docs/decisions/343).
     Prop(String, super::browser_setup_props::Prop),
     /// A tool under a setup's Tools row (its setup, its name): opens it in the
     /// tool library.
@@ -150,6 +149,7 @@ pub(crate) fn kind_name(k: ToolKind) -> &'static str {
 /// The whole tree: one node for each setup (or for the implicit one) with its
 /// operations, then Models. An empty list shows a faint placeholder row.
 pub(crate) fn browser_rows(state: &State) -> (Vec<tree_rows::Row>, Vec<Leaf>) {
+    let _one_look = camcraft_app::open_feeds::OneLook::new(); // it reads each operation some times
     let mut rows = Vec::new();
     let mut leaves = Vec::new();
     let t = state.pane_target();
@@ -239,7 +239,7 @@ fn setup_rows(state: &State, t: &UiTarget, name: &str, radio: Option<bool>, rows
     if !open {
         return;
     }
-    // Owner, 22 Dec (D2 fallback, D39): Stock, Work zero, Tools, Fixtures.
+    // Owner, 22 Dec (docs/decisions/343): Stock, Work zero, Tools, Fixtures.
     super::browser_setup_props::rows(state, t, name, rows, leaves);
     if ops.is_empty() {
         push_row(rows, leaves, "(no operations yet)".into(), String::new(), tree_rows::Kind::Section, None, false, true, 1, Leaf::Section);
