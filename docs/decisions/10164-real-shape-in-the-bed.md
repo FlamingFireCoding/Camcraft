@@ -30,5 +30,6 @@ read the cutter against steel in the wrong place, and the program posts.
 - A warning for a fixture from a file. Dropped: the program of the issue goes out with a warning.
 
 **What it costs.** A user who draws a clamp or a stop from a file with steel in the bed of a vise
-of CamCraft must move it to a touch before the post. The other fixtures (a strap clamp, a plate, a
+of CamCraft must move it to a touch before the post. "Raise the stock" refuses such a vise by the
+same words, as it does for a block since #9674 (before, steel of a file there did not stop it). The other fixtures (a strap clamp, a plate, a
 rotary subplate, a chuck, a mod vise) are not asked here, as before.
