@@ -61,7 +61,8 @@ fn downs(mode: M, size: [f64; 2]) -> usize {
 }
 
 /// The blocks of the 60 that raises the plain touch from 33 to 85. Each other mode stays at
-/// 33 and is refused for the 60, as on `main`; with a clearance of 85 by the user, no
+/// 33 and is refused for the 60, as on `main`, also where the block of Setup1 is so low (2)
+/// that the probe could go down at each place; with a clearance of 85 by the user, no
 /// reading of this change holds it.
 #[test]
 fn only_the_plain_touch_is_raised() {
@@ -74,6 +75,11 @@ fn only_the_plain_touch_is_raised() {
         assert_eq!(why.is_none(), plain, "{of:?} {why:?}");
 // The law of the first rapid, or the one of the shank and the holder: both are of `main`.
         assert!(why.is_none_or(|why| why.contains("standing to Z60 ") || why.contains("under the stock top at Z60.000")), "{of:?}");
+    }
+    grown(&world, &mut h, 2.0);
+    for of in MODES {
+        mode(&world, &mut h, of, None);
+        assert_eq!(made(&world, &mut h).1, if of == MODES[0] { 85.0 } else { 33.0 }, "{of:?}");
     }
     for of in MODES {
         mode(&world, &mut h, of, Some(85.0));
