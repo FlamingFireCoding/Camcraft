@@ -277,6 +277,7 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
             format!("lower the clearance plane to {} or under", at_most(*limit_mm, u)),
             CLEARANCE,
         ),
+        Warning::TiltedRetract { what, tilt_deg, raise_clears, .. } => super::way_up::said(*what, *tilt_deg, *raise_clears),
         Warning::FixtureHit { fixture_part, .. } => say(
             match fixture_part {
                 FixturePart::Shank => "fixture shank",

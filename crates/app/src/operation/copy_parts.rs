@@ -159,6 +159,11 @@ fn parts(world: &World, op: &Operation) -> Vec<Part> {
     out
 }
 
+/// The finished parts of the setup by name, in the frame of a cached path.
+pub(super) fn named_parts(world: &World, op: &Operation) -> Vec<(String, Vec<Triangle>)> {
+    parts(world, op).into_iter().map(|p| (p.name, p.facets)).collect()
+}
+
 /// No verdict: the tool or the mesh gives no solid, or the path cannot move.
 struct Unread;
 

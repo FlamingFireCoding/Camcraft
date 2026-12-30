@@ -237,6 +237,7 @@ fn stamp_full(
     super::stamp_air_stock::write(world, setup, params, &mut h);
     super::stamp_8755::write(world, op_name, setup, params, &mut h); // #8755: the setup probe on the stock that its setup stands on
     super::stamp_9091::write(world, op_name, setup, params, &mut h); // #9091: setup probe with declared stock beyond uncut carried stock
+    super::stamp_9075::write(world, setup, &mut h); // #9075: a turned-over opening reads air in the carried rest grid
     super::stamp_8118::write(params, &mut h); // #8118: the finishing march's run ends; the traverse-law salts (#2965 to #3100, #6021), in their old order
     traverse::write(world, setup, params, &mut h);
     super::stamp_8367::write(params, &mut h); // #8367: the ridge under a vertical lead-in height
@@ -354,6 +355,7 @@ fn stamp_full(
     super::stamp_deburr::write(params, &mut h);
     super::stamp_8191::write(params, &mut h); // #8191: the march's chord cap
     super::stamp_8692::write(params, &mut h); // #8692: the channel budget of #8625 - a saved rings path of a planner kind reads Stale once
+    super::stamp_9651::write(world, setup, src, params, &mut h); // #9651: the drill's opening rapid inside the group
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.
     if matches!(src, SrcRef::Selection(_))

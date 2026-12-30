@@ -365,6 +365,8 @@ mod wall_sliver_run;
 #[cfg(test)]
 mod wall_sliver_tests;
 mod warning_text;
+mod way_out;
+pub use way_out::WayOut;
 // #6716: the moves a warning names and the display fold of a list.
 mod warning_fold;
 pub use warning_fold::{first_move, fold_warnings_located, moves_named};
@@ -398,7 +400,7 @@ pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, Liv
 pub use nc_rapids::{PlungeChain, PlungeFault, PlungeTool, RapidStockOut, StockRapidSection, simulate_and_check_rapids, simulate_stock_and_spindle};
 pub use entry_advice::{AdvisedEntry, entry_advice};
 pub use types::{FallbackCause, FixturePart, Mode, VerifyContext, Warning};
-pub use warning::{EnvelopeOver, EnvelopeUnjudgedWhy};
+pub use warning::{EnvelopeOver, EnvelopeUnjudgedWhy, InTheWay};
 #[doc(hidden)]
 pub use crossing::{crossed_pairs, crossed_pairs_all, verify_crossed_pairs, verify_crossed_pairs_all};
 #[doc(hidden)]

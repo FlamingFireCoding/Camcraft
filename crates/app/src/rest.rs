@@ -82,7 +82,7 @@ pub(crate) use plan::{SharedCuts, cut_before};
 pub(crate) use one_part::{OnePart, write_ahead}; pub(crate) use plate::pitch_stretch;
 mod cuts_there;
 pub(crate) use cuts_there::CutsThere;
-pub use plan::prior_plan;
+pub use plan::{posted_plan, prior_plan};
 mod sources;
 pub use sources::{rest_source_walks, rest_sources};
 mod setup_sure;

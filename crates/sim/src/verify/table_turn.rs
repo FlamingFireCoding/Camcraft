@@ -153,8 +153,10 @@ pub fn machine_path(path: &Toolpath, poses: &[TablePose], tilt: HeadTilt, pivot:
             return Err(format!("the posted angles of move {i} do not hold its tool axis"));
         }
         if from.table == 0.0 && to.table == 0.0 {
-            // The part stands as written: the move stays as it is.
-            out.path.moves.push(*m);
+            // The part stands as written, and the head alone leans the tool. The
+            // move takes the axis of the head: along Y each B gives one axis,
+            // and the letters of the path can say a B that the table is not at.
+            out.path.moves.push(Move { axis: m.axis.map(|_| tool), ..*m });
             out.source.push(i);
         } else {
             let chords = m.segments3(TURN_CHORD);

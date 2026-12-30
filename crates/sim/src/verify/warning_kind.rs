@@ -51,5 +51,6 @@ pub fn kind_and_move(w: &Warning) -> (&'static str, usize) {
         Warning::GrooveThreadPattern { at } => ("groove_thread_pattern", *at),
         Warning::RestMaterialLeft { at, .. } => ("rest_material_left", *at),
         Warning::CarvesRoundRecess { at } => ("carves_round_recess", *at),
+        Warning::TiltedRetract { at, .. } => ("tilted_retract", *at),
     }
 }

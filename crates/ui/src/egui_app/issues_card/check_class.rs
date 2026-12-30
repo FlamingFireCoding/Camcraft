@@ -7,7 +7,7 @@
 //! Provenance: our own code over our own warning kinds; no HSMWorks
 //! material.
 
-use camcraft_app::verify::Warning;
+use camcraft_app::verify::{InTheWay, Warning};
 
 /// What a stored warning means for the Checks tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,8 +43,10 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::StockChamferGouge { .. }
         | Warning::AvoidHit { .. }
         | Warning::StockDeburrGouge { .. }
+        | Warning::TiltedRetract { what: InTheWay::Part | InTheWay::Stock, .. }
         | Warning::UndercutLift { .. } => CheckClass::Collision,
         Warning::FixtureHit { .. }
+        | Warning::TiltedRetract { what: InTheWay::Fixture, .. }
         | Warning::FirstTraverseLow { fixture: true, .. }
         | Warning::FirstTraverseUnderTable { .. } => CheckClass::Fixture,
         // #6030: the station budget stopped before the rapid was probed;
@@ -55,6 +57,8 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::RapidNotJudged { .. }
         // #7967: a plunge at a rim that the stock probe cannot read.
         | Warning::PlungeNotJudged { .. }
+        // #9847: a way up that cannot be read is not clear.
+        | Warning::TiltedRetract { what: InTheWay::NotJudged | InTheWay::PoseNotRead | InTheWay::LineNotRead, .. }
         // #7133: a bore touch that cannot trip - the measurement cannot
         // happen, so no check may pass for its operation.
         | Warning::ProbeReach { .. }
@@ -131,6 +135,12 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::BeyondReach { at: 0, mm: 6.0, x: 1.0, y: -10.0 },
         Warning::PlungeNotJudged { at: 0 },
         Warning::CarvesRoundRecess { at: 0 },
+        Warning::TiltedRetract { at: 0, what: InTheWay::Part, tilt_deg: 120.0, raise_clears: false },
+        Warning::TiltedRetract { at: 0, what: InTheWay::Stock, tilt_deg: 120.0, raise_clears: false },
+        Warning::TiltedRetract { at: 0, what: InTheWay::Fixture, tilt_deg: 120.0, raise_clears: false },
+        Warning::TiltedRetract { at: 0, what: InTheWay::NotJudged, tilt_deg: 120.0, raise_clears: false },
+        Warning::TiltedRetract { at: 0, what: InTheWay::PoseNotRead, tilt_deg: 120.0, raise_clears: false },
+        Warning::TiltedRetract { at: 0, what: InTheWay::LineNotRead, tilt_deg: 120.0, raise_clears: false },
     ]
 }
 
@@ -196,6 +206,7 @@ mod tests {
             // (GrooveThreadPattern), so PlungeNotJudged takes the next free 39.
             Warning::PlungeNotJudged { .. } => 39,
             Warning::CarvesRoundRecess { .. } => 41,
+            Warning::TiltedRetract { .. } => 42,
         }
     }
 

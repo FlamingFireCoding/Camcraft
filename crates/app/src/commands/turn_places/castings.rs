@@ -7,9 +7,12 @@
 
 use flecs_ecs::prelude::World;
 
-use super::bodies::{Part, Stocks, is_workholding, part_in, parts_with_share, sources, tagged_now};
+use super::bodies::{Part, Stocks, is_workholding, part_in, parts_with_share, sources, stock_at, tagged_now};
 use super::in_block::{Moved, has_share, is_at_one_of, sinks, sinks_as_carried, sinks_in};
+use super::tag::carried_turn;
 use crate::commands::move_model::aligned_owner;
+use crate::fixture_clash::place;
+use crate::geometry::Triangle;
 use crate::model;
 use crate::schema::{Location, Operation};
 use crate::setup_align::{compose, inverse};
@@ -60,6 +63,21 @@ fn sunk_as_carried(world: &World, op: &Operation, body: &str, stock: &str, moved
 /// as it is now or after the change `to`.
 pub(super) fn in_carried_stock(world: &World, op: &Operation, body: &str, to: Moved) -> bool {
     sources(world, op, Stocks::All).iter().any(|stock| both(to).any(|moved| sunk_as_carried(world, op, body, stock, moved)))
+}
+
+/// Whether one of the `solids` of the fixture `body`, as they stand in the document, is in a
+/// stock that the operation cuts. No setup turns a fixture, so each solid is read where it
+/// stands, and against the block as the setup of the operation takes it from another one.
+/// The body does not need to be in the world: an import can bring it (#10018).
+pub(super) fn cuts_solid(world: &World, op: &Operation, body: &str, solids: &[Vec<Triangle>]) -> bool {
+    sources(world, op, Stocks::All).iter().any(|name| {
+        if stock_at(world, name).is_none() || made_from(world, name).is_some_and(|source| source == body) {
+            return false;
+        }
+        let Some(block) = model::find_by_name(world, name).and_then(|stock| model::world_facets(world, &stock)) else { return false };
+        let turns = std::iter::once(Location::default()).chain(carried_turn(world, op.setup.as_deref(), name));
+        turns.into_iter().any(|turn| solids.iter().any(|solid| sinks(&solid.iter().map(|t| place(*t, turn)).collect::<Vec<_>>(), &block)))
+    })
 }
 
 /// The bodies in the castings under the operation, without the castings. A stock that

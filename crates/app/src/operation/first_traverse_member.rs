@@ -24,6 +24,10 @@ pub(super) fn merged(world: &World, op_name: &str, op: &Operation, path: &Toolpa
         first.warnings.extend(new);
         first.held = first.held.or(more.held);
     }
+    // #9847: the way out that the post writes is no move of the path. It is read on
+    // its own, so a live read that cannot complete does not hide it.
+    let up = super::super::tilted_retract::judge(world, op_name, op, path, script);
+    first.warnings.extend(up);
     first
 }
 
