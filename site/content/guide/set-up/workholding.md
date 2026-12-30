@@ -55,6 +55,14 @@ Each vise has these rows:
   the cut stock, the page says **The hold is not judged** with the reason: look
   at the vise yourself.
 
+Nothing can stand lower than the floor of a vise. When a block, parallels, a step
+block, a soft jaw or a fixture from a file is drawn in the bed of a vise, the post
+is refused, and the text names the piece and says how deep it is. CamCraft reads
+the shape that you see, also after you import another one over a block. Lift the
+piece until it stands on the floor. If you imported a shape over the vise itself,
+CamCraft does not know its floor: it compares the two shapes, and where it cannot
+tell, it says that nothing was checked. Compare those with the machine.
+
 The {{ <icon name="tree-stock" /> }} **Stock** group turns the part: **Part turned** in quarter turns, and
 **Turn over** about X or Y for the second side. You can turn it before you add
 a vise. A vise that holds the stock closes on it again, with its parallels, in

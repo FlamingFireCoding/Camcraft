@@ -87,7 +87,7 @@ pub(super) fn by_the_boxes<'a>(drawn: &'a [Drawn], others: &'a [Drawn], let_go: 
 /// `d` has no shape, so there is no box to read.
 fn not_read(d: &Drawn) -> Boxed<'_> {
     let what = format!("the fixture '{}' has no shape that can be read, so nothing checked if it stands in another fixture", d.name);
-    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again", deep: 0.0 }
+    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again", bed_of: None, deep: 0.0 }
 }
 
 /// What the rule for known sizes holds with the box of each imported piece in place of its old
