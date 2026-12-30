@@ -27,6 +27,16 @@ pub(super) fn way(path: &Toolpath) -> Option<Way> {
     (down && one_place).then_some(Way { touch, low: first.target.z, start: start.z })
 }
 
+/// `path` with its start, and each other point at that height, at `z`.
+pub(super) fn starting_at(path: &Toolpath, z: f64) -> Toolpath {
+    let mut path = path.clone();
+    let Some(from) = path.start().map(|p| p.z) else { return path };
+    for p in path.moves.iter_mut().flat_map(|m| [&mut m.from, &mut m.to]).filter(|p| p.z == from) {
+        p.z = z;
+    }
+    path
+}
+
 /// Whether `path` is one plain touch.
 pub(crate) fn is_plain(path: &Toolpath) -> bool {
     way(path).is_some()

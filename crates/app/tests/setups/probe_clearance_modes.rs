@@ -91,11 +91,8 @@ fn only_the_plain_touch_is_raised() {
     }
 }
 
-/// Setup1 cuts its block of 44 x 44 from 50 to 40, and Setup2 takes that stock. A probe that
-/// starts 25 over the 40 is the one of `main`, also where it touches under the top: `main`
-/// posts it, and so does this change. The start is under the uncut 50 + 25.
-#[test]
-fn a_boss_that_a_cut_made_lower_posts_as_before() {
+/// Setup1 cuts its block of 44 x 44 from 50 to 40, and the probe of Setup2 takes that stock.
+fn a_block_cut_from_50_to_40() -> (World, History) {
     let (world, mut h) = two(None, StockSource::Own);
     off(&world, &mut h);
     block(&world, &mut h, "Setup1", [44.0, 44.0, 50.0]);
@@ -105,6 +102,15 @@ fn a_boss_that_a_cut_made_lower_posts_as_before() {
     pick(&world, &mut h, "Setup2", StockSource::FromPrevious);
     h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), true).expect("the probe"));
     body(&world, &mut h, 60.0);
+    (world, h)
+}
+
+/// Setup1 cuts its block of 44 x 44 from 50 to 40, and Setup2 takes that stock. A probe that
+/// starts 25 over the 40 is the one of `main`, also where it touches under the top: `main`
+/// posts it, and so does this change. The start is under the uncut 50 + 25.
+#[test]
+fn a_boss_that_a_cut_made_lower_posts_as_before() {
+    let (world, mut h) = a_block_cut_from_50_to_40();
     for of in MODES {
         for asked in [45.0, 55.0, 64.0, 66.0] {
             mode(&world, &mut h, of, Some(asked));
@@ -120,27 +126,51 @@ fn a_boss_that_a_cut_made_lower_posts_as_before() {
     }
 }
 
+/// What only a changed file says: the path is current for the operation as it is now.
+fn called_current(world: &World) {
+    let e = model::find_by_name(world, "ProbeWCS1").expect("the probe");
+    let mut op = model::operation_of(world, &e).expect("op");
+    op.stamp = camcraft_app::operation::op_stamp(world, &op, "ProbeWCS1");
+    e.entity_view(world).set(op);
+    assert_eq!(on_record(world).0, OpStatus::Ok);
+}
+
 /// An edit of the mode after the raise makes the path Stale, and no way out gives it. Where
-/// a file says that the path is the one of the boss, its height is no clearance of the user:
-/// it is one plain touch, so the way is read, and the block of 50 holds it.
+/// a file calls it current for a boss with the clearance of before, the 60 refuses that
+/// clearance, so the path is a raised one: its way is read, and the block of 50 holds it.
+/// Where the boss asks for the height of the path itself, it posts, as on `main`.
 #[test]
 fn a_raised_path_whose_operation_is_a_boss_now_does_not_post() {
     let (world, mut h) = over_the_sixty(5.0, None);
     let boss = (M::Boss, D::ZNeg, [0.0; 2]);
-    mode(&world, &mut h, boss, Some(85.0));
+    mode(&world, &mut h, boss, None);
     assert_eq!(on_record(&world), (OpStatus::Stale, 85.0));
     assert!(each_way_out(&world).iter().all(Option::is_some));
     assert!(each_way_out(&reopened(&world)).iter().all(Option::is_some));
     grown(&world, &mut h, 50.0);
-    let e = model::find_by_name(&world, "ProbeWCS1").expect("the probe");
-    let mut op = model::operation_of(&world, &e).expect("op");
-    op.stamp = camcraft_app::operation::op_stamp(&world, &op, "ProbeWCS1");
-    e.entity_view(&world).set(op);
-    assert_eq!(on_record(&world), (OpStatus::Ok, 85.0), "as a file could say");
+    called_current(&world);
     refused(&world);
+    mode(&world, &mut h, boss, Some(85.0));
+    called_current(&world);
+    posts(&world);
     mode(&world, &mut h, MODES[0], Some(5.0));
     assert_eq!(on_record(&world).0, OpStatus::Stale);
     assert_eq!(made(&world, &mut h), (1, 33.0));
+}
+
+/// The path of a clearance of the user, over a block that a cut made lower: 90 over 40, and
+/// uncut the block stands to 50 over the touch. A file calls it current for a boss, with
+/// the same clearance or a lower one. `main` posts both, and nothing raised the path.
+#[test]
+fn a_path_that_nothing_raised_posts_for_another_mode_too() {
+    let (world, mut h) = a_block_cut_from_50_to_40();
+    mode(&world, &mut h, MODES[0], Some(90.0));
+    assert_eq!(made(&world, &mut h), (1, 90.0));
+    for asked in [90.0, 45.0] {
+        mode(&world, &mut h, (M::Boss, D::ZNeg, [0.0; 2]), Some(asked));
+        called_current(&world);
+        posts(&world);
+    }
 }
 
 /// The place of the touch: the user can type another target, and move the zero, and the
