@@ -81,3 +81,39 @@ fn metal_past_the_end_of_the_flutes_is_named() {
     assert_eq!(named(&t, 0.625, path(0.2)), 40, "0.2 mm past the end");
     assert_eq!(named(&t, 0.625, path(-1.0)), 0, "1 mm short of it");
 }
+
+/// #10017: a wall of 0.02 to 0.6 mm between two **upright** slots, with a
+/// leaning row beside them so `Upright::sure` reads the upright cuts via
+/// `surface_round`. Without shrinking the upright cuts by half a cell, the
+/// rapid is wrongly cleared.
+#[test]
+fn a_thin_wall_between_two_upright_slots_beside_leaning_rows_is_named() {
+    let t = straight(10.0, 5.0, 4.0, 12.0);
+    for (wall, cell) in [(0.02, 1.0), (0.1, 1.0), (0.3, 1.0), (0.6, 1.0)] {
+        let path = |y0: f64| {
+            let up1 = go(MoveKind::Feed, (-25.0, y0 - 5.0 - 0.5 * wall, 4.0), (25.0, y0 - 5.0 - 0.5 * wall, 4.0), [0.0, 0.0, 1.0]);
+            let up2 = go(MoveKind::Feed, (-25.0, y0 + 5.0 + 0.5 * wall, 4.0), (25.0, y0 + 5.0 + 0.5 * wall, 4.0), [0.0, 0.0, 1.0]);
+            let lean_row = go(MoveKind::Feed, (-25.0, y0 + 20.0, 4.0), (25.0, y0 + 20.0, 4.0), lean_x(45.0));
+            let rapid = go(MoveKind::Rapid, (-5.0, y0, 12.0), (5.0, y0, 12.0), lean_x(10.0));
+            vec![up1, up2, lean_row, rapid]
+        };
+        assert_eq!(named(&t, cell, path), 40, "upright wall {wall} mm, cell {cell} mm");
+    }
+}
+
+/// #10017: a turning rapid whose holder passes a thin wall between two of its
+/// sampled poses. The `0.5 * widest` growth in `Upright::swept` keeps the wall
+/// named across all 40 offsets.
+#[test]
+fn a_turning_rapid_passing_a_thin_wall_between_poses_is_named() {
+    let t = straight(10.0, 5.0, 4.0, 12.0);
+    let path = |y0: f64| {
+        let cut_l = go(MoveKind::Feed, (-25.0, y0 - 5.1, 4.0), (25.0, y0 - 5.1, 4.0), [0.0, 0.0, 1.0]);
+        let cut_r = go(MoveKind::Feed, (-25.0, y0 + 5.1, 4.0), (25.0, y0 + 5.1, 4.0), [0.0, 0.0, 1.0]);
+        let lean_row = go(MoveKind::Feed, (-25.0, y0 + 20.0, 4.0), (25.0, y0 + 20.0, 4.0), lean_x(45.0));
+        let start = go(MoveKind::Rapid, (0.0, y0, 12.0), (0.0, y0, 12.0), lean_x(-15.0));
+        let turn = go(MoveKind::Rapid, (0.0, y0, 12.0), (0.0, y0, 12.0), lean_x(15.0));
+        vec![cut_l, cut_r, lean_row, start, turn]
+    };
+    assert_eq!(named(&t, 1.0, path), 40, "turning rapid over a 0.2 mm wall");
+}

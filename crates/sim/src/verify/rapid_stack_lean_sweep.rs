@@ -90,7 +90,7 @@ fn cylinder_t_range(
         let off = a0 - s * h;
         let half = if keep_ge { linear_le(-off, -va) } else { linear_le(off, va) };
         let cap = quad_le(va * va + az * az * vb * vb, 2.0 * (off * va + az * az * b0 * vb), off * off + az * az * (b0 * b0 - r * r));
-        convex_union(half, cap)
+        convex_union(intersect(Some(strip), half), cap)
     };
     intersect(intersect(Some(strip), cap_side(s0, true)), cap_side(s1, false))
 }
@@ -170,3 +170,7 @@ fn optimize_span(t_lo: f64, t_hi: f64, how: Reading, eval: impl Fn(f64) -> Optio
     }
     (min_z <= max_z && min_z.is_finite() && max_z.is_finite()).then_some((min_z, max_z))
 }
+
+#[cfg(test)]
+#[path = "rapid_stack_lean_sweep_tests.rs"]
+mod tests;
