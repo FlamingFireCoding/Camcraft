@@ -1,11 +1,15 @@
 # The setup probe and the stock beside its block (#8908)
 
 **Decision.** The probe of "Probe work offset" keeps 25 over the stock that it touches,
-as before. The law of the first rapid decides if it goes higher. The post states the
-height of the path. A raised way down that is not clear any more is refused at the
+as before. Only a probe that is one plain touch straight down goes higher, and the law of
+the first rapid decides when. The post states the height of its path. A raised way down that is not clear any more is refused at the
 post, and nothing else is held there by this change.
 
-1. **When the path is made.** The path at the clearance of the user is made, and the law
+1. **One plain touch.** Only a path that stands over one place, and whose touches search
+   straight down there, is raised, stated or read by this change
+   (`operation/probe_plain.rs`, see below). Each other mode of the probe is the one of
+   `main`.
+2. **When the path is made.** The path at the clearance of the user is made, and the law
    of the first rapid reads it (`first_traverse_live::stock_over`: the same read that
    holds the post, with the mounted post, the stock that stands in the setup and the
    blocks that the pattern folders show beside it). Where it finds more than one top, the
@@ -15,7 +19,7 @@ post, and nothing else is held there by this change.
    over the top that the law names, when the Z travel and the Z stroke of the machine
    have room for that, and no block stands in the way down to the touch (below). Else
    the clearance is the one that the user set.
-2. **The post states the height of the path.** Each post gets the `ClearancePlane` of the
+3. **The post states the height of the path.** Each post gets the `ClearancePlane` of the
    section. That plane was from the heights of the operation and not from the path, so on
    Fanuc and Doosan DNM the first block of the probe, `G43 H.. Z<clearance of the
    operation>`, could be under the start of the path. `posted_heights`
@@ -23,14 +27,46 @@ post, and nothing else is held there by this change.
    other operation has the heights that it had. The setup sheet prints the same height
    when the path is current.
 
+**Which probe is one plain touch.** `operation/probe_plain.rs` is the one home of the
+question. The generation asks it for the path that it is about to make, the post for the
+path on record. "Straight down" is a move from the clearance at a place of its own.
+
+| Mode | Straight down, at | Touches | Raised |
+|---|---|---|---|
+| Face, Z- | 1 place | that one | yes |
+| Face, X+ X- Y+ Y- | 1 place | 1 to the side | no |
+| Edge, X+ X- Y+ Y- | 1 place | 1 to the side | no |
+| Corner, four quadrants | 2 places | 2 to the side | no |
+| Bore | 1 place, the middle | 4 to the side, from there | no |
+| Boss | 4 places | 4 to the side | no |
+| Rectangular boss | 4 places | 4 to the side | no |
+| Web: a rectangular boss with one size | 2 places | 2 to the side | no |
+| Rectangular pocket | 1 place, the middle | 4 to the side, from there | no |
+| Slot: a rectangular pocket with one size | 1 place, the middle | 2 to the side, from there | no |
+
+There is no mode for an angle. A pattern folder takes no probe. The target of the plain
+touch is the middle of the stock of the setup, whatever target, zero or stylus the
+operation has, and that place is the one that is read.
+
+An earlier version raised each mode, and our pre-review found two faults. The generation
+read the way at the middle of the stock and the post at the first touch only, so a boss
+could go down beside the place that was read. And a boss touches under its top, so a start
+that `main` makes too was read as raised, and the post was refused. We did not choose to
+read each place: the issue is about the touch on the top of the stock.
+
+**An operation whose mode was edited** has a stale path, and no way out gives it. Where a
+file says that such a path is current, the path decides that it is one plain touch, and
+the operation says nothing about its clearance: a clearance of the user or a margin over
+the block counts only for an operation that is a plain touch too. So the way is read.
+
 No stamp moves. A path from before this change never reads Stale because of it.
 
 **Which program posts, and which probe is raised, is the decision of `main`.** The law of
 the first rapid (#9164, #9176, #9272, #9330, #9377; `operation/standing_top.rs`,
 `on_standing_top.rs`, `carried_top.rs`, `blocks_beside.rs`) refuses each probe that starts under the highest
 stock that stands, or on it, on every post. This change reads no stock of its own. It
-asks that law, and it raises a probe only where the law refuses the clearance of the
-user. So a raise can lose no program: without it the post is refused.
+asks that law, and it raises a probe that is one plain touch only where the law refuses the
+clearance of the user. Without that raise the post is refused.
 
 Earlier versions read the stock a second time (the grid of the simulation, the ridge of
 a tilted block, a block round a model). That reading found stock where the law finds
@@ -42,7 +78,7 @@ length of the Z slide together. Both documents are pins now
 (`probe_clearance_law.rs`), and the second reading is gone.
 
 What this change adds to that law: a probe that `main` refuses for a clearance under the
-stock, or on it, gets a clearance of 25 over that stock when its path is generated,
+stock, or on it, and that is one plain touch, gets a clearance of 25 over that stock when its path is generated,
 where the machine has the room, and then posts.
 
 **A clearance on the stock (#9272).** `main` refuses a start on the top of the stock
@@ -121,19 +157,20 @@ There the path law of `main` (#9175) holds the program, not this rule.
 for the blocks of that time. When the user then edits the block of an earlier setup with
 no operation, no stamp moves and the path reads Ok. Our pre-review found the job: a block
 of 5 became 50, and the kept path from Z85 posted with the holder 7 deep in it. `main`
-refuses that job. So the gate that each post, the preview and verify go through reads the
+refuses that job. So the gate that each post (the native one of Agie too), the preview and verify go through reads the
 way of each raised probe again, by the rule of the generation and in the document of that
 moment. It refuses the program by name when the way is not clear, or can not be read.
 
-- **What is raised** comes from the heights: the path starts above the clearance that the
+- **What is raised** comes from the path and the heights: it is one plain touch, and it starts above the clearance that the
   user asked for and above 25 over its touch. There is no mark in the path. So it holds
   for a file that was opened, and for a path of an earlier build.
-- **A height that `main` makes is no raise.** Where no cut made the stock at the touch,
+- **A height that `main` makes for a plain touch is no raise.** Where no cut made the stock at the touch,
   `main` goes 25 over the whole block of the setup, and the touch can be lower than that
   block. Such a start is left alone.
-- **No program of `main` is lost.** A stock that raises a probe is in the stamp of the
-  probe, or in the one of an operation that cut it. So a raised path that reads Ok is one
-  that `main` refuses at the clearance of the user.
+- **No program of `main` was lost in the comparisons.** A stock that raises a probe is in
+  the stamp of the probe, or in the one of an operation that cut it. A later edit of a
+  block with no operation can end the reason of the raise and leave the path. Then the
+  way is read, and it is refused only where a block is in it.
 - We did not choose a stamp. It would make files Stale for each edit of a block, also
   where the way is still clear, and a file of `main` could read Stale.
 - We did not choose a mark in the path: a path of an earlier build does not have it.
@@ -173,6 +210,7 @@ raised probe is read again at the post (above).
 
 **Earlier versions of this change, and why they went.**
 
+- A raise for each mode of the probe: see "Which probe is one plain touch".
 - 25 over the stock beside, always: it held a program with a clearance of 330 over a
   stock of 316 and a stroke that ends at 336.55.
 - The highest stock in all the setup as the reason to hold: `main` now has that law
@@ -185,6 +223,11 @@ raised probe is read again at the post (above).
   path back.
 
 **Not in this change.**
+
+- A probe in another mode than the plain touch. It has the clearance of `main`, and `main`
+  refuses it under a stock beside its block. On Fanuc and Doosan DNM the `G43` of such a
+  probe states the clearance of the operation, as on `main`, also where that is under the
+  start of its path.
 
 - The heights page of the operation shows the clearance that the user set, not the raised
   one. It shows a draft, which has no path yet. The setup sheet and the program are right.
@@ -201,5 +244,5 @@ raised probe is read again at the post (above).
   (#9175 on `main` reads the shank and the holder in the moves of the path).
 
 **Cost to change later.** Small: the rule is `over_the_stock` in
-`operation/setup_probe_aim.rs`, `room::clear_of`, `operation/probe_way_down.rs` and
+`operation/setup_probe_aim.rs`, `operation/probe_plain.rs`, `room::clear_of`, `operation/probe_way_down.rs` and
 `operation/probe_way_now.rs`.

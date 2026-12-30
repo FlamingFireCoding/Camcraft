@@ -47,6 +47,13 @@ Stock that a setup before it cut can stand higher beside the block of this
 setup. An example is a small block of its own in the same hold as a higher
 block that an operation before the probe cut.
 
+CamCraft can raise the clearance over that stock. It does so only for a probe
+that goes straight down to one touch: the mode **Face** with the direction
+**-Z**, which is the one that **Probe work offset** makes. When you change the
+probe to another mode (another direction, an edge, a corner, a bore, a boss, a
+pocket), the clearance is never raised, and the points below about a raised
+clearance do not apply. Set a clearance over that stock yourself.
+
 - CamCraft refuses a program whose probe starts under the top of that stock,
   or at the height of its top. When the path of the probe is generated and
   the clearance is one that would be refused for this, CamCraft raises it to
