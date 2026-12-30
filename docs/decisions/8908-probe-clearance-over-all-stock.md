@@ -21,7 +21,7 @@ post, and nothing else is held there by this change.
    the clearance is the one that the user set.
 3. **The post states the height of the path.** Each post gets the `ClearancePlane` of the
    section. That plane was from the heights of the operation and not from the path, so on
-   Fanuc and Doosan DNM the first block of the probe, `G43 H.. Z<clearance of the
+   Fanuc and Doosan DNM the first height of the probe, `G43 H.. Z<clearance of the
    operation>`, could be under the start of the path. `posted_heights`
    (`commands/setup_probe.rs`) states the start of the path of the setup probe. Each
    other operation has the heights that it had. The setup sheet prints the same height
@@ -54,10 +54,15 @@ could go down beside the place that was read. And a boss touches under its top, 
 that `main` makes too was read as raised, and the post was refused. We did not choose to
 read each place: the issue is about the touch on the top of the stock.
 
-**An operation whose mode was edited** has a stale path, and no way out gives it. Where a
-file says that such a path is current, the path decides that it is one plain touch, and
-the operation says nothing about its clearance: the clearance of the user counts only for
-an operation that is a plain touch too. So the way is read.
+**An operation whose mode was edited** has a stale path, and no way out gives it. `main` posts a
+file that was changed to call such a path current, so this change must not refuse it for a
+raise that never was. The clearance of the operation counts for each mode. Where the path
+starts over it, the law of the first rapid is asked for that clearance: when no stock
+refuses it, no raise made the path, and it is left alone. When stock refuses it, the way
+is read. One kind of such a file stays refused: a path of a clearance of the user, called
+current for a mode with a lower clearance that stock refuses, over a block that is in the
+way uncut. Its heights are the ones of a raise, so the two can not be told apart, and a
+raised path must not post unread.
 
 No stamp moves. A path from before this change never reads Stale because of it.
 
@@ -86,20 +91,42 @@ that stands, to the rounding of the posted number. The raise follows the law, so
 clearance goes 25 over the stock too. There is no boundary of its own in this change.
 
 **What the posts write** between the operation before the probe and its first touch, read
-from the programs:
+from the programs. The setup of the probe has a new work offset, or the one of the setup
+before it. #9963 gave the first case another order.
 
-| Post | Motion |
-|---|---|
-| Fanuc, Doosan DNM | `G43 H.. Z<clearance>` where the tool is, then across |
-| Siemens 840D, Mazak | down to the clearance where the tool is, then across |
-| Mach4 | `G91 G28 Z0.`, then down where the tool is, then across |
-| LinuxCNC | `G53 G0 Z0`, then down where the tool is, then across |
-| Tormach PathPilot | `G53 G0 Z0`, `G30`, then down, then across |
-| Haas | `G53 G0 Z0.`, across at the top of the machine, then down at the probe point. On a machine that states no safe retract (LinuxCNC 3-axis): down where the tool is, then across, as Fanuc |
+| Post | At a new work offset | In the work offset of the setup before |
+|---|---|---|
+| Fanuc, Doosan DNM | `G91 G28 Z0`, across at that height, then `G43 H.. Z<start>` | `G43 H.. Z<start>` where the tool is, then across |
+| Mazak, Mach4 | `G91 G28 Z0`, across at that height, then down to the start | down to the start where the tool is, then across |
+| LinuxCNC, Tormach PathPilot | `G53 G0 Z0`, across at that height, then down to the start | `G53 G0 Z0`, down to the start where the tool is, then across |
+| Siemens 840D | down to the start where the tool is, then across | the same |
+| Haas | `G53 G0 Z0.`, across at that height, then down to the start | the same |
+| Haas on a machine that states no safe retract (LinuxCNC 3-axis) | `G91 G28 Z0`, across at that height, then down to the start | down to the start where the tool is, then across |
 
-No post is judged apart by this change. Two tests read this from the real programs:
-`no_post_states_a_height_under_the_start_of_the_path` and
-`haas_goes_down_then_across_on_a_machine_that_states_no_safe_retract`.
+LinuxCNC and Tormach PathPilot have these orders with no machine, or on one that states its
+safe retract.
+
+**Is the raise still needed, and still right, where the program goes across first?** Yes, in
+each case where a probe is raised:
+
+- **Needed.** The law of the first rapid does not know the order of the post. It refuses a
+  start under the stock beside the block on every post and at every work offset, also after
+  #9963. So without the raise no post gives the program. And the height does carry the tool
+  across in the right column of the table, and on Siemens 840D in both: there a lower start
+  is a rapid through the stock.
+- **Right.** At a new work offset the whole way after the lift is one line over the touch:
+  down to the start, and from there the guarded search to the touch. A higher start moves
+  only the point on that line where the rapid ends and the guarded move begins, so the
+  rapid ends higher. No move comes at another X or Y, and the touch is the same.
+- **One place is read, and it is that line.** Both orders end at the start of the path, over
+  the touch. The way down from the start is read as below. A block that stands over the
+  start itself stops the raise wherever it is in the setup, so the rapid from the lift down
+  to the start is over all that the law and the note of #9357 know.
+
+No post is judged apart by this change. Three tests read this from the real programs:
+`no_post_states_a_height_under_the_start_of_the_path`,
+`a_probe_in_the_same_offset_goes_down_before_it_goes_across` and
+`haas_with_no_stated_safe_retract_goes_down_first_only_in_the_same_offset`.
 
 **Steel does not raise the probe.** The law holds a first rapid under a fixture or under
 the machine table too. That is no stock: the clearance stays as the user set it, and the
