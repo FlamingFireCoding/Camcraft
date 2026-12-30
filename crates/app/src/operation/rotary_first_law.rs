@@ -24,7 +24,7 @@ use crate::machine::{AxisLimits, Machine};
 use crate::model;
 use crate::post::dialect::solves_joints;
 use crate::schema::{Operation, PostRef};
-use crate::verify::{self, FirstTurn, FirstTurnLaw, TurnWay};
+use crate::verify::{self, FirstTurn, FirstTurnLaw, TurnWay, Unread};
 
 use super::avoid::ScriptOf;
 use super::rotary_first_steel::{Fixtures, Struck};
@@ -186,6 +186,18 @@ fn ways(machine: &Machine, turn: &FirstTurn) -> Vec<TurnWay> {
     verify::turn_ways(travel(turn), rates(machine))
 }
 
+/// Why the turn is not judged, and what the user can do. Too many places come
+/// only from a rate that is not stated: the stated rates give one way to read.
+fn why_unread(machine: &Machine, turn: &FirstTurn, why: Unread) -> String {
+    match why {
+        Unread::NotKnown => "its first pose, or the time that an axis needs, is not known".to_owned(),
+        Unread::TooManyPlaces => format!(
+            "the machine states no rapid rate for {}, so each order of the axes is read, and the turn has too many places to read: state it in the machine file",
+            unstated(machine, turn)
+        ),
+    }
+}
+
 fn travel(turn: &FirstTurn) -> [f64; 3] {
     [turn.to.z - turn.from_z, turn.joints[0], turn.joints[1]]
 }
@@ -245,13 +257,13 @@ fn problems(world: &World, t: &Turning) -> Vec<String> {
     let holder = crate::tool_body::stack(&geom, job.body.as_ref()).with_neck(job.neck.clone());
     let cutter = verify::Cutter::of(&job.tool).with_body(&geom, &holder);
     let law = rotary_law::law_of(tolerance, job.material.excess);
-    let work = rotary_law::axis_or_fit(job.rotary_axis.0.as_ref(), part).ok_or("its axis cannot be read").and_then(|ax| {
+    let work = rotary_law::axis_or_fit(job.rotary_axis.0.as_ref(), part).ok_or_else(|| "its axis cannot be read".to_owned()).and_then(|ax| {
         let out_of_reach = FirstTurnLaw::stays_out(&turn, &each(&turn), &ax, stock, part, &cutter, &law) == Some(true);
         if out_of_reach && struck.names.is_empty() {
             return Ok(None);
         }
         let read = FirstTurnLaw::new(&ax, stock, part, &cutter, &law)?;
-        let hit = if out_of_reach { None } else { read.strikes(&turn, &each(&turn))? };
+        let hit = if out_of_reach { None } else { read.strikes(&turn, &each(&turn)).map_err(|why| why_unread(machine, &turn, why))? };
         Ok(Some((read, hit)))
     });
     let mut out = Vec::new();
@@ -259,7 +271,7 @@ fn problems(world: &World, t: &Turning) -> Vec<String> {
         Ok(Some((read, hit))) => (Some(read), hit),
         Ok(None) => return unread,
         Err(why) => {
-            out.push(refused(why));
+            out.push(refused(&why));
             (None, None)
         }
     };

@@ -10,6 +10,8 @@ use super::*;
 use camcraft_app::commands::SelectPost;
 use camcraft_app::machine::tilt_chain::JointTrack;
 use camcraft_app::schema::PostRef;
+use camcraft_app::stock::stock_mesh;
+use camcraft_app::tools::Tool;
 use serde_json::{json, Value};
 
 const LETTERS: [&str; 3] = ["Z", "A", "B"];
@@ -182,4 +184,75 @@ fn a_finding_names_the_post_that_writes_the_turn() {
     assert_eq!(first_turns(&world), Vec::<String>::new(), "the cure of the text");
     let why = given("Fanuc");
     assert!(why.contains("the given post goes to X7.500") && !why.contains("select that post"), "{why}");
+}
+
+/// A bar of `w` x `h` mm and 50 mm long with a Rotary Contour whose clearance
+/// is 10 mm over its corners, and a ball of 6 with a holder of d63 from 100 mm:
+/// the jobs of #10108. The first pose is A `a` B180, 3 mm past the end.
+fn box_job((w, h): (f64, f64), a: f64) -> (World, History) {
+    let (world, mut hist) = (new_world(), History::default());
+    hist.execute(&world, SetWcsOrigin::new(&world, Location { pos: Point3::ZERO, rot: IDENTITY_Q }).expect("G54"));
+    let ball = catalog().into_iter().find(|(n, _)| *n == "BN-0600").map(|(_, t)| t).expect("catalog ball");
+    let tool = Tool { flute_len: 10.0, shank_len: 90.0, holder_d: 63.0, holder_len: 60.0, ..ball };
+    hist.execute(&world, AddTool::new(&world, "BALL", tool).expect("tool"));
+    let shape = StockShape::Box { dx: 50.0, dy: w, dz: h };
+    let low = |p: Point3| Point3::new(p.x, p.y, p.z - h / 2.0);
+    let part = stock_mesh(&shape).expect("a box").iter().map(|t| Triangle::new(low(t.a), low(t.b), low(t.c))).collect();
+    hist.execute(&world, SetStock::new(&world, shape, Location { pos: low(Point3::ZERO), rot: IDENTITY_Q }).expect("stock"));
+    hist.execute(&world, ImportModel::from_mesh("bar", Mesh::from_facets(part)));
+    let corner = (w / 2.0).hypot(h / 2.0);
+    let op = contour(corner, corner + 10.0);
+    hist.execute(&world, CreateOperation::new(&world, "OP", "BALL", SrcRef::Entity("bar".into()), op).expect("create"));
+    hist.execute(&world, GenerateOperation::new(&world, "OP").expect("generate"));
+    let (s, c) = a.to_radians().sin_cos();
+    let to = Point3::new(-28.0, -(corner + 10.0) * s, -(corner + 10.0) * c);
+    let mut cached = cache(&world);
+    let first = &mut cached.path.moves[0];
+    (first.from, first.to, first.axis) = (to, to, Some([0.0, -s, -c]));
+    model::find_by_name(&world, "OP").expect("op").entity_view(&world).set(cached);
+    (world, hist)
+}
+
+/// A flat bar fills little of the cylinder that holds it. The turn is far from
+/// the metal in each order of the axes, so no rate has to be stated.
+#[test]
+fn a_right_job_on_a_flat_bar_is_judged_with_each_rate_taken_out() {
+    for (size, a) in [((60.0, 8.0), 82.286), ((20.0, 100.0), 80.485)] {
+        let (world, mut h) = box_job(size, a);
+        for mask in 0..8 {
+            mount(&world, &mut h, &stating(RATES, mask));
+            assert_eq!(first_turns(&world), Vec::<String>::new(), "{size:?} A{a}, stated {mask:03b}");
+        }
+    }
+}
+
+/// The same bars with the tool under them: held, whatever the file states.
+#[test]
+fn a_strike_on_a_flat_bar_is_held_with_each_rate_taken_out() {
+    for size in [(60.0, 8.0), (20.0, 100.0)] {
+        let (world, mut h) = box_job(size, 0.5);
+        for mask in 0..8 {
+            mount(&world, &mut h, &stating(RATES, mask));
+            let found = first_turns(&world);
+            assert!(matches!(found.as_slice(), [w] if w.contains(" B180, ") && w.contains("and the tool goes through the ")), "{size:?}, stated {mask:03b}: {found:?}");
+        }
+        blocks(&world, "ftr-under");
+    }
+}
+
+/// The holder passes this flat bar by about 1 mm in one order of the axes, so the
+/// turn is not judged without the rates. The text says which to state, and with
+/// them the turn is judged.
+#[test]
+fn a_turn_that_is_not_judged_names_the_rates_to_state() {
+    let (world, mut h) = box_job((60.0, 30.0), 51.5);
+    for (mask, names) in [(0, "Z and A and B"), (1, "A and B"), (2, "Z and B"), (4, "Z and A")] {
+        mount(&world, &mut h, &stating(RATES, mask));
+        let found = first_turns(&world);
+        let want = format!("cannot be judged: the machine states no rapid rate for {names}, so each order of the axes is read, and the turn has too many places to read: state it in the machine file");
+        assert!(matches!(found.as_slice(), [w] if w.contains(&want)), "stated {mask:03b}: {found:?}");
+    }
+    blocks(&world, "ftr-unread");
+    mount(&world, &mut h, &stating(RATES, 7));
+    assert_eq!(first_turns(&world), Vec::<String>::new(), "the cure of the text");
 }
