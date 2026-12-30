@@ -143,10 +143,21 @@ fn the_margin_over_a_rim_is_no_raise() {
     let rims = [[[-20.0, -20.0, 0.0], [20.0, 20.0, 6.0]], [[-24.0, -20.0, 0.0], [-20.0, 20.0, 14.0]], [[20.0, -20.0, 0.0], [24.0, 20.0, 14.0]]];
     model_block(&world, &mut h, "Setup2", "blank", of_boxes(&rims));
     body(&world, &mut h, 60.0);
+    clearance(&world, &mut h, 20.0);
     assert_eq!(path_of(&world, &mut h), Ok((6.0, 14.0 + OVER)));
     grown(&world, &mut h, 41.0);
     assert_eq!(on_record(&world), (OpStatus::Ok, 14.0 + OVER));
     posts(&world);
+    // The same where Setup3 takes that stock and no operation cuts it.
+    next(&world, &mut h, "Setup2", "Setup3", Some(StockSource::FromPrevious));
+    h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), false).expect("no probe"));
+    probe_in(&world, &mut h, "Setup3", 2);
+    clearance(&world, &mut h, 20.0);
+    grown(&world, &mut h, 5.0);
+    assert_eq!(path_of(&world, &mut h), Ok((6.0, 14.0 + OVER)));
+    grown(&world, &mut h, 41.0);
+    assert_eq!(on_record(&world), (OpStatus::Ok, 14.0 + OVER));
+    not_named(&world);
 }
 
 /// Over a touch that a cut made in the stock that Setup3 takes, the margin is no raise too.
@@ -177,6 +188,7 @@ fn the_margin_over_a_rim_behind_a_cut_in_another_hold_is_no_raise() {
     model_block(&world, &mut h, "Setup3", "blank", of_boxes(&rims));
     block(&world, &mut h, "Setup2", [80.0, 80.0, 38.0]);
     body(&world, &mut h, 60.0);
+    clearance(&world, &mut h, 20.0);
     assert_eq!(path_of(&world, &mut h), Ok((2.0, 14.0 + OVER)));
     not_named(&world);
 }
@@ -205,6 +217,37 @@ fn a_raise_over_the_high_side_of_the_tilted_block_is_a_raise() {
     // One way out: the simulation of a tilted block is slow.
     let why = post_of(&world).expect_err("into the block of 50");
     assert!(why.contains("the way down to its touch"), "{why}");
+}
+
+/// Two stocks take a block down, each to its own top: the block of 60 stands to 40 only,
+/// because the block of Setup2 is as wide. The small block of the probe is not.
+#[test]
+fn each_stock_takes_a_block_down_by_its_own_outline() {
+    let (world, mut h) = two(None, StockSource::Own);
+    off(&world, &mut h);
+    next(&world, &mut h, "Setup2", "Setup3", Some(StockSource::Own));
+    for (setup, size) in [("Setup1", [80.0, 120.0, 60.0]), ("Setup2", [80.0, 120.0, 40.0]), ("Setup3", [24.0, 62.0, 8.0])] {
+        block(&world, &mut h, setup, size);
+    }
+    drilled_at(&world, &mut h, "Setup1", (0.0, 50.0), (60.0, 4.0));
+    probe_in(&world, &mut h, "Setup3", 2);
+    body(&world, &mut h, 60.0);
+    assert_eq!(path_of(&world, &mut h), Ok((8.0, 40.0 + OVER)));
+}
+
+/// The holder is the mounted body, also at the post: the record of the tool has one of 23,
+/// which is clear, and the body that is mounted on it is 40 square.
+#[test]
+fn the_mounted_body_is_read_at_the_post() {
+    let (world, mut h) = over_the_sixty(5.0, None);
+    body(&world, &mut h, 23.0);
+    let wide = cube(Point3::new(-20.0, -20.0, 35.0), Point3::new(20.0, 20.0, 65.0)).facets.to_vec();
+    let mounted = camcraft_app::commands::ToolBodySpec { source: "wide".into(), facets: wide, axis: [0.0, 0.0, 1.0], offset: 0.0 };
+    h.execute(&world, camcraft_app::commands::SetToolBody::new(&world, "PRB-0400", Some(mounted)).expect("mounts"));
+    assert_eq!(path_of(&world, &mut h), Ok((8.0, 60.0 + OVER)));
+    posts(&world);
+    grown(&world, &mut h, 50.0);
+    refused(&world);
 }
 
 /// Another body of the probe needs no reading at the post: its path is stale.
