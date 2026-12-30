@@ -41,11 +41,14 @@ pub(super) struct Boxed<'a> {
     /// "the block 'B' stands 5.000 mm in a jaw", with the way round, and what to do.
     pub(super) what: String,
     pub(super) advice: &'static str,
+    /// The vise whose bed, or whose whole steel, is named here: `bed` does not say it again.
+    pub(super) bed_of: Option<String>,
     deep: f64,
 }
 
 /// What to do with two fixtures that are in each other away from the jaws of a vise.
 const APART: &str = "move the two fixtures apart";
+const BED: &str = "the bed of the vise";
 
 /// What stays held of `let_go`, the pieces that only the old sizes of an imported shape hold:
 /// each one that stands in another fixture. Where none of them does, each other piece of the
@@ -129,6 +132,8 @@ fn steel_at(drawn: &[Drawn], d: &Drawn, o: &Drawn) -> Vec<Solid> {
 
 /// `b` stands `deep` in `whose`, the steel of `o` where that can have an imported shape.
 fn boxed_in<'a>(b: &'a Drawn, o: Option<&Drawn>, vise: Option<&'a Drawn>, deep: f64, whose: String) -> Boxed<'a> {
+    let in_all_of_it = o.filter(|o| o.def.vise.is_some() && (whose == BED || whose == o.called()));
+    let bed_of = in_all_of_it.map(|o| o.name.clone());
     let (mut what, advice) = if b.is_block() {
         InJaw { name: b.name.clone(), bar: b.bar, deep, whose }.words()
     } else {
@@ -152,7 +157,7 @@ fn boxed_in<'a>(b: &'a Drawn, o: Option<&Drawn>, vise: Option<&'a Drawn>, deep: 
         }
     }
     let at_a_vise = o.is_none_or(|o| o.def.vise.is_some() || o.is_soft_jaw());
-    Boxed { name: &b.name, vise: vise.map(|v| v.name.as_str()), what, advice: if at_a_vise { advice } else { APART }, deep }
+    Boxed { name: &b.name, vise: vise.map(|v| v.name.as_str()), what, advice: if at_a_vise { advice } else { APART }, bed_of, deep }
 }
 
 /// Where `b` stands deepest in another fixture of the setup.
@@ -234,7 +239,7 @@ fn vise_steel(p: &ViseParams, at: &Location) -> Vec<(Solid, &'static str)> {
     if matches!(p.style, ViseStyle::Standard) {
         parts.push(((across.0, across.0 + p.housing_length), (0.0, p.housing_height), "the screw housing of the vise"));
     }
-    let mut all = vec![(part(across, up), "the bed of the vise")];
+    let mut all = vec![(part(across, up), BED)];
     for (wide, tall, whose) in parts {
         all.push((part(wide, tall), whose));
         let on_the_bed = (wide.0.max(across.0), wide.1.min(across.1));

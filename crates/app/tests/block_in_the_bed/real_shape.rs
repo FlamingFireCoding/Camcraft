@@ -322,6 +322,74 @@ fn the_old_size_in_the_bed_is_no_steel() {
     j.answers(&vise, AWAY, None, "the shape on the floor");
 }
 
+/// The real shape of the second vise in its own frame: a body from Y-130 to `end`, with its top
+/// at `top`.
+fn other_body(end: f64, top: f64) -> Mesh {
+    box_of([-62.5, -130.0, -69.0], [62.5, end, top])
+}
+
+/// The hold of the old sizes goes away only where the real shape is in no other steel: here it is
+/// clear of the bed and 5 mm in the jaw. The jaw face is at Y22, and the jaw is 20 high.
+#[test]
+fn a_shape_that_left_the_bed_for_a_jaw_stays_held() {
+    for (y, held) in [(27.0, true), (22.0, false)] {
+        let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
+        let name = j.block([20.0, 10.0, 7.0], at(75.5, 0.0, -5.0));
+        j.import_over(&name, box_of([-10.0, y - 10.0, 5.0], [10.0, y, 12.0]));
+        let (vise, text) = (j.vise.clone(), format!("the block '{name}' stands 5.000 mm in a jaw"));
+        j.answers(&vise, AWAY, held.then_some(text.as_str()), &format!("the shape ends at Y{y}"));
+    }
+}
+
+/// The old size is in the jaw and the real shape is in the bed. The box rule and the bed rule both
+/// see it, and the hold says it one time.
+#[test]
+fn a_piece_in_the_bed_is_named_one_time() {
+    let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
+    let name = j.block([20.0, 20.0, 20.0], at(75.5, 23.0, 0.0));
+    j.import_over(&name, box_of([-10.0, -15.0, -5.0], [10.0, -5.0, 2.0]));
+    let holds = j.holds();
+    assert!(holds.len() == 1 && holds[0].what.contains(&words("the block", &name, 5.0)), "{holds:?}");
+    assert_eq!(holds[0].what.matches("in the bed of the vise").count(), 1, "{holds:?}");
+}
+
+/// A vise with an imported shape has no known bed. A piece in the old bed is held where it is in
+/// the real steel, and it posts where the real shape ends before it.
+#[test]
+fn the_old_bed_of_an_imported_vise_is_no_steel() {
+    for plain in [true, false] {
+        for (end, held) in [(130.0, true), (11.0, false)] {
+            let case = format!("a plain fixture {plain}, the vise ends at Y{end}");
+            let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
+            // From Y12 to Y22, and 5 mm in the old bed.
+            let name = if plain { j.file("Stop", box_of([65.5, 12.0, -5.0], [85.5, 22.0, 2.0])) } else { j.block([20.0, 10.0, 7.0], at(75.5, 17.0, -5.0)) };
+            let vise = j.vise.clone();
+            j.import_over(&vise, other_body(end, 0.0));
+            let noun = if plain { "fixture" } else { "block" };
+            let text = format!("the {noun} '{name}' stands in the steel of the vise, which has an imported shape");
+            j.answers(&vise, AWAY, held.then_some(text.as_str()), &case);
+        }
+    }
+}
+
+/// A soft jaw belongs in the vise, and nobody knows the jaws of an imported one: the post says
+/// that nothing checked the two. Clear of the real steel it says nothing.
+#[test]
+fn a_soft_jaw_in_the_old_bed_of_an_imported_vise_is_said() {
+    for (top, said) in [(0.0, true), (-10.0, false)] {
+        let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
+        let (what, _, mut place, _) = pieces()[2].clone();
+        place.pos.z = -5.0;
+        let name = j.insert(&what, place);
+        let vise = j.vise.clone();
+        j.import_over(&vise, other_body(130.0, top));
+        assert!(j.holds().is_empty(), "{top}: {:?}", j.holds());
+        let words = format!("it stands at the vise '{vise}', and '{vise}' has an imported shape: nothing checked");
+        let found = j.found();
+        assert_eq!(found.iter().any(|f| f.fixture == name && f.level == Level::Unchecked && f.what.contains(&words)), said, "{top}: {found:?}");
+    }
+}
+
 /// The dangerous job from its file, through MCP and through the command line: no file is
 /// written.
 #[test]

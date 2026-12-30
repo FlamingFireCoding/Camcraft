@@ -21,6 +21,9 @@
 //!   stays held too where any two fixtures of the setup stand in each other. The box can hold a
 //!   job that is right. In each other setup the post says that nothing checked the two
 //!   ([`unread`]).
+//! - **The bed too** (#10164): the old sizes of an imported block or vise can put the block in the
+//!   bed. `bed` reads the real shapes and lets such a hold go. It goes away under the same
+//!   condition ([`in_the_old_bed`]).
 //! - **It takes away its own sizes only**: a piece and a soft jaw that have theirs are read
 //!   against each other, also in a vise with an imported shape ([`in_a_soft_jaw`]).
 //! - **Not read here**, where no old size holds the setup: the jaws of a mod vise (#9966, #9984),
@@ -84,8 +87,9 @@ impl InJaw {
 }
 
 /// Name each block and each pair in a jaw of a vise of setup `declared`, whose stock is from
-/// `from`, where the seat has not named it.
-pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut Vec<Finding>) {
+/// `from`, where the seat has not named it. `beds` are the pieces in the bed of a vise. The
+/// answer has those that are named here, each with its vise.
+pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, beds: &[bed::InBed], out: &mut Vec<Finding>) -> Vec<(String, String)> {
     let setup = declared.unwrap_or_default();
     let (drawn, by_size, others) = drawn_in(world, declared);
     // Only these are what their sizes say.
@@ -116,9 +120,11 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut
     let let_go: Vec<(&str, String)> = by_size
         .iter()
         .flat_map(|v| in_a_jaw(&by_size, v).into_iter().map(|f| (v.name.as_str(), f.name)))
+        .chain(in_the_old_bed(&by_size).into_iter().filter(|(vise, piece)| !beds.iter().any(|b| b.holds(vise, piece))))
         .filter(|(vise, piece)| !is_named(&named, vise, piece))
         .collect();
     let pieces: Vec<&str> = let_go.iter().map(|(_, piece)| piece.as_str()).collect();
+    let mut told: Vec<(String, String)> = Vec::new();
     for b in by_the_boxes(&drawn, &others, &pieces) {
         // In a fixture that is no vise the hold stays on the vise that had it.
         let had = let_go.iter().find(|(_, piece)| piece == b.name).or(let_go.first());
@@ -127,23 +133,38 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, out: &mut
             continue;
         }
         named.push((vise.to_owned(), b.name.to_owned()));
+        told.extend(b.bed_of.map(|vise| (vise, b.name.to_owned())));
         bed::say(out, (vise, setup, from), b.what, b.advice, |_| true);
     }
     for v in drawn.iter().filter(|d| d.def.vise.is_some()) {
         for b in drawn.iter().filter(|d| d.is_block()) {
-            if is_named(&named, &v.name, &b.name) {
+            if is_named(&named, &v.name, &b.name) || (v.reshaped && beds.iter().any(|d| d.holds(&v.name, &b.name))) {
                 continue;
             }
             let Some(shape) = unread(&drawn, &sized, v, b) else { continue };
             // One time for the two bars of a pair.
             named.push((v.name.clone(), b.name.clone()));
-            let what = format!(
-                "it stands at the vise '{}', and '{}' has an imported shape: nothing checked if the two are in each other",
-                v.name, shape.name
-            );
-            out.push(finding(&b.name, setup, from, Level::Unchecked, NOT_CHECKED, what));
+            out.push(finding(&b.name, setup, from, Level::Unchecked, NOT_CHECKED, bed::unchecked(&v.name, &shape.name)));
         }
     }
+    told
+}
+
+/// The vises and the blocks of `by_size` that stand in the bed by their sizes, the old ones of an
+/// imported shape too.
+fn in_the_old_bed(by_size: &[Drawn]) -> Vec<(&str, String)> {
+    let mut all = Vec::new();
+    for v in by_size {
+        let Some(p) = &v.def.vise else { continue };
+        for b in by_size {
+            let Some(Accessory::Block { length, width, height }) = b.def.accessory else { continue };
+            let sizes = cuboid(Point3::new(-0.5 * length, -0.5 * width, 0.0), Point3::new(0.5 * length, 0.5 * width, height));
+            if bed::depth(p, &v.at, &sizes, &b.at).is_some() {
+                all.push((v.name.as_str(), b.name.clone()));
+            }
+        }
+    }
+    all
 }
 
 /// The vises, the blocks, the pairs and the soft jaws of setup `declared`: as they are, and
