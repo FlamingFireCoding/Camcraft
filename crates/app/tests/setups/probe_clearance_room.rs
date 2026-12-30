@@ -41,7 +41,7 @@ fn a_clearance_that_the_law_does_not_hold_stays_at_the_first_generation_and_the_
         clearance(&world, &mut h, z);
         assert_eq!(path_of(&world, &mut h), Ok((15.0, z)), "the probe, generated before the drill");
         h.execute(&world, GenerateOperation::new(&world, "Drill2").expect("generates"));
-        let way = post_of(&world).map(|_| posted_way(&world)[0].clone());
+        let way = post_of(&world).map(|_| posted_way(&world)[1].clone());
         assert_eq!(way, Ok(down.to_owned()), "clearance {z}");
     }
 }

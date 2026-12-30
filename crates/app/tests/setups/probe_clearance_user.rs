@@ -49,7 +49,7 @@ fn a_clearance_over_the_stock_beside_is_kept() {
         let (world, mut h) = round_the_block(beside, z, machine);
         let got = path_of(&world, &mut h);
         let way = post_of(&world).map(|_| posted_way(&world));
-        if got != Ok((15.0, z)) || way != Ok([format!("G00 G43 H01 Z{z}."), format!("G00 X0. Y0. Z{z}.")]) {
+        if got != Ok((15.0, z)) || way != Ok(["G00 X0. Y0.".to_owned(), format!("G00 G43 H01 Z{z}.")]) {
             bad.push(format!("{beside} beside, clearance {z}: {got:?}, {way:?}"));
         }
     }
@@ -93,7 +93,7 @@ fn a_probe_with_no_stroke_over_the_stock_keeps_the_clearance_of_the_user() {
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 100.0)));
     clearance(&world, &mut h, 330.0);
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 330.0)));
-    assert_eq!(posted_way(&world), ["G00 G43 H01 Z330.", "G00 X0. Y0. Z330."]);
+    assert_eq!(posted_way(&world), ["G00 X0. Y0.", "G00 G43 H01 Z330."]);
 }
 
 fn low_ceiling(world: &World, h: &mut History) {
@@ -119,7 +119,7 @@ fn a_path_over_the_stock_that_is_past_a_new_stroke_is_held_with_advice_that_work
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 100.0)), "generated again with no room: the clearance of the user");
     clearance(&world, &mut h, 330.0);
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 330.0)));
-    assert_eq!(posted_way(&world), ["G00 G43 H01 Z330.", "G00 X0. Y0. Z330."]);
+    assert_eq!(posted_way(&world), ["G00 X0. Y0.", "G00 G43 H01 Z330."]);
 }
 
 /// The stroke of the new machine ends under the stock itself: no clearance of the
@@ -299,7 +299,7 @@ fn the_setup_sheet_prints_the_clearance_of_the_program() {
         let (world, mut h) = round_the_block(50.0, z, false);
         assert_eq!(cell(&world), z, "no path yet: the height of the operation");
         assert_eq!(path_of(&world, &mut h), Ok((15.0, high)));
-        assert_eq!(posted_way(&world)[0], format!("G00 G43 H01 Z{high}."));
+        assert_eq!(posted_way(&world)[1], format!("G00 G43 H01 Z{high}."));
         assert_eq!(cell(&world), high, "clearance {z}");
         // A path that is stale is no program: the height of the operation again.
         clearance(&world, &mut h, 6.0);

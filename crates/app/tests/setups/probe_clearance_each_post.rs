@@ -1,8 +1,9 @@
 //! #8908: the height that each post states for the setup probe. The path starts
-//! over all the stock of its setup, and each of the eight posts that write this
-//! probe goes down to that height and across at it: none states a lower Z first.
-//! Haas goes across at the top of the machine, but not on a machine that states no
-//! safe retract: there it goes down and then across, as Fanuc does.
+//! over all the stock of its setup, and none of the eight posts that write this probe
+//! states a lower Z before the touch. At a new work offset they go across at the lift
+//! height and then down (#9963; not Siemens 840D). In the work offset of the setup
+//! before it they go down to that height and then across at it (not Haas, where the
+//! machine states its safe retract, or where there is no machine).
 //! Gate map: covers app::operation::job, app::rest::standing_stock and app::posting.
 //! Provenance: our own blocks, our own numbers.
 
@@ -74,44 +75,85 @@ fn with_room_the_probe_goes_over_the_stock_beside_its_way() {
     for hole_x in [-20.0, 30.0] {
         let (world, mut h) = beside_a_high_side(hole_x, false);
         assert_eq!(path_of(&world, &mut h), Ok((290.0, 316.0 + OVER)), "hole at {hole_x}");
-        assert_eq!(posted_way(&world), ["G00 G43 H01 Z341.", "G00 X-20. Y0. Z341."]);
+        assert_eq!(posted_way(&world), ["G00 X-20. Y0.", "G00 G43 H01 Z341."]);
     }
 }
 
 /// The clearance of the operation is 315, and its path starts at 341, over the side
 /// of 316. Before the first touch, no post states a height under the start of the
-/// path: `G43 H.. Z315.` was the first block of Fanuc and Doosan DNM.
+/// path, at a new work offset and in the one of before: `G43 H.. Z315.` was the first
+/// height of Fanuc and Doosan DNM.
 #[test]
 fn no_post_states_a_height_under_the_start_of_the_path() {
     let (world, mut h) = beside_a_high_side(30.0, false);
-    assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
     let mut bad = Vec::new();
-    for post in EACH_POST {
+    for (post, same) in EACH_POST.map(|post| (post, false)).into_iter().chain(EACH_POST.map(|post| (post, true))) {
+        if same && post == EACH_POST[0] {
+            in_the_same_offset(&world, &mut h);
+        }
+        assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
         let way = approach(&world, post);
         let zs = stated_z(&way);
         if zs.is_empty() || zs.iter().any(|z| *z != 341.0) {
-            bad.push(format!("{post}: {zs:?} in {way:?}"));
+            bad.push(format!("{post}, same offset {same}: {zs:?} in {way:?}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Haas goes across at the top of the machine, with no machine and where the
-/// machine states its safe retract. On a machine that states none (its Z stroke
-/// ends at 100) it goes down to the clearance where the tool is and then across,
-/// as Fanuc does.
+/// The setup of the probe in the work offset of the setup before it.
+fn in_the_same_offset(world: &World, h: &mut History) {
+    h.execute(world, SetSetupWorkOffset::new(world, "Setup2", Some(0)).expect("G54"));
+}
+
+/// What brings the probe across, and at which height. At a new work offset seven posts are
+/// at the lift height when they go across, and then go down over the touch (#9963). In the
+/// same offset seven posts go down where the tool is, and then across at that height, over
+/// the side of 316. So the height that they state first has to be over that side.
 #[test]
-fn haas_goes_down_then_across_on_a_machine_that_states_no_safe_retract() {
+fn a_probe_in_the_same_offset_goes_down_before_it_goes_across() {
+    let (world, mut h) = beside_a_high_side(30.0, false);
+    let down_first = |world: &World| -> Vec<&str> {
+        let first = |way: &[String], axis: char| way.iter().position(|l| !stated_z(std::slice::from_ref(l)).is_empty() && axis == 'Z' || axis == 'X' && l.contains(" X-20")).expect("the axis");
+        EACH_POST.into_iter().filter(|post| { let way = approach(world, post); first(&way, 'Z') < first(&way, 'X') }).collect()
+    };
+    assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
+    assert_eq!(down_first(&world), ["Siemens 840D"], "G55 after G54");
+    in_the_same_offset(&world, &mut h);
+    assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
+    assert_eq!(down_first(&world), EACH_POST[..7], "G54 after G54");
+    assert_eq!(posted_first(&world), ["G00 G43 H01 Z341.", "G00 X-20. Y0. Z341."]);
+}
+
+/// The first two rapids of the probe in the program of Fanuc.
+fn posted_first(world: &World) -> Vec<String> {
+    approach(world, "Fanuc").into_iter().filter(|l| l.starts_with("G00")).take(2).collect()
+}
+
+/// Haas goes across at the top of the machine, with no machine and where the machine states
+/// its safe retract. A machine that states none (its Z stroke ends at 100) lifts with `G28`
+/// at a new work offset, and Haas goes across at that height too, and then down (#9963).
+/// In the offset of the setup before it, Haas goes down to the clearance where the tool is,
+/// and then across at it, as Fanuc does.
+#[test]
+fn haas_with_no_stated_safe_retract_goes_down_first_only_in_the_same_offset() {
+    let ends = |way: &[String], end: &[&str]| way.len() >= end.len() && way[way.len() - end.len()..] == *end;
     for machine in [false, true] {
         let (world, mut h) = beside_a_high_side(30.0, machine);
         clearance(&world, &mut h, 330.0);
         assert_eq!(path_of(&world, &mut h), Ok((290.0, 330.0)));
         let top = approach(&world, "Haas");
-        assert!(top.ends_with(&["G53 G0 Z0.".to_owned(), "G0 X-20. Y0.".to_owned(), "G0 X-20. Y0. Z330.".to_owned()]), "machine {machine}: {top:?}");
+        assert!(ends(&top, &["G53 G0 Z0.", "G0 X-20. Y0.", "G0 X-20. Y0. Z330."]), "machine {machine}: {top:?}");
     }
     let (world, mut h) = beside_a_side([80.0, 54.0], 30.0, Some("LinuxCNC 3-axis"));
     clearance(&world, &mut h, 90.0);
     assert_eq!(path_of(&world, &mut h), Ok((54.0, 90.0)));
+    let across = approach(&world, "Haas");
+    assert!(ends(&across, &["G0 X-20. Y0.", "G0 X-20. Y0. Z90."]), "{across:?}");
+    let (lift, tool) = (across.iter().rposition(|l| l == "G91 G28 Z0"), across.iter().position(|l| l.ends_with(" M6")));
+    assert!(lift > tool && tool.is_some() && stated_z(&across) == [90.0] && !across.iter().any(|l| l.contains("G53")), "{across:?}");
+    in_the_same_offset(&world, &mut h);
+    assert_eq!(path_of(&world, &mut h), Ok((54.0, 90.0)));
     let down = approach(&world, "Haas");
-    assert!(down.ends_with(&["G0 Z90.".to_owned(), "G0 X-20. Y0. Z90.".to_owned()]) && !down.iter().any(|l| l.contains("G53")), "{down:?}");
+    assert!(ends(&down, &["G0 Z90.", "G0 X-20. Y0. Z90."]) && !down.iter().any(|l| l.contains("G53")), "{down:?}");
 }

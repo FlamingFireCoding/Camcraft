@@ -54,7 +54,7 @@ fn a_block_past_the_reach_of_the_shank_does_not_stop_the_raise() {
     assert!(why.contains("operation ProbeWCS1: the shank or holder meets, in move 0 at Z45, stock that the setup before leaves standing to Z120"), "{why}");
     let (world, mut h) = in_a_well(reach + 0.5);
     assert_eq!(path_of(&world, &mut h), Ok((20.0, 120.0 + OVER)), "past the reach");
-    assert_eq!(posted_way(&world), ["G00 G43 H01 Z145.", "G00 X0. Y0. Z145."]);
+    assert_eq!(posted_way(&world), ["G00 X0. Y0.", "G00 G43 H01 Z145."]);
 }
 
 /// Three setups in one hold, each with an own block. The one of `drilled` has a

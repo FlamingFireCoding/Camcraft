@@ -65,12 +65,17 @@ fn path_of(world: &World, h: &mut History) -> Result<(f64, f64), String> {
     Ok((zs.iter().copied().fold(f64::INFINITY, f64::min), zs.iter().copied().fold(f64::NEG_INFINITY, f64::max)))
 }
 
-/// The rapid down to the clearance and the rapid across, as they are posted.
+/// The first two rapids of the probe, as Fanuc has them. Its setup has a new work offset, so
+/// they are the one across, which states no Z and is at the lift height of the machine, and
+/// then the one down (#9963).
 fn posted_way(world: &World) -> [String; 2] {
     let text = post_of(world).expect("posts");
     let probe = text.split("(OPERATION: ProbeWCS1").nth(1).expect("the probe is posted");
+    let (before, _) = probe.split_once("\nG00").expect("a rapid");
+    let after_the_tool = before.split_once(" M6").expect("the probe is loaded").1;
+    assert!(after_the_tool.contains("\nG91 G28 Z0\n"), "no lift before the way across: {probe}");
     let mut rapids = probe.lines().filter(|l| l.starts_with("G00")).map(str::to_owned);
-    [rapids.next().expect("down"), rapids.next().expect("across")]
+    [rapids.next().expect("across"), rapids.next().expect("down")]
 }
 
 /// The case of the issue: 58 stands round a block of 15.
@@ -80,7 +85,7 @@ fn the_probe_is_over_the_higher_stock_of_the_setup_before_it() {
     assert_eq!(path_of(&world, &mut h), Ok((15.0, 58.0 + OVER)));
     assert!((top(&world, "Setup2") - 58.0).abs() < 1e-6, "the simulation");
     assert_eq!(posted(&world), Ok(15.0), "the height of the work offset stays");
-    assert_eq!(posted_way(&world), ["G00 G43 H01 Z83.", "G00 X0. Y0. Z83."]);
+    assert_eq!(posted_way(&world), ["G00 X0. Y0.", "G00 G43 H01 Z83."]);
 }
 
 /// The measured case: the block of 80 x 80 x 50 is in a setup with no operation.
@@ -90,7 +95,7 @@ fn the_posted_way_is_over_the_block_of_an_empty_setup() {
     let (world, mut h) = behind_an_empty_setup([80.0, 80.0, 50.0], B20);
     assert_eq!(path_of(&world, &mut h), Ok((20.0, 50.0 + OVER)));
     assert!((top(&world, "Setup3") - 50.0).abs() < 1e-6, "the simulation");
-    assert_eq!(posted_way(&world), ["G00 G43 H01 Z75.", "G00 X0. Y0. Z75."]);
+    assert_eq!(posted_way(&world), ["G00 X0. Y0.", "G00 G43 H01 Z75."]);
 }
 
 /// The next setup takes what the clip left: the low middle and the high rim.
@@ -234,7 +239,7 @@ fn the_posted_way_is_over_a_low_clearance_of_the_user() {
     }
     h.execute(&world, camcraft_app::commands::EditOperationParams::new(&world, "ProbeWCS1", params).expect("a low clearance"));
     assert_eq!(path_of(&world, &mut h), Ok((19.5, 19.5 + OVER)));
-    assert_eq!(posted_way(&world), ["G00 G43 H01 Z44.5", "G00 X0. Y0. Z44.5"]);
+    assert_eq!(posted_way(&world), ["G00 X0. Y0.", "G00 G43 H01 Z44.5"]);
 }
 
 // The clearance that the user set.

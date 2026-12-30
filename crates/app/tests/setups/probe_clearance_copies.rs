@@ -44,7 +44,7 @@ fn the_probe_goes_over_a_second_block_that_only_a_pattern_folder_shows() {
     let of = |y: f64| {
         let (world, mut h) = a_second_block(Some([0.6, y]));
         let path = path_of(&world, &mut h).expect("the probe");
-        (path, post_of(&world).map(|_| posted_way(&world)[0].clone()))
+        (path, post_of(&world).map(|_| posted_way(&world)[1].clone()))
     };
     let (up, down) = (of(0.8), of(-0.8));
     let (over, under) = if up.0.1 > down.0.1 { (up, down) } else { (down, up) };

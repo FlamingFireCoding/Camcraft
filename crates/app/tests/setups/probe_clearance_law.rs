@@ -53,7 +53,7 @@ fn a_model_as_wide_as_the_block_before_it_leaves_the_clearance_of_the_user() {
     assert_eq!(path_of(&world, &mut h), Ok((14.0, 100.0)), "the probe, generated before the drill");
     h.execute(&world, ActivateSetup::new(&world, Some("Setup3")).expect("activate"));
     a_deep_drill(&world, &mut h, 100.0);
-    let way = post_of(&world).map(|_| posted_way(&world)[0].clone());
+    let way = post_of(&world).map(|_| posted_way(&world)[1].clone());
     assert_eq!(way, Ok("G00 G43 H01 Z100.".to_owned()));
 }
 
