@@ -73,6 +73,10 @@ block that an operation before the probe cut.
   set for this setup, or that it takes over, shows that the place over it is
   free. Check the stock of the setups before this one: an example is a block
   in a setup with no operation. Or set a clearance over the stock yourself.
+- The way down of a raised probe is read again at each post, in the preview
+  and in verify. When you make the block of another setup higher after the
+  path was generated, and the way down is not clear any more, the program is
+  refused. The message names the probe. Generate it again.
 - The room is counted with the paths that the setup has when the probe is
   generated. The probe is the first operation of its setup, so at the first
   generation the operations after it have no path yet. When one of them goes

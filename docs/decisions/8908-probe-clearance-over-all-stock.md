@@ -2,7 +2,8 @@
 
 **Decision.** The probe of "Probe work offset" keeps 25 over the stock that it touches,
 as before. The law of the first rapid decides if it goes higher. The post states the
-height of the path. Nothing is held at the post by this change.
+height of the path. A raised way down that is not clear any more is refused at the
+post, and nothing else is held there by this change.
 
 1. **When the path is made.** The path at the clearance of the user is made, and the law
    of the first rapid reads it (`first_traverse_live::stock_over`: the same read that
@@ -112,6 +113,31 @@ block. Now 270 are gained, and none has. We chose the rule that is easy to check
 `main` posts a touch under such a block when the user sets a clearance over it. That is
 not changed here.
 
+A tilted block that is over the touch by less than the radius of the ball, and falls away
+under it, does not stop a raise here, because the ball touches a slanted face on purpose.
+There the path law of `main` (#9175) holds the program, not this rule.
+
+**The way down is read again at each post** (`operation/probe_way_now.rs`). A path is made
+for the blocks of that time. When the user then edits the block of an earlier setup with
+no operation, no stamp moves and the path reads Ok. Our pre-review found the job: a block
+of 5 became 50, and the kept path from Z85 posted with the holder 7 deep in it. `main`
+refuses that job. So the gate that each post, the preview and verify go through reads the
+way of each raised probe again, by the rule of the generation and in the document of that
+moment. It refuses the program by name when the way is not clear, or can not be read.
+
+- **What is raised** comes from the heights: the path starts above the clearance that the
+  user asked for and above 25 over its touch. There is no mark in the path. So it holds
+  for a file that was opened, and for a path of an earlier build.
+- **A height that `main` makes is no raise.** Where no cut made the stock at the touch,
+  `main` goes 25 over the whole block of the setup, and the touch can be lower than that
+  block. Such a start is left alone.
+- **No program of `main` is lost.** A stock that raises a probe is in the stamp of the
+  probe, or in the one of an operation that cut it. So a raised path that reads Ok is one
+  that `main` refuses at the clearance of the user.
+- We did not choose a stamp. It would make files Stale for each edit of a block, also
+  where the way is still clear, and a file of `main` could read Stale.
+- We did not choose a mark in the path: a path of an earlier build does not have it.
+
 **The room** is read by the two laws of the machine check: the end of the Z travel, and
 the Z stroke over the span of the setup at the gauge line, with the paths that exist when
 the probe is made. A machine whose Z is inverted, or a setup whose Z is flipped, is not
@@ -142,7 +168,8 @@ has no stroke over it.
 The touch point, and so the height that the work offset gets, does not change.
 
 **A path can differ from the one that a new generation gives, and read Ok.** That is the
-price of no stamp. The law of `main` judges the path that exists.
+price of no stamp. The laws of `main` judge the path that exists, and the way down of a
+raised probe is read again at the post (above).
 
 **Earlier versions of this change, and why they went.**
 
@@ -174,4 +201,5 @@ price of no stamp. The law of `main` judges the path that exists.
   (#9175 on `main` reads the shank and the holder in the moves of the path).
 
 **Cost to change later.** Small: the rule is `over_the_stock` in
-`operation/setup_probe_aim.rs`, `room::clear_of` and `operation/probe_way_down.rs`.
+`operation/setup_probe_aim.rs`, `room::clear_of`, `operation/probe_way_down.rs` and
+`operation/probe_way_now.rs`.
