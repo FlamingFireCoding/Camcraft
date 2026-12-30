@@ -22,6 +22,13 @@ use serde_json::{Value, json};
 
 use super::{CENTRED, FIXED, Job};
 
+#[path = "edges.rs"]
+mod edges;
+#[path = "imported_vise.rs"]
+mod imported_vise;
+#[path = "one_place.rs"]
+mod one_place;
+
 const LOW: f64 = 8.0;
 const TOP: f64 = 23.0;
 /// Over the piece, and away from it.
@@ -260,51 +267,6 @@ fn a_fixture_from_a_file_is_read_by_its_own_shape() {
     }
 }
 
-/// A body that is wider than the bed has no wall in it: only a face, or nothing at all.
-#[test]
-fn a_body_wider_than_the_bed_is_held_with_its_true_depth() {
-    let base = vise::size(CENTRED).expect(CENTRED).base_height;
-    for (case, z, deep) in [
-        ("on the floor", (0.0, 7.0), None),
-        ("under the vise", (-base - 10.0, -base), None),
-        ("from the floor down", (-3.0, 7.0), Some(3.0)),
-        ("from the underside up", (-base - 10.0, -2.0), Some(base - 2.0)),
-        ("all round the bed", (-base - 10.0, 7.0), Some(base)),
-    ] {
-        let mut j = two_vises(CENTRED, at(600.0, 0.0, 0.0));
-        let name = j.file("Plate", box_of([450.0, -200.0, z.0], [750.0, 200.0, z.1]));
-        let holds: Vec<String> = j.holds().into_iter().map(|f| f.what).collect();
-        match deep {
-            None => assert!(holds.is_empty(), "{case}: {holds:?}"),
-            Some(deep) => assert!(holds.len() == 1 && holds[0].contains(&words("the fixture", &name, deep)), "{case}: {deep}: {holds:?}"),
-        }
-    }
-}
-
-/// A sheet that is thinner than a touch, and a plate whose top is missing in the file: each has
-/// one height only in the bed. It is said, and never passed over.
-#[test]
-fn a_sheet_and_an_open_mesh_in_the_bed_are_held() {
-    let plate = |z: (f64, f64)| box_of([450.0, -200.0, z.0], [750.0, 200.0, z.1]);
-    let open = |z: (f64, f64)| {
-        let whole = plate(z);
-        let under = |t: &&Triangle| [t.a, t.b, t.c].iter().any(|q| q.z < z.1 - 1e-6);
-        Mesh::from_facets(whole.facets.iter().filter(under).copied().collect::<Vec<_>>())
-    };
-    for (case, m, held) in [
-        ("a sheet in the bed", plate((-5.0, -4.99)), true),
-        ("a sheet on the floor", plate((0.0, 0.01)), false),
-        ("an open plate in the bed", open((-5.0, 7.0)), true),
-        ("an open plate on the floor", open((0.0, 7.0)), false),
-    ] {
-        let mut j = two_vises(CENTRED, at(600.0, 0.0, 0.0));
-        let name = j.file("Plate", m);
-        let holds: Vec<String> = j.holds().into_iter().map(|f| f.what).collect();
-        let right = if held { holds.len() == 1 && holds[0].contains(&words("the fixture", &name, 5.0)) } else { holds.is_empty() };
-        assert!(right, "{case}: {holds:?}");
-    }
-}
-
 /// The old size is in the bed, and the shape that is drawn stands on the floor: no hold. Undo
 /// brings the old shape and its hold back.
 #[test]
@@ -320,12 +282,6 @@ fn the_old_size_in_the_bed_is_no_steel() {
     j.h.redo(&j.world);
     let vise = j.vise.clone();
     j.answers(&vise, AWAY, None, "the shape on the floor");
-}
-
-/// The real shape of the second vise in its own frame: a body from Y-130 to `end`, with its top
-/// at `top`.
-fn other_body(end: f64, top: f64) -> Mesh {
-    box_of([-62.5, -130.0, -69.0], [62.5, end, top])
 }
 
 /// The hold of the old sizes goes away only where the real shape is in no other steel: here it is
@@ -351,60 +307,6 @@ fn a_piece_in_the_bed_is_named_one_time() {
     let holds = j.holds();
     assert!(holds.len() == 1 && holds[0].what.contains(&words("the block", &name, 5.0)), "{holds:?}");
     assert_eq!(holds[0].what.matches("in the bed of the vise").count(), 1, "{holds:?}");
-}
-
-/// A vise with an imported shape has no known bed. A piece in the old bed is held where it is in
-/// the real steel, and it posts where the real shape ends before it.
-#[test]
-fn the_old_bed_of_an_imported_vise_is_no_steel() {
-    for plain in [true, false] {
-        for (end, held) in [(130.0, true), (11.0, false)] {
-            let case = format!("a plain fixture {plain}, the vise ends at Y{end}");
-            let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
-            // From Y12 to Y22, and 5 mm in the old bed.
-            let name = if plain { j.file("Stop", box_of([65.5, 12.0, -5.0], [85.5, 22.0, 2.0])) } else { j.block([20.0, 10.0, 7.0], at(75.5, 17.0, -5.0)) };
-            let vise = j.vise.clone();
-            j.import_over(&vise, other_body(end, 0.0));
-            let noun = if plain { "fixture" } else { "block" };
-            let text = format!("the {noun} '{name}' stands in the steel of the vise, which has an imported shape");
-            j.answers(&vise, AWAY, held.then_some(text.as_str()), &case);
-        }
-    }
-}
-
-/// A soft jaw belongs in the vise, and nobody knows the jaws of an imported one: it is said and
-/// not held. The same for a fixture on the old floor, where the real one is 2 mm higher. Clear of
-/// the real steel nothing is said.
-#[test]
-fn steel_in_an_imported_vise_away_from_its_old_bed_is_said() {
-    for (plain, top, said) in [(false, 0.0, true), (false, -10.0, false), (true, 2.0, true), (true, 0.0, false)] {
-        let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
-        let (what, _, mut place, _) = pieces()[2].clone();
-        place.pos.z = -5.0;
-        let name = if plain { j.file("Stop", box_of([65.5, 12.0, 0.0], [85.5, 22.0, 7.0])) } else { j.insert(&what, place) };
-        let vise = j.vise.clone();
-        j.import_over(&vise, other_body(130.0, top));
-        assert!(j.holds().is_empty(), "{top}: {:?}", j.holds());
-        let words = format!("it is drawn in the steel of the vise '{vise}', which has an imported shape");
-        let found = j.found();
-        assert_eq!(found.iter().any(|f| f.fixture == name && f.level == Level::Unchecked && f.what.contains(&words)), said, "{top}: {found:?}");
-    }
-}
-
-/// An open mesh round the edge of the vise has no inside to compare, and no face of it is in the
-/// steel: the post says that nothing checked the two.
-#[test]
-fn an_open_mesh_at_an_imported_vise_is_said() {
-    let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
-    // The vise ends at X191. The far side at X200 is missing.
-    let hook = joined(&[box_of([195.0, -5.0, -20.0], [200.0, 5.0, 7.0]), box_of([180.0, -5.0, 1.0], [200.0, 5.0, 7.0])]);
-    let open = hook.facets.iter().filter(|t| [t.a, t.b, t.c].iter().any(|q| q.x < 199.0)).copied().collect::<Vec<_>>();
-    let name = j.file("Stop", Mesh::from_facets(open));
-    let vise = j.vise.clone();
-    j.import_over(&vise, other_body(130.0, 0.0));
-    let words = format!("it stands at the vise '{vise}', and '{vise}' has an imported shape: nothing checked");
-    let found = j.found();
-    assert!(j.holds().is_empty() && found.iter().any(|f| f.fixture == name && f.what.contains(&words)), "{found:?}");
 }
 
 /// The dangerous job from its file, through MCP and through the command line: no file is

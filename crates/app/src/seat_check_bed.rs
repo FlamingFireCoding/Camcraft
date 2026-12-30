@@ -14,6 +14,10 @@
 //!   vise has no finding.
 //! - **The depth is a height**: from the lowest to the highest steel of the piece between the
 //!   floor and the underside of the vise, where it is over the bed.
+//! - **A soft jaw is asked where it stands on the machine** (#9983, [`stands_at`]): against the jaw
+//!   that it is drawn in. It has one place in the whole setup, and that is the one of
+//!   `seat_check_by_a_box`. It is held where no place is clear of every other fixture and one of
+//!   them is in a bed.
 //! - **A vise with an imported shape has no known bed** (#9983, [`Vise::steel`]): its old sizes say
 //!   nothing. A piece in the old bed is held only where the two real shapes share steel. A piece
 //!   in that steel away from the old bed, and a soft jaw, which belongs in such a vise, are said
@@ -34,14 +38,20 @@ use std::sync::Arc;
 use flecs_ecs::prelude::World;
 
 use super::steel::is_reshaped;
-use super::{Finding, HOLDS_NOTHING, Level, NOT_CHECKED, OFF_THE_STOCK, Step, finding, is_plain};
+use super::{Finding, HOLDS_NOTHING, Level, NOT_CHECKED, OFF_THE_STOCK, Step, finding, in_a_jaw, is_plain};
 use crate::accessory::Accessory;
 use crate::fixture_clash::{Solid, place};
-use crate::geometry::{Point3, Triangle, transform_inverse_point, transform_point};
+use crate::geometry::{Point3, Triangle, transform_point};
 use crate::held_stock::{Range, TOL};
 use crate::schema::{FixtureDef, Location};
 use crate::vise::{ViseParams, ViseStyle};
 use crate::{fixture, model};
+
+#[path = "seat_check_bed_read.rs"]
+mod facets;
+
+pub(super) use facets::cut;
+use facets::{Read, read};
 
 /// A block by its sizes: length, width, height.
 type Sizes = [f64; 3];
@@ -68,6 +78,8 @@ struct Piece {
     noun: &'static str,
     facets: Arc<[Triangle]>,
     at: Location,
+    /// It is a soft jaw that can stand at more than one vise.
+    many: bool,
 }
 
 /// A vise, and where it stands.
@@ -130,21 +142,43 @@ pub(super) fn found(world: &World, declared: Option<&str>) -> Vec<InBed> {
         } else if let Some(noun) = noun_of(&def) {
             // With no shape at all, its sizes are what there is.
             let made = || def.accessory.as_ref().and_then(|a| a.mesh().ok()).map(Arc::from);
-            pieces.extend(drawn.or_else(made).map(|facets| Rc::new(Piece { name, noun, facets, at })));
+            pieces.extend(drawn.or_else(made).map(|facets| Piece { name, noun, facets, at, many: false }));
         }
     }
+    if !vises.is_empty() && pieces.iter().any(|p| p.noun == "soft jaw") {
+        let places = in_a_jaw::soft_jaw_places(world, declared);
+        for piece in &mut pieces {
+            let Some((_, places)) = places.iter().find(|(name, _)| *name == piece.name) else { continue };
+            (piece.at, piece.many) = (stands_at(&vises, piece, places), places.len() > 1);
+        }
+    }
+    let pieces: Vec<Rc<Piece>> = pieces.into_iter().map(Rc::new).collect();
     let mut all = Vec::new();
     for vise in &vises {
         for piece in &pieces {
-            let deep = depth(&vise.p, &vise.at, &piece.facets, &piece.at);
-            let says = match &vise.steel {
-                None => deep.map(Says::Deep),
-                Some(steel) => in_steel(steel, piece, deep.is_some()),
+            let read = read(&vise.p, &vise.at, &piece.facets, &piece.at);
+            let says = match (&vise.steel, read) {
+                (Some(steel), read) => in_steel(steel, piece, matches!(read, Read::Deep(_))),
+                (None, Read::Deep(deep)) => Some(Says::Deep(deep)),
+                (None, Read::Open) => Some(Says::Unread),
+                (None, Read::Clear) => None,
             };
             all.extend(says.map(|says| InBed { vise: vise.clone(), piece: piece.clone(), says }));
         }
     }
     all
+}
+
+/// Where the soft jaw `piece` stands, of its `places`, each with the word if it is clear of every
+/// other fixture: at a clear one. Where there is none, at the one that is the least deep in a bed.
+fn stands_at(vises: &[Rc<Vise>], piece: &Piece, places: &[(Location, bool)]) -> Location {
+    if let Some((at, _)) = places.iter().find(|(_, clear)| *clear) {
+        return *at;
+    }
+    let deepest = |at: &Location| vises.iter().filter(|v| v.steel.is_none()).filter_map(|v| depth(&v.p, &v.at, &piece.facets, at)).reduce(f64::max);
+    let in_a_bed = places.iter().filter_map(|(at, _)| Some((deepest(at)?, *at)));
+    let least = in_a_bed.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, at)| at);
+    least.or(places.first().map(|(at, _)| *at)).unwrap_or(piece.at)
 }
 
 /// Is `piece` in `steel`, the real shape of a vise? `None` where the two are clear. `in_the_bed`:
@@ -164,7 +198,9 @@ fn in_steel(steel: &[Triangle], piece: &Piece, in_the_bed: bool) -> Option<Says>
 /// hold has named in the bed.
 pub(super) fn judge(found: &[InBed], told: &[(String, String)], (setup, from): (&str, &str), out: &mut Vec<Finding>) {
     for InBed { vise, piece, says } in found {
-        if told.iter().any(|(v, p)| *v == vise.name && *p == piece.name) {
+        // A soft jaw with no clear place is one fault, at whatever vise it was said.
+        let same = |(v, p): &(String, String)| (*v == vise.name && *p == piece.name) || (piece.many && [v, p].contains(&&piece.name));
+        if told.iter().any(same) {
             continue;
         }
         let named = format!("the {} '{}' {}", piece.noun, piece.name, if piece.noun == "parallels" { "stand" } else { "stands" });
@@ -179,12 +215,17 @@ pub(super) fn judge(found: &[InBed], told: &[(String, String)], (setup, from): (
                 say(out, on, format!("{named} in the steel of the vise, which has an imported shape"), &advice, |_| true);
             }
             // `seat_check_in_a_jaw` says it of a block and of a pair.
-            Says::Drawn | Says::Unread if ["block", "parallels"].contains(&piece.noun) => {}
+            Says::Drawn | Says::Unread if vise.steel.is_some() && ["block", "parallels"].contains(&piece.noun) => {}
             Says::Drawn => {
                 let what = format!("it is drawn in the steel of the vise '{}', which has an imported shape: compare the two with the machine", vise.name);
                 out.push(finding(&piece.name, setup, from, Level::Unchecked, NOT_CHECKED, what));
             }
-            Says::Unread => out.push(finding(&piece.name, setup, from, Level::Unchecked, NOT_CHECKED, unchecked(&vise.name, &vise.name))),
+            Says::Unread => {
+                let what = unchecked(&vise.name, if vise.steel.is_some() { &vise.name } else { &piece.name });
+                if !out.iter().any(|f| f.fixture == piece.name && f.setup == setup && f.what == what) {
+                    out.push(finding(&piece.name, setup, from, Level::Unchecked, NOT_CHECKED, what));
+                }
+            }
         }
     }
 }
@@ -252,107 +293,7 @@ pub(super) fn bed(p: &ViseParams) -> [Range; 3] {
 }
 
 /// How much of the height of a body stands in the bed of the vise `p` at `at`; `None` for no
-/// more than a touch.
-///
-/// Its surface in the bed gives the heights. Where the lowest or the highest of it is a face
-/// with steel on its far side, the steel goes on to the next face, or out of the bed. A body
-/// with no surface in the bed is clear of it, or has all of it inside.
+/// more than a touch, and for a mesh that does not tell ([`Read::Open`]).
 pub(super) fn depth(p: &ViseParams, at: &Location, facets: &[Triangle], stands: &Location) -> Option<f64> {
-    let [along, across, up] = bed(p);
-    let seen = |q: Point3| {
-        let q = transform_inverse_point(transform_point(q, stands.pos, stands.rot), at.pos, at.rot);
-        [q.x, q.y, q.z]
-    };
-    let facets: Vec<[[f64; 3]; 3]> = facets.iter().map(|t| [seen(t.a), seen(t.b), seen(t.c)]).collect();
-    // The lowest and the highest surface in the bed, each with a point of a face at that height.
-    let (mut low, mut high) = ((f64::INFINITY, None), (f64::NEG_INFINITY, None));
-    for f in &facets {
-        let mut poly = f.to_vec();
-        for (axis, r) in [(0, along), (1, across), (2, up)] {
-            poly = cut(&poly, axis, r.0 + TOL, 1.0);
-            poly = cut(&poly, axis, r.1 - TOL, -1.0);
-        }
-        if poly.is_empty() {
-            continue;
-        }
-        let z = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |z, q| (z.0.min(q[2]), z.1.max(q[2])));
-        let n = poly.len() as f64;
-        let mid = [0, 1].map(|k| poly.iter().map(|q| q[k]).sum::<f64>() / n);
-        // A wall has no steel over it or under it to ask for. At one height a face goes first.
-        let face = (area_from_above(f) > 0.0).then_some(mid);
-        if z.0 < low.0 || (z.0 == low.0 && low.1.is_none()) {
-            low = (z.0, face);
-        }
-        if z.1 > high.0 || (z.1 == high.0 && high.1.is_none()) {
-            high = (z.1, face);
-        }
-    }
-    let middle = 0.5 * (up.0 + up.1);
-    if low.0 > high.0 {
-        let mid = [0.5 * (along.0 + along.1), 0.5 * (across.0 + across.1)];
-        let (under, over) = faces_at(&facets, mid, middle);
-        return (under.len() % 2 == 1 && over.len() % 2 == 1).then_some(up.1 - up.0);
-    }
-    let (mut z0, mut z1) = (low.0, high.0);
-    if let Some(mid) = low.1 {
-        let (under, _) = faces_at(&facets, mid, z0 - TOL);
-        if under.len() % 2 == 1 {
-            z0 = under.into_iter().fold(f64::NEG_INFINITY, f64::max);
-        }
-    }
-    if let Some(mid) = high.1 {
-        let (_, over) = faces_at(&facets, mid, z1 + TOL);
-        if over.len() % 2 == 1 {
-            z1 = over.into_iter().fold(f64::INFINITY, f64::min);
-        }
-    }
-    // What was cut at the touch goes on to the end of the bed.
-    let z0 = if z0 <= up.0 + TOL { up.0 } else { z0 };
-    let z1 = if z1 >= up.1 - TOL { up.1 } else { z1 };
-    // A sheet, or a face of an open mesh with no other face behind it: steel is there all the
-    // same, and what is known of it is how far it is under the floor.
-    Some(if z1 - z0 > TOL { z1 - z0 } else { up.1 - z0 })
-}
-
-/// Two times the area of a facet as it is seen from above.
-fn area_from_above([a, b, c]: &[[f64; 3]; 3]) -> f64 {
-    ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs()
-}
-
-/// The heights of the facets on the vertical line at `at`: those under `z`, and those over it.
-/// A line through the common edge of two facets meets one of them.
-fn faces_at(facets: &[[[f64; 3]; 3]], at: [f64; 2], z: f64) -> (Vec<f64>, Vec<f64>) {
-    let meets = |f: &&[[f64; 3]; 3]| {
-        let right = |a: usize, b: usize| {
-            // The same order for the two facets of an edge, so that the two agree.
-            let (p, q) = if (f[a][1], f[a][0]) <= (f[b][1], f[b][0]) { (f[a], f[b]) } else { (f[b], f[a]) };
-            (p[1] > at[1]) != (q[1] > at[1]) && at[0] < p[0] + (q[0] - p[0]) * (at[1] - p[1]) / (q[1] - p[1])
-        };
-        right(0, 1) ^ right(1, 2) ^ right(2, 0)
-    };
-    let height = |f: &[[f64; 3]; 3]| {
-        let [a, b, c] = *f;
-        let (u, v) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k]));
-        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        a[2] - (n[0] * (at[0] - a[0]) + n[1] * (at[1] - a[1])) / n[2]
-    };
-    facets.iter().filter(meets).map(height).filter(|h| h.is_finite()).partition(|h| *h < z)
-}
-
-/// The part of the convex `poly` on the side `sign` of the plane at `bound` on `axis`.
-pub(super) fn cut(poly: &[[f64; 3]], axis: usize, bound: f64, sign: f64) -> Vec<[f64; 3]> {
-    let off = |q: &[f64; 3]| sign * (q[axis] - bound);
-    let mut out = Vec::with_capacity(poly.len() + 1);
-    for (a, b) in poly.iter().zip(poly.iter().cycle().skip(1)) {
-        let (da, db) = (off(a), off(b));
-        if da >= 0.0 {
-            out.push(*a);
-        }
-        // The ends are on two sides, so `da - db` is not zero.
-        if (da >= 0.0) != (db >= 0.0) {
-            let t = da / (da - db);
-            out.push([0, 1, 2].map(|k| a[k] + t * (b[k] - a[k])));
-        }
-    }
-    out
+    if let Read::Deep(deep) = read(p, at, facets, stands) { Some(deep) } else { None }
 }

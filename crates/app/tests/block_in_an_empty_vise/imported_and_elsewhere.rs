@@ -472,7 +472,7 @@ fn a_soft_jaw_between_two_vises_keeps_the_hold() {
 /// fixture 5 mm in the jaw is not clear. A far point that can be read makes a box over all.
 #[test]
 fn a_box_that_is_too_large_to_read_keeps_the_hold() {
-    for far in [-1e6, -1e160, -1e300] {
+    for (far, words) in [(-1e6, "in the box round the fixture '"), (-1e160, "has no shape that can be read"), (-1e300, "has no shape that can be read")] {
         let mut j = only_the_old_sizes(true);
         let mut shape = solid([110.0, 17.0, 0.0], [147.0, 27.0, 20.0]);
         shape.push(Triangle { a: Point3::new(far, far, far), ..shape[0] });
@@ -480,7 +480,11 @@ fn a_box_that_is_too_large_to_read_keeps_the_hold() {
         let cmd = ImportFixture::new(&j.world, model, j.setup).expect("a plain fixture");
         let name = cmd.name().to_owned();
         j.h.execute(&j.world, cmd);
-        j.still_held(&[&format!("fixture '{name}'")], &format!("a point at {far}"));
+        // The far facet goes through the beds of the two vises, and the bed rule holds each (#10164).
+        let holds = j.holds();
+        let by_the_box = holds.iter().filter(|f| f.fixture == j.empty && f.what.contains(words) && f.what.contains(&format!("fixture '{name}'"))).count();
+        assert_eq!((holds.len(), by_the_box), (2, 1), "a point at {far}: {holds:?}");
+        assert!(j.hole(AWAY.0, AWAY.1).expect_err("no program").contains(words), "a point at {far}");
     }
 }
 

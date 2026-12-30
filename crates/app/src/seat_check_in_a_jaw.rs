@@ -36,6 +36,7 @@ use std::sync::Arc;
 use flecs_ecs::prelude::World;
 
 use self::by_a_box::by_the_boxes;
+pub(super) use self::by_a_box::soft_jaw_places;
 use super::mod_jaw::{Solid, boxes_meet};
 use super::steel::is_reshaped;
 use super::{Finding, Level, NOT_CHECKED, Steel, bed, finding, jaw::JawSteel, shims, soft};
@@ -133,7 +134,7 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, beds: &[b
             continue;
         }
         named.push((vise.to_owned(), b.name.to_owned()));
-        told.extend(b.bed_of.map(|vise| (vise, b.name.to_owned())));
+        told.extend(b.pair);
         bed::say(out, (vise, setup, from), b.what, b.advice, |_| true);
     }
     for v in drawn.iter().filter(|d| d.def.vise.is_some()) {

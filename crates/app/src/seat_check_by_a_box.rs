@@ -27,9 +27,11 @@
 //!
 //! Provenance: our own geometry over the box test of `seat_check_mod_jaw`.
 
+use flecs_ecs::prelude::World;
+
 use super::super::mod_jaw::{self, Solid, boxes_meet};
 use super::super::{bed, jaw};
-use super::{Drawn, InJaw, answers_for, as_its_box, depth_in, in_a_jaw, real_box, with_box};
+use super::{Drawn, InJaw, answers_for, as_its_box, depth_in, drawn_in, in_a_jaw, real_box, with_box};
 use crate::geometry::{Aabb, Point3, quat_rotate_point};
 use crate::held_stock::{Range, TOL};
 use crate::schema::Location;
@@ -44,8 +46,9 @@ pub(super) struct Boxed<'a> {
     /// "the block 'B' stands 5.000 mm in a jaw", with the way round, and what to do.
     pub(super) what: String,
     pub(super) advice: &'static str,
-    /// The vise whose bed, or whose whole steel, is named here: `bed` does not say it again.
-    pub(super) bed_of: Option<String>,
+    /// The vise and the piece in its bed, or in its whole steel, that are named here: `bed` does
+    /// not say them again. A soft jaw is here with each fixture that it is named with.
+    pub(super) pair: Option<(String, String)>,
     deep: f64,
 }
 
@@ -89,7 +92,7 @@ pub(super) fn by_the_boxes<'a>(drawn: &'a [Drawn], others: &'a [Drawn], let_go: 
 /// `d` has no shape, so there is no box to read.
 fn not_read(d: &Drawn) -> Boxed<'_> {
     let what = format!("the fixture '{}' has no shape that can be read, so nothing checked if it stands in another fixture", d.name);
-    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again, or, if it has sizes, make it again in CamCraft", bed_of: None, deep: 0.0 }
+    Boxed { name: &d.name, vise: None, what, advice: "import the shape of that fixture again, or, if it has sizes, make it again in CamCraft", pair: None, deep: 0.0 }
 }
 
 /// What the rule for known sizes holds with the box of each imported piece in place of its old
@@ -157,13 +160,39 @@ fn steel_of(d: &Drawn) -> Vec<Solid> {
     }
 }
 
-/// The places that `d` can have in the setup. A soft jaw that is drawn in the jaw of a vise with
-/// its sizes stands against that jaw: one place for each such vise. Each other fixture, and each
-/// other soft jaw, has the one where it is drawn.
-fn places_of(drawn: &[Drawn], d: &Drawn) -> Vec<Vec<Solid>> {
+/// `d` at each place that it can have in the setup. A soft jaw that is drawn in the jaw of a vise
+/// with its sizes stands against that jaw: one place for each such vise. Each other fixture, and
+/// each other soft jaw, has the one where it is drawn.
+fn places_of(drawn: &[Drawn], d: &Drawn) -> Vec<Drawn> {
     let there = if d.is_soft_jaw() { against_the_jaw(drawn, d) } else { Vec::new() };
-    let known: Vec<Vec<Solid>> = there.iter().filter(|(_, v)| !v.reshaped).map(|(j, _)| steel_of(j)).collect();
-    if known.is_empty() { vec![steel_of(d)] } else { known }
+    let known: Vec<Drawn> = there.into_iter().filter(|(_, v)| !v.reshaped).map(|(j, _)| j).collect();
+    if known.is_empty() { vec![d.clone()] } else { known }
+}
+
+/// A fixture with its steel at each of its places.
+type Placed<'a> = (&'a Drawn, Vec<Vec<Solid>>);
+
+/// Each fixture that is no block and no pair, at each of [`places_of`] it.
+fn placed<'a>(drawn: &'a [Drawn], others: &'a [Drawn]) -> Vec<Placed<'a>> {
+    let read = drawn.iter().filter(|d| !d.is_block()).chain(others);
+    read.map(|d| (d, places_of(drawn, d).iter().map(steel_of).collect())).collect()
+}
+
+/// Where `j` stands deepest in another fixture of `all`, with its steel at `place`; `None` for a
+/// place that is clear of all.
+fn deepest_at<'a>(all: &[Placed<'a>], j: &Drawn, place: &[Solid]) -> Option<(f64, &'a Drawn)> {
+    let rest = all.iter().filter(|(o, _)| o.name != j.name);
+    let depths = rest.flat_map(|(o, its)| its.iter().flatten().flat_map(move |t| place.iter().map(move |s| (s.depth_in(t), *o))));
+    depths.filter(|(deep, _)| *deep > TOL).max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// Each soft jaw of setup `declared`, by its name, with the places that it can have, and if each
+/// one is clear of every other fixture. `bed` asks the soft jaw there, and at no place of its own.
+pub(in super::super) fn soft_jaw_places(world: &World, declared: Option<&str>) -> Vec<(String, Vec<(Location, bool)>)> {
+    let (drawn, _, others) = drawn_in(world, declared);
+    let (drawn, all) = (&drawn, placed(&drawn, &others));
+    let jaws = drawn.iter().filter(|d| d.is_soft_jaw());
+    jaws.map(|j| (j.name.clone(), places_of(drawn, j).iter().map(|there| (there.at, deepest_at(&all, j, &steel_of(there)).is_none())).collect())).collect()
 }
 
 /// The soft jaws that have no place in the setup. A soft jaw has one place, so one of
@@ -172,16 +201,11 @@ fn places_of(drawn: &[Drawn], d: &Drawn) -> Vec<Vec<Solid>> {
 /// said. Another soft jaw is read at each of its own places. A block and a pair are not asked
 /// here: [`in_a_box`] reads them at each place, and with the nest.
 fn no_place<'a>(drawn: &'a [Drawn], others: &'a [Drawn]) -> Vec<Boxed<'a>> {
-    let steel: Vec<(&Drawn, Vec<Vec<Solid>>)> = drawn.iter().filter(|d| !d.is_block()).chain(others).map(|d| (d, places_of(drawn, d))).collect();
+    let steel = placed(drawn, others);
     let mut all = Vec::new();
     for (j, places) in steel.iter().filter(|(d, _)| d.is_soft_jaw()) {
-        let deepest = |place: &Vec<Solid>| {
-            let rest = steel.iter().filter(|(o, _)| o.name != j.name);
-            let depths = rest.flat_map(|(o, its)| its.iter().flatten().flat_map(move |t| place.iter().map(move |s| (s.depth_in(t), *o))));
-            depths.filter(|(deep, _)| *deep > TOL).max_by(|a, b| a.0.total_cmp(&b.0))
-        };
         // One place that is clear of all is `None` for the whole.
-        let Some(hits) = places.iter().map(deepest).collect::<Option<Vec<_>>>() else { continue };
+        let Some(hits) = places.iter().map(|place| deepest_at(&steel, j, place)).collect::<Option<Vec<_>>>() else { continue };
         if let Some((deep, o)) = hits.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)) {
             all.push(boxed_in(j, Some(o), None, deep, o.called()));
         }
@@ -191,8 +215,12 @@ fn no_place<'a>(drawn: &'a [Drawn], others: &'a [Drawn]) -> Vec<Boxed<'a>> {
 
 /// `b` stands `deep` in `whose`, the steel of `o` where that can have an imported shape.
 fn boxed_in<'a>(b: &'a Drawn, o: Option<&Drawn>, vise: Option<&'a Drawn>, deep: f64, whose: String) -> Boxed<'a> {
-    let in_all_of_it = o.filter(|o| o.def.vise.is_some() && (whose == BED || whose == o.called()));
-    let bed_of = in_all_of_it.map(|o| o.name.clone());
+    let all_of_it = |o: &&Drawn| b.is_soft_jaw() || (o.def.vise.is_some() && (whose == BED || whose == o.called()));
+    let pair = match o {
+        // The vise is the one that is named as the piece.
+        Some(o) if b.def.vise.is_some() => Some((b.name.clone(), o.name.clone())),
+        _ => o.filter(all_of_it).map(|o| (o.name.clone(), b.name.clone())),
+    };
     let (mut what, advice) = if b.is_block() {
         InJaw { name: b.name.clone(), bar: b.bar, deep, whose }.words()
     } else {
@@ -216,7 +244,7 @@ fn boxed_in<'a>(b: &'a Drawn, o: Option<&Drawn>, vise: Option<&'a Drawn>, deep: 
         }
     }
     let at_a_vise = o.is_none_or(|o| o.def.vise.is_some() || o.is_soft_jaw());
-    Boxed { name: &b.name, vise: vise.map(|v| v.name.as_str()), what, advice: if at_a_vise { advice } else { APART }, bed_of, deep }
+    Boxed { name: &b.name, vise: vise.map(|v| v.name.as_str()), what, advice: if at_a_vise { advice } else { APART }, pair, deep }
 }
 
 /// Where `b` stands deepest in another fixture of the setup.
