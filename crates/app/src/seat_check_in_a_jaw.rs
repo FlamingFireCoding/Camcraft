@@ -125,7 +125,8 @@ pub(super) fn judge(world: &World, declared: Option<&str>, from: &str, beds: &[b
         .filter(|(vise, piece)| !is_named(&named, vise, piece))
         .collect();
     let pieces: Vec<&str> = let_go.iter().map(|(_, piece)| piece.as_str()).collect();
-    let (mut told, mut said): (Vec<(String, String)>, Vec<(String, String)>) = (Vec::new(), Vec::new());
+    let mut told: Vec<(String, String)> = Vec::new();
+    let mut said: Vec<(String, String)> = Vec::new();
     for b in by_the_boxes(&drawn, &others, &pieces) {
         // In a fixture that is no vise the hold stays on the vise that had it.
         let had = let_go.iter().find(|(_, piece)| piece == b.name).or(let_go.first());
