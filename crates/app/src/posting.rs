@@ -48,7 +48,7 @@ mod waterjet;
 #[path = "posting_files.rs"]
 mod files;
 pub use files::{
-    builtin_machine_text, builtin_post_path, builtin_post_text, default_mch_text, shipped_machines, shipped_posts, AssetFile, BUILTINS,
+    builtin_machine_path, builtin_machine_text, builtin_post_path, builtin_post_text, default_mch_text, shipped_machines, shipped_posts, AssetFile, BUILTINS,
     DEFAULT_MCH_FILE, MACHINES,
 };
 pub use camcraft_post::data_scan::{scan_folder, FolderScan};

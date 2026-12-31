@@ -38,6 +38,8 @@ mod machine_pose;
 mod tool_rows;
 // #9060: the tool length between the tip and the spindle nose.
 mod gauge;
+// #9248: the machine and the place that the user did not state.
+mod generic_machine;
 // #9456: what the window reads out at the playhead.
 mod readout;
 // #9456: the path of the tool, with no UI.

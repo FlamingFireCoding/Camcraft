@@ -126,10 +126,15 @@ pub(crate) fn run(ctx: &Context, state: &mut State) {
             return;
         }
     };
-    match state.launch_of_shown_program().and_then(|launch| (state.sim_door.start)(&exe, launch, ctx)) {
-        Ok(()) => {
+    let started = state.launch_of_shown_program().and_then(|mut launch| {
+        let no_machine = launch.no_machine.take();
+        (state.sim_door.start)(&exe, launch, ctx).map(|()| no_machine)
+    });
+    match started {
+        Ok(no_machine) => {
             state.clear_reason(AREA);
-            *state.status = "opened the program in camcraft-sim".to_owned();
+            let without = no_machine.map(|why| format!(" without the machine: {why}")).unwrap_or_default();
+            *state.status = format!("opened the program in camcraft-sim{without}");
         }
         Err(why) => state.fail(AREA, NOT_STARTED, why),
     }
@@ -162,7 +167,7 @@ mod process {
     /// When CamCraft closes first, the simulator stays open and the folder too.
     pub(super) fn start(exe: &Path, launch: Launch, ctx: &Context) -> Result<(), String> {
         let shown = exe.display().to_string();
-        let Launch { folder, args, log } = launch;
+        let Launch { folder, args, log, .. } = launch;
         let mut command = Command::new(exe);
         command.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
         #[cfg(windows)]

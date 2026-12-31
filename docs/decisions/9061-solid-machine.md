@@ -67,7 +67,7 @@ carries the part. The view now shows that.
 - "Hold part" in the ribbon gives the first view back: the part stands still.
   The view does not jump at the switch. A ribbon under 890 points wide has no
   room for the button.
-- With no machine, or no machine position, the part stands still.
+- With no machine in the picture the part stands still.
 
 ## The pixels of the picture
 
@@ -84,3 +84,30 @@ sharp.
 - The march keeps the corners and the bricks that it read last, and the
   columns of the shell for all of the playback (`preview::memo`). The values
   are those of the field, so the picture is the same bit for bit.
+
+## A machine or a place that is not stated
+
+A program that comes from CamCraft states no place of the part on the machine,
+because the project does not hold one. The picture then had no machine. It had
+no playback either where the program goes home, as each posted program does:
+the place of home over the part was not known.
+
+- With no `--wcs`, the picture puts the bottom of the stock on the middle of
+  the table. Home is then known in the picture, and the program plays.
+- A machine with no 3D model of its own (no `urdf` block), or no machine at
+  all, gives way to the shipped `generic-vmc.mch`. The window says that it is
+  not the machine of the user, and why. Where that file is missing too, the
+  boxes that are made from the travel are drawn.
+- With `--machine` and `--wcs` stated, the picture has the machine that the
+  machine model check judges, also when that is boxes.
+- No check reads the assumed place or the generic machine. What needs the
+  place stays NOT JUDGED, and so does the result.
+- A program that turns the part about A gets no assumed place: the part turns
+  about a line of the machine, and that line is not guessed.
+
+## The machine that CamCraft passes
+
+The Simulate button passes the machine file of the setup. The project holds
+the machine and not its file, so the file goes along only while it still
+states the same machine. Else the simulator opens without it, and the status
+line of CamCraft says why.

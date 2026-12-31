@@ -15,7 +15,7 @@ use flecs_ecs::prelude::World;
 
 use crate::schema::PostRef;
 use crate::setup_mount::Mount;
-use crate::{model, posting, setup, sim_job};
+use crate::{model, posting, setup, sim_job, sim_launch_machine};
 
 /// The window program (#2587). `camcraft-sim` has no window.
 pub const BINARY: &str = "camcraft-sim-window";
@@ -119,6 +119,9 @@ impl Drop for Folder {
 pub struct Launch {
     pub folder: Folder,
     pub args: Vec<String>,
+    /// Why the machine of the setup did not go along: the simulator then draws
+    /// its generic one and judges no machine.
+    pub no_machine: Option<String>,
     /// Takes the error output. A file, not a pipe: the simulator can write
     /// after CamCraft closed.
     pub log: fs::File,
@@ -143,10 +146,16 @@ pub fn prepare(world: &World, text: &str, file_name: &str, origin: &Origin, pare
     let post = put(&folder, "post", &post_name, &script)?;
     let job = folder.path().join("job");
     sim_job::export_sim_job(world, setup, &job)?;
-    let args = command_line(&job, &post, &program)?;
+    // A machine that cannot go along does not stop the launch: the stock, the
+    // tools and the workholding are judged without it.
+    let (machine, no_machine) = match sim_launch_machine::file_of(world, setup) {
+        Ok(file) => (file, None),
+        Err(why) => (None, Some(why)),
+    };
+    let args = command_line(&job, &post, machine.as_deref(), &program)?;
     let log = folder.path().join(LOG);
     let log = fs::File::create(&log).map_err(|e| format!("could not write {}: {e}", log.display()))?;
-    Ok(Launch { folder, args, log })
+    Ok(Launch { folder, args, no_machine, log })
 }
 
 fn put(folder: &Folder, kind: &str, name: &str, text: &str) -> Result<PathBuf, String> {
@@ -177,8 +186,13 @@ fn post_file_name(post: &PostRef) -> Result<String, String> {
 
 /// The arguments of the window binary: those of `camcraft-sim check` with no
 /// subcommand in front.
-fn command_line(job: &Path, post: &Path, program: &Path) -> Result<Vec<String>, String> {
+fn command_line(job: &Path, post: &Path, machine: Option<&Path>, program: &Path) -> Result<Vec<String>, String> {
     // The simulator reads its arguments as text.
     let word = |p: &Path| p.to_str().map(str::to_owned).ok_or_else(|| format!("{} is not a text path", p.display()));
-    Ok(vec!["--job".to_owned(), word(job)?, "--post".to_owned(), word(post)?, word(program)?])
+    let mut args = vec!["--job".to_owned(), word(job)?, "--post".to_owned(), word(post)?];
+    if let Some(machine) = machine {
+        args.extend(["--machine".to_owned(), word(machine)?]);
+    }
+    args.push(word(program)?);
+    Ok(args)
 }

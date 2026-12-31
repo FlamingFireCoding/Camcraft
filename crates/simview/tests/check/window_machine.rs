@@ -112,19 +112,6 @@ fn the_view_can_be_fitted_to_the_machine_and_back_to_the_stock() {
     assert_eq!(window.camera(), Some(near), "the stock again");
 }
 
-#[test]
-fn a_machine_with_no_work_position_is_named_and_not_drawn() {
-    let (nc, post, mch) = (tmp("machine-no-wcs.nc", &program("")), at("assets/posts/fanuc.cps"), tree_mch());
-    let raw: Vec<String> = [nc.as_str(), "--post", &post, "--machine", &mch, "--stock", STOCK, "--tools", TOOLS].iter().map(|s| (*s).to_owned()).collect();
-    let Ok(Parsed::Run(a)) = parse(&raw) else { panic!("the arguments parse") };
-    let (ctx, mut window) = open(load(&a).expect("the inputs are good"));
-    drawn(&ctx, &mut window, 0);
-    let painted = words(&ctx, &mut window);
-    assert!(painted.contains("The machine is not drawn: the machine position of the stock's work offset is not given (--wcs)"), "{painted}");
-    assert!(!frame(&ctx, &mut window, Vec::new()).iter().any(|(t, _)| t == "Machine" || t == "Fit machine"), "no switch for a machine that is not drawn");
-    assert_eq!(steel(&window), [0; 4]);
-}
-
 /// Whether the button `label` is off, as a screen reader is told.
 fn off(ctx: &egui::Context, window: &mut Window, label: &str) -> bool {
     ctx.enable_accesskit();
@@ -134,6 +121,30 @@ fn off(ctx: &egui::Context, window: &mut Window, label: &str) -> bool {
     let update = full.platform_output.accesskit_update.expect("the tree for a screen reader");
     let (_, node) = update.nodes.iter().find(|(_, n)| n.label() == Some(label)).unwrap_or_else(|| panic!("no {label:?}"));
     node.is_disabled()
+}
+
+/// The words of the pane with the shipped machines at hand, and a picture that
+/// has the table in it.
+fn pane(name: &str, machine: Option<String>) -> String {
+    let mut a = args(&tmp(name, &program("")), TOOLS);
+    (a.machine, a.wcs) = (machine, Default::default());
+    let (ctx, mut window) = open(load(&a).expect("the inputs are good"));
+    drawn(&ctx, &mut window, 0);
+    fit(&ctx, &mut window, "Fit machine");
+    let [head, work, ..] = steel(&window);
+    assert!(head > 0 && work > 0, "{name}: both sides are drawn: {:?}", steel(&window));
+    words(&ctx, &mut window)
+}
+
+#[test]
+fn a_machine_or_a_place_that_is_not_stated_is_drawn_and_said() {
+    let boxes = pane("pane-boxes.nc", Some(tree_mch()));
+    assert!(boxes.contains("Yours is not drawn: vmc-tree.mch states no 3D model (urdf)."), "{boxes}");
+    let own = pane("pane-own.nc", Some(at("assets/machines/generic-vmc.mch")));
+    assert!(own.contains("Machine generic-vmc.mch: its URDF model, as solid faces. No machine position is stated, so the stock is shown on the middle of the table, and no check reads that place."), "{own}");
+    assert!(own.contains("NOT JUDGED"), "{own}");
+    let none = pane("pane-none.nc", None);
+    assert!(none.contains("A generic 3-axis machine, as solid faces, with the stock on the middle of its table. Nothing is judged on it. Yours is not drawn: no machine file is given (--machine)."), "{none}");
 }
 
 #[test]

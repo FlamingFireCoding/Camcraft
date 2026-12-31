@@ -9,6 +9,7 @@
 pub mod bundle_cmd;
 pub mod check;
 pub mod cl_cmd;
+pub mod generic;
 pub mod play_seed;
 pub mod playback;
 pub mod viewer;

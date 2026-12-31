@@ -9,8 +9,9 @@
 
 use camcraft_sim::geometry::Point3;
 use camcraft_simview::check::args::{parse, Args, Parsed};
-use camcraft_simview::play_seed::seed;
-use camcraft_simview::playback::{Face, MAX_FACES, Playback, Rig, Side};
+use camcraft_simview::check::read_inputs;
+use camcraft_simview::play_seed::{PlaySeed, seed, seed_from};
+use camcraft_simview::playback::{Face, MAX_FACES, Place, Playback, Rig, Side};
 
 use super::{at, check, program, text, tmp, tree_mch, STOCK, TOOLS};
 
@@ -78,6 +79,12 @@ fn the_spindle_side_moves_by_the_tip_against_the_work_side() {
     assert!(most(true) > 1.0 && most(false) > 1.0, "{bodies:?}");
 }
 
+/// The seed of `a` with no generic machine to take the place of one that is
+/// not drawn (`generic_machine.rs` has that).
+fn bare(a: &Args) -> PlaySeed {
+    seed_from(a, read_inputs(a).expect("reads"), Err("no folder".to_owned())).expect("the program still seeds")
+}
+
 #[test]
 fn a_machine_with_an_inverted_axis_is_named_and_not_drawn() {
     // #373: `"direction": -1` on X. The playback draws the tool where the
@@ -88,7 +95,7 @@ fn a_machine_with_an_inverted_axis_is_named_and_not_drawn() {
     let travel = r#""travel": { "min": -300.0, "max": 300.0 }"#;
     assert_eq!(mch.matches(travel).count(), 1, "the X travel of the fixture");
     let inverted = tmp("pose-inverted.mch", &mch.replace(travel, &format!("{travel}, \"direction\": -1")));
-    let playback = Playback::new(seed(&args_with("pose-inverted.nc", &inverted, &["--wcs", "G54=0,0,50"])).expect("the program still seeds"));
+    let playback = Playback::new(bare(&args_with("pose-inverted.nc", &inverted, &["--wcs", "G54=0,0,50"])));
     let why = match playback.machine() {
         Err(why) => why.to_owned(),
         Ok(_) => panic!("a machine with an inverted axis is drawn"),
@@ -147,19 +154,17 @@ fn the_machine_at_the_playhead_is_posed_at_the_tool() {
 #[test]
 fn a_machine_that_cannot_be_placed_says_why_and_the_playback_stays() {
     let refused = |name: &str, mch: &str, more: &[&str]| {
-        let s = seed(&args_with(name, mch, more)).expect("the program still seeds");
+        let s = bare(&args_with(name, mch, more));
         let playback = Playback::new(s);
         let why = playback.machine().err().map(str::to_owned).expect("no machine");
         assert_eq!(playback.machine_at(0, 0.0).err(), Some(why.clone()));
         why
     };
-    let why = refused("pose-no-wcs.nc", &tree_mch(), &[]);
-    assert!(why.contains("(--wcs)"), "{why}");
     let why = refused("pose-no-tree.nc", &at("assets/machines/3axis-vmc.mch"), &["--wcs", "G54=0,0,50"]);
-    assert_eq!(why, "3axis-vmc.mch states no part tree (kinematics.default.parts): no model is generated", "the words of the check");
+    assert_eq!(why, "3axis-vmc.mch states no part tree (kinematics.default.parts): no model is generated; the generic machine is not shown: no folder", "the words of the check");
     let no_machine = Args { machine: None, ..args_with("pose-no-mch.nc", &tree_mch(), &["--wcs", "G54=0,0,50"]) };
-    let why = Playback::new(seed(&no_machine).expect("seeds")).machine().err().map(str::to_owned);
-    assert_eq!(why.as_deref(), Some("no machine file is given (--machine)"));
+    let why = Playback::new(bare(&no_machine)).machine().err().map(str::to_owned);
+    assert_eq!(why.as_deref(), Some("no machine file is given (--machine); the generic machine is not shown: no folder"));
 }
 
 #[test]
@@ -205,9 +210,9 @@ fn a_model_with_more_faces_than_the_cap_is_named_and_not_drawn() {
         m.write("models/spindle.stl", &super::urdf_mill::binary_stl(&dense(n)));
         seed(&args_with(&format!("{name}.nc"), &m.path("mill.mch"), &["--wcs", "G54=0,0,50"])).expect("the slot program seeds").machine
     };
-    let Err(why) = rig("pose-cap", 92) else { panic!("101568 faces and more are over the cap") };
+    let Place::Generic(why) = rig("pose-cap", 92).expect("the generic mill").place().clone() else { panic!("101568 faces and more are over the cap") };
     assert!(why.contains("the model has") && why.contains("faces, more than the") && why.contains(&MAX_FACES.to_string()), "{why}");
-    assert!(rig("pose-under-cap", 20).is_ok(), "under the cap the same machine is drawn");
+    assert!(rig("pose-under-cap", 20).is_ok_and(|r| r.place() == &Place::Stated), "under the cap the same machine is drawn");
 }
 
 #[test]
@@ -243,7 +248,7 @@ fn the_machine_is_posed_once_while_the_playhead_stands_still() {
     assert_ne!(playback.machine_at(4, 0.25).expect("poses"), first, "another move");
     assert_eq!(playback.machine_poses(), 3);
     // A refused machine is remembered too, and the stock is still played.
-    let none = Playback::new(seed(&args_with("pose-once-none.nc", &tree_mch(), &[])).expect("seeds"));
+    let none = Playback::new(bare(&Args { machine: None, ..args_with("pose-once-none.nc", &tree_mch(), &[]) }));
     for _ in 0..3 {
         assert!(none.machine_at(0, 0.0).is_err());
     }
@@ -308,7 +313,7 @@ fn an_eye_in_the_machine_holds_the_part_at_each_place_of_the_table() {
         }
     }
     assert!(b.x - a.x > hi.x - lo.x + 50.0, "the slot is 60 mm long, and the table goes that far: {a:?} {b:?}");
-    // No machine position: nothing carries the part, and the eye is at the part.
-    let p = with("pose-held-none.nc", &[]);
+    // No machine: nothing carries the part, and the eye is at the part.
+    let p = Playback::new(bare(&Args { machine: None, ..args_with("pose-held-none.nc", &tree_mch(), &[]) }));
     assert_eq!((p.still_bounds(), p.travel_at(3, 0.5)), (p.view_bounds(), Point3::ZERO));
 }

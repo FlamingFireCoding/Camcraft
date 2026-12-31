@@ -102,7 +102,7 @@ fn a_press_starts_the_window_binary_on_the_shown_program_and_changes_no_document
     let program = launch.folder.path().join("nc").join("part.nc");
     let at = |p: &Path| p.to_str().expect("text").to_owned();
     assert_eq!(launch.args[0], "--job");
-    assert_eq!(launch.args[4], at(&program));
+    assert_eq!(launch.args.last(), Some(&at(&program)));
     let st = &h.state().state;
     let shown = &st.post_view.as_ref().expect("viewer").program;
     assert_eq!(&std::fs::read_to_string(&program).expect("nc"), shown);

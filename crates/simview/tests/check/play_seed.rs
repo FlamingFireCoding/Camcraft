@@ -11,7 +11,8 @@
 use camcraft_sim::geometry::Point3;
 use camcraft_sim::play::FieldPlay;
 use camcraft_simview::check::args::{parse, Args, Parsed};
-use camcraft_simview::play_seed::{seed, PlaySeed};
+use camcraft_simview::check::read_inputs;
+use camcraft_simview::play_seed::{seed, seed_from, PlaySeed};
 
 use super::{at, program, tmp, STOCK, TOOLS};
 
@@ -71,7 +72,9 @@ fn play_seed_refuses_reference_moves_with_no_known_position_by_line() {
     let tools = "T1=6:flute=30:holder=30x40,T2=6:flute=20:holder=30x40,T3=10:flute=25:holder=40x40";
     let raw: Vec<String> = [nc.as_str(), "--dialect", "fanuc", "--stock", "-50,-30,0,50,30,20", "--tools", tools].iter().map(|s| (*s).to_owned()).collect();
     let Ok(Parsed::Run(a)) = parse(&raw) else { panic!("the arguments parse") };
-    let e = seed(&a).expect_err("the closing G28 moves have no known position");
+    // With no machine at all; `generic_machine.rs` has the home of the one in the picture.
+    let none = Err("no folder".to_owned());
+    let e = seed_from(&a, read_inputs(&a).expect("reads"), none).expect_err("the closing G28 moves have no known position");
     assert!(e.contains(": lines ") && e.contains("a G28, G30 or G53 move") && e.contains("the play seed does not guess one"), "{e}");
 }
 
@@ -113,4 +116,16 @@ fn play_seed_refuses_an_index_about_another_line_than_the_stocks_by_line() {
 fn play_seed_shares_the_unmapped_tool_refusal_of_the_check() {
     let e = seeded("seed-t2.nc", &program("T2 M6\nG0 Z20.\n"), &[]).expect_err("T2 is not in --tools");
     assert!(e.contains("line 13: the program uses T2, and --tools does not state it"), "{e}");
+}
+
+#[test]
+fn play_seed_starts_at_the_first_tool_where_the_spindle_goes_home_before_it() {
+    // The grblHAL post writes G53 G0 Z0 before the first T word.
+    let home = program("").replacen("T1 M6", "G53 G0 Z0.\nT1 M6", 1);
+    let s = seeded("seed-home-first.nc", &home, &["--wcs", "G54=0,0,50"]).expect("the slot program seeds");
+    assert_eq!(s.lines, vec![9, 10, 11, 12, 13], "the moves of T1");
+    // A cut with no tool is still refused by line.
+    let cut = program("").replacen("T1 M6", "G1 X5. F100.\nT1 M6", 1);
+    let e = seeded("seed-cut-first.nc", &cut, &["--wcs", "G54=0,0,50"]).expect_err("no tool cuts");
+    assert!(e.contains("no tool is loaded"), "{e}");
 }

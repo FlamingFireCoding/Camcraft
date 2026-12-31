@@ -20,7 +20,20 @@ use super::Playback;
 /// The most faces of a machine that the window draws.
 pub const MAX_FACES: usize = 100_000;
 
-/// The machine of `--machine`, placed in the stock's frame: what the window
+/// Where the machine of the picture and its place come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The machine and the machine position of the stock that the user stated.
+    Stated,
+    /// The stated machine, with the stock on the middle of its table: no
+    /// position is stated, and no check reads this one.
+    Assumed,
+    /// The generic mill, with the stock on the middle of its table, and why
+    /// it is not the machine of the user. No check reads it.
+    Generic(String),
+}
+
+/// The machine of the picture, placed in the stock's frame: what the window
 /// poses at the playhead.
 #[derive(Clone, Debug)]
 pub struct Rig {
@@ -36,6 +49,7 @@ pub struct Rig {
     at_rest: Vec<(String, f64)>,
     /// The spindle nose (machine frame) of that pose.
     nose: Point3,
+    place: Place,
 }
 
 /// The number of parents of `part`, at most `n`.
@@ -97,7 +111,53 @@ impl Rig {
         let rank = |part: usize| (model.model.table_part() == Some(part), depth(&model.model, part, parts));
         let carrier = (0..parts).filter(|part| !model.head.get(*part).copied().unwrap_or(true)).max_by_key(|part| (rank(*part), std::cmp::Reverse(*part)));
         let at_rest: Vec<(String, f64)> = model.values(origin).into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
-        Ok(Self { name: m.name.clone(), model, origin, carrier, nose, at_rest })
+        Ok(Self { name: m.name.clone(), model, origin, carrier, nose, at_rest, place: Place::Stated })
+    }
+
+    /// The rig of machine `m` with the bottom of the box `stock`
+    /// (`x0,y0,z0,x1,y1,z1`) on the middle of its table ([`Place::Assumed`]).
+    ///
+    /// # Errors
+    /// The refusals of [`Rig::new`], and a machine whose table has no body.
+    pub fn on_table(m: &MachineFile, stock: [f64; 6]) -> Result<Self, String> {
+        let rig = Self::new(Some(m), Some([0.0; 3]))?;
+        let posed = rig.model.pose([0.0; 3])?;
+        let table = posed.iter().filter(|b| Some(b.part) == rig.carrier && drawn(b));
+        let corners = table.flat_map(|b| &b.triangles).flat_map(|t| [t.a, t.b, t.c]);
+        let none = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2], f64::NEG_INFINITY);
+        let ([x0, y0], [x1, y1], top) =
+            corners.fold(none, |(lo, hi, top), p| ([lo[0].min(p.x), lo[1].min(p.y)], [hi[0].max(p.x), hi[1].max(p.y)], top.max(p.z)));
+        if !top.is_finite() {
+            return Err(format!("{}: the table has no body to put the stock on", m.name));
+        }
+        // The slides are straight: one mm of the origin takes the nose one mm
+        // away from the table, whichever of the two moves.
+        let mid = |a: f64, b: f64| 0.5 * (a + b);
+        let origin = [
+            mid(x0, x1) - rig.nose.x - mid(stock[0], stock[3]),
+            mid(y0, y1) - rig.nose.y - mid(stock[1], stock[4]),
+            top - rig.nose.z - stock[2],
+        ];
+        Ok(Self { place: Place::Assumed, ..Self::new(Some(m), Some(origin))? })
+    }
+
+    /// This rig as the generic one, for the reason `why`.
+    #[must_use]
+    pub fn instead_of(self, why: String) -> Self {
+        Self { place: Place::Generic(why), ..self }
+    }
+
+    /// The machine position of the origin of the stock's work offset, stated
+    /// or as the picture has it.
+    #[must_use]
+    pub fn origin(&self) -> [f64; 3] {
+        self.origin
+    }
+
+    /// Where the machine and its place come from.
+    #[must_use]
+    pub fn place(&self) -> &Place {
+        &self.place
     }
 
     /// The name of the machine file.

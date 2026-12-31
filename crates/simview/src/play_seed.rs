@@ -21,10 +21,11 @@
 //! `camcraft_sim::play` seed types; the box facets are the outward
 //! quad split of our own app's `accessory::mesh::cuboid`.
 
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use camcraft_sim::cl::Move;
+use camcraft_sim::cl::{Move, MoveKind};
 use camcraft_sim::geometry::{Point3, Triangle};
 use camcraft_sim::play::{PlayInputs, PlayOpPlan};
 use camcraft_sim::stock_sim::auto_cell;
@@ -32,7 +33,8 @@ use camcraft_sim::stock_sim::auto_cell;
 use crate::check::args::{Args, ToolSpec};
 use crate::check::frames::{shift, shifted, span};
 use crate::check::{read_inputs, Inputs};
-use crate::playback::{Band, Rig, Said};
+use crate::generic;
+use crate::playback::{Band, Place, Rig, Said};
 
 /// A program ready to play: the inputs of `FieldPlay::from_seed` and the
 /// NC line of each move it plays.
@@ -125,13 +127,34 @@ pub fn seed(a: &Args) -> Result<PlaySeed, String> {
 /// # Errors
 /// Each move the seed cannot place, named by its NC lines.
 pub fn seed_of(a: &Args, inputs: Inputs) -> Result<PlaySeed, String> {
-    let Inputs { program, job, machine, .. } = inputs;
+    seed_from(a, inputs, generic::folder().as_deref().map_err(Clone::clone))
+}
+
+/// [`seed_of`] with the generic machine (#9248) read from the folder `machines`.
+///
+/// # Errors
+/// As [`seed_of`].
+pub fn seed_from(a: &Args, inputs: Inputs, machines: Result<&Path, String>) -> Result<PlaySeed, String> {
+    let Inputs { mut program, job, machine, .. } = inputs;
     let name = &a.program;
     // A sim job (#2588) gives the stock and the tools; a seed never plays the empty box.
     let (tools, stock_box) = match &job {
         None => (&a.tools, a.stock),
         Some(j) => (&j.tools, j.play_box().map_err(|why| format!("{name}: {why}"))?),
     };
+    let origin = program.sections.first().and_then(|s| s.origin);
+    let machine = generic::rig(machine.as_ref(), origin, a.indexed_a.is_some(), stock_box, machines);
+    // A posted program goes home with G28 or G53. Where the picture has put the
+    // stock on a table (#9248), home is known in the picture, and the program is
+    // read again for that place: here only, the checks have read their own.
+    if a.wcs.is_empty()
+        && !program.skipped_lines().is_empty()
+        && let (Ok(rig), Some(offset)) = (&machine, program.sections.first().map(|s| s.offset))
+        && *rig.place() != Place::Stated
+        && let Ok(again) = read_inputs(&Args { wcs: [(offset, rig.origin())].into(), ..a.clone() })
+    {
+        program = again.program;
+    }
     let skipped = program.skipped_lines();
     if !skipped.is_empty() {
         let list: Vec<String> = skipped.iter().map(ToString::to_string).collect();
@@ -160,6 +183,11 @@ pub fn seed_of(a: &Args, inputs: Inputs) -> Result<PlaySeed, String> {
                 "{name}: lines {first}-{last} (G{}): cut at A{a} about this work offset's Y0 Z0, and the stock's offset has another Y or Z origin",
                 53 + s.offset
             ));
+        }
+        // A post can send the spindle home before the first tool: there is no
+        // tool to draw and nothing is cut, so the play starts after it.
+        if s.tool.is_none() && s.moves.iter().all(|mv| mv.kind == MoveKind::Rapid) {
+            continue;
         }
         let Some(n) = s.tool else {
             return Err(format!("{name}: lines {first}-{last}: no tool is loaded (no T word before them)"));
@@ -202,6 +230,5 @@ pub fn seed_of(a: &Args, inputs: Inputs) -> Result<PlaySeed, String> {
         rest: Vec::new(),
         clock: monotonic,
     };
-    let machine = Rig::new(machine.as_ref(), program.sections.first().and_then(|s| s.origin));
     Ok(PlaySeed { inputs, lines, lengths, index_a, said, words, bands, machine })
 }

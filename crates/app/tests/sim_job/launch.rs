@@ -4,11 +4,11 @@
 //!
 //! Gate map (#2589): covers app::sim_launch.
 
-use camcraft_app::commands::{CreateSetup, SetSetupPost};
+use camcraft_app::commands::{CreateSetup, LoadMachine, SetSetupPost};
 use camcraft_app::schema::PostRef;
 use camcraft_app::setup_mount;
 use camcraft_app::sim_launch::{locate, prepare, Origin, BINARY};
-use camcraft_app::{posting, project};
+use camcraft_app::{machine, posting, project, sim_launch_machine};
 use camcraft_sim::sim_bundle::load_bundle;
 
 use super::{document, new_world, Tmp};
@@ -108,4 +108,72 @@ fn the_origin_of_a_file_is_the_setup_and_the_post_that_wrote_it() {
     let machine = setup_mount::machine_of(&world, Some("Setup1"));
     let mount = setup_mount::Mount { setups: vec!["Setup1".into()], machine, post: haas.clone() };
     assert_eq!(Origin::of_mount(&mount), setup1(haas));
+}
+
+/// The machine that the command line names, and why there is none.
+fn machine_of(world: &flecs_ecs::prelude::World, tmp: &Tmp) -> (Option<String>, Option<String>) {
+    let launch = prepare(world, NC, "p.nc", &setup1(PostRef::Builtin), &tmp.0).expect("prepares");
+    let at = launch.args.iter().position(|a| a == "--machine");
+    assert!(launch.args.last().is_some_and(|a| a.ends_with("p.nc")), "the program is last: {:?}", launch.args);
+    (at.and_then(|i| launch.args.get(i + 1)).cloned(), launch.no_machine.clone())
+}
+
+#[test]
+fn the_machine_of_the_setup_goes_along_as_the_file_it_was_read_from() {
+    let (world, mut h) = document();
+    let tmp = Tmp::new("machine");
+    assert_eq!(machine_of(&world, &tmp), (None, None), "no machine is mounted, and nothing is wrong");
+    let shipped = posting::builtin_machine_path("VMC 3-axis").expect("a file");
+    let text = std::fs::read_to_string(&shipped).expect("reads");
+    let parsed = machine::parse_mch(&text).expect("parses");
+    h.execute(&world, LoadMachine::new(&world, posting::builtin_path("VMC 3-axis"), Some(parsed.clone())).expect("mount"));
+    let (file, why) = machine_of(&world, &tmp);
+    let file = file.expect("the file of the library, not a copy: a model stands beside it");
+    assert_eq!((std::fs::canonicalize(&file).ok(), why), (std::fs::canonicalize(&shipped).ok(), None));
+    assert!(std::path::Path::new(&file).is_absolute(), "{file}");
+
+    let mine = tmp.join("mine.mch");
+    std::fs::write(&mine, &text).expect("file");
+    let path = mine.to_str().expect("text").to_owned();
+    h.execute(&world, LoadMachine::new(&world, path.clone(), Some(parsed)).expect("mount"));
+    assert_eq!(machine_of(&world, &tmp), (Some(path), None));
+}
+
+#[test]
+fn a_machine_file_that_is_gone_or_changed_does_not_go_along_and_the_launch_stays() {
+    let (world, mut h) = document();
+    let tmp = Tmp::new("machine-gone");
+    let text = super::machine::vmc_text();
+    let parsed = machine::parse_mch(&text).expect("parses");
+    let mine = tmp.join("mine.mch");
+    let mount = |h: &mut camcraft_app::commands::History, path: &str| h.execute(&world, LoadMachine::new(&world, path.into(), Some(parsed.clone())).expect("mount"));
+    let refused = |want: &str| {
+        let (file, why) = machine_of(&world, &tmp);
+        assert_eq!(file, None, "{want}");
+        assert!(why.as_ref().is_some_and(|w| w.contains(want)), "{want}: {why:?}");
+    };
+    mount(&mut h, mine.to_str().expect("text"));
+    refused("cannot be read");
+    let slower = text.replacen("6000.0", "5999.0", 1);
+    assert_ne!(slower, text);
+    std::fs::write(&mine, slower).expect("file");
+    refused("does not state the same machine");
+    mount(&mut h, "");
+    refused("is in the project only, with no file");
+}
+
+#[test]
+fn the_machine_of_each_example_project_goes_along() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut seen = 0;
+    for path in std::fs::read_dir(dir).expect("examples").map(|e| e.expect("an entry").path()) {
+        if path.extension().is_none_or(|e| e != "camproj") {
+            continue;
+        }
+        let world = new_world();
+        project::load(&world, &path).expect("loads");
+        let file = sim_launch_machine::file_of(&world, None).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
+        seen += usize::from(file.is_some());
+    }
+    assert!(seen >= 5, "{seen} example projects mount a machine");
 }

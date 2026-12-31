@@ -73,9 +73,19 @@ cargo run --release -p camcraft-ui
 Open a project, for example `examples/guide-3d.camproj`, generate it and press
 "Post". "Simulate" is then in the header of the G-code window. It opens the
 posted program in the simulator, with the stock, the tools and the fixtures of
-the project. It does not pass a machine yet. The "Simulate" button in the ribbon
-is the older playback in the view of CamCraft.
+the project, and with the machine of its setup. The "Simulate" button in the
+ribbon is the older playback in the view of CamCraft.
 
-The result is `NOT JUDGED` for most projects that come in this way: without a
-machine and a start position the simulator does not judge the travel limits and
-the first move, and it says so. The checks of the stock and of the holder run.
+CamCraft does not know where the part stands on the machine. The picture puts it
+on the middle of the table. A project with no machine, or with a machine that has
+no 3D model of its own, shows a generic 3-axis mill. The line at the bottom of the
+window says so.
+
+A project for a fourth axis does not open in this way yet: the button gives the
+reason in CamCraft. Use the command of section 3.
+
+The result is `NOT JUDGED` for projects that come in this way. The checks of the
+stock, the holder and the fixtures run, and so do the travel and the feed limits
+of the machine. The first move, the moves to home and a contact with the machine
+need the start position and the place of the part. State them under "Offsets" to
+have them judged.

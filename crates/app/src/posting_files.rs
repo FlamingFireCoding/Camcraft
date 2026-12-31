@@ -381,6 +381,16 @@ pub fn builtin_post_path(name: &str) -> Option<PathBuf> {
     post_dir().path_of(file.0).ok()
 }
 
+/// Where a shipped machine file is read from, as [`builtin_post_path`].
+#[must_use]
+pub fn builtin_machine_path(name: &str) -> Option<PathBuf> {
+    let (_, file) = MACHINES.iter().find(|(n, _)| *n == name)?;
+    #[cfg(target_arch = "wasm32")]
+    return Some(file.0).and(None);
+    #[cfg(not(target_arch = "wasm32"))]
+    machine_dir().path_of(file.0).ok()
+}
+
 /// The text of a shipped machine file by its library name, read once.
 pub fn builtin_machine_text(name: &str) -> Result<&'static str, String> {
     let i = MACHINES

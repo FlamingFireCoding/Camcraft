@@ -8,7 +8,7 @@ use egui::{Align, Color32, Label, Layout, Margin, Rect, RichText, TextStyle, Ui,
 
 use super::scene::Scene;
 use super::{Kind, ink, weak};
-use crate::playback::Playback;
+use crate::playback::{Place, Playback};
 use crate::viewer::Model;
 
 /// The names at the right, each with what it is: from the left.
@@ -109,7 +109,11 @@ fn notes(ui: &mut Ui, playback: &Playback, scene: &Scene) {
             } else {
                 "as solid faces"
             };
-            format!("Machine {}: its {source} model at the playhead, {drawn}. The machine model check judges it, not the picture.", rig.name())
+            match rig.place() {
+                Place::Stated => format!("Machine {}: its {source} model at the playhead, {drawn}. The machine model check judges it, not the picture.", rig.name()),
+                Place::Assumed => format!("Machine {}: its {source} model, {drawn}. No machine position is stated, so the stock is shown on the middle of the table, and no check reads that place.", rig.name()),
+                Place::Generic(why) => format!("A generic 3-axis machine, {drawn}, with the stock on the middle of its table. Nothing is judged on it. Yours is not drawn: {why}."),
+            }
         }
         Err(why) => format!("The machine is not drawn: {why}"),
     };

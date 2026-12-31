@@ -22,7 +22,7 @@ mod transport;
 mod turn;
 pub use camera::Camera;
 pub use engine::{Engine, Placed};
-pub use machine::{MAX_FACES, Rig};
+pub use machine::{MAX_FACES, Place, Rig};
 pub use path::{PATH_CHORDS, Path, Run, Stage};
 pub use readout::{Motion, Readout, Said};
 pub use render::{Picture, Shot, Tracer, trace};
