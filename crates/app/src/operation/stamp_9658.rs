@@ -170,6 +170,17 @@ mod tests {
         assert!(err.contains("C1") && err.contains("regenerate"), "{err}");
     }
 
+    /// The hole of #10214, saved before both salts: only this one moves its stamp.
+    #[test]
+    fn a_saved_hole_beside_an_island_moves_for_this_salt_alone() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clear_of_islands_8e7b87d_hole.camproj");
+        let w = crate::world::new_world();
+        crate::project::open(&w, &std::fs::read_to_string(file).expect("the recorded project")).expect("opens");
+        let e = model::find_by_name(&w, "Cut").expect("op");
+        assert_eq!(status_of(&w, &e), OpStatus::Stale);
+        assert_eq!(as_before(|| status_of(&w, &e)), OpStatus::Ok);
+    }
+
     #[test]
     fn the_stamp_writes_the_salt() {
         let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/operation/stamp.rs")).expect("stamp.rs");
