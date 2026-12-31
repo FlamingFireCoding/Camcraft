@@ -7,6 +7,7 @@ mod beside_a_cut;
 mod edge_field;
 mod leaning_bar;
 mod edge_judge;
+mod leaning_chain;
 mod leaning_holder;
 mod cycle_cut;
 mod engrave_in_stock;

@@ -54,7 +54,7 @@
 | 6000 across, level or slanted | 3644 | **0** | 11 | 543 | 91 | 543 | 0 |
 | 4800 of both, over a part | 2798 | **0** | 11 | 495 | 86 | 495 | 0 |
 
-"No hit" has the jobs that are clear and those less than 0.05 mm deep. In 4200 more jobs the cuts are of a tool that leans. The field does not measure these; none that `main` holds is freed. The reviewed head freed 44 jobs with a real hit in the same set, 43 of them straight down.
+"No hit" has the jobs that are clear and those less than 0.05 mm deep. In 4200 more jobs the cuts are of a tool that leans. The field does not measure these; none that `main` holds is freed in this set. That is no proof for the class, see "The second review of `a945a78e3b`". The reviewed head freed 44 jobs with a real hit in the same set, 43 of them straight down.
 
 - Dropped: the capsule read only for a dive that starts over the stock. A dive from lower goes through the same metal.
 - Dropped then, and taken now for a point only (see "The review of `60483476c9`"): a finer height on a slope, the lowest place in reach and not the nearest.
@@ -95,7 +95,7 @@ A lying bar: `main` now has a capsule read of its own for the metal of a bar (#9
 | stock with a sloped top | 1360 | 490 | 19 / 0 / **0** | 18 / **1** | 457 / 472 / **66** |
 | `rapid_field`: down, across, over a part | 7200 | 4912 | 759 / 0 / **0** | 2 / **2** | 19 / 15 / **10** |
 
-The four that are left: in two the rim of the tool touches a wall or the side of the stock to the last digit. The other two are slanted rapids of `rapid_field`. The law reads a slanted rapid at its lower end over its whole length, as on `main`; read so, the cone of seed 7049 is 0.01 mm in metal. In 2400 more jobs with cuts of a leaning tool, none that `main` holds is freed.
+The four that are left: in two the rim of the tool touches a wall or the side of the stock to the last digit. The other two are slanted rapids of `rapid_field`. The law reads a slanted rapid at its lower end over its whole length, as on `main`; read so, the cone of seed 7049 is 0.01 mm in metal. In 2400 more jobs with cuts of a leaning tool, with no measured depth, none that `main` holds is freed. That is no proof for the class either.
 
 Real programs: 216 Parallel finishes (2 balls, 4 parts, 3 stepovers, 3 angles, retract 0.2, 0.5 and 1 mm under the stock top), and the same with the floor facets of the part left out. The lines of `main` and of the head before are those of the review, with `main` at `6ae7380146`.
 
@@ -142,12 +142,21 @@ Measured with `reach_laws/upright_after_lean.rs`: a leaning tool makes cuts, sta
 
 The hits that still pass are older than this change: `main` passes them too.
 
+**The second review of `a945a78e3b`: tools that lean, law (d) alone and the chain of laws.** Its jobs have a depth, and they correct this file. Law (d) alone did free real hits that `main` holds there: 35 in 8000 jobs with leaning cuts and an upright rapid, and 247 in 6000 jobs where the rapid leans too. The laws that the app asks after it ((d6), (d7) and the second read of #1091) hold all of them, so no program posts with one.
+
+- An upright rapid beside a leaning cut is now the work of law (d) itself: the one top of `main` stays there (the rule above).
+- **For a rapid that leans, law (d7) owns the class.** Law (d) reads the axis of such a tool and the true top of the stock, and it can free a hit that `main` holds. This is on purpose: law (d7) reads the whole tool against the solid. `leaning_chain::a_rapid_in_metal_beside_a_leaning_cut_is_named` pins one job of each kind through the chain.
+- The hold at the tips of the earlier cuts (`Rest::tips_before` in `rapids_posed`) had no test in this crate. `leaning_bar::a_hit_that_only_the_tip_planes_hold_is_held` is one.
+- **Limit: the law holds a few clear upright rapids that `main` passes.** The review counts 174 of 30000 jobs, 154 of them with 0.06 mm of air or less, and at most 0.39 mm (a cone of 90 degrees). The same change finds 918 real hits that `main` passes.
+
 **The time of one rapid.** One rapid with little air over many passes of a taper needed more than 10 s. Two things took the time, and no answer changes with either:
 
 - The profile of a taper or of a form mill is split from its drawn outline, and each read of a height made that split again. `Lift` holds it, made one time.
 - A slope is searched for its lowest place over a point (`Cut::lowest_at`), also where the cut is higher than one that was read before. `Cut::over` finds that first, from the lowest tip in reach.
 
 Eight rapids over 1176 feeds of a ball taper need 25 s, and 100 s before (the slowest one 4.6 s, and 25 s before). `main` needs 0.06 s, because it reads each cut at its tip plane. The rest is the height search itself; #10385 has it.
+
+A ball finish with a low retract (9840 moves, a closed part of 41612 facets, 240 rapids at Z9.6 under a stock top of Z10) needs 37 s, and 174 s before. `main` needs 26 s. With the retract over the stock top it needs 8 s, and 22 s on `main`. The findings are the same before and now.
 
 Tried and dropped: to ask a smaller square only for the cuts that can be under the rapid in it. It gave 2 percent.
 

@@ -204,6 +204,23 @@ fn a_leaning_ball_is_held_in_the_metal_that_a_ball_left() {
     assert!(missed.is_empty(), "hits that pass: {missed:?}");
 }
 
+/// Real hits that only the tip planes of the earlier cuts hold (`Rest::tips_before`): the samples of a
+/// leaning rapid do not see the flank of the tool. Without that hold 46 of 274 hits on a block pass, and
+/// 6 of 277 on a bar.
+#[test]
+fn a_hit_that_only_the_tip_planes_hold_is_held() {
+    let mut missed = Vec::new();
+    for (bar, seed) in [(false, 18), (false, 115), (false, 120), (false, 524), (false, 570), (false, 573), (true, 367)] {
+        let j = job(bar, seed);
+        let (met, _) = depth(&j);
+        assert!(met > HIT, "{seed}: {met} mm of metal");
+        if !held(&j) {
+            missed.push((bar, seed));
+        }
+    }
+    assert!(missed.is_empty(), "hits that pass: {missed:?}");
+}
+
 /// One line for each job: seed, held or not, the depth that is met, the depth that is not reached.
 #[test]
 fn a_larger_set_is_written_when_asked() {
