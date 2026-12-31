@@ -13,8 +13,8 @@
 //! whose rate the machine does not state can be at any place while the others
 //! move, so each such place is read ([`turn_ways`]). A turn that cannot be
 //! read to its end is refused. Each way is read on the uncut field of the
-//! rotary law: nothing is cut before the first rapid. A turn that planes about
-//! the work prove clear needs no field ([`hull`], #10108).
+//! rotary law: nothing is cut before the first rapid. [`FirstTurnProof`] is the
+//! other reading: planes about the work that prove a turn clear (#10108).
 //!
 //! Provenance: the rapid of ISO 6983 (G00: the path between the ends is not
 //! stated by the standard, each axis can go at its own rate), and Rodrigues'
@@ -33,6 +33,7 @@ use super::RoundBar;
 #[path = "rotary_first_hull.rs"]
 mod hull;
 use hull::{halves, span, Hull};
+pub use hull::FirstTurnProof;
 
 /// The largest turn between two samples, degrees (the letters' law too).
 const TURN_STEP: f64 = 2.0;
@@ -178,7 +179,7 @@ struct Reach {
     ends: (f64, f64),
     atoms: Vec<Atom>,
     pilot: f64,
-    /// The planes about the work, where the cylinder alone does not do.
+    /// The planes about the work: a place in front of one is not looked up.
     hull: Option<Hull>,
     /// The way from the tip to the farthest point of the tool.
     far: f64,
@@ -260,13 +261,9 @@ impl Reach {
         Ok(())
     }
 
-    /// [`TurnWay::Within`]. A turn that is proven clear is done. In each other
-    /// one the parts are halved, the large ones first, until the tool cannot get
-    /// to the work in a part, or until one place stands for it.
+    /// [`TurnWay::Within`], the large parts first: each is halved until the tool
+    /// cannot get to the work in it, or until one place stands for it.
     fn within(&self, turn: &FirstTurn, times: &[Option<f64>; 3], found: &mut dyn FnMut(Point3, V3) -> bool) -> Result<(), Stop> {
-        if self.proven(turn, times, MOST_PLACES) {
-            return Ok(());
-        }
         let travel = self.travel(turn);
         let mut parts = std::collections::VecDeque::from([([0.0; 4], [1.0; 4])]);
         let mut places = 0usize;
@@ -309,14 +306,12 @@ pub struct FirstTurnLaw {
 
 impl FirstTurnLaw {
     /// Whether each way of `turn` stays outside the cylinder that holds all
-    /// the work, or in front of the planes about it: the cheap door before a
-    /// field is built.
+    /// the work: the cheap door before a field is built.
     /// `None`: this cannot be read.
     #[must_use]
     pub fn stays_out(turn: &FirstTurn, ways: &[TurnWay], ax: &RotaryAxis, stock: Stock<'_>, part: &[Triangle], cutter: &Cutter, law: &RotaryLaw) -> Option<bool> {
         let reach = Reach::new(ax, stock, part, cutter, law.step).filter(|_| readable(turn, ways))?;
-        let out = |reach: &Reach| ways.iter().all(|way| reach.read(turn, way, &mut |_, _| true).is_ok());
-        Some(out(&reach) || out(&reach.with_hull(stock, part)))
+        Some(ways.iter().all(|way| reach.read(turn, way, &mut |_, _| true).is_ok()))
     }
 
     /// The uncut field of the work.

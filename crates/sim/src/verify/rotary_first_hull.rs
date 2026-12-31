@@ -7,8 +7,8 @@
 //! planes. A piece of the tool that is in front of one plane is clear of all
 //! the metal, however the bar is shaped behind it.
 //!
-//! This gives a proof or nothing. It never says that a tool strikes, and a
-//! turn that it does not prove clear is read as before.
+//! This gives a proof or nothing. It never says that a tool strikes. A turn
+//! that it does not prove clear is for [`super::FirstTurnLaw`] to read.
 //!
 //! Provenance: the supporting plane of a convex set (textbook geometry: two
 //! convex bodies are apart when a plane is between them). Our own design.
@@ -16,7 +16,9 @@
 use crate::geometry::{Point3, Triangle};
 
 use super::super::rotary_geom::{add_s, cross, dot, p3, shapes, sub, unit, Shape, V3};
-use super::{FirstTurn, Reach, Stock};
+use super::super::probe::{Atom, Cutter, Prof};
+use super::super::rotary::RotaryAxis;
+use super::{FirstTurn, Reach, Stock, MOST_PLACES};
 
 /// The planes about the line of the work, and how far they lean along it.
 const ROUND: u32 = 36;
@@ -108,28 +110,61 @@ impl Reach {
     pub(super) fn apart(&self, tip: Point3, axis: V3) -> bool {
         self.hull.as_ref().is_some_and(|hull| shapes(&self.atoms, tip, axis, 0.0, self.pilot).iter().all(|(s, ..)| hull.clears(s, tip, 0.0, 0.0)))
     }
+}
 
-    /// Whether each place that `times` lets the axes be at is clear, with no
-    /// place left out: a part of the turn is halved until one plane for each
-    /// piece of the tool clears the whole part. `false`: not proven in `most`
-    /// parts.
-    pub(super) fn proven(&self, turn: &FirstTurn, times: &[Option<f64>; 3], most: usize) -> bool {
-        let Some(hull) = &self.hull else { return false };
-        let travel = self.travel(turn);
+/// The proof that a first turn is clear of the work, for each place that Z, A
+/// and B can be at while X and Y stand at the target. No rate and no order of
+/// the axes is asked.
+pub struct FirstTurnProof {
+    /// The tool with the spindle housing over it, and the planes.
+    pub(super) reach: Reach,
+}
+
+impl FirstTurnProof {
+    /// `housing` is the spindle housing that the machine states: where it
+    /// starts over the tip, its radius and its length. `None`: the work, the
+    /// tool or the housing cannot be read, so nothing is proven.
+    #[must_use]
+    pub fn new(ax: &RotaryAxis, stock: Stock<'_>, part: &[Triangle], cutter: &Cutter, housing: Option<(f64, f64, f64)>) -> Option<Self> {
+        let mut reach = Reach::new(ax, stock, part, cutter, 1.0)?.with_hull(stock, part);
+        if let Some((z0, r, len)) = housing {
+            let (z1, far) = (z0 + len, (z0 + len).hypot(r));
+            if !(far.is_finite() && z0 >= 0.0 && r >= 0.0 && len >= 0.0) {
+                return None;
+            }
+            reach.atoms.push(Atom { z0, z1, prof: Prof::Flat(r), cap: false, seat: false });
+            reach.far = reach.far.max(far);
+        }
+        Some(Self { reach })
+    }
+
+    /// Whether each place of `turn` is proven clear, with no place left out: a
+    /// part of the turn is halved until one plane for each piece of the tool
+    /// clears the whole part. `false`: not proven, and nothing is known.
+    #[must_use]
+    pub fn clears(&self, turn: &FirstTurn) -> bool {
+        self.clears_in(turn, MOST_PLACES)
+    }
+
+    /// [`Self::clears`] in not more than `most` parts.
+    pub(super) fn clears_in(&self, turn: &FirstTurn, most: usize) -> bool {
+        const ANY: [Option<f64>; 3] = [None; 3];
+        let (reach, travel) = (&self.reach, self.reach.travel(turn));
+        let Some(hull) = reach.hull.as_ref().filter(|_| turn.finite()) else { return false };
         let mut parts = vec![([0.0; 4], [1.0; 4])];
         for _ in 0..most {
             let Some((lo, hi)) = parts.pop() else { return true };
-            let (at, by) = span(times, &lo, &hi);
+            let (at, by) = span(&ANY, &lo, &hi);
             let (tip, axis) = turn.place(at);
             let rad = (by[1] * turn.joints[0]).abs().to_radians() + (by[2] * turn.joints[1]).abs().to_radians();
-            if shapes(&self.atoms, tip, axis, 0.0, self.pilot).iter().all(|(s, ..)| hull.clears(s, tip, by[0] * travel[0], rad)) {
+            if shapes(&reach.atoms, tip, axis, 0.0, reach.pilot).iter().all(|(s, ..)| hull.clears(s, tip, by[0] * travel[0], rad)) {
                 continue;
             }
             let moved = [0, 1, 2].map(|k| by[k] * travel[k]);
             if moved.iter().sum::<f64>() <= SMALLEST {
                 return false;
             }
-            parts.extend(halves(times, lo, hi, moved));
+            parts.extend(halves(&ANY, lo, hi, moved));
         }
         false
     }

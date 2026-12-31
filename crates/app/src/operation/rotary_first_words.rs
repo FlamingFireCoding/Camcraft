@@ -7,8 +7,23 @@
 use flecs_ecs::prelude::World;
 
 use crate::machine::Machine;
+use crate::verify::{FirstTurn, Unread};
 
-use super::rotary_first_law::NO_TURN;
+use super::rotary_first_law::{unstated, NO_TURN};
+
+/// Why a turn is not judged, against the work or a fixture, and what the user
+/// can do. Too many places come from a rate that is not stated: with each rate
+/// stated the ways are lines.
+pub(super) fn why_unread(machine: &Machine, turn: &FirstTurn, why: Unread) -> String {
+    const MANY: &str = "the turn has too many places to read";
+    match (why, unstated(machine, turn)) {
+        (Unread::NotKnown, _) => "its first pose, or the time that an axis needs, is not known".to_owned(),
+        (Unread::TooManyPlaces, none) if none.is_empty() => MANY.to_owned(),
+        (Unread::TooManyPlaces, rates) => {
+            format!("the machine states no rapid rate for {rates}, so each order of the axes is read, and {MANY}: state it in the machine file")
+        }
+    }
+}
 
 /// The A and B words that the post writes for `joints`: a table that states
 /// `table_rh` turns against the angle of the tool (`angleWord`).
