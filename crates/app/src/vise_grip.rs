@@ -16,18 +16,6 @@ pub(crate) fn around(c: f64, width: f64) -> Range {
     (c - 0.5 * width, c + 0.5 * width)
 }
 
-/// How far the faces `on` stand inside the jaws at `jaws`, on each side:
-/// positive when the jaw does not touch.
-pub(crate) fn gaps(jaws: Range, on: Range) -> (f64, f64) {
-    (on.0 - jaws.0, jaws.1 - on.1)
-}
-
-/// True when the jaws touch the stock at both faces: each gap is within
-/// `tol`.
-pub(crate) fn touches(g: (f64, f64), tol: f64) -> bool {
-    g.0.abs() <= tol && g.1.abs() <= tol
-}
-
 /// The upright frame at the world origin, turned by `q` quarters.
 fn quarter(q: u8) -> Plan {
     let s = std::f64::consts::FRAC_1_SQRT_2;
@@ -135,6 +123,61 @@ fn nothing(h: &Held) -> String {
     format!("nothing of {} stands between the jaws", h.words())
 }
 
+/// Less than this is the rounding of a sum, mm.
+pub(crate) const DUST: f64 = 1e-9;
+
+/// `to`, or `was` when only the rounding of a sum is between them.
+pub(crate) fn settled(to: Location, was: Location) -> Location {
+    let same = to.rot == was.rot && [to.pos.x - was.pos.x, to.pos.y - was.pos.y, to.pos.z - was.pos.z].iter().all(|d| d.abs() <= DUST);
+    if same { was } else { to }
+}
+
+/// How far beside the contact a jaw is asked about, mm: a face goes on there, and so does
+/// a round stock; from an edge the stock falls away.
+const BESIDE: f64 = 1.0;
+/// The tangent of a tenth of a degree: a face that leans less is flat at the jaw.
+const LEAN: f64 = 0.001_745;
+/// A round stock falls away by less than this part of that way.
+const ROUND: f64 = 0.3;
+
+/// Do both jaws of a vise on `plan`, between the heights `z` and as wide as `wide`, meet the
+/// stock `h` on a flat face, or on the line of a round one? A block that stands at an angle
+/// meets them with an edge on each side.
+///
+/// # Errors
+/// The exact stock cannot be read.
+pub(crate) fn on_faces(h: &Held, plan: &Plan, z: Range, wide: Range) -> Result<bool, String> {
+    let turned = Plan::through(plan.world(0.0, 0.0), plan.world(-1.0, 0.0)).unwrap_or(*plan);
+    let (beside, tol) = (BESIDE.max(2.0 * h.cell()), h.tol);
+    Ok(on_a_face(&h.outline(plan, z, wide)?, beside, tol) && on_a_face(&h.outline(&turned, z, (-wide.1, -wide.0))?, beside, tol))
+}
+
+/// `side`: the places along a jaw, and how far the stock reaches there.
+fn on_a_face(side: &[(f64, f64)], beside: f64, tol: f64) -> bool {
+    let most = side.iter().map(|s| s.1).fold(f64::NEG_INFINITY, f64::max);
+    let at: Vec<f64> = side.iter().filter(|s| most - s.1 <= tol).map(|s| s.0).collect();
+    let (Some(first), Some(last)) = (at.iter().copied().reduce(f64::min), at.iter().copied().reduce(f64::max)) else { return false };
+    // One run that touches all along, and does not lean: two edges with a hollow between them
+    // are none, and neither is the edge of a block at half a degree.
+    let mut from: Option<(f64, f64)> = None;
+    for s in side {
+        if most - s.1 > tol {
+            from = None;
+            continue;
+        }
+        let start = *from.get_or_insert(*s);
+        let long = s.0 - start.0;
+        if long >= beside && (s.1 - start.1).abs() <= LEAN * long {
+            return true;
+        }
+    }
+    let falls = |to: f64| {
+        let near = side.iter().filter(|s| (s.0 - to).abs() <= 0.5 * beside).min_by(|a, b| (a.0 - to).abs().total_cmp(&(b.0 - to).abs()));
+        near.is_some_and(|s| most - s.1 <= ROUND * beside)
+    };
+    falls(first - beside) && falls(last + beside)
+}
+
 /// The box that vise `p` turned by `q` quarters closes on, standing under
 /// the lowest face of `h` and centred on it along the jaws.
 ///
@@ -190,3 +233,7 @@ pub fn on_parallels(h: &Held, p: &ViseParams, pose: &Location, rails: Rails, abo
     closed.check()?;
     Ok((boxed((all.min.x, all.max.x), (all.min.y, all.max.y), (seat, all.max.z)), closed, at))
 }
+
+#[cfg(test)]
+#[path = "vise_grip_tests.rs"]
+mod tests;
