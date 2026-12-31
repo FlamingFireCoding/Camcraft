@@ -89,6 +89,22 @@ fn a_slanted_cut_through_the_side_gives_no_thin_metal() {
     }
 }
 
+/// Up to 60 degrees, a wedge between a wall and the side of the blank gets lines where it
+/// gets wider, and not only at its tip.
+#[test]
+fn a_wedge_at_a_large_angle_gets_lines_past_its_tip() {
+    for side in 0..4 {
+        for slant in [30.0, 45.0, 58.0, -30.0, -45.0, -58.0] {
+            let made = body(slanted(side, 0.0, slant, 30.0));
+            let (x, y) = at_side(side, 0.0, HALF);
+            let lines = made.dex.history.expect("record").thin(CELL);
+            // The places of the crossing are at most 0.02 mm from the tip.
+            let past = lines.iter().filter(|f| (0.03..1.0).contains(&(f.x - x).hypot(f.y - y))).count();
+            assert!(past > 0, "side {side}, {slant} degrees: no line past the tip");
+        }
+    }
+}
+
 /// Under 0.002 mm a skin is the rounding of two walls, at each angle.
 #[test]
 fn a_skin_that_is_only_rounding_gives_no_thin_metal() {

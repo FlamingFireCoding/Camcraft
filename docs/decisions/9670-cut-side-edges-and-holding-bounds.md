@@ -15,8 +15,7 @@
   After a turn that is no quarter turn, a rapid near thin metal is refused further out than 0.05 mm. For the thin post at Z 30, hops with 0.05 to 3 mm of clearance are refused, and 6 mm posts. For the tooth at X 75, 1.5 mm posts. The reason is the covering read of #9351: each column holds its block of 5 by 5 columns. A thick boss is refused at the same distances on `main` too. At a quarter turn, 0.05 mm of clearance posts.
 
 - **Known limits**:
-  - A straight wall and a round one, or two round ones, that are closer than a cell and do not cross get no line of metal. After a quarter turn the reads and the slopes still hold for them; after another turn only the columns do. Two straight walls get their line at each angle since #10215.
-  - A turn that is no quarter turn drops the exact record. Thin metal that is cut in a setup that such a turn entered gives no line for the next setup.
+  - Two walls that are closer than a cell, not parallel, and with no crossing near them get no line of metal. After a quarter turn the reads and the slopes still hold for them; after another turn only the columns do.
   - The search in Z ends after 50,000 steps, with a warning in the log.
   - A body that is made again from the program gets a new search of its sides: `setup_stock::incoming` and the setup sheet make one for each call. On a ball finish of 20,200 short sloped moves, that first search takes 17.6 s at X 90 and 1.6 s at X 180 in a release build. The next reads of the same body take 0.0 s and 0.2 s. A record of sides that outlives its body would remove this; it is not in this change.
 
