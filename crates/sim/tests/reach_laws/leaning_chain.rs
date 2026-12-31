@@ -10,7 +10,7 @@
 
 use super::sideways_rapids::rect;
 use camcraft_sim::cl::{Move, MoveKind, Toolpath};
-use camcraft_sim::geometry::{Point3, Triangle, cube};
+use camcraft_sim::geometry::{Point3, Triangle};
 use camcraft_sim::verify::{Cutter, Mode, StandingStock, ToolGeom, VerifyContext, Warning, leaning_stack_hits, leaning_stack_suspects, verify};
 
 type V = [f64; 3];
@@ -21,8 +21,8 @@ const HALF: f64 = 12.0;
 const TOP: f64 = 10.0;
 
 struct Job {
-    /// The boxes of the stock: the low and the high corner of each one.
-    stock: &'static [(V, V)],
+    /// The stock from Z0 up, in strips along Y: where each strip starts and ends in X, and its top.
+    stock: &'static [[f64; 3]],
     /// The tip angle of the tool, 0 for a flat end.
     point: f64,
     cut: (Way, V),
@@ -33,7 +33,7 @@ struct Job {
 
 /// A floor at Z6 and two rims, a cone of 90 degrees, and an upright rapid.
 const TRAY: Job = Job {
-    stock: &[([-12.0, -12.0, 0.0], [12.0, 12.0, 6.0]), ([9.5, -12.0, 0.0], [12.0, 12.0, 10.0]), ([-12.0, -12.0, 0.0], [-9.5, 12.0, 10.0])],
+    stock: &[[-12.0, -9.5, 10.0], [-9.5, 9.5, 6.0], [9.5, 12.0, 10.0]],
     point: 90.0,
     cut: (([10.2555, -12.9620, 7.1708], [12.8825, -3.8771, 5.3410]), [0.33384, 0.35355, 0.87381]),
     rapid: (([0.0, 8.99, 7.9252], [9.01, -9.3314, 7.9252]), [0.0, 0.0, 1.0]),
@@ -42,7 +42,7 @@ const TRAY: Job = Job {
 
 /// A step at X2, a flat end, and a rapid with the axis of the cut.
 const STEP: Job = Job {
-    stock: &[([-12.0, -12.0, 0.0], [12.0, 12.0, 5.0]), ([2.0, -12.0, 0.0], [12.0, 12.0, 10.0])],
+    stock: &[[-12.0, 2.0, 5.0], [2.0, 12.0, 10.0]],
     point: 0.0,
     cut: (([13.4512, 6.3471, 8.6759], [-10.9540, 6.7184, 8.6759]), [0.61992, 0.03763, 0.78376]),
     rapid: (([-3.3986, -12.0, 6.1313], [-3.3986, -12.0, 5.1313]), [0.61992, 0.03763, 0.78376]),
@@ -51,6 +51,39 @@ const STEP: Job = Job {
 
 fn dot(a: V, b: V) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// The strips as one closed mesh. The strips are not separate boxes: the law is not sure of the top of those.
+fn solid(strips: &[[f64; 3]]) -> Vec<Triangle> {
+    let p = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let mut out = Vec::new();
+    let mut quad = |a: Point3, b: Point3, c: Point3, d: Point3| out.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+    let top_of = |k: Option<usize>| k.and_then(|k| strips.get(k)).map_or(0.0, |s| s[2]);
+    for (k, &[x0, x1, top]) in strips.iter().enumerate() {
+        quad(p(x0, -HALF, top), p(x1, -HALF, top), p(x1, HALF, top), p(x0, HALF, top));
+        quad(p(x0, HALF, 0.0), p(x1, HALF, 0.0), p(x1, -HALF, 0.0), p(x0, -HALF, 0.0));
+        let (left, right) = (top_of(k.checked_sub(1)), top_of(Some(k + 1)));
+        if left < top {
+            quad(p(x0, HALF, left), p(x0, -HALF, left), p(x0, -HALF, top), p(x0, HALF, top));
+        }
+        if right < top {
+            quad(p(x1, -HALF, right), p(x1, HALF, right), p(x1, HALF, top), p(x1, -HALF, top));
+        }
+    }
+    for (k, &[x0, x1, top]) in strips.iter().enumerate() {
+        // The end of a strip has a corner where a lower strip beside it ends.
+        let mut ring = vec![(x0, 0.0), (x1, 0.0)];
+        ring.extend(Some(top_of(Some(k + 1))).filter(|&z| z > 0.0 && z < top).map(|z| (x1, z)));
+        ring.extend([(x1, top), (x0, top)]);
+        ring.extend(Some(top_of(k.checked_sub(1))).filter(|&z| z > 0.0 && z < top).map(|z| (x0, z)));
+        let mid = (0.5 * (x0 + x1), 0.5 * top);
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            out.push(Triangle::new(p(mid.0, -HALF, mid.1), p(a.0, -HALF, a.1), p(b.0, -HALF, b.1)));
+            out.push(Triangle::new(p(mid.0, HALF, mid.1), p(b.0, HALF, b.1), p(a.0, HALF, a.1)));
+        }
+    }
+    out
 }
 
 impl Job {
@@ -69,7 +102,7 @@ impl Job {
     /// The findings on the rapid: those of law (d) alone, and those of the laws as the app asks them.
     fn findings(&self) -> [Vec<Warning>; 2] {
         let p3 = |p: V| Point3::new(p[0], p[1], p[2]);
-        let facets: Vec<Triangle> = self.stock.iter().flat_map(|&(a, b)| cube(p3(a), p3(b)).facets.to_vec()).collect();
+        let facets: Vec<Triangle> = solid(self.stock);
         let stock = rect(HALF);
         let tool = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 60.0, shank_radius: R, shank_len: 1.0, holder_radius: R, holder_len: 1.0 };
         let cx = VerifyContext {
@@ -99,7 +132,7 @@ impl Job {
 #[test]
 fn a_rapid_in_metal_beside_a_leaning_cut_is_named() {
     for (name, job) in [("the tray", TRAY), ("the step", STEP)] {
-        let inside = |&(a, b): &(V, V)| (0..3).all(|i| a[i] < job.metal[i] && job.metal[i] < b[i]);
+        let inside = |&[x0, x1, top]: &[f64; 3]| x0 < job.metal[0] && job.metal[0] < x1 && job.metal[2] < top;
         assert!(job.stock.iter().any(inside), "{name}: the point is in the stock");
         assert!(job.meets(job.rapid.0, job.rapid.1), "{name}: the rapid goes through the point");
         assert!(!job.meets(job.cut.0, job.cut.1), "{name}: the cut left the point");
