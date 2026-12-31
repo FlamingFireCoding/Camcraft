@@ -85,3 +85,40 @@ fn a_sheet_and_an_open_mesh_in_the_bed_are_held() {
         assert!(right, "{case}: {holds:?}");
     }
 }
+
+/// Two bodies in one mesh. Each has the whole bed in it: no face is in the bed, and on each side of it
+/// there are two. Nothing is counted out of that, and the post says so. One body over the vise and
+/// one under it, on the same vertical line, are clear. So is an open sheet under the vise.
+#[test]
+fn bodies_in_each_other_round_the_bed_are_said() {
+    let wide = |z: (f64, f64), more: f64| box_of([450.0 - more, -200.0 - more, z.0], [750.0 + more, 200.0 + more, z.1]);
+    let sheet = Mesh::from_facets(wide((-80.0, -79.0), 0.0).facets.iter().filter(|t| [t.a, t.b, t.c].iter().all(|q| q.z < -79.5)).copied().collect::<Vec<_>>());
+    for (case, m, said) in [
+        ("two round the bed", joined(&[wide((-80.0, 7.0), 0.0), wide((-90.0, 9.0), 5.0)]), true),
+        ("one over and one under", joined(&[wide((30.0, 40.0), 0.0), wide((-90.0, -80.0), 5.0)]), false),
+        ("an open sheet under it", sheet, false),
+    ] {
+        let mut j = two_vises(CENTRED, at(600.0, 0.0, 0.0));
+        let name = j.file("Plate", m);
+        let found = j.found();
+        let warned = found.iter().any(|f| f.fixture == name && f.level == Level::Unchecked && f.what.contains("nothing checked"));
+        assert!(j.holds().is_empty() && warned == said, "{case}: {found:?}");
+    }
+}
+
+/// A plate from the floor down at a vise that leans: its sides are not upright to the last digit in
+/// the frame of the vise, and its depth is that of its face all the same.
+#[test]
+fn the_side_of_a_leaning_body_is_no_face() {
+    for (axis, deg) in [(0, 17.0_f64), (1, -23.0), (0, 31.7)] {
+        let lean = Location { pos: Point3::new(600.0, 0.0, 0.0), rot: quat_from_axis_angle(axis, deg.to_radians()) };
+        for (lo, hi, deep) in [([-150.0, -200.0, -3.0], [150.0, 200.0, 7.0], 3.0), ([-20.0, -20.0, -4.0], [20.0, 20.0, 5.0], 4.0)] {
+            let mut j = two_vises(CENTRED, lean);
+            let place = |q: Point3| transform_point(q, lean.pos, lean.rot);
+            let leaning = box_of(lo, hi).facets.iter().map(|t| Triangle::new(place(t.a), place(t.b), place(t.c))).collect::<Vec<_>>();
+            let name = j.file("Plate", Mesh::from_facets(leaning));
+            let holds = j.holds();
+            assert!(holds.len() == 1 && holds[0].what.contains(&words("the fixture", &name, deep)), "{axis} {deg} {deep}: {holds:?}");
+        }
+    }
+}

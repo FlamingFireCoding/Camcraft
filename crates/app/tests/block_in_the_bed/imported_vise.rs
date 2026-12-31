@@ -5,12 +5,13 @@ use super::*;
 
 /// The real shape of the second vise in its own frame: a body from Y-130 to `end`, with its top
 /// at `top`.
-pub(super) fn other_body(end: f64, top: f64) -> Mesh {
+fn other_body(end: f64, top: f64) -> Mesh {
     box_of([-62.5, -130.0, -69.0], [62.5, end, top])
 }
 
-/// A vise with an imported shape has no known bed. A piece in the old bed is held where it is in
-/// the real steel, and it posts where the real shape ends before it.
+/// A vise with an imported shape has no known bed. A piece whose shape is in the old bed is held
+/// where it is in the real steel, and it posts where the real shape ends before it. The sizes of the
+/// block are on the floor.
 #[test]
 fn the_old_bed_of_an_imported_vise_is_no_steel() {
     for plain in [true, false] {
@@ -18,7 +19,10 @@ fn the_old_bed_of_an_imported_vise_is_no_steel() {
             let case = format!("a plain fixture {plain}, the vise ends at Y{end}");
             let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
             // From Y12 to Y22, and 5 mm in the old bed.
-            let name = if plain { j.file("Stop", box_of([65.5, 12.0, -5.0], [85.5, 22.0, 2.0])) } else { j.block([20.0, 10.0, 7.0], at(75.5, 17.0, -5.0)) };
+            let name = if plain { j.file("Stop", box_of([65.5, 12.0, -5.0], [85.5, 22.0, 2.0])) } else { j.block([20.0, 10.0, 7.0], at(75.5, 17.0, 0.0)) };
+            if !plain {
+                j.import_over(&name, box_of([-10.0, -5.0, -5.0], [10.0, 5.0, 2.0]));
+            }
             let vise = j.vise.clone();
             j.import_over(&vise, other_body(end, 0.0));
             let noun = if plain { "fixture" } else { "block" };

@@ -32,7 +32,8 @@
 //!   any height it is noted, not held.
 //! - **A block or a bar in the bed, the screw housing or a jaw of a vise is held** (`bed`,
 //!   `housing`, `in_a_jaw`), in each vise: it cannot stand there on a machine (#9674, #10009,
-//!   #10034, #10057, #10061).
+//!   #10034, #10057, #10061). So is each other piece whose drawn shape is in the bed (`real_bed`,
+//!   #10164).
 //! - **An imported fixture says nothing about its seat**: a warning.
 //! - **Nothing moves by itself.** Each finding carries the steps that seat
 //!   the steel again; only `commands::SeatFixture` runs them.
@@ -83,6 +84,8 @@ mod mod_jaw;
 mod other;
 #[path = "seat_check_own.rs"]
 mod own;
+#[path = "seat_check_real_bed.rs"]
+mod real_bed;
 #[path = "seat_check_seen.rs"]
 mod seen;
 #[path = "seat_check_shims.rs"]

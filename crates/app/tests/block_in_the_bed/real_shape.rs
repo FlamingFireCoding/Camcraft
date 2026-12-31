@@ -1,11 +1,11 @@
 //! The bed of a vise is asked for the shape of a piece as it is drawn, not for its sizes
 //! (#10164): a block or parallels with an imported shape, a soft jaw, a step block, and a
-//! fixture that is a file from the start.
+//! fixture that is a file from the start. What the sizes hold stays held (`only_adds`).
 //! Provenance: our own fixtures over plain vise practice; the job is the one of the issue.
 
 use camcraft_app::accessory::Accessory;
 use camcraft_app::accessory::jaw::JawSpec;
-use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportFixture, ImportModel, InsertVise, SetStock, UpdateModel, VisePlacement};
+use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, History, ImportFixture, ImportModel, InsertVise, MoveFixture, SeatFixture, SetStock, UpdateModel, VisePlacement};
 use camcraft_app::drilling::{CycleChoice, Hole};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::{Mesh, Point3, Triangle, cube, quat_from_axis_angle, transform_point};
@@ -26,8 +26,8 @@ use super::{CENTRED, FIXED, Job};
 mod edges;
 #[path = "imported_vise.rs"]
 mod imported_vise;
-#[path = "one_place.rs"]
-mod one_place;
+#[path = "only_adds.rs"]
+mod only_adds;
 
 const LOW: f64 = 8.0;
 const TOP: f64 = 23.0;
@@ -265,48 +265,6 @@ fn a_fixture_from_a_file_is_read_by_its_own_shape() {
         let (vise, text) = (j.vise.clone(), words("the fixture", &name, deep.unwrap_or_default()));
         j.answers(&vise, AWAY, deep.map(|_| text.as_str()), case);
     }
-}
-
-/// The old size is in the bed, and the shape that is drawn stands on the floor: no hold. Undo
-/// brings the old shape and its hold back.
-#[test]
-fn the_old_size_in_the_bed_is_no_steel() {
-    let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
-    let name = j.block([20.0, 10.0, 7.0], at(75.5, 17.0, -5.0));
-    let text = words("the block", &name, 5.0);
-    assert!(j.holds().len() == 1 && j.holds()[0].what.contains(&text), "{:?}", j.holds());
-    j.import_over(&name, box_of([-10.0, -5.0, 5.0], [10.0, 5.0, 12.0]));
-    assert!(j.holds().is_empty(), "{:?}", j.holds());
-    assert!(j.h.undo(&j.world));
-    assert!(j.holds().len() == 1 && j.holds()[0].what.contains(&text), "{:?}", j.holds());
-    j.h.redo(&j.world);
-    let vise = j.vise.clone();
-    j.answers(&vise, AWAY, None, "the shape on the floor");
-}
-
-/// The hold of the old sizes goes away only where the real shape is in no other steel: here it is
-/// clear of the bed and 5 mm in the jaw. The jaw face is at Y22, and the jaw is 20 high.
-#[test]
-fn a_shape_that_left_the_bed_for_a_jaw_stays_held() {
-    for (y, held) in [(27.0, true), (22.0, false)] {
-        let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
-        let name = j.block([20.0, 10.0, 7.0], at(75.5, 0.0, -5.0));
-        j.import_over(&name, box_of([-10.0, y - 10.0, 5.0], [10.0, y, 12.0]));
-        let (vise, text) = (j.vise.clone(), format!("the block '{name}' stands 5.000 mm in a jaw"));
-        j.answers(&vise, AWAY, held.then_some(text.as_str()), &format!("the shape ends at Y{y}"));
-    }
-}
-
-/// The old size is in the jaw and the real shape is in the bed. The box rule and the bed rule both
-/// see it, and the hold says it one time.
-#[test]
-fn a_piece_in_the_bed_is_named_one_time() {
-    let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
-    let name = j.block([20.0, 20.0, 20.0], at(75.5, 23.0, 0.0));
-    j.import_over(&name, box_of([-10.0, -15.0, -5.0], [10.0, -5.0, 2.0]));
-    let holds = j.holds();
-    assert!(holds.len() == 1 && holds[0].what.contains(&words("the block", &name, 5.0)), "{holds:?}");
-    assert_eq!(holds[0].what.matches("in the bed of the vise").count(), 1, "{holds:?}");
 }
 
 /// The dangerous job from its file, through MCP and through the command line: no file is
