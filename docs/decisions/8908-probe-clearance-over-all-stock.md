@@ -99,7 +99,7 @@ before it. #9963 gave the first case another order.
 | Fanuc, Doosan DNM | `G91 G28 Z0`, across at that height, then `G43 H.. Z<start>` | `G43 H.. Z<start>` where the tool is, then across |
 | Mazak, Mach4 | `G91 G28 Z0`, across at that height, then down to the start | down to the start where the tool is, then across |
 | LinuxCNC, Tormach PathPilot | `G53 G0 Z0`, across at that height, then down to the start | `G53 G0 Z0`, down to the start where the tool is, then across |
-| Siemens 840D | down to the start where the tool is, then across | the same |
+| Siemens 840D | refused: it has no lift to a safe Z of the machine (#10000) | down to the start where the tool is, then across |
 | Haas | `G53 G0 Z0.`, across at that height, then down to the start | the same |
 | Haas on a machine that states no safe retract (LinuxCNC 3-axis) | `G91 G28 Z0`, across at that height, then down to the start | down to the start where the tool is, then across |
 
@@ -112,8 +112,7 @@ each case where a probe is raised:
 - **Needed.** The law of the first rapid does not know the order of the post. It refuses a
   start under the stock beside the block on every post and at every work offset, also after
   #9963. So without the raise no post gives the program. And the height does carry the tool
-  across in the right column of the table, and on Siemens 840D in both: there a lower start
-  is a rapid through the stock.
+  across in the right column of the table: there a lower start is a rapid through the stock.
 - **Right.** At a new work offset the whole way after the lift is one line over the touch:
   down to the start, and from there the guarded search to the touch. A higher start moves
   only the point on that line where the rapid ends and the guarded move begins, so the

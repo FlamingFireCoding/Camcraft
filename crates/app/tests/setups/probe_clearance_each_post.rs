@@ -1,8 +1,9 @@
 //! #8908: the height that each post states for the setup probe. The path starts
 //! over all the stock of its setup, and none of the eight posts that write this probe
 //! states a lower Z before the touch. At a new work offset they go across at the lift
-//! height and then down (#9963; not Siemens 840D). In the work offset of the setup
-//! before it they go down to that height and then across at it (not Haas, where the
+//! height and then down (#9963). Siemens 840D has no lift to a safe Z of the machine, so
+//! it refuses a new work offset inside one program (#10000). In the work offset of the
+//! setup before it they go down to that height and then across at it (not Haas, where the
 //! machine states its safe retract, or where there is no machine).
 //! Gate map: covers app::operation::job, app::rest::standing_stock and app::posting.
 //! Provenance: our own blocks, our own numbers.
@@ -61,6 +62,14 @@ fn approach(world: &World, post: &str) -> Vec<String> {
     code.map(|l| l.split(' ').filter(|w| !(w.starts_with('N') && w[1..].chars().all(|c| c.is_ascii_digit()))).collect::<Vec<_>>().join(" ")).collect()
 }
 
+/// The posts that write the probe at a new work offset inside one program. Siemens 840D
+/// refuses it, because it has no lift to a safe Z of the machine (#10000).
+fn at_a_new_offset(world: &World) -> Vec<&'static str> {
+    let why = post_with(world, "Siemens 840D").expect_err("no lift to a safe Z");
+    assert!(why.contains("no lift to a machine safe Z"), "{why}");
+    EACH_POST.into_iter().filter(|post| *post != "Siemens 840D").collect()
+}
+
 /// Each Z that the lines state in the work offset: a line that goes to a position
 /// of the machine (`G53`, `G28`, `G30`) is the lift to the top, and is left out.
 fn stated_z(lines: &[String]) -> Vec<f64> {
@@ -87,15 +96,17 @@ fn with_room_the_probe_goes_over_the_stock_beside_its_way() {
 fn no_post_states_a_height_under_the_start_of_the_path() {
     let (world, mut h) = beside_a_high_side(30.0, false);
     let mut bad = Vec::new();
-    for (post, same) in EACH_POST.map(|post| (post, false)).into_iter().chain(EACH_POST.map(|post| (post, true))) {
-        if same && post == EACH_POST[0] {
+    for same in [false, true] {
+        if same {
             in_the_same_offset(&world, &mut h);
         }
         assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
-        let way = approach(&world, post);
-        let zs = stated_z(&way);
-        if zs.is_empty() || zs.iter().any(|z| *z != 341.0) {
-            bad.push(format!("{post}, same offset {same}: {zs:?} in {way:?}"));
+        for post in if same { EACH_POST.to_vec() } else { at_a_new_offset(&world) } {
+            let way = approach(&world, post);
+            let zs = stated_z(&way);
+            if zs.is_empty() || zs.iter().any(|z| *z != 341.0) {
+                bad.push(format!("{post}, same offset {same}: {zs:?} in {way:?}"));
+            }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -106,22 +117,22 @@ fn in_the_same_offset(world: &World, h: &mut History) {
     h.execute(world, SetSetupWorkOffset::new(world, "Setup2", Some(0)).expect("G54"));
 }
 
-/// What brings the probe across, and at which height. At a new work offset seven posts are
-/// at the lift height when they go across, and then go down over the touch (#9963). In the
+/// What brings the probe across, and at which height. At a new work offset the posts that
+/// write it are at the lift height when they go across, and then go down over the touch (#9963). In the
 /// same offset seven posts go down where the tool is, and then across at that height, over
 /// the side of 316. So the height that they state first has to be over that side.
 #[test]
 fn a_probe_in_the_same_offset_goes_down_before_it_goes_across() {
     let (world, mut h) = beside_a_high_side(30.0, false);
-    let down_first = |world: &World| -> Vec<&str> {
+    let down_first = |world: &World, posts: &[&'static str]| -> Vec<&str> {
         let first = |way: &[String], axis: char| way.iter().position(|l| !stated_z(std::slice::from_ref(l)).is_empty() && axis == 'Z' || axis == 'X' && l.contains(" X-20")).expect("the axis");
-        EACH_POST.into_iter().filter(|post| { let way = approach(world, post); first(&way, 'Z') < first(&way, 'X') }).collect()
+        posts.iter().copied().filter(|post| { let way = approach(world, post); first(&way, 'Z') < first(&way, 'X') }).collect()
     };
     assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
-    assert_eq!(down_first(&world), ["Siemens 840D"], "G55 after G54");
+    assert!(down_first(&world, &at_a_new_offset(&world)).is_empty(), "G55 after G54");
     in_the_same_offset(&world, &mut h);
     assert_eq!(path_of(&world, &mut h), Ok((290.0, 341.0)));
-    assert_eq!(down_first(&world), EACH_POST[..7], "G54 after G54");
+    assert_eq!(down_first(&world, &EACH_POST), EACH_POST[..7], "G54 after G54");
     assert_eq!(posted_first(&world), ["G00 G43 H01 Z341.", "G00 X-20. Y0. Z341."]);
 }
 
