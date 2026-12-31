@@ -100,13 +100,14 @@ pub fn gap_of(machine: Option<&Machine>) -> Option<HousingGap> {
 /// without (part of) the spindle housing - their setup has workholding
 /// steel, and its machine states no body, only the nose, or no machine
 /// is mounted. One clause per machine, the ops in program order. Where one
-/// of the ops leans, the line names the way up too (#10026).
+/// of the ops leaves with the head tilted, the line names the way up too (#10026).
 #[must_use]
 pub fn housing_not_judged(world: &World) -> Option<String> {
     let gaps = housing_gaps(world);
     let leans = |name: &String| {
-        let path = model::find_by_name(world, name).and_then(|e| model::toolpath_of(world, &e));
-        path.is_some_and(|cache| crate::fixture_table_head::leans(&cache.path))
+        let e = model::find_by_name(world, name)?;
+        let op = model::operation_of(world, &e)?;
+        model::with_toolpath(world, &e, |cache| crate::operation::reads_way_up(world, &op, &cache.path))
     };
     let lines: Vec<String> = [HousingGap::Body, HousingGap::Head]
         .into_iter()
@@ -116,7 +117,7 @@ pub fn housing_not_judged(world: &World) -> Option<String> {
                 .filter(|(g, _, _)| *g == kind)
                 .map(|(_, label, names)| format!("{label} ({})", names.join(", ")))
                 .collect();
-            let tilted = gaps.iter().any(|(g, _, names)| *g == kind && names.iter().any(leans));
+            let tilted = gaps.iter().any(|(g, _, names)| *g == kind && names.iter().any(|name| leans(name) == Some(true)));
             let way_up = if tilted { kind.way_up() } else { "" };
             (!clauses.is_empty()).then(|| format!("{}: {} - {}{way_up}", kind.line(), clauses.join("; "), kind.judged()))
         })

@@ -359,10 +359,14 @@ the shank and the holder were checked. CamCraft never assumes a housing
 size. The verification report and the NC simulation both give this line.
 It is a "not judged" line, not a pass.
 
-With a tilted operation in the list, the verification report adds that a Z
-retract with the head tilted is also read without the spindle nose against the
-part and the stock. The tool, the shank and the holder are read on that way up.
-The post is not held for a nose whose size the machine does not state.
+Where a tilting head keeps its angle at the end of an operation in the list,
+the verification report adds that a Z retract with the head tilted is also read
+without the spindle nose against the part and the stock. It does not add this
+on a machine whose table makes the whole tilt. The tool, the shank and the
+holder are read on that way up. The post is not held for a nose whose size the
+machine does not state. The line is a part of the fixture check: a setup with
+no workholding, on a machine whose table size is not known, does not get it,
+and the nose is not read there either.
 
 **Fix.** State the spindle body diameter and length on the machine's head
 (`body_diameter` and `body_length` in the `.mch` file), or mount a machine
@@ -376,9 +380,10 @@ spindle nose (`body_nose_only: true`). The fixture check judged the tool,
 the shank, the holder and the nose, but not the wider spindle head above
 the nose. The Tormach PCNC 770 and PCNC 1100 files give this line: Tormach
 publishes their nose size, but not the full shape of the head. It is a
-"not judged" line, not a pass. With a tilted operation in the list, the
-verification report adds that a Z retract with the head tilted is also read
-without that head against the part and the stock.
+"not judged" line, not a pass. Where a tilting head keeps its angle at the end
+of an operation in the list, the verification report adds that a Z retract with
+the head tilted is also read without the head above the nose against the part
+and the stock.
 
 **Fix.** Check the clearance between the spindle head and tall workholding
 at the machine. If you know the shape of your head, state a body that

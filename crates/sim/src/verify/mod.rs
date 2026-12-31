@@ -280,6 +280,7 @@ mod rapid_stack_lean_cuts;
 mod rapid_stack_lean_sweep;
 mod rapid_stack_lean_turn;
 mod rapids_posed;
+mod rapids_posed_bar; mod posed_cuts;
 mod rapids_radial;
 // #9289: the true circle of a round stock.
 mod round_stock;

@@ -107,10 +107,11 @@ fn nose_goes_through(tip: P, b_deg: f64) -> bool {
 
 #[test]
 fn a_nose_that_goes_up_through_the_block_holds_the_post() {
-    for (b_deg, clear) in [(160.0, 15.0), (160.0, 40.0), (170.0, 25.0), (170.0, 60.0)] {
+    // Each clearance is over the block, so the first rapids are clear (#9727).
+    for (b_deg, clear) in [(165.0, 65.0), (165.0, 80.0), (170.0, 65.0), (170.0, 100.0)] {
         // With no stated nose the job posts as before: only the nose is in the way.
         let nc = slot(b_deg, clear, true).assert_posts("Fanuc");
-        assert!(nose_goes_through(last_posted(&nc), b_deg), "fixture: B{b_deg} clearance {clear}");
+        assert!(nose_goes_through(last_posted(&nc), b_deg), "fixture: B{b_deg} clearance {clear}: {:?}", last_posted(&nc));
 
         let mut job = slot(b_deg, clear, false);
         let found = job.found();
@@ -123,9 +124,9 @@ fn a_nose_that_goes_up_through_the_block_holds_the_post() {
 
 #[test]
 fn a_clearance_that_takes_the_nose_out_posts() {
-    let bare = slot(160.0, 60.0, true).assert_posts("Fanuc");
+    let bare = slot(160.0, 65.0, true).assert_posts("Fanuc");
     assert!(!nose_goes_through(last_posted(&bare), 160.0), "fixture: the nose is clear");
-    assert_eq!(slot(160.0, 60.0, false).assert_posts("Fanuc"), bare, "the program does not change");
+    assert_eq!(slot(160.0, 65.0, false).assert_posts("Fanuc"), bare, "the program does not change");
 }
 
 /// The coverage line of `verify`.
@@ -147,6 +148,65 @@ fn a_way_up_that_is_read_without_the_nose_is_named() {
     assert!(upright.contains("spindle housing not checked") && !upright.contains("Z retract"), "{upright}");
 }
 
+/// Takes the size of the spindle nose out of a machine file.
+fn strip_nose(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            o.remove("body_diameter");
+            o.remove("body_length");
+            o.values_mut().for_each(strip_nose);
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip_nose),
+        _ => {}
+    }
+}
+
+/// Where the table makes the whole tilt the head stands upright, so no such way up is named. A head beside a table is named.
+#[test]
+fn a_table_that_makes_the_whole_tilt_has_no_way_up_with_the_head_tilted() {
+    for (letters, tilted) in [("AB", false), ("B", false), ("A", true)] {
+        let line = not_judged(&mut on_table_with(&format!("nose_{letters}"), letters, strip_nose));
+        assert!(line.contains("spindle housing not checked against the workholding"), "fixture: {letters}: {line}");
+        assert_eq!(line.contains("Z retract with the head tilted"), tilted, "{letters}: {line}");
+    }
+}
+
+/// The slot of `a_clearance_that_takes_the_nose_out_posts`, with an upright slot ahead that a folder cuts two times, `apart` mm along X.
+fn beside_a_folder(apart: f64, bare: bool) -> Job {
+    let mut job = slot(160.0, 65.0, bare);
+    job.c.ok("delete_operation", json!({ "name": "P1" }));
+    let at = |z: f64| json!({ "reference": "fixed", "offset": z });
+    let params = json!({
+        "a": [-15.0, -36.0], "b": [-15.0, 36.0], "width": 11.0, "stepdown": 2.0,
+        "top_z": at(60.0), "bottom_z": at(58.0), "clearance_z": at(80.0), "retract_z": at(70.0)
+    });
+    job.c.ok("add_operation", json!({ "kind": "slot", "tool": "T10", "name": "W", "source": "stock", "params": params }));
+    let params = json!({
+        "tilt": { "basis_version": 1, "a_deg": 0.0, "b_deg": 160.0, "origin": [30.0, 0.0, 0.0] },
+        "a": [-40.0, 0.0], "b": [40.0, 0.0], "width": 11.0, "stepdown": 2.0,
+        "top_z": at(0.0), "bottom_z": at(-2.0), "clearance_z": at(65.0), "retract_z": at(65.0)
+    });
+    job.c.ok("add_operation", json!({ "kind": "slot", "tool": "T10", "name": "P1", "source": "stock", "params": params }));
+    job.c.ok("create_pattern_folder", json!({ "pattern": { "type": "linear", "dir": [1.0, 0.0], "count": 2, "spacing": apart }, "members": ["W"] }));
+    for name in ["W", "P1"] {
+        job.c.ok("generate", json!({ "name": name }));
+    }
+    job
+}
+
+/// Two places of a folder on one block show no second block, for the nose and for the tool. At 70 mm the second place is past the end of
+/// the block, so a second block stands there, over the tool.
+#[test]
+fn a_folder_on_one_block_puts_no_second_block_over_the_way_up() {
+    for bare in [false, true] {
+        let mut one = beside_a_folder(25.0, bare);
+        assert_eq!(one.found(), Vec::new(), "one block, no stated nose: {bare}");
+        one.assert_posts("Fanuc");
+        let found = beside_a_folder(70.0, bare).found();
+        assert!(found.len() == 1 && found[0].0.contains("P1") && found[0].1.contains("goes through the stock that stands"), "{bare}: {found:?}");
+    }
+}
+
 /// The slot at B160 with its clearance out of the block, and a clamp that only the far
 /// end of the nose comes to: at the end of the holder's own rise it is not there yet.
 #[test]
@@ -154,7 +214,8 @@ fn a_high_clamp_that_only_the_end_of_the_nose_meets_holds_the_post() {
     let clamp = |x: f64, bare: bool| {
         let mut job = slot_in("stock", 160.0, 62.0, bare);
         let stl = job.dir.join("clamp.stl");
-        write_box(&stl, [x, -10.0, 75.0], [x + 20.0, 10.0, 95.0]);
+        // Its top is under the clearance, for the upright tool of the first rapids (#9727).
+        write_box(&stl, [x, -10.0, 40.0], [x + 20.0, 10.0, 60.0]);
         job.c.ok("import_model", json!({ "path": stl.display().to_string() }));
         job.c.ok("add_fixture", json!({ "model": "clamp" }));
         job.c.ok("generate", json!({ "name": "P1" }));
