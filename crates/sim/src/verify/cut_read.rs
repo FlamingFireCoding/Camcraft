@@ -3,7 +3,7 @@
 //! the stock, [`super::sliced_stock`] (#9590) past it.
 //!
 //! **The law.** A cut leaves the stock at a point as high as its cutter stands
-//! there: the tip of the cut plus [`Cutter::lift_at`] of the distance to its
+//! there: the tip of the cut plus [`Lift::lift_at`] of the distance to its
 //! centre line. A flat end leaves its tip plane, a ball or the round corner of
 //! a bull nose leaves more toward the rim.
 //!
@@ -39,7 +39,7 @@
 //! inequality on the distances to two segments); no vendor material consulted.
 
 use super::laws::dist2_seg;
-use super::probe::Cutter;
+use super::probe::Lift;
 use super::rest::{Cut, Rest};
 
 use crate::geo2d::Point2;
@@ -54,7 +54,7 @@ pub(super) const LEVEL: f64 = 1e-6;
 #[derive(Clone, Copy)]
 pub(super) struct CutRead<'r> {
     pub(super) cuts: &'r [Cut],
-    pub(super) cutter: &'r Cutter,
+    pub(super) cutter: &'r Lift,
     /// The radius of the cutter, without slack.
     pub(super) radius: f64,
     /// How much wider (mm) than the cutter a cut is at each height of its
@@ -106,6 +106,9 @@ impl<'r> CutRead<'r> {
             if d2.is_nan() || d2 > reach2 {
                 return false;
             }
+            if c.over(p, self.radius, (d2.sqrt() - self.wider).min(self.radius), self.cutter, tip + LEVEL) {
+                return false;
+            }
             let z = self.left(c, p, 0.0, d2.sqrt());
             z <= tip + LEVEL && rest.opened(c, p, z, 0).is_some_and(|z| z <= tip + LEVEL)
         })
@@ -151,7 +154,7 @@ impl<'r> CutRead<'r> {
             let d2 = dist2_seg(at.p, c.a, c.b);
             let lift = self.cutter.lift_at(d2.sqrt() - at.hd - self.wider);
             let low = c.leaves(c.z_within(at.p, at.hd).0, lift);
-            let asked = if c.z_max() <= at.min_tip + LEVEL { low.max(c.z_max()) } else { low };
+            let asked = if !c.sure { c.z_max() } else if c.z_max() <= at.min_tip + LEVEL { low.max(c.z_max()) } else { low };
             if best.is_some_and(|b| asked <= b) || !(self.over_all(c, at, d2) || self.along(c, at, beside, d2)) {
                 continue;
             }

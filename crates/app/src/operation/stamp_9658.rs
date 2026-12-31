@@ -6,7 +6,9 @@
 //! A flat end mill is no exception: a rapid straight down is now read over its
 //! whole disc and not at its samples alone, so a thin rib or an edge between two
 //! of them can hold a program that had a clean verdict. That holds for an undercut
-//! too: no cut clears stock in its law, but its rapids get the same read. Rotary/radial/
+//! too: no cut clears stock in its law, but its rapids get the same read. `lean-top` is
+//! for an upright rapid beside the cut of a leaning tool: a reading before it took the
+//! true top of a lying bar there and could pass metal. Rotary/radial/
 //! lathe modes, own-law operations, and operations entirely at or above the
 //! stock top keep their stamp. A round that lies is higher than its mesh, so
 //! `stamp_9335` has its own word for it.
@@ -55,7 +57,7 @@ pub(in crate::operation) fn write(
     h: &mut std::hash::DefaultHasher,
 ) {
     if !skip_salt() && applies(world, setup, src, params) {
-        h.write(b"cut-column-and-dive-disc-9658");
+        h.write(b"cut-column-dive-disc-and-lean-top-9658");
     }
 }
 

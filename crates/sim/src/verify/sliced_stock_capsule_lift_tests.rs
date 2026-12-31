@@ -60,7 +60,7 @@ fn hold(moves: Vec<Move>, outline: &Region, cutter: Cutter) -> bool {
     let rest = crate::verify::rest::Rest::new(&path, &cx, 0.01, &[]);
     let stock = SlicedStock::of(&cx).expect("the block has no exact outline");
     let (a, b) = (Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y));
-    stock.uncut_in_capsule(&rest, &cutter, a, b, (m.from.z, f64::INFINITY, 2.99), last)
+    stock.uncut_in_capsule(&rest, rest.cutter(), a, b, (m.from.z, f64::INFINITY, 2.99), last)
 }
 
 /// The peak stands on the line of the rapid, or to its left or its right.

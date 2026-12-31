@@ -82,7 +82,7 @@ pub(super) struct Rest<'c, 'a> {
     /// The top of the raw stock over a point ([`super::raw_top`]).
     pub(super) raw: super::raw_top::RawTop,
     /// The active cutter profile for lowering cut columns (#9658).
-    cutter: super::Cutter,
+    cutter: super::probe::Lift,
     /// How high that cutter stands over its tip at its rim.
     pub(super) max_lift: f64,
     /// For each move: the height of its cut on a slope is known ([`Cut::sure`]).
@@ -138,7 +138,7 @@ impl<'c, 'a> Rest<'c, 'a> {
             failed_slice: Cell::new(None),
             law_failed: Cell::new(false),
             max_lift: cutter.lift_at(cx.tool.radius),
-            cutter,
+            cutter: super::probe::Lift::of(cutter),
             upright,
         }
     }
@@ -176,7 +176,7 @@ impl<'c, 'a> Rest<'c, 'a> {
     }
 
     /// The cutter whose profile the cuts left (#9658).
-    pub(super) fn cutter(&self) -> &super::Cutter { &self.cutter }
+    pub(super) fn cutter(&self) -> &super::probe::Lift { &self.cutter }
     /// The cutting chords, deepest plane first.
     pub(super) fn cut(&self) -> &[Cut] {
         &self.cut
@@ -303,7 +303,7 @@ impl<'c, 'a> Rest<'c, 'a> {
                 break;
             }
             if c.move_idx < upto
-                && let Some(z) = self.left(c, q).filter(|z| *z < best)
+                && let Some(z) = self.left(c, q, best).filter(|z| *z < best)
                 && let Some(z) = self.opened(c, q, z, from)
             {
                 best = best.min(z);
@@ -332,7 +332,7 @@ impl<'c, 'a> Rest<'c, 'a> {
         let mut acc = before;
         for c in partial.unwrap_or_default() {
             let c = self.known(c);
-            if let Some(z) = self.left(&c, q).filter(|z| *z < acc)
+            if let Some(z) = self.left(&c, q, acc).filter(|z| *z < acc)
                 && let Some(z) = self.opened(&c, q, z, 0)
             {
                 acc = acc.min(z);
@@ -354,7 +354,7 @@ impl<'c, 'a> Rest<'c, 'a> {
     pub(super) fn surface_steps(&self, q: Point2) -> Steps {
         let from = self.island_threshold(q);
         let mut hits: Vec<(usize, f64, &Cut)> =
-            self.open_cuts(q, from).filter_map(|c| self.left(c, q).map(|z| (c.move_idx, z, c))).collect();
+            self.open_cuts(q, from).filter_map(|c| self.left(c, q, self.cx.stock_top_z).map(|z| (c.move_idx, z, c))).collect();
         if hits.is_empty() {
             return Steps { steps: Vec::new(), top: self.cx.stock_top_z };
         }
@@ -380,20 +380,21 @@ impl<'c, 'a> Rest<'c, 'a> {
 
     pub(super) fn near_capsule(&self, a: Point2, b: Point2, d: f64) -> Vec<usize> { self.index.near_capsule(a, b, d) }
 
-    /// How high `c` leaves the stock at `q` when it reaches `q`, the part not asked.
-    fn left(&self, c: &Cut, q: Point2) -> Option<f64> {
-        c.left_at(q, self.cx.tool.radius, &self.cutter)
+    /// How high `c` leaves the stock at `q` when it reaches `q`, the part not asked. What
+    /// is over `under` for certain reads as no end ([`Cut::left_at`]).
+    fn left(&self, c: &Cut, q: Point2, under: f64) -> Option<f64> {
+        c.left_at(q, self.cx.tool.radius, &self.cutter, under)
     }
 
     /// The height to which `c` cleared the column of `q`: it reaches `q`, and the
     /// part leaves the column open there ([`Self::opened`]).
     pub(super) fn clears_at(&self, c: &Cut, q: Point2) -> Option<f64> {
-        self.opened(c, q, self.left(c, q)?, 0)
+        self.opened(c, q, self.left(c, q, f64::INFINITY)?, 0)
     }
 
     /// [`Self::clears_at`] with the tip of a slope at its high end, and no cut under
     /// the plane `from` ([`Self::island_threshold`]).
     pub(super) fn clears_high(&self, c: &Cut, q: Point2, from: usize) -> Option<f64> {
-        self.opened(c, q, self.left(&Cut { za: c.z_max(), zb: c.z_max(), ..*c }, q)?, from)
+        self.opened(c, q, self.left(&Cut { za: c.z_max(), zb: c.z_max(), ..*c }, q, f64::INFINITY)?, from)
     }
 }

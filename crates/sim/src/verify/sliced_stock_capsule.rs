@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 use super::super::cut_read::{Beside, CutRead, Over};
 use super::super::laws::dist2_seg;
-use super::super::probe::Cutter;
+use super::super::probe::Lift;
 use super::super::rapids_capsule::{
     IslandView, STOP_EVERY, Wall, clear_of_island, max_squares, piece_near, walls_near,
 };
@@ -80,7 +80,7 @@ fn leaf_has_candidate_metal(
     tris: &[ClippedTri],
     near_tris: &[usize],
     rest: &Rest,
-    cutter: &Cutter,
+    cutter: &Lift,
     (a, b): (Point2, Point2),
     (low, d2_max): (f64, f64),
     (p, half): (Point2, f64),
@@ -122,7 +122,7 @@ impl SlicedStock<'_> {
     pub(in crate::verify) fn uncut_in_capsule(
         &self,
         rest: &Rest,
-        cutter: &Cutter,
+        cutter: &Lift,
         a: Point2,
         b: Point2,
         (low, below, d): (f64, f64, f64),
@@ -319,7 +319,7 @@ impl SlicedStock<'_> {
     /// rise above `low + lift(min_rho) + GRAZE`.
     fn clipped_in_capsule(
         &self,
-        cutter: &Cutter,
+        cutter: &Lift,
         a: Point2,
         b: Point2,
         (low, below, d): (f64, f64, f64),

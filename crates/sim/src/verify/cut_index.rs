@@ -115,7 +115,7 @@ impl Cut {
     /// the height at the place next to `q`. Each place of the tool within `r` of `q` took the
     /// stock there down to its own height. So each place that is tried gives a true bound,
     /// and the search needs no proof. It is for a point: it is no bound for a square.
-    pub(super) fn lowest_at(&self, q: Point2, r: f64, wider: f64, cutter: &super::Cutter, near: f64) -> f64 {
+    pub(super) fn lowest_at(&self, q: Point2, r: f64, wider: f64, cutter: &super::probe::Lift, near: f64) -> f64 {
         let (dx, dy, dz) = (self.b.x - self.a.x, self.b.y - self.a.y, self.zb - self.za);
         let len2 = dx * dx + dy * dy;
         if !self.sure || dz == 0.0 || !(dz.is_finite() && len2.is_finite() && len2 > 0.0) {
@@ -137,14 +137,26 @@ impl Cut {
         near.min(z(lo)).min(z(hi))
     }
 
-    /// How high this chord leaves the stock at `q`, when `q` is within `r` of it.
-    pub(super) fn left_at(&self, q: Point2, r: f64, cutter: &super::Cutter) -> Option<f64> {
+    /// Whether the cut leaves the stock at `q`, `rho` from its centre line, over `under` for
+    /// certain. The lift never falls toward the rim, so no place of the cutter within `r` of `q`
+    /// is lower there than the lowest tip in reach with the lift at `rho`.
+    pub(super) fn over(&self, q: Point2, r: f64, rho: f64, cutter: &super::probe::Lift, under: f64) -> bool {
+        self.z_within(q, r).0 + cutter.lift_at(rho) > under + 1e-6
+    }
+
+    /// How high this chord leaves the stock at `q`, when `q` is within `r` of it. A height
+    /// that is over `under` for certain decides nothing for the caller and is not worked out.
+    pub(super) fn left_at(&self, q: Point2, r: f64, cutter: &super::probe::Lift, under: f64) -> Option<f64> {
         let r2 = (r + 1e-9) * (r + 1e-9);
         let d2 = dist2_seg(q, self.a, self.b);
         if d2 > r2 {
             return None;
         }
-        let near = self.leaves(self.z_at(q), cutter.lift_at(d2.sqrt().min(r)));
+        let rho = d2.sqrt().min(r);
+        if self.over(q, r, rho, cutter, under) {
+            return Some(f64::INFINITY);
+        }
+        let near = self.leaves(self.z_at(q), cutter.lift_at(rho));
         Some(self.lowest_at(q, r, 0.0, cutter, near))
     }
 }

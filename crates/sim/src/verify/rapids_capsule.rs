@@ -44,7 +44,7 @@ use std::rc::Rc;
 
 use super::cut_read::{Beside, CutRead, Over};
 use super::laws::{dist2_seg, dist2_segs};
-use super::probe::Cutter;
+use super::probe::Lift;
 use super::rest::Rest;
 use super::round_bar::RoundBar;
 use super::slice_index::IndexedSlice;
@@ -87,6 +87,8 @@ pub(super) type Islands = HashMap<u64, Option<IslandView>>;
 pub(super) enum Ground {
     /// The outline of the stock, up to the raw top over each point ([`Rest::raw_top`]).
     Outline,
+    /// The outline of the stock, up to the one top of the context.
+    OneTop,
     /// A round bar, up to its own height over each point (#9421).
     Bar(RoundBar),
 }
@@ -95,7 +97,7 @@ impl Ground {
     /// The box around the stock, seen from +Z.
     fn bounds(&self, outline: &Region) -> Option<(Point2, Point2)> {
         match self {
-            Self::Outline => outline.bounds(),
+            Self::Outline | Self::OneTop => outline.bounds(),
             Self::Bar(bar) => Some(bar.shadow()),
         }
     }
@@ -104,6 +106,7 @@ impl Ground {
     fn top_at(&self, rest: &Rest, p: Point2) -> Option<f64> {
         match self {
             Self::Outline => rest.in_stock(p).then(|| rest.raw_top(p)),
+            Self::OneTop => rest.in_stock(p).then_some(rest.cx().stock_top_z),
             Self::Bar(bar) => bar.top_at(p),
         }
     }
@@ -115,7 +118,7 @@ impl Ground {
 /// `low + cutter.lift_at(dist(q, a..b))`.
 pub(super) fn uncut_in_capsule(
     rest: &Rest,
-    cutter: &Cutter,
+    cutter: &Lift,
     ground: Ground,
     (a, b): (Point2, Point2),
     low: f64,
@@ -182,7 +185,7 @@ pub(super) fn uncut_in_capsule(
     let cap_box = (Point2::new(x0, y0), Point2::new(x1, y1));
     let mut islands: Islands = HashMap::new();
     let walls = match ground {
-        Ground::Outline => stock_walls(stock_region, a, b, d, Point2::new(root_cx, root_cy), root_half * std::f64::consts::SQRT_2),
+        Ground::Outline | Ground::OneTop => stock_walls(stock_region, a, b, d, Point2::new(root_cx, root_cy), root_half * std::f64::consts::SQRT_2),
         Ground::Bar(_) => Some(Vec::new()),
     };
     let Some(walls) = walls else {
@@ -216,6 +219,7 @@ pub(super) fn uncut_in_capsule(
         let high = match ground {
             // No wall of the stock comes into the square: it is all stock or all air.
             Ground::Outline => (top.is_some() || !walls.is_empty()).then(|| rest.raw_near(p, hd)),
+            Ground::OneTop => (top.is_some() || !walls.is_empty()).then_some(cx.stock_top_z),
             Ground::Bar(bar) => bar.top_near(p, hd),
         };
         let Some(high) = high else {

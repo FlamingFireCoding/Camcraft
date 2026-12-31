@@ -8,7 +8,7 @@
 //! whose centre an earlier cut cleared can still land its far side on
 //! uncut stock. Each sample is judged at the height the tool's own
 //! tip stands at its radius - the tip plane plus the ball's, bull
-//! corner's or point's rise there ([`Cutter::lift_at`]), so a ball
+//! corner's or point's rise there ([`super::Cutter::lift_at`]), so a ball
 //! diving beside a wall whose rim is lifted clear of it is air (the
 //! judged cutter: square when the context names no tip, which can
 //! only over-report).
@@ -78,13 +78,17 @@
 //! A column that no cut lowered, a cutter with no lift in the band, a rapid that
 //! leans and one near the cut of a tool that leans keep the reading above.
 //!
+//! The column reads the cut of a tool that leaned as an upright one. On the side away from
+//! the lean that is too low, and the one flat top of the context covers a part of that error.
+//! So near a cut whose shape is not known a rapid keeps that top ([`Ground::OneTop`]), unless it
+//! leans itself: then law (d7) reads the whole tool against the solid.
+//!
 //! The outline is joined from slices, and the widest line of a stock that leans
 //! or lies can be between two of them (#9360). Where the outline has no stock,
 //! a sample is read against the metal of the facets ([`super::sliced_stock`]).
 use super::cut_read::LEVEL;
 use super::laws::xy;
 use super::midpose;
-use super::probe::Cutter;
 use super::rapids_capsule::{Ground, uncut_in_capsule};
 use super::rapids_posed::{self, PartIndex};
 use super::rapids_posed_bar;
@@ -131,7 +135,6 @@ pub(super) fn rapids_in_stock(
     path: &Toolpath,
     cx: &VerifyContext,
     rest: &Rest,
-    cutter: &Cutter,
     warns: &mut Vec<Warning>,
 ) {
     if cx.mode == Mode::Radial {
@@ -139,6 +142,7 @@ pub(super) fn rapids_in_stock(
         return;
     }
     if !matches!(cx.mode, Mode::Revolve | Mode::Rotary) {
+        let cutter = rest.cutter();
         let poses = midpose::poses(path);
         let mut part = PartIndex::new();
         let round = RoundStock::of(cx);
@@ -161,14 +165,21 @@ pub(super) fn rapids_in_stock(
             let (a, b) = (xy(&m.from), xy(&m.to));
             let pose = poses.get(i).copied().unwrap_or((m.axis, m.axis));
             let leans = rapids_posed::leaning(pose);
-            // The second reading of a sample is for an upright rapid over cuts whose shape is known.
-            let known = OnceCell::new();
-            let known = || {
-                *known.get_or_init(|| {
+            // Whether the shape of each cut near the rapid is known.
+            let shapes = OnceCell::new();
+            let shapes = || {
+                *shapes.get_or_init(|| {
                     let near = rest.near_capsule(a, b, cx.tool.radius);
-                    !leans && near.iter().filter_map(|&k| rest.cut().get(k)).all(|c| c.sure || c.move_idx >= i)
+                    near.iter().filter_map(|&k| rest.cut().get(k)).all(|c| c.sure || c.move_idx >= i)
                 })
             };
+            // The second reading of a sample is for an upright rapid over such cuts.
+            let known = || !leans && shapes();
+            // The raw stock over a point: its true top only where each cut near the rapid is known.
+            let stays = rapids_posed::leaning((pose.0, pose.0)) && rapids_posed::leaning((pose.1, pose.1));
+            let true_top = || stays || shapes();
+            let raw_top = |q: Point2| if true_top() { rest.raw_top(q) } else { cx.stock_top_z };
+            let ground = || if true_top() { Ground::Outline } else { Ground::OneTop };
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             // #904: the footprint gives a coarse model's excess back.
             let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
@@ -178,7 +189,7 @@ pub(super) fn rapids_in_stock(
             };
             // Metal at `q` over the tip height `tip` and under `below`, less the cuts before this move.
             let meets = |q: Point2, tip: f64, below: f64, tol: f64| {
-                let read = if in_stock(q) { tip < rest.surface_under(q, i, rest.raw_top(q)) - tol } else { past(q, i, tip, below) };
+                let read = if in_stock(q) { tip < rest.surface_under(q, i, raw_top(q)) - tol } else { past(q, i, tip, below) };
                 read || in_bar(q, tip, i)
             };
             // The sample `q` about `c`, with the radius `rho` that its lift is read at (module doc).
@@ -187,7 +198,7 @@ pub(super) fn rapids_in_stock(
                     return false;
                 }
                 let own = (q.x - c.x).hypot(q.y - c.y).min(d);
-                let top = bar.and_then(|b| b.top_at(q)).unwrap_or_else(|| rest.raw_top(q));
+                let top = bar.and_then(|b| b.top_at(q)).unwrap_or_else(|| raw_top(q));
                 if cutter.lift_at(own) <= cutter.lift_at(rho) || rest.surface_under(q, i, top) >= top || !known() {
                     return true;
                 }
@@ -219,7 +230,7 @@ pub(super) fn rapids_in_stock(
                 // with the tolerance in Z of the samples. That read is of an upright tool.
                 let bad = down
                     && (samples(a).any(|s| hit(a, s, m.to.z, m.from.z, cx.z_tol))
-                        || (!leans && uncut_in_capsule(rest, cutter, Ground::Outline, (a, a), m.to.z + cx.z_tol, d, i))
+                        || (!leans && uncut_in_capsule(rest, cutter, ground(), (a, a), m.to.z + cx.z_tol, d, i))
                         || (!leans && bar.is_some_and(|round| uncut_in_capsule(rest, cutter, Ground::Bar(round), (a, a), m.to.z + cx.z_tol, d, i)))
                         || (!crate::stop::cut_short()
                             && sliced
@@ -258,7 +269,7 @@ pub(super) fn rapids_in_stock(
                     })
                 });
             let bad = marched
-                || (!above && uncut_in_capsule(rest, cutter, Ground::Outline, (a, b), low, d, i))
+                || (!above && uncut_in_capsule(rest, cutter, ground(), (a, b), low, d, i))
                 // #9421: the metal of a lying bar over its mesh and beside the outline.
                 || (!above && bar.is_some_and(|round| uncut_in_capsule(rest, cutter, Ground::Bar(round), (a, b), low + cx.z_tol, d, i)))
                 || (!above

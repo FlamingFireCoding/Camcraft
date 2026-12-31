@@ -82,9 +82,16 @@ impl Rest<'_, '_> {
     /// ball on a slope the part stands over the tip plane and under the ball. Where
     /// the part stands over `z`, the reading before #9658 stays: a slope cleared
     /// the column down to its high end when the part is open there.
+    ///
+    /// A cut whose shape is not known ([`Cut::sure`]) has no such height, so the section at
+    /// its high end decides alone, and no cut under the plane `from` counts, as before #9658.
     pub(super) fn opened(&self, c: &Cut, q: Point2, z: f64, from: usize) -> Option<f64> {
         let Some(f) = self.cx().model else { return Some(z) };
         let high = c.z_max();
+        if !c.sure {
+            let over_part = from == 0 || self.plane_under(high).is_some_and(|(k, _)| k >= from);
+            return (over_part && !self.island_holds(f, high, q, c.move_idx)).then_some(z.max(high));
+        }
         if self.open_at(f, q, z, from) {
             Some(z)
         } else {

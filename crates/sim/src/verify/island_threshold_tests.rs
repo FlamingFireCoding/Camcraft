@@ -183,3 +183,23 @@ fn a_cut_under_walls_with_no_lids_clears_nothing_over_them() {
         }
     }
 }
+
+/// #9658: a ball 1 mm under the top of a block, with its flank over it. The cut of an upright ball cleared the
+/// stock on the block. The height of a cut that leaned is not known, so the section at its plane decides.
+#[test]
+fn a_cut_of_unknown_shape_clears_no_stock_over_the_part_beside_it() {
+    let block = cube(Point3::new(0.0, 0.0, 0.0), Point3::new(20.0, 20.0, 5.0)).facets.to_vec();
+    let ring = [(-20.0, -20.0), (40.0, -20.0), (40.0, 40.0), (-20.0, 40.0)].map(|(x, y)| Point2::new(x, y));
+    let region = Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region");
+    let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 5.0, shank_radius: 3.0, shank_len: 20.0, holder_radius: 15.0, holder_len: 30.0 };
+    let cutter = Some(crate::verify::Cutter { corner_r: 3.0, ..crate::verify::Cutter::flat(&tool) });
+    let cx = VerifyContext { region: &region, model: Some(&block), tool: &tool, cutter, mode: Mode::Envelope, stock_top_z: 9.0, ..Default::default() };
+    let left = |axis: Option<[f64; 3]>| {
+        let feed = Move { axis, ..Move::new(MoveKind::Feed, Point3::new(-2.0, 0.0, 4.0), Point3::new(-2.0, 20.0, 4.0), Some(500.0)) };
+        let path = Toolpath { moves: vec![feed], ..Toolpath::default() };
+        Rest::new(&path, &cx, 0.01, &[]).surface_before(Point2::new(0.9, 10.0), 1)
+    };
+    let ball = 4.0 + 3.0 - (9.0_f64 - 2.9 * 2.9).sqrt();
+    assert!((left(None) - ball).abs() < 1e-9, "upright: {} is not {ball}", left(None));
+    assert_eq!(left(Some([0.0, 0.1, 0.995])), 9.0, "it leaned");
+}

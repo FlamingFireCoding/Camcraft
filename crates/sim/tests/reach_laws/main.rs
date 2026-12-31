@@ -39,4 +39,5 @@ mod thin_stock;
 mod tilt_tolerance;
 mod vertical_rapid_part;
 mod vertical_rapids;
+mod upright_after_lean;
 mod wide_reach;

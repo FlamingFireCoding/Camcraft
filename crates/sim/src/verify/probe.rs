@@ -18,6 +18,9 @@ mod probe_atom;
 #[path = "probe_outline.rs"]
 mod probe_outline;
 pub use probe_outline::Outline;
+#[path = "probe_lift.rs"]
+mod lift;
+pub(super) use lift::Lift;
 use crate::tools::{Tool, ToolGeom, ToolKind};
 
 /// The tool assembly: the cutting atom (radius, corner, point cone)
@@ -220,33 +223,7 @@ impl Cutter {
     /// tool, reads 0 - the tip plane, which can only over-report.
     #[must_use]
     pub fn lift_at(&self, rho: f64) -> f64 {
-        if !(rho.is_finite() && rho > 0.0) {
-            return 0.0;
-        }
-        if self.outline.is_some() {
-            return probe_outline::rise_to(&self.atoms(), rho).unwrap_or(0.0);
-        }
-        let Some(a) = self.atoms().into_iter().next() else { return 0.0 };
-        if let Some((pr, _)) = self.read_pilot() {
-            return if rho <= pr { 0.0 } else { a.z1 };
-        }
-        let s = match a.prof {
-            Prof::Flat(_) => 0.0,
-            Prof::Bull { flat, cr } => {
-                let e = rho - flat;
-                if e <= 0.0 { 0.0 } else if e >= cr { a.z1 } else { cr - (cr * cr - e * e).max(0.0).sqrt() }
-            }
-            Prof::Cone { k, .. } => rho / k,
-            // A dovetail's bottom is flat; a ball rises as a sphere.
-            Prof::Dove { .. } => 0.0,
-            Prof::Zone { rc, sc, rad } => {
-                let e = rho - rc;
-                if e <= 0.0 { 0.0 } else if e >= rad { sc } else { sc - (rad * rad - e * e).max(0.0).sqrt() }
-            }
-            Prof::Ball(r) => if rho >= r { r } else { r - (r * r - rho * rho).max(0.0).sqrt() },
-            Prof::Frus { r0, k } => if k > 0.0 { (rho - r0) / k } else { 0.0 },
-        };
-        if s.is_finite() { s.clamp(0.0, a.z1.max(0.0)) } else { 0.0 }
+        lift::rise(self, &self.atoms(), rho)
     }
 
     /// The atoms bottom-up, heights above the tip. Empty when the

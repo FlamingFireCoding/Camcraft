@@ -3,20 +3,20 @@
 //! Provenance: our own numbers on the profiles of our own cutters.
 
 use super::*;
-use crate::verify::ToolGeom;
+use crate::verify::{Cutter, ToolGeom};
 
 const R: f64 = 3.0;
 /// The rapid along X at Y0, and the radius it is read at: one tolerance under its own.
 const D: f64 = R - 0.01;
 
-fn cutters() -> [(&'static str, Cutter); 4] {
+fn cutters() -> [(&'static str, Lift); 4] {
     let g = ToolGeom { radius: R, nose_radius: 0.0, flute_len: 20.0, shank_radius: R, shank_len: 20.0, holder_radius: R, holder_len: 20.0 };
     let flat = Cutter::flat(&g);
     [
-        ("flat", flat),
-        ("bull", Cutter { corner_r: 1.0, ..flat }),
-        ("ball", Cutter { corner_r: R, ..flat }),
-        ("point", Cutter { tip_angle: 118.0, ..flat }),
+        ("flat", Lift::of(flat)),
+        ("bull", Lift::of(Cutter { corner_r: 1.0, ..flat })),
+        ("ball", Lift::of(Cutter { corner_r: R, ..flat })),
+        ("point", Lift::of(Cutter { tip_angle: 118.0, ..flat })),
     ]
 }
 
@@ -25,7 +25,7 @@ fn at(x: f64, y: f64) -> Point2 {
 }
 
 /// The square of half side `half` about `p` under the rapid `a -> b` with its tip at `low`.
-fn over(cutter: &Cutter, (a, b): (Point2, Point2), p: Point2, half: f64, low: f64) -> Over {
+fn over(cutter: &Lift, (a, b): (Point2, Point2), p: Point2, half: f64, low: f64) -> Over {
     let hd = half * std::f64::consts::SQRT_2;
     let min_rho = (dist2_seg(p, a, b).sqrt() - hd).max(0.0);
     Over { p, hd, low, min_tip: low + cutter.lift_at(min_rho), slack: 0.01 }
@@ -106,7 +106,7 @@ fn a_column_with_a_round_reads_the_farthest_point_of_it() {
     let rest = Rest::new(&path, &cx, 0.01, &[]);
     let cut = [Cut::flat(at(-9.0, 0.0), at(9.0, 0.0), 1.0, 0)];
     let round = 0.25;
-    let column = |cutter: &Cutter, y: f64| {
+    let column = |cutter: &Lift, y: f64| {
         let read = CutRead { cuts: &cut, cutter, radius: R, wider: 0.0 };
         read.column(&rest, cut.iter(), (at(0.0, y), round), 9.0, (R - round) * (R - round), 0)
     };
@@ -117,4 +117,29 @@ fn a_column_with_a_round_reads_the_farthest_point_of_it() {
         }
         assert_eq!(column(cutter, 2.8), 9.0, "{name}: the cut does not hold the round");
     }
+}
+
+/// The slope search is left out where [`Cut::over`] says that the cut is over a height. So the cut
+/// is not lower than that there, also not where another place of the slope is the lowest.
+#[test]
+fn a_cut_that_is_over_a_height_for_certain_is_over_it() {
+    let mut seen = [0_usize; 2];
+    for (name, cutter) in &cutters() {
+        for (za, zb) in [(0.0, 0.0), (3.0, 0.0), (0.0, 7.5)] {
+            for sure in [true, false] {
+                let cut = Cut { sure, ..Cut::sloped(at(-4.0, 1.0), at(5.0, -2.0), za, zb, 0) };
+                for (ix, iy) in (-40..=40).flat_map(|x| (-30..=30).map(move |y| (x, y))) {
+                    let q = at(f64::from(ix) * 0.193, f64::from(iy) * 0.171);
+                    let Some(left) = cut.left_at(q, R, cutter, f64::INFINITY) else { continue };
+                    let rho = dist2_seg(q, cut.a, cut.b).sqrt().min(R);
+                    for under in [-0.5, 0.0, 0.7, 2.0, 5.0, left - 1e-3, left, left + 1e-3] {
+                        let over = cut.over(q, R, rho, cutter, under);
+                        seen[usize::from(over)] += 1;
+                        assert!(!over || left > under, "{name} {za} {zb}: {left} at {q:?} is not over {under}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen[0] > 1000 && seen[1] > 1000, "both answers occur: {seen:?}");
 }

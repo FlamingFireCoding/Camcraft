@@ -191,13 +191,12 @@ fn evicted_sections_are_sliced_again_and_no_finding_moves() {
         moves.push(Move::new(MoveKind::Rapid, a, b, None));
     }
     let path = Toolpath { moves, ..Toolpath::default() };
-    let cutter = super::Cutter::judged(cx.tool, cx.cutter);
     let run = |budget: usize| {
         let rest = Rest::new(&path, &cx, cx.gouge_tol, &[]).with_island_budget(budget);
         let mut w = Vec::new();
         section::tangency(&path, &cx, &rest, 0.0, cx.gouge_tol, &mut w);
         band_reach_counted(&path, &cx, &rest, cx.gouge_tol, &mut w);
-        super::rapids::rapids_in_stock(&path, &cx, &rest, &cutter, &mut w);
+        super::rapids::rapids_in_stock(&path, &cx, &rest, &mut w);
         (w, rest.sliced(), rest.island_evictions())
     };
     let (whole, once, none) = run(usize::MAX);

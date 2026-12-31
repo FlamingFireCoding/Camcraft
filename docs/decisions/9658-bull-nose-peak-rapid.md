@@ -80,7 +80,7 @@
 
 A lying bar: `main` now has a capsule read of its own for the metal of a bar (#9421). It stays beside the read of the outline, and a rapid straight down gets it too. The read of the outline and the march take the true height of the bar. The law for a leaning rapid (`rapids_posed_bar`) read an earlier cut of a ball at its tip plane, which is the fault of #9658. It reads the height that the cutter left there now.
 
-**Stamps.** The word `cut-column-and-dive-disc-9658` is new against `main`, so each cache that `main` saved under the stock top is stale one time, and it did not change. An undercut is in it now: no cut clears stock in that law, but its rapids straight down get the read of the whole disc. A bar that lies is higher than its mesh, so its own word (`stamp_9335.rs`) is a new one too.
+**Stamps.** The word `cut-column-dive-disc-and-lean-top-9658` is new against `main`, so each cache that `main` saved under the stock top is stale one time. It changed with the review of `a945a78e3b`: a verdict of that head can be wrong for an upright rapid beside a leaning cut. An undercut is in it now: no cut clears stock in that law, but its rapids straight down get the read of the whole disc. A bar that lies is higher than its mesh, so its own word (`stamp_9335.rs`) is a new one too.
 
 **Measured** with `crates/sim/tests/reach_laws/edge_field.rs`: rapids and dives in line with edges, crests, walls and rims, or with their rim there. Its judge is plane geometry and has no code of the laws. A hit is more than 0.05 mm of metal, clear is more than 0.05 mm of air. The three trees ran the same seeds: 0 to 59, 1000 to 1299, 20000 to 20499 and 30000 to 30499, the last two not used before. `main` is `9bc86e1250`, the head before is `60483476c9`.
 
@@ -123,6 +123,34 @@ The one clear job (seed 695) has between 0.002 and 0.02 mm of metal, and the law
 - Dropped: "not known holds" with a longer list of exceptions. Each edge would need its own.
 - Dropped: to take the highest facet of an open mesh with no question. A wall with no lid has metal beside it that no facet covers.
 
+**The review of `a945a78e3b`: an upright rapid beside the cut of a leaning tool.** The column reads the cut of a leaning tool as the cut of an upright one. On the side away from the lean that is too low: the metal is still there. On a lying bar and under a sloped top, `main` read one flat top, and that covered a part of the error. The true top of the stock (`Rest::raw_top`) took the cover away, and rapids that `main` held went through metal.
+
+- **The rule** (decision of the lead on #9739): where a cut whose shape is not known is near, the one top of `main` stays, unless the rapid itself leans. A rapid is free only where the surface is known. The price is that clear rapids of a lying bar stay held, about as on `main`.
+- It is in three places: the march (`rapids.rs`, `true_top`), the capsule read of the bar (`Ground::OneTop`), and the question to the part (`Rest::opened`: the section at the high end of the cut decides alone, and no plane under the threshold counts).
+- Tried and dropped: the rule in the march only, as the review proposed it. On the bar it still freed 4 real hits of 2902 (0.32 to 0.72 mm deep), at almost the same price (1646 clear rapids held, and 1649 now).
+
+Measured with `reach_laws/upright_after_lean.rs`: a leaning tool makes cuts, stands up, and an upright rapid follows. The generator and the judge are a rebuild from the text of the review, not its own files. A hit is more than 0.05 mm of metal, with the tool 0.05 mm narrower; clear is more than 0.03 mm of air. `main` is `fe1a30ec9e`.
+
+| Set | Jobs | Hits | Hits that pass: `main` / `a945a78e3b` / **now** | Hits that `main` holds, pass: `a945a78e3b` / **now** | Clear | Clear, held: `main` / `a945a78e3b` / **now** | Clear, `main` passes, held: `a945a78e3b` / **now** |
+|---|---|---|---|---|---|---|---|
+| lying bar | 6000 | 2902 | 60 / 158 / **48** | 107 / **0** | 2560 | 1548 / 925 / **1649** | 50 / **101** |
+| block | 1800 | 897 | 49 / 40 / **40** | 0 / **0** | 776 | 223 / 236 / **236** | 13 / **13** |
+| sloped top | 3000 | 1471 | 27 / 60 / **23** | 37 / **0** | 1283 | 974 / 352 / **1030** | 28 / **57** |
+| lying bar, over a part | 2000 | 959 | 51 / 66 / **49** | 15 / **0** | 843 | 405 / 294 / **421** | 10 / **16** |
+| block, over a part | 2000 | 981 | 78 / 77 / **77** | 0 / **0** | 873 | 225 / 234 / **234** | 9 / **9** |
+| sloped top, over a part | 1000 | 473 | 18 / 21 / **18** | 3 / **0** | 446 | 265 / 104 / **274** | 7 / **10** |
+
+The hits that still pass are older than this change: `main` passes them too.
+
+**The time of one rapid.** One rapid with little air over many passes of a taper needed more than 10 s. Two things took the time, and no answer changes with either:
+
+- The profile of a taper or of a form mill is split from its drawn outline, and each read of a height made that split again. `Lift` holds it, made one time.
+- A slope is searched for its lowest place over a point (`Cut::lowest_at`), also where the cut is higher than one that was read before. `Cut::over` finds that first, from the lowest tip in reach.
+
+Eight rapids over 1176 feeds of a ball taper need 25 s, and 100 s before (the slowest one 4.6 s, and 25 s before). `main` needs 0.06 s, because it reads each cut at its tip plane. The rest is the height search itself, and it stays as a cost.
+
+Tried and dropped: to ask a smaller square only for the cuts that can be under the rapid in it. It gave 2 percent.
+
 **The reported program and #8946.** `main` now gives a held 2D program out with its links over the clearance plane, when that posts. The reported Circular program is such a one: the plan crosses at Z 7.2, under the peak at Z 8, and is held. Alone it now posts with the links at Z 20 and the same cuts. `bull_nose_peak_retract_rapid_is_refused_and_controls_post` reads the plan in a pattern folder, where no link is lifted, and also pins the lifted program. The control programs must not be lifted, so that a wrong refusal cannot hide behind the lift.
 
 **Considered and dropped.**
@@ -134,7 +162,9 @@ The one clear job (seed 695) has between 0.002 and 0.02 mm of metal, and the law
 **Limits.**
 
 - A slanted rapid is read at its lower end over its whole length, as on `main`.
-- An upright rapid over the cuts of a leaning tool: the shape of such a cut is not known to the column, so it is read as the cut of an upright tool with its tip at the high end. A ball that leans is lower than that, so the reading is too high and can hold a clear rapid. In 1500 jobs with a ball on a block (554 hits, 876 clear) it holds 14 clear rapids that `main` passes, frees no hit that `main` holds, and holds 12 hits that `main` passes. A follow-up can give a leaning ball its true lowest point.
+- An upright rapid beside the cuts of a leaning tool: the shape of such a cut is not known to the column. It is read as the cut of an upright tool with its tip at the high end, which can be too low on one side and too high on the other. So the one top of `main` stays there, and most clear rapids of a lying bar are held (the table above). A follow-up can give such a cut its true surface.
+- The shank and the holder law reads a column that a cut opened as clear up to the sky, also over the flutes. `opened` opens more columns beside a slope than `main`, so that law can name fewer moves (2580 for 2593 in the example of the review; the program stays refused). The follow-up is #ISSUE.
+- A level rapid back over its own shallow slot of a ball or a bull nose can be held with some tenths of a millimetre of air. The follow-up is #ISSUE.
 - The flank of a leaning tool in a stock that is no bar is not read; only its axis is. `main` has the same.
 - Beside a cut on a slope a square of the plan is read at the nearest place of the cut, so its height errs high. The point in its middle is read at the lowest place, and that decides.
 - A cut that passes under a separate slab clears the stock on the slab, when the section at the height of the cut is open there. `main` has the same, seen with a flat end.
