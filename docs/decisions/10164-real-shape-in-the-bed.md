@@ -32,7 +32,7 @@ reads the facets of a piece as it is drawn.
   not brought in here. So one job is still not seen: the drawn soft jaw is clear of the bed of a next
   vise, and its place against the jaw is not.
 - **A vise with an imported shape has no known bed.** A piece whose drawn shape is in the bed of the
-  old sizes is held only where the two real shapes share more than 0.02 mm of steel, by the mesh test
+  old sizes is held only where the two real shapes share steel, about 0.02 mm or more, by the mesh test
   of the post gate (`fixture_clash`). The text gives no depth, because the depth in the old bed is
   not true.
 - **Steel in an imported vise that is said, and not held**: a soft jaw, which belongs in the vise
@@ -44,7 +44,23 @@ reads the facets of a piece as it is drawn.
 **Why.** On the machine the piece stands on the floor, higher than it is drawn. The checks then
 read the cutter against steel in the wrong place, and the program posts.
 
-**The readings.** NUMBERS
+**The readings.** 10,000 random jobs with one to three vises, each one through the post,
+on part 1 of #9983 and on this rule. A judge in another language, with no code of ours, reads the
+drawn facets by separating axes.
+
+| | |
+|---|---|
+| Refused by part 1, and posted here | 0 |
+| A finding of part 1 that is gone, or changed by a letter | 0 |
+| Posted on both, with another program | 0 |
+| Posted by part 1, and refused here | 3,214 |
+| New holds | 7,850: 7,848 with steel in steel, 2 with a share of 0.019 mm at an imported vise |
+| More than a touch in the bed of a vise that has its own shape, and not held | 0 of 8,780 |
+| More than a touch in an imported vise, and posted | 246 with the warning, 3 without a word (0.021 mm each) |
+| A soft jaw that posts, and is in the bed of a next vise at its place against the jaw | 2 of 655 |
+
+The limit of the mesh test at an imported vise is not sharp: it can find a share of 0.019 mm, and pass
+one of 0.021 mm.
 
 **What was considered and dropped.**
 

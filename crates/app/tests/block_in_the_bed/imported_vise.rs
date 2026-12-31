@@ -66,3 +66,19 @@ fn an_open_mesh_at_an_imported_vise_is_said() {
     let found = j.found();
     assert!(j.holds().is_empty() && found.iter().any(|f| f.fixture == name && f.what.contains(&words)), "{found:?}");
 }
+
+/// `main` holds a block by its old size in a jaw, also of a vise with an imported shape. It is in the
+/// real steel too, 2 mm over the old floor: the hold names the block, and no warning says it again.
+#[test]
+fn a_hold_that_names_the_piece_has_no_warning_beside_it() {
+    for (y, held) in [(27.0, true), (17.0, false)] {
+        let mut j = two_vises(CENTRED, at(SECOND, 0.0, 0.0));
+        let name = j.block([20.0, 10.0, 7.0], at(75.5, y, 0.0));
+        let vise = j.vise.clone();
+        j.import_over(&vise, other_body(130.0, 2.0));
+        let holds = j.holds();
+        assert_eq!(holds.iter().any(|f| f.fixture == vise && f.what.contains(&name) && f.what.contains("in a jaw")), held, "Y{y}: {holds:?}");
+        let found = j.found();
+        assert_eq!(found.iter().any(|f| f.fixture == name && f.level == Level::Unchecked), !held, "Y{y}: {found:?}");
+    }
+}

@@ -25,6 +25,31 @@ fn a_body_wider_than_the_bed_is_held_with_its_true_depth() {
     }
 }
 
+/// A plate that is wider than the bed, with a foot under it or a boss on it that is all in the bed. The
+/// walls of the small part end at the height of the plate: the steel goes on in the plate all the
+/// same, also where the file has the walls first.
+#[test]
+fn a_foot_and_a_boss_do_not_hide_the_plate() {
+    let base = vise::size(CENTRED).expect(CENTRED).base_height;
+    let wide = |z: (f64, f64)| box_of([450.0, -200.0, z.0], [750.0, 200.0, z.1]);
+    let small = |z: (f64, f64)| box_of([590.0, 0.0, z.0], [610.0, 10.0, z.1]);
+    for (case, m, deep) in [
+        ("a plate with a foot", joined(&[small((-8.0, -3.0)), wide((-3.0, 7.0))]), 8.0),
+        ("a plate with a boss", joined(&[small((-6.0, -2.0)), wide((-base - 10.0, -6.0))]), base - 2.0),
+    ] {
+        for walls_first in [false, true] {
+            let mut facets = m.facets.to_vec();
+            if walls_first {
+                facets.sort_by_key(|t| t.a.z == t.b.z && t.b.z == t.c.z);
+            }
+            let mut j = two_vises(CENTRED, at(600.0, 0.0, 0.0));
+            let name = j.file("Plate", Mesh::from_facets(facets));
+            let holds: Vec<String> = j.holds().into_iter().map(|f| f.what).collect();
+            assert!(holds.len() == 1 && holds[0].contains(&words("the fixture", &name, deep)), "{case}, {walls_first}: {deep}: {holds:?}");
+        }
+    }
+}
+
 /// A share of just the touch, 0.02 mm, is none: at the floor, at the underside and at the side.
 #[test]
 fn a_share_of_just_the_touch_is_none() {
