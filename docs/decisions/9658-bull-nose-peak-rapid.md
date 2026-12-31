@@ -147,7 +147,7 @@ The hits that still pass are older than this change: `main` passes them too.
 - The profile of a taper or of a form mill is split from its drawn outline, and each read of a height made that split again. `Lift` holds it, made one time.
 - A slope is searched for its lowest place over a point (`Cut::lowest_at`), also where the cut is higher than one that was read before. `Cut::over` finds that first, from the lowest tip in reach.
 
-Eight rapids over 1176 feeds of a ball taper need 25 s, and 100 s before (the slowest one 4.6 s, and 25 s before). `main` needs 0.06 s, because it reads each cut at its tip plane. The rest is the height search itself, and it stays as a cost.
+Eight rapids over 1176 feeds of a ball taper need 25 s, and 100 s before (the slowest one 4.6 s, and 25 s before). `main` needs 0.06 s, because it reads each cut at its tip plane. The rest is the height search itself; #10385 has it.
 
 Tried and dropped: to ask a smaller square only for the cuts that can be under the rapid in it. It gave 2 percent.
 
@@ -163,8 +163,8 @@ Tried and dropped: to ask a smaller square only for the cuts that can be under t
 
 - A slanted rapid is read at its lower end over its whole length, as on `main`.
 - An upright rapid beside the cuts of a leaning tool: the shape of such a cut is not known to the column. It is read as the cut of an upright tool with its tip at the high end, which can be too low on one side and too high on the other. So the one top of `main` stays there, and most clear rapids of a lying bar are held (the table above). A follow-up can give such a cut its true surface.
-- The shank and the holder law reads a column that a cut opened as clear up to the sky, also over the flutes. `opened` opens more columns beside a slope than `main`, so that law can name fewer moves (2580 for 2593 in the example of the review; the program stays refused). The follow-up is #ISSUE.
-- A level rapid back over its own shallow slot of a ball or a bull nose can be held with some tenths of a millimetre of air. The follow-up is #ISSUE.
+- The shank and the holder law reads a column that a cut opened as clear up to the sky, also over the flutes. `opened` opens more columns beside a slope than `main`, so that law can name fewer moves (2580 for 2593 in the example of the review; the program stays refused). The follow-up is #10385.
+- A level rapid back over its own shallow slot of a ball or a bull nose can be held with some tenths of a millimetre of air. The follow-up is #10385.
 - The flank of a leaning tool in a stock that is no bar is not read; only its axis is. `main` has the same.
 - Beside a cut on a slope a square of the plan is read at the nearest place of the cut, so its height errs high. The point in its middle is read at the lowest place, and that decides.
 - A cut that passes under a separate slab clears the stock on the slab, when the section at the height of the cut is open there. `main` has the same, seen with a flat end.

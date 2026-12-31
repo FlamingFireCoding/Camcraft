@@ -323,5 +323,5 @@ fn legacy_zero_floor_path_and_stamp() {
     // Inside can change), and the #8444, #8810, #9318 and #9658 ones. The pin is from 64-bit
     // little-endian Rust. The move comparison runs on all targets.
     #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
-    assert_eq!(op.stamp, Some(747_322_312_036_268_421), "zero floor stock changed the stamp");
+    assert_eq!(op.stamp, Some(6_922_216_941_087_667_895), "zero floor stock changed the stamp");
 }

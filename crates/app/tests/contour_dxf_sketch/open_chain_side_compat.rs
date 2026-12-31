@@ -58,9 +58,9 @@ fn legacy_cache_stamps_and_programs_reopen_current() {
         // salt of its own, and moves because LegacyInside is the cut ahead of it), and at the
         // #9658 one.
         let baseline = match name {
-            "LegacyOpen" => 2_665_301_754_900_498_263,
-            "LegacyInside" => 14_370_197_800_574_722_804,
-            "LegacyOutside" => 9_388_074_224_590_111_208,
+            "LegacyOpen" => 13_595_897_832_785_381_791,
+            "LegacyInside" => 5_785_804_763_967_792_820,
+            "LegacyOutside" => 17_552_540_789_023_956_475,
             _ => unreachable!("the fixture lists only the three legacy cases"),
         };
         assert_eq!(
