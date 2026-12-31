@@ -350,7 +350,10 @@ of these:
 - the machine is a mill-turn;
 - the stock after the operations before it, or from the setup before, cannot
   be read;
-- a copy in a pattern folder, or the block of a different folder, is near.
+- a copy in a pattern folder, or the block of a different folder, is near and
+  could not be read;
+- the nose is closer to the stock than the check can measure, or a thin fin
+  can stand beside it.
 
 It is a "not judged" line, not a pass. The post is not held for it. A job in
 which the assembly stays over the stock has no such line.

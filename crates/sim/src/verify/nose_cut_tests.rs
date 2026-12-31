@@ -190,6 +190,19 @@ fn the_start_of_a_first_feed_counts() {
     assert!(!nose(0.0).goes_under(&up(MoveKind::Rapid), TOP), "where a first rapid comes from is not known");
 }
 
+/// Where a first rapid comes from is not known to the path. A start that is written down in the wall is no hit, and the end is read.
+#[test]
+fn a_first_rapid_is_read_at_its_end_only() {
+    let stock = channel(30.0, 10.0, 0.5);
+    let low = p(-40.0, 0.0, 12.0);
+    let from_low = |z: f64| Toolpath::new(vec![rapid(low, p(0.0, 0.0, z))]);
+    assert_eq!(read(nose(0.0), &from_low(110.0), &stock), NoseRead::Clear);
+    assert!(nose(0.0).surely_clear(&from_low(110.0), Some(&OWN), &stock) && !nose(0.0).goes_under(&from_low(110.0), TOP));
+    assert!(matches!(read(nose(0.0), &from_low(12.0), &stock), NoseRead::Meets(_)), "its end is in the channel");
+    let second = Toolpath::new(vec![rapid(low, low), rapid(low, p(0.0, 0.0, 110.0))]);
+    assert!(matches!(read(nose(0.0), &second, &stock), NoseRead::Meets(_)), "a later one is read from its start");
+}
+
 /// The job of the review: a rib 8 wide stands in the way of a cutter 10 wide with no shank and no holder. The nose is over the rib
 /// before the cutter is, also where the two ends of the move are past the block.
 #[test]

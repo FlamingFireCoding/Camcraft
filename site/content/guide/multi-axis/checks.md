@@ -50,7 +50,8 @@ post read it against the stock that stands after the operations before it, on
 each move of an operation with an upright tool, where the machine file states
 the diameter and the length of the spindle body. A short tool in a deep channel
 that is narrower than the nose is refused: "the spindle nose goes ... mm into
-the stock that still stands". This read is not made for an operation whose tool
+the stock that still stands". The copies of a pattern folder are read too, each
+at its own place. This read is not made for an operation whose tool
 leans or whose part turns. If the nose of such an operation goes near the stock,
 the report says "spindle nose not checked against the stock while the tool
 cuts". That line is not a pass.

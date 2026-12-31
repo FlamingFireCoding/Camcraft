@@ -69,3 +69,16 @@ pub(super) fn own_cut(world: &World, op_name: &str, path: &Toolpath) -> Result<O
         _ => cut,
     }))
 }
+
+/// The places that show a block which is not proved to be the first one.
+///
+/// # Errors
+/// The program ahead is refused.
+pub(super) fn beside(world: &World, op_name: &str, op: &Operation, radius: f64) -> Result<Vec<[f64; 3]>, String> {
+    let setup = op.setup.as_deref();
+    if crate::rest::blocks_past_the_first(world, op_name, setup)?.is_empty() {
+        return Ok(Vec::new());
+    }
+    let carried = super::carried_stock::judged(world, op_name, setup, radius).ok().and_then(|j| j.stock);
+    super::blocks_beside::apart(world, op_name, setup, carried.as_ref())
+}

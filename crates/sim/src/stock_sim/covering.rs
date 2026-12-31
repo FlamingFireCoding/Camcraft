@@ -2,7 +2,7 @@
 //! [`Dexel::from_facets`] reads the centre. A fin between two centres, a wall inside a cell and the rim of a round are in it. With
 //! the sure cuts of `sure.rs` it stays an upper bound, so air over it is air.
 //!
-//! Provenance: the separating axis test of a triangle and a box (Ericson, "Real-Time Collision Detection", public material), in the plane.
+//! Provenance: plane geometry, our own code: two convex outlines are apart when a line along one of their sides parts them.
 
 use super::dexel::Dexel;
 use super::kernel::{MAX_CELLS_PER_AXIS, StockError, cells_across};

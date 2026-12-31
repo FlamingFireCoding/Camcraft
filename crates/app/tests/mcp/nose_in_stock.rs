@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::{Client, tmp_dir};
 
 #[path = "nose_in_stock/whole_move.rs"] mod whole_move;
+#[path = "nose_in_stock/folders.rs"] mod folders;
 
 const KIND: &str = "nose_in_stock";
 const LINE: &str = "spindle nose not checked against the stock while the tool cuts";
@@ -317,9 +318,9 @@ fn a_suppressed_cut_ahead_is_not_taken_as_clear() {
     assert!(found.len() == 1 && found[0].0.contains("C2"), "more stock stands than before: {found:?}");
 }
 
-/// The first place of a pattern folder is read as every other operation. A copy that is not clear is named.
+/// Each place of a pattern folder is read as every other operation.
 #[test]
-fn a_copy_in_a_pattern_folder_is_named() {
+fn a_copy_in_a_pattern_folder_is_read() {
     let folder = |tag: &str, width: f64, dir: [u8; 2], spacing: f64| {
         let mut job = channel(tag, Nose::Whole, width, 0.0);
         let pattern = json!({ "type": "linear", "dir": dir, "count": 2, "spacing": spacing });
@@ -333,7 +334,7 @@ fn a_copy_in_a_pattern_folder_is_named() {
     assert!(found.is_empty() && !line.contains(LINE), "{found:?} {line}");
     // 5 mm across the channel is 4 mm in the wall.
     let (found, line) = folder("folder_across", 92.0, [1, 0], 5.0);
-    assert!(found.is_empty() && line.contains(LINE) && line.contains("a copy in a pattern folder"), "{found:?} {line}");
+    assert!(found.len() == 1 && found[0].1.contains("goes 22.0 mm"), "{found:?} {line}");
 }
 
 /// Where the nose is not read the coverage text says so, and says it for no other job.

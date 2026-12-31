@@ -1,8 +1,7 @@
 //! How far the tall columns of a field are, so that the read of the spindle nose ([`super::nose_cut`], #10179) does not go through the
 //! columns for a run that is near none of them. It leaves no place out: a run that is not surely far from each one is read.
 //!
-//! Provenance: the distance transform of sampled functions of Felzenszwalb and Huttenlocher (the lower envelope of parabolas), written
-//! from the plain geometry of parabolas.
+//! Provenance: our own code, from the plain geometry of parabolas: the least squared distance along a line is their lower envelope.
 
 use crate::geometry::Point3;
 use crate::stock_sim::Dexel;

@@ -10,16 +10,35 @@
   that posts (`rest::posted_plan`), with the stock of an earlier setup in the same hold
   (`rest::standing_stock`). The own cuts of the operation go out of it move by move
   (`verify::Nose::read`), because a path that clears a wide floor makes room for its nose.
-- **A hit is sure, and a clear read is sure.** A column whose centre is under the nose is a
-  hit. A column that only its cell reaches is near, and then the cell is halved, up to three
-  times or to 0.1 mm. Where the nose is still near, the post is held with its own words.
-- **The text gives a length that is enough.** The depth is the largest one on the path,
-  rounded up. A tool that is longer by it posts.
+- **Each move is read over its whole length.** On a run the nose is over a column before, with
+  or after the cutter. A column counts as cut only where the cutter is over it no later than
+  the nose is. So a rib ahead of a tool that is all flute is met, and no other law has to read it.
+- **Three answers, and only two of them are sure.** A hit is sure: the centre of a column of the
+  stock is under the nose. A clear read is sure too, and is a proof: the read is made again on a
+  field that is nowhere lower than the stock (`Dexel::covering`), and from that field only the
+  cells go that a cut covers whole (`simulate_sure`). Where neither is so, the cell is halved, up
+  to three times or to 0.1 mm. What is still open is held as "too close" or named, never clear.
+- **The text gives a length that is enough** for the stock that this read sees. The depth is the
+  largest one on the path, rounded up. Next to a fin of 0.1 to 0.3 mm the first length is too
+  short: 5.0 mm where 22 are needed. The tool that is 5 mm longer is then held again, with the
+  rest of the length.
+- **Pattern folders.** The operation is read at each place where the program cuts it, over the
+  plate less all that the program cut before that place: the other copies of the folders ahead
+  and its own copies before, in the order of the post ("by tool" or "by part")
+  (`rest::CopiesAhead`). So a wall that copy 2 of an earlier cut took away holds nothing, and a
+  copy that comes to a wall is held. A hit is only named where one of these cuts cannot be read.
+  A copy that is not proved to be on the first plate can be cleared or named, not held.
+- **One read for each operation and edit.** `verify` asks two times for each operation, and the
+  post and the Checks rows ask again. The answer is kept under a key of all that the read takes
+  (`operation::nose_in_stock_memo`). An input with no signature is not kept.
 - **What is not read is named** in `not_judged` and in the collision row of the Checks tab,
   by its reason and its operations: no stated nose, a stated nose with a wider head over it,
   a tool that leans or a part that turns, a mill-turn, a stock ahead that cannot be read, a
-  copy of a pattern folder. The line is there only when the top of the assembly goes under
+  copy of a pattern folder that is not read, a gap that the cells cannot prove. The line is there only when the top of the assembly goes under
   the top of the stock. It holds no post.
+- **A leaning tool is named only.** Each move is read from its start to its end, with the
+  axis as it changes on the way and arcs as chords: is the box round the nose in the box round
+  the stock at any place of it (`verify::Nose::leans_into`)? Two ends past the block prove nothing.
 - **A leaning tool with a body of no stated width** (no stated nose, or a wider head over a
   stated one) is named as long as some width can reach the stock: when a corner of the stock is
   past the plane of the face of that body (`verify::Nose::any_width_leans_into`). The middle of the face
@@ -45,22 +64,23 @@ nose that leans in it needs the solid of the stock after the cuts. They are name
 - The nose as one more part of the shank and holder laws. They run when the path is made and
   are kept with it, so a machine that is changed later would not be read. They also read the
   shank in the kerf of the tool, which is not the question for the nose.
-- To hold for the copies of a pattern folder. The grid that is read there is the highest
-  stock of all copies, so it can clear a copy but cannot convict one.
+- To read the copies of a pattern folder on the highest stock of all of them (`rest::credited`).
+  That grid can clear a copy and cannot convict one, and a cut of a different folder counted
+  at copy 1 only: the first form of this law held a right job so.
+- To drop the kept answers on each command. The key has all that the read takes, and an edit of
+  another setup's fixture does not change the answer.
 
 **Limits**
 
-- A fin that is thinner than a cell and stands between the centres of the cells is not seen.
-  A clear read counts at once only where the grid that keeps each cell which is cut in part
-  is clear too (`simulate_sure`). Else it is read again with a cell of a quarter of the size:
-  1/32 of the radius of the tool (0.16 mm for a tool of 10 mm), and not under 1/1023 of the
-  length of the stock. A fin that is thinner than that cell can stay unseen.
-- A gap at the side of the nose that is smaller than about 0.7 of the finest cell holds the
-  post. On stock over 100 mm the finest cell is 1/1023 of its length.
+- Stock and nose that are nearer to each other than the finest cell can tell are held as "too
+  close", or named. The finest cell is 1/32 of the radius of the tool (0.16 mm for a tool of
+  10 mm) and not under 1/1023 of the length of the stock. A right job with a smaller gap at the
+  side of the nose can be held.
+- A folder with so many copies and moves that they cannot be read one by one (2 million moves,
+  each copy with the ones before it) is cleared by the uncut block or named.
 - The part is not read on its own. A part that stands out of its stock is not seen here.
 - Above the stated body nothing is known, except where the machine says that it states the
   nose only.
 - The first rapid of an operation is read at its end: where it comes from is not known.
-- The columns that the cutter itself is over on a feed are left to the laws of the shank.
 
 **Cost to change later:** low. One module in `sim`, one in `app`, one kind of finding.

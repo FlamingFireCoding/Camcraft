@@ -6,8 +6,8 @@
 //! two axes. No way to 45 degrees leans further than the end that leans the most (over that, two rotary axes can add up). Past 45
 //! degrees each direction counts. A move with a stated spindle angle turns the part under the tip, and is not followed here.
 //!
-//! Provenance: plane trigonometry of a cylinder on a turning axis; the slab test of a segment and a box (Ericson, "Real-Time Collision
-//! Detection", public material).
+//! Provenance: plane trigonometry of a cylinder on a turning axis, and of a segment that
+//! goes into and out of a box between its three pairs of planes. Our own code.
 
 use super::midpose::{self, Pose};
 use super::nose_cut::Nose;
