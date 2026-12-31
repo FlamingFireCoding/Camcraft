@@ -10,7 +10,7 @@
 //! Provenance: our own geometry over `accessory::nest` and the vise frame;
 //! soft jaws bored to the part are plain shop practice.
 
-use self::nest::{open_depth, wall_at};
+use self::nest::{in_the_nest, open_depth};
 use super::contact::{Face, on_edges, said};
 use super::jaw;
 use super::shims::{self, Kind, Shim};
@@ -394,20 +394,4 @@ pub(super) fn deepest(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[
 /// How far the jaw on one side stands off the faces `on`.
 fn side_gap(jaws: Range, on: Option<Range>, fixed: bool) -> f64 {
     on.map_or(f64::INFINITY, |on| if fixed { jaws.1 - on.1 } else { on.0 - jaws.0 })
-}
-
-/// How far soft jaw `j` must close before the wall of its nest meets the part,
-/// past the play that the nest was cut with; 0 when it meets it. `top`: the
-/// height of the jaw's top.
-fn in_the_nest(s: &Scene, j: &Soft, n: &Nest, top: f64) -> Result<f64, String> {
-    let own = Plan::of(&j.steel.at).ok_or("it is tilted")?;
-    let faces = s.held.outline(&own, (top - n.depth, top), around(0.0, j.width))?;
-    let near = faces.iter().filter_map(|(x, face)| {
-        let wall = wall_at(&n.shape, *x).unwrap_or(0.0).max(0.0);
-        // Past the back of the jaw the nest is open: no wall there.
-        (wall < j.thickness).then_some(wall - face)
-    });
-    let gap = near.fold(f64::INFINITY, f64::min);
-    // The part can lie against the wall of the other jaw: twice the clearance.
-    Ok(if gap <= 2.0 * n.clearance + s.held.tol { 0.0 } else { gap })
 }

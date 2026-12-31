@@ -43,7 +43,7 @@
 
 use flecs_ecs::prelude::World;
 
-pub(crate) use self::kept::keeps;
+pub(crate) use self::{kept::keeps, steel::has_seat};
 pub use self::kept::{forget, judgements};
 pub use self::seen::Hang;
 use self::seen::{seen_word, unless_seen};
@@ -52,7 +52,7 @@ use crate::accessory::Accessory;
 use crate::geometry::Aabb;
 use crate::held_stock::{self, Held, TOL};
 use crate::posting::{GateProblemKind, GateReport, GateWarning};
-use crate::schema::{FixtureDef, Location};
+use crate::schema::Location;
 use crate::setup;
 use crate::vise::ViseParams;
 
@@ -292,11 +292,6 @@ const NOT_CHECKED: &str = "fixture_seat_not_checked";
 const HOLDS_NOTHING: &str = "fixture_holds_nothing";
 /// The kind of a seat that cannot be judged.
 const NOT_KNOWN: &str = "fixture_seat_not_known";
-
-/// Is the seat of this fixture one that the document knows?
-pub(crate) fn has_seat(d: &FixtureDef) -> bool {
-    d.vise.is_some() || carriers::has_top(d) || d.accessory.as_ref().is_some_and(crate::accessory::chuck::is_chuck)
-}
 
 /// Every fixture that does not stand at the machined stock of its setup, or
 /// whose seat is not judged. It can run the program simulation: once for
