@@ -134,6 +134,7 @@ The one clear job (seed 695) has between 0.002 and 0.02 mm of metal, and the law
 **Limits.**
 
 - A slanted rapid is read at its lower end over its whole length, as on `main`.
+- An upright rapid over the cuts of a leaning tool: the shape of such a cut is not known to the column, so it is read as the cut of an upright tool with its tip at the high end. A ball that leans is lower than that, so the reading is too high and can hold a clear rapid. In 1500 jobs with a ball on a block (554 hits, 876 clear) it holds 14 clear rapids that `main` passes, frees no hit that `main` holds, and holds 12 hits that `main` passes. A follow-up can give a leaning ball its true lowest point.
 - The flank of a leaning tool in a stock that is no bar is not read; only its axis is. `main` has the same.
 - Beside a cut on a slope a square of the plan is read at the nearest place of the cut, so its height errs high. The point in its middle is read at the lowest place, and that decides.
 - A cut that passes under a separate slab clears the stock on the slab, when the section at the height of the cut is open there. `main` has the same, seen with a flat end.
