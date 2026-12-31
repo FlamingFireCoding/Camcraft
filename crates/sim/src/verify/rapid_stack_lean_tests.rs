@@ -7,6 +7,9 @@ use crate::stock_sim::{Columns, Dexel};
 use crate::tools::ToolGeom;
 use crate::verify::verify;
 
+#[path = "rapid_stack_lean_turn_tests.rs"]
+mod turns;
+
 /// A 6 mm cutter with a holder of `holder_d` from 12 mm over the tip.
 fn tool(holder_d: f64) -> ToolGeom {
     ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 8.0, shank_radius: 3.0, shank_len: 4.0, holder_radius: holder_d / 2.0, holder_len: 25.0 }
@@ -85,7 +88,9 @@ fn the_rows_of_the_issue() {
     assert_eq!(one(hop(31.0, lean(45.0)), 50.0), hit(0), "8.2 mm in the block");
     assert_eq!(one(hop(31.0, lean(30.0)), 63.0), hit(0), "4.4 mm in the block");
     assert_eq!(one(hop(29.0, lean(45.0)), 50.0), vec![Warning::RapidInStock { at: 0 }], "the tip's own law, one word");
-    assert_eq!(one(hop(31.0, lean(45.0)), 20.0), vec![], "a small holder rides over");
+    // #9395: the rim of the flutes is 2.12 mm under the tip.
+    assert_eq!(one(hop(31.0, lean(45.0)), 20.0), vec![Warning::RapidInStock { at: 0 }], "a small holder rides over, the flutes do not");
+    assert_eq!(one(hop(32.2, lean(45.0)), 20.0), vec![], "the whole tool rides over");
     assert_eq!(one(hop(40.0, lean(45.0)), 50.0), vec![], "a high rapid rides over");
 }
 
@@ -218,6 +223,12 @@ fn each_step_of_a_turn_is_short_enough_to_read() {
             assert!(widest <= STEP + 1e-6, "{from:?} to {to:?}: a step of {widest} mm in {} places", at.len());
         }
     }
+    let (at, widest) = places(&still, (Some(axis([0.0, 100.0])), Some(axis([0.0, -100.0]))), 37.0, 0.01).expect("places");
+    assert!(widest <= STEP + 1e-6, "B100 to B-100: a step of {widest} mm in {} places", at.len());
+    let (at, widest) = places(&still, (Some([1.0, 0.0, 0.0]), Some([-1.0, 0.0, 0.0])), 37.0, 0.01).expect("places");
+    assert!(widest <= STEP + 1e-6, "B90 to B-90: a step of {widest} mm in {} places", at.len());
+    let (at, widest) = places(&still, (Some([0.0, 1.0, 0.0]), Some([0.0, -1.0, 0.0])), 37.0, 0.01).expect("places");
+    assert!(widest <= STEP + 1e-6, "A-90 to A90: a step of {widest} mm in {} places", at.len());
 }
 
 /// From B 100 to B -100 the letters go through the upright, but a machine can go
@@ -230,6 +241,32 @@ fn a_turn_that_can_go_two_ways_round_stays_named() {
     let swing = |z: f64| vec![go(MoveKind::Rapid, at(z), at(z), b(100.0)), go(MoveKind::Rapid, at(z), at(z), b(-100.0))];
     assert_eq!(alone(swing(61.3), &tool(50.0), Mode::Boundary, None), hit(1));
     assert_eq!(alone(swing(80.0), &tool(50.0), Mode::Boundary, None), vec![], "clear each way");
+}
+
+/// #9729: every turn of more than 180 degrees in B whose short way round comes
+/// under the stock top is named, also when the ends clear the block by more
+/// than one pose step.
+#[test]
+fn a_turn_over_180_in_b_is_named_when_the_short_way_meets_the_block() {
+    let t = tool(50.0);
+    let reach = t.flute_len + t.shank_len + t.holder_len;
+    let tip_z = |deg: f64, over_block: f64| {
+        let (s, c) = deg.to_radians().sin_cos();
+        30.0 + over_block - (reach * c - t.holder_radius * s)
+    };
+    let swing = |from_deg: f64, to_deg: f64, over_block: f64| {
+        let z = tip_z(from_deg.abs(), over_block);
+        let b = |d: f64| Some([d.to_radians().sin(), 0.0, d.to_radians().cos()]);
+        vec![go(MoveKind::Rapid, (0.0, 0.0, z), (0.0, 0.0, z), b(from_deg)), go(MoveKind::Rapid, (0.0, 0.0, z), (0.0, 0.0, z), b(to_deg))]
+    };
+    for over in [0.1, 0.4, 0.8, 1.5, 3.0, 5.0] {
+        assert_eq!(alone(swing(100.0, -100.0, over), &t, Mode::Boundary, None), hit(1), "B100..-100 with ends {over} mm over block");
+    }
+    assert_eq!(alone(swing(-100.0, 100.0, 0.8), &t, Mode::Boundary, None), hit(1), "B-100..100 with ends 0.8 mm over block");
+    assert_eq!(alone(swing(100.0, -100.0, 0.8), &t, Mode::Envelope, None), hit(1), "Envelope mode with ends 0.8 mm over block");
+    assert_eq!(alone(swing(91.0, -91.0, 0.8), &t, Mode::Boundary, None), hit(1), "B91..-91 with ends 0.8 mm over block");
+    assert_eq!(alone(swing(90.1, -90.1, 0.1), &t, Mode::Boundary, None), hit(1), "B90.1..-90.1 with ends 0.1 mm over block");
+    assert_eq!(alone(swing(100.0, -100.0, 0.8), &t, Mode::Boundary, Some(&grid(|_| true))), vec![], "clear over cut-down air");
 }
 
 /// Down through the block is a hit in any direction. A run back up the tool's
@@ -339,10 +376,12 @@ fn air_under_an_overhang_of_the_part_is_not_stock() {
 #[test]
 fn what_can_not_be_read_is_named() {
     assert_eq!(one(hop(31.0, Some([0.0, f64::NAN, 1.0])), 50.0).last(), hit(0).last(), "a pose that is no direction");
-    // 12 m: the walk's 4096 poses stand 2.9 mm apart, the rim 2.4 mm over the top.
+    // 12 m: the walk's 4096 poses stand 2.93 mm apart. The rim of the holder is
+    // 1.41 mm over the tip and that of the flutes 2.12 mm under it.
     let far = |z: f64| go(MoveKind::Rapid, (-6000.0, 0.0, z), (6000.0, 0.0, z), lean(45.0));
     assert_eq!(one(far(31.0), 20.0), hit(0), "the poses are too far apart to tell");
-    assert_eq!(one(far(32.0), 20.0), vec![], "clear by more than that");
+    assert_eq!(one(far(34.9), 20.0), vec![Warning::RapidInStock { at: 0 }], "for the flutes too");
+    assert_eq!(one(far(35.1), 20.0), vec![], "clear by more than that");
 }
 
 #[test]
@@ -363,4 +402,19 @@ fn feeds_upright_rapids_and_other_laws_modes_are_not_read() {
         assert_eq!(of(hop(31.0, lean(45.0)), mode), Vec::<usize>::new(), "{mode:?}");
     }
     assert_eq!(of(hop(31.0, lean(45.0)), Mode::Envelope), vec![0]);
+}
+
+#[test]
+fn an_upright_cut_ahead_still_clears_a_leaning_rapid() {
+    let t = ToolGeom { flute_len: 30.0, ..tool(50.0) };
+    let up_passes = |y0: i32, y1: i32| -> Vec<Move> {
+        (y0..=y1).map(|k| go(MoveKind::Feed, (-50.0, f64::from(k * 2), 15.0), (50.0, f64::from(k * 2), 15.0), Some([0.0, 0.0, 1.0]))).collect()
+    };
+    let mut cleared = up_passes(-25, 25);
+    let rapid = hop(31.0, lean(60.0));
+    cleared.push(rapid);
+    assert_eq!(judged(cleared, &t, Mode::Boundary, None), vec![], "upright cuts clear whole column");
+    let mut beside = up_passes(-25, -15);
+    beside.push(rapid);
+    assert_eq!(judged(beside, &t, Mode::Boundary, None), hit(11), "uncut beside stays held");
 }

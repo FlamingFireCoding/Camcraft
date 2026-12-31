@@ -263,7 +263,9 @@ lie on a flat face, or opposite each other on a round one.
 
 A part that lies on a plate, a block or parallels without a vise must touch
 one of them. A clamp or a stop on the plate does not change that. The nest
-floor of a soft jaw counts too. CamCraft does not check yet what the fixtures
+floor of a soft jaw counts too. When you put blocks or parallels up to a face that
+the earlier setup milled, an operation of this setup on the stock asks for a review:
+check its places and confirm it one time. CamCraft does not check yet what the fixtures
 stand on: when a vise or a block stands over a plate with a gap, the post tells
 you to check those heights.
 
