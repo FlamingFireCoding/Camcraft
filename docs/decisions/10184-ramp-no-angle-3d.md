@@ -57,14 +57,15 @@ first form posted 18 of the 22 cleanly.
 The refusal names the way out: turn Offset shells off. When #10235 ends the
 steep steps, this limit can go.
 
-**Such a tool with no shell: the refusal stays where the new path plunges.**
+**Such a tool with no shell: no plunge that the old chord did not post.**
 The 3 degree ramp also gets into levels where the steep chord was refused. In
 some of those jobs a later pass start of the same path then plunged beside its
 cleared core (#3885), up to 3.8 mm into stock, with a note only. So a path with
 that plunge is planned once more with the old chord (`held_refusal`). Where
-that run is refused, the operation is refused, and the text names a
-centre-cutting tool as the way out. Where it is not, the path stands with its
-note, and #10393 asks for a limit for this plunge.
+that run is refused, or posts with no such plunge, the operation is refused,
+and the text names a centre-cutting tool as the way out. Where it posts with
+one too, the path stands with its note, and #10393 asks for a limit for this
+plunge.
 
 - One job of the review: at one pass start the chord was blocked, and the
   helix that stood in ended in solid. The plunge of 2.37 mm is at another pass
@@ -79,13 +80,18 @@ note, and #10393 asks for a limit for this plunge.
   19 (0). The judge's cells are 0.1 mm here: the plunge can take a ring at the
   rim that is narrower than 0.5 mm, and coarse cells do not see it.
 - The price: 3 of the 30 jobs that are refused again are clean to the judge.
-  They hold the note, but the plunge takes no stock that it can see. No job
-  that `main` posts is refused by this rule.
-- Open: 3 of 7,500 random jobs with stepped or open stock post on `main` with
-  no plunge, and with the change they post with one (1.8 to 3.0 mm), named by
-  the note. The rule holds refusals only, so these stay. To refuse them too is
-  one more condition in `held`: refuse also where the old chord's run posts
-  without the note.
+  They hold the note, but the plunge takes no stock that it can see.
+- Posted by `main` with no plunge, and by the change with one: 4 of 7,500
+  random jobs with stepped or open stock (1.8 to 3.2 mm), now 0. A repair does
+  not make a new fault of the kind that it repairs. In one of the 4 `main` has
+  a steep feed (7.8 deg) in its place; the first count left it out and said 3.
+- The price of that: 6 jobs that `main` posts are refused. 5 of them plunge
+  with the change, one by 0.63 mm that only cells of 0.1 mm show. 1 is clean to
+  the judge, and `main` feeds down at 8.8 deg in it. All 6 post with no plunge
+  and no steep feed with a centre-cutting tool.
+- Open, on a shell: the rule does not ask there. In 17,024 other random and
+  fixed jobs, 2 shell jobs post a named dive (5.0 and 3.2 mm) where `main`
+  posts a feed of 42 and 59 deg into stock and no dive (#10393).
 - Dropped: to refuse all jobs that `main` refuses. 173 jobs with a clean path
   would stop. Dropped: to refuse each such plunge. That changes the law of
   #3885 for jobs that `main` posts, which is #10393.

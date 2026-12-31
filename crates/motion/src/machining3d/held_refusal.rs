@@ -1,5 +1,5 @@
-//! What the steep ramp chord refused stays refused where the 3 degree ramp
-//! would let a dive go (#10184, review of #10221).
+//! What the steep ramp chord refused, or posted with no dive, does not post
+//! with a dive because of the 3 degree ramp (#10184, review of #10221).
 //!
 //! A tool that is not centre-cutting plunges at a pass start inside a level
 //! where an earlier cut cleared its core only, and a note names it (#3885).
@@ -7,8 +7,9 @@
 //! some of those jobs that chord was refused at another place, so the dive
 //! was never posted. The ramp at the default angle gets in there. So a path
 //! with such a dive is planned once more with that chord: where that run is
-//! refused, the operation is refused. Where it is not, the path stands with
-//! its note (#10393). A path with no such dive is never asked.
+//! refused, or holds no such dive, the operation is refused. Where it holds
+//! one too, the path stands with its note (#10393). A path with no such dive
+//! is never asked.
 //!
 //! The law is a mark of the thread: the ladder plans on its caller's thread,
 //! no part of it runs on the pool (`crate::parallel`), and [`held`] is never
@@ -61,7 +62,8 @@ pub(super) fn steep_chord(lvl: &LevelCtx, a: &Ask) -> bool {
     chord_law() && a.arm == Entry3D::Ramp && !a.transition && !lvl.p.links.approach.ramp_zigs()
 }
 
-/// The result of `run`, or the refusal that its [`CORE_DIVE`] would let go.
+/// The result of `run`, or a refusal where its [`CORE_DIVE`] is new: the
+/// steep chord was refused there, or posted without one.
 /// A lifted shell holds its own refusals (`descent_ramp::chord_fed`).
 pub(super) fn held<T>(
     p: &Pocket3DParams,
@@ -71,8 +73,9 @@ pub(super) fn held<T>(
 ) -> Result<T, GenError> {
     let got = run()?;
     let ap = &p.links.approach;
+    let dives = |t: &T| path(t).notes.iter().any(|n| n == CORE_DIVE);
     let asked = !shell && !ap.center_cutting && p.entry == Entry3D::Ramp && !ap.ramp_zigs();
-    if !asked || !path(&got).notes.iter().any(|n| n == CORE_DIVE) {
+    if !asked || !dives(&got) {
         return Ok(got);
     }
     let before = {
@@ -80,9 +83,9 @@ pub(super) fn held<T>(
         run()
     };
     match before {
-        Ok(_) => Ok(got),
+        Ok(old) if dives(&old) => Ok(got),
         Err(GenError::Cancelled) => Err(GenError::Cancelled),
-        Err(_) => Err(GenError::Invalid(format!(
+        _ => Err(GenError::Invalid(format!(
             "{CENTER_CUT_REFUSAL} - a pass start inside the level has no room for a helix or ramp, and a plunge there \
              takes stock beside its cleared core; pick a centre-cutting tool. {LOOK_FIRST}"
         ))

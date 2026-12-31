@@ -3,7 +3,8 @@
 //! was refused at a level's entry, and the 3 degree ramp gets in there. Then
 //! a later pass start of the same path plunged beside its cleared core,
 //! 2.37 mm into stock, with a note only. What was refused stays refused where
-//! the path holds that plunge; where it holds none, the job posts.
+//! the path holds that plunge; where it holds none, the job posts. What was
+//! posted with no such plunge is refused too, not posted with one.
 //!
 //! The judge is a height map of the stock of its own (`height_judge`), with
 //! fine cells: the plunge takes a ring at the rim narrower than 0.5 mm.
@@ -33,6 +34,8 @@ enum Kind {
     /// The pocket is open at its right side, and the tool may come from there.
     Open,
     Closed,
+    /// Only the front side has a wall, and the tool stays inside.
+    OneWall,
     Rest,
 }
 
@@ -73,6 +76,17 @@ const REST: Job = Job {
     links: (Link::Retract, Link::Retract),
 };
 
+/// Posted before with no plunge, and then with one of 3.02 mm.
+const NEW: Job = Job {
+    kind: Kind::OneWall,
+    tool: [6.0, 3.538, 1.374, 1.71, 1.0, 0.5],
+    helix_angle: 3.0,
+    strategy: Zigzag,
+    size: [6.858, 7.158, 2.284, 3.145],
+    isle: [0.17145, 3.367_278, 0.973_488, 3.242_574, 1.0],
+    links: (Link::Clearance, Link::Retract),
+};
+
 /// Refused before too, and with no plunge now.
 const FREE: Job = Job {
     kind: Kind::Closed,
@@ -99,10 +113,11 @@ const NAMED: Job = Job {
 fn part(j: &Job) -> Vec<Triangle> {
     let ([w, l, deep, _], [x0, x1, y0, y1, up], rim) = (j.size, j.isle, j.tool[0]);
     let (ox, oy, under) = (w + rim, l + rim, -deep - 4.0);
+    let one = j.kind == Kind::OneWall;
     let height = |x: f64, y: f64| {
         if x.abs() > ox || y.abs() > oy {
             under
-        } else if !((x < w || j.kind == Kind::Open) && x > -w && y.abs() < l) {
+        } else if !((x < w || one || j.kind == Kind::Open) && (x > -w || one) && (y < l || one) && y > -l) {
             0.0
         } else if x > x0 && x < x1 && y > y0 && y < y1 {
             -deep * (1.0 - up)
@@ -161,7 +176,7 @@ fn run(j: &Job, center_cutting: bool) -> Result<(Toolpath, Reading), GenError> {
             let stock = OpenStock { band: &fp, clear: Some(&fp) };
             pocket3d_open_prev(&facets, &rect(ox + reach, oy + reach), Some(stock), &p, Some(&was))
         }
-        Kind::Closed => pocket3d_prev(&facets, &fp, &p, Some(&was)),
+        Kind::Closed | Kind::OneWall => pocket3d_prev(&facets, &fp, &p, Some(&was)),
         Kind::Rest => pocket3d_with_rest_prev(&facets, &fp, &p, Some(&was)).map(|r| r.0),
     }?;
     let mut map = HeightMap::fine((-ox, -oy, ox, oy), over);
@@ -195,11 +210,20 @@ fn the_same_holds_with_rest_roughing() {
     assert_held(&REST);
 }
 
+/// Posted before with no plunge there: the ramp at the default angle leaves
+/// another core, and the plunge would be new.
+#[test]
+fn a_plunge_that_was_not_posted_before_is_refused() {
+    assert_held(&NEW);
+}
+
 /// The way out: a centre-cutting tool holds 3 degrees and takes no plunge.
 #[test]
 fn a_centre_cutting_tool_goes_down_at_the_default_angle_there() {
-    let (_, got) = run(&HELD, true).expect("the ramp fits");
-    assert!(got.straight <= 3.0 + 1e-3 && got.dive <= 0.02, "{} deg, dive {}", got.straight, got.dive);
+    for j in [&HELD, &NEW] {
+        let (_, got) = run(j, true).expect("the ramp fits");
+        assert!(got.straight <= 3.0 + 1e-3 && got.dive <= 0.02, "{} deg, dive {}", got.straight, got.dive);
+    }
 }
 
 /// A job that was refused and holds no such plunge now posts.
@@ -211,7 +235,7 @@ fn a_path_with_no_such_plunge_stays_free() {
 }
 
 /// Where the operation was posted with that plunge before, it still is, and
-/// the note names it (#3885): this rule only holds what was refused.
+/// the note names it (#3885): this rule only holds a plunge that is new.
 #[test]
 fn a_plunge_that_was_posted_before_stays_named() {
     let (t, got) = run(&NAMED, false).expect("posted before too");

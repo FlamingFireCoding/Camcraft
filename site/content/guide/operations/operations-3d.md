@@ -246,7 +246,7 @@ over the cleared core with the note
 This plunge can take stock beside the core, so read the path there. With a
 **Ramp** with no ramp angle and **Offset shells** off, a path with this plunge
 is refused by name where one straight ramp to each level, at any angle, would
-be refused too. Pick a centre-cutting tool there.
+be refused too or would need no such plunge. Pick a centre-cutting tool there.
 
 **Picked faces limit the clearing.** A 3D Pocket with a face selection
 clears only the footprint of the picked faces, found as 3D Finish finds
