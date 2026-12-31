@@ -81,32 +81,3 @@ fn the_windows_grow_until_the_leads_keep_off() {
     let g0 = nearest(ring, &first.keeps, &cores, &p, &legal).expect("cuts");
     assert!(g0.0 < p.tool_diameter - SLACK, "the first window already keeps off: {g0:?}");
 }
-
-/// #10140 pre-read: the low-wall note gives the height left above Bottom Z,
-/// not an absolute Z. Bottom Z -8, a shoulder at Z -7 and tab height 2.5
-/// leave 1.000 mm. A held ring out of reach gives no note.
-#[test]
-fn the_low_wall_note_states_the_height_left_above_bottom_z() {
-    let p = params();
-    let (band, _) = setup(&p);
-    let legal = legal_of(&band, &p);
-    let ring = &seated(&band.loops, None, &p, &legal)[0];
-    let near = vec![Point2::new(18.0, -4.0), Point2::new(23.0, -4.0)];
-    let far = vec![Point2::new(18.0, -60.0), Point2::new(23.0, -60.0)];
-    let note = |held: &Vec<Point2>| {
-        let mut fit = TabFit { keeps: vec![(0.0, ring.len)], notes: Vec::new() };
-        note_low_wall(ring, &[-6.0, -7.0], &mut fit, &[held], &p);
-        fit.notes
-    };
-    let notes = note(&near);
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].starts_with("tabs: the loop near ("), "{notes:?}");
-    assert!(
-        notes[0].ends_with(
-            "is cut at Z-7.000 beside a loop below that stands whole; its wall is left 1.000 mm above Bottom Z there, \
-             less than the tab height 2.500 that was asked for"
-        ),
-        "{notes:?}"
-    );
-    assert!(note(&far).is_empty(), "a held ring out of reach");
-}

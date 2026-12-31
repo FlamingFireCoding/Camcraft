@@ -86,25 +86,42 @@ mod tests {
         let op = crate::model::operation_of(world, &e).expect("operation");
         let read = || current_stamp(world, &op.tool, &op.src, &op.params, "A1", op.setup.as_deref()).expect("stamp").0;
         let now = read();
-        SKIP_TAB_RING_SALT.with(|c| c.set(true));
-        let before = read();
-        SKIP_TAB_RING_SALT.with(|c| c.set(false));
+        let before = {
+            let _skip = SkipSalt::on();
+            read()
+        };
         (now, before)
+    }
+
+    /// Reads the stamp as a build before the salt while it lives; its drop
+    /// turns the salt back on, also when a read panics.
+    struct SkipSalt;
+
+    impl SkipSalt {
+        fn on() -> Self {
+            SKIP_TAB_RING_SALT.with(|c| c.set(true));
+            Self
+        }
+    }
+
+    impl Drop for SkipSalt {
+        fn drop(&mut self) {
+            SKIP_TAB_RING_SALT.with(|c| c.set(false));
+        }
     }
 
     /// `A1` of `world` saved, its stamp `now` written as `as_stamp`, and loaded
     /// back: its status and the loaded world.
     fn reload(world: &flecs_ecs::prelude::World, now: u64, as_stamp: u64, tag: &str) -> (OpStatus, flecs_ecs::prelude::World) {
-        let path = std::env::temp_dir().join(format!("camcraft-10140-{tag}-{}.camproj", std::process::id()));
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(format!("camcraft-10140-{tag}.camproj"));
         crate::project::save(world, &path).expect("save");
         let text = std::fs::read_to_string(&path).expect("read");
         let stamp = format!("\"stamp\": {now}");
         assert_eq!(text.matches(&stamp).count(), 1, "the file holds the stamp one time");
         std::fs::write(&path, text.replace(&stamp, &format!("\"stamp\": {as_stamp}"))).expect("write");
         let back = crate::world::new_world();
-        let loaded = crate::project::load(&back, &path);
-        let _ = std::fs::remove_file(&path);
-        loaded.expect("load");
+        crate::project::load(&back, &path).expect("load");
         let e = crate::model::find_by_name(&back, "A1").expect("A1");
         (status_of(&back, &e), back)
     }

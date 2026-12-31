@@ -10,7 +10,7 @@
 
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::geo2d::Point2;
-use camcraft_motion::geometry::slice;
+use camcraft_motion::geometry::{Point3, Triangle, slice};
 use camcraft_motion::links::Link;
 use camcraft_motion::machining2d::{ContourParams, Lead, TAB_LEAD_IN, TAB_LEAD_OUT, contour_whole_bodies, contour_whole_bodies_with_avoid};
 use camcraft_motion::path_picks::{PathPick, PathPicks};
@@ -189,7 +189,10 @@ fn a_lower_ring_held_whole_stands_whole_under_the_tab_top() {
 /// core, `keep_off` never ran, and the upper ring cut the wall down to the
 /// band boundary (48.8 mm at Z10 for s = 0.2, 2 and 6). The held ring now
 /// gives its whole line as a core; the review measured 0 mm at s = 0.2 and
-/// 2 mm, and 6.2 mm at s = 6 mm.
+/// 2 mm, and 6.2 mm at s = 6 mm. #10140 (answer 8251470455, point 2 of the
+/// issue as changed): no row gets a low-wall note. At s = 6 the one kept cut
+/// is the +X arc, 10.008 mm off the held ring's line with the 10 mm tool: the
+/// two tool discs do not touch, so nothing that stands whole is cut there.
 #[test]
 fn an_upper_ring_near_a_held_ring_does_not_cut_the_wall_to_the_band_boundary() {
     let p = ContourParams { tab_count: 4, ..tabbed(Lead::None, 12.0) };
@@ -207,42 +210,22 @@ fn an_upper_ring_near_a_held_ring_does_not_cut_the_wall_to_the_band_boundary() {
             let label = format!("{word} step {s} X-45 4 tabs");
             assert_safe(&label, &t);
             let cut = cut_at(&t, -45.0, 10.0);
-            let places = low_wall_places(&t);
             if s < 6.0 {
                 assert!(cut < 1e-6, "{label}: the wall is cut {cut:.3} mm at Z10; notes {:?}", t.notes);
-                // #10140 pre-read: no cut is left beside the held ring, so no note.
-                assert!(places.is_empty(), "{label}: a low-wall note with no cut; notes {:?}", t.notes);
             } else {
-                // The review measured 6.2 mm here with the fix; the defect cut 48.8 mm.
-                assert!((4.0..8.0).contains(&cut), "{label}: the wall is cut {cut:.3} mm at Z10; notes {:?}", t.notes);
-                // #10140: the cut that is left is named at the tower (X -45, not the
-                // boss at X 0): the height left above Bottom Z and the tab height.
-                assert!(!places.is_empty(), "{label}: no note names the cut wall; notes {:?}", t.notes);
-                for (x, y) in &places {
-                    assert!((-70.0..-20.0).contains(x) && y.abs() < 25.0, "{label}: the note is not at the tower: ({x}, {y}); {:?}", t.notes);
-                }
-                assert!(
-                    t.notes.iter().any(|n| n.contains(&format!("{LOW_WALL} 10.000 mm above Bottom Z")) && n.contains("tab height 12.000")),
-                    "{label}: the note does not give the height left; notes {:?}",
-                    t.notes
-                );
+                // The review measured 6.2 mm here with the fix (6.24 mm, the +X arc);
+                // the defect cut 48.8 mm.
+                assert!(cut > 4.0 && cut <= 6.3, "{label}: the wall is cut {cut:.3} mm at Z10; notes {:?}", t.notes);
             }
+            assert!(!low_wall(&t), "{label}: a low-wall note; notes {:?}", t.notes);
         }
     }
 }
 
-/// The words of the #10140 note before the height left.
-const LOW_WALL: &str = "beside a loop below that stands whole; its wall is left";
-
-/// The places ("near (x, y)") of the #10140 notes of `t`.
-fn low_wall_places(t: &Toolpath) -> Vec<(f64, f64)> {
-    let place = |n: &str| -> Option<(f64, f64)> {
-        let rest = n.strip_prefix("tabs: the loop near (")?;
-        let (xy, _) = rest.split_once(')')?;
-        let (x, y) = xy.split_once(", ")?;
-        Some((x.parse().ok()?, y.parse().ok()?))
-    };
-    t.notes.iter().filter(|n| n.contains("beside a loop below that stands whole")).map(|n| place(n).unwrap_or((f64::NAN, f64::NAN))).collect()
+/// True when a note of `t` says that a wall beside a ring held whole is cut
+/// low (the #10140 note of round 1 and 2, taken out in round 3).
+fn low_wall(t: &Toolpath) -> bool {
+    t.notes.iter().any(|n| n.contains("beside a loop below that stands whole"))
 }
 
 /// #10140 pre-read, the far pin: a held ring 77 mm away from the upper ring
@@ -266,7 +249,57 @@ fn a_held_ring_far_away_gives_no_low_wall_note() {
         for (word, t) in rows {
             let label = format!("{word} far pin, lower half {lower}");
             assert_safe(&label, &t);
-            assert!(low_wall_places(&t).is_empty(), "{label}: a low-wall note; notes {:?}", t.notes);
+            assert!(!low_wall(&t), "{label}: a low-wall note; notes {:?}", t.notes);
+        }
+    }
+}
+
+/// A box from Z0 to `top` over `x0..x1` by `y0..y1`.
+fn slab([x0, x1, y0, y1]: [f64; 4], top: f64) -> Vec<Triangle> {
+    let c = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    let (lo, hi) = ([c(x0, y0, 0.0), c(x1, y0, 0.0), c(x1, y1, 0.0), c(x0, y1, 0.0)], [c(x0, y0, top), c(x1, y0, top), c(x1, y1, top), c(x0, y1, top)]);
+    let mut f = Vec::new();
+    let mut quad = |q: [Point3; 4]| f.extend([Triangle::new(q[0], q[1], q[2]), Triangle::new(q[0], q[2], q[3])]);
+    quad([lo[0], lo[3], lo[2], lo[1]]);
+    quad(hi);
+    for i in 0..4 {
+        quad([lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]]);
+    }
+    f
+}
+
+/// #10140 second pre-read: a 100 x 30 mm loop whose corner at (-50, -15) lies
+/// 2.7 mm (tool-centre lines) off a 6 mm pin that is held whole below the band
+/// boundary at Z10 (a stepped body at X150 makes it). `keep_off` holds the arc
+/// at the corner off: no feed at the tabbed level Z10 comes within a tool
+/// diameter of the pin's line (a tool diameter and a radius of the pin, 15 mm),
+/// so the pin's metal stands whole. The round-2 note measured the whole ring
+/// and named the corner (-53.506, -18.561), which is not cut.
+#[test]
+fn a_held_off_corner_beside_a_held_pin_keeps_off_the_pin() {
+    let p = ContourParams { tab_count: 4, ..tabbed(Lead::None, 12.0) };
+    let mut f = slab([-50.0, 50.0, -15.0, 15.0], 25.0);
+    let n = f.len();
+    f.extend(slab([-65.0, -59.0, -30.0, -24.0], 25.0));
+    let m = f.len();
+    f.extend(stepped(150.0, 0.0, &[(20.0, 10.0), (10.0, 25.0)]));
+    let b = [0..n, n..m, m..f.len()];
+    let top = slice::slice(&f, 25.0 - 1e-3).unwrap();
+    let rows = [
+        ("plain", contour_whole_bodies(&top, &f, &b, &p).unwrap()),
+        ("avoid", contour_whole_bodies_with_avoid(&top, &f, &b, &p, &far_item(), &mut Ok).unwrap().0),
+    ];
+    for (word, t) in rows {
+        let label = format!("{word} held-off corner beside a held pin");
+        assert_safe(&label, &t);
+        assert!(!low_wall(&t), "{label}: a low-wall note; notes {:?}", t.notes);
+        // The distance to the pin's box; the tool-centre line of the pin is 5 mm out.
+        let off_pin = |x: f64, y: f64| (-65.0 - x).max(x + 59.0).max(0.0).hypot((-30.0 - y).max(y + 24.0).max(0.0));
+        let at_z10 = t.moves.iter().filter(|m| m.kind != MoveKind::Rapid && (m.to.z - 10.0).abs() < 1e-9);
+        let near = at_z10.map(|m| (off_pin(m.to.x, m.to.y), m.to.x, m.to.y)).min_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(near.is_some(), "{label}: no cut at Z10");
+        if let Some((g, x, y)) = near {
+            assert!(g >= 15.0 - 0.02, "{label}: a cut at Z10 comes {g:.3} mm near the pin at ({x:.3}, {y:.3})");
         }
     }
 }
