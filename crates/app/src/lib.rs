@@ -67,6 +67,8 @@ pub mod fixture_stack;
 pub mod fixture_struck;
 // #9778: steel that stands still beside a turning table under a tilting head.
 mod fixture_table_head;
+mod fixture_lean_line; // #10211: a line of a rotary that leans out of level
+mod fixture_posted_turn; // #9934: the steel that rides the part, where the joints cannot be read
 // #9833: the same beside a machine with one rotary only, a table.
 mod fixture_lone_table;
 pub mod fixture_turning;
@@ -127,6 +129,7 @@ pub mod pick;
 pub use camcraft_post::data_dir;
 pub use camcraft_post::post;
 pub mod path_sig;
+mod pole_swing;
 mod swing_pieces;
 pub mod posting;
 // #8467: the mesh-judged warnings of the carried clause, one scan with its refusals.
@@ -271,6 +274,7 @@ pub mod setup_stock;
 pub mod stock_corner;
 // #8078: an own stock that is a copy, and that its source stock outgrew.
 pub mod setup_stock_copy;
+pub(crate) mod setup_stock_probe;
 // #9217: a stated own stock that is larger than the stock that is there.
 mod setup_stock_stated;
 // #9328: an own stock that is a model with an open mesh.
