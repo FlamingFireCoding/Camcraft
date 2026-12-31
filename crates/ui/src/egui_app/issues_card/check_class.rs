@@ -44,6 +44,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::StockChamferGouge { .. }
         | Warning::AvoidHit { .. }
         | Warning::StockDeburrGouge { .. }
+        | Warning::ThreadBreakThroughGouge { .. }
         | Warning::TiltedRetract { what: InTheWay::Part | InTheWay::Stock, .. }
         | Warning::UndercutLift { .. } => CheckClass::Collision,
         Warning::FixtureHit { .. }
@@ -102,8 +103,8 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::RapidInStock { at: 0 },
         Warning::RapidInPart { at: 0 },
         Warning::CenterCutPlunge { at: 0 },
-        Warning::FirstTraverseLow { at: 0, height_mm: 8.0, top_mm: 10.0, fixture: false, tilted: false },
-        Warning::FirstTraverseLow { at: 0, height_mm: 8.0, top_mm: 10.0, fixture: true, tilted: false },
+        Warning::FirstTraverseLow { at: 0, height_mm: 8.0, top_mm: 10.0, fixture: false, tilted: false, lathe: false },
+        Warning::FirstTraverseLow { at: 0, height_mm: 8.0, top_mm: 10.0, fixture: true, tilted: false, lathe: false },
         Warning::FirstTraverseUnderTable { at: 0, height_mm: 5.0, limit_mm: 2.0 },
         Warning::HolderHit { at: 0, part: true, short_mm: 1.0 },
         Warning::FixtureHit { at: 0, fixture_part: FixturePart::Holder },
@@ -116,6 +117,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::StockChamferGouge { at: 0 },
         Warning::AvoidHit { at: 0, item: 0, part: FixturePart::Shank, short_mm: 1.0 },
         Warning::StockDeburrGouge { at: 0 },
+        Warning::ThreadBreakThroughGouge { at: 0 },
         Warning::DrillUndersize { at: 0, hole_mm: 6.0, drill_mm: 5.0 },
         Warning::UndercutLift { at: 0 },
         Warning::StrategyFallback { at: 0, areas: 1, cause: FallbackCause::Adaptive },
@@ -212,6 +214,7 @@ mod tests {
             Warning::CarvesRoundRecess { .. } => 41,
             Warning::TiltedRetract { .. } => 42,
             Warning::HeadTurnHit { .. } => 43,
+            Warning::ThreadBreakThroughGouge { .. } => 44,
         }
     }
 
@@ -242,7 +245,7 @@ mod tests {
 
     #[test]
     fn a_low_first_traverse_belongs_to_collision_or_fixture() {
-        let low = |fixture| Warning::FirstTraverseLow { at: 0, height_mm: 8.0, top_mm: 10.0, fixture, tilted: false };
+        let low = |fixture| Warning::FirstTraverseLow { at: 0, height_mm: 8.0, top_mm: 10.0, fixture, tilted: false, lathe: false };
         assert_eq!(class(&low(false)), CheckClass::Collision, "into the stock");
         assert_eq!(class(&low(true)), CheckClass::Fixture, "into a fixture");
     }

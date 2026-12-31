@@ -113,6 +113,8 @@ pub enum Warning {
         fixture: bool,
         #[serde(default)]
         tilted: bool,
+        #[serde(default)]
+        lathe: bool,
     },
     /// #3081: a 3+2 plane whose tool axis points down toward the machine
     /// table (a head tilt past 90 degrees). The path starts at `height_mm`
@@ -238,6 +240,9 @@ pub enum Warning {
     /// The same for a stock-source Deburr (#2313): it breaks the stock's
     /// edge, and the part under that edge is cut. Blocking like `Gouge`.
     StockDeburrGouge { at: usize },
+    /// An internal through-hole Thread whose break-through enters a feature
+    /// below the hole's exit (#10101). Blocking like `Gouge`.
+    ThreadBreakThroughGouge { at: usize },
     /// A hole wider than its drill (#2496): the hole at move `at` is
     /// modelled `hole_mm` across, and the Drill-kind tool drills it at
     /// its own `drill_mm`, so the finished hole is undersize. Advisory: a
