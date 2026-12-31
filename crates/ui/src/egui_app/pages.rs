@@ -97,6 +97,7 @@ fn properties_inner(ui: &mut Ui, state: &mut State, pal: &Tokens) {
             super::layout::field_ring::begin(ui);
             properties_body(ui, state, pal);
             super::setup_commit::settle(ui, state, room);
+            super::vise_card::settle(ui, state, room);
             super::layout::field_ring::finish(ui);
         })
         .response;
@@ -122,6 +123,7 @@ fn properties_body(ui: &mut Ui, state: &mut State, pal: &Tokens) {
     }
     if let UiTarget::Operation(n) = &t {
         super::op_page::operation_page(ui, state, n.as_str(), pal);
+        super::feeds_page::take_typed_feed(ui, state);
         return;
     }
     if let UiTarget::Tool(n) = &t {

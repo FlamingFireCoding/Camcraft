@@ -17,7 +17,7 @@ use std::time::Duration;
 use crate::shortcut_keys::chord;
 
 use camcraft_app::commands::{
-    ActivateSetup, SetSetupRelative, SetSetupStockSource, AddTool, HolderPick, ApplyCuttingData, ChangeOperationKind, ChangeTool, CommandError, CreateOperation,
+    ActivateSetup, SetSetupRelative, SetSetupStockSource, AddTool, HolderPick, ChangeOperationKind, ChangeTool, CommandError, CreateOperation,
     ClearToolpath, DeleteFixture, DeleteOperation, DeleteTool,
     EditOperationLinks, EditOperationParams, History,
     MoveModel, PasteOperation, MarkOperationReviewed, RenameOperation, ReorderOperation, RepairModel,
@@ -145,8 +145,6 @@ mod tool_list;
 pub use tool_list::{HolderKind, ListBuilds, RowHolder, ToolHits, ToolListCache, ToolRow};
 #[path = "state_setup_mount.rs"]
 mod setup_mount;
-#[path = "state_guided_setup.rs"]
-pub(crate) mod guided_setup;
 #[path = "state_pockets.rs"]
 mod pockets;
 pub use pockets::PocketScan;
@@ -180,7 +178,7 @@ mod fixture_library;
 pub use fixture_library::{FixtureLibDialog, InsertFixtureDraft, LibraryRow, SaveFixtureDraft};
 #[path = "state_vise.rs"]
 mod vise_ui;
-pub use vise_ui::{ViseDraft, ViseOpeningDraft};
+pub use vise_ui::{HoldRead, HoldingCmd, HoldingEdit, HoldingField, HoldingUi, ViseDraft};
 #[path = "state_plate.rs"]
 mod plate_ui;
 pub use plate_ui::{PlateDraft, PlatePlaceDraft};
@@ -584,8 +582,8 @@ pub enum CommandKind {
     SetComponentMesh(Box<MeshJob>),
     /// The document's workpiece material (M13.2); `None` states none.
     SetWorkMaterial(Option<camcraft_app::tools::WorkMaterial>),
-    /// The op page's "Apply suggestion" (M13.2): feed + spindle speed
-    /// from the cutting-data table, one undo unit.
+    /// The suggestion for this operation alone (`false`), or in the tool's row for the material; then M13.2's own.
+    UseSuggestion(String, bool),
     ApplyCuttingData(String),
     /// New operation entity; deliberately never generated until
     /// [`CommandKind::GenerateOperation`] runs.
@@ -601,14 +599,16 @@ pub enum CommandKind {
         plans: Vec<camcraft_app::operation::PlannedHoleOp>,
     },
     ApplyCutRecipe { recipe: Box<CutRecipe>, src: SrcRef },
-    PasteOperation { name: String, operation: OperationDef, needs_review: Vec<String> },
-    /// The edits of an operation page, in one undo unit (`op_draft`), and how
-    /// many controls they are.
+    PasteOperation { name: String, operation: OperationDef, needs_review: Vec<String>, open: camcraft_app::open_feeds::OpenFeeds },
+    /// The edits of an operation page, in one undo unit (`op_draft`): `count` controls, and the page itself.
     EditOperationPage {
         name: String,
         edit: Box<camcraft_app::commands::PageEdit>,
         count: usize,
+        draft: Box<OpUi>,
     },
+    /// An edit in the operation graph, of an operation with a feed that nobody gave: `given` names the port.
+    EditOperationPort { name: String, params: OpParams, given: camcraft_app::open_feeds::OpenFeeds },
     /// The properties page's parameter draft.
     EditOperationParams {
         name: String,
@@ -621,6 +621,8 @@ pub enum CommandKind {
         params: OpParams,
         /// The skipped and the undersize holes' sentences (#1556, #2496).
         notes: Vec<String>,
+        /// The page as the list was read: an Undo can be in the queue before it.
+        page: Box<OpUi>,
     },
     /// #6098: one picked hole in or out of the list; #5319: one picked tab.
     PickedHole(crate::hole_pick::Picked),
@@ -716,7 +718,8 @@ pub enum CommandKind {
     },
     /// "New setup": one more, also beside the unnamed one of an older project.
     AddSetup { carry: bool },
-    FinishGuidedSetup,
+    /// "New setup with this stock and work zero" of the named setup, in one step.
+    AddSetupFrom(String),
     DeleteSetup(String),
     /// Move the active-setup cursor. Inert for every stamp - it decides
     /// where NEW things join, never what already cuts.
@@ -896,6 +899,7 @@ pub enum CommandKind {
         pos: [f64; 3],
         yaw_deg: f64,
     },
+    Holding(HoldingCmd),
     /// Change placed vise `name` to `params` (its jaw opening, or the
     /// opening from the setup's stock) - one `SetVise`.
     SetVise {
@@ -941,9 +945,8 @@ pub enum CommandKind {
     /// #832: re-fit adjustable jaw block `adjustable` to the stock as it
     /// stands, against the fixed block on its plate - one `RefitModVise`.
     RefitModVise { adjustable: String },
-    /// #789: open the "Add accessory…" dialog over a setup's Fixtures
-    /// node (`""` - the implicit setup). View state.
-    AccessoryDialog(String),
+    /// #789: open the "Add accessory…" dialog for a setup (`""` - the implicit one). View state.
+    AccessoryDialog(String), AccessoryKindDialog(String, &'static str), // the second: open on this kind
     /// Place built-in accessory `params` into `setup` - one
     /// `InsertAccessory`.
     InsertAccessory {
@@ -1225,6 +1228,8 @@ pub struct State {
     pub operation_clipboard: Option<OperationClipboard>,
     /// #3393: the menu asked for the cut recipe list. Ephemeral.
     pub cut_recipe_apply: bool,
+    /// #10065: true while a Cut recipes window is open (synced from egui temp data).
+    pub cut_recipe_open: bool,
     /// Open and closed Browser rows by key (#5952). View state, never a command.
     pub browser_folds: solidcraft_ui_kit::browser::FoldMemory,
 
@@ -1426,10 +1431,6 @@ pub struct State {
     /// #7382: "DEBUGGING V2 PATHS" - the path kernel (v2) plans the
     /// phase-1 kinds. A per-user preference, off (v1) by default.
     pub debug_v2_paths: bool,
-    /// #7534: "DEBUG Operation graph" - lists the Operation graph panel
-    /// under View > Panels. A per-user preference, off by default; while it
-    /// is off the panel is not built and its row is not listed.
-    pub debug_op_graph: bool,
     /// #853 Part 2: the interface language (`None` follows the system locale).
     /// View state: worn this session, written back on a deliberate pick.
     pub language: Option<camcraft_i18n::Lang>,
@@ -1467,11 +1468,11 @@ pub struct State {
     /// Where the saved arrangements are written back; `None` (every
     /// headless State) keeps them in memory only.
     pub panel_setups_store: Option<PathBuf>,
-    /// The Panel setups window's open flag - a frame fact like the doors.
+    /// The name dialog: its open flag (a frame fact like the doors), its name field as typed, the bar
+    /// menu that the command search asks to open (#9758: its key, `view`), its dock ask (`PanelSetupAsk`).
     pub panel_setups_open: bool,
-    /// The window's name field, as typed.
     pub setup_name_draft: String,
-    /// The window's pending dock ask (see [`PanelSetupAsk`]).
+    pub bar_menu_ask: Option<&'static str>,
     pub panel_setup_ask: Option<PanelSetupAsk>,
     /// The browser row whose menu was opened last (M9.1, #5952): the kit's
     /// Browser draws and closes the menu itself, so this is the target
@@ -1574,10 +1575,8 @@ pub struct State {
     /// The fixture library folder override (tests; `None` = the user
     /// folder, `CAMCRAFT_FIXTURES` first).
     pub fixture_lib_dir: Option<PathBuf>,
-    /// #788: each built-in vise row's jaw-opening draft, by vise name -
-    /// view state; Set lands it through `SetVise`. See
-    /// [`State::vise_opening_draft`].
-    pub vise_opening: HashMap<String, ViseOpeningDraft>,
+    /// The view state of the vise rows (`HoldingUi`).
+    pub holding: HoldingUi,
     /// #819: each fixture row's "Place on plate" draft, by fixture name.
     pub plate_place: HashMap<String, PlatePlaceDraft>,
     /// #820: each plate row's "Add mod vise pair" draft, by plate name.
@@ -1797,11 +1796,7 @@ impl State {
     /// the same undoable `SetStock` the MCP `fit_stock` tool runs.
     fn apply_stock_fit(&mut self, kind: StockFitKind) {
         match camcraft_app::stock_fit::fit_command(&self.world, kind) {
-            Ok((command, _)) => {
-                self.history.execute(&self.world, command);
-                self.doc_version += 1;
-                *self.status = String::from("stock fitted to models");
-            }
+            Ok((command, _)) => self.land_stock(command, "stock fitted to models"),
             Err(err) => self.refuse(ErrorScope::Setup, err),
         }
     }
@@ -2057,7 +2052,7 @@ impl State {
                         let ops = command.seeded();
                         self.history.execute(&self.world, command);
                         self.doc_version += 1;
-                        let mut status = format!("stock material: {}", m.map_or("as the document", |m| m.label()));
+                        let mut status = format!("stock material: {}", m.map_or("not stated", |m| m.label()));
                         if ops > 0 {
                             status.push_str(&format!(" - cutting data seeded on {ops} operation(s)"));
                         }
@@ -2113,6 +2108,7 @@ impl State {
                             Some(crate::egui_app::machine_editor::MachineEditor {
                                 path,
                                 machine: m,
+                                setup: camcraft_app::setup::active(&self.world),
                             });
                     }
                     None => self.refuse(
@@ -2253,21 +2249,8 @@ impl State {
                 }
                 Err(err) => self.refuse(ErrorScope::Operation, format!("material not set: {err}")),
             },
-            CommandKind::ApplyCuttingData(name) => match ApplyCuttingData::new(&self.world, &name) {
-                Ok(command) => {
-                    let s = command.suggestion();
-                    let u = self.units();
-                    *self.status = format!(
-                        "{name}: suggestion applied - {:.0} rpm, {} {}",
-                        s.rpm,
-                        units::feed(s.feed, u),
-                        u.feed_suffix()
-                    );
-                    self.history.execute(&self.world, command);
-                    self.doc_version += 1;
-                }
-                Err(err) => self.refuse(ErrorScope::Operation, format!("suggestion not applied: {err}")),
-            },
+            CommandKind::UseSuggestion(name, in_tool) => if in_tool { self.save_suggestion(&name) } else { self.use_suggestion(&name) },
+            CommandKind::ApplyCuttingData(name) => self.apply_cutting_data(&name),
             CommandKind::DeleteTool(name) => match DeleteTool::new(&self.world, &name) {
                 Ok(command) => {
                     self.history.execute(&self.world, command);
@@ -2286,8 +2269,7 @@ impl State {
                 params,
             } => match CreateOperation::new(&self.world, &name, &tool, src, params) {
                 Ok(command) => {
-                    self.history.execute(&self.world, command);
-                    self.doc_version += 1;
+                    self.execute_edit(camcraft_app::commands::WithOpenFeeds::new(command, &name, camcraft_app::open_feeds::OpenFeeds::BOTH)); // nobody gave its feeds
                     *self.status = format!("operation {name} created");
                 }
                 Err(err) => self.refuse(ErrorScope::Operation, format!("operation not created: {err}")),
@@ -2296,10 +2278,10 @@ impl State {
                 self.run_create_hole_operations(doc_version, plans)
             }
             CommandKind::ApplyCutRecipe { recipe, src } => self.apply_cut_recipe(&recipe, src),
-            CommandKind::PasteOperation { name, operation, needs_review } => {
+            CommandKind::PasteOperation { name, operation, needs_review, open } => {
                 match PasteOperation::new(&self.world, &name, operation, needs_review) {
                     Ok(command) => {
-                        self.history.execute(&self.world, command);
+                        self.history.execute(&self.world, camcraft_app::commands::WithOpenFeeds::new(command, &name, open));
                         self.land_on(UiTarget::Operation(name.clone()));
                         self.doc_version += 1;
                         *self.status = format!("pasted operation {name}; generate its toolpath when ready");
@@ -2307,7 +2289,8 @@ impl State {
                     Err(err) => self.refuse(ErrorScope::Operation, format!("paste failed: {err}")),
                 }
             }
-            CommandKind::EditOperationPage { name, edit, count } => self.run_page_edit(&name, &edit, count),
+            CommandKind::EditOperationPage { edit, count, draft, .. } => self.run_page_edit(*draft, &edit, count),
+            CommandKind::EditOperationPort { name, params, given } => self.edit_operation_port(&name, params, given),
             CommandKind::EditOperationParams { name, params } => {
                 match EditOperationParams::new(&self.world, &name, params) {
                     Ok(command) => {
@@ -2323,21 +2306,7 @@ impl State {
                 }
             }
             CommandKind::PickedHole(picked) => crate::hole_pick::apply(self, picked),
-            CommandKind::DetectedHoles { name, params, notes } => {
-                match EditOperationParams::new(&self.world, &name, params) {
-                    Ok(command) => {
-                        self.execute_edit(command);
-                        *self.status = if notes.is_empty() {
-                            format!("parameters updated for {name}")
-                        } else {
-                            format!("holes detected for {name}; {}", notes.join("; "))
-                        };
-                    }
-                    Err(err) => {
-                        self.refuse(ErrorScope::Operation, format!("parameters not updated: {err}"));
-                    }
-                }
-            }
+            CommandKind::DetectedHoles { name, params, notes, page } => self.land_detected_holes(&name, params, &notes, &page),
             CommandKind::EditOperationBoundary { name, params, area } => {
                 match EditOperationParams::with_area(&self.world, &name, params, area) {
                     Ok(command) => {
@@ -2479,7 +2448,7 @@ impl State {
                 self.create_setup(name.as_deref(), datum_from.as_deref());
             }
             CommandKind::AddSetup { carry } => self.add_setup(carry),
-            CommandKind::FinishGuidedSetup => self.finish_guided_setup(),
+            CommandKind::AddSetupFrom(on) => self.add_setup_from(&on),
             CommandKind::DeleteSetup(name) => self.delete_setup_named(&name),
             CommandKind::ActivateSetup(name) => {
                 match ActivateSetup::new(&self.world, name.as_deref()) {
@@ -2710,6 +2679,7 @@ impl State {
             }
             CommandKind::BuiltinViseDialog(setup) => self.open_vise_dialog(setup),
             CommandKind::AccessoryDialog(setup) => self.open_accessory_dialog(setup),
+            CommandKind::AccessoryKindDialog(setup, kind) => self.open_accessory_dialog_on(kind, setup),
             CommandKind::InsertAccessory { setup, params, placement } => {
                 self.insert_accessory(setup, &params, placement);
             }
@@ -2736,6 +2706,7 @@ impl State {
                 self.insert_builtin_vise(setup, &params, fit_stock, pos, yaw_deg);
             }
             CommandKind::SetVise { name, params, from_stock } => self.set_builtin_vise(&name, params, from_stock),
+            CommandKind::Holding(cmd) => self.run_holding(cmd),
             CommandKind::FixturePlateDialog(setup) => self.open_plate_dialog(setup),
             CommandKind::InsertFixturePlate { setup, params, on_table, pos, yaw_deg } => {
                 self.insert_fixture_plate(setup, &params, on_table, pos, yaw_deg);
