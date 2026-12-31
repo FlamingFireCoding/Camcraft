@@ -18,7 +18,7 @@ use crate::machine::{Machine, tilt_chain};
 
 /// Two ways that stay this close together are one way, degrees: the step of
 /// an angle in a program.
-const SAME_WAY: f64 = 1e-3;
+pub(crate) const SAME_WAY: f64 = 1e-3;
 /// The most that a joint turns in one piece, degrees.
 const PIECE: f64 = 1.0;
 /// The chord error of an arc, mm: that of the solid law.

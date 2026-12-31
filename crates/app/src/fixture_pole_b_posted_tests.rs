@@ -128,7 +128,7 @@ fn with_line(name: &str, line: Option<[f64; 3]>) -> Machine {
 }
 
 /// What the post gate says on `m` of one box that rides the part, or that stands still.
-fn said(m: &Machine, path: &Toolpath, steel: FixtureBox, stands_still: bool, joints: bool) -> Result<Vec<usize>, String> {
+pub(super) fn said(m: &Machine, path: &Toolpath, steel: FixtureBox, stands_still: bool, joints: bool) -> Result<Vec<usize>, String> {
     let (world, _h, _) = seam_world();
     machine::set(&world, "m.mch", Some(m));
     let e = crate::model::find_by_name(&world, "OP").expect("op");

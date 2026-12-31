@@ -34,7 +34,7 @@ use crate::verify::{Warning, Workholding};
 ///
 /// # Errors
 /// By name, when the pose of the machine cannot be read, or the pose or the turn of the
-/// steel that rides the part (#9934).
+/// steel that rides the part (#9934), or a line leans out of level (#10211).
 pub(crate) fn swept_hits(
     world: &World,
     op: &Operation,
@@ -61,6 +61,9 @@ pub(crate) fn swept_hits(
     let swings = m.as_ref().and_then(|m| crate::pole_swing::of(m, path, joints));
     if let Some(m) = m.as_ref().filter(|_| !wh.turning.is_empty()) {
         crate::fixture_posted_turn::readable(m, path, swings.as_ref(), joints)?;
+    }
+    if let Some(m) = m.as_ref().filter(|_| !wh.fixed.is_empty()) {
+        crate::fixture_lean_line::standing_readable(m, path, joints)?;
     }
     if let Some((m, swings)) = m.zip(swings) {
         // The track of stacked rotaries has the joints of each move of the
