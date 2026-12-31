@@ -331,8 +331,9 @@ an operation before this one that cuts that stock away.
 ### `spindle nose not checked against the stock while the tool cuts: <reason> (<operations>)`
 
 **Means.** In these operations the top of the tool assembly goes lower than
-the top of the stock, and the check could not tell if the spindle nose is
-clear. The reason is one of these:
+the top of the stock, or a tool that leans takes the spindle near the stock,
+and the check could not tell if the spindle nose is clear. The reason is one
+of these:
 
 - the machine states no spindle body diameter and length, or no machine is
   mounted;
@@ -340,7 +341,8 @@ clear. The reason is one of these:
   the top of the stock;
 - the tool leans, or the part turns;
 - the machine is a mill-turn;
-- the stock after the operations before it cannot be read;
+- the stock after the operations before it, or from the setup before, cannot
+  be read;
 - a copy in a pattern folder, or the block of a different folder, is near.
 
 It is a "not judged" line, not a pass. The post is not held for it. A job in

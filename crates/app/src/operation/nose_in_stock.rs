@@ -38,6 +38,7 @@ const FINE: f64 = 0.1;
 const BOX: usize = 12;
 
 const NO_NUMBER: &str = "a position or a size is not a number";
+const NO_CARRY: &str = "the stock from the setup before cannot be read";
 
 /// What the law says for one operation.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,14 +93,21 @@ fn found(world: &World, op_name: &str, op: &Operation, path: &Toolpath) -> Found
     };
     let allow = GOUGE_TOL - super::material::judged_excess(world, setup, &op.src);
     let nose = Nose::on(&cutter, housing.map_or(0.0, |h| h.0), allow);
-    let Some(own) = own_stock(world, op_name, op, cutter.radius) else { return Found::Clear };
+    let own = match own_stock(world, op_name, op, cutter.radius) {
+        Ok(Some(own)) => own,
+        Ok(None) => return Found::Clear,
+        Err(why) => return Found::Unread(why),
+    };
     let standing = super::standing_top::corners(world, op_name, setup);
     let Some(all) = crate::setup_align::bounds(own.iter().flat_map(|t| [t.a, t.b, t.c]).chain(standing.iter().copied())) else { return Found::Clear };
     if !path.all_finite() {
         return Found::Unread(NO_NUMBER.into());
     }
     if path.moves.iter().any(|m| m.axis.is_some_and(|a| !crate::cl::is_vertical(&a))) {
-        let near = nose.leans_into(path, housing.map_or(0.0, |h| h.1), &all);
+        let len = housing.map_or(0.0, |h| h.1);
+        // What stands over the stated nose, or over the tool where none is stated, has no width that is known.
+        let unstated = housing.is_none() || machine.as_ref().is_some_and(|m| m.spindle_nose_only);
+        let near = nose.leans_into(path, len, &all) || (unstated && Nose { foot: nose.foot + len, ..nose }.any_width_leans_into(path, &all));
         return if near { Found::Unread("the tool leans or the part turns".into()) } else { Found::Clear };
     }
     if !nose.goes_under(path, all.max.z) {
@@ -137,13 +145,19 @@ fn no_nose(machine: Option<&Machine>) -> String {
     }
 }
 
-/// The uncut stock that the operation starts on; the part where the setup has no stock.
-fn own_stock(world: &World, op_name: &str, op: &Operation, radius: f64) -> Option<Vec<Triangle>> {
+/// The uncut stock that the operation starts on; the part where the setup has no stock. `Err`: the setup takes the stock of the one
+/// before it, and that stock cannot be read.
+fn own_stock(world: &World, op_name: &str, op: &Operation, radius: f64) -> Result<Option<Vec<Triangle>>, String> {
     let setup = op.setup.as_deref();
-    let carried = super::carried_stock::judged(world, op_name, setup, radius).ok().and_then(|j| j.stock).map(|s| s.0);
+    let judged = super::carried_stock::judged(world, op_name, setup, radius);
+    let lost = judged.is_err();
+    let carried = judged.ok().and_then(|j| j.stock).map(|s| s.0);
     let own = carried.or_else(|| crate::setup_stock::effective_stock_facets(world, setup));
+    if own.is_none() && lost {
+        return Err(NO_CARRY.into());
+    }
     let own = own.map(|mesh| super::round_top::declared(world, setup, Some(&mesh), &op.src, &[]).map_or(mesh, |bar| bar.solid()));
-    own.or_else(|| finished_part(world, op).ok()).filter(|f| !f.is_empty())
+    Ok(own.or_else(|| finished_part(world, op).ok()).filter(|f| !f.is_empty()))
 }
 
 /// What the tool surely takes away: the flat face of a drill stands over its point, and the face of a piloted counterbore over its
@@ -202,7 +216,7 @@ impl Job<'_> {
         };
         let judged = super::carried_stock::judged(self.world, self.op_name, self.setup, self.radius);
         if judged.map_or(true, |j| j.distrust_prior) {
-            return Found::Unread("the stock from the setup before cannot be read".into());
+            return Found::Unread(NO_CARRY.into());
         }
         let turned = crate::rest::crosses_setup(self.world, self.op_name, self.setup);
         match self.read(turned, |r| self.surely_clear(r), |r| self.ahead(r)) {

@@ -77,7 +77,7 @@ impl Nose {
     #[must_use]
     pub fn goes_under(&self, path: &Toolpath, z: f64) -> bool {
         let clear = |low: f64| low + self.foot + self.allow >= z;
-        !path.moves.iter().all(|m| match m.arc {
+        !start(path).is_none_or(|from| clear(from.z)) || !path.moves.iter().all(|m| match m.arc {
             // An arc in a vertical plane can go under its ends.
             Some(a) if !a.plane.is_xy() => m.segments3(CHORD).iter().all(|(a, b)| clear(a.z.min(b.z) - CHORD)),
             _ => clear(m.to.z),
@@ -88,16 +88,26 @@ impl Nose {
     /// where a read is missing, and convicts nothing. A number that is not finite counts.
     #[must_use]
     pub fn leans_into(&self, path: &Toolpath, len: f64, block: &Aabb) -> bool {
-        let mut axis = [0.0, 0.0, 1.0];
-        path.moves.iter().any(|m| {
-            axis = m.axis.and_then(crate::cl::normalize_axis).unwrap_or(axis);
-            let tip = [m.to.x, m.to.y, m.to.z];
-            let (lo, hi) = ([block.min.x, block.min.y, block.min.z], [block.max.x, block.max.y, block.max.z]);
+        let (lo, hi) = corners(block);
+        poses(path).any(|(tip, axis)| {
             (0..3).all(|k| {
                 let (a, b) = (tip[k] + axis[k] * self.foot, tip[k] + axis[k] * (self.foot + len));
                 let r = self.radius * (1.0 - axis[k] * axis[k]).max(0.0).sqrt();
                 !(a.max(b) + r <= lo[k] || a.min(b) - r + self.allow >= hi[k])
             })
+        })
+    }
+
+    /// Can a body whose width is not known be in `block`, where its face is at [`Self::foot`]? It is clear only where the whole block
+    /// is on the tool side of the plane of that face: then no width reaches it. [`Self::goes_under`] says the same of an upright tool.
+    #[must_use]
+    pub fn any_width_leans_into(&self, path: &Toolpath, block: &Aabb) -> bool {
+        let (lo, hi) = corners(block);
+        poses(path).any(|(tip, axis)| {
+            let far: f64 = (0..3).map(|k| (lo[k] * axis[k]).max(hi[k] * axis[k]) - tip[k] * axis[k]).sum();
+            // No number is not clear.
+            let clear = far <= self.foot + self.allow;
+            !clear
         })
     }
 
@@ -140,6 +150,25 @@ impl Nose {
             (None, None) => NoseRead::Clear,
         })
     }
+}
+
+/// Where the first move starts. A first rapid comes from a place that is not known.
+fn start(path: &Toolpath) -> Option<Point3> {
+    path.moves.first().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.from)
+}
+
+/// The tip and the axis at the start of `path` and at the end of each move. A move with no axis keeps the one before it.
+fn poses(path: &Toolpath) -> impl Iterator<Item = ([f64; 3], [f64; 3])> + '_ {
+    let mut axis = [0.0, 0.0, 1.0];
+    let first = start(path).and_then(|from| path.moves.first().map(|m| (from, m.axis)));
+    first.into_iter().chain(path.moves.iter().map(|m| (m.to, m.axis))).map(move |(tip, a)| {
+        axis = a.and_then(crate::cl::normalize_axis).unwrap_or(axis);
+        ([tip.x, tip.y, tip.z], axis)
+    })
+}
+
+fn corners(b: &Aabb) -> ([f64; 3], [f64; 3]) {
+    ([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z])
 }
 
 fn leans(m: &Move) -> bool {

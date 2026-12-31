@@ -193,3 +193,33 @@ fn a_leaning_nose_is_named_only_at_the_block() {
     assert!(!at(p(0.0, 0.0, 95.0), [s, 0.0, c]));
     assert!(!at(p(50.0, 0.0, 50.0), [1.0, 0.0, 0.0]), "the nose is beside the block");
 }
+
+/// The middle of a face over the block says nothing of a nose with no stated width: 45 degrees over, its low side is under the top.
+#[test]
+fn a_leaning_nose_of_no_stated_width_is_clear_of_no_block_that_its_face_can_reach() {
+    let b = Aabb { min: p(-50.0, -60.0, 0.0), max: p(50.0, 60.0, TOP) };
+    let c = std::f64::consts::FRAC_1_SQRT_2;
+    let at = |tip: Point3, axis: [f64; 3]| Toolpath::new(vec![Move { axis: Some(axis), ..feed(tip, tip) }]);
+    let bare = Nose { radius: 0.0, ..nose(0.0) };
+    let path = at(p(-30.0, 0.0, 55.0), [c, 0.0, c]);
+    assert!(55.0 + 70.0 * c > TOP && !bare.leans_into(&path, 0.0, &b), "the middle of the face is over the block");
+    assert!(nose(0.0).leans_into(&path, 110.0, &b), "a nose of 90 there is not");
+    // The far corner of the block is (80 + 45) cos 45 = 88 mm along the tool from this tip, and the face is at 70.
+    assert!(bare.any_width_leans_into(&path, &b));
+    // 30 mm further on it is (50 + 45) cos 45 = 67 mm: the plane of the face is past the block, and no width reaches it.
+    assert!(!bare.any_width_leans_into(&at(p(0.0, 0.0, 55.0), [c, 0.0, c]), &b));
+    // Upright, the rule is the one of an upright tool.
+    for z in [20.0, 29.9, 30.0, 40.0] {
+        let path = at(p(0.0, 0.0, z), [0.0, 0.0, 1.0]);
+        assert_eq!(bare.any_width_leans_into(&path, &b), bare.goes_under(&path, TOP), "Z {z}");
+    }
+}
+
+/// A first feed that goes up starts under the top, and its end is over it.
+#[test]
+fn the_start_of_a_first_feed_counts() {
+    let up = |kind| Toolpath::new(vec![Move::new(kind, p(0.0, 0.0, 8.0), p(0.0, 0.0, 120.0), None)]);
+    assert!(nose(0.0).goes_under(&up(MoveKind::Feed), TOP));
+    assert!(matches!(read(nose(0.0), &up(MoveKind::Feed), &channel(30.0, 8.0, 0.6)), NoseRead::Meets(h) if h.at == 0));
+    assert!(!nose(0.0).goes_under(&up(MoveKind::Rapid), TOP), "where a first rapid comes from is not known");
+}

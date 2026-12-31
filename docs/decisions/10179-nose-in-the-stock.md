@@ -20,6 +20,13 @@
   a tool that leans or a part that turns, a mill-turn, a stock ahead that cannot be read, a
   copy of a pattern folder. The line is there only when the top of the assembly goes under
   the top of the stock. It holds no post.
+- **A leaning tool with a body of no stated width** (no stated nose, or a wider head over a
+  stated one) is named as long as some width can reach the stock: when a corner of the stock is
+  past the plane of the face of that body (`verify::Nose::any_width_leans_into`). The middle of the face
+  over the stock is no proof, because the low side of a leaning face is lower. For an upright
+  tool this is the same rule as "the face goes under the top of the stock".
+- **A stock from the setup before that cannot be read** is named here too. The carry law holds
+  that post with its own text.
 - **Live, not kept with the path.** A saved job is read when it is opened, and no stamp or
   program changes.
 

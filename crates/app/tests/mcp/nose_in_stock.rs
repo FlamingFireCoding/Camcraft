@@ -354,11 +354,41 @@ fn a_nose_that_is_not_read_is_named() {
 
     // The same channel, and the tool leans 5 degrees in it.
     let mut job = channel("leans", Nose::Whole, 60.0, 22.0);
-    let tilt = json!({ "basis_version": 1, "a_deg": 0.0, "b_deg": 5.0, "origin": [0.0, 0.0, 8.0] });
-    let at = |z: f64| json!({ "reference": "fixed", "offset": z });
-    job.op("slot", "T10", "C3", [0.0, -2.0], json!({
-        "tilt": tilt, "a": [0.0, -80.0], "b": [0.0, 80.0], "width": 11.0, "stepdown": 2.0, "clearance_z": at(130.0), "retract_z": at(125.0)
-    }));
+    leaning_slot(&mut job, 5.0, [0.0, 0.0, 8.0]);
     let (found, line) = job.verify();
-    assert!(found.is_empty() && line.contains(LINE) && line.contains("the tool leans or the part turns (C3)"), "{found:?} {line}");
+    assert!(found.is_empty() && line.contains(LINE) && line.contains(LEANS), "{found:?} {line}");
+}
+
+const LEANS: &str = "the tool leans or the part turns (C3)";
+
+/// `C3`: a slot along Y through `origin`, 2 mm deep, with the tool `deg` over to +X.
+/// The two ends and the heights count from the work zero, not from `origin`.
+fn leaning_slot(job: &mut Job, deg: f64, origin: [f64; 3]) {
+    let tilt = json!({ "basis_version": 1, "a_deg": 0.0, "b_deg": deg, "origin": origin });
+    job.op("slot", "T10", "C3", [origin[2], origin[2] - 2.0], json!({
+        "tilt": tilt, "a": [origin[0], -80.0], "b": [origin[0], 80.0], "width": 11.0, "stepdown": 2.0
+    }));
+}
+
+/// The middle of the face is over the block and its low side can be in it. Where no width is stated, a tool that leans is named as long
+/// as one can reach, and a longer tool that none can reach is not.
+#[test]
+fn a_leaning_tool_with_no_stated_width_over_it_is_named() {
+    // The tip is at Z 6, and the far corner of the block 98 mm along the tool. The face is at 96 mm and at 110 mm.
+    for (tag, more, named) in [("bare_leans", 26.0, true), ("bare_leans_long", 40.0, false)] {
+        let mut job = channel(tag, Nose::No, 60.0, more);
+        leaning_slot(&mut job, 5.0, [0.0, 0.0, 8.0]);
+        let (found, line) = job.verify();
+        assert!(found.is_empty(), "{found:?}");
+        assert_eq!(line.contains(LINE) && line.contains(LEANS), named, "{tag}: {line}");
+    }
+    // The stated nose is 8 mm over a wide block, and the head over the nose has no width.
+    for (tag, nose, named) in [("head_leans", Nose::Only, true), ("whole_leans", Nose::Whole, false)] {
+        let mut job = Job::new(tag, nose, 110.0, [400.0, 120.0, 100.0]);
+        job.tool("T10", "end_mill", 10.0, [25.0, 15.0, 30.0]);
+        leaning_slot(&mut job, 45.0, [-150.0, 0.0, 92.0]);
+        let (found, line) = job.verify();
+        assert!(found.is_empty(), "{found:?}");
+        assert_eq!(line.contains(LINE) && line.contains(LEANS), named, "{tag}: {line}");
+    }
 }
