@@ -19,9 +19,9 @@
   nothing. The rows of the pre-read (a stem of 0.20 mm at x 0.02, a leg of
   0.20 mm at x 10.02, a comb moved by 0.125 mm) and a rib of 0.025 mm each say
   their own length.
-- **No contact passes in silence.** Steel that touches the stock, and no length
-  that can be read: the warning says that the length is not known. It names no
-  number.
+- **A length that cannot be read is said too.** A vise, a chuck or a top that
+  touches the stock, and no length found: the warning says that the length is
+  not known. It names no number. The limits below name what is still silent.
 - **Each jaw is read at its own face.** The worst jaw speaks. A wide body
   between the jaws, or at the other jaw, holds nothing at this one.
 - **A top** says the smaller of its two directions; of the feet of one top the
@@ -32,9 +32,10 @@
   width, so a narrow keyway takes nothing from it.
 - **The line of a round side is no small grip.** The width that a film of it
   has is a number of the film: an upright bar of 6 mm said `only 0.914 mm`. A
-  contact is such a line when it draws back from the steel at its ends, a round
-  of 1.0 mm fits in the stock there, and no wide body stands close behind it. A
-  thin round leg (0.2, 0.5, 0.9 mm) is not such a line and says its length. A
+  contact is such a line when it draws back from the steel over most of its
+  width, a round of 1.0 mm fits in the stock there, and no wide body stands
+  close behind it. A thin round leg (0.25, 0.6, 0.9 mm) and a flat with bevelled
+  corners are no such line and say their length. A
   lying bar on a top says that it touches in a line (#8305), and not both
   words; at a setup's own stock, where the line word is not said, the small
   grip is.
