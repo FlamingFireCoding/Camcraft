@@ -76,7 +76,8 @@ one of 0.021 mm.
 of CamCraft must move it to a touch before the post. "Raise the stock" refuses such a vise by the
 same words, as it does for a block since #9674. The seat button of a vise works as before: steel that
 is still in the bed after its step is held. A strap clamp, a plate, a rotary subplate, a chuck and a
-mod vise are not asked here, as before.
+mod vise are not asked here, as before. One scene of `carried_vise_seat` had a file in the bed of its
+vise; the file stands behind the vise now.
 
 **Cost to change later:** low. The rule is `crates/app/src/seat_check_real_bed.rs` with its reader
 `seat_check_real_bed_facets.rs`, and it has one call, the last one in `seat_check_kept::in_steel`.
