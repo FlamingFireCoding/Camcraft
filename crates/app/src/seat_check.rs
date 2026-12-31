@@ -315,6 +315,7 @@ fn of_setup(world: &World, name: String, from: String, out: &mut Vec<Finding>) {
         let what = format!("an imported or drawn fixture: its seat is not checked against the stock that '{from}' leaves");
         out.extend(unless_seen(finding(&s.name, &name, &from, Level::Unchecked, NOT_CHECKED, what), word.as_ref(), s));
     }
+    inside::before_the_cuts(world, &name, &from, out);
     // A step block or a clamp alone is read too: it can be what carries the part.
     // Imported fixtures alone can stand inside a stock that nothing cut yet.
     let plain = tagged.iter().all(|s| is_plain(&s.def));
@@ -323,8 +324,7 @@ fn of_setup(world: &World, name: String, from: String, out: &mut Vec<Finding>) {
     }
     if let Some(op) = held_stock::waits(world, &name) {
         for s in tagged.iter().filter(|s| has_seat(&s.def)) {
-            let what = format!("its seat is not known yet: {op} has no current toolpath");
-            out.push(finding(&s.name, &name, &from, Level::Note, "fixture_seat_waits", what));
+            out.push(inside::waits_for(&s.name, &name, &from, &op));
         }
         return;
     }

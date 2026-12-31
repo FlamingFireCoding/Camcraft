@@ -414,8 +414,13 @@ issues = [10201, 10229, 10234, 10241, 10250, 10251]
 
 [[area.milestone]]
 id = "cut-0-36-0-t42"
-name = "Train 36-42 (safety): Added after the plan (P1) [simulation, 2D, multi-axis, plasma]"
-issues = [10265, 10266, 10267, 10286, 10288, 10293, 10294, 10298, 10299]
+name = "Train 36-42 (safety): Added after the plan (P1, P2) [simulation, 2D, multi-axis, plasma, 3D, turning]"
+issues = [10265, 10266, 10267, 10286, 10288, 10293, 10294, 10298, 10299, 10321, 10324, 10333, 10340, 10351, 10273, 10281, 10282, 10285, 10320, 10337, 10357]
+
+[[area.milestone]]
+id = "cut-0-36-0-t43"
+name = "Train 36-43 (safety): Added after the plan (P3, P6) [turning, 2D, simulation, 3D, multi-axis, app]"
+issues = [10278, 10280, 10284, 10291, 10292, 10302, 10303, 10304, 10305, 10310, 10312, 10313, 10315, 10322, 10332, 10338, 10341, 10342, 10343, 10344, 10345, 10346, 10347, 10348, 10349, 10355]
 
 # ---------------------------------------------------------------- 3
 [[area]]
