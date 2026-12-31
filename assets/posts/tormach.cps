@@ -832,6 +832,10 @@ function startPreamble() {
   opNotes();
   // #1649: the operator reads why every sign on a flipped axis is the other one.
   if (wcsFlip) note("WCS " + wcsFlip.split("").join(" AND ") + " FLIPPED - PROGRAM MIRRORED");
+  if (wcsAt && wcsAt !== wcsWord && safeZ() === null) {
+    msg("work offset changed from " + wcsAt + " to " + wcsWord + " inside one program with no lift to a machine safe Z - state the Z axis's safe_retract in the machine file, or post with \"One file per setup\"");
+  }
+  wcsAt = wcsWord;
   var pis = pisH > 0;       // #4486: the spindle holds the stock, the tool stands on the table
   // G49 would cancel the stock's length offset between two stations.
   block(["G17", "G90", wcsWord, "G40", pis ? "" : "G49", "G80"]);
@@ -1082,7 +1086,9 @@ var aNext = null;
 function indexFor(p, what) {
   aNext = null;
   if (missingEntryA) return false;
-  var tilted = has(p.A);
+  var head = headTilt(p, "Tormach PathPilot", inOp());  // #9864: tip() turns the positions with the part
+  if (head) return aRefuse(head);
+  var tilted = has(p.A) || has(p.B) || has(p.C);
   var ax = aRotary();
   if (!ax) {
     if (!tilted) return true;
@@ -1090,7 +1096,7 @@ function indexFor(p, what) {
   }
   var a = 0;
   if (tilted) {
-    var a0 = Number(p.A), b0 = has(p.B) ? Number(p.B) : 0, c0 = has(p.C) ? Number(p.C) : 0;
+    var a0 = has(p.A) ? Number(p.A) : 0, b0 = has(p.B) ? Number(p.B) : 0, c0 = has(p.C) ? Number(p.C) : 0;
     var t = toolAngle(a0, b0, c0);
     if (t === null) {
       return aRefuse("tilt A" + fa(a0) + " B" + fa(b0) + " C" + fa(c0) + inOp() + " - the A axis about X cannot reach it; " + mName() + " indexes A only");
@@ -1333,6 +1339,7 @@ function turnMove(p, rapid) {
 // its target; a feed or arc at the point the stream says it starts from
 // (the target when the stream names none); a cycle at its first hole.
 var xyUnknown = true;
+var wcsAt = "";
 // #9963: the work offset changed since the last traverse. The clearance
 // height is a height of the new datum, and the tool still stands over the
 // part of the old one: down first can drive it into that part. So the

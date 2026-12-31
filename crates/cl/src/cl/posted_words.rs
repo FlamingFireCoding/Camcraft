@@ -11,7 +11,15 @@
 //!
 //! Provenance: a thin step over [`super::tilt_chain`]; no vendor material.
 
-use super::tilt_chain::Chain;
+use super::tilt_chain::{Chain, TiltNest, tilt_nest};
+
+impl Chain {
+    /// The nest of the A-and-B pair; None on a machine without the pair.
+    #[must_use]
+    pub fn nest(&self) -> Option<TiltNest> {
+        self.pair.as_ref().map(|(a, b)| tilt_nest(a, b))
+    }
+}
 
 /// The words of one section, stepped in the order of its moves.
 #[derive(Clone, Debug)]
