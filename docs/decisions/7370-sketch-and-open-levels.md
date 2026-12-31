@@ -21,6 +21,8 @@
 
 "Worse" is: a deeper bite over the stepdown, a deeper straight descent or rapid into stock, a warning that `main` does not give, or no level at Top with stock over Top under the path. The zeros are for these jobs only; a rim thinner than a cell can be missed. With the sweep read switched to "no stock" on purpose, 558 of 8000 jobs were worse.
 
+**Cost.** The read of the parts clips only the facets that stand over a move, in the box of its sweep. A drawn ring of 720 points beside a model of 320,000 facets takes 0.5 s, and 0.2 s with the read over the box (release build). Without this, 45,000 facets took more than 200 s.
+
 **Stamp.** `stamp_7370` writes a second salt, when an operation that cuts is ahead, for a Contour of these settings on a sketch chain or layer, a picked edge chain, or an open boundary. Those caches read Stale once. The stamp does not know the depth of the plan or the tool kind, and a picked edge chain can be a closed ring, so it covers more than the read.
 
 **Left.** 2D Offset, 2D Adaptive and Circular do not change. Deeper jobs, jobs with a stated transition, and the settings that are not listed keep the box read.

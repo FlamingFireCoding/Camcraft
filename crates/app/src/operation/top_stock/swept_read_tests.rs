@@ -108,6 +108,28 @@ fn the_read_of_the_new_sources_has_its_bounds() {
     assert!(!read(&wall, none, 4.01, false), "a tool that cannot plunge");
 }
 
+/// #7370: the facets that the read of the parts leaves out are the ones that
+/// stand under the move or beside its box, and no other.
+#[test]
+fn a_facet_is_left_out_only_under_the_move_or_beside_it() {
+    let tri = |x: f64, y: f64, z: f64| Triangle::new(Point3::new(x, y, z), Point3::new(x + 1.0, y, z), Point3::new(x, y + 1.0, z));
+    let at = (Point2::new(0.0, 0.0), Point2::new(10.0, 10.0));
+    let meets = |t: &Triangle| can_meet(t, at, 36.0);
+    assert!(meets(&tri(4.0, 4.0, 37.0)));
+    assert!(!meets(&tri(4.0, 4.0, 36.0)), "not over the move");
+    for (x, y) in [(-0.5, 4.0), (9.5, 4.0), (4.0, -0.5), (4.0, 9.5)] {
+        assert!(meets(&tri(x, y, 37.0)), "over the edge of the box at {x}, {y}");
+    }
+    for (x, y) in [(-1.5, 4.0), (10.5, 4.0), (4.0, -1.5), (4.0, 10.5)] {
+        assert!(!meets(&tri(x, y, 37.0)), "beside the box at {x}, {y}");
+    }
+    let wide = Triangle::new(Point3::new(-50.0, -50.0, 37.0), Point3::new(80.0, -50.0, 37.0), Point3::new(0.0, 90.0, 37.0));
+    assert!(meets(&wide), "a facet round the whole box");
+    let steep = Triangle::new(Point3::new(1.0, 1.0, 0.0), Point3::new(2.0, 1.0, 0.0), Point3::new(1.0, 2.0, 36.5));
+    assert!(meets(&steep), "one corner over the move");
+    assert!(meets(&tri(4.0, 4.0, f64::NAN)), "a height that is not a number");
+}
+
 /// #7370: the open boundary counts as the only area control.
 #[test]
 fn only_open_is_the_open_boundary_and_nothing_else() {

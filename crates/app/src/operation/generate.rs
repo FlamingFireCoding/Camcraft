@@ -743,7 +743,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     let raw = cp.links.approach.stock_top;
                     // #7370: no sweep covers a ring that is cut from its inside.
                     let along = !plan.items.iter().any(|i| i.eff_side == Some(Side::Inside))
-                        && ls.new_source_along(&params, area_is_default, (tool.center_cutting, tool.kind), &got.1, [&keep_parts, &neighbour_parts]);
+                        && ls.may_read(&verify_prior) && ls.new_source_along(&params, area_is_default, (tool.center_cutting, tool.kind), &got.1, [&keep_parts, &neighbour_parts]);
                     match ls.reread_as(along, &mut verify_prior, &mut lv, raw, &got.1, |st, prior| {
                         st.lay(&mut cp.links.approach);
                         let mut carry = |reach: &Region, candidate: &Toolpath| ls.carry_need(reach, candidate, prior);
@@ -774,7 +774,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // #6555 (S2): the levels read the stock at the start over the box the run sweeps.
                 let raw = cp.links.approach.stock_top;
                 // #7370: the open boundary is the one area control a sweep covers.
-                let along = ls.new_source_along(&params, ctx.controls.only_open(), (tool.center_cutting, tool.kind), &path, [&keep_parts, &neighbour_parts]);
+                let along = ls.may_read(&verify_prior) && ls.new_source_along(&params, ctx.controls.only_open(), (tool.center_cutting, tool.kind), &path, [&keep_parts, &neighbour_parts]);
                 match ls.reread_as(along, &mut verify_prior, &mut lv, raw, &path, |st, _| { st.lay(&mut cp.links.approach); super::contour_open::open_pass(&base, &ctx, &cp, avoid_spec.as_ref()) }, |p| p)? {
                     Some(p) => { lk = cp.links; (path, refused) = (p, None); }
                     None => cp.links.approach.stock_top = raw,
@@ -1010,7 +1010,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         // Side Auto can resolve to Inside: no sweep covers a ring in a bore.
                         // Parentheses: a bare `&&` would end the `let` and gate the read itself.
                         && let along = ((region.is_empty() || cp.side != Side::Inside)
-                            && ls.new_source_along(&params, area_is_default, (tool.center_cutting, tool.kind), &path, [&keep_parts, &neighbour_parts]))
+                            && ls.may_read(&verify_prior) && ls.new_source_along(&params, area_is_default, (tool.center_cutting, tool.kind), &path, [&keep_parts, &neighbour_parts]))
                         && let Some((again, again_tabs, next)) = ls.reread_as(along, &mut verify_prior, &mut lv, raw, &path, |st, prior| {
                             let mut next = cp.clone();
                             st.lay(&mut next.links.approach);
