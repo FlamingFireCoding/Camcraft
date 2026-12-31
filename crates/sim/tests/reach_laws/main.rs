@@ -5,6 +5,7 @@
 mod axis_door;
 mod beside_a_cut;
 mod edge_field;
+mod leaning_bar;
 mod edge_judge;
 mod leaning_holder;
 mod engrave_in_stock;

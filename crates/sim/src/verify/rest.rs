@@ -6,6 +6,7 @@ pub(super) use super::cut_index::{Cut, Steps};
 mod island_cache;
 use island_cache::IslandCache;
 use super::island_threshold::{Planes, Threshold};
+use super::laws::dist2_seg;
 use super::slab::Slabs;
 use super::slice_index::IndexedSlice;
 use super::types::VerifyContext;
@@ -309,6 +310,14 @@ impl<'c, 'a> Rest<'c, 'a> {
             }
         }
         best
+    }
+
+    /// [`Self::surface_before`] as if each cut left its tip plane: no higher than the stock.
+    pub(super) fn tips_before(&self, q: Point2, upto: usize) -> f64 {
+        let reach = self.cx.tool.radius + 1e-9;
+        let open = |c: &Cut| self.cx.model.is_none_or(|f| !self.island_holds(f, c.z_max(), q, c.move_idx));
+        let cuts = self.near(q, 0).filter(|c| c.move_idx < upto && dist2_seg(q, c.a, c.b) <= reach * reach && open(c));
+        cuts.map(Cut::z_max).fold(self.cx.stock_top_z, f64::min)
     }
 
     /// `before` (q's surface after the completed moves, [`Steps::before`]

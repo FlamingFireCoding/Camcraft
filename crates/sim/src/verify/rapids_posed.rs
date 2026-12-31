@@ -22,8 +22,14 @@
 //!   footprint, under the stock top, with no part material at or
 //!   above it (`slice::material_overhead`, read through
 //!   [`super::rest::Rest::part_over`]) and below the column's
-//!   cut-order surface ([`super::rest::Rest::surface_before`]) -
-//!   there the column law is exact and keeps its word.
+//!   cut-order surface. Two readings of it hold the sample (#9658):
+//!   - each cut down to its tip plane, under the one top of the stock
+//!     ([`super::rest::Rest::tips_before`]). The flank can be in stock
+//!     where the axis is not, so this hold is never taken back;
+//!   - each cut as its cutter left it, under the top of the stock there.
+//!     That has a cut of a leaning tool as that of an upright one, and a
+//!     ball that leans far is lower. So a sample that such a cut went
+//!     through is air ([`super::posed_cuts`]).
 //!
 //! What it stops convicting is the air under an overhang that no cut
 //! reached: the column cannot tell that air from stock and the mesh
@@ -42,13 +48,14 @@
 //! own design; no vendor material consulted.
 
 use super::midpose::{self, Pose};
+use super::posed_cuts::PosedCuts;
 use super::probe::{Cutter, Frame};
 use super::rest::Rest;
 use super::solid_index::SolidIndex;
 use super::types::VerifyContext;
 
 use super::upright::is_upright;
-use crate::cl::{normalize_axis, Move};
+use crate::cl::{normalize_axis, Move, Toolpath};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -99,12 +106,13 @@ pub(super) fn pieces(m: &Move, pose: (Pose, Pose), cutter: &Cutter, chord_tol: f
 pub(super) fn in_rest<'a>(
     m: &Move,
     i: usize,
-    pose: (Pose, Pose),
+    (path, poses): (&Toolpath, &[(Pose, Pose)]),
     cx: &VerifyContext<'a>,
     rest: &Rest<'_, 'a>,
     cutter: &Cutter,
     part: &mut PartIndex<'a>,
 ) -> bool {
+    let pose = poses.get(i).copied().unwrap_or((m.axis, m.axis));
     let Some(facets) = cx.model else {
         return true; // no overhang to misread: the column law is whole
     };
@@ -135,6 +143,12 @@ pub(super) fn in_rest<'a>(
     let len = dist(m.from, m.to);
     let n = if len.is_finite() { ((len / STEP).ceil() as usize).clamp(1, MAX_STEPS) } else { 1 };
     let k = ((reach / STEP).ceil() as usize).clamp(1, MAX_STEPS);
+    let mut took: Option<PosedCuts> = None;
+    let mut took = |p: Point3| {
+        let slack = if cx.gouge_tol.is_finite() { cx.gouge_tol.max(0.0) } else { 0.0 };
+        let (a, b) = (Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y));
+        took.get_or_insert_with(|| PosedCuts::near(rest, (path, poses), cutter, (a, b, reach), i, slack)).took(&[p])
+    };
     for j in 0..=n {
         let t = j as f64 / n as f64;
         let tip = lerp(m.from, m.to, t);
@@ -142,7 +156,7 @@ pub(super) fn in_rest<'a>(
         for s in 0..=k {
             let h = reach * s as f64 / k as f64;
             let p = Point3::new(tip.x + a[0] * h, tip.y + a[1] * h, tip.z + a[2] * h);
-            if open_stock(cx, rest, p, i) {
+            if open_stock(cx, rest, p, i, &mut took) {
                 return true;
             }
         }
@@ -153,8 +167,8 @@ pub(super) fn in_rest<'a>(
 /// Whether `p` stands in open stock before move `upto`: in the
 /// footprint, under the stock top, no part material at or above it
 /// (the part is the probe's, the air under it the overhang's), and
-/// below the column's cut-order surface. A failed slice fails closed.
-fn open_stock(cx: &VerifyContext, rest: &Rest, p: Point3, upto: usize) -> bool {
+/// below the column's cut-order surface, where no leaning cut `took` it. A failed slice fails closed.
+fn open_stock(cx: &VerifyContext, rest: &Rest, p: Point3, upto: usize, took: &mut impl FnMut(Point3) -> bool) -> bool {
     let q = Point2::new(p.x, p.y);
     if !rest.in_stock(q) || p.z >= cx.stock_top_z - cx.z_tol {
         return false;
@@ -165,7 +179,10 @@ fn open_stock(cx: &VerifyContext, rest: &Rest, p: Point3, upto: usize) -> bool {
     match rest.part_over(q, plane, upto) {
         None => true,
         Some(true) => false,
-        Some(false) => p.z < rest.surface_before(q, upto) - cx.z_tol,
+        Some(false) => {
+            let under = |z: f64| p.z < z - cx.z_tol;
+            under(rest.tips_before(q, upto)) || (under(rest.surface_under(q, upto, rest.raw_top(q))) && !took(p))
+        }
     }
 }
 

@@ -272,7 +272,7 @@ pub(super) fn rapids_in_stock(
                 continue;
             }
             let cleared = leans
-                && !rapids_posed::in_rest(m, i, pose, cx, rest, cutter, &mut part)
+                && !rapids_posed::in_rest(m, i, (path, &poses), cx, rest, cutter, &mut part)
                 // #9421: that reading knows the mesh of the bar only.
                 && !bar.is_some_and(|round| {
                     let pieces = rapids_posed::pieces(m, pose, cutter, cx.gouge_tol);

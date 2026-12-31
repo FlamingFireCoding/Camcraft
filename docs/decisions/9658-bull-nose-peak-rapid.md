@@ -104,6 +104,22 @@ Real programs: 216 Parallel finishes (2 balls, 4 parts, 3 stepovers, 3 angles, r
 | closed | 216 | 113 / 92 / **113** | 0 / 0 / **0** | 21 / **0** | 0 / **0** |
 | no floor facets | 216 | 113 / 61 / **113** | 0 / 0 / **0** | 51 / **0** | 0 / **0** |
 
+**A tool that leans.** The second reading of a leaning rapid (`rapids_posed`) samples the axis of the tool. `main` read each earlier cut there at its tip plane, and a bar by its one top. With the right height of the cut alone, a swarf program on a lying bar did not post any more (`setup_align_multiaxis`): its rapid goes away over the side of the bar, with 0.01 mm of air. The quick gate found it. The sample has two readings now:
+
+- the reading of `main` (`Rest::tips_before`) holds as before. The samples do not see the flank, so this hold is not taken back. Tried and dropped: to take it back where an earlier cut took the sample. That freed 46 of 274 real hits on a block and 6 of 277 on a bar;
+- each cut at the height that its cutter left, under the true top of the stock at the point. A sample that an earlier leaning cut went through (`posed_cuts`) is air. This adds a hold only for metal at the axis.
+
+Measured with `reach_laws/leaning_bar.rs`: a leaning ball makes 1 to 3 cuts and leaves with a rapid. Its judge is plane geometry too. A hit is more than 0.05 mm of metal; clear is proved to have less than 0.02 mm. `main` is `9bc86e1250`.
+
+| Stock | Jobs | Hits | Hits that pass: `main` / **now** | Hits that `main` holds, pass | Clear | Clear, held: `main` / **now** | Clear, `main` passes, held |
+|---|---|---|---|---|---|---|---|
+| lying bar | 1000 | 277 | 19 / **14** | **0** | 646 | 217 / **216** | **1** |
+| block | 600 | 274 | 117 / **114** | **0** | 275 | 24 / **24** | **0** |
+
+The one clear job (seed 695) has between 0.002 and 0.02 mm of metal, and the law has a tolerance of 0.01 mm. The hits that pass are an older gap: on a block only the axis is sampled (up to 0.38 mm deep here), and on a bar the exact read (#9421) looks only under the way of the tip. Tried and dropped: to let that read go along the flank. It needs up to one minute for one rapid.
+
+**A pointed drill beside a lying bar.** `lying_round_cutter_9335` had a drill of 118 degrees and rows for "0.1 mm in the bar" that are true for a flat end only: the rim of that drill is 1.8 mm over its tip, where the bar is 1 mm narrower. `main` held those by the one flat top. The test has a flat drill now, so each row is what it says, and the pointed drill has its own test with the clear row.
+
 - Dropped: "not known holds" with a longer list of exceptions. Each edge would need its own.
 - Dropped: to take the highest facet of an open mesh with no question. A wall with no lid has metal beside it that no facet covers.
 
@@ -118,9 +134,10 @@ Real programs: 216 Parallel finishes (2 balls, 4 parts, 3 stepovers, 3 angles, r
 **Limits.**
 
 - A slanted rapid is read at its lower end over its whole length, as on `main`.
+- The flank of a leaning tool in a stock that is no bar is not read; only its axis is. `main` has the same.
 - Beside a cut on a slope a square of the plan is read at the nearest place of the cut, so its height errs high. The point in its middle is read at the lowest place, and that decides.
 - A cut that passes under a separate slab clears the stock on the slab, when the section at the height of the cut is open there. `main` has the same, seen with a flat end.
 - Past the sliced outline of a stock that leans, the smallest square is refused when the part is at the plane under the height of the cut. This is by reading only; no program shows it.
 - Metal narrower than some hundredths of a millimetre can pass, as in `rapids_capsule` before.
 
-`Clearance` / `Sweep` / `Finish` laws read `Rest::surface_before` or `Rest::surface_steps` and inherit this fix automatically. Reversible within `crates/sim/src/verify/{column_top,raw_top,rapids_posed_bar,posed_cuts,cut_index,cut_read,island_threshold,rest,hidden,hidden_span,kerf_left,rapid_stack_lean_sure,rapids,rapids_capsule,sliced_stock_capsule,reach_points,sample_batch,reach_reference,wide_reach}.rs` and `crates/app/src/operation/{stamp_9658,stamp_9335}.rs`.
+`Clearance` / `Sweep` / `Finish` laws read `Rest::surface_before` or `Rest::surface_steps` and inherit this fix automatically. Reversible within `crates/sim/src/verify/{column_top,raw_top,rapids_posed,rapids_posed_bar,posed_cuts,cut_index,cut_read,island_threshold,rest,hidden,hidden_span,kerf_left,rapid_stack_lean_sure,rapids,rapids_capsule,sliced_stock_capsule,reach_points,sample_batch,reach_reference,wide_reach}.rs` and `crates/app/src/operation/{stamp_9658,stamp_9335}.rs`.

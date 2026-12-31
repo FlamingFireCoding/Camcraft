@@ -2,7 +2,9 @@
 //! outline that the rapid law read is narrower than the bar: a hop 0.3 mm in a
 //! 100 mm bar posted, and 0.5 mm in one of 300 mm. The hop is
 //! `deep` mm in the bar at its widest line, 5 mm under the axis. The shank and the
-//! holder are as thin as the cutter, so the cutter alone is in question.
+//! holder are as thin as the cutter, so the cutter alone is in question. The end of
+//! the drill is flat, so its rim is at the height of its tip. The rim of a drill of
+//! 118 degrees is 1.8 mm higher, and goes past the bar where its tip plane does not (#9658).
 //!
 //! Provenance: our own synthetic fixtures; no vendor material.
 //!
@@ -62,10 +64,12 @@ struct Job {
     carried: bool,
     /// The source of the drill is the stock, not the model in it.
     of_stock: bool,
+    /// The drill has its point of 118 degrees.
+    pointed: bool,
 }
 
 fn bar(dia: f64, turn: f64, deep: f64) -> Job {
-    Job { dia, turn, deep, way: Way::Beside, at_clearance: false, cut_ahead: false, carried: false, of_stock: false }
+    Job { dia, turn, deep, way: Way::Beside, at_clearance: false, cut_ahead: false, carried: false, of_stock: false, pointed: false }
 }
 
 /// Whether the rapid in question goes across, not down.
@@ -91,6 +95,7 @@ fn held(job: &Job) -> (bool, bool) {
         h.execute(&w, ActivateSetup::new(&w, Some("Setup2")).expect("activate"));
     }
     let thin = Tool { diameter: 6.0, flute_len: 30.0, shank_d: 6.0, shank_len: 30.0, holder_d: 6.0, holder_len: 25.0, ..catalog_tool("DR-0600") };
+    let thin = if job.pointed { thin } else { Tool { tip_angle: 180.0, ..thin } };
     h.execute(&w, AddTool::new(&w, "Drill", thin).expect("tool"));
     h.execute(&w, AddTool::new(&w, "Mill", long_mill()).expect("tool"));
     h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-10.0, -10.0, r - 5.0), Point3::new(10.0, 10.0, r + 5.0))));
@@ -193,6 +198,19 @@ fn a_rapid_down_into_the_bar_is_held() {
         }
         for cut_ahead in [false, true] {
             assert_eq!(held(&Job { way: Way::Down, cut_ahead, ..bar(dia, SIDE, -0.05) }), (false, false), "{dia} mm, clear, a cut ahead {cut_ahead}");
+        }
+    }
+}
+
+/// #9658: over the axis the bar gets narrower with the height, and the rim of a pointed drill is 1.8 mm over its tip.
+/// At `HIGH` the bar is 1 mm narrower there, so a tip plane 0.1 mm in the bar has 0.9 mm of air. Under the axis the
+/// side of the drill goes past the widest line, and the point changes nothing. A tip plane that is deeper than the
+/// mesh is refused by the R plane law of the generator, so 0.1 mm is the row that the rapid law alone decides.
+#[test]
+fn a_pointed_drill_is_held_where_it_meets_the_bar() {
+    for dia in [100.0, 300.0] {
+        for (way, want) in [(Way::DownHigh, false), (Way::Down, true)] {
+            assert_eq!(held(&Job { way, pointed: true, ..bar(dia, CORNER, 0.1) }).0, want, "{dia} mm, high {}", way == Way::DownHigh);
         }
     }
 }
