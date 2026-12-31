@@ -299,6 +299,7 @@ mod sketch_memo;
 pub use contour_sketch_pick::{SketchChainInfo, sketch_chain_infos_fresh, sketch_z_range_fresh};
 pub use sketch_memo::{display_heights, sketch_chain_info_builds, sketch_chain_infos, sketch_z_builds, sketch_z_fresh_reads};
 mod contour_sketch;
+mod contour_sketch_clear;
 mod contour_sketch_open;
 mod contour_chain_rows;
 pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_pick_sane};
@@ -390,7 +391,9 @@ mod rotary_gate;
 mod rotary_guided_arm; // #6462: the Rotary Guided generate arm.
 mod rotary_flow_lean; // #7342: Rotary Flow's lean or shift, one or the other.
 mod rotary_traverse;
-mod rotary_first_law; // #9914: the turn from the upright tool to the first pose.
+pub(crate) mod rotary_first_law; // #9914: the turn from the upright tool to the first pose.
+mod rotary_first_steel; // #9993: the fixtures on that turn.
+mod rotary_first_words;
 pub(crate) mod rotary_turn_law; // #9876: a rapid on the joints that the post writes.
 mod rotary_picks;
 mod air_law;
@@ -423,7 +426,7 @@ pub use first_traverse_live::{cache_revision as display_revision, effective_warn
 pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
 pub(crate) use first_traverse_posed::turns_work;
-mod first_traverse_table; mod tilted_retract; // #9847
+mod first_traverse_table; mod tilted_retract; pub(crate) use tilted_retract::reads_way_up; // #9847
 mod first_traverse_head;
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;
@@ -432,7 +435,7 @@ mod top_stock; mod contour_exit; mod contour_first_plan; mod contour_travel;
 mod tab_stock; mod tab_lift_last;
 mod stock_top_law; mod round_top;
 // #9001: the shank and the holder on a lateral rapid.
-mod blocks_beside; mod blocks_unread; mod feed_copies; mod plunge_copies; mod prism_stock; mod rapid_clip; mod rapid_copies; mod rapid_stack; mod round_cover;
+mod blocks_beside; mod blocks_unread; mod feed_copies; mod plunge_copies; mod prism_stock; mod rapid_clip; mod rapid_copies; mod rapid_on_the_part; mod rapid_stack; mod round_cover; mod stands_there; mod box_cover;
 // #266: a tap judged at its thread's core.
 mod tap_core;
 pub mod tap_pair;

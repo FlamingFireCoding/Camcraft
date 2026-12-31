@@ -319,6 +319,15 @@ the shank and the holder were checked. CamCraft never assumes a housing
 size. The verification report and the NC simulation both give this line.
 It is a "not judged" line, not a pass.
 
+Where a tilting head keeps its angle at the end of an operation in the list,
+the verification report adds that a Z retract with the head tilted is also read
+without the spindle nose against the part and the stock. It does not add this
+on a machine whose table makes the whole tilt. The tool, the shank and the
+holder are read on that way up. The post is not held for a nose whose size the
+machine does not state. The line is a part of the fixture check: a setup with
+no workholding, on a machine whose table size is not known, does not get it,
+and the nose is not read there either.
+
 **Fix.** State the spindle body diameter and length on the machine's head
 (`body_diameter` and `body_length` in the `.mch` file), or mount a machine
 that states them, and verify again. Until then, check the clearance between
@@ -331,7 +340,10 @@ spindle nose (`body_nose_only: true`). The fixture check judged the tool,
 the shank, the holder and the nose, but not the wider spindle head above
 the nose. The Tormach PCNC 770 and PCNC 1100 files give this line: Tormach
 publishes their nose size, but not the full shape of the head. It is a
-"not judged" line, not a pass.
+"not judged" line, not a pass. Where a tilting head keeps its angle at the end
+of an operation in the list, the verification report adds that a Z retract with
+the head tilted is also read without the head above the nose against the part
+and the stock.
 
 **Fix.** Check the clearance between the spindle head and tall workholding
 at the machine. If you know the shape of your head, state a body that
@@ -388,12 +400,12 @@ machine file's number is wrong.
 
 ## Stock, setups and fixtures
 
-### `(unresolved: no stock yet - set it up in Setup > Stock)`
+### `(unresolved: no stock yet - set it up in the Stock row of the setup (Browser))`
 
 **Means.** The operation needs stock to compute against and the setup has
 none.
 
-**Fix.** Go to Setup > Stock and define the stock (see
+**Fix.** Open the **Stock** row of the setup in the Browser and define the stock (see
 [Setups](@/guide/set-up/setups.md)), then generate again. The vise dialog says
 the same in other words: a vise grips the stock, not the imported model.
 
@@ -412,7 +424,7 @@ controls and stock to leave. On a rectangular stock-and-part band, the
 message includes `(minimum side width <w>)`; curved, concave or multi-island
 bands omit that width. All lengths are in document units.
 
-**Fix.** Use a smaller tool, increase the stock margin on Setup > Stock,
+**Fix.** Use a smaller tool, increase the stock margin in the Stock row of the setup (Browser),
 reduce stock to leave, or cut the outside of the part with a **2D Contour**
 instead.
 

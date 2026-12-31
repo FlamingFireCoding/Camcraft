@@ -217,7 +217,7 @@ const fn into(part: bool) -> &'static str {
 /// The words of a tool body in stock on a rapid that a machine can turn either way round
 /// (#9729): a cause of its own, because its way out is the clearance and not the tool.
 pub(super) fn said_on_a_turn(tool: &Named) -> Said {
-    let said = say("shank stock", format!("{} goes into uncut stock on a turn of 180 degrees or more", tool.body(None)), TURN_OUT, CLEARANCE);
+    let said = say("shank stock", format!("{} goes into uncut stock on a half turn or more", tool.body(None)), TURN_OUT, CLEARANCE);
     Said { apart: "turn".to_owned(), ..said }
 }
 
