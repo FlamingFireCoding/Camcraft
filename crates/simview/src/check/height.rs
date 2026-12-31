@@ -21,13 +21,18 @@ pub struct Heights<'a> {
     shifted: [bool; 3],
     /// `[X, Y, Z]` not known before the move.
     unknown: [bool; 3],
+    /// `[X, Y, Z]` that a reference move or a change of offset took to a place that this run cannot
+    /// know, and that no later word states. The start of the program is not in it.
+    lost: [bool; 3],
+    /// The end of the last move was such a place.
+    after_lost: bool,
 }
 
 impl<'a> Heights<'a> {
     /// The state before the first move: X, Y and Z are not known.
     #[must_use]
     pub fn new(source: &'a [&'a str]) -> Self {
-        Self { source, read: 0, absolute: false, arc: false, cycle: false, shifted: [false; 3], unknown: [true; 3] }
+        Self { source, read: 0, absolute: false, arc: false, cycle: false, shifted: [false; 3], unknown: [true; 3], lost: [false; 3], after_lost: false }
     }
 
     /// Read the modal words through NC `line`. `false`: the line is before
@@ -61,6 +66,14 @@ impl<'a> Heights<'a> {
         true
     }
 
+    /// Whether the next move starts at an X, Y or Z that a reference move or a change of offset lost.
+    /// A post can state X and Y on one line after `G53 G0 Z0` and Z on the next one: that next
+    /// line still starts from a Z that this run cannot know.
+    #[must_use]
+    pub fn starts_lost(&self) -> bool {
+        self.lost.contains(&true)
+    }
+
     /// Take the next move, on NC `line`. `feed`: it is a linear feed.
     /// `start_lost`: its start is a point that the run cannot know; `lost`:
     /// its end is. Returns whether the move is a feed that can go along Z
@@ -68,7 +81,12 @@ impl<'a> Heights<'a> {
     pub fn take(&mut self, line: usize, feed: bool, start_lost: bool, lost: bool) -> bool {
         if start_lost {
             self.unknown = [true; 3];
+            // After a reference move only its own axes are lost, and they are noted already.
+            if !self.after_lost {
+                self.lost = [true; 3];
+            }
         }
+        self.after_lost = lost;
         let in_order = self.read_to(line);
         let here = self.source.get(line.wrapping_sub(1)).copied().unwrap_or_default();
         let text = code(here);
@@ -76,12 +94,20 @@ impl<'a> Heights<'a> {
         let z_word = has_axis(&text, 'Z');
         let any_unknown = self.unknown.iter().any(|u| *u);
         let blind = (any_unknown || lost) && feed && (!in_order || z_word || self.cycle || reference);
+        let words = ['X', 'Y', 'Z'].map(|ax| has_axis(&text, ax));
         if lost {
             self.unknown = [true; 3];
+            let all = !words.contains(&true);
+            for (gone, word) in self.lost.iter_mut().zip(words) {
+                *gone |= all || word;
+            }
+        } else if !in_order {
+            // The modal state is not known, so no word of the line can be read.
+            self.lost = [false; 3];
         } else if in_order && self.absolute && !(self.arc || self.cycle || reference) {
-            for (k, ax) in ['X', 'Y', 'Z'].iter().enumerate() {
-                if has_axis(&text, *ax) && !self.shifted[k] {
-                    self.unknown[k] = false;
+            for (k, word) in words.into_iter().enumerate() {
+                if word && !self.shifted[k] {
+                    (self.unknown[k], self.lost[k]) = (false, false);
                 }
             }
         }
@@ -116,6 +142,21 @@ mod tests {
         ];
         // Line 8 is a level feed: it states no Z. Line 9 states Z, so line 10 is known.
         assert_eq!(flags(text, &moves), [true, false, false, false, false, false, true, false]);
+    }
+
+    #[test]
+    fn an_axis_that_a_reference_move_took_is_lost_until_a_word_states_it() {
+        let lost = |text: &str, moves: &[(usize, bool, bool)]| {
+            let source: Vec<&str> = text.lines().collect();
+            let mut h = Heights::new(&source);
+            moves.iter().map(|&(line, start_lost, lost)| (h.starts_lost(), h.take(line, false, start_lost, lost)).0).collect::<Vec<_>>()
+        };
+        // Z is lost on the line after X and Y too, and X and Y were never lost.
+        let text = "G90\nG53 G0 Z0.\nG0 X1. Y1.\nG0 X1. Y1. Z5.\nG0 X2.\nG53 G0 Z0.\nG0 Z5.\nG0 X3.\nG30\nG0 Z5.\nG0 X3. Y1.\nG0 X4.\n";
+        let moves = [(2, false, true), (3, true, false), (4, false, false), (5, false, false), (6, false, true), (7, true, false), (8, false, false), (9, false, true), (10, true, false), (11, false, false), (12, false, false)];
+        assert_eq!(lost(text, &moves), [false, true, true, false, false, true, false, false, true, true, false]);
+        // A change of offset loses all three, and an increment finds none.
+        assert_eq!(lost("G90\nG0 X1. Y1. Z5.\nG55 G0 X1. Y1.\nG91 G0 Z5.\nG90 G0 Z5.\nG0 X2.\n", &[(2, false, false), (3, true, false), (4, false, false), (5, false, false), (6, false, false)]), [false, false, true, true, false]);
     }
 
     #[test]

@@ -30,6 +30,7 @@ impl<'a> Interpreter<'a> {
         // #5091 (review of #5094): an A word is read here, before other motion
         // handlers, so no handler can drop it and leave the index behind.
         if let Some(a) = b.a {
+            self.find_a(b)?;
             return if self.options.continuous_a { self.execute_turning_a(b, a) } else { self.execute_index_a(b, a) };
         }
         if b.cycle_cancel {
@@ -102,6 +103,9 @@ impl<'a> Interpreter<'a> {
             return Ok(());
         }
 
+        if has_coords {
+            self.find_a(b)?;
+        }
         // #5091: only lines are turned into the part frame of an A index.
         if self.index_a != 0.0 && matches!(self.modal.motion, MotionMode::ArcCw | MotionMode::ArcCcw | MotionMode::Cycle(_)) {
             return Err(GcodeError::UnsupportedCode {

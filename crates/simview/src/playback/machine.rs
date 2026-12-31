@@ -25,10 +25,10 @@ pub const MAX_FACES: usize = 100_000;
 pub enum Place {
     /// The machine and the machine position of the stock that the user stated.
     Stated,
-    /// The stated machine, with the stock on the middle of its table: no
-    /// position is stated, and no check reads this one.
+    /// The stated machine, with the stock on the middle of its table or against
+    /// its A axis: no position is stated, and no check reads this one.
     Assumed,
-    /// The generic mill, with the stock on the middle of its table, and why
+    /// The generic mill, with the stock placed as for [`Place::Assumed`], and why
     /// it is not the machine of the user. No check reads it.
     Generic(String),
 }
@@ -50,6 +50,8 @@ pub struct Rig {
     /// The spindle nose (machine frame) of that pose.
     nose: Point3,
     place: Place,
+    /// The stock was put against the platter of the A axis ([`Rig::on_rotary`]).
+    on_axis: bool,
 }
 
 /// The number of parents of `part`, at most `n`.
@@ -111,7 +113,7 @@ impl Rig {
         let rank = |part: usize| (model.model.table_part() == Some(part), depth(&model.model, part, parts));
         let carrier = (0..parts).filter(|part| !model.head.get(*part).copied().unwrap_or(true)).max_by_key(|part| (rank(*part), std::cmp::Reverse(*part)));
         let at_rest: Vec<(String, f64)> = model.values(origin).into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
-        Ok(Self { name: m.name.clone(), model, origin, carrier, nose, at_rest, place: Place::Stated })
+        Ok(Self { name: m.name.clone(), model, origin, carrier, nose, at_rest, place: Place::Stated, on_axis: false })
     }
 
     /// The rig of machine `m` with the bottom of the box `stock`
@@ -139,6 +141,62 @@ impl Rig {
             top - rig.nose.z - stock[2],
         ];
         Ok(Self { place: Place::Assumed, ..Self::new(Some(m), Some(origin))? })
+    }
+
+    /// The rig of machine `m` with the X axis of the stock's frame on the line
+    /// of its A axis, and the box `stock` against the platter
+    /// ([`Place::Assumed`]).
+    ///
+    /// # Errors
+    /// The refusals of [`Rig::new`], and a model with no A axis about X that
+    /// carries the work.
+    pub fn on_rotary(m: &MachineFile, stock: [f64; 6]) -> Result<Self, String> {
+        let rig = Self::new(Some(m), Some([0.0; 3]))?;
+        let none = || format!("{}: its 3D model has no A axis that turns the part", m.name);
+        // Half a turn: the middle of the way of each corner is on the line of the axis.
+        let (rest, half) = (rig.pose([0.0; 3], 0.0)?, rig.pose([0.0; 3], 180.0).map_err(|_| none())?);
+        let work = |b: &Body| drawn(b) && !rig.model.head.get(b.part).copied().unwrap_or(true);
+        let ends = |bodies: &mut dyn Iterator<Item = Point3>| bodies.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.x), b.max(p.x)));
+        let corners = |b: &Body| b.triangles.iter().flat_map(|t| [t.a, t.b, t.c]).collect::<Vec<_>>();
+        let (mut platter, mut table, mut line) = (Vec::new(), Vec::new(), None);
+        for (a, b) in rest.iter().zip(&half).filter(|(a, _)| work(a)) {
+            let (a, b) = (corners(a), corners(b));
+            let far = a.iter().zip(&b).map(|(p, q)| (q.x - p.x).hypot(q.y - p.y).hypot(q.z - p.z)).fold(0.0, f64::max);
+            if far <= 1e-6 {
+                table.extend(a);
+                continue;
+            }
+            if a.iter().zip(&b).any(|(p, q)| (p.x - q.x).abs() > 1e-6) {
+                return Err(none());
+            }
+            line = line.or(a.first().zip(b.first()).map(|(p, q)| (0.5 * (p.y + q.y), 0.5 * (p.z + q.z))));
+            platter.extend(a);
+        }
+        let (y, z) = line.ok_or_else(none)?;
+        // The stock is on the side of the platter where the rest of the table is.
+        let ((a, b), (c, d)) = (ends(&mut platter.into_iter()), ends(&mut table.into_iter()));
+        let x = if a + b > c + d { a - stock[3] } else { b - stock[0] };
+        let origin = [x - rig.nose.x, y - rig.nose.y, z - rig.nose.z];
+        Ok(Self { place: Place::Assumed, on_axis: true, ..Self::new(Some(m), Some(origin))? })
+    }
+
+    /// Whether the stock was put against the platter of the A axis.
+    #[must_use]
+    pub fn on_axis(&self) -> bool {
+        self.on_axis
+    }
+
+    /// The bodies with the nose at machine position `at` and the A axis at the
+    /// word `a` (degrees) of the program.
+    fn pose(&self, at: [f64; 3], a: f64) -> Result<Vec<Body>, String> {
+        let mut values = self.model.values(at);
+        if a != 0.0 {
+            // The parts of a generated model are not named by their axis.
+            let own = values.iter_mut().find(|(k, _)| *k == "A" && self.model.source == BodySource::Urdf);
+            // Whole turns do not change the picture, and a model can have stops.
+            own.ok_or_else(|| format!("the part is at A{a}, and the model has no A axis that turns it"))?.1 = a % 360.0;
+        }
+        self.model.model.pose(&values)
     }
 
     /// This rig as the generic one, for the reason `why`.
@@ -188,15 +246,25 @@ impl Rig {
         if moved.is_finite() { Ok(moved) } else { Err("the machine position is not finite".to_owned()) }
     }
 
-    /// The faces of the machine with the spindle nose at `at`, in the stock's
+    /// [`Rig::faces_turned`] with the part at A0.
+    ///
+    /// # Errors
+    /// As [`Rig::faces_turned`].
+    pub fn faces_at(&self, at: Point3) -> Result<Vec<Face>, String> {
+        self.faces_turned(at, 0.0)
+    }
+
+    /// The faces of the machine with the spindle nose at `at` and the A axis at
+    /// `a` degrees, in the stock's
     /// frame: posed at the machine position `at + origin`, then moved so
     /// that the body that carries the work stands still.
     ///
     /// # Errors
-    /// The refusal of the pose, such as a position that is not finite.
-    pub fn faces_at(&self, at: Point3) -> Result<Vec<Face>, String> {
+    /// The refusal of the pose, such as a position that is not finite, or a
+    /// turned part on a model with no A axis.
+    pub fn faces_turned(&self, at: Point3, a: f64) -> Result<Vec<Face>, String> {
         let o = self.origin;
-        let bodies = self.model.pose([at.x + o[0], at.y + o[1], at.z + o[2]])?;
+        let bodies = self.pose([at.x + o[0], at.y + o[1], at.z + o[2]], a)?;
         let moved = self.travel(at)?;
         let (n, d) = (self.nose, moved);
         let back = |p: Point3| Point3::new(p.x - d.x - n.x, p.y - d.y - n.y, p.z - d.z - n.z);

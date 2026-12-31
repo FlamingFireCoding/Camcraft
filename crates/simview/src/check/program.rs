@@ -27,7 +27,9 @@ pub struct Section {
     /// The 1-based NC line of each move.
     pub lines: Vec<usize>,
     /// A move whose start or end this run cannot know: a G28, G30 or
-    /// G53 move in an offset with no `--wcs`, and the move after it.
+    /// G53 move in an offset with no `--wcs`, the move after it, and each later
+    /// rapid until the program states X, Y and Z again. A feed that is later
+    /// cuts, so it stays, and `blind` names it.
     pub skip: Vec<bool>,
     /// A feed that can go along Z from a height that this run cannot know
     /// (#7967, `height`): the entry check names it as not judged.
@@ -86,6 +88,8 @@ pub struct Program {
     /// The lines that turn a continuous A axis before the tool has a known position (#2224). The
     /// sections do not have them.
     pub unplaced: Vec<usize>,
+    /// Each `G28` or `G30` that also sends a turned A home: its line and the angle before it.
+    pub a_returns: Vec<(usize, f64)>,
 }
 
 impl Program {
@@ -208,6 +212,7 @@ pub fn read_with(
         camcraft_gcode::check_span_tools(&parsed, tools).map_err(|e| e.to_string())?;
     }
     let turns = parsed.index_turns.iter().map(|t| (t.line, t.from_deg, t.to_deg)).collect();
+    let a_returns = parsed.a_returns;
     let smoothing = parsed.smoothing.into_iter().map(|s| (s.line, s.block)).collect();
     let unplaced = turning::drop_unplaced(&mut parsed.sections, reversed);
     let source: Vec<&str> = text.lines().collect();
@@ -232,7 +237,8 @@ pub fn read_with(
         for (k, line) in s.move_lines.iter().enumerate() {
             let reference = words_at(*line).iter().any(|g| [28.0, 30.0, 53.0].contains(g));
             let here = origin.is_none() && reference;
-            skip.push(here || end_unknown);
+            let rapid = s.toolpath.moves.get(k).is_some_and(|mv| mv.kind == MoveKind::Rapid);
+            skip.push(here || end_unknown || (rapid && heights.starts_lost()));
             let feed = s.toolpath.moves.get(k).is_none_or(|mv| mv.kind != MoveKind::Rapid && mv.arc.is_none());
             blind.push(heights.take(*line, feed, end_unknown, here));
             end_unknown = here || (end_unknown && turning::stays_unknown(&s, reversed, k));
@@ -278,7 +284,7 @@ pub fn read_with(
         }
     }
     let all: Vec<f64> = source.iter().flat_map(|l| g_words(l)).collect();
-    Ok(Program { sections, inch: all.contains(&20.0), mm: all.contains(&21.0), first_sweep, turns, smoothing, unplaced })
+    Ok(Program { sections, inch: all.contains(&20.0), mm: all.contains(&21.0), first_sweep, turns, smoothing, unplaced, a_returns })
 }
 
 const NO_START: &str = "no --start is given";

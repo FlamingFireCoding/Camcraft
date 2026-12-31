@@ -6,6 +6,7 @@
 use camcraft_gcode::readback::{plan_op, OpFacts, PlanFrame};
 use flecs_ecs::prelude::World;
 
+use super::rotary;
 use crate::cl::Toolpath;
 use crate::machine::Kind;
 use crate::operation::{self, Family};
@@ -17,6 +18,8 @@ pub(super) struct Frame {
     pub origin: [f64; 3],
     /// 1 = G54 .. 6 = G59.
     pub work_offset: u8,
+    /// Whether the A axis turns against ISO 841, or why the job states no A axis.
+    pub a_axis: Result<bool, String>,
 }
 
 /// One operation of the job.
@@ -54,15 +57,21 @@ pub(super) fn frame(world: &World, setup: Option<&str>) -> Result<Frame, String>
     if kind != Kind::Mill {
         return Err(format!("{at}: its machine is no mill - a sim job holds mill work only"));
     }
-    if let Some(machine) = setup_mount::machine_of(world, setup).1 {
+    let machine = setup_mount::machine_of(world, setup).1;
+    let from_pivot = setup.and_then(|s| setup::def_of(world, s)).and_then(|d| d.wcs_from_pivot);
+    let a_axis = rotary::a_axis(machine.as_ref(), from_pivot);
+    if let Some(machine) = &machine {
         let inverted = machine.inverted_axes();
         if !inverted.is_empty() {
             return Err(format!("{at}: the machine inverts axis {} - the job cannot state that frame", inverted.join(", ")));
         }
     }
     if let Some(def) = setup.and_then(|s| setup::def_of(world, s)) {
-        if def.trunnion_pivot.is_some() || def.work_datum.is_some() || def.wcs_from_pivot.is_some() {
+        if def.trunnion_pivot.is_some() || def.work_datum.is_some() {
             return Err(format!("{at}: a trunnion setup - the job cannot state an indexed frame"));
+        }
+        if let (true, Err(why)) = (def.wcs_from_pivot.is_some(), &a_axis) {
+            return Err(format!("{at}: a trunnion setup - the job cannot state an indexed frame: {why}"));
         }
         if def.part_in_spindle.is_some() {
             return Err(format!("{at}: the part is in the spindle - a sim job holds mill work only"));
@@ -83,7 +92,7 @@ pub(super) fn frame(world: &World, setup: Option<&str>) -> Result<Frame, String>
     if !origin.iter().all(|v| v.is_finite()) {
         return Err(format!("{at}: the work offset origin is not a finite point"));
     }
-    Ok(Frame { origin, work_offset })
+    Ok(Frame { origin, work_offset, a_axis })
 }
 
 /// The job states the setup's own stock. A setup that starts from material
@@ -147,7 +156,13 @@ pub(super) fn operations(world: &World, setup: Option<&str>, frame: &Frame) -> R
             retract_z,
             work_offset: Some(frame.work_offset),
         };
-        plan_op(&path, &facts, &plan_frame).map_err(|e| format!("{name}: {e}"))?;
+        // The work of a stated A axis is planned as it stands under the upright tool.
+        let turned = !path.is_prismatic();
+        let upright = if turned && frame.a_axis.is_ok() { rotary::upright(&path).map_err(|e| format!("{name}: {e}"))? } else { path.clone() };
+        plan_op(&upright, &facts, &plan_frame).map_err(|e| match &frame.a_axis {
+            Err(why) if turned => format!("{name}: {e}: {why}"),
+            _ => format!("{name}: {e}"),
+        })?;
         ops.push(JobOp { name, tool: op.tool, clearance_z, retract_z, path });
     }
     if ops.is_empty() {

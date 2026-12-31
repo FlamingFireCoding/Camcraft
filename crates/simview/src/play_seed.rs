@@ -135,7 +135,7 @@ pub fn seed_of(a: &Args, inputs: Inputs) -> Result<PlaySeed, String> {
 /// # Errors
 /// As [`seed_of`].
 pub fn seed_from(a: &Args, inputs: Inputs, machines: Result<&Path, String>) -> Result<PlaySeed, String> {
-    let Inputs { mut program, job, machine, .. } = inputs;
+    let Inputs { mut program, job, machine, a_axis, .. } = inputs;
     let name = &a.program;
     // A sim job (#2588) gives the stock and the tools; a seed never plays the empty box.
     let (tools, stock_box) = match &job {
@@ -143,7 +143,7 @@ pub fn seed_from(a: &Args, inputs: Inputs, machines: Result<&Path, String>) -> R
         Some(j) => (&j.tools, j.play_box().map_err(|why| format!("{name}: {why}"))?),
     };
     let origin = program.sections.first().and_then(|s| s.origin);
-    let machine = generic::rig(machine.as_ref(), origin, a.indexed_a.is_some(), stock_box, machines);
+    let machine = generic::rig(machine.as_ref(), origin, a_axis.is_some(), stock_box, machines);
     // A posted program goes home with G28 or G53. Where the picture has put the
     // stock on a table (#9248), home is known in the picture, and the program is
     // read again for that place: here only, the checks have read their own.

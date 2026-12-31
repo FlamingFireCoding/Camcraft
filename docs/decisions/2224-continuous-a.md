@@ -23,8 +23,11 @@ Law"). The maintainer can overturn each point below.
   degrees there, so the check refuses `--continuous-a` with a machine file that
   states `rollover: true` for A, as `linuxcnc.cps` refuses such a machine.
   Dropped: the short way for such a machine. Controls do not agree on it.
-- **`G28` and `G30` with no axis word** at an A angle other than 0 are refused
-  by line. They send each axis home, A also, and that turn has no path here.
+- **`G28` and `G30` with no axis word** at an A angle other than 0 send A home
+  also, and the program does not say to which angle. The posts write this before a
+  tool change. The return is read, and A is then not known: the next A word must be
+  absolute and alone on its block, before X, Y or Z moves. Else the line is
+  refused. The check names the turn as not judged. Dropped: A home taken as A0.
 - **An A block is a motion, not an index.** On this axis a turn with the tool
   in the part cuts. So `G1 A720.` is a ring, and it starts no section.
 - **All axes start and end together**, as RS-274 states for `G1`. The same is
@@ -83,6 +86,27 @@ point below.
   `crates/sim`.
 - **The picture** turns the part at each short move and keeps the tool on the
   line of the program. A turn with the tool still takes the time of its path on
-  the part. The machine is not drawn while the part is turned (#2592).
+  the part. The machine turns with the part where its 3D
+  model has an A axis, else it is not drawn while the part is turned (#2592).
 
 Provenance: RS-274 / ISO 841 for the A axis; the textbook rotation about X.
+
+## #2224 - a sim job states the A axis (Simulate button)
+
+**Recommended default, taken unattended.** The maintainer can overturn each
+point below.
+
+- **`sim_bundle.rotary`** states the axis (`A`), its sense (`+X` or `-X`) and
+  whether it turns while the tool cuts. The export writes it for a machine with
+  one rotary axis, an A about X that turns the part, and a work offset on its
+  centerline. Each other rotary setup with turned work is refused by name.
+- **Indexed or continuous** comes from the planned toolpaths: A is continuous
+  where the tool axis changes inside one operation.
+- **The options `--indexed-a` and `--continuous-a` stay refused beside `--job`.**
+  The job answers them.
+- **A height that is lost stays lost.** After `G53 G0 Z0` with no `--wcs`, a post
+  can write X and Y on one line and Z on the next. The rapid of that next line was
+  judged from Z0, which is in the middle of a part on a rotary, and the check said
+  that it ran through material. Each rapid is now not judged until the program
+  states the axes that the home move took. A feed stays judged as before, because
+  it cuts.

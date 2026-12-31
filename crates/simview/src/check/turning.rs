@@ -177,6 +177,9 @@ impl Section {
 
 /// Name what no check reads of a program with a continuous A axis.
 pub(super) fn name_unjudged(program: &Program, r: &mut Report) {
+    for (line, a) in &program.a_returns {
+        r.not_judged(CHECK, &format!("line {line}: the reference return also sends A home from A{a}: this turn of the part is not judged"));
+    }
     for line in &program.unplaced {
         r.not_judged(CHECK, &format!("line {line}: A turns before the tool has a known position: this turn is not judged"));
     }

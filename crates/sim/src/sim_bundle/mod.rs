@@ -9,6 +9,7 @@
 mod convert;
 mod load;
 mod plan;
+mod rotary;
 mod schema;
 
 use std::collections::BTreeMap;
@@ -22,6 +23,7 @@ use crate::fixture_mesh::{FixtureMesh, MeshError};
 use crate::geometry::Triangle;
 
 pub use plan::{write_plan, PlanManifest, PlanManifestOp, PlanOpSource, PlannedOp, PLAN_DIR};
+pub use rotary::BundleRotary;
 pub use schema::{
     AabbMm, AnalyticStock, AnalyticStockShape, BundleHolder, BundleTool, BundleToolKind, FixtureStatus,
     HolderSegment, LengthUnit, StockSource, WcsFrame, BUNDLE_SCHEMA, MM_PER_INCH,
@@ -181,6 +183,8 @@ pub struct SimBundle {
     pub toolpath: LoadedToolpath,
     /// The planned operations in program order ([`PlannedOp`], setup frame).
     pub plan: Option<Vec<PlannedOp>>,
+    /// The A axis that turns the part; `None` where the job states none.
+    pub rotary: Option<BundleRotary>,
     pub provenance: BundleProvenance,
 }
 
@@ -345,6 +349,7 @@ pub fn load_bundle(dir: &Path) -> Result<SimBundle, SimBundleError> {
         .as_ref()
         .map(|p| plan::load_plan(dir, p, &tools, &wcs_frames))
         .transpose()?;
+    let rotary = manifest.rotary.as_ref().map(BundleRotary::load).transpose()?;
 
     let provenance = build_provenance(
         schema_name,
@@ -366,6 +371,7 @@ pub fn load_bundle(dir: &Path) -> Result<SimBundle, SimBundleError> {
         workholding,
         toolpath,
         plan,
+        rotary,
         provenance,
     })
 }

@@ -141,7 +141,7 @@ fn a_machine_or_a_place_that_is_not_stated_is_drawn_and_said() {
     let boxes = pane("pane-boxes.nc", Some(tree_mch()));
     assert!(boxes.contains("Yours is not drawn: vmc-tree.mch states no 3D model (urdf)."), "{boxes}");
     let own = pane("pane-own.nc", Some(at("assets/machines/generic-vmc.mch")));
-    assert!(own.contains("Machine generic-vmc.mch: its URDF model, as solid faces. No machine position is stated, so the stock is shown on the middle of the table, and no check reads that place."), "{own}");
+    assert!(own.contains("Machine generic-vmc.mch: its URDF model, as solid faces. No machine position is stated, so the stock is shown on the middle of its table, and no check reads that place."), "{own}");
     assert!(own.contains("NOT JUDGED"), "{own}");
     let none = pane("pane-none.nc", None);
     assert!(none.contains("A generic 3-axis machine, as solid faces, with the stock on the middle of its table. Nothing is judged on it. Yours is not drawn: no machine file is given (--machine)."), "{none}");
@@ -188,7 +188,7 @@ fn a_part_at_an_a_index_is_named_and_the_machine_is_not_drawn_there() {
     drawn(&ctx, &mut window, 5);
     settled(&ctx, &mut window, false);
     let painted = words(&ctx, &mut window);
-    for want in ["Move 6 of 11, line 14, the part turned to A90", "The machine does not pose here: the part is at A90, and the model's rotary axes stand at 0", "at the playhead, not drawn here."] {
+    for want in ["Move 6 of 11, line 14, the part turned to A90", "The machine does not pose here: the part is at A90, and the model has no A axis that turns it", "at the playhead, not drawn here."] {
         assert!(painted.contains(want), "{want:?}:\n{painted}");
     }
     assert_eq!(steel(&window), [0; 4]);

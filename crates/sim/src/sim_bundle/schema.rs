@@ -113,6 +113,7 @@ pub(crate) struct RawBundleManifest {
     #[serde(default)]
     pub toolpath: RawToolpathManifest,
     pub plan: Option<super::PlanManifest>,
+    pub rotary: Option<super::rotary::RawRotary>,
     pub fixture_status: Option<FixtureStatus>,
     #[serde(default)]
     pub fixtures_ready_for_mesh_collision: bool,

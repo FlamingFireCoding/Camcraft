@@ -121,6 +121,6 @@ fn the_machine_is_not_drawn_at_an_index_and_says_why() {
         assert!(p.machine_at(at, 0.0).is_ok_and(|e| !e.is_empty()), "move {at} is at A0");
     }
     for at in 5..10 {
-        assert_eq!(p.machine_at(at, 0.0), Err("the part is at A90, and the model's rotary axes stand at 0".to_owned()), "move {at}");
+        assert_eq!(p.machine_at(at, 0.0), Err("the part is at A90, and the model has no A axis that turns it".to_owned()), "move {at}");
     }
 }

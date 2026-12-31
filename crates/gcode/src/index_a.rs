@@ -6,8 +6,32 @@
 use camcraft_cl::cl::{angles_to_axis, Move};
 use camcraft_geometry::geometry::Point3;
 
+use crate::block::DecodedBlock;
+use crate::interp::Interpreter;
+use crate::types::{DistanceMode, GcodeError};
+
 /// The largest A index that a program may state (degrees): a typo, never a real index.
 pub(crate) const MAX_INDEX_A: f64 = 1.0e6;
+
+impl Interpreter<'_> {
+    /// The law of a lost A (#2224): after a reference return that sent A home, only an absolute A
+    /// word alone on its block says where the part stands.
+    pub(crate) fn find_a(&mut self, b: &DecodedBlock) -> Result<(), GcodeError> {
+        if !self.a_lost {
+            return Ok(());
+        }
+        let moves = b.x.is_some() || b.y.is_some() || b.z.is_some();
+        if b.a.is_none() || moves || self.modal.distance == DistanceMode::Incremental {
+            let home = self.a_returns.last().map_or(b.line, |(line, _)| *line);
+            return Err(GcodeError::InvalidModal {
+                line: b.line,
+                message: format!("line {home} sent A home with the other axes, and that angle is not known; state A alone on a G90 block before X, Y or Z moves"),
+            });
+        }
+        self.a_lost = false;
+        Ok(())
+    }
+}
 
 /// The point `p` turned by `Rx(turn)` (degrees).
 pub(crate) fn turned(p: Point3, turn: f64) -> Point3 {

@@ -21,6 +21,7 @@ use camcraft_sim::HolderBand;
 use super::args::{Args, ToolSpec};
 use super::program::{g_words, Program};
 use super::report::Report;
+use super::turning::AAxis;
 
 pub use stock::round_stock;
 
@@ -51,6 +52,8 @@ pub struct Job {
     stock: Result<[f64; 6], String>,
     pub tools: BTreeMap<u32, ToolSpec>,
     shapes: Shapes,
+    /// The A axis that turns the part, where the job states one (#2224).
+    pub a_axis: Option<AAxis>,
     boxes: Vec<FixtureBox>,
     meshes: Vec<MeshedFixture>,
     /// Why the workholding list cannot be taken as whole.
@@ -75,7 +78,7 @@ pub(super) fn check_options(a: &Args, stock: bool, tools: bool) -> Result<(), St
         (tools, "--tools", "the job gives the tools"),
         (!a.fixtures.is_empty(), "--fixture", "the job gives the workholding"),
         (a.no_fixture, "--no-fixture", "the job gives the workholding"),
-        (a.indexed_a.is_some(), if a.continuous_a { "--continuous-a" } else { "--indexed-a" }, "a sim job states no rotary work"),
+        (a.indexed_a.is_some(), if a.continuous_a { "--continuous-a" } else { "--indexed-a" }, "the job states the A axis of its machine"),
     ] {
         if given {
             return Err(format!("{option} is refused with --job: {why}"));
@@ -136,7 +139,8 @@ fn from_bundle(name: &str, dir: &Path) -> Result<Job, String> {
     let mut shapes = Shapes { round, ..Shapes::default() };
     let tools = tools::collect(&bundle.tools, &mut shapes, &mut notes).map_err(bad)?;
     let (boxes, meshes, gaps) = fixtures::place(&bundle, origin);
-    Ok(Job { name: name.to_owned(), offset, origin, stock, tools, shapes, boxes, meshes, gaps, notes })
+    let a_axis = bundle.rotary.map(|a| AAxis { sense: camcraft_gcode::IndexedA { reversed: a.reversed }, continuous: a.continuous });
+    Ok(Job { name: name.to_owned(), offset, origin, stock, tools, shapes, a_axis, boxes, meshes, gaps, notes })
 }
 
 impl Job {
@@ -187,6 +191,10 @@ impl Job {
         if let Ok([x0, y0, z0, x1, y1, z1]) = self.stock {
             let shape = if self.shapes.round { "upright cylinder in" } else { "box" };
             r.note(&format!("job stock: {shape} X{x0:.3}..{x1:.3} Y{y0:.3}..{y1:.3} Z{z0:.3}..{z1:.3}"));
+        }
+        if let Some(a) = self.a_axis {
+            let how = if a.continuous { "also turns while the tool moves" } else { "only indexes" };
+            r.note(&format!("job A axis: about {}X through the Y0 Z0 of {}; it {how}", if a.sense.reversed { "-" } else { "+" }, self.word()));
         }
         for note in &self.notes {
             r.note(note);

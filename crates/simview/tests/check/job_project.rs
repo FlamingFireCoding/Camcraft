@@ -22,7 +22,7 @@ fn options_that_the_job_answers_are_refused_by_name() {
         (&["--tools", TOOLS], "--tools is refused with --job: the job gives the tools"),
         (&["--fixture", STOCK], "--fixture is refused with --job: the job gives the workholding"),
         (&["--no-fixture"], "--no-fixture is refused with --job: the job gives the workholding"),
-        (&["--indexed-a", "+X"], "--indexed-a is refused with --job: a sim job states no rotary work"),
+        (&["--indexed-a", "+X"], "--indexed-a is refused with --job: the job states the A axis of its machine"),
         (&["--setup", "Setup1"], "--setup needs a --job project"),
         (&["--job", "x"], "--job is given two times"),
     ];
@@ -35,6 +35,44 @@ fn options_that_the_job_answers_are_refused_by_name() {
     let o = check(&[&file, "--dialect", "fanuc", "--stock", STOCK, "--tools", TOOLS, "--setup", "Setup1"]);
     assert_eq!(o.status.code(), Some(1));
     assert!(text(&o).contains("--setup names a setup of a --job project"), "{}", text(&o));
+}
+
+/// The slot of `program`, then an index with a reference return at A90, and a line that turns A.
+const TURNED: &str = "G0 Z50.\nG0 A90.\nG30\nG53 G0 Z0.\nG0 A0.\nG0 X-30. Y0.\nG0 X-30. Y0. Z40.\n";
+
+#[test]
+fn a_job_that_states_an_a_axis_reads_the_a_words_and_passes_nothing_of_the_turn() {
+    let with = |rotary: &str| Job { more: format!("{rotary}{}", job().more), ..job() }.write();
+    let indexed = with(r#""rotary":{"axis":"A","about":"+X","continuous":false},"#);
+    let (code, out) = run(&indexed, &program(TURNED), &[]);
+    assert_eq!(code, Some(3), "{out}");
+    assert!(out.contains("job A axis: about +X through the Y0 Z0 of G54; it only indexes"), "{out}");
+    assert!(out.contains("A0 to A90 (an indexed A turn)") && out.contains("also sends A home from A90"), "{out}");
+    let turning = format!("{TURNED}G1 X-20. A20. F100.\n");
+    let (code, out) = run(&indexed, &program(&turning), &[]);
+    assert!(code == Some(1) && !out.contains("--continuous-a"), "no option is named that a job refuses: {out}");
+    let (code, out) = run(&with(r#""rotary":{"axis":"A","about":"-X","continuous":true},"#), &program(&turning), &[]);
+    assert_eq!(code, Some(3), "{out}");
+    assert!(out.contains("about -X") && out.contains("lines with a turn of A"), "{out}");
+    let (code, out) = run(&job().write(), &program(TURNED), &[]);
+    assert!(code == Some(1) && out.contains("the job states no A axis that turns the part"), "{out}");
+    let (code, out) = run(&with(r#""rotary":{"axis":"C","about":"+X","continuous":true},"#), &program(""), &[]);
+    assert!(code == Some(1) && out.contains("rotary.axis"), "{out}");
+}
+
+#[test]
+fn a_rapid_from_a_height_that_a_home_move_took_is_not_judged_through_the_stock() {
+    // The post states X and Y first and Z on the next line: Z is not known until then. Here the
+    // stock is around Z0, and a start at Z0 would run the tool through it.
+    let body = "G53 G0 Z0.\nG0 X0. Y0.\nG0 X0. Y0. Z40.\nG0 X10.\n";
+    let low = [-40.0, -20.0, -10.0, 40.0, 20.0, 10.0];
+    let program = program("").replacen("G0 X-30.", &format!("{body}G0 X-30."), 1);
+    let dir = Job { stock: analytic("rectangular", low), solids: vec![], ..job() }.write();
+    let (_, out) = run(&dir, &program, &[]);
+    let line = program.lines().position(|l| l == "G0 X0. Y0. Z40.").expect("the line") + 1;
+    assert!(!out.contains(&format!("line {line}: the rapid")), "{out}");
+    let skipped = out.lines().find(|l| l.contains("reference moves: ")).expect("named");
+    assert!(skipped.contains(&format!(", {line}")) && !skipped.contains(&format!(", {}", line + 1)), "{skipped}");
 }
 
 #[test]

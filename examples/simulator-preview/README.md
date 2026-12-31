@@ -57,7 +57,7 @@ NOT JUDGED  continuous A: lines 17-73: 33 lines with A held at an angle other th
 NOT JUDGED  entry: lines 22-69: a plunge at an indexed A or with a turn of A, or after a cut at one, is not judged
 ```
 
-While the part is turned by A the window does not draw the machine, and says so.
+The rotary of the machine turns with the part in the picture. No check reads that.
 
 ## 4. From CamCraft, with the Simulate button
 
@@ -78,11 +78,15 @@ ribbon is the older playback in the view of CamCraft.
 
 CamCraft does not know where the part stands on the machine. The picture puts it
 on the middle of the table. A project with no machine, or with a machine that has
-no 3D model of its own, shows a generic 3-axis mill. The line at the bottom of the
+no 3D model of its own, shows a generic mill. The line at the bottom of the
 window says so.
 
-A project for a fourth axis does not open in this way yet: the button gives the
-reason in CamCraft. Use the command of section 3.
+A project for a fourth axis opens in the same way, for example
+`examples/first-4axis-part.camproj` (A indexes) or
+`examples/first-continuous-4axis-part.camproj` (A turns while the tool cuts). The
+picture puts the part against the rotary of the generic 4-axis mill. The A axis must
+turn the part about X, and Y0 Z0 of the work offset must be on its centerline. For
+another setup the button gives the reason in CamCraft.
 
 The result is `NOT JUDGED` for projects that come in this way. The checks of the
 stock, the holder and the fixtures run, and so do the travel and the feed limits

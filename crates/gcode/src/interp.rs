@@ -29,6 +29,9 @@ pub(crate) struct Interpreter<'a> {
     /// The A index of an indexed 4th axis (#5091), degrees.
     pub(crate) index_a: f64,
     pub(crate) index_turns: Vec<crate::types::IndexTurn>,
+    pub(crate) a_returns: Vec<(usize, f64)>,
+    /// The last reference return sent A to an angle that the program does not state.
+    pub(crate) a_lost: bool,
     pub(crate) active_cycle: Option<ActiveCycle>,
     /// The motion mode before the active canned cycle; `G80` in the cycle group returns to it.
     pub(crate) motion_before_cycle: MotionMode,
@@ -64,6 +67,8 @@ impl<'a> Interpreter<'a> {
             pos,
             index_a: 0.0,
             index_turns: Vec::new(),
+            a_returns: Vec::new(),
+            a_lost: false,
             active_cycle: None,
             motion_before_cycle: MotionMode::None,
             program_number: None,
@@ -294,6 +299,7 @@ impl<'a> Interpreter<'a> {
             tools: self.tools,
             final_modal: self.modal,
             index_turns: self.index_turns,
+            a_returns: self.a_returns,
             path_tolerances: self.path_tolerances,
             smoothing: self.smoothing,
         }

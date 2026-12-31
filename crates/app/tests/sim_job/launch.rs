@@ -4,12 +4,12 @@
 //!
 //! Gate map (#2589): covers app::sim_launch.
 
-use camcraft_app::commands::{CreateSetup, LoadMachine, SetSetupPost};
+use camcraft_app::commands::{CreateSetup, History, LoadMachine, SetSetupPost, SetSetupWcsFromPivot};
 use camcraft_app::schema::PostRef;
 use camcraft_app::setup_mount;
 use camcraft_app::sim_launch::{locate, prepare, Origin, BINARY};
 use camcraft_app::{machine, posting, project, sim_launch_machine};
-use camcraft_sim::sim_bundle::load_bundle;
+use camcraft_sim::sim_bundle::{load_bundle, BundleRotary};
 
 use super::{document, new_world, Tmp};
 
@@ -176,4 +176,46 @@ fn the_machine_of_each_example_project_goes_along() {
         seen += usize::from(file.is_some());
     }
     assert!(seen >= 5, "{seen} example projects mount a machine");
+}
+
+/// The world of the example project `name`, its toolpaths as they are saved.
+fn example(name: &str) -> flecs_ecs::prelude::World {
+    let world = new_world();
+    project::load(&world, &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(name)).expect("loads");
+    world
+}
+
+#[test]
+fn a_4_axis_project_opens_with_the_a_axis_of_its_machine() {
+    let tmp = Tmp::new("a-axis");
+    for (name, continuous) in [("first-4axis-part.camproj", false), ("first-continuous-4axis-part.camproj", true)] {
+        let world = example(name);
+        let launch = prepare(&world, NC, "p.nc", &setup1(PostRef::Named("Tormach PathPilot".into())), &tmp.0).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let job = load_bundle(&launch.folder.path().join("job")).expect("the sim loads the job");
+        assert_eq!(job.rotary, Some(BundleRotary { reversed: false, continuous }), "{name}");
+        let turned = job.plan.expect("a plan").iter().any(|op| !op.toolpath.is_prismatic());
+        assert!(turned, "{name}: the plan keeps its tool axes");
+    }
+    let (world, _h) = document();
+    let launch = prepare(&world, NC, "p.nc", &setup1(PostRef::Builtin), &tmp.0).expect("prepares");
+    assert_eq!(load_bundle(&launch.folder.path().join("job")).expect("loads").rotary, None, "no A axis is made up");
+}
+
+#[test]
+fn a_part_that_the_a_axis_cannot_turn_as_the_program_says_is_refused() {
+    let tmp = Tmp::new("a-refused");
+    let refused = |world: &_, want: &str| {
+        let why = prepare(world, NC, "p.nc", &setup1(PostRef::Builtin), &tmp.0).expect_err("refused");
+        assert!(why.contains(want), "{want}: {why}");
+        assert!(tmp.names().is_empty(), "{want}: nothing stays");
+    };
+    let mut h = History::default();
+    let world = example("first-4axis-part.camproj");
+    h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", Some([3.0, 0.0, 5.0])).expect("off the line"));
+    refused(&world, "its work offset is Y0.000 Z5.000 off the centerline of the A axis");
+    h.execute(&world, SetSetupWcsFromPivot::new(&world, "Setup1", None).expect("not stated"));
+    h.execute(&world, LoadMachine::builtin(&world, "VMC 3-axis").expect("mount"));
+    refused(&world, "its machine has no A axis");
+    h.execute(&world, LoadMachine::builtin(&world, "Tilt-head 5-axis").expect("mount"));
+    refused(&world, "rotary axes, and the job states one A axis only");
 }

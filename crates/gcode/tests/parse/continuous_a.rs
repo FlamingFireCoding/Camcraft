@@ -320,7 +320,7 @@ fn a_is_a_straight_count_of_degrees_with_no_rollover() {
 }
 
 #[test]
-fn a_home_with_no_axis_word_is_refused_while_a_is_turned() {
+fn a_home_with_no_axis_word_sends_a_turned_a_to_an_angle_that_is_not_known() {
     let home = Some(Point3::ZERO);
     let mut o = turning(false);
     (o.references.g28, o.references.g30) = (home, home);
@@ -328,8 +328,13 @@ fn a_home_with_no_axis_word_is_refused_while_a_is_turned() {
         let o = ParseOptions { continuous_a, ..o.clone() };
         for code in ["G28", "G30"] {
             let read = |body: &str| parse_in_time(&format!("G21 G90 G0 X0 Y0 Z20.\n{body}\n"), &o);
-            let e = read(&format!("G0 A5.\n{code}")).expect_err("A turns home too");
-            assert!(e.line() == 3 && format!("{e}").contains("turns A back from A5"), "{code}: {e}");
+            let p = read(&format!("G0 A5.\n{code}\nG53 G0 Z0.\nG0 A90.\nG0 X5.")).expect("A is stated again before a move");
+            assert_eq!(p.a_returns, [(3, 5.0)], "{code}");
+            for lost in ["G0 X5.", "G1 Z5. F100.", "G0 A90. X5.", "G91 G0 A5."] {
+                let e = read(&format!("G0 A5.\n{code}\n{lost}")).expect_err("A is not known");
+                assert!(e.line() == 4 && format!("{e}").contains("line 3 sent A home"), "{code} {lost}: {e}");
+            }
+            assert_eq!(read(code).expect("at A0").a_returns, []);
             for good in [format!("G0 A5.\n{code} Z20."), format!("G0 A5.\nG0 A0.\n{code}"), code.to_owned()] {
                 read(&good).unwrap_or_else(|e| panic!("{good:?}: {e}"));
             }

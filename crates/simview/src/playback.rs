@@ -307,13 +307,9 @@ impl Playback {
     /// [`Playback::machine_at`] without the remembered result.
     fn pose_machine(&self, at: usize, frac: f64) -> Result<Arc<[Face]>, String> {
         let rig = self.machine.as_ref().map_err(Clone::clone)?;
-        let a = self.index_a(at);
-        if a != 0.0 {
-            return Err(format!("the part is at A{a}, and the model's rotary axes stand at 0"));
-        }
         let tool = self.tool_at(at, frac).ok_or("the program has no move")?;
         let nose = tool.nose().ok_or("the whole length of this tool is not stated (flute=, holder=): the spindle nose is not known")?;
-        let mut faces = rig.faces_at(nose)?;
+        let mut faces = rig.faces_turned(nose, self.index_a(at))?;
         let body = faces.iter().map(|f| f.body + 1).max().unwrap_or(0);
         if let Some(bands) = self.bands.get(at.min(self.moves.len().saturating_sub(1))) {
             faces.extend(bands.iter().enumerate().flat_map(|(i, b)| b.faces(tool.tip, body + i)));

@@ -15,7 +15,7 @@ use camcraft_sim::geometry::Point3;
 use camcraft_simview::check::args::{parse, Args, Parsed};
 use camcraft_simview::check::inputs::read_machine;
 use camcraft_simview::check::{judge, read_inputs};
-use camcraft_simview::generic::{self, THREE_AXIS};
+use camcraft_simview::generic::{self, FOUR_AXIS, THREE_AXIS};
 use camcraft_simview::play_seed::{seed, seed_from};
 use camcraft_simview::playback::{Place, Playback, Rig, Side};
 
@@ -132,12 +132,53 @@ fn why_there_is_no_generic_machine_is_named_and_the_program_plays() {
         let why = p.machine().expect_err("no machine");
         assert!(why.starts_with("no machine file is given (--machine); the generic machine is not shown: ") && why.contains(want), "{why}");
     }
-    // The part turns about a line of the machine, and that line is not guessed.
+    // The part turns about a line of the machine: a mill with no A axis is not taken for one.
     let dir = machines("turns", &tree_mch());
-    let p = played(&args("generic-a.nc", &["--indexed-a", "+X"]), Ok(&dir));
-    assert_eq!(p.machine().err(), Some("no machine file is given (--machine)"));
-    let p = played(&args("own-a.nc", &["--indexed-a", "+X", "--machine", &tree_mch()]), Ok(&dir));
-    assert!(p.machine().is_err_and(|why| why.contains("(--wcs)")));
+    std::fs::copy(tree_mch(), dir.join(FOUR_AXIS)).expect("the machine file");
+    for (name, extra) in [("generic-a.nc", &[][..]), ("own-a.nc", &["--machine", tree_mch().as_str()][..])] {
+        let p = played(&args(name, &[&["--indexed-a", "+X"], extra].concat()), Ok(&dir));
+        assert!(p.machine().is_err_and(|why| why.contains("has no A axis that turns the part")), "{name}: {:?}", p.machine().err());
+    }
+}
+
+/// The work-side corners of the shipped 4-axis mill that A moves, with the nose at `nose`: each at
+/// A0 and at `a`.
+fn platter(rig: &Rig, nose: Point3, a: f64) -> Vec<(Point3, Point3)> {
+    let (rest, turned) = (rig.faces_at(nose).expect("poses"), rig.faces_turned(nose, a).expect("turns"));
+    let corners = |faces: Vec<camcraft_simview::playback::Face>| faces.into_iter().filter(|f| f.side == Side::Work).flat_map(|f| f.corners).collect::<Vec<_>>();
+    let far = |(p, q): &(Point3, Point3)| (p.x - q.x).hypot(p.y - q.y).hypot(p.z - q.z) > 1e-6;
+    corners(rest).into_iter().zip(corners(turned)).filter(far).collect()
+}
+
+#[test]
+fn a_part_that_a_turns_is_on_the_line_of_the_a_axis_of_the_generic_mill_and_turns_with_it() {
+    let dir = generic::folder().expect("the shipped machines");
+    let four = dir.join(FOUR_AXIS).to_str().expect("text").to_owned();
+    let bare = at("assets/machines/tormach-770mx-microarc4.mch");
+    for (name, extra, place) in [
+        ("a-none.nc", &[][..], "no machine file is given (--machine)"),
+        ("a-bare.nc", &["--machine", bare.as_str()][..], "tormach-770mx-microarc4.mch: the model has no spindle body: the machine is not placed at the tool"),
+        ("a-own.nc", &["--machine", four.as_str()][..], ""),
+    ] {
+        {
+            let p = played(&args(name, &[&["--continuous-a", "+X"], extra].concat()), Ok(&dir));
+            let rig = p.machine().unwrap_or_else(|why| panic!("{name}: {why}"));
+            assert_eq!((rig.name(), rig.on_axis()), (FOUR_AXIS, true), "{name}");
+            assert_eq!(rig.place(), &if place.is_empty() { Place::Assumed } else { Place::Generic(place.to_owned()) });
+            for (nose, a) in [(Point3::ZERO, 90.0), (Point3::new(-30.0, 12.0, 160.0), 30.0), (Point3::ZERO, -750.0)] {
+                let turned = platter(rig, nose, a);
+                assert!(!turned.is_empty(), "{name}: A turns the platter");
+                // The part point p stands at (y cos A + z sin A, z cos A - y sin A), as the picture of the stock.
+                let (s, c) = a.to_radians().sin_cos();
+                for (p, q) in &turned {
+                    let want = Point3::new(p.x, p.y * c + p.z * s, p.z * c - p.y * s);
+                    assert!((q.x - want.x).hypot(q.y - want.y).hypot(q.z - want.z) < 1e-6, "{name} A{a}: {p:?} to {q:?}, not {want:?}");
+                }
+                let face = turned.iter().map(|(p, _)| p.x).fold(f64::NEG_INFINITY, f64::max);
+                assert!((face - BOX[0]).abs() < 1e-6, "{name}: the stock is against the platter: {face}");
+            }
+        }
+    }
 }
 
 #[test]

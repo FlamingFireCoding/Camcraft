@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use crate::geometry::units::Unit;
 
 mod geometry;
+mod rotary;
 mod scope;
 mod tools;
 
@@ -188,6 +189,10 @@ fn write_job(
             manifest["stock_source"] = json!("mesh");
             manifest["stock"] = json!({ "file": "stock.stl", "bytes": bytes.len() });
         }
+    }
+
+    if let Some(a) = rotary::entry(&frame.a_axis, ops) {
+        manifest["rotary"] = a.to_json();
     }
 
     let mut open_workholding = Vec::new();

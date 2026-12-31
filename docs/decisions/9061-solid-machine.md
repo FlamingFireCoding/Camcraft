@@ -102,8 +102,11 @@ the place of home over the part was not known.
   machine model check judges, also when that is boxes.
 - No check reads the assumed place or the generic machine. What needs the
   place stays NOT JUDGED, and so does the result.
-- A program that turns the part about A gets no assumed place: the part turns
-  about a line of the machine, and that line is not guessed.
+- A program for an A axis states its Y0 Z0 on the centerline of that axis. So
+  the picture puts the stock on that line of the model, against the platter,
+  and the platter turns with the part. The machine is that of the user where
+  its 3D model has an A axis, else the shipped `generic-vmc-4axis.mch`. How far
+  the part stands out of the platter is not known: it touches it.
 
 ## The machine that CamCraft passes
 

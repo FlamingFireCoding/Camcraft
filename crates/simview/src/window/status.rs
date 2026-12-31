@@ -109,10 +109,11 @@ fn notes(ui: &mut Ui, playback: &Playback, scene: &Scene) {
             } else {
                 "as solid faces"
             };
+            let (kind, stands) = if rig.on_axis() { ("4-axis", "against the platter of its A axis") } else { ("3-axis", "on the middle of its table") };
             match rig.place() {
                 Place::Stated => format!("Machine {}: its {source} model at the playhead, {drawn}. The machine model check judges it, not the picture.", rig.name()),
-                Place::Assumed => format!("Machine {}: its {source} model, {drawn}. No machine position is stated, so the stock is shown on the middle of the table, and no check reads that place.", rig.name()),
-                Place::Generic(why) => format!("A generic 3-axis machine, {drawn}, with the stock on the middle of its table. Nothing is judged on it. Yours is not drawn: {why}."),
+                Place::Assumed => format!("Machine {}: its {source} model, {drawn}. No machine position is stated, so the stock is shown {stands}, and no check reads that place.", rig.name()),
+                Place::Generic(why) => format!("A generic {kind} machine, {drawn}, with the stock {stands}. Nothing is judged on it. Yours is not drawn: {why}."),
             }
         }
         Err(why) => format!("The machine is not drawn: {why}"),

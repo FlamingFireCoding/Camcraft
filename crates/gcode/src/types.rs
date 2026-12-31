@@ -333,6 +333,10 @@ pub struct ParsedProgram {
     /// Each turn of an indexed A axis (#5091), in program order: the block's line and the
     /// index before and after it. A turn moves no tool point, so no section move carries it.
     pub index_turns: Vec<IndexTurn>,
+    /// Each `G28` or `G30` with no axis word while A was not at 0 (#2224): its line and the A angle
+    /// before it. It sends A home too, by a turn that no move states, and A is then not known: a
+    /// move of X, Y or Z before the next A word alone on its block is refused.
+    pub a_returns: Vec<(usize, f64)>,
     /// Each `G61`, `G64` and smoothing statement in program order (#5763, #9044). Empty for a
     /// Klartext program.
     pub path_tolerances: Vec<PathToleranceEvent>,
