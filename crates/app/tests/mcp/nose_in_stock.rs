@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 use super::{Client, tmp_dir};
 
+#[path = "nose_in_stock/whole_move.rs"] mod whole_move;
+
 const KIND: &str = "nose_in_stock";
 const LINE: &str = "spindle nose not checked against the stock while the tool cuts";
 

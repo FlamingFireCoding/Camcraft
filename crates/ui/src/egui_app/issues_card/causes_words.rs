@@ -289,11 +289,7 @@ pub(super) fn said(w: &Warning, tool: &Named, depth: Option<f64>, u: Unit, more:
             clear_mm.map_or_else(|| "use a different setup or tool".into(), |z| format!("raise the clearance height to {}", at_least(z, u))),
             CLEARANCE,
         ),
-        Warning::NoseInStock { short_mm, near, .. } => {
-            let met = if *near { "is too close to the stock to be judged clear" } else { "goes into the stock that still stands" };
-            let remedy = format!("use a tool that is at least {} longer, or cut that stock away before", at_least(*short_mm, u));
-            say("nose stock", format!("the spindle nose {met}"), remedy, tool_field).weighs(*short_mm)
-        }
+        Warning::NoseInStock { short_mm, near, .. } => super::way_up::nose(*near, at_least(short_mm.max(0.1), u), tool_field).weighs(*short_mm),
         Warning::TiltedRetract { what, tilt_deg, raise_clears, .. } => super::way_up::said(*what, *tilt_deg, *raise_clears),
         Warning::FixtureHit { fixture_part, .. } => say(
             match fixture_part {

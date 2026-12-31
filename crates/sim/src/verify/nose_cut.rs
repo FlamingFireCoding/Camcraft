@@ -5,20 +5,25 @@
 //! stock that stands before the operation. The own cuts of the path are taken out of it move by move, because a path that clears
 //! a wide floor makes the room that its nose goes down into.
 //!
-//! A cell of the field has one height. So the read has two radii: a column whose centre is under the nose is met, and one that
-//! only its cell reaches is near ([`NoseRead`]). The caller asks a finer field where the answer is near.
+//! **No place is left out.** The nose is wider than the cutter, so it comes over the stock ahead before the cutter does. A column counts
+//! from the moment that the nose is over it to the moment that the cutter is: from then on it is no higher than the cutter leaves it.
 //!
-//! Not met here: the columns that the cutter itself is over on a feed. What stands there over the flutes is the word of the reach
-//! laws ([`super::kerf_reach`]).
+//! A cell of the field has one height. So the read has two radii: a column whose centre is under the nose is met, and one that
+//! only its cell reaches is near ([`NoseRead`]). The caller asks a finer field where the answer is near. That read convicts. It
+//! acquits nothing, because a fin can stand between two centres. [`Nose::surely_clear`] acquits: over a field that is nowhere
+//! under the stock, where a cut takes only the cells that it covers whole.
+//!
+//! A tool that leans is not read here ([`super::nose_lean`]).
 //!
 //! Provenance: our own reading of the shop rule that the spindle stays clear of standing stock (machine-tool handbooks), over our
 //! own height field; the reach of a disc on a straight run is plane geometry. No vendor material consulted.
 
+use super::nose_far::Far;
 use super::way_out::top;
 use super::Cutter;
 use crate::cl::{Move, MoveKind, Toolpath};
-use crate::geometry::{Aabb, Point3};
-use crate::stock_sim::{check_ops, reach, subtract_moves, Dexel, SimOp};
+use crate::geometry::Point3;
+use crate::stock_sim::{check_ops, cut_surely, reach, rim_rise, subtract_moves, Dexel, SimOp};
 
 /// The side of a block of columns that has one highest top.
 const BLOCK: usize = 16;
@@ -27,6 +32,10 @@ const DROP: f64 = 0.25;
 /// The most parts of one run.
 const MOST_PARTS: f64 = 256.0;
 
+/// A run that is shorter than this in the plane is a plunge, mm.
+const STILL: f64 = 1e-8;
+/// The chord error of an arc, in cells.
+const ARC: f64 = 0.1;
 /// The chord error of an arc that is only read for its lowest point, mm.
 const CHORD: f64 = 1e-3;
 
@@ -73,6 +82,12 @@ impl Nose {
         Self { radius, foot: top(cutter), allow }
     }
 
+    /// Does the tool stand upright on each move of `path`, but for float noise?
+    #[must_use]
+    pub fn stands_on(path: &Toolpath) -> bool {
+        path.moves.iter().all(|m| m.axis.is_none_or(|a| super::upright::is_upright(&a)))
+    }
+
     /// Does the face of the nose go under `z` on `path`? The path is upright. A number that is not finite counts.
     #[must_use]
     pub fn goes_under(&self, path: &Toolpath, z: f64) -> bool {
@@ -84,72 +99,83 @@ impl Nose {
         })
     }
 
-    /// Can the nose of a path that leans be in `block`: the box round the nose of length `len` at the end of a move? It says only
-    /// where a read is missing, and convicts nothing. A number that is not finite counts.
-    #[must_use]
-    pub fn leans_into(&self, path: &Toolpath, len: f64, block: &Aabb) -> bool {
-        let (lo, hi) = corners(block);
-        poses(path).any(|(tip, axis)| {
-            (0..3).all(|k| {
-                let (a, b) = (tip[k] + axis[k] * self.foot, tip[k] + axis[k] * (self.foot + len));
-                let r = self.radius * (1.0 - axis[k] * axis[k]).max(0.0).sqrt();
-                !(a.max(b) + r <= lo[k] || a.min(b) - r + self.allow >= hi[k])
-            })
-        })
-    }
-
-    /// Can a body whose width is not known be in `block`, where its face is at [`Self::foot`]? It is clear only where the whole block
-    /// is on the tool side of the plane of that face: then no width reaches it. [`Self::goes_under`] says the same of an upright tool.
-    #[must_use]
-    pub fn any_width_leans_into(&self, path: &Toolpath, block: &Aabb) -> bool {
-        let (lo, hi) = corners(block);
-        poses(path).any(|(tip, axis)| {
-            let far: f64 = (0..3).map(|k| (lo[k] * axis[k]).max(hi[k] * axis[k]) - tip[k] * axis[k]).sum();
-            // No number is not clear.
-            let clear = far <= self.foot + self.allow;
-            !clear
-        })
-    }
-
     /// Read `path` over `stock`, the field that stands before it. `own`: what its tool cuts (`None`: nothing that counts).
-    /// `None`: a move leans, or a number is not finite.
+    /// `None`: a move leans or turns the part, or a number is not finite.
     #[must_use]
     pub fn read(&self, path: &Toolpath, own: Option<&OwnCut>, stock: &Dexel) -> Option<NoseRead> {
-        let numbers = [self.radius, self.foot, self.allow, stock.cell];
-        if !path.all_finite() || !numbers.iter().all(|n| n.is_finite()) || stock.cell <= 0.0 || path.moves.iter().any(leans) {
-            return None;
-        }
-        let atom = own.map(|o| SimOp { moves: &[], radius: o.radius, ball: o.ball, cone: o.cone, corner: o.corner });
-        if atom.is_some_and(|a| check_ops(&[a]).is_err()) || own.is_some_and(|o| !o.lift.is_finite()) {
-            return None;
-        }
-        let blocks = Blocks::of(stock);
-        let mut scan = Scan { nose: self, own, atom, left: stock.clone(), blocks, near: None, meets: None };
-        let high = scan.blocks.highest();
-        let mut cut = 0;
-        for (i, m) in path.moves.iter().enumerate() {
-            // The first rapid comes from a place that is not known: it is read at its end.
-            let m = if i == 0 && m.kind == MoveKind::Rapid { Move { from: m.to, arc: None, ..*m } } else { *m };
-            if m.from.z.min(m.to.z) + self.foot + self.allow >= high && m.arc.is_none_or(|a| a.plane.is_xy()) {
-                continue;
-            }
-            for ahead in path.moves.get(cut..i).unwrap_or_default() {
-                scan.cut(ahead);
-            }
-            cut = i + 1;
-            for (a, b) in m.segments3(stock.cell * 0.25) {
-                for (a, b) in parts(a, b) {
-                    scan.run(i, m.kind, a, b)?;
-                    scan.cut(&Move { arc: None, ..Move::new(m.kind, a, b, None) });
-                }
-            }
-        }
+        let scan = self.scan(path, own, stock, false)?;
         Some(match (scan.meets, scan.near) {
             (Some(hit), _) => NoseRead::Meets(hit),
             (None, Some(hit)) => NoseRead::Near(hit),
             (None, None) => NoseRead::Clear,
         })
     }
+
+    /// Is the nose clear of the solid that `stock` covers, on the whole of `path`? `stock` is nowhere under that solid
+    /// ([`Dexel::covering`], [`crate::stock_sim::simulate_sure`]), and the own cuts take only the cells that they cover whole. So `true`
+    /// is a proof, and `false` is none.
+    #[must_use]
+    pub fn surely_clear(&self, path: &Toolpath, own: Option<&OwnCut>, stock: &Dexel) -> bool {
+        self.scan(path, own, stock, true).is_some_and(|scan| scan.near.is_none())
+    }
+
+    fn scan<'n>(&'n self, path: &Toolpath, own: Option<&'n OwnCut>, stock: &Dexel, sure: bool) -> Option<Scan<'n>> {
+        let numbers = [self.radius, self.foot, self.allow, stock.cell];
+        if !path.all_finite() || !numbers.iter().all(|n| n.is_finite()) || stock.cell <= 0.0 {
+            return None;
+        }
+        if !Self::stands_on(path) || path.moves.iter().any(|m| m.rotary.is_some()) {
+            return None;
+        }
+        let atom = own.map(|o| SimOp { moves: &[], radius: o.radius, ball: o.ball, cone: o.cone, corner: o.corner });
+        if atom.is_some_and(|a| check_ops(&[a]).is_err()) || own.is_some_and(|o| !o.lift.is_finite()) {
+            return None;
+        }
+        // How far over the tip the cutter leaves a column that it was over.
+        let rim = atom.as_ref().and_then(rim_rise).zip(own).map_or(f64::INFINITY, |(rim, own)| rim + own.lift);
+        let blocks = Blocks::of(stock);
+        let high = blocks.highest();
+        // The columns that the nose is over on each move are left out, and with them each run and each cut that is far from the others.
+        // The answer is the same.
+        let reached = self.radius - self.allow + stock.cell * (std::f64::consts::FRAC_1_SQRT_2 + ARC);
+        let lowest = lowest(path);
+        let far = Far::of(stock, lowest + self.foot + self.allow);
+        let mut scan = Scan { nose: self, own, atom, rim, sure, left: stock.clone(), blocks, far, near: None, meets: None };
+        let mut cut = 0;
+        for (i, m) in path.moves.iter().enumerate() {
+            // The first rapid comes from a place that is not known: it is read at its end.
+            let m = if i == 0 && m.kind == MoveKind::Rapid { Move { from: m.to, arc: None, ..*m } } else { *m };
+            // After a sure hit only a deeper one counts.
+            let level = scan.meets.map_or(self.allow, |h| h.deep.max(self.allow));
+            if m.from.z.min(m.to.z) + self.foot + level >= high && m.arc.is_none_or(|a| a.plane.is_xy()) {
+                continue;
+            }
+            let runs = m.segments3(stock.cell * ARC);
+            if runs.iter().all(|(a, b)| a.z.min(b.z) >= lowest && scan.far.is_clear(*a, *b, reached)) {
+                continue;
+            }
+            for ahead in path.moves.get(cut..i).unwrap_or_default() {
+                scan.cut(ahead, 0.0);
+            }
+            cut = i + 1;
+            let chord = if m.arc.is_some() { stock.cell * ARC } else { 0.0 };
+            for (a, b) in runs {
+                for (a, b) in parts(a, b) {
+                    scan.run(i, m.kind, (a, b), chord)?;
+                    if sure && scan.near.is_some() {
+                        return Some(scan);
+                    }
+                    scan.cut(&Move::new(m.kind, a, b, None), chord);
+                }
+            }
+        }
+        Some(scan)
+    }
+}
+
+/// The lowest Z of the tip on `path`, but for the depth of an arc in a vertical plane.
+fn lowest(path: &Toolpath) -> f64 {
+    path.moves.iter().map(|m| m.to.z).chain(start(path).map(|p| p.z)).fold(f64::INFINITY, f64::min)
 }
 
 /// Where the first move starts. A first rapid comes from a place that is not known.
@@ -157,28 +183,10 @@ fn start(path: &Toolpath) -> Option<Point3> {
     path.moves.first().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.from)
 }
 
-/// The tip and the axis at the start of `path` and at the end of each move. A move with no axis keeps the one before it.
-fn poses(path: &Toolpath) -> impl Iterator<Item = ([f64; 3], [f64; 3])> + '_ {
-    let mut axis = [0.0, 0.0, 1.0];
-    let first = start(path).and_then(|from| path.moves.first().map(|m| (from, m.axis)));
-    first.into_iter().chain(path.moves.iter().map(|m| (m.to, m.axis))).map(move |(tip, a)| {
-        axis = a.and_then(crate::cl::normalize_axis).unwrap_or(axis);
-        ([tip.x, tip.y, tip.z], axis)
-    })
-}
-
-fn corners(b: &Aabb) -> ([f64; 3], [f64; 3]) {
-    ([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z])
-}
-
-fn leans(m: &Move) -> bool {
-    m.axis.is_some_and(|a| !super::upright::is_upright(&a))
-}
-
 /// `a` to `b` in parts: a run that goes down takes its own stock away before the nose is under it.
 fn parts(a: Point3, b: Point3) -> impl Iterator<Item = (Point3, Point3)> {
-    let level = (b.x - a.x).hypot(b.y - a.y) < 1e-9;
-    let n = if level { 1.0 } else { ((b.z - a.z).abs() / DROP).ceil().clamp(1.0, MOST_PARTS) };
+    let still = (b.x - a.x).hypot(b.y - a.y) < STILL;
+    let n = if still { 1.0 } else { ((b.z - a.z).abs() / DROP).ceil().clamp(1.0, MOST_PARTS) };
     let at = move |k: f64| {
         let t = k / n;
         Point3::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
@@ -191,24 +199,37 @@ struct Scan<'n> {
     nose: &'n Nose,
     own: Option<&'n OwnCut>,
     atom: Option<SimOp<'static>>,
+    rim: f64,
+    /// Only what is sure counts as cut.
+    sure: bool,
     left: Dexel,
     blocks: Blocks,
+    far: Far,
     near: Option<NoseHit>,
     meets: Option<NoseHit>,
 }
 
 impl Scan<'_> {
-    /// Take the cut of `m` out of the stock. A rapid takes nothing.
-    fn cut(&mut self, m: &Move) {
+    /// Take the cut of `m`, which is within `chord` of what the tool does, out of the stock. A rapid takes nothing.
+    fn cut(&mut self, m: &Move, chord: f64) {
         let (Some(atom), Some(own)) = (&self.atom, self.own) else { return };
         if m.kind == MoveKind::Rapid {
+            return;
+        }
+        // The arc is nowhere further from its chords than a cell.
+        let reached = own.radius + 3.0 * self.left.cell;
+        if m.segments3(self.left.cell).iter().all(|(a, b)| self.far.is_clear(*a, *b, reached)) {
             return;
         }
         let mut m = *m;
         m.from.z += own.lift;
         m.to.z += own.lift;
         let chord_tol = self.left.cell * 0.25;
-        subtract_moves(&mut self.left, atom, &[m], chord_tol);
+        if self.sure {
+            cut_surely(&mut self.left, atom, &m, chord);
+        } else {
+            subtract_moves(&mut self.left, atom, &[m], chord_tol);
+        }
         for (a, b) in m.segments3(chord_tol) {
             if let Some((x, y)) = window(&self.left, a, b, own.radius + 2.0 * self.left.cell) {
                 self.blocks.lowered(x, y);
@@ -216,14 +237,19 @@ impl Scan<'_> {
         }
     }
 
-    /// The nose on the straight run `a` to `b` of move `at`. `None`: a column has no height that is a number.
-    fn run(&mut self, at: usize, kind: MoveKind, a: Point3, b: Point3) -> Option<()> {
+    /// The nose on the straight run of move `at`, which is within `chord` of the move. `None`: a column has no height that is a number.
+    fn run(&mut self, at: usize, kind: MoveKind, (a, b): (Point3, Point3), chord: f64) -> Option<()> {
         let (dx, dy, cell) = (b.x - a.x, b.y - a.y, self.left.cell);
         let foot = self.nose.foot;
         let wide = self.nose.radius - self.nose.allow;
-        let reached = wide + cell * std::f64::consts::FRAC_1_SQRT_2;
-        // On a feed the cutter is over these columns.
-        let own = self.own.filter(|_| kind != MoveKind::Rapid).map(|o| o.radius);
+        // From the centre of a cell to its corner.
+        let half = cell * std::f64::consts::FRAC_1_SQRT_2;
+        let reached = wide + half + chord;
+        // On a feed the cutter takes the column down. It stays under the face of the nose, also where the run goes on down from there.
+        // A plunge does not go away from its columns.
+        let down = if dx.hypot(dy) < STILL { 0.0 } else { (b.z - a.z).abs() };
+        let under = self.rim + down <= foot;
+        let own = self.own.filter(|_| kind != MoveKind::Rapid && under).map(|o| o.radius);
         if wide <= 0.0 {
             return Some(());
         }
@@ -244,19 +270,20 @@ impl Scan<'_> {
                     }
                     let c = self.left.center(ix, iy);
                     let (wx, wy) = (c.x - a.x, c.y - a.y);
-                    // The nose is lowest at one end of the part of the run where it is over the column.
-                    let deep = |r: f64| {
-                        reach(wx, wy, dx, dy, r).map(|(t0, t1)| top - foot - (a.z + (b.z - a.z) * t0).min(a.z + (b.z - a.z) * t1))
+                    let z = |t: f64| a.z + (b.z - a.z) * t;
+                    // The nose is over the column from `t0`, and the cutter from `cut` on. Z is linear, so the nose is lowest at one of
+                    // the two. A nose that is smaller than the cutter comes to what stands over the cutter then.
+                    let deep = |r: f64, cutter: f64| {
+                        let (t0, t1) = reach(wx, wy, dx, dy, r)?;
+                        let cut = own.map(|o| o + cutter).filter(|o| *o >= 0.0).and_then(|o| reach(wx, wy, dx, dy, o)).map_or(1.0, |t| t.0);
+                        Some(top - foot - z(t0.min(cut)).min(z(t1.min(cut))))
                     };
-                    let Some(near) = deep(reached) else { continue };
-                    if own.is_some_and(|r| reach(wx, wy, dx, dy, r).is_some()) {
-                        continue;
-                    }
+                    let Some(near) = deep(reached, -half - chord) else { continue };
                     if !top.is_finite() {
                         return None;
                     }
                     note(&mut self.near, at, near, self.nose.allow);
-                    if let Some(deep) = deep(wide) {
+                    if let Some(deep) = Some(wide - chord).filter(|r| *r > 0.0).and_then(|r| deep(r, chord)) {
                         note(&mut self.meets, at, deep, self.nose.allow);
                     }
                 }

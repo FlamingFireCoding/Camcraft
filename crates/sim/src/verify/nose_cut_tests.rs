@@ -181,40 +181,6 @@ fn an_allowance_under_0_makes_the_nose_larger() {
     assert_eq!(with(-0.5, 22.5), Some(NoseRead::Clear));
 }
 
-#[test]
-fn a_leaning_nose_is_named_only_at_the_block() {
-    let b = Aabb { min: p(-50.0, -60.0, 0.0), max: p(50.0, 60.0, TOP) };
-    let at = |tip: Point3, axis: [f64; 3]| {
-        let path = Toolpath::new(vec![Move { axis: Some(axis), ..feed(tip, tip) }]);
-        nose(0.0).leans_into(&path, 110.0, &b)
-    };
-    let (s, c) = 30f64.to_radians().sin_cos();
-    assert!(at(p(0.0, 0.0, 10.0), [s, 0.0, c]), "70 mm along the tool is Z 70.6 less the half width");
-    assert!(!at(p(0.0, 0.0, 95.0), [s, 0.0, c]));
-    assert!(!at(p(50.0, 0.0, 50.0), [1.0, 0.0, 0.0]), "the nose is beside the block");
-}
-
-/// The middle of a face over the block says nothing of a nose with no stated width: 45 degrees over, its low side is under the top.
-#[test]
-fn a_leaning_nose_of_no_stated_width_is_clear_of_no_block_that_its_face_can_reach() {
-    let b = Aabb { min: p(-50.0, -60.0, 0.0), max: p(50.0, 60.0, TOP) };
-    let c = std::f64::consts::FRAC_1_SQRT_2;
-    let at = |tip: Point3, axis: [f64; 3]| Toolpath::new(vec![Move { axis: Some(axis), ..feed(tip, tip) }]);
-    let bare = Nose { radius: 0.0, ..nose(0.0) };
-    let path = at(p(-30.0, 0.0, 55.0), [c, 0.0, c]);
-    assert!(55.0 + 70.0 * c > TOP && !bare.leans_into(&path, 0.0, &b), "the middle of the face is over the block");
-    assert!(nose(0.0).leans_into(&path, 110.0, &b), "a nose of 90 there is not");
-    // The far corner of the block is (80 + 45) cos 45 = 88 mm along the tool from this tip, and the face is at 70.
-    assert!(bare.any_width_leans_into(&path, &b));
-    // 30 mm further on it is (50 + 45) cos 45 = 67 mm: the plane of the face is past the block, and no width reaches it.
-    assert!(!bare.any_width_leans_into(&at(p(0.0, 0.0, 55.0), [c, 0.0, c]), &b));
-    // Upright, the rule is the one of an upright tool.
-    for z in [20.0, 29.9, 30.0, 40.0] {
-        let path = at(p(0.0, 0.0, z), [0.0, 0.0, 1.0]);
-        assert_eq!(bare.any_width_leans_into(&path, &b), bare.goes_under(&path, TOP), "Z {z}");
-    }
-}
-
 /// A first feed that goes up starts under the top, and its end is over it.
 #[test]
 fn the_start_of_a_first_feed_counts() {
@@ -222,4 +188,118 @@ fn the_start_of_a_first_feed_counts() {
     assert!(nose(0.0).goes_under(&up(MoveKind::Feed), TOP));
     assert!(matches!(read(nose(0.0), &up(MoveKind::Feed), &channel(30.0, 8.0, 0.6)), NoseRead::Meets(h) if h.at == 0));
     assert!(!nose(0.0).goes_under(&up(MoveKind::Rapid), TOP), "where a first rapid comes from is not known");
+}
+
+/// The job of the review: a rib 8 wide stands in the way of a cutter 10 wide with no shank and no holder. The nose is over the rib
+/// before the cutter is, also where the two ends of the move are past the block.
+#[test]
+fn a_rib_ahead_of_the_cutter_is_met() {
+    let facets: Vec<_> = [(p(-50.0, -60.0, 0.0), p(50.0, 60.0, 10.0)), (p(-4.0, -60.0, 0.0), p(4.0, 60.0, TOP))].iter().flat_map(|(a, b)| cube(*a, *b).facets.to_vec()).collect();
+    let (centre, cover) = (Dexel::from_facets(&facets, 0.6).expect("a field"), Dexel::covering(&facets, 0.6).expect("a field"));
+    for end in [120.0, 110.0, 80.0] {
+        let path = slot_from(end, 12.0);
+        assert!(matches!(read(nose(0.0), &path, &centre), NoseRead::Meets(h) if (h.deep - 18.0).abs() < 1e-6), "{end}");
+        assert!(!nose(0.0).surely_clear(&path, Some(&OWN), &cover));
+        // 18 mm more keeps the nose over the rib. So does a cutter that comes down on the rib from over it.
+        assert_eq!(read(nose(18.0), &path, &centre), NoseRead::Clear);
+        assert!(nose(18.0).surely_clear(&path, Some(&OWN), &cover));
+    }
+    // Down through the rib in levels, each one with the nose over what the last one left.
+    let levels = [60.0, 35.0, 12.0].into_iter().flat_map(|z| [rapid(p(0.0, -120.0, 120.0), p(0.0, -120.0, z)), feed(p(0.0, -120.0, z), p(0.0, 120.0, z)), rapid(p(0.0, 120.0, z), p(0.0, 120.0, 120.0))]);
+    let path = Toolpath::new(levels.collect());
+    assert_eq!(read(nose(0.0), &path, &centre), NoseRead::Clear);
+    assert!(nose(0.0).surely_clear(&path, Some(&OWN), &cover));
+}
+
+/// A small stream of numbers from 0 to 1.
+struct Dice(u64);
+
+impl Dice {
+    fn from(&mut self, lo: f64, hi: f64) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        lo + (hi - lo) * ((self.0 >> 11) as f64 / (1u64 << 53) as f64)
+    }
+}
+
+/// How deep the nose goes into some ribs, by small steps in time over points of the ribs. It shares no code with the read.
+fn walk(path: &Toolpath, ribs: &[[f64; 5]], foot: f64) -> f64 {
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for [x0, x1, y0, y1, top] in ribs {
+        for (i, j) in (0..=6).flat_map(|i| (0..=12).map(move |j| (f64::from(i) / 6.0, f64::from(j) / 12.0))) {
+            points.push([x0 + i * (x1 - x0), y0 + j * (y1 - y0), *top]);
+        }
+    }
+    let mut deep = f64::NEG_INFINITY;
+    for m in &path.moves {
+        for (a, b) in m.segments3(0.01) {
+            let long = (b.x - a.x).hypot(b.y - a.y).hypot(b.z - a.z);
+            let n = (long / 0.5).ceil().max(1.0);
+            for k in 0..=n as usize {
+                let t = k as f64 / n;
+                let tip = [a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)];
+                for q in &mut points {
+                    let off = (q[0] - tip[0]).hypot(q[1] - tip[1]);
+                    // The steel of the cutter is there first.
+                    if off < 5.0 && m.kind != MoveKind::Rapid {
+                        q[2] = q[2].min(tip[2]);
+                    }
+                    if off < NOSE_R {
+                        deep = deep.max(q[2] - tip[2] - foot);
+                    }
+                }
+            }
+        }
+    }
+    deep
+}
+
+/// Each kind of move with an upright tool over ribs that stand anywhere: level and sloped feeds, rapids, plunges, arcs, helices and arcs
+/// in the vertical planes, in one path. A nose that a walk finds in a rib is never clear, and one that is far from each rib is.
+#[test]
+fn a_nose_in_a_rib_is_never_clear_on_each_kind_of_move() {
+    let mut dice = Dice(0x2545_f491_4f6c_dd1d);
+    let (mut hits, mut clear) = (0, 0);
+    let mut kinds = [0; 6];
+    for case in 0..260 {
+        let ribs: Vec<[f64; 5]> = (0..1 + case % 3).map(|_| {
+            let (x, y) = (dice.from(-70.0, 70.0), dice.from(-70.0, 70.0));
+            [x, x + dice.from(1.0, 12.0), y, y + dice.from(1.0, 60.0), dice.from(60.0, 100.0)]
+        }).collect();
+        let facets: Vec<_> = ribs.iter().flat_map(|[x0, x1, y0, y1, z]| cube(p(*x0, *y0, 0.0), p(*x1, *y1, *z)).facets.to_vec()).collect();
+        let (centre, cover) = (Dexel::from_facets(&facets, 0.5).expect("a field"), Dexel::covering(&facets, 0.5).expect("a field"));
+        let mut at = p(dice.from(-90.0, 90.0), dice.from(-90.0, 90.0), 101.0);
+        let mut moves = vec![rapid(p(0.0, 0.0, 200.0), at)];
+        let mut used = [false; 6];
+        for _ in 0..4 {
+            let kind = dice.from(0.0, 6.0) as usize;
+            used[kind] = true;
+            let to = p(dice.from(-90.0, 90.0), dice.from(-90.0, 90.0), dice.from(8.0, 60.0));
+            let middle = |a: (f64, f64), b: (f64, f64)| Point2::new(0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+            let m = match kind {
+                0 => feed(at, p(to.x, to.y, at.z)),
+                1 => feed(at, to),
+                2 => rapid(at, to),
+                3 => feed(at, p(at.x, at.y, to.z)),
+                4 => feed(at, to).with_arc(middle((at.x, at.y), (to.x, to.y)), case % 2 == 0),
+                // Down and up again in the XZ plane, 15 mm under its ends.
+                _ => feed(at, p(at.x + 30.0, at.y, at.z)).with_arc_in(Point2::new(at.x + 15.0, at.z), case % 2 == 0, ArcPlane::Xz),
+            };
+            at = m.to;
+            moves.push(m);
+        }
+        let path = Toolpath::new(moves);
+        let deep = walk(&path, &ribs, 70.0);
+        let (seen, sure) = (read(nose(0.0), &path, &centre), nose(0.0).surely_clear(&path, Some(&OWN), &cover));
+        assert!(!sure || seen == NoseRead::Clear, "case {case}: a proof against a hit: {seen:?}");
+        if deep > 0.05 {
+            hits += 1;
+            assert!(!sure && seen != NoseRead::Clear, "case {case}: {deep} deep, {seen:?}: {path:?} {ribs:?}");
+        } else if sure {
+            clear += 1;
+            (0..6).filter(|k| used[*k]).for_each(|k| kinds[k] += 1);
+        }
+    }
+    assert!(hits > 50 && clear > 100 && kinds.iter().all(|n| *n > 5), "{hits} hits, {clear} clear, {kinds:?}");
 }

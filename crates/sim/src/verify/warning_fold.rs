@@ -312,18 +312,6 @@ mod tests {
         assert!(line.contains("0.132 mm short of the standing stock") && line.contains("repeated on 2 more moves (to 6)"), "{line}");
     }
 
-    /// #9727, #10179: a turn of the head, a nose in the stock and each way up of #9847 are findings of their own.
-    #[test]
-    fn a_head_turn_shares_no_line_with_a_way_up_or_a_nose_in_the_stock() {
-        use crate::verify::InTheWay::{Fixture, LineNotRead, NotJudged, Part, PoseNotRead, Stock};
-        let turn = |fixture| Warning::HeadTurnHit { at: 1, height_mm: 5.0, fixture, clear_mm: None };
-        let nose = |near| Warning::NoseInStock { at: 1, short_mm: 5.0, near };
-        let mut w = vec![turn(false), turn(true), nose(false), nose(true), Warning::ThreadBreakThroughGouge { at: 1 }];
-        w.extend([Part, Stock, Fixture, NotJudged, PoseNotRead, LineNotRead].map(|what| Warning::TiltedRetract { at: 2, what, tilt_deg: 90.0, raise_clears: true }));
-        let located = fold_warnings_located(&w);
-        assert_eq!(located.len(), w.len(), "{located:?}");
-    }
-
     #[test]
     fn beyond_reach_keeps_its_own_display_group() {
         let w = [
