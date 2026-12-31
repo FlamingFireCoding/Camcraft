@@ -23,7 +23,7 @@ fn the_exact_span_holds_the_band_at_each_place_of_the_travel() {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         lo + (hi - lo) * ((seed >> 11) as f64) / ((1u64 << 53) as f64)
     };
-    for (least, most) in [(1.0, 85.0), (90.0, 178.0), (1e-4, 0.06)] {
+    for (least, most) in [(1.0, 85.0), (90.0, 178.0), (1e-4, 1.0)] {
         let (mut read, mut worst) = (0, 0.0f64);
         for _ in 0..12_000 {
             let (sin, cos) = next(least, most).to_radians().sin_cos();
