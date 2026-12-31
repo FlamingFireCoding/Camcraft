@@ -6,10 +6,13 @@
 
 use std::f64::consts::TAU;
 
-use super::{Point2, PriorCell, Toolpath, arc_radii};
+use super::{LevelStock, Triangle, Point2, PriorCell, Toolpath, arc_radii, reads_new_source};
 use crate::cl::{ArcPlane, Move};
 use crate::geometry::Point3;
+use crate::machining2d::capsule_region;
+use crate::operation::OpParams;
 use crate::stock_sim::{Capsule, SweptTop};
+use crate::tools::ToolKind;
 
 /// The path note when the sweep of a plan is too long to read, and stock
 /// over the Top stands in its box.
@@ -90,6 +93,36 @@ fn sweep_top_within(path: &Toolpath, r: f64, prior: &mut PriorCell, max: usize) 
     }
     prior.swept_top(&capsules)
 }
+
+impl LevelStock<'_> {
+    /// #7370: whether a Contour on a sketch contour, an open boundary or an
+    /// open run reads the stock along `first`: the settings and the depth of
+    /// [`reads_new_source`], and no move of `first` cuts into a part (the
+    /// operation's own, or one of `others`, the setup's other parts). A
+    /// drawing that does gave new gouge warnings under a lower first level.
+    pub(in crate::operation) fn new_source_along(
+        &self, params: &OpParams, area_is_default: bool, (center_cutting, kind): (bool, ToolKind), first: &Toolpath,
+        others: [&[Triangle]; 2],
+    ) -> bool {
+        center_cutting
+            && reads_new_source(params, area_is_default, kind, first, self.top, self.tool_r)
+            && first.moves.iter().all(|mv| {
+                let low = mv.from.z.min(mv.to.z) + PART_TOL;
+                chord_sweeps(mv, self.tool_r - PART_TOL, arc_turn(mv)).is_some_and(|chords| {
+                    chords.into_iter().all(|c| {
+                        capsule_region(c.a, c.b, c.r).is_ok_and(|sweep| {
+                            [self.part, others[0], others[1]].iter().all(|part| {
+                                super::super::raw_top(&sweep, part).is_ok_and(|top| top.is_none_or(|z| z <= low))
+                            })
+                        })
+                    })
+                })
+            })
+    }
+}
+
+/// How far (mm) the tool can touch the part's faces and still not cut them.
+const PART_TOL: f64 = 0.02;
 
 #[cfg(test)]
 #[path = "swept_read_tests.rs"]

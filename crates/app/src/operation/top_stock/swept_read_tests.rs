@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cl::MoveKind;
+use crate::machining3d::Entry3D;
 
 /// Each arc of a radius and a turn, in both directions: each point of the
 /// arc is in a capsule with its whole disc, and no capsule is more than a
@@ -53,4 +54,66 @@ fn an_arc_that_ends_where_it_starts_counts_a_full_turn() {
     assert_eq!(arc_turn(&mv), TAU);
     let caps = chord_sweeps(&mv, 3.0, arc_turn(&mv)).expect("capsules");
     assert!(caps.iter().map(|c| c.r).fold(0.0, f64::max) >= 13.0, "the whole circle is held: {caps:?}");
+}
+
+/// #7370: each bound of the read for a drawing, an open boundary and an open
+/// run: the entry, the transition, the depth of the plan under Top against
+/// one stepdown and one tool radius, the tool, and a part under the moves.
+#[test]
+fn the_read_of_the_new_sources_has_its_bounds() {
+    let base = crate::operation::seed_params(crate::operation::OpType::Contour.ordinal());
+    let set = |entry, stepdown: f64, transition| {
+        let mut p = base.clone();
+        if let OpParams::Contour { entry: e, stepdown: s, links, side, .. } = &mut p {
+            (*e, *s, links.transition, *side) = (entry, stepdown, transition, crate::machining2d::Side::Outside);
+            (links.level, links.pass) = (crate::links::Link::Auto, crate::links::Links::PLANAR.pass);
+        }
+        if let OpParams::Contour { lead, tolerance, .. } = &mut p {
+            (*lead, *tolerance) = (crate::machining2d::Lead::None, 0.01);
+        }
+        p
+    };
+    let at = |x: f64, z: f64| Point3::new(x, 0.0, z);
+    let path = |z: f64| Toolpath::new(vec![Move::new(MoveKind::Feed, at(0.0, z), at(10.0, z), Some(100.0))]);
+    let listed = |p: &OpParams, z: f64, r: f64, kind| reads_new_source(p, true, kind, &path(z), Some(36.5), r);
+    let plain = set(Entry3D::Plunge, 2.0, None);
+    assert!(listed(&plain, 36.0, 3.0, ToolKind::EndMill), "{plain:?}");
+    assert!(listed(&set(Entry3D::Ramp, 2.0, None), 36.0, 3.0, ToolKind::BullNose));
+    assert!(!listed(&set(Entry3D::Arc, 2.0, None), 36.0, 3.0, ToolKind::EndMill), "Arc entry");
+    assert!(!listed(&set(Entry3D::Plunge, 2.0, Some(Entry3D::Plunge)), 36.0, 3.0, ToolKind::EndMill), "a stated transition");
+    assert!(listed(&plain, 34.5, 3.0, ToolKind::EndMill), "one stepdown deep");
+    assert!(!listed(&plain, 34.4, 3.0, ToolKind::EndMill), "deeper than a stepdown");
+    let tall = set(Entry3D::Plunge, 9.0, None);
+    assert!(listed(&tall, 33.5, 3.0, ToolKind::EndMill), "one radius deep");
+    assert!(!listed(&tall, 33.4, 3.0, ToolKind::EndMill), "deeper than the radius");
+    assert!(!listed(&plain, 36.0, 3.0, ToolKind::BallNose), "a ball end");
+    assert!(!reads_new_source(&plain, true, ToolKind::EndMill, &path(36.0), None, 3.0), "no Top Z");
+
+    // A wall up to Z36 along y = 0..1: a move on Z36.0 along y = 4 passes it
+    // (R3), one at y = 2 cuts into it.
+    let wall = vec![
+        Triangle::new(Point3::new(0.0, 0.0, 37.0), Point3::new(10.0, 0.0, 37.0), Point3::new(10.0, 1.0, 37.0)),
+        Triangle::new(Point3::new(0.0, 0.0, 37.0), Point3::new(10.0, 1.0, 37.0), Point3::new(0.0, 1.0, 37.0)),
+    ];
+    let read = |part: &[Triangle], others: [&[Triangle]; 2], y: f64, center_cutting: bool| {
+        let stock = LevelStock { upright: true, boxed: true, declared: None, part, analytic: true, top: Some(36.5), tool_r: 3.0, doubt: None, along: false };
+        let run = Toolpath::new(vec![Move::new(MoveKind::Feed, Point3::new(0.0, y, 36.0), Point3::new(10.0, y, 36.0), Some(100.0))]);
+        stock.new_source_along(&plain, true, (center_cutting, ToolKind::EndMill), &run, others)
+    };
+    let none: [&[Triangle]; 2] = [&[], &[]];
+    assert!(read(&wall, none, 4.01, true), "the tool passes the part");
+    assert!(!read(&wall, none, 3.5, true), "the tool cuts into the part");
+    assert!(!read(&[], [&wall, &[]], 3.5, true), "into a part of the setup");
+    assert!(!read(&[], [&[], &wall], 3.5, true), "into a part beside it");
+    assert!(!read(&wall, none, 4.01, false), "a tool that cannot plunge");
+}
+
+/// #7370: the open boundary counts as the only area control.
+#[test]
+fn only_open_is_the_open_boundary_and_nothing_else() {
+    use crate::operation::{AreaControls, ChainSide, OpenBoundary};
+    let open = AreaControls { open: Some(OpenBoundary { picks: Vec::new(), side: ChainSide::Inside }), ..Default::default() };
+    assert!(open.only_open());
+    assert!(!AreaControls::default().only_open());
+    assert!(!AreaControls { extension: 1.0, ..open }.only_open());
 }
