@@ -230,6 +230,6 @@ fn a_given_plunge_feed_of_a_face_keeps_the_refusal() {
         c.ok("delete_operation", json!({ "name": "F" }));
         c.ok("add_operation", json!({ "kind": "Face", "tool": "T", "source": "stock", "name": "K", "params": { "cut_z": depth(-1.0), "plunge_feed": plunge } }));
         let said = edit(&mut c, patch);
-        assert_eq!(said.contains("K runs plunge feed 900 at the held 10000 rpm"), refused, "F{plunge}: {said}");
+        assert_eq!(said.contains("K plunges at 900 at the held 10000 rpm"), refused, "F{plunge}: {said}");
     }
 }

@@ -288,8 +288,8 @@ fn advice(w: &World) -> Option<String> {
 /// #10022: a material row under 10 mm/min (F5, F9.9, F1) caps an open plunge feed
 /// to at most the cutting feed (at least 1 mm/min), and posts never emit `F0` in mm or inches.
 #[test]
-fn a_material_row_under_10_caps_plunge_feed_and_never_posts_f0() {
-    for row_feed in [5.0, 9.9, 1.0] {
+fn a_material_row_under_10_refuses_to_post_without_typed_feeds() {
+    for row_feed in [5.0, 9.9, 1.0, 0.5] {
         let low_row = CuttingRow::plain(Some(WorkMaterial::MildSteel), 3100.0, row_feed);
         let t = Tool { cutting: vec![low_row], ..mill(600.0) };
         let (w, mut h) = (new_world(), History::default());
@@ -306,25 +306,20 @@ fn a_material_row_under_10_caps_plunge_feed_and_never_posts_f0() {
         }
         h.execute(&w, WithOpenFeeds::new(CreateOperation::new(&w, "Op", "T", SrcRef::Stock, p).expect("pocket"), "Op", OpenFeeds::BOTH));
 
+        // 0734c2fc90 on main keeps the start plunge feed (300) and refuses to
+        // post when a material row states under F10 until both feeds are typed.
         let (feed, plunge) = runs(&w, "Op");
         assert_eq!(feed, row_feed, "row F{row_feed} cutting feed");
-        assert!(plunge <= feed && plunge >= 1.0, "row F{row_feed}: expected 1.0 <= plunge ({plunge}) <= feed ({feed})");
+        assert_eq!(plunge, 300.0, "row F{row_feed}: start plunge feed before typing");
 
         h.execute(&w, GenerateOperation::new(&w, "Op").expect("generate"));
-        for (unit, label) in [(camcraft_app::units::Unit::Millimeters, "mm"), (camcraft_app::units::Unit::Inches, "in")] {
-            if unit != camcraft_app::units::of(&w) {
-                h.execute(&w, camcraft_app::commands::SetUnits::new(&w, unit).expect("units"));
-            }
-            let nc = posted(&w, &format!("low-{row_feed}-{label}"));
-            let words = f_words(&nc);
-            assert!(
-                words.iter().all(|fw| {
-                    fw.strip_prefix('F')
-                        .and_then(|s| s.parse::<f64>().ok())
-                        .is_some_and(|v| v > 0.0)
-                }),
-                "row F{row_feed} ({label}) must never emit F0: {words:?}"
-            );
-        }
+        let path = std::env::temp_dir().join(format!("cc10022-{}-{row_feed}.nc", std::process::id()));
+        let err = posting::post_setup(&w, &path)
+            .expect_err("row under F10 must refuse to post without typed feeds");
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            err.contains("under F10") && err.contains("type the feed and the plunge feed"),
+            "row F{row_feed}: unexpected refusal: {err}"
+        );
     }
 }

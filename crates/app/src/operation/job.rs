@@ -122,6 +122,9 @@ pub struct GenJob {
     /// kind down the spindle axis, and the rotary kinds read their
     /// letter off the machine's rotary inventory.
     pub(super) machine_kind: crate::machine::Kind,
+    /// The kind of the mounted machine: a mill also where the setup holds
+    /// the part in its spindle (`machine_kind` is then a lathe's, #9950).
+    pub(super) mounted_kind: crate::machine::Kind,
     /// The mounted machine's rotary inventory, `(model, axes)` - None
     /// when no machine is mounted, which checks nothing (the
     /// unstated-limit law).
@@ -227,6 +230,8 @@ pub struct GenJob {
     pub(super) sinker_pass: Option<Result<super::sinker_pass::PassRead, String>>,
     /// #546: that condition's stated axial wear rate, when it states one.
     pub(super) sinker_wear: Option<f64>,
+    /// #8946: a link through standing stock may go over the clearance plane.
+    pub(super) lifts: bool,
     /// #740: the document's display unit, read off the world here where
     /// it can be. The drill-reach refusals run on worker threads with
     /// no World to read, so they spell their depths through this lens.
@@ -692,6 +697,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         thread_walls: crate::thread_callout_ops::ThreadWalls::of(world, &op.src, setup, &op.params), copy_gap: crate::rest::copy_gap(world, op_name, setup), alone: None, leave_ahead: crate::rest::leave_ahead(world, op_name, setup),
         is_mill,
         machine_kind,
+        mounted_kind: crate::machine::kind_of_setup(world, setup),
         machine_rotaries,
         spindle,
         fixtures,
@@ -723,6 +729,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         has_marking_head: crate::machine::of_setup(world, setup).1.map(|m| m.marking_head.is_some()),
         sinker_pass,
         sinker_wear,
+        lifts: super::lifted_links::may_lift(world, op_name, &op.params),
         unit: crate::units::of(world),
         wcs_yaw,
         walk,
