@@ -65,6 +65,7 @@ const BAR_RESERVE: f32 = 112.0;
 const BAND: &str = "op_page";
 
 pub(super) fn operation_page(ui: &mut Ui, state: &mut State, name: &str, pal: &Tokens) {
+    let _frame = camcraft_app::looked_up::frame();
     let pane = ui.available_rect_before_wrap();
     state.sync_ops_ui();
     super::issues_card::refusal_field::pump(ui.ctx(), state, name); // #6442: a Show field click
