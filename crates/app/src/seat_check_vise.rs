@@ -232,17 +232,8 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
         let mut found: Vec<Finding> = thin.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
-        // #8587: the length of the stock that is still between the jaws: the
-        // least of the two jaw faces, each read as the sum of the runs of the
-        // material in one thin strip against it, never the outermost faces of
-        // the section (#9489 review 2, BLOCKER 2 and BLOCKER 4). A face that
-        // reads no run says the word that it cannot be read, and runs that are
-        // chords of a round surface say nothing (#9489 pre-read).
-        match super::grip::jaw_grip(s, &plan, (to, to + reach), wide, jaws) {
-            super::grip::JawGrip::Length(left) => found.extend(super::grip::small(s, &v.name, left, "between its jaws")),
-            super::grip::JawGrip::Line => {}
-            super::grip::JawGrip::Unread => found.push(super::grip::unread(s, &v.name)),
-        }
+        // #8587: how much of the stock is still between the jaws.
+        found.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (to, to + reach), wide, on), "between its jaws"));
         return seen(found, false);
     }
 
@@ -312,19 +303,12 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
         f.refusal = Some("stand the block between the jaws".into());
         f.steps.clear();
     }
-    // #8587: a small grip is said even where the user's word holds the post back
-    // (#9489 review 2, BLOCKER 3, as the chuck judge does): the jaws still touch
-    // the stock where they stand now, and the grip between them is read at that
-    // band.
+    // The user's word is about the height, not about a small grip (#8587).
     let said = s.unless_said(f, v);
     let quiet = said.is_none();
     let mut out: Vec<Finding> = said.into_iter().collect();
-    if quiet && now.is_some_and(|n| touches(gaps(jaws, n), tol)) {
-        match super::grip::jaw_grip(s, &plan, (floor, floor + reach), wide, jaws) {
-            super::grip::JawGrip::Length(left) => out.extend(super::grip::small(s, &v.name, left, "between its jaws")),
-            super::grip::JawGrip::Line => {}
-            super::grip::JawGrip::Unread => out.push(super::grip::unread(s, &v.name)),
-        }
+    if let Some(now) = now.filter(|n| quiet && touches(gaps(jaws, *n), tol)) {
+        out.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (floor, floor + reach), wide, now), "between its jaws"));
     }
     seen(out, false)
 }

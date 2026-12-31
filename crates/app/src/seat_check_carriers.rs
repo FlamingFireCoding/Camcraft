@@ -245,9 +245,9 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Findi
         // contact is no grip: the small word yields only where the line is said.
         let line_finding = on_a_line(s, &c, holders);
         let small = (holders.is_empty() && (line_finding.is_none() || s.held.is_own())).then(|| {
-            let reads: Vec<(f64, &str, f64)> = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
-                .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), on_its_top(s, &top)))).collect();
-            super::grip::small_among(s, &reads, "on it")
+            let reads: Vec<(f64, &str, super::grip::Grip)> = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
+                .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), super::grip::of_feet(s, &top.plan, top.z, &top.feet)))).collect();
+            super::grip::said_of_tops(s, &reads)
         }).into_iter().flatten();
         let line = small.chain(sunk).chain(line_finding).collect::<Vec<_>>();
         if low.is_empty() {
@@ -349,13 +349,6 @@ fn lower(s: &Scene, t: &Steel, what: String) -> Finding {
     let mut f = s.unchecked(&t.name, what);
     f.kind = LOWER;
     f
-}
-
-/// How much of the piece still lies on `top`, mm: the largest overlap of one of
-/// its feet, read from the stock's own faces in the band of the contact (#9489
-/// review, Class A).
-fn on_its_top(s: &Scene, top: &Top) -> f64 {
-    super::grip::on_feet(s, &top.plan, top.z, &top.feet)
 }
 
 /// Is `a` between the jaws of the vise `b`, inside its box?

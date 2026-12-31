@@ -205,11 +205,7 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
         }
     }
     if what.is_empty() {
-        // #8587: a grip that is still in the stock but very small says its length,
-        // read from the stock's own heights at the jaws (#9489 review, Class A).
-        if let Some(left) = super::grip::chuck_span(s, a, &c.at, low) {
-            out.extend(super::grip::small(s, &c.name, left, "in its jaws"));
-        }
+        out.extend(super::grip::said(s, &c.name, super::grip::of_chuck(s, a, &c.at, low), "in its jaws"));
         return out;
     }
     f.what = what.join(", ");
@@ -229,13 +225,10 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
     let said = s.unless_said(f, c);
     let quiet = said.is_none();
     out.extend(said);
-    // #8587: a small grip is said even where the user's word holds the post back
-    // (#9489 review, SHOULD-FIX 3): the jaws still touch the stock.
+    // The user's word is about the height, not about a small grip (#8587).
     if quiet && holds_it() {
-        let now = c.at.pos.z + chuck::seat_over_frame(a);
-        if let Some(left) = super::grip::chuck_span(s, a, &c.at, now) {
-            out.extend(super::grip::small(s, &c.name, left, "in its jaws"));
-        }
+        let now = super::grip::of_chuck(s, a, &c.at, c.at.pos.z + chuck::seat_over_frame(a));
+        out.extend(super::grip::said(s, &c.name, now, "in its jaws"));
     }
     out
 }

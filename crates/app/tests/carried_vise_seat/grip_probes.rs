@@ -257,14 +257,10 @@ fn a_faceted_bar_within_the_flats_says_the_film_its_jaws_hold() {
 
 #[test]
 fn a_stem_between_two_lattice_samples_says_its_length() {
-    // #9489 pre-read of comment 8214851773: the T-shaped stock of the pin above
-    // with the stem moved off the lattice: 0.20 mm at x 0.02..0.22 on the front
-    // jaw, 50 mm on the back jaw. The coarse lattice of 0.25 mm holds no sample
-    // of the stem, the face read nothing, and the judge silently yielded to the
-    // back jaw: no finding, where the truth is 0.200 mm. The face that touches
-    // is read again at the fine step (0.03125 mm): the stem resolves and the
-    // finding says 0.200 mm. The stem width and its offset are the pre-read's;
-    // the back bar and the Z extents are as the T-shape pin above.
+    // #9489 pre-read of comment 8214851773: the T-shaped stock of the pin above with
+    // its stem at x 0.02..0.22. A lattice of 0.25 mm held no place of the stem, and the
+    // judge took the 50 mm of the back jaw: no finding. The stem is read from its own
+    // edges. Its width and its offset are the pre-read's.
     let p = Point3::new;
     let mut j = own(false);
     hold(&mut j, false);
@@ -279,13 +275,10 @@ fn a_stem_between_two_lattice_samples_says_its_length() {
 
 #[test]
 fn a_leg_under_a_cap_says_its_length_wherever_it_stands() {
-    // #9489 pre-read of comment 8214851773: one leg 0.20 mm wide under a cap
-    // 50 mm on the back jaw. The leg at x 10.02..10.22 holds no sample of the
-    // coarse lattice and the face read nothing (no finding); moved to
-    // x 9.90..10.10 it stands on the lattice at 10.0 and says 0.200 mm. The
-    // fine re-read resolves the leg at either place: both say 0.200 mm. The
-    // leg width, the cap and the offsets are the pre-read's; the Z extents are
-    // as the T-shape pin above.
+    // #9489 pre-read of comment 8214851773: one leg of 0.20 mm under a cap that has
+    // 50 mm at the back jaw. At x 10.02..10.22 it was between two places of the lattice
+    // and had no finding; at x 9.90..10.10 it said 0.200 mm. The numbers are the
+    // pre-read's.
     let p = Point3::new;
     for (lo, hi) in [(10.02, 10.22), (9.90, 10.10)] {
         let mut j = own(false);
@@ -303,13 +296,9 @@ fn a_leg_under_a_cap_says_its_length_wherever_it_stands() {
 
 #[test]
 fn a_comb_says_the_sum_of_its_ribs_at_every_phase() {
-    // #9489 pre-read of comment 8214851773: the comb of the pin in
-    // grip_material, moved along the jaws. At a shift of 0.125 mm no rib stands
-    // on the coarse lattice: every face read nothing, and the judge was silent
-    // where the truth is 0.900 mm. The fine re-read resolves all six ribs at
-    // every shift of the cycle: 0, 0.0625, 0.125 and 0.1875 mm all say
-    // 0.900 mm. The shifts are the pre-read's; the ribs and the bridge are as
-    // the comb pin there.
+    // #9489 pre-read of comment 8214851773: the comb of the pin in grip_material, moved
+    // along the jaws. Moved by 0.125 mm no rib stood on the lattice, and there was no
+    // word. The shifts are the pre-read's.
     let p = Point3::new;
     for shift in [0.0, 0.0625, 0.125, 0.1875] {
         let mut j = own(false);
@@ -331,15 +320,9 @@ fn a_comb_says_the_sum_of_its_ribs_at_every_phase() {
 
 #[test]
 fn a_round_bar_in_the_vise_says_no_grip_for_its_chord() {
-    // #9489 pre-read of comment 8214851773: an upright round bar, the vise
-    // closed on it. The strip against each jaw is 0.04 mm deep; on a round side
-    // it measures a chord of the surface: a 6 mm bar reads 0.914 mm, a number
-    // that is a result of the strip depth, not of the grip, and the small-grip
-    // warning fired on it. A line contact is not a grip story (the plate rule
-    // of the decision file): the chord runs are suppressed and the vise says
-    // nothing. The larger bars read chords above the small limit and were
-    // silent before; they stay silent. The diameters and the height are the
-    // pre-read's.
+    // #9489 pre-read of comment 8214851773: an upright round bar between the jaws. The
+    // width that a film of it has is a number of the film: a bar of 6 mm said 0.914 mm.
+    // It touches in a line, and the vise says nothing. The numbers are the pre-read's.
     for diameter in [6.0, 8.0, 20.0, 50.0] {
         let mut j = own(false);
         stock(&mut j, StockShape::Cylinder { diameter, height: 29.0 }, 0.0);
@@ -351,29 +334,21 @@ fn a_round_bar_in_the_vise_says_no_grip_for_its_chord() {
 }
 
 #[test]
-fn a_contact_narrower_than_the_fine_step_says_it_cannot_be_read() {
-    // #9489 pre-read of comment 8214851773: the front jaw touches a rib
-    // 0.025 mm wide, narrower than the fine step (0.03125 mm): neither lattice
-    // holds a sample of it, and the face read nothing. At the reviewed head the
-    // judge silently yielded to the back jaw, whose 0.5 mm bar spoke `only
-    // 0.500 mm` in the front jaw's place. A touching jaw with no measured run
-    // must not take the other jaw in its place: the finding now says the length
-    // cannot be read, and it claims no length. The rib, the web and the bar are
-    // ours; the pre-read states the class, not the fixture.
+fn a_contact_narrower_than_any_lattice_step_says_its_own_length() {
+    // #9489 pre-read of comment 8214851773: the front jaw touches a rib 0.025 mm
+    // wide. A lattice stepped over it, and the 0.5 mm of the back jaw spoke in its
+    // place. The rib has real edges, so its length is read, and it is the front
+    // jaw's. The rib, the web and the bar are ours.
     let p = Point3::new;
     let mut j = own(false);
     hold(&mut j, false);
-    mesh_stock(&mut j, "unread_contact", &[
-        // The rib: 0.025 mm wide at x 0.034375..0.059375, between the fine
-        // samples 0.03125 and 0.0625, touching the front jaw at y = -26.86.
+    mesh_stock(&mut j, "narrow_contact", &[
         (p(0.034375, -26.86, 0.0), p(0.059375, -25.0, 8.0)),
         // The web: clear of both jaw faces, joins the rib to the back bar.
         (p(0.0, -26.0, 0.0), p(0.5, 26.0, 8.0)),
-        // The back bar: 0.5 mm wide, on the lattice at x = 0.
         (p(-0.25, 25.0, 0.0), p(0.25, 26.86, 8.0)),
     ]);
     let said = of(&j.0, Level::Unchecked);
-    assert!(said.len() == 1 && said[0].fixture == VISE && said[0].what.contains("cannot be read"), "{:?}", seat_check::findings(&j.0));
-    assert!(!said[0].what.contains("only 0.500"), "the back jaw's length never stands in the front jaw's place: {:?}", seat_check::findings(&j.0));
+    assert!(said.len() == 1 && said[0].fixture == VISE && said[0].what.contains("only 0.025 mm"), "{:?}", seat_check::findings(&j.0));
     assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
 }

@@ -113,11 +113,12 @@ fn turned_at(x: f64) -> Location {
 fn a_foot_over_a_turned_diamond_reads_the_material_under_it() {
     // Review 2, BLOCKER 1: the section of the raw block reaches far past the
     // foot, so the outermost faces read the foot as fully covered. The material
-    // under the rotated foot is only the corner strip of the block edge.
+    // under the rotated foot is only the corner strip of the block edge: the foot goes
+    // 0.5 mm over the edge with its corner, so each side of it has 0.5 x 1.4142 mm.
     let mut j = own(false);
     let name = placed_block(&mut j, turned_at(45.642));
     let said = of(&j.0, Level::Unchecked);
-    assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.697 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
+    assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.707 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
     assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
 }
 
@@ -130,7 +131,7 @@ fn a_round_stock_under_a_rotated_foot_reads_the_film_inside_the_circle() {
     stock(&mut j, StockShape::Cylinder { diameter: 60.0, height: 29.0 }, 0.0);
     let name = placed_block(&mut j, turned_at(43.642));
     let said = of(&j.0, Level::Unchecked);
-    assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.692 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
+    assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.699 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
     assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
 }
 
@@ -237,12 +238,9 @@ fn a_second_block_is_hushed_when_another_block_carries_more() {
 
 #[test]
 fn a_comb_of_ribs_reads_the_ribs_and_not_the_air_between_them() {
-    // #9489 pre-read: six ribs of 0.15 mm with 0.1 mm air gaps between them
-    // stand in the vise. The lattice step of 0.25 mm is wider than the gaps:
-    // every sample stands on a rib, the merge of the samples reads one run of
-    // 1.4 mm, and the small-grip warning is suppressed. The bridge above the
-    // jaw height joins the ribs, and it centres the stock on the vise, so the
-    // rib centres stand on the lattice. The scan reads the six ribs: 0.900 mm.
+    // #9489 pre-read: six ribs of 0.15 mm with 0.1 mm of air between them. A lattice of
+    // 0.25 mm, wider than the gaps, read one run of 1.4 mm and said nothing. The bridge
+    // over the jaws joins the ribs.
     let mut j = own(false);
     let p = Point3::new;
     let mut boxes: Vec<(Point3, Point3)> = (0..6)
@@ -283,14 +281,9 @@ fn two_rails_over_each_edge_of_a_block_sum_their_grip() {
 
 #[test]
 fn a_tongue_between_two_across_samples_says_its_length() {
-    // #9489 point C of the pre-read of 3b419788 (comment 8151541691): a tongue
-    // 2 mm wide (y 0.2 to 2.2) that goes 0.5 mm over the edge of a 20 mm block.
-    // The along scan reads 9 across samples, 2.5 mm apart on this block: the
-    // tongue falls between two of them, the along extent reads 0, the smaller
-    // of the two reads is 0, and `small` says nothing for 0. The same tongue at
-    // y -1 to 1 says 0.500 mm. When one scan reads 0 and the other sees
-    // material, the missed scan is read again with the across samples at the
-    // lattice step, and the length is said.
+    // #9489 point C of comment 8151541691: a tongue 2 mm wide (y 0.2 to 2.2) that goes
+    // 0.5 mm over the edge of a 20 mm block. It was between two places of the scan over
+    // the width, and nothing was said.
     let mut j = own(false);
     let p = Point3::new;
     mesh_stock(&mut j, "tongue", &[(p(9.5, 0.2, 0.0), p(10.5, 2.2, 29.0))]);
@@ -302,12 +295,9 @@ fn a_tongue_between_two_across_samples_says_its_length() {
 
 #[test]
 fn a_post_between_two_across_samples_is_read_when_both_scans_miss() {
-    // #9489 point D of the pre-read of 97a0e4beb3 (comment 8153578821): a plate
-    // on one square post of 0.9 mm, over the middle of a 20 mm block. The post
-    // falls between the 9 across samples of both scans (2.5 mm apart), both
-    // scans read 0, and the foot said nothing - though the post is wider than
-    // the 0.25 mm lattice. When both scans read 0, the two are read again with
-    // the across samples at the lattice step, and the post says its length.
+    // #9489 point D of comment 8153578821: a plate on one square post of 0.9 mm, over the
+    // middle of a 20 mm block. It was between the places of both scans, and nothing was
+    // said.
     let mut j = own(false);
     let p = Point3::new;
     mesh_stock(&mut j, "post", &[

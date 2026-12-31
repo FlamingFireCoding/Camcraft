@@ -96,13 +96,8 @@ fn a_gap_under_one_grid_cell_of_a_model_stock_holds_the_post() {
 #[test]
 fn an_open_model_stock_is_judged_too_and_its_own_fit_is_not_held() {
     // One half of the top missing, then the other: one of them is over the vise's bed.
-    // An open model mesh has no exact body: it is read from its grid, and the
-    // grid read is partial - a face that reads no run may still touch, and a
-    // fine re-read of the open mesh resolves slivers that are not the contact
-    // (#9489: a 0.06 mm piece of an open top face). So the word of #9489 and
-    // its fine re-read stand on an exact stock alone, and this stock states
-    // nothing rather than a wrong length: silent at the seat, and the gap
-    // below says its own hold.
+    // An open mesh has no inside: its surface at the jaws is read (#9489). Here that is
+    // far over the limit of a small grip, so nothing is said.
     for (long, gone) in [(64.0, 1), (64.0, 2), (600.0, 1)] {
         let mut t = blank(long);
         t.remove(t.len() - gone);
