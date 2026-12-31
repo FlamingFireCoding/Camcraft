@@ -62,6 +62,19 @@ drawn facets by separating axes.
 The limit of the mesh test at an imported vise is not sharp: it can find a share of 0.019 mm, and pass
 one of 0.021 mm.
 
+**Again on `main` with #9983 in it.** 3,000 jobs, 2,000 of those above and 1,000 new ones, on `main`
+`459fb71d2a` and on this rule merged with it, by the same judge:
+
+| | |
+|---|---|
+| Refused by `main`, and posted here | 0 of 1,370 |
+| A finding of `main` that is gone, or changed by a letter | 0 |
+| Posted on both, with another program | 0 of 659 |
+| Posted by `main`, and refused here | 971 |
+| New holds | 2,285, each with steel in steel |
+| More than a touch in the bed of a vise that has its own shape, and not held | 0 of 2,530 |
+| More than a touch in an imported vise, and posted | 78, each with the warning |
+
 **What was considered and dropped.**
 
 - To put the drawn shape in place of the sizes. Dropped: a hold of `main` goes away then, and each
