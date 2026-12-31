@@ -36,6 +36,27 @@ refused where the one steep chord fed it down before (`chord_fed`). Such a tool
 gets no new way onto a shell, because the steps between the rings of a shell
 are steep too (#10235). Where a helix fed it down before, the helix stays.
 
+What was refused before stays refused. The first form of this rule had a gap:
+in some jobs the chord itself was refused before, and a helix stood in, so the
+operation posted with a step of 24 to 51 deg between two rings. Two places
+close it, both only for such a tool on a shell with this entry:
+
+- `chord_refused` walks the last part of that chord down to the pass start on
+  a copy, as it was posted then. Where that part was refused as a plunge, the
+  operation is refused.
+- `chord_from` takes a keep-down link to the place where that chord began, not
+  to the helix. The chord and the helix are then asked from the same place as
+  before.
+
+Measured on 10,500 random shell jobs, `main` against the change: the jobs that
+`main` refuses and the change posts go from 104 to 0. Most of the 104 were clean
+to the judge: 2 had a steep feed and 24 a dive. The price: 22 jobs that `main`
+posts are refused too. On `main` 21 of them have a steep feed or a dive, but the
+first form posted 18 of the 22 cleanly.
+
+The refusal names the way out: turn Offset shells off. When #10235 ends the
+steep steps, this limit can go.
+
 **The dialog.** The 3D dialogs show Helix radius for a Ramp with no angle: the
 helix stands in there, and the refusal names that field.
 
@@ -78,6 +99,8 @@ helix or the refusal is the usual result. 2D Pocket refuses the same restarts.
   because the wider disc is what proves its orbit clear of the model.
 - To refuse each tool that is not centre-cutting on a shell: it stopped jobs
   that are cut cleanly.
+- To refuse also where that chord was posted down to the pass start: in 3,000
+  random jobs it stopped 14 that `main` cuts cleanly.
 - To refuse where the tool's stated maximum ramp angle is under 3 deg: 2D
   Pocket does not do it either. Verify names such an entry (#5447).
 

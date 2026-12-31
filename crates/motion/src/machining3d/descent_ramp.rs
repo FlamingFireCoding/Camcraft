@@ -11,14 +11,16 @@
 //! (`links::gentle_ramp`, `plunge_law`). No vendor material.
 
 use super::descent::{Ask, from};
-use super::descent_retry::try_push_diag_ramp;
-use super::level_ctx::{LevelCtx, feed_leg};
+use super::descent_place::plunge_at;
+use super::descent_retry::{commit_clear, rapid_to_descent, try_push_diag_ramp};
+use super::level_ctx::{LevelCtx, dive_link, feed_leg, traverse};
 use super::params::Entry3D;
 use super::rest_standing::standing;
 
-use crate::approach::NO_RAMP_NO_HELIX;
+use crate::approach::{CENTER_CUT_REFUSAL, NO_RAMP_NO_HELIX};
 use crate::cl::{Move, MoveKind, PathBuilder};
 use crate::geo2d::Point2;
+use crate::geometry::Point3;
 use crate::links::{gentle_ramp, plan_zig_capped};
 use crate::machining2d::{PocketStrategy, chord_clears};
 use crate::plunge_law;
@@ -149,7 +151,8 @@ pub(super) fn last_drop(b: &PathBuilder, lvl: &LevelCtx, a: &Ask, landed: usize)
 /// before #10184? Asked for a tool that is not centre-cutting, on a lifted
 /// shell with no ramp angle. The steps between the rings of a shell are steep
 /// too (#10235): such a tool gets no new way onto them. Where the chord fed
-/// it down, the operation is refused; where a helix did, the helix stays.
+/// it down, or was itself refused ([`chord_refused`]), the operation is
+/// refused; where a helix did, the helix stays.
 pub(super) fn chord_fed(b: &PathBuilder, lvl: &LevelCtx, a: &Ask) -> bool {
     let leg = Point2::new(b.at().x, b.at().y);
     let run = (leg.x - a.entry.x).hypot(leg.y - a.entry.y);
@@ -158,7 +161,44 @@ pub(super) fn chord_fed(b: &PathBuilder, lvl: &LevelCtx, a: &Ask) -> bool {
     }
     let s = lvl.p.links.approach.ramp_start(leg, a.entry);
     let s = if chord_clears(lvl.cen, s, a.entry) { s } else { leg };
-    try_push_diag_ramp(&mut b.clone(), lvl, a, leg, s, from(lvl, a, true))
+    try_push_diag_ramp(&mut b.clone(), lvl, a, leg, s, from(lvl, a, true)) || chord_refused(b, lvl, a, leg, s)
+}
+
+/// Was that chord refused, as a plunge of a tool that is not centre-cutting?
+/// Its last part, one tool radius long, went down onto the tip of the shell:
+/// by a feed, or by a hop and a plunge where the feed was not proved. A helix
+/// there let go what the refusal held. Walked on a copy; nothing is posted.
+fn chord_refused(b: &PathBuilder, lvl: &LevelCtx, a: &Ask, leg: Point2, s: Point2) -> bool {
+    let (p, z0, e) = (lvl.p, from(lvl, a, true), a.entry);
+    if standing(b, lvl, &[s, e], 0.0, z0) > z0 {
+        return false;
+    }
+    let (n0, settle, mut t) = (b.notes().len(), lvl.settle.get(), b.clone());
+    let posted = commit_clear(&mut t, |t| {
+        let hopped = (s.x != leg.x || s.y != leg.y) && traverse(t, lvl, s);
+        rapid_to_descent(t, lvl, s, z0, a.restart, hopped);
+        let f = 1.0 - p.tool_diameter * 0.5 / (e.x - s.x).hypot(e.y - s.y);
+        if f > 0.0 {
+            let q = Point2::new(s.x + (e.x - s.x) * f, s.y + (e.y - s.y) * f);
+            t.push(MoveKind::Feed, Point3::new(q.x, q.y, lvl.z), Some(p.links.approach.descent_feed(p.feed)));
+            dive_link(t, lvl, q, e);
+        } else {
+            feed_leg(t, lvl, e, 0.0);
+        }
+        true
+    });
+    lvl.settle.set(settle);
+    posted && t.notes().iter().skip(n0).any(|n| n.starts_with(CENTER_CUT_REFUSAL))
+}
+
+/// Where a keep-down link takes a tool that is not centre-cutting on a lifted
+/// shell, for a Ramp with no angle: where that chord began (`None`: no such
+/// chord). [`chord_fed`] and the helix are then asked from the same place as
+/// before #10184, so what was refused there stays refused.
+pub(super) fn chord_from(lvl: &LevelCtx, a: &Ask, leg: Point2) -> Option<Point2> {
+    let ap = &lvl.p.links.approach;
+    let was = !ap.center_cutting && lvl.field.is_some() && no_angle(lvl, a);
+    was.then(|| if chord_clears(lvl.cen, leg, a.entry) { ap.ramp_start(leg, a.entry) } else { plunge_at(lvl, a).unwrap_or(a.entry) })
 }
 
 /// Said once where a level of the operation's own rest passes goes straight

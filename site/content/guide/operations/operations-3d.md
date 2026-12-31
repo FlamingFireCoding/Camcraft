@@ -140,7 +140,8 @@ place where the stock is not proved clear.
 
 With **Offset shells**, a **Ramp** with no ramp angle and a tool with **Centre
 cutting** off, a helix must reach the pass. Where only a steep straight ramp
-fed the tool down before, the operation is refused by name.
+or a plunge would take the tool down, the operation is refused by name: turn
+**Offset shells** off.
 
 **The widest stepover.** A wider stepover than the tip of the tool clears
 leaves ridges between the rows of Zigzag and Auto, or a post in the middle of

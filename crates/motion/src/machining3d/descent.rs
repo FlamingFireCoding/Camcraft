@@ -15,7 +15,7 @@
 
 use super::descent_place::{Hel, find_clear_helix, helix, plunge_at, probe_helix};
 use super::descent_ramp::{
-    chord_fed, chord_start, dives, last_drop, name_rest_dive, no_angle, open_column, ramp_zig, refuse, zig_angle, zig_fallback,
+    chord_fed, chord_from, chord_start, dives, last_drop, name_rest_dive, no_angle, open_column, ramp_zig, refuse, zig_angle, zig_fallback,
 };
 use super::descent_retry::{prior_plane, push_zig_at, rapid_to_descent, try_push_arc, try_push_diag_ramp, try_push_zig};
 use super::level_ctx::{LevelCtx, dive_link, substituted_dive, traverse};
@@ -137,7 +137,7 @@ pub(super) fn start(lvl: &LevelCtx, a: &Ask, leg: Point2) -> Point2 {
     }
     let cc = lvl.p.links.approach.center_cutting;
     match a.arm {
-        Entry3D::Ramp => match (chord_start(lvl, a, leg), ramp_zig(lvl, a)) {
+        Entry3D::Ramp => match (chord_start(lvl, a, leg).or_else(|| chord_from(lvl, a, leg)), ramp_zig(lvl, a)) {
             (Some(s), _) => s,
             (None, Ok(_)) => a.entry,
             // #10184: a helix stands in for a ramp with no angle.
@@ -279,7 +279,8 @@ pub(super) fn fallback(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, why: &str, 
         return None;
     }
     if !cc {
-        b.note_once(&format!("{CENTER_CUT_REFUSAL} - {why}, and no helix or ramp fits onto Z {:.3}", lvl.z));
+        let way = if no_angle(lvl, a) && lvl.field.is_some() { "; turn Offset shells off" } else { "" };
+        b.note_once(&format!("{CENTER_CUT_REFUSAL} - {why}, and no helix or ramp fits onto Z {:.3}{way}", lvl.z));
         return None;
     }
     substituted_dive(b, lvl, a.entry, spot, why)
