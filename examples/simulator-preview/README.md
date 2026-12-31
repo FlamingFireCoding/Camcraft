@@ -9,7 +9,8 @@ builds the program, which takes some minutes. Keep the quotes: without them
 PowerShell splits a value at its commas.
 
 In the window, "Play" runs the program and the slider moves through it. Drag the
-picture to turn it, and turn the wheel to zoom. The picture shows material and
+picture to turn it, and turn the wheel to zoom. The machine stands still and the
+table carries the part; "Hold part" in the ribbon holds the part still instead. The picture shows material and
 the machine. It is not the check: the findings are. The vise and the chuck are
 judged as fixture boxes and are not drawn.
 

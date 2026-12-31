@@ -203,11 +203,21 @@ impl SdfField {
     /// for a block stock (#633), the box's exact distance, clamped to
     /// `cap` by the same band law.
     pub(crate) fn mag_at(&self, key: [i32; 3]) -> f64 {
+        self.mag_in(self.brick_of_mesh(brick_of(key)), key)
+    }
+
+    /// The brick `at` of the mesh layer, where one is stored.
+    pub(crate) fn brick_of_mesh(&self, at: [i32; 3]) -> Option<&[f64; BRICK3]> {
+        self.bricks.get(&at).map(|b| &**b)
+    }
+
+    /// [`SdfField::mag_at`] with the brick of the cell in hand.
+    pub(crate) fn mag_in(&self, brick: Option<&[f64; BRICK3]>, key: [i32; 3]) -> f64 {
         let unstored = || match &self.analytic {
             Some(b) => b.at_cell(key, self.cell).min(self.cap),
             None => self.cap,
         };
-        match self.bricks.get(&brick_of(key)) {
+        match brick {
             Some(b) => {
                 let v = b[in_brick(key)];
                 if v.is_nan() {
@@ -269,7 +279,17 @@ impl SdfField {
     /// The cut layer's value at a cell: NEGATIVE INFINITY where no
     /// tool has claimed the cell, so `max` leaves the mesh term alone.
     pub(crate) fn cut_at(&self, key: [i32; 3]) -> f64 {
-        match self.cuts.get(&brick_of(key)) {
+        Self::cut_in(self.brick_of_cuts(brick_of(key)), key)
+    }
+
+    /// The brick `at` of the cut layer, where a tool has claimed a cell of it.
+    pub(crate) fn brick_of_cuts(&self, at: [i32; 3]) -> Option<&[f64; BRICK3]> {
+        self.cuts.get(&at).map(|b| &**b)
+    }
+
+    /// [`SdfField::cut_at`] with the brick of the cell in hand.
+    pub(crate) fn cut_in(brick: Option<&[f64; BRICK3]>, key: [i32; 3]) -> f64 {
+        match brick {
             Some(b) => {
                 let v = b[in_brick(key)];
                 if v.is_nan() {

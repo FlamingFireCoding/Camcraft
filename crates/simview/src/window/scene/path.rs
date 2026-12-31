@@ -65,6 +65,8 @@ pub(in crate::window) fn sample(painter: &egui::Painter, rect: Rect, rapid: bool
 /// The path as it was drawn for one picture in one place. A frame that
 /// changes neither draws these shapes again.
 pub(super) struct Drawn {
+    /// The path at a place of the playhead: another eye does not change it.
+    path: (usize, Path),
     key: (usize, Camera, Rect, Rect),
     shapes: Vec<Shape>,
     note: Option<String>,
@@ -135,10 +137,11 @@ fn shapes(rect: Rect, shown: Rect, camera: &Camera, path: &Path) -> Vec<Shape> {
 /// `rect`: from the picture's own eye and at its playhead, as the tool is.
 /// Gives what to say of a path that does not show each move of the program.
 pub(super) fn show(ui: &Ui, rect: Rect, shown: Rect, playback: &Playback, picture: &Picture, drawn: &mut Option<Drawn>) -> Option<String> {
-    let key = (picture.at, picture.camera, rect, shown);
+    let eye = picture.eye();
+    let key = (picture.at, eye, rect, shown);
     if drawn.as_ref().is_none_or(|last| last.key != key) {
-        let path = playback.path_at(picture.at);
-        *drawn = Some(Drawn { key, shapes: shapes(rect, shown, &picture.camera, &path), note: path.note() });
+        let path = drawn.take().map(|last| last.path).filter(|(at, _)| *at == picture.at).unwrap_or_else(|| (picture.at, playback.path_at(picture.at)));
+        *drawn = Some(Drawn { key, shapes: shapes(rect, shown, &eye, &path.1), note: path.1.note(), path });
     }
     let drawn = drawn.as_ref()?;
     ui.painter_at(rect).extend(drawn.shapes.iter().cloned());

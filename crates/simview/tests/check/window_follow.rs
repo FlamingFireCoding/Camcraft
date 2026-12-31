@@ -25,7 +25,7 @@ fn settled(ctx: &egui::Context, window: &mut Window, size: egui::Vec2) {
         frame_in(ctx, window, size, Vec::new());
         let rect = view(ctx);
         let fits = |w: u32, h: u32| (w as f32 / h as f32 - rect.width() / rect.height()).abs() < 0.02;
-        if window.picture().is_some_and(|p| Some(p.camera) == window.camera() && p.w > 400 && fits(p.w, p.h)) {
+        if window.picture().is_some_and(|p| Some(p.camera) == window.camera() && !p.quick && fits(p.w, p.h)) {
             // egui gives the place of the view of the frame before the last one.
             frame_in(ctx, window, size, Vec::new());
             return;
@@ -90,7 +90,7 @@ fn the_path_follows_the_playhead_while_the_program_plays() {
             let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)), time: Some(time), ..Default::default() };
             let all = shapes_of(&ctx, &mut window, input);
             let (at, frac) = (playback(&window).transport.at(), playback(&window).transport.frac());
-            let of_now = window.picture().is_some_and(|p| p.at == at && (p.frac - frac).abs() < 1e-12 && p.w <= 400);
+            let of_now = window.picture().is_some_and(|p| p.at == at && (p.frac - frac).abs() < 1e-12 && p.quick);
             if !of_now {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -128,7 +128,7 @@ fn the_path_follows_the_eye_at_each_step_of_a_drag() {
         // The pictures of a drag are of one size, that of an eye that moves:
         // only the eye says that the path is another.
         let of_eye = (0..6000).any(|_| {
-            let of_eye = window.picture().is_some_and(|p| p.camera == eye && p.w <= 400);
+            let of_eye = window.picture().is_some_and(|p| p.camera == eye && p.quick);
             if !of_eye {
                 std::thread::sleep(Duration::from_millis(5));
                 shapes_with(&ctx, &mut window, Vec::new());

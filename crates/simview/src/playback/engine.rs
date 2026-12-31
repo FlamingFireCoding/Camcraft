@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::thread::Builder;
 
+use camcraft_sim::geometry::Point3;
 use camcraft_sim::play_worker::{PlayFrame, PlayWorker};
 
 use super::{Camera, Face, Picture, Playback, Shot, Tracer, Turn};
@@ -26,6 +27,38 @@ impl Drop for Detached {
     }
 }
 
+/// The machine at one place of the playhead, as the picture needs it.
+#[derive(Clone, Debug)]
+pub struct Placed {
+    /// The faces to draw, where the machine is drawn.
+    pub machine: Option<Arc<[Face]>>,
+    /// As [`Shot::travel`].
+    pub travel: Point3,
+}
+
+impl Placed {
+    /// No machine, and an eye that goes with the stock.
+    pub const NONE: Self = Self { machine: None, travel: Point3::ZERO };
+}
+
+/// What tells one shot from another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Asked {
+    at: usize,
+    frac: u64,
+    camera: Camera,
+    travel: Point3,
+    size: (u32, u32),
+    quick: bool,
+    machine: bool,
+}
+
+impl Asked {
+    fn of(p: &Picture) -> Self {
+        Self { at: p.at, frac: p.frac.to_bits(), camera: p.camera, travel: p.travel, size: (p.w, p.h), quick: p.quick, machine: p.machine.is_some() }
+    }
+}
+
 pub struct Engine {
     worker: Detached,
     tracer: Tracer,
@@ -33,7 +66,7 @@ pub struct Engine {
     turns: Vec<Turn>,
     frame: Option<PlayFrame>,
     /// What the last shot asked for.
-    sent: Option<(usize, u64, Camera, u32, u32, bool)>,
+    sent: Option<Asked>,
     picture: Option<Picture>,
 }
 
@@ -46,13 +79,20 @@ impl Engine {
         Ok(Self { worker, tracer: Tracer::spawn()?, turns: playback.turns().to_vec(), frame: None, sent: None, picture: None })
     }
 
+    /// The pixels that a quick picture has time for on this computer.
+    #[must_use]
+    pub fn quick_pixels(&self) -> u32 {
+        self.tracer.quick_pixels()
+    }
+
     /// Ask for a `w` x `h` picture from `camera` with the stock cut to the
     /// playhead, and take what is ready. A new picture answers `true`.
-    /// `machine` gives the faces to draw at a place of the playhead.
+    /// `quick`: the eye or the playhead moves. `placed` gives the machine at a
+    /// place of the playhead.
     ///
     /// # Errors
     /// The refusal or the loss of either thread. Drop the engine then.
-    pub fn drive(&mut self, at: usize, frac: f64, camera: Camera, (w, h): (u32, u32), machine: impl Fn(usize, f64) -> Option<Arc<[Face]>>) -> Result<bool, String> {
+    pub fn drive(&mut self, at: usize, frac: f64, camera: Camera, ((w, h), quick): ((u32, u32), bool), placed: impl Fn(usize, f64) -> Placed) -> Result<bool, String> {
         let Some(worker) = &self.worker.0 else { return Err("the playback worker is closed".to_owned()) };
         worker.request_at(at, frac);
         if let Some(frame) = worker.take() {
@@ -65,11 +105,11 @@ impl Engine {
         }
         if let Some(frame) = &self.frame {
             // At the playhead of the cut stock, not at the newer one asked for.
-            let machine = machine(frame.at, frame.frac);
-            let want = (frame.at, frame.frac.to_bits(), camera, w, h, machine.is_some());
+            let Placed { machine, travel } = placed(frame.at, frame.frac);
+            let want = Asked { at: frame.at, frac: frame.frac.to_bits(), camera, travel, size: (w, h), quick, machine: machine.is_some() };
             if self.sent != Some(want) {
                 let turn = self.turns.get(frame.at).or(self.turns.last()).copied().unwrap_or(Turn::NONE);
-                self.tracer.request(Shot { stock: Arc::clone(&frame.view), turn, camera, w, h, at: frame.at, frac: frame.frac, machine });
+                self.tracer.request(Shot { stock: Arc::clone(&frame.view), turn, camera, travel, quick, w, h, at: frame.at, frac: frame.frac, machine });
                 self.sent = Some(want);
             }
         }
@@ -86,7 +126,7 @@ impl Engine {
     /// and size can give something new.
     #[must_use]
     pub fn busy(&self) -> bool {
-        let drawn = self.picture.as_ref().map(|p| (p.at, p.frac.to_bits(), p.camera, p.w, p.h, p.machine.is_some()));
+        let drawn = self.picture.as_ref().map(Asked::of);
         self.worker.0.as_ref().is_some_and(PlayWorker::needs_poll) || drawn != self.sent
     }
 }

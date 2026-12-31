@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use crate::geometry::Point3;
 use crate::stock_sim::field::{center_of, signed, SdfField};
 
+use super::memo::{Bricks, Columns, Memo};
+
 /// March budget, the same number as `trace.wgsl`'s `MAX_STEPS`. Over a
 /// flat face each step is `RELAX` times the height, so a grazing ray
 /// converges geometrically: 64 steps ran out below about 10 degrees
@@ -59,6 +61,10 @@ pub(super) enum Seen {
 pub(super) struct Eye<'a> {
     pub f: &'a SdfField,
     pub cols: HashMap<[i32; 2], Option<Vec<f64>>>,
+    /// The columns that all the marches of one playback share, read before `cols`.
+    pub shared: Option<&'a Columns>,
+    pub memo: Memo,
+    pub bricks: Bricks<'a>,
     pub solid: (Point3, Point3),
     pub world: (Point3, Point3),
     pub cell: f64,
@@ -87,9 +93,12 @@ impl Eye<'_> {
         let (wx, wy, wz) = (fx - ix as f64, fy - iy as f64, fz - iz as f64);
         let mut corner = |dx: i32, dy: i32, dz: i32| -> (f64, f64) {
             let key = [ix + dx, iy + dy, iz + dz];
-            let mag = signed(self.f.mag_at(key), self.parity(key, center_of(iz + dz, cell)));
-            let cut = self.f.cut_at(key);
-            (mag, if cut == f64::NEG_INFINITY { -4.0 * self.f.cap() } else { cut })
+            if let Some(have) = self.memo.get(key) {
+                return have;
+            }
+            let value = self.corner(key);
+            self.memo.put(key, value);
+            value
         };
         let mut c = [(0.0, 0.0); 8];
         for (n, (dx, dy, dz)) in c.iter_mut().zip(
@@ -107,11 +116,22 @@ impl Eye<'_> {
         mesh.max(cut)
     }
 
+    /// The mesh layer and the cut layer at the centre of cell `key`, as the
+    /// field has them.
+    fn corner(&mut self, key: [i32; 3]) -> (f64, f64) {
+        let (mag, cut) = self.bricks.read(self.f, key);
+        let mag = signed(mag, self.parity(key, center_of(key[2], self.cell)));
+        (mag, if cut == f64::NEG_INFINITY { -4.0 * self.f.cap() } else { cut })
+    }
+
     /// The cached crossings of the column at cell `(i, j)`, asked
     /// once per column per frame (the render-side acceleration the
     /// field's header deferred to this stage).
     fn parity(&mut self, key: [i32; 3], z: f64) -> bool {
         let ck = [key[0], key[1]];
+        if let Some(crossings) = self.shared.and_then(|all| all.crossings(self.f, ck)) {
+            return SdfField::parity_of(crossings, z);
+        }
         if !self.cols.contains_key(&ck) {
             let cx = self.f.shell_crossings(center_of(ck[0], self.cell), center_of(ck[1], self.cell));
             self.cols.insert(ck, cx);

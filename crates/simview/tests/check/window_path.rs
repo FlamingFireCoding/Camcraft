@@ -115,9 +115,17 @@ pub(super) fn dark_under(shapes: &[Shape], line: &Line) -> Option<Color32> {
 pub(super) fn seen(ctx: &egui::Context, window: &Window, p: [f64; 3]) -> Pos2 {
     let (rect, picture) = (view(ctx), window.picture().expect("a picture"));
     // The picture is fitted in the view, its aspect kept.
-    let size = egui::vec2(picture.w as f32, picture.h as f32);
-    let shown = Rect::from_center_size(rect.center(), size * (rect.width() / size.x).min(rect.height() / size.y));
-    let (x, y) = picture.camera.project(Point3::new(p[0], p[1], p[2]), f64::from(shown.width()), f64::from(shown.height())).expect("in front of the eye");
+    let mut size = egui::vec2(picture.w as f32, picture.h as f32);
+    if !picture.quick && size.x > 1.5 * rect.width() {
+        // At rest it has two pixels each way for one of the screen.
+        size *= 0.5;
+    }
+    let mut shown = Rect::from_center_size(rect.center(), size * (rect.width() / size.x).min(rect.height() / size.y));
+    // One with each pixel of the screen stands on those pixels.
+    if (rect.width() - size.x).abs() < 1.0 && (rect.height() - size.y).abs() < 1.0 {
+        shown = Rect::from_min_size(rect.min.round(), size);
+    }
+    let (x, y) = picture.eye().project(Point3::new(p[0], p[1], p[2]), f64::from(shown.width()), f64::from(shown.height())).expect("in front of the eye");
     shown.min + egui::vec2(x as f32, y as f32)
 }
 

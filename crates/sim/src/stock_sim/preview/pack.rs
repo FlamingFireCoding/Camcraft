@@ -276,6 +276,9 @@ mod tests {
         let mut eye = crate::stock_sim::preview::march::Eye {
             f: &f,
             cols: HashMap::new(),
+            shared: None,
+            memo: crate::stock_sim::preview::memo::Memo::new(),
+            bricks: crate::stock_sim::preview::memo::Bricks::new(),
             solid: (
                 Point3::new(0.0, 0.0, 0.0),
                 Point3::new(10.0, 10.0, 5.0),
@@ -322,6 +325,9 @@ mod tests {
         let mut eye = super::super::march::Eye {
             f: g,
             cols: HashMap::new(),
+            shared: None,
+            memo: crate::stock_sim::preview::memo::Memo::new(),
+            bricks: crate::stock_sim::preview::memo::Bricks::new(),
             solid: (Point3::new(0.0, 0.0, 0.0), Point3::new(10.0, 10.0, 5.0)),
             world: (Point3::new(-10.0, -10.0, -10.0), Point3::new(20.0, 20.0, 15.0)),
             cell: g.cell(),

@@ -65,6 +65,10 @@ const FIT_MACHINE: Icon = &[
 /// The least width of the ribbon that has room for "Fit machine" too: a
 /// smaller window has the machine's switch, and no button to fit it.
 const FIT_MACHINE_ROOM: f32 = 820.0;
+/// A part held between two marks.
+const HOLD: Icon = &[&[[8.0, 8.0], [16.0, 8.0], [16.0, 16.0], [8.0, 16.0], [8.0, 8.0]], &[[4.0, 5.0], [4.0, 19.0]], &[[20.0, 5.0], [20.0, 19.0]]];
+/// The least width that has room for "Hold part" too.
+const HOLD_ROOM: f32 = 890.0;
 
 /// An end mill: its shank, and its flutes.
 const TOOL: Icon = &[&[[9.0, 3.0], [15.0, 3.0], [15.0, 21.0], [9.0, 21.0], [9.0, 3.0]], &[[9.0, 11.0], [15.0, 11.0]], &[[9.0, 17.0], [15.0, 13.0]]];
@@ -211,6 +215,7 @@ pub(super) fn show(ui: &mut Ui, model: &Model, view: &mut View) {
             });
             rule(ui);
             let room = ui.max_rect().width() >= FIT_MACHINE_ROOM;
+            let wide = ui.max_rect().width() >= HOLD_ROOM;
             group(ui, "View", |ui| {
                 if machine && room {
                     let can = view.scene.can_fit_machine();
@@ -225,6 +230,11 @@ pub(super) fn show(ui: &mut Ui, model: &Model, view: &mut View) {
                 }
                 if button(ui, "Fit view", "Fit the eye to the stock", FIT, None, false) {
                     view.scene.fit();
+                }
+                if let Some(playback) = playback.filter(|_| machine && wide)
+                    && button(ui, "Hold part", "Hold the part still in the view and move the machine; off, the machine stands still", HOLD, Some(view.scene.hold_part), false)
+                {
+                    view.scene.turn_hold(playback);
                 }
             });
             if !view.scene.no_path {

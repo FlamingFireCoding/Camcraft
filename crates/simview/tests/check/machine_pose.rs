@@ -278,3 +278,37 @@ fn a_line_that_passes_the_eye_is_cut_and_not_dropped() {
     assert!(len(cut[0], cut[1]) > len(both[0], both[1]) + 1.0, "the cut line is longer than the part between the two points in front: {cut:?} {both:?}");
     assert!(camera.project_line([before(-200.0), before(-100.0)], w, h).is_none(), "a line all behind the eye is not drawn");
 }
+
+#[test]
+fn from_an_eye_in_the_machine_the_column_stands_and_the_table_carries_the_part() {
+    let vmc = at("assets/machines/generic-vmc.mch");
+    let rig = seed(&args_with("pose-still.nc", &vmc, &["--wcs", "G54=0,0,-300"])).expect("the slot program seeds").machine.expect("a machine to draw");
+    let (a, b) = (Point3::new(0.0, 0.0, 10.0), Point3::new(12.0, -7.0, 3.0));
+    let (ta, tb) = (rig.travel(a).expect("poses"), rig.travel(b).expect("poses"));
+    let carried = tb - ta;
+    // The table goes against the program in X and Y, and Z is the spindle's.
+    assert!(near(carried, Point3::new(-12.0, 7.0, 0.0)), "{carried:?}");
+    let bodies = moved(&rig.faces_at(a).expect("poses"), &rig.faces_at(b).expect("poses"));
+    let seen: Vec<(bool, Point3)> = bodies.iter().map(|(_, head, d)| (*head, d.expect("each body moves straight") - (Point3::ZERO - carried))).collect();
+    assert!(seen.iter().any(|(_, d)| near(*d, Point3::ZERO)), "a body that stands still: {seen:?}");
+    assert!(seen.iter().filter(|(head, _)| *head).all(|(_, d)| near(*d, Point3::new(0.0, 0.0, -7.0)) || near(*d, Point3::ZERO)), "the spindle side goes up and down only: {seen:?}");
+    assert!(seen.iter().any(|(head, d)| !head && near(*d, carried)), "the table goes with the part: {seen:?}");
+}
+
+#[test]
+fn an_eye_in_the_machine_holds_the_part_at_each_place_of_the_table() {
+    let with = |name: &str, args: &[&str]| Playback::new(seed(&args_with(name, &tree_mch(), args)).expect("seeds"));
+    let p = with("pose-held.nc", &["--wcs", "G54=0,0,50"]);
+    let ((lo, hi), (a, b)) = (p.view_bounds(), p.still_bounds());
+    let feeds = p.transport.total();
+    for at in 0..=feeds {
+        let t = p.travel_at(at, 0.0);
+        if p.tool_at(at, 0.0).is_some_and(|tool| tool.tip.z < 0.0) {
+            assert!(a.x <= lo.x + t.x + 1e-9 && hi.x + t.x <= b.x + 1e-9 && a.y <= lo.y + t.y + 1e-9 && hi.y + t.y <= b.y + 1e-9, "move {at}: {t:?}");
+        }
+    }
+    assert!(b.x - a.x > hi.x - lo.x + 50.0, "the slot is 60 mm long, and the table goes that far: {a:?} {b:?}");
+    // No machine position: nothing carries the part, and the eye is at the part.
+    let p = with("pose-held-none.nc", &[]);
+    assert_eq!((p.still_bounds(), p.travel_at(3, 0.5)), (p.view_bounds(), Point3::ZERO));
+}

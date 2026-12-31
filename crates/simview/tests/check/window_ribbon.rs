@@ -23,7 +23,7 @@ use super::window_path::{lines, shapes, shapes_in, shapes_with};
 use super::window_playback::{button, drawn, frame, frame_in, key, open, open_as, place, words};
 
 /// The buttons of the ribbon, from the left.
-const NAMES: [&str; 5] = ["Toolpath", "Machine", "Findings", "Fit machine", "Fit view"];
+const NAMES: [&str; 6] = ["Toolpath", "Machine", "Findings", "Fit machine", "Fit view", "Hold part"];
 /// The lower edge of the top bar, and of the ribbon under it.
 const BAR: f32 = 36.0;
 const RIBBON: f32 = 36.0 + 72.0;
@@ -116,8 +116,8 @@ fn the_top_bar_and_the_ribbon_are_over_the_view_and_the_listing() {
         let line = |shape: &&Shape| matches!(shape, Shape::Path(p) if !p.closed && p.points.iter().all(|at| rect.contains(*at) && at.y <= text.top()));
         icons.push(all.iter().filter(line).count());
     }
-    // Each button has its own icon: the path of one line, the machine of two, the list of six, the machine in a frame of six, the frame of five.
-    assert_eq!(icons, [1, 2, 6, 6, 5]);
+    // Each button has its own icon: the path of one line, the machine of two, the list of six, the machine in a frame of six, the frame of five, the part between two marks of three.
+    assert_eq!(icons, [1, 2, 6, 6, 5, 3]);
     for pair in buttons.windows(2) {
         assert!(pair[0].right() <= pair[1].left() && pair[0].top() == pair[1].top(), "{buttons:?}");
     }
@@ -128,7 +128,7 @@ fn the_top_bar_and_the_ribbon_are_over_the_view_and_the_listing() {
     let (show, eye) = (place(&ctx, &mut window, "Show"), place(&ctx, &mut window, "View"));
     let middle = 0.5 * (buttons[0].left() + buttons[2].right());
     assert!(show.top() >= buttons[0].bottom() && show.bottom() <= RIBBON && (show.center().x - middle).abs() < 1.0, "{show:?} {buttons:?}");
-    let fits = 0.5 * (buttons[3].left() + buttons[4].right());
+    let fits = 0.5 * (buttons[3].left() + buttons[5].right());
     assert!(eye.top() >= buttons[3].bottom() && eye.bottom() <= RIBBON && (eye.center().x - fits).abs() < 1.0, "{eye:?} {buttons:?}");
     // The view and the listing start under the ribbon.
     let (rect, head) = (view(&ctx), place(&ctx, &mut window, "G-code"));
@@ -141,7 +141,7 @@ fn the_switches_of_the_ribbon_show_and_hide_the_path_the_machine_and_the_finding
     drawn(&ctx, &mut window, 0);
     // At the start the path and the machine are shown. The check is not judged: its findings are closed.
     assert!(path(&ctx, &mut window) > 0 && machine(&ctx, &mut window, true) > 0);
-    assert_eq!(NAMES.map(|name| on(&ctx, &mut window, name)), [true, true, false, false, false]);
+    assert_eq!(NAMES.map(|name| on(&ctx, &mut window, name)), [true, true, false, false, false, false]);
     button(&ctx, &mut window, "Toolpath");
     assert_eq!((path(&ctx, &mut window), on(&ctx, &mut window, "Toolpath")), (0, false));
     assert!(machine(&ctx, &mut window, true) > 0 && on(&ctx, &mut window, "Machine"), "the machine stays");
@@ -163,7 +163,7 @@ fn the_switches_of_the_ribbon_show_and_hide_the_path_the_machine_and_the_finding
     assert!(words(&ctx, &mut window).contains("Show findings\n") && !on(&ctx, &mut window, "Findings"));
     // "Fit view" does one thing: it is not a switch, and it is never on.
     button(&ctx, &mut window, "Fit view");
-    assert_eq!(NAMES.map(|name| on(&ctx, &mut window, name)), [true, true, false, false, false]);
+    assert_eq!(NAMES.map(|name| on(&ctx, &mut window, name)), [true, true, false, false, false, false]);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn each_button_is_in_its_inks_of_the_look_and_its_icon_reads_in_both_themes() {
         frame(&ctx, &mut window, Vec::new());
         let all = shapes(&ctx, &mut window);
         assert_eq!(ctx.global_style().visuals.dark_mode, theme == Theme::Dark);
-        assert_eq!(NAMES.map(|name| on_in(&ctx, &all, name)), [true, true, false, false, false], "{theme:?}");
+        assert_eq!(NAMES.map(|name| on_in(&ctx, &all, name)), [true, true, false, false, false, false], "{theme:?}");
         for name in NAMES {
             let rect = at(&ctx, name);
             // A switch that is on has the ground and the ink of a selection, for

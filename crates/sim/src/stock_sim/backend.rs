@@ -242,6 +242,18 @@ impl Stock {
         }
         super::preview::preview_lit(f, tf, cam, light, w, h, tol)
     }
+
+    /// The march of [`Stock::preview_lit`] on this stock, for a picture that
+    /// is drawn in more than one frame.
+    ///
+    /// # Errors
+    /// The column arm, as [`Stock::preview_lit`] refuses it.
+    pub fn march<'a>(&'a self, light: crate::geometry::Point3, columns: Option<&'a super::preview::Columns>) -> Result<super::preview::March<'a>, StockError> {
+        let f = self
+            .field()
+            .ok_or_else(|| StockError::Invalid("the column arm previews through its sheet mesh; the ray march needs the field arm".into()))?;
+        Ok(super::preview::March::new(f, light, columns))
+    }
 }
 
 /// The column engine's refusal of a turning program, said once.

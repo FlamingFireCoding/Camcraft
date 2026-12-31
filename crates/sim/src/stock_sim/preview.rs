@@ -44,9 +44,11 @@ pub mod pack;
 pub mod patch;
 
 mod march;
+mod memo;
 
 pub use eikonal::Renormalized;
 pub use march::LIGHT;
+pub use memo::Columns;
 pub use pack::{pack_cut, pack_field, pack_target, DistanceLattice, FieldLattice, LatticeMeta};
 pub use patch::{pack_cut_patch, CutPatch};
 
@@ -204,49 +206,68 @@ pub fn preview_lit(
     h: u32,
     tol: f64,
 ) -> Result<Preview, StockError> {
-    let refuse = |s: &str| Err(StockError::Invalid(format!("preview: {s}")));
-    if w == 0 || h == 0 {
-        return refuse("frame size must be at least 1x1");
+    March::new(stock, light, None).frame(target, cam, w, h, tol)
+}
+
+/// The march on one stock under one lamp, for many frames: what one frame
+/// read of the field (its columns, and the corners read last) serves the
+/// next one. A caller that draws a picture in bands keeps one for each
+/// thread. The answers are those of [`preview_lit`].
+pub struct March<'a> {
+    eye: Eye<'a>,
+    light: Point3,
+}
+
+impl<'a> March<'a> {
+    /// `columns` are those of this stock, kept from an earlier picture; those
+    /// of another stock are not used.
+    #[must_use]
+    pub fn new(stock: &'a SdfField, light: Point3, columns: Option<&'a Columns>) -> Self {
+        let cell = stock.cell();
+        let b = stock.bounds();
+        let pad = stock.cap() + cell;
+        let world = (
+            Point3::new(b.min.x - pad, b.min.y - pad, b.min.z - pad),
+            Point3::new(b.max.x + pad, b.max.y + pad, b.max.z + pad),
+        );
+        let eye = Eye { f: stock, cols: HashMap::new(), shared: columns.filter(|c| c.are_of(stock)), memo: memo::Memo::new(), bricks: memo::Bricks::new(), solid: (b.min, b.max), world, cell, eps: step_eps(cell) };
+        Self { eye, light }
     }
-    if (w as u64) * (h as u64) > 1 << 22 {
-        return refuse("frame exceeds 4M pixels - the fallback wants a thumbnail, not a render farm");
-    }
-    let cell = stock.cell();
-    let b = stock.bounds();
-    let pad = stock.cap() + cell;
-    let world = (
-        Point3::new(b.min.x - pad, b.min.y - pad, b.min.z - pad),
-        Point3::new(b.max.x + pad, b.max.y + pad, b.max.z + pad),
-    );
-    let mut eye = Eye {
-        f: stock,
-        cols: HashMap::new(),
-        solid: (b.min, b.max),
-        world,
-        cell,
-        eps: step_eps(cell),
-    };
-    // The gate is `tol` plus the march's own landing slack, once for
-    // the frame: a borderline pixel is named clean, never accused.
-    let tol = gate_tol(tol, cell);
-    let n = (w as usize) * (h as usize);
-    let mut pv = Preview { w, h, depth: vec![f64::NAN; n], class: vec![3.0; n], shade: vec![0.0; n], unresolved: 0 };
-    for py in 0..h {
-        for px in 0..w {
-            let (origin, dir) = cam.ray(px, py, w, h);
-            match march::trace(&mut eye, origin, dir) {
-                Seen::Hit { t, p } => {
-                    let i = (py as usize) * (w as usize) + px as usize;
-                    pv.depth[i] = t;
-                    pv.class[i] = deviation(target, p, tol);
-                    pv.shade[i] = march::shade(&mut eye, p, light);
+
+    /// One frame from `cam`, as [`preview_lit`] gives it.
+    ///
+    /// # Errors
+    /// An empty frame, or one over 4M pixels.
+    pub fn frame(&mut self, target: Option<&SdfField>, cam: &PreviewCamera, w: u32, h: u32, tol: f64) -> Result<Preview, StockError> {
+        let refuse = |s: &str| Err(StockError::Invalid(format!("preview: {s}")));
+        if w == 0 || h == 0 {
+            return refuse("frame size must be at least 1x1");
+        }
+        if (w as u64) * (h as u64) > 1 << 22 {
+            return refuse("frame exceeds 4M pixels - the fallback wants a thumbnail, not a render farm");
+        }
+        // The gate is `tol` plus the march's own landing slack, once for
+        // the frame: a borderline pixel is named clean, never accused.
+        let tol = gate_tol(tol, self.eye.cell);
+        let n = (w as usize) * (h as usize);
+        let mut pv = Preview { w, h, depth: vec![f64::NAN; n], class: vec![3.0; n], shade: vec![0.0; n], unresolved: 0 };
+        for py in 0..h {
+            for px in 0..w {
+                let (origin, dir) = cam.ray(px, py, w, h);
+                match march::trace(&mut self.eye, origin, dir) {
+                    Seen::Hit { t, p } => {
+                        let i = (py as usize) * (w as usize) + px as usize;
+                        pv.depth[i] = t;
+                        pv.class[i] = deviation(target, p, tol);
+                        pv.shade[i] = march::shade(&mut self.eye, p, self.light);
+                    }
+                    Seen::Unreadable => pv.unresolved += 1,
+                    Seen::Empty => {}
                 }
-                Seen::Unreadable => pv.unresolved += 1,
-                Seen::Empty => {}
             }
         }
+        Ok(pv)
     }
-    Ok(pv)
 }
 
 /// The pixel's deviation class: the TARGET model's EXACT signed

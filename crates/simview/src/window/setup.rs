@@ -105,6 +105,7 @@ impl Window {
         let mut view = View { side: self.view.side, ..View::default() };
         view.scene.no_path = self.view.scene.no_path;
         view.scene.no_machine = self.view.scene.no_machine;
+        view.scene.hold_part = self.view.scene.hold_part;
         self.view = view;
         self.path.clone_from(&args.program);
         self.job = start(&args);

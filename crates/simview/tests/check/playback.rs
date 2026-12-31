@@ -12,7 +12,7 @@ use camcraft_sim::geometry::Point3;
 use camcraft_simview::check::judge;
 use camcraft_simview::check::report::Report;
 use camcraft_simview::play_seed::seed;
-use camcraft_simview::playback::{Camera, Engine, Picture, Playback, SPEED, Transport};
+use camcraft_simview::playback::{Camera, Engine, Picture, Placed, Playback, SPEED, Transport};
 use camcraft_simview::viewer::{load, Model};
 
 use super::viewer::args;
@@ -329,7 +329,7 @@ fn the_camera_projects_and_fits_the_whole_stock() {
 pub fn picture(engine: &mut Engine, at: usize, camera: Camera) -> Picture {
     let end = Instant::now() + Duration::from_secs(120);
     loop {
-        engine.drive(at, 0.0, camera, (160, 120), |_, _| None).expect("the playback runs");
+        engine.drive(at, 0.0, camera, ((160, 120), false), |_, _| Placed::NONE).expect("the playback runs");
         if let Some(p) = engine.picture().filter(|p| p.at == at && !engine.busy()) {
             return p.clone();
         }
@@ -368,13 +368,13 @@ fn the_banded_picture_is_the_picture_of_one_march() {
     play.seek(5).expect("cuts");
     let view = std::sync::Arc::new(play.view());
     let whole = view.stock.preview(None, &camera.preview().expect("a camera"), 160, 121, view.tol).expect("marched");
-    let banded = trace(&Shot { stock: view.clone(), turn: Turn::NONE, camera, w: 160, h: 121, at: 5, frac: 0.0, machine: None }).expect("traced");
+    let banded = trace(&Shot { stock: view.clone(), turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 160, h: 121, at: 5, frac: 0.0, machine: None }).expect("traced");
     let differ = whole.depth.iter().zip(&banded.shade).filter(|(d, s)| d.is_finite() != (**s > 0)).count();
     assert!(differ <= 4, "{differ}");
     let light = |i: usize| 1 + (whole.shade[i].clamp(0.0, 1.0) * 254.0) as i32;
     let off = (0..banded.shade.len()).filter(|&i| banded.shade[i] > 0 && (light(i) - i32::from(banded.shade[i])).abs() > 2).count();
     assert!(off <= 20, "{off}");
-    let none = trace(&Shot { stock: view, turn: Turn::NONE, camera, w: 0, h: 121, at: 5, frac: 0.0, machine: None });
+    let none = trace(&Shot { stock: view, turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 0, h: 121, at: 5, frac: 0.0, machine: None });
     assert_eq!(none, Err("the picture has no pixel".to_owned()));
 }
 
@@ -401,7 +401,7 @@ fn a_machine_face_is_a_veil_before_the_real_stock_and_hidden_behind_it() {
     };
     let seen = |d: f64| {
         let machine = Some(half(d).to_vec().into());
-        let p = trace(&Shot { stock: stock.clone(), turn: Turn::NONE, camera, w: 160, h: 120, at: 5, frac: 0.0, machine }).expect("traced");
+        let p = trace(&Shot { stock: stock.clone(), turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 160, h: 120, at: 5, frac: 0.0, machine }).expect("traced");
         let all = p.machine.expect("asked for");
         (0..all.len()).filter(|i| i % 160 < 79).map(|i| (p.shade[i] > 0, all[i].map(|s| s.before_stock))).collect::<Vec<_>>()
     };

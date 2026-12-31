@@ -1,11 +1,13 @@
 //! The machine of the 3D playback (#2587): the model that `check` judges
 //! on, posed with the spindle nose one tool length over the tip at the
 //! playhead (#9060) and drawn as its faces (`solid`) in
-//! the stock's frame. It shows the machine; it judges nothing (the
+//! the stock's frame; and how far its table has carried the stock, for an
+//! eye that stands in the machine. It shows the machine; it judges nothing (the
 //! `machine model` check does).
 //! Provenance: our own mapping over `check::model` (the work position
 //! plus the origin is the machine position, NISTIR 6556 G54..G59).
 
+use camcraft_sim::cl::MoveKind;
 use camcraft_sim::geometry::Point3;
 use camcraft_sim::machine_model::{Body, BodyKind, BodySource, MachineModel};
 
@@ -13,12 +15,13 @@ use crate::check::inputs::MachineFile;
 use crate::check::model::{Posable, posable};
 
 use super::solid::{Face, Side};
+use super::Playback;
 
 /// The most faces of a machine that the window draws.
 pub const MAX_FACES: usize = 100_000;
 
-/// The machine of `--machine`, placed so that the stock stays still: what
-/// the window poses at the playhead.
+/// The machine of `--machine`, placed in the stock's frame: what the window
+/// poses at the playhead.
 #[derive(Clone, Debug)]
 pub struct Rig {
     name: String,
@@ -26,8 +29,8 @@ pub struct Rig {
     /// The machine position of the stock frame's origin.
     origin: [f64; 3],
     /// The part that carries the work: the table link of a URDF model, else
-    /// the work-side part with the most parents, drawn or not. Its movement
-    /// is what the picture undoes, so that the stock stands still.
+    /// the work-side part with the most parents, drawn or not. In the stock's
+    /// frame it stands still, and the rest of the machine moves.
     carrier: Option<usize>,
     /// The joints at the pose with the spindle nose at the stock's origin.
     at_rest: Vec<(String, f64)>,
@@ -109,6 +112,22 @@ impl Rig {
         self.model.source
     }
 
+    /// How far the part that carries the work has moved since the pose with
+    /// the spindle nose at the stock's origin, with the nose now at `at`.
+    ///
+    /// # Errors
+    /// The refusal of the pose, such as a position that is not finite.
+    pub fn travel(&self, at: Point3) -> Result<Point3, String> {
+        let Some(part) = self.carrier else { return Ok(Point3::ZERO) };
+        let o = self.origin;
+        let model = &self.model.model;
+        let now = model.part_origin(part, &self.model.values([at.x + o[0], at.y + o[1], at.z + o[2]])).map_err(|e| e.to_owned())?;
+        let rest: Vec<(&str, f64)> = self.at_rest.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        let rest = model.part_origin(part, &rest).map_err(|e| e.to_owned())?;
+        let moved = Point3::new(now[0] - rest[0], now[1] - rest[1], now[2] - rest[2]);
+        if moved.is_finite() { Ok(moved) } else { Err("the machine position is not finite".to_owned()) }
+    }
+
     /// The faces of the machine with the spindle nose at `at`, in the stock's
     /// frame: posed at the machine position `at + origin`, then moved so
     /// that the body that carries the work stands still.
@@ -118,17 +137,7 @@ impl Rig {
     pub fn faces_at(&self, at: Point3) -> Result<Vec<Face>, String> {
         let o = self.origin;
         let bodies = self.model.pose([at.x + o[0], at.y + o[1], at.z + o[2]])?;
-        // How far the part that carries the work has moved since the pose with
-        // the spindle nose at the stock's origin.
-        let moved = match self.carrier {
-            Some(part) => {
-                let now = self.model.model.part_origin(part, &self.model.values([at.x + o[0], at.y + o[1], at.z + o[2]])).map_err(|e| e.to_owned())?;
-                let rest: Vec<(&str, f64)> = self.at_rest.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-                let rest = self.model.model.part_origin(part, &rest).map_err(|e| e.to_owned())?;
-                Point3::new(now[0] - rest[0], now[1] - rest[1], now[2] - rest[2])
-            }
-            None => Point3::ZERO,
-        };
+        let moved = self.travel(at)?;
         let (n, d) = (self.nose, moved);
         let back = |p: Point3| Point3::new(p.x - d.x - n.x, p.y - d.y - n.y, p.z - d.z - n.z);
         let side = |b: &Body| if self.model.head.get(b.part).copied().unwrap_or(false) { Side::Head } else { Side::Work };
@@ -138,5 +147,37 @@ impl Rig {
             .filter(|(_, b)| drawn(b))
             .flat_map(|(i, b)| b.triangles.iter().map(move |t| Face { corners: [back(t.a), back(t.b), back(t.c)], side: side(b), body: i }))
             .collect())
+    }
+}
+
+impl Playback {
+    /// How far the table has carried the stock with the tool `frac` of the way
+    /// along move `at`: a picture from an eye that stands in the machine shows
+    /// the stock there. Zero with no machine, or one whose table does not move.
+    #[must_use]
+    pub fn travel_at(&self, at: usize, frac: f64) -> Point3 {
+        let (Ok(rig), Some(tool)) = (&self.machine, self.tool_at(at, frac)) else { return Point3::ZERO };
+        // A tool with no stated length: the machine is not drawn, and only a table that moves in Z is off.
+        rig.travel(tool.nose().unwrap_or(tool.tip)).unwrap_or(Point3::ZERO)
+    }
+
+    /// The box around the stock at each place where the table carries it while
+    /// the program feeds: what an eye that stands in the machine must hold.
+    #[must_use]
+    pub fn still_bounds(&self) -> (Point3, Point3) {
+        let (lo, hi) = self.view_bounds();
+        let Ok(rig) = &self.machine else { return (lo, hi) };
+        let feeds = self.moves.iter().zip(&self.lengths).filter(|((mv, ..), _)| mv.kind != MoveKind::Rapid);
+        let mut noses = feeds.flat_map(|((mv, ..), length)| [mv.from, mv.to].map(|p| Point3::new(p.x, p.y, p.z + length.unwrap_or(0.0))));
+        let Some(first) = noses.next() else { return (lo, hi) };
+        let low = |a: Point3, b: Point3| Point3::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
+        let high = |a: Point3, b: Point3| Point3::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
+        let (a, b) = noses.fold((first, first), |(a, b), p| (low(a, p), high(b, p)));
+        // The slides are straight: the farthest places of the table are at the corners of the box of the noses.
+        let corners = (0..8).map(|i| Point3::new(if i & 1 == 0 { a.x } else { b.x }, if i & 2 == 0 { a.y } else { b.y }, if i & 4 == 0 { a.z } else { b.z }));
+        let mut travels = corners.filter_map(|p| rig.travel(p).ok());
+        let Some(first) = travels.next() else { return (lo, hi) };
+        let (a, b) = travels.fold((first, first), |(a, b), t| (low(a, t), high(b, t)));
+        (Point3::new(lo.x + a.x, lo.y + a.y, lo.z + a.z), Point3::new(hi.x + b.x, hi.y + b.y, hi.z + b.z))
     }
 }

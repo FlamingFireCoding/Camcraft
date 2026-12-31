@@ -90,7 +90,7 @@ pub(super) fn drawn(ctx: &egui::Context, window: &mut Window, at: usize) -> (u32
     for _ in 0..6000 {
         frame(ctx, window, Vec::new());
         // Over 400 points wide: the full picture, not the one of a moving eye.
-        if let Some(p) = window.picture().filter(|p| p.at == at && p.w > 400) {
+        if let Some(p) = window.picture().filter(|p| p.at == at && !p.quick) {
             if last.as_ref() == Some(&p.shade) {
                 return (p.w, p.shade.clone());
             }

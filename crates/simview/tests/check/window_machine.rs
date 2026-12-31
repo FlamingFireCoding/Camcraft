@@ -32,7 +32,7 @@ fn fit(ctx: &egui::Context, window: &mut Window, label: &str) {
     button(ctx, window, label);
     for _ in 0..3000 {
         frame(ctx, window, Vec::new());
-        if window.picture().is_some_and(|p| Some(p.camera) == window.camera() && p.w > 400) {
+        if window.picture().is_some_and(|p| Some(p.camera) == window.camera() && !p.quick) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -44,7 +44,7 @@ fn fit(ctx: &egui::Context, window: &mut Window, label: &str) {
 fn settled(ctx: &egui::Context, window: &mut Window, machine: bool) {
     for _ in 0..3000 {
         frame(ctx, window, Vec::new());
-        if window.picture().is_some_and(|p| p.machine.is_some() == machine && p.w > 400) {
+        if window.picture().is_some_and(|p| p.machine.is_some() == machine && !p.quick) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -105,7 +105,7 @@ fn the_view_can_be_fitted_to_the_machine_and_back_to_the_stock() {
     let faces = playback(&window).machine_at(0, 0.0).expect("poses");
     let (w, h) = (f64::from(p.w), f64::from(p.h));
     for c in faces.iter().flat_map(|f| f.corners) {
-        let (x, y) = far.project(c, w, h).expect("in front of the eye");
+        let (x, y) = p.eye().project(c, w, h).expect("in front of the eye");
         assert!((0.0..=w).contains(&x) && (0.0..=h).contains(&y), "{c:?} is at {x}, {y} of {w} x {h}");
     }
     fit(&ctx, &mut window, "Fit view");
@@ -181,4 +181,50 @@ fn a_part_at_an_a_index_is_named_and_the_machine_is_not_drawn_there() {
         assert!(painted.contains(want), "{want:?}:\n{painted}");
     }
     assert_eq!(steel(&window), [0; 4]);
+}
+
+/// The columns of the picture that show the stock: the first and the last.
+fn stock_columns(window: &Window) -> (usize, usize) {
+    let p = window.picture().expect("a picture");
+    let w = p.w as usize;
+    let on = |x: &usize| p.shade.iter().skip(*x).step_by(w).any(|s| *s > 0);
+    ((0..w).find(on).expect("stock"), (0..w).rfind(on).expect("stock"))
+}
+
+#[test]
+fn the_machine_stands_still_and_hold_part_holds_the_part() {
+    let (ctx, mut window) = open(loaded("machine-still.nc", ""));
+    button(&ctx, &mut window, "Front");
+    let to = |ctx: &egui::Context, window: &mut Window, at: usize| {
+        button(ctx, window, "Step forward");
+        drawn(ctx, window, at);
+    };
+    for at in 1..=3 {
+        to(&ctx, &mut window, at);
+    }
+    // The fourth move is the slot, 60 mm along X: the table carries the part.
+    let before = stock_columns(&window);
+    to(&ctx, &mut window, 4);
+    let after = stock_columns(&window);
+    assert!(before.0.abs_diff(after.0) > 40, "the part goes with the table: {before:?} {after:?}");
+    let eye = window.picture().expect("a picture").eye();
+    button(&ctx, &mut window, "Hold part");
+    settled(&ctx, &mut window, true);
+    drawn(&ctx, &mut window, 4);
+    let held = window.picture().expect("a picture").eye().target - eye.target;
+    assert!(held.x.abs() < 1e-9 && held.y.abs() < 1e-9 && held.z.abs() < 1e-9, "the view does not jump: {held:?}");
+    let before = stock_columns(&window);
+    button(&ctx, &mut window, "Step back");
+    drawn(&ctx, &mut window, 3);
+    let after = stock_columns(&window);
+    assert!(before.0.abs_diff(after.0) <= 2 && before.1.abs_diff(after.1) <= 2, "the part stands still: {before:?} {after:?}");
+}
+
+#[test]
+fn a_picture_at_rest_has_each_pixel_of_the_view() {
+    let (ctx, mut window) = open(loaded("machine-pixels.nc", ""));
+    drawn(&ctx, &mut window, 0);
+    let (rect, p) = (super::window_layout::view(&ctx), window.picture().expect("a picture"));
+    // Two each way for each pixel of the screen, so that an edge is smooth.
+    assert!((rect.width() - 0.5 * p.w as f32).abs() < 1.0 && (rect.height() - 0.5 * p.h as f32).abs() < 1.0, "{rect:?}: {} x {}", p.w, p.h);
 }

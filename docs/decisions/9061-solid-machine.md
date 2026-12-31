@@ -52,3 +52,35 @@ of `9456-simview-look.md`:
 - The veil stays the rule for the view: the cut is seen through the machine.
 - The path of the tool and the tool are lines over the picture, so the
   machine does not hide them.
+
+## The machine stands still
+
+The first version undid the travel of the table, so the part stood still and
+the machine went past it. On a real machine the column stands and the table
+carries the part. The view now shows that.
+
+- The eye stands in the machine. The faces, the stock, the tool and the path
+  stay in the stock's frame, and the eye is moved against the travel of the
+  table (`Playback::travel_at`). So they cannot come apart.
+- "Fit view" holds the part at each place where the table carries it while the
+  program feeds.
+- "Hold part" in the ribbon gives the first view back: the part stands still.
+  The view does not jump at the switch. A ribbon under 890 points wide has no
+  room for the button.
+- With no machine, or no machine position, the part stands still.
+
+## The pixels of the picture
+
+The first version drew 640 x 480 pixels at the most, and a quarter of them
+while something moved, and stretched them over the view: the picture was not
+sharp.
+
+- A picture at rest has each pixel of the screen, up to 4 million. Where there
+  is room under that limit it has two each way, so that an edge is smooth.
+- A picture for an eye or a playhead that moves has the pixels that the
+  computer can draw in about 60 ms. The last pictures say how many.
+- A new request stops the trace of a picture at rest, so that a drag does not
+  wait for it.
+- The march keeps the corners and the bricks that it read last, and the
+  columns of the shell for all of the playback (`preview::memo`). The values
+  are those of the field, so the picture is the same bit for bit.

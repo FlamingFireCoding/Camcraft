@@ -73,6 +73,13 @@ impl Camera {
         );
     }
 
+    /// The same eye for a stock that the table has carried by `travel`: what
+    /// stands still in the machine then stands still in the picture.
+    #[must_use]
+    pub fn beside(&self, travel: Point3) -> Self {
+        Self { target: self.target - travel, ..*self }
+    }
+
     /// The camera of the ray march; `None` for a camera that is not finite.
     #[must_use]
     pub fn preview(&self) -> Option<PreviewCamera> {

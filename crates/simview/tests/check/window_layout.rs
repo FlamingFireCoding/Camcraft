@@ -362,12 +362,12 @@ fn the_tab_key_reaches_the_ribbon_the_view_and_its_controls_before_the_lines_of_
         }
     }
     assert_eq!(ctx.memory(|m| m.focused()), Some(first_line), "the listing is reached: {before:?}");
-    // The five buttons of the ribbon, then the view and its cube.
-    let ribbon = ["Toolpath", "Machine", "Findings", "Fit machine", "Fit view"].map(|name| Id::unique(("sim-ribbon", name)));
-    assert_eq!(before[..5], ribbon, "{before:?}");
-    assert_eq!(before[5..7], [Id::unique("sim-picture"), Id::unique("sim-cube")], "{before:?}");
+    // The six buttons of the ribbon, then the view and its cube.
+    let ribbon = ["Toolpath", "Machine", "Findings", "Fit machine", "Fit view", "Hold part"].map(|name| Id::unique(("sim-ribbon", name)));
+    assert_eq!(before[..6], ribbon, "{before:?}");
+    assert_eq!(before[6..8], [Id::unique("sim-picture"), Id::unique("sim-cube")], "{before:?}");
     // Then Play, the two steps, the slider, the four speeds and the result,
     // and the one row of the tool list.
-    assert_eq!(before.len(), 17, "{before:?}");
-    assert_eq!(before[16], row_id(1), "{before:?}");
+    assert_eq!(before.len(), 18, "{before:?}");
+    assert_eq!(before[17], row_id(1), "{before:?}");
 }
