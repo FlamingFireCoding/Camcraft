@@ -194,6 +194,14 @@ pub fn machine_path(path: &Toolpath, poses: &[TablePose], tilt: HeadTilt, pivot:
     Ok(out)
 }
 
+/// The axis of the tool in the frame of the part, at the angles `at`.
+pub(super) fn axis_in_part(tilt: HeadTilt, at: TablePose) -> [f64; 3] {
+    let [x, y, z] = tilt.tool(at.head);
+    let line = RotaryAxis { origin: Point3::new(0.0, 0.0, 0.0), dir: tilt.table_dir() };
+    let a = turn_about(&line, Point3::new(x, y, z), at.table.to_radians());
+    [a.x, a.y, a.z]
+}
+
 #[cfg(test)]
 #[path = "table_turn_tests.rs"]
 mod tests;

@@ -6,7 +6,7 @@ use flecs_ecs::prelude::World;
 
 use super::carriers;
 use crate::accessory::mesh::same_facets;
-use crate::geometry::{Aabb, Triangle};
+use crate::geometry::Aabb;
 use crate::held_stock::{Foot, Plan};
 use crate::schema::{FixtureDef, Location};
 use crate::{fixture, model};
@@ -22,8 +22,8 @@ pub(super) struct Steel {
     pub(super) outline: Option<Foot>,
     /// Its steel, where only that says if it can carry.
     pub(super) mesh: Option<FixtureMesh>,
-    /// A vise, an accessory or a mod vise jaw whose mesh is not the one that its
-    /// sizes make: a model was imported over it.
+    /// An accessory or a mod vise jaw whose mesh is not the one that its sizes
+    /// make: a model was imported over it. Only `mod_jaw` reads it.
     pub(super) reshaped: bool,
 }
 
@@ -45,13 +45,19 @@ fn outline_of(world: &World, e: &flecs_ecs::prelude::Entity) -> Option<Foot> {
     (x.0 <= x.1 && y.0 <= y.1).then_some((x, y))
 }
 
-/// Is the drawn mesh of `e` another one than the sizes in `def` make?
-pub(super) fn is_reshaped(world: &World, e: &flecs_ecs::prelude::Entity, def: &FixtureDef) -> bool {
+/// A mesh whose seat nothing describes: an imported vise, a clamp, a fixture
+/// drawn from a profile.
+pub(super) fn is_plain(d: &FixtureDef) -> bool {
+    d.vise.is_none() && d.plate.plate.is_none() && d.mod_jaw.is_none() && d.accessory.is_none()
+}
+
+/// Is the drawn mesh of `e` another one than the sizes of its accessory or of
+/// its mod vise jaw make?
+fn is_reshaped(world: &World, e: &flecs_ecs::prelude::Entity, def: &FixtureDef) -> bool {
     let drawn = model::facets_of(world, e);
     let drawn = drawn.as_deref().unwrap_or_default();
-    let other = |made: Result<Vec<Triangle>, String>| !made.is_ok_and(|made| same_facets(&made, drawn));
     let block = def.accessory.as_ref().is_some_and(|a| !a.is_drawn_as(drawn));
-    block || def.mod_jaw.as_ref().is_some_and(|j| other(j.mesh())) || def.vise.as_ref().is_some_and(|p| other(p.mesh()))
+    block || def.mod_jaw.as_ref().is_some_and(|j| !j.mesh().is_ok_and(|made| same_facets(&made, drawn)))
 }
 
 /// The workholding of setup `declared`.

@@ -145,6 +145,7 @@ fn move_key(mut warning: Warning) -> Option<(Warning, usize)> {
         Warning::Gouge { at }
         | Warning::StockChamferGouge { at }
         | Warning::StockDeburrGouge { at }
+        | Warning::ThreadBreakThroughGouge { at }
         | Warning::ShankEnclosure { at, .. }
         | Warning::HolderHit { at, .. }
         | Warning::SweepHit { at, .. }
@@ -154,6 +155,7 @@ fn move_key(mut warning: Warning) -> Option<(Warning, usize)> {
         | Warning::RapidInPart { at }
         | Warning::FirstTraverseLow { at, .. }
         | Warning::FirstTraverseUnderTable { at, .. }
+        | Warning::HeadTurnHit { at, .. }
         | Warning::FixtureHit { at, .. }
         | Warning::NonFinite { at }
         | Warning::Envelope { at, .. }

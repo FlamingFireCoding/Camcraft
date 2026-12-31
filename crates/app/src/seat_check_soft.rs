@@ -37,13 +37,20 @@ pub(super) fn in_the_jaws<'a>(tagged: &'a [Steel], v: &Steel, p: &ViseParams, pl
     tagged
         .iter()
         .filter_map(|o| {
-            let Some(Accessory::SoftJaw { width, height, .. }) = &o.def.accessory else { return None };
+            let Some(Accessory::SoftJaw { width, height, thickness, spec }) = &o.def.accessory else { return None };
             // Its frame is at its clamping face, its body behind it.
             let b = o.solid?;
             let (along, across) = plan.local(0.5 * (b.min.x + b.max.x), 0.5 * (b.min.y + b.max.y));
             let inside = across > lo && across < hi && along.abs() < 0.5 * (p.width + width);
             let level = o.at.pos.z < v.at.pos.z + p.jaw_height && o.at.pos.z + height > v.at.pos.z;
-            (inside && level).then(|| Soft::of(o, across > 0.5 * (lo + hi))).flatten()
+            (inside && level).then_some(Soft {
+                steel: o,
+                width: *width,
+                height: *height,
+                thickness: *thickness,
+                nest: spec.nest.as_ref(),
+                fixed_side: across > 0.5 * (lo + hi),
+            })
         })
         .collect()
 }
@@ -215,13 +222,7 @@ fn into_jaw(span: Range, own: &Plan, plan: &Plan) -> Range {
     (lo.min(hi), lo.max(hi))
 }
 
-impl<'a> Soft<'a> {
-    /// The soft jaw `steel`; `None` for a different fixture.
-    pub(super) fn of(steel: &'a Steel, fixed_side: bool) -> Option<Self> {
-        let Some(Accessory::SoftJaw { width, height, thickness, spec }) = &steel.def.accessory else { return None };
-        Some(Self { steel, width: *width, height: *height, thickness: *thickness, nest: spec.nest.as_ref(), fixed_side })
-    }
-
+impl Soft<'_> {
     /// Its steel (along, across, Z) with no nest in it, from the corners of the
     /// box: a plain jaw that faces the other way is the same steel.
     fn steel_box(&self, plan: &Plan) -> [Range; 3] {
@@ -245,7 +246,7 @@ impl<'a> Soft<'a> {
     /// nest that has no floor at its height (cut through), as it is cut, with
     /// its clearance. 0 where steel can meet it: the jaw then counts as a full
     /// block.
-    pub(super) fn open(&self, along: Range, z: Range, plan: &Plan) -> f64 {
+    fn open(&self, along: Range, z: Range, plan: &Plan) -> f64 {
         let foot = self.steel.at.pos.z;
         let Some(n) = self.nest else { return 0.0 };
         let Some(own) = Plan::of(&self.steel.at).filter(|q| q.parallel_to(plan)) else { return 0.0 };
