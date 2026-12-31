@@ -20,26 +20,31 @@ use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::schema::{Location, PatternKind};
 use camcraft_app::setup_stock::StockSource;
 use camcraft_app::stock::StockShape;
-use camcraft_app::tools::Tool;
+use camcraft_app::tools::{Tool, ToolKind};
 use camcraft_app::verify::Warning;
 use camcraft_app::{model, posting};
 
 use super::low_hop_beside_9001::{catalog_tool, drill, long_mill, slot};
 
 /// The top of the block, and the bottom of it.
-const LAND: f64 = 28.0;
+pub(super) const LAND: f64 = 28.0;
 
 /// Something that stands on the block: x0, x1, y0, y1, top.
-type On = [f64; 5];
+pub(super) type On = [f64; 5];
 
 /// A pin with three sides and one triangle as its top, Z28 to Z30, 0.6 mm wide. It is a
 /// shell of its own that goes 1 mm down into the block.
-fn pin((x, y): (f64, f64)) -> Vec<Triangle> {
+fn pin(at: (f64, f64)) -> Vec<Triangle> {
+    pin_to(at, [30.0; 3])
+}
+
+/// The same pin with a height for each corner of its top.
+pub(super) fn pin_to((x, y): (f64, f64), tops: [f64; 3]) -> Vec<Triangle> {
     let ring = [(-0.3, -0.25), (0.3, -0.25), (0.0, 0.3)];
     let p = |i: usize, z: f64| Point3::new(x + ring[i % 3].0, y + ring[i % 3].1, z);
-    let (low, top) = (LAND - 1.0, 30.0);
-    let mut t = vec![Triangle::new(p(0, top), p(1, top), p(2, top)), Triangle::new(p(0, low), p(2, low), p(1, low))];
-    t.extend((0..3).flat_map(|i| [Triangle::new(p(i, low), p(i + 1, low), p(i + 1, top)), Triangle::new(p(i, low), p(i + 1, top), p(i, top))]));
+    let low = LAND - 1.0;
+    let mut t = vec![Triangle::new(p(0, tops[0]), p(1, tops[1]), p(2, tops[2])), Triangle::new(p(0, low), p(2, low), p(1, low))];
+    t.extend((0..3).flat_map(|i| [Triangle::new(p(i, low), p(i + 1, low), p(i + 1, tops[(i + 1) % 3])), Triangle::new(p(i, low), p(i + 1, tops[(i + 1) % 3]), p(i, tops[i]))]));
     t
 }
 
@@ -84,44 +89,59 @@ fn blank(on: &[On]) -> Mesh {
     Mesh::from_facets(t)
 }
 
-struct Job {
-    on: Vec<On>,
+pub(super) struct Job {
+    pub(super) on: Vec<On>,
     /// The slots of Setup1: x, width, bottom.
-    cuts: Vec<(f64, f64, f64)>,
-    cutter: f64,
-    turn: [f64; 3],
+    pub(super) cuts: Vec<(f64, f64, f64)>,
+    pub(super) cutter: f64,
+    pub(super) turn: [f64; 3],
     /// The places of the drill in a pattern folder, along Y.
-    copies: u32,
+    pub(super) copies: u32,
     /// The place of a [`pin`].
-    pin: Option<(f64, f64)>,
+    pub(super) pin: Option<(f64, f64)>,
+    /// One more closed shell of the stock.
+    pub(super) shell: Vec<Triangle>,
     /// Setup2 cuts the boss at X15 to X25, Y0 to Y20 away, and the drill is in a Setup3
     /// that takes that stock.
-    third: bool,
+    pub(super) third: bool,
+    /// So many of the first `cuts` run with a bull mill.
+    pub(super) bull: usize,
+    /// The same for a ball mill, before the ones of the bull mill.
+    pub(super) ball: usize,
+    /// The place of a hole that the drill makes in Setup1, down to Z20: no cut of its
+    /// point is a proof of air.
+    pub(super) hole: Option<(f64, f64)>,
+    /// The point angle of the drill; 180 is a flat end.
+    pub(super) point: f64,
 }
 
 impl Job {
-    fn new(cutter: f64, on: &[On]) -> Self {
-        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, third: false }
+    pub(super) fn new(cutter: f64, on: &[On]) -> Self {
+        Job { on: on.to_vec(), cuts: vec![(20.0, cutter, 10.0)], cutter, turn: [0.0; 3], copies: 1, pin: None, shell: Vec::new(), third: false, bull: 0, ball: 0, hole: None, point: 118.0 }
     }
 
     /// A drill that hops at `z` from `a` to `b` in Setup2: is the hop named as a rapid
     /// in stock, and is the post refused?
-    fn hop(&self, z: f64, a: Point2, b: Point2) -> (bool, bool) {
+    pub(super) fn hop(&self, z: f64, a: Point2, b: Point2) -> (bool, bool) {
         let w = camcraft_app::world::new_world();
         let mut h = History::default();
-        h.execute(&w, ImportModel::from_mesh("blank", Mesh::from_facets(blank(&self.on).facets.iter().copied().chain(self.pin.into_iter().flat_map(pin)).collect())));
+        h.execute(&w, ImportModel::from_mesh("blank", Mesh::from_facets(blank(&self.on).facets.iter().copied().chain(self.pin.into_iter().flat_map(pin)).chain(self.shell.iter().copied()).collect())));
         h.execute(&w, CreateSetup::new(&w, Some("Setup1"), None).expect("Setup1"));
         h.execute(&w, SetStock::new(&w, StockShape::FromModel { source: "blank".into() }, Location::default()).expect("stock"));
         h.execute(&w, SetStockSourceOnly::new(&w, true).expect("raw stock only"));
         let d = self.cutter;
-        let thin = Tool { diameter: d, flute_len: 30.0, shank_d: d, shank_len: 30.0, holder_d: d, holder_len: 25.0, ..catalog_tool("DR-0600") };
-        for (name, tool) in [("Drill", thin), ("Mill", Tool { diameter: d, shank_d: d, ..long_mill() })] {
+        let thin = Tool { diameter: d, flute_len: 30.0, shank_d: d, shank_len: 30.0, holder_d: d, holder_len: 25.0, tip_angle: self.point, ..catalog_tool("DR-0600") };
+        let mill = Tool { diameter: d, shank_d: d, ..long_mill() };
+        for (name, tool) in [("Drill", thin), ("Bull", Tool { kind: ToolKind::BullNose, corner_r: 1.0, ..mill.clone() }), ("Ball", Tool { kind: ToolKind::BallNose, corner_r: d / 2.0, ..mill.clone() }), ("Mill", mill)] {
             h.execute(&w, AddTool::new(&w, name, tool).expect("tool"));
         }
         h.execute(&w, ImportModel::from_mesh("part", cube(Point3::new(-20.0, -20.0, 0.0), Point3::new(20.0, 20.0, 6.0))));
         for (i, (x, width, bottom)) in self.cuts.iter().enumerate() {
             let mut p = slot(*x, *width);
-            let OpParams::Slot { a, b, bottom_z, top_z, .. } = &mut p else { panic!("a slot") };
+            let OpParams::Slot { a, b, bottom_z, top_z, floor_radius, .. } = &mut p else { panic!("a slot") };
+            if i < self.ball {
+                *floor_radius = d / 2.0;
+            }
             *bottom_z = Height::fixed(*bottom);
             *top_z = Height::fixed(self.on.iter().map(|o| o[4]).fold(30.0, f64::max));
             if *bottom > 10.0 {
@@ -129,8 +149,17 @@ impl Job {
                 (a.y, b.y) = (-50.0, 50.0);
             }
             let name = format!("Slot{}", i + 1);
-            h.execute(&w, CreateOperation::new(&w, &name, "Mill", SrcRef::Stock, p).expect("slot"));
+            h.execute(&w, CreateOperation::new(&w, &name, if i < self.ball { "Ball" } else if i < self.ball + self.bull { "Bull" } else { "Mill" }, SrcRef::Stock, p).expect("slot"));
             h.execute(&w, GenerateOperation::new(&w, &name).expect("slot path"));
+        }
+        if let Some((x, y)) = self.hole {
+            let mut p = drill(y, 34.0, d / 2.0);
+            let OpParams::Drill { holes, top_z, .. } = &mut p else { panic!("a drill") };
+            *top_z = Height::fixed(33.0);
+            holes.truncate(1);
+            (holes[0].xy, holes[0].entry_z, holes[0].floor_z) = (Point2::new(x, y), 33.0, 20.0);
+            h.execute(&w, CreateOperation::new(&w, "Hole", "Drill", SrcRef::Stock, p).expect("hole"));
+            h.execute(&w, GenerateOperation::new(&w, "Hole").expect("hole path"));
         }
         h.execute(&w, CreateSetup::new(&w, Some("Setup2"), Some("Setup1")).expect("Setup2"));
         if self.turn == [0.0; 3] {
@@ -177,13 +206,13 @@ impl Job {
     }
 
     /// The hop of the issue, across the rib.
-    fn across(&self, z: f64) -> (bool, bool) {
+    pub(super) fn across(&self, z: f64) -> (bool, bool) {
         self.hop(z, Point2::new(-30.0, -30.0), Point2::new(30.0, -30.0))
     }
 }
 
-const HELD: (bool, bool) = (true, true);
-const POSTS: (bool, bool) = (false, false);
+pub(super) const HELD: (bool, bool) = (true, true);
+pub(super) const POSTS: (bool, bool) = (false, false);
 
 fn rib(x: f64, width: f64) -> On {
     [x, x + width, -40.0, 40.0, 30.0]
