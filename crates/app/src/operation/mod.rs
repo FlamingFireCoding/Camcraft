@@ -426,7 +426,7 @@ pub use first_traverse_live::{cache_revision as display_revision, effective_warn
 pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
 pub(crate) use first_traverse_posed::turns_work;
-mod first_traverse_table; mod tilted_retract; // #9847
+mod first_traverse_table; mod tilted_retract; pub(crate) use tilted_retract::reads_way_up; // #9847
 mod first_traverse_head;
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;
