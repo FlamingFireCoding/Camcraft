@@ -83,7 +83,15 @@ impl core::fmt::Display for Warning {
             }
             // #9272: a start on the top of the stock that stands: the raise
             // is a step over it, because the same height again is no remedy.
-            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted } if is_on_top(*height_mm, *top_mm) => {
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, lathe: true, .. } if is_on_top(*height_mm, *top_mm) => {
+                let what = if *fixture { "fixture" } else { "stock" };
+                write!(
+                    f,
+                    "the first rapid (move {at}) moves directly to X0 Z{height_mm:.3} from the standing tool position, on the {what} \
+                     top at Z{top_mm:.3} - raise the R plane above Z{top_mm:.3}"
+                )
+            }
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted, .. } if is_on_top(*height_mm, *top_mm) => {
                 let what = if *fixture { "fixture" } else { "stock" };
                 let why = "the posted number is rounded and can go under it";
                 if *tilted {
@@ -103,7 +111,13 @@ impl core::fmt::Display for Warning {
                     )
                 }
             }
-            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: false } => write!(
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, lathe: true, .. } => write!(
+                f,
+                "the first rapid (move {at}) moves directly to X0 Z{height_mm:.3} from the standing tool position, under the {} \
+                 top at Z{top_mm:.3} - raise the R plane above Z{top_mm:.3}",
+                if *fixture { "fixture" } else { "stock" }
+            ),
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: false, .. } => write!(
                 f,
                 "the first rapid (move {at}) comes from an unknown X/Y at the clearance height Z{height_mm:.3}, under the {} \
                  top at Z{top_mm:.3} - raise the clearance height above Z{top_mm:.3}",
@@ -112,7 +126,7 @@ impl core::fmt::Display for Warning {
             // #2991: a 3+2 plane measures its heights along the tilted
             // tool axis, so a Z value would not be one the user can find.
             // The raise is the same in each frame.
-            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: true } => write!(
+            Warning::FirstTraverseLow { at, height_mm, top_mm, fixture, tilted: true, .. } => write!(
                 f,
                 "the first rapid (move {at}) comes from an unknown position at the clearance height {height_mm:.3} \
                  mm, under the {} top at {top_mm:.3} mm (both measured along the tilted tool axis) - raise the clearance height by at least {:.3} mm",
@@ -319,27 +333,5 @@ impl core::fmt::Display for Warning {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// #6716: where a law reads the spot and the shortfall, the finding
-    /// names them - the point on the standing material, the depth the
-    /// flute's reach ends short, and the fix. Where it does not (an axial
-    /// law, a cache saved before #6716), the text is the bare one, byte
-    /// for byte - the pane's and the post's exact-string pins rest on it.
-    #[test]
-    fn the_named_finding_names_the_spot_the_cause_and_the_fix() {
-        let bare = Warning::ShankHit { at: 1, part: false, point: None, short_mm: 0.0 }.to_string();
-        assert_eq!(bare, "shank/holder at move 1 collides with the uncut stock");
-        let bare_part = Warning::ShankHit { at: 1, part: true, point: None, short_mm: 0.0 }.to_string();
-        assert_eq!(bare_part, "shank/holder at move 1 collides with the part or an island");
-        let named = Warning::ShankHit { at: 4, part: false, point: Some([1.0, 2.0, 3.0]), short_mm: 0.132 }.to_string();
-        assert!(named.contains("at X1.000 Y2.000 Z3.000"), "{named}");
-        assert!(named.contains("0.132 mm short of the standing stock"), "{named}");
-        assert!(named.contains("rough it below flute reach first, or use a tool with a longer flute"), "{named}");
-        let on_part = Warning::ShankHit { at: 4, part: true, point: Some([0.0, 0.0, 0.0]), short_mm: 2.5 }.to_string();
-        assert!(on_part.contains("part or an island"), "{on_part}");
-        assert!(on_part.contains("2.500 mm short of the part"), "{on_part}");
-        assert!(on_part.contains("use a tool with a longer flute, or cut less deep"), "{on_part}");
-    }
-}
+#[path = "warning_text_tests.rs"]
+mod tests;

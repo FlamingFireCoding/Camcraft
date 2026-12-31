@@ -95,35 +95,6 @@ mod tests {
         assert!(Warning::NoseInStock { at: 4, short_mm: 3.0, near: true }.blocks_post());
     }
 
-    /// #9847: a way up that cannot be read does not ask for a larger clearance
-    /// height, which does not help. It names what does.
-    #[test]
-    fn a_way_up_that_is_not_read_names_its_own_way_out() {
-        let read = |what, raise_clears| Warning::TiltedRetract { at: 7, what, tilt_deg: 120.0, raise_clears }.to_string();
-        let text = |what| read(what, false);
-        for what in [InTheWay::Part, InTheWay::Stock, InTheWay::Fixture] {
-            assert!(read(what, true).ends_with(": raise the clearance height, so that the tool goes further out along its axis first"), "{what:?}");
-            let no_way = ": a clearance height that is larger by the size of the work does not clear it, so end the operation at a smaller head angle, or turn the part with a table";
-            assert!(text(what).ends_with(no_way), "{what:?}");
-        }
-        assert_eq!(
-            text(InTheWay::NotJudged),
-            "the Z retract after move 7 goes straight up with the head still at 120.0 degrees, and it cannot be judged, because the \
-             tool, the part, the stock or a fixture cannot be read: check them, then generate again"
-        );
-        assert_eq!(
-            text(InTheWay::PoseNotRead),
-            "the Z retract after move 7 goes straight up while the head still leans, and it cannot be judged, because the machine \
-             does not say in full what its rotaries turn: load the machine again, or correct its machine file"
-        );
-        assert_eq!(
-            text(InTheWay::LineNotRead),
-            "the Z retract after move 7 goes straight up while the head still leans, and it cannot be judged, because this check does \
-             not read the line that the table of this machine turns about: give the operation a direction that the head reaches with the \
-             table at 0"
-        );
-    }
-
     /// #9727, #10179: a turn of the head, a nose in the stock and each way up of #9847 are findings of their own.
     #[test]
     fn a_head_turn_shares_no_line_with_a_way_up_or_a_nose_in_the_stock() {
