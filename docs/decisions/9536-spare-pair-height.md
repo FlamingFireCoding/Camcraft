@@ -1,55 +1,21 @@
-## #9536 - a higher spare pair inside the width of the vise does not stand the seat by its height
+## #9536 - A pair of parallels carries the part only where its own bars stand under it
 
-**Decided.** A pair carries the part only where the stock stands over its own
-bars. The set the part lies on (`on_top`) is the highest of the carrying
-pairs, in both seat judges:
+**Decided:** The seat reads a pair of parallels by its own two bars, where they stand: its place across the jaws, its own distance, and its turn. A pair with no stock over a bar is spare. Its height says nothing of the seat. The highest pair or block that carries gives the seat, as before.
 
-- The plain judge (`seat_check_vise.rs`) picks `on_top` with the new
-  `shims::highest_where`, and its carrying predicate is
-  `shims::lowest(&s.held, &[t], &plan, stock_on).is_some()` - the stock
-  stands over the feet of the pair, read at the faces of the stock itself.
-- The soft judge (`seat_check_soft.rs`) partitions the pairs by carrying
-  only: a pair that carries nothing goes to the `spare` list, wherever it
-  stands. The partition reads the pair at the faces of the soft jaws, the
-  same range the soft judge reads its own seat (`shims::lowest` at `jaws`),
-  so the two reads cannot disagree. Where soft jaws stand wider than the
-  stock a carrying pair can read as spare there; the soft pins stand the
-  soft jaws at the faces of the stock, where the two reads agree. The
-  off-floor chain now also covers the spares within the width
-  (`shims.iter().chain(spare.iter().filter(|t| !beyond(t, p, plan)))`), so a
-  spare that is off the floor of the vise is still judged and named.
+**Why:** Each pair in the vise counted as a carrier. Thus a higher spare pair beside the part gave a false hold, and `Seat fixture` then put the vise too low. The first repair read the pair at the faces of the jaws. That is not the place of the bars. A pair under a narrow part of the stock was taken for a spare one, and its wrong height was not said.
 
-A pair that carries nothing says nothing about the seat: its height does not
-enter `under`, the seat reads no "reaches ... under" finding for it, and
-`Seat fixture` does not move the vise or the pair for it. Every pair still
-feeds the loose and in-jaw reads, the findings, the sizes, the steps and the
-hang.
+**The choices:**
 
-**Why.** The pre-read of the issue named the cause: `shims::lowest` puts the
-two feet at the ends of the range it gets - not at the place of the bars - so
-a pair within the width was read as carrying the part anywhere, and the
-highest spare stood the seat. The carrying test reads each pair where the
-seat reads it: the feet follow the x place of the steel, and the across band
-is the faces of the stock, so a pair beside the stock carries nothing. The
-full opening of the vise is the wrong band there: it puts the feet of a
-centred pair outside the stock, and the pin
-`a_pair_wider_than_the_new_opening_is_made_to_fit` proved that reading turns
-a carrying pair into a spare. A pair within the width whose bars stand under
-the stock still carries, and a wrong height of it still gives the finding:
-the rows of the review probe and the room rows hold unchanged.
+- **One rule for each carrier.** `Shim::carries` (#9669, #9721) already decides for a block. A pair answers the same question now, and `shims::highest` did not change its filter. The centre rule of #9669 stays for the hold facts of a block. The rule for the pair is in `seat_check_bars.rs`.
+- **One bar is sufficient.** A part can lie on one bar and on the vise. Where stock is over one bar only, the pair carries.
+- **In doubt it carries.** A tilted pair has no bars in the plane of the vise, so it carries. A cut stock is known to one cell, so a bar within one cell of it carries. A carrier too many can give a hold. A carrier too few can hide one.
+- **A spare pair is still read.** Off the floor of the vise, in a jaw, across the jaws: these are said as before. `Seat fixture` moves the pair together with the vise. Only a pair past the end of the vise with no stock over it says nothing of its floor, as before.
+- **A pair that the seat moves is read where it goes too.** When the jaws do not touch the stock, they close, and the pair moves with them. The offered seat reads that place also. There is a finding in this case already, so this rule changes the offered seat only.
 
-**Dropped.** Refusing the seat when a higher spare stands within the width
-(name the unresolved seat): a correct seat with a higher spare beside it is
-a plain setup, the finding is false and not unknown, and the refusal would
-break the Seat fixture button on it. Rewriting `shims::lowest` to find the
-place of the bars itself: the band the caller gives is the band the judge
-means, and the carrying test already reads the feet of the pair; a change of
-`lowest` would move every caller at once. A height special case (a pair
-taller than the top of the stock says nothing): the carrying test is the
-direct reading, and a height comparison would still fail for a pair whose
-bars stand under a taller part.
+**Measured:** 4,000 random jobs, main against this change, with a judge that reads the printed sizes only and shares no code with the check. 143 false holds are gone, and each one is a right job. No job that main holds and that is wrong is posted. No pair that carries is taken for a spare one. 6 jobs are new holds: the part lies on nothing, and main posts them.
 
-**Cost to change later.** Small: the carrying predicate is one call in each
-judge. If a later reading wants a pair to carry only where the stock stands
-over both bars, or a window of heights, the predicate is the one line to
-change; the texts and the steps do not move.
+**Known, not changed:** A higher pair or block that stands under a raised part of the stock, with a gap over it, still gives the seat. The part lies on the lower pair, so the hold is false. Main has the same hold: 18 of the 4,000 jobs, on the two sides. In the four vises that were tried, no post came out after `Seat fixture`. It is #10406.
+
+**Dropped:** the faces of the soft jaws as the place of the bars; a second function `highest_where` beside `highest`; no seat at all while a higher spare pair is in the vise (the setup is right, and the refusal would be false).
+
+**Cost to change later:** low. The place of the bars is one function, and the seat asks it in one place.
