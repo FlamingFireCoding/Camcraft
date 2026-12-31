@@ -267,7 +267,7 @@ fn a_turn_that_is_not_judged_names_the_rates_to_state() {
         mount(&world, &mut h, &stating(RATES, mask));
         let found = first_turns(&world);
         let want = format!("cannot be judged: the machine states no rapid rate for {names}, so each order of the axes is read, and the turn has too many places to read: state it in the machine file");
-        assert!(matches!(found.as_slice(), [w] if w.contains(&want)), "stated {mask:03b}: {found:?}");
+        assert!(matches!(found.as_slice(), [w] if w.contains(&want) && !w.contains("other way round")), "stated {mask:03b}: {found:?}");
     }
     blocks(&world, "ftr-unread");
     mount(&world, &mut h, &stating(RATES, 7));
@@ -312,7 +312,9 @@ fn a_table_that_can_go_the_other_way_round_is_proven_on_both() {
     for (rollover, clear) in [(Some(false), true), (None, false), (Some(true), false)] {
         let (world, _) = bar_on(Some(&horizontal(rollover)), (60.0, 40.0, 120.0), 60.0, 1.0);
         let found = first_turns(&world);
-        let refused = matches!(found.as_slice(), [w] if w.contains("cannot be judged: the machine states no rapid rate for Z and A and B"));
+        // The step that the text names does not make the other way read.
+        let more = "state it in the machine file. With each rate stated the work is still not read on the other way round of table B, not the posted one (if the control always turns B the posted way, state rollover false and the travel for B in the machine file)";
+        let refused = matches!(found.as_slice(), [w] if w.contains("cannot be judged: the machine states no rapid rate for Z and A and B") && w.contains(more));
         assert!(if clear { found.is_empty() } else { refused }, "rollover {rollover:?}: {found:?}");
         if !clear {
             blocks(&world, "ftr-round");

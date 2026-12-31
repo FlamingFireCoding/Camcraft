@@ -30,6 +30,10 @@ so right jobs were refused. Now a proof is asked first (`FirstTurnProof`).
   state it in the machine file. That ends this refusal: with each rate stated
   the ways are lines, and no places are counted. The same words are used where a
   fixture is not judged for that reason.
+- With each rate stated the work is read on the posted way only, and a fixture on
+  each way round. Where a table can wrap, the refusal for the work says that, with
+  the words of #9841 (`rollover`), so that nobody takes the stated rates for a
+  check of both ways.
 
 **Why planes.** The stock before the first cut is a bar or a block, so planes
 are near to its skin. The proof needs the corners of the mesh only, no cells,

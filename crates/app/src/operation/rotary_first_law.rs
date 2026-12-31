@@ -28,7 +28,7 @@ use crate::verify::{self, FirstTurn, FirstTurnLaw, FirstTurnProof, TurnWay};
 
 use super::avoid::ScriptOf;
 use super::rotary_first_steel::{rounds, Fixtures, Struck};
-use super::rotary_first_words::{as_written, why_unread, Words};
+use super::rotary_first_words::{as_written, why_work_unread, Words};
 use super::rotary_turn_law::Named;
 use super::{first_traverse_posed, rotary_law, stock_top_law, OpParams};
 
@@ -263,7 +263,7 @@ fn problems(world: &World, t: &Turning) -> Vec<String> {
             return Ok(None);
         }
         let read = FirstTurnLaw::new(&ax, stock, part, &cutter, &law)?;
-        let hit = if out_of_reach { None } else { read.strikes(&turn, &each(&turn)).map_err(|why| why_unread(machine, &turn, why))? };
+        let hit = if out_of_reach { None } else { read.strikes(&turn, &each(&turn)).map_err(|why| why_work_unread(machine, &turn, why))? };
         Ok(Some(((read, proof), hit)))
     });
     let mut out = Vec::new();

@@ -186,3 +186,18 @@ fn a_fixture_with_too_many_places_names_the_rates_to_state() {
     }
     assert_eq!(why(&m), "plate: the turn has too many places to read");
 }
+
+/// #10108: the refusal of the work tells of the other way round only where a
+/// table can take it, and only where stating the rates is the step.
+#[test]
+fn the_other_way_round_is_told_only_where_a_table_can_take_it() {
+    use super::super::rotary_first_words::why_work_unread;
+    use crate::verify::Unread;
+    let (mut m, t) = (with([Some(true); 2]), turn([60.0, 180.0], false));
+    for (rollover, why, told) in [(None, Unread::TooManyPlaces, true), (Some(true), Unread::TooManyPlaces, true), (Some(false), Unread::TooManyPlaces, false), (None, Unread::NotKnown, false)] {
+        rotary_mut(&mut m, "B").rollover = rollover;
+        let said = why_work_unread(&m, &t, why);
+        assert_eq!(said.contains("still not read on the other way round of table B"), told, "{rollover:?}: {said}");
+        assert!(said.starts_with(&why_unread(&m, &t, why)), "{said}");
+    }
+}

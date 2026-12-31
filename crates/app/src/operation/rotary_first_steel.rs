@@ -59,7 +59,7 @@ pub(super) struct Struck {
 pub(super) struct Way {
     pub(super) turn: FirstTurn,
     /// The words for a way that is not the posted one.
-    other: Option<String>,
+    pub(super) other: Option<String>,
 }
 
 impl Fixtures {
