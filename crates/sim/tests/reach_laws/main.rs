@@ -8,6 +8,7 @@ mod edge_field;
 mod leaning_bar;
 mod edge_judge;
 mod leaning_holder;
+mod cycle_cut;
 mod engrave_in_stock;
 mod envelope_lateral_rapid;
 mod envelope_rapid_depth;
