@@ -122,6 +122,12 @@ mod contour_picked_air_level;
 // #9038: the Arc transition under carried stock that no entry dives into.
 #[path = "operations/contour_carried_arc.rs"]
 mod contour_carried_arc;
+// #9114: the entry rapids of a tilted frame read the stock's own top.
+#[path = "operations/contour_tilted_entry_stock.rs"]
+mod contour_tilted_entry_stock;
+// #9114: the way round of the blocker job, split out under the 400-line rule.
+#[path = "operations/contour_tilted_way_round.rs"]
+mod contour_tilted_way_round;
 // #9115: the axial drop to the Arc entry in stock over Top Z.
 #[path = "operations/contour_arc_thin_dive.rs"]
 mod contour_arc_thin_dive;

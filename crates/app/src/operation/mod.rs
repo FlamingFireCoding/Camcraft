@@ -75,7 +75,7 @@ pub use kinds::*;
 mod pick_adaptive; mod pick_tabs; // #7882
 mod pick_kinds;
 pub use pick_kinds::*;
-mod seed;
+mod seed; pub mod recipe;
 pub use seed::{free_name, free_name_avoiding, seed_condition, seed_face_plane, seed_for_tool, seed_params, seed_source};
 // #6888: the seed behind every Auto row, one home for the pages and MCP.
 mod auto_seed;
@@ -299,6 +299,7 @@ mod sketch_memo;
 pub use contour_sketch_pick::{SketchChainInfo, sketch_chain_infos_fresh, sketch_z_range_fresh};
 pub use sketch_memo::{display_heights, sketch_chain_info_builds, sketch_chain_infos, sketch_z_builds, sketch_z_fresh_reads};
 mod contour_sketch;
+mod contour_sketch_clear;
 mod contour_sketch_open;
 mod contour_chain_rows;
 pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_pick_sane};
@@ -425,7 +426,8 @@ pub use first_traverse_live::{cache_revision as display_revision, effective_warn
 pub use first_traverse_script_cache::script_digest_computes;
 mod first_traverse_posed;
 pub(crate) use first_traverse_posed::turns_work;
-mod first_traverse_table; mod tilted_retract; // #9847
+mod first_traverse_table; mod tilted_retract; pub(crate) use tilted_retract::reads_way_up; // #9847
+mod first_traverse_turning; // #9950
 mod first_traverse_head;
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;

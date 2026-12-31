@@ -304,6 +304,7 @@ fn stamp_full(
     super::stamp_9056::write(params, &mut h); // #9056: the shank and the holder on a leaning rapid over standing stock
     super::stamp_9769::write(params, &mut h); // #9769: leaning cuts keep standing stock above their swept flute volume
     super::stamp_10002::write(params, &mut h); // #10002: the cutter on a rapid after a leaning cut
+    super::stamp_10187::write(params, &mut h); // #10187: the first rapid from the clearance height down
     super::stamp_9729::write(params, &mut h); // #9729: a leaning rapid turn over 180 degrees in B on the short way round
     super::stamp_9395::write(params, &mut h); // #9395: the flutes on a leaning rapid through standing stock
     super::stamp_9852::write(world, tool_name, setup, params, &mut h); // #9852: the shank of a rotary operation in the true round of its stock, and over a flute shorter than its ball
@@ -337,6 +338,7 @@ fn stamp_full(
     super::stamp_8267::write(params, &mut h);
     super::stamp_9038::write(params, &mut h); // #9038: the arc of a later depth band in a lane that nothing opened
     super::stamp_9115::write(world, tool_name, params, &mut h); // #9115: the axial drop to the Arc entry in stock over Top Z
+    super::stamp_9114::write(params, &mut h); // #9114: the entry rapids of a tilted frame stop over the stock's own top
     super::stamp_8444::write(params, &mut h);
     super::stamp_8810::write(params, &mut h);
     super::stamp_9019::write(params, &mut h); // #9019: a rings bore starts above the stock over its mouth
@@ -351,6 +353,7 @@ fn stamp_full(
     super::stamp_8208::write(params, &mut h); // #8208: the chord's own middle
     super::stamp_8416::write(params, &mut h); // #8416: 3D Finish Ramp diagonal link exact clearance
     super::contour_sketch_pick::stamp_authored_direction(world, src, params, &mut h);
+    super::contour_sketch_clear::stamp(world, src, params, &mut h); // #10214: a contour beside a closed chain
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
