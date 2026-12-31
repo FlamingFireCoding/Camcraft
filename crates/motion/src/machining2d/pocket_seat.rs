@@ -47,7 +47,8 @@ pub fn pocket_started_picked_on(
 
 /// The 2D Pocket with the user's start and exit points (#3325,
 /// `offset_picks`): the plain rings, the rings round "Do not touch" parts
-/// when `avoid` is given, with the carried-stock `holes`. No pick is
+/// when `avoid` is given, with the carried-stock `holes`. The emitter
+/// holds the picks to the posted path (`offset_picks::held`). No pick is
 /// [`pocket_started_on`], byte for byte.
 ///
 /// # Errors
@@ -63,13 +64,12 @@ pub fn pocket_picked_on(
     seam: &LevelSeam,
 ) -> Result<Toolpath, GenError> {
     let mut path = match avoid {
-        Some(spec) => super::pocket_avoid::pocket_avoid_seated_on(region, p, holes, spec, relief, side, seam)?,
+        Some(spec) => pocket_avoid_seated_on(region, p, holes, spec, relief, side, seam)?,
         None => pocket_seated_on(region, p, holes, relief, side, seam)?,
     };
     if seam.is_empty() {
         return Ok(path);
     }
-    super::offset_picks::held(&path, p, seam).map_err(|e| e.with_ghost(&path))?;
     if seam.z_unread {
         path.notes.push(POCKET_PICK_Z_UNREAD.to_owned());
     }
@@ -88,6 +88,41 @@ pub(super) fn pocket_seated_on(
     seam: &LevelSeam,
 ) -> Result<Toolpath, GenError> {
     pocket_seated_picked(region, p, holes, relief, side, seam, None)
+}
+
+/// [`pocket_seated_on`] round the "Do not touch" parts of `avoid`.
+pub(super) fn pocket_avoid_seated_on(
+    region: &Region,
+    p: &PocketParams,
+    holes: &[PreHole],
+    avoid: &AvoidSpec,
+    relief: &CornerRelief,
+    side: &StartSide,
+    seam: &LevelSeam,
+) -> Result<Toolpath, GenError> {
+    if avoid.is_empty() {
+        return pocket_seated_on(region, p, holes, relief, side, seam);
+    }
+    p.validate()?;
+    relief.validate()?;
+    if region.is_empty() {
+        return Err(GenError::Empty("empty pocket region".into()));
+    }
+    let off = p.tool_diameter * 0.5 + p.stock_to_leave;
+    let base_center = non_sliver_center(region, off)?;
+    if base_center.is_empty() {
+        return Err(GenError::Invalid("pocket is narrower than the tool".into()));
+    }
+    let relief_plan = plan_corner_reliefs(region, &base_center, off, relief)?;
+    super::pocket_avoid::pocket_avoid_over(
+        &base_center,
+        p,
+        super::pocket_plan::narrow_piece_notes(region, off)?,
+        false,
+        &relief_plan.reliefs,
+        avoid,
+        super::pocket_avoid::AvoidSource::Plain { region, side, holes, seam: *seam },
+    )
 }
 
 fn pocket_seated_picked(

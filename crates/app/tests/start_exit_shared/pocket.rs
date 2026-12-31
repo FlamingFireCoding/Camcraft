@@ -283,3 +283,81 @@ fn pocket_picks_ride_edit_operation_and_undo_restores_them() {
         .unwrap_or_default();
     assert!(doc.contains("2D Pocket"), "the schema names the pocket kind: {doc}");
 }
+
+/// The held law on the exit, on both plans: without it the operation ends
+/// 50 mm from the point that the job states, and says nothing.
+#[test]
+fn pocket_refuses_a_far_exit_by_name() {
+    let world = block_world();
+    for op in [pocket(None, Some((60.0, 60.0))), pocket_rings(None, Some((60.0, 60.0)))] {
+        let e = camcraft_app::operation::generate(&world, &op, "").err().map(|e| format!("{e:?}"));
+        assert!(
+            e.as_deref().is_some_and(|m| m.contains("exit point (60.000, 60.000)") && m.contains("the last pass of the 2D Pocket ends at")),
+            "{e:?}"
+        );
+    }
+}
+
+/// A zigzag plan closes with the rings of the area's boundary: its last
+/// pass is a ring, and it runs on to its point nearest the exit pick.
+#[test]
+fn a_zigzag_pocket_ends_at_the_exit_pick() {
+    let world = block_world();
+    let generate = |op| camcraft_app::operation::generate(&world, &op, "").map(|(t, _)| t);
+    let auto = generate(pocket(None, None)).expect("the automatic pocket");
+    let end = level_ends(&auto).last().map(|l| l.2).expect("a level");
+    // The fixture is point-symmetric: the opposite of the end is on the
+    // same ring.
+    let t = generate(pocket(None, Some((-end.x, -end.y)))).expect("the picked exit");
+    let got = level_ends(&t).last().map(|l| l.2).expect("a level");
+    assert!(near(got, -end.x, -end.y), "the cut ends at the exit pick: {got:?}, automatic {end:?}");
+}
+
+#[test]
+fn a_pocket_pick_with_a_z_says_that_the_z_is_not_read() {
+    let world = block_world();
+    let generate = |op| camcraft_app::operation::generate(&world, &op, "").map(|(t, _)| t).expect("the pocket");
+    let from = level_ends(&generate(pocket_rings(None, None))).first().map(|l| l.1).expect("a level");
+    let mut op = pocket_rings(Some((from.x, from.y)), None);
+    let said = |t: &camcraft_app::cl::Toolpath| t.notes.iter().filter(|n| *n == camcraft_app::machining2d::POCKET_PICK_Z_UNREAD).count();
+    assert_eq!(said(&generate(op.clone())), 0, "a pick without a Z has nothing to say");
+    if let OpParams::Pocket { picks, .. } = &mut op.params {
+        picks.start[0].z = Some(5.0);
+    }
+    assert_eq!(said(&generate(op)), 1, "a Z that is not read is said one time");
+}
+
+/// Each entry, on both plans: the pocket descends within the reach of the
+/// start pick (1.5 tool diameters), or it is refused by the pick's name.
+#[test]
+fn every_entry_descends_by_the_pick_or_is_refused_by_name() {
+    use camcraft_app::machining3d::Entry3D;
+    let world = block_world();
+    let mut held = 0;
+    for base in [pocket(None, None), pocket_rings(None, None)] {
+        for kind in [Entry3D::Plunge, Entry3D::Helix, Entry3D::Ramp, Entry3D::Arc] {
+            let with = |at: Pick| {
+                let mut op = base.clone();
+                if let OpParams::Pocket { entry, picks, .. } = &mut op.params {
+                    *entry = kind;
+                    picks.start = at.map(|(x, y)| camcraft_app::path_picks::PathPick::xy(Point2::new(x, y))).into_iter().collect();
+                }
+                camcraft_app::operation::generate(&world, &op, "").map(|(t, _)| t)
+            };
+            let Ok(auto) = with(None) else { continue };
+            let (_, from, _) = *level_ends(&auto).first().expect("a level");
+            match with(Some((-from.x, -from.y))) {
+                Ok(t) => {
+                    held += 1;
+                    // The entry rule's motion begins with the first feed: a
+                    // ramp starts above the stock and runs along the ring.
+                    let down = t.moves.iter().find(|m| m.feed.is_some()).expect("a descent");
+                    let gap = (down.from.x + from.x).hypot(down.from.y + from.y);
+                    assert!(gap <= 9.0 + 1e-6, "{kind:?}: the descent begins {gap:.3} mm from the pick");
+                }
+                Err(e) => assert!(format!("{e:?}").contains("start point ("), "{kind:?}: {e:?}"),
+            }
+        }
+    }
+    assert!(held >= 4, "most entries hold the pick: {held}");
+}

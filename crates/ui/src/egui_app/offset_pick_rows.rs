@@ -23,12 +23,13 @@ pub(super) fn offset_groups(ui: &mut Ui, u: Unit, params: &mut OpParams) {
         return;
     }
     // #3325: the 2D Pocket seats its first and last rings like the
-    // 2D Offset's; the row help says its own refusals.
+    // 2D Offset's, and a zigzag's row at its nearer end; the row help
+    // says its own refusals.
     if let OpParams::Pocket { picks, .. } = params {
-        let help = Some("click the part or the stock in the viewport, on or beside the ring");
+        let help = Some("click the part or the stock in the viewport, on or beside the ring or the end of the row");
         let s = start(
-            "each level's first ring starts where the planner seats it",
-            "each level's first ring starts and descends nearest this point; a point far from it is refused by name, and a pick is refused with Rest machining on or on a tilt",
+            "each level's first ring or row starts where the planner seats it",
+            "each level's first ring starts and descends nearest this point, a zigzag's first row at its nearer end; a point far from it is refused by name, and a pick is refused with Rest machining on, with Pre-drilled entry on or on a tilt",
             help,
         );
         let e = exit(

@@ -121,15 +121,11 @@ fn chamfer_edit_takes_picks_and_undo_restores_them() {
 #[test]
 fn a_pick_on_a_kind_that_does_not_take_it_names_the_kind_and_the_reason() {
     let mut s = job();
-    // #3325: the Trace, the Circular and the 2D Pocket take their picks
-    // now (`trace.rs`, `circular.rs`, `pocket.rs`). Every kind still owed
-    // (Slot Undercut, V-Carve, Laser Profile, the multi-axis and the
-    // rotary kinds) needs a source or a special tool that the harness does
-    // not build, so no member is left to name. The slice that lands one of
-    // those kinds extends this list again.
-    let owed: [(&str, &str); 0] = [];
-    for (kind, label) in owed {
-        let (err, r) = call(&mut s, "add_operation", json!({ "kind": kind, "tool": "EM-1000-4FL", "name": "Op" }));
+    // #3325: the last 2D ring kind, the 2D Pocket, takes its picks now
+    // (`pocket.rs`); these kinds are still owed.
+    assert!(!call(&mut s, "add_tool", json!({ "catalog": "BN-0600" })).0);
+    for (kind, label) in [("Swarf", "Swarf"), ("Rotary Parallel", "Rotary Parallel")] {
+        let (err, r) = call(&mut s, "add_operation", json!({ "kind": kind, "tool": "BN-0600", "name": "Op" }));
         assert!(!err, "{kind}: {r}");
         for (role, what) in [("start", "start point"), ("exit", "exit point")] {
             let patch = json!({ "name": "Op", "params": { "picks": { role: [[35.0, 0.0]] } } });

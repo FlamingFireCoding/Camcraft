@@ -6,8 +6,9 @@ The picks seat the first and the last ring of each level: the first pass of
 every level starts at its point nearest the start pick, and the last pass
 ends at its point nearest the exit pick. Under a zigzag plan (the seeded
 Auto strategy resolves to Zigzag on a non-circular boundary, or Zigzag is
-stated) the first and last passes are open rows: the seat flips such a row
-to its nearer end, the 3D Pocket's law. The X and Y of a pick are read; the
+stated) the first pass is an open row: the seat flips it to its nearer end,
+the 3D Pocket's law. The plan closes with the rings of the area's boundary,
+so its last pass is a ring, and the exit seats on it as on a ring plan. The X and Y of a pick are read; the
 Z is not (each level descends at the pick), and the path says so in one note
 (`POCKET_PICK_Z_UNREAD`).
 
@@ -28,14 +29,14 @@ Z is not (each level descends at the pick), and the path says so in one note
   passes the strategy it emits under, `pocket_avoid.rs` the level's actual
   strategy - and `seat_level` runs with it, the same law the 3D Pocket's
   `seat_plan` uses (`matches!(Zigzag | Auto)`). Under a zigzag plan the
-  "closes no ring" refusals do not fire: an open first or last pass flips
+  "closes no ring" refusals do not fire: an open first pass flips
   to its nearer end, and the reach law still refuses a pick farther than
   1.5 diameters from it. The ring plan's refusal texts stay word for word,
   so the merged 2D Offset pins stand; the zigzag reach refusal mirrors the
   3D Pocket's ("... or at an end of its first zigzag rows"). The exit
-  reach text names "the last pass", not "the last ring": a zigzag's last
-  pass is an open row, so the rework of 2026-12-31 moved it, and the 2D
-  Offset's exit pin moved with it; the text stays true for the ring plan.
+  reach text names "the last pass", not "the last ring", since the rework
+  of 2026-12-31, and the 2D Offset's exit pin moved with it; the text is
+  true for each plan.
   The recorded
   consequence of a flip: the flipped first row cuts in the opposite
   direction, so under a start pick that one row runs against the
@@ -60,13 +61,9 @@ Z is not (each level descends at the pick), and the path says so in one note
   the same rows as the 2D Offset (`offset_pick_rows.rs`), with the Pocket's
   limits in the row help.
 - The two tests that list the kinds that do not take a pick yet
-  (`start_exit_shared.rs`, `start_exit_tests.rs`) stand empty: the 2D Pocket
-  was the last kind in those lists that a test can name. Every kind still
-  owed (Slot Undercut, V-Carve, Laser Profile, the multi-axis and the
-  rotary kinds) needs a source or a special tool that the harness does not
-  build, so no sentinel exists. The slice that lands one of those kinds
-  extends the lists again. Two pins move with the change, because the
-  registry really changed: the region arm of
+  (`start_exit_shared.rs`, `start_exit_tests.rs`) name other owed kinds now
+  (round 3 below). Two pins move with the change, because the registry
+  really changed: the region arm of
   `every_kind_has_one_pick_capability...` names the 2D Pocket, and the
   schema pin of `start_exit_shared/pocket3d.rs` names the new region list
   ("2D Pocket, 2D Offset, Circular, 3D Pocket").
@@ -106,11 +103,6 @@ Offset plan: no Offset behaviour changes and its pins are untouched.
   pre-read of 2026-12-31 named the project-file path the door does not
   cover, so the rework adopts it - `pocket_tilt_refusal` in the generator,
   the second check as `holes_in_pick_order` is.
-- A sentinel kind for the emptied not-taken tests: dropped after a hunt
-  through the registry. No kind in `PICK_OWED` can be created in the test
-  harnesses (each needs a source or a special tool), so an emptied list with
-  a comment is the honest state; no assertion is weakened, the loop simply
-  has no member left.
 - A UI pin for the taken Pocket rows: deferred at first (the taken rows of
   the other region kinds carried no UI pin either); the rework of
   2026-12-31 adds it. The pre-read named the gap the deferral left: the
@@ -122,12 +114,12 @@ Offset plan: no Offset behaviour changes and its pins are untouched.
 
 **Cost to change later.** The `kind` field is additive; a third kind that
 seats rings sets its own name and nothing else moves. The refusal texts are
-one line each. If a future slice lands a pick-taking owed kind, the two
-emptied lists take their member back.
+one line each. A slice that lands an owed kind takes its name out of the two
+not-taken tests.
 
 ## Rework round 2 - the pre-read of 2026-12-31 (the ORDER for #10330)
 
-Two points of the tank-agy pre-read were checked against the code; the
+Two points of a reviewer's pre-read were checked against the code; the
 verdicts and the repairs follow.
 
 - **Point 1 - Pre-drilled entry with a pick: true.** `predrilled::reseat`
@@ -140,25 +132,68 @@ verdicts and the repairs follow.
   the command door arm and at the generator's second check. Pinned by
   `pocket_refuses_a_pick_with_predrilled_by_name`. The #1449 machinery
   itself is untouched.
-- **Point 2 - the arc_meet bypass: not reachable as described.** The cited
-  `substituted_dive` and `dive_link` do not exist in the codebase;
-  `dive_point` is a historical comment and `dive_room` certifies the helix
-  orbit. The only far-start plunge route was the predrilled hijack, which
-  point 1's refusal closes. The latent weakness was real: `held`
-  consulted `arc_meet` for any entry although the arc meet is the Arc
-  entry's ladder. `held` now reads the arc meet only when the operation's
-  entry is the Arc entry (`Entry3D::Arc` - the descent's arc ladder, the
-  same field the failing shipped pin `outside_arc_joins_the_outer_ring_at_the_start_pick`
-  uses); under any other entry a start farther than the reach is refused.
-  Pinned by `a_far_entry_is_refused_unless_the_entry_is_the_arc_entry` (a
-  synthetic plunge-lead-arc path). The first cut of the repair gated the
-  rescue on `links.approach.arc_xy`; the shipped pin showed the ladder
-  fires from `entry`, and the guard moved to that field in the same push.
+- **Point 2 - the arc_meet bypass: true.** Round 2 judged it "not reachable
+  as described" and said that `substituted_dive` and `dive_link` do not
+  exist. Both statements were wrong. `substituted_dive`, `dive_link`,
+  `dive_point` and `dive_room` are live code in `descent_dive.rs`. An Arc
+  entry whose lead has no room becomes `Descent::Sub`: an axial dive into
+  the stock (`substituted_dive`), then a flat link to the pass start
+  (`dive_link`). On a fitted ring the ring's first arc follows. Those are
+  the moves of an air entry too, so the guard of round 2
+  (`p.entry == Entry3D::Arc`) still accepted a dive 11.115 mm from a pick
+  whose limit is 9.000 mm. Round 3 replaces it.
 - **The 400-line split.** `pick_kinds.rs` stood over 400 lines on main and
   grew with the round-1 rework. The by-name refusal texts and the hole
   order move to `pick_refusals.rs`; `pick_kinds.rs` returns under 400. The
   split is mechanical: the same texts, the callers rewired, no behaviour
   change.
-- **Out of this push** (reported, not fixed here): the zigzag refusal's
-  advice wording under Zigzag, the MCP tools description wording, and
-  `take()` writing a rest pick without a refusal until Generate.
+- **Out of that push**, repaired in round 3: the zigzag refusal's advice
+  wording, the MCP tools wording, and `take()` writing a pick beside Rest
+  machining.
+
+## Rework round 3 - the safety-floor review of 2026-12-31
+
+**Decided.**
+
+- **An air entry is on a record, never inferred.** The one entry that may
+  begin farther than the reach from the start pick is the air entry of a
+  start-side pass (`Descent::Air`): it goes down off the stock box, and its
+  arc meets the ring at the pick. `air_entry::push`, the one place that
+  posts it, now writes `AirMeet` (level, plunge, join) into the level's
+  `AirRoom`. `offset_picks::held` excuses a level only when the plunge that
+  reaches it is on that record and the recorded join is within the reach.
+  `arc_meet`, which read the entry out of the moves, is gone. A vertical arc,
+  a flat arc inside the area and each stand-in are measured where they
+  begin. The 2D Offset uses the same check.
+- **The check runs in the two emitters** (`pocket_emit`, `pocket_avoid`),
+  where the record is, not in the two entry points after them. The order of
+  the refusals is unchanged.
+- **The class.** Each other reader of the pick path was checked: `entry_of`
+  reads positions (where the descent that reaches a plane begins and lands),
+  not a kind of entry; the 3D Pocket gets its dive from the descent code
+  (`LevelSeam::descent`); the 2D Adaptive refuses in its planner. No other
+  place on this path infers an entry from moves.
+- **No pick beside Rest machining or Pre-drilled entry in the viewport.** A
+  click writes nothing and says which setting to clear; no mark draws.
+- **The not-taken tests have members again** (Swarf and Rotary Parallel at
+  the command door, Rotary Parallel on the page). Round 1
+  had left both lists empty, so the tests asserted nothing.
+- **A seam without a kind** reads "operation" in a refusal.
+- **Measured.** 1,200 random 2D Pockets (part walls, two islands, blind
+  pockets, a "Do not touch" tower, open edges; each entry, plan and pass
+  start): with no pick, each result is byte for byte that of main; of 3,600
+  picked variants no held pick sat farther than the reach. One job that is
+  held with no pick posts with an exit pick: the fitted arcs of its wall
+  ring cut 0.0099 mm into the wall (main does that too, and holds it), and
+  the longer picked ring keeps chords there, which clear the wall.
+- **Files over 400 lines.** The inline tests of `pocket_emit.rs` and
+  `start_exit_pick.rs` move to sibling files, and `pocket_avoid_seated_on`
+  moves beside `pocket_seated_on`. No text of them changes.
+
+**Considered and dropped.**
+
+- To test the plunge against the stock box in `held`: dropped. It is true
+  today, but it is a second reading of the moves, and it needs the resolved
+  start side of each level again.
+- A new field on `Toolpath` for the record: dropped. The record is needed
+  only until the check, and the path type is shared by every kind.
