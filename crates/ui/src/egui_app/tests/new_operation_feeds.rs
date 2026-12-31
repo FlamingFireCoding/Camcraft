@@ -195,6 +195,19 @@ fn a_plunge_feed_that_the_post_waits_for_is_not_hidden() {
     }
 }
 
+/// A suggestion has no plunge feed and would write over the typed feed: the page does not offer it where the plunge
+/// feed alone is missing. A row of the tool frees the operation still.
+#[test]
+fn no_suggestion_where_the_plunge_feed_alone_is_missing() {
+    let mut st = document();
+    mcp(&mut st, "edit_tool", json!({ "name": "MILL", "patch": { "feed": 5.0 } }));
+    mcp(&mut st, "edit_operation", json!({ "name": "P", "params": { "feed": 7.0 } }));
+    let h = page(st);
+    assert!(h.query_by_label_contains("type the plunge feed of the operation").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Use suggestion").is_none());
+    assert!(h.query_by_role_and_label(Role::Button, "Save in the tool").is_some());
+}
+
 /// Issues says of an operation with its path that the post waits for a feed, because the tool is so slow.
 #[test]
 fn the_window_says_that_the_tool_is_too_slow() {
