@@ -1,25 +1,43 @@
 ## #10167 - A thread's wall and mouth are its own by their place in the hole, not by their shape
 
 - **What was decided:**
-  - `thread_wall::wall_facets` finds the wall of each valid `ThreadBore`, through and blind, in the mesh.
-    - In the span of the thread (between its bottom and its entry) each wall facet on the band of the bore is its own, also with a draft.
-    - Past an end of the span a wall facet is its own only while it goes on from the wall in the span: over shared edges, and each corner within `CHORD_CREDIT` of the radius of that wall or of its line of draft. The line counts only when the whole wall in the span lies on it.
-    - A wall that starts at the entry or ends at the exit seeds nothing.
-  - A mouth face over the declared entry is the bore's when it touches a wall that the bore was granted. A steep face there (under 27 degrees from the axis, `MOUTH_NZ`) counts only when it is not higher than the thread is deep: an edge break, not a cone.
+  - `thread_wall::wall_facets` finds the wall of each valid `ThreadBore`, through and blind, in the mesh. A grant has heights (`Grant`): a facet that stands across an end of the span keeps the grant for its part in the span.
+    - In the span of the thread (between its bottom and its entry) each wall facet on the band of the bore that is joined to the wall is its own, also with a draft. This is the grant of `main`, and no split of the mesh takes it away.
+    - Past an end of the span the wall is read as one profile: the mean radius of each ring of corners, over the height (`goes_on_to`).
+      - An edge of the wall at the declared end (within `WALL_BAND`, 0.1 mm of height) is the end of the hole. An edge counts when it moves the wall by more than `CHORD_CREDIT` over the shorter of its two lines.
+      - How far a ring can stand off a line is measured: four times the error of its mean, from the scatter of its corners. A record that stands off the centre gives the radius one wave for each turn, and that wave is no scatter. A ring under eight corners says nothing about its scatter and gets `CHORD_CREDIT`.
+      - With no edge there, the same metal goes on past the end, over later edges too, up to a line that is steeper than 1 degree (`DRAFT`). The line that crosses the end can be steeper when it is half of the wall in the span.
+    - A second body that reaches a little over a declared end proves nothing: a wall starts only from a facet in the span, or from one that covers half of it (#10101).
+  - A mouth face over the declared entry is the bore's when it touches a wall that the bore was granted. A steep face there (under 27 degrees from the axis, `MOUTH_NZ`) counts only in two cases:
+    - It is not higher than the thread is deep: an edge break, not a cone.
+    - It is the foot of a round (`opens`): the surface gets flatter than that limit before it is two thread depths wide, and up to there each corner is on one circle that is tangent to the wall, to 0.02 mm (`ROUND_TOL`). The first ring of a fine round is so steep that it reads as a wall. It is judged in the same way.
   - `SolidIndex::hits_lo` (`wall_other`) reads no vertical wall. Blind bores follow the same map as through bores, so a blind record beside a through one excuses no wall under its floor (#10247, the row with one floor).
   - `ThreadBore::wall_on` refuses a vertical wall over `top`, and `at_top` mirrors `at_exit`: the corners on the circle stay at or under `top + WALL_BAND`.
   - `thread_rims::note_thread_break_through_gouges` names the break-through only when the part of the cutter under `floor_z` hits a facet at or under it. It gathers the facets near a hole one time for each hole.
   - `stamp_10167` salts each internal Thread, so a saved result is judged again one time.
 - **Why:**
-  - The first form of this change refused each wall facet with more than 0.01 mm between its corner radii as a seed. A hole with 0.015 mm of draft, drawn in one ring, then had no wall, and its thread was refused. In the span the metal is the thread's own, with a draft or without one.
-  - `CHORD_CREDIT` (0.01 mm) is a chosen tolerance and no limit for a draft. It is the tolerance of the simulation verdict, and here it says how near a facet past the span stands to the line of the wall in the span.
-  - One line for the whole wall, and not one for each facet: a cone at the end of the hole that begins inside the span would carry its own line, and the grant, past the exit.
-  - Each corner is compared with the wall in the span and not with the facet before it. A slow cone in many rings would creep away from one facet to the next.
+  - Three forms of this change refused the hole itself. Each asked one facet a question about its shape: the difference between its corner radii, its share of the span, its distance from one line. The mesh decides what one facet is, so each form had a mesh that broke it. Heights and the profile of the whole wall do not change with the split.
+  - This covers a wall of two and more lines and a parting line in the middle, because an edge matters only at the declared end. It covers a rounded mesh, because the mean of a ring takes out the rounding of its corners, and a ring of few corners gets more tolerance.
+  - The edge at the end is what tells the two apart. A cone that starts at the entry, and a wider wall over a cone that ends there, begin a new feature at the height that the record names. A record with a low entry names a height in the middle of a line.
+  - The same rule closes the case of #10360: the line of many thin rings is the line of the cone, and the straight wall after it is an edge.
+  - `DRAFT` is a chosen limit. No source gives it. Without it a cone that starts just over a low entry would carry the grant into a wider wall. Such a cone and a steep draft have the same geometry, so the steeper one is refused.
+  - `CHORD_CREDIT` (0.01 mm) is a chosen tolerance. It is the tolerance of the simulation verdict.
   - The mouth face of a hole whose entry is declared too low stands over `top`, as the underside of a plate over a gap does. Only the contact with the granted wall tells the two apart.
   - `MOUTH_NZ` is a chosen limit. Of the cones that #10288 measured, the crests stand in the one of 20 degrees and leave the one of 30.
+  - `ROUND_TOL` is a chosen limit: two times `CHORD_CREDIT`, for a mesh with two decimals.
 - **Considered and dropped:**
-  - Only the removal of the seed limit for a cone: a drafted hole with a low entry, or in rings past the end of the span, is then still refused.
+  - The mean lean of the mouth as the sign of a round: a cone of 9 to 25 degrees in one ring under a chamfer leans as a round does.
+  - The place of the corner of two lines as a part of the edge test: it changed no result of 13,600 generated walls.
+  - Each facet that overlaps the span as a start: a second body that reaches 0.2 mm over the exit then gets the grant.
+  - One line of draft for the whole wall, or a line for each facet: a wall of two lines is refused, or a cone carries its own line past the exit.
   - A radius limit for each pair of neighbours: a finely divided slow cone drifts past it.
   - A choice of the break-through text by `entry_z` alone: a cut that goes under `floor_z` can still hit steel only over the entry.
-- **What stays open:** a cone in one ring over the entry or under the exit (#10288), and a blind record whose floor is under the exit of a through record at the same place (#10247).
+- **What stays open:**
+  - A cone and a chamfer whose corners are on one such circle (15 degrees, 1.2 mm high, under 45 degrees) are the same mesh as a round in two rings. They post, as on `main`.
+  - A lead-in cone over a low entry of 15 to 26 degrees from the axis is refused. That is the intent of `MOUTH_NZ`: the crests can stand in such a cone. `main` posts it.
+  - In a mesh rounded to 0.01 mm, an edge of the hole's own wall 0.17 to 1.1 mm from a declared end can still be read as an edge at the end (5 of 13,600 generated walls). It is refused, and `main` posts it.
+  - A wall that a cross bore cuts into loose pieces: a piece that touches no other wall facet and does not prove itself in the span gets no grant.
+  - An edge of the hole's own wall within 0.1 mm of a declared low entry is read as the end of the hole, and a line steeper than 1 degree over a low entry as a cone. Both are refused, and an entry at the mouth posts.
+  - A cone under 1 degree that crosses a declared end is read as a draft, also when a wider wall follows it.
+  - A cone in one ring over the entry or under the exit (#10288), and a blind record whose floor is under the exit of a through record at the same place (#10247).
 - **Cost to change later:** local to `sim::verify` (`thread_wall`, `thread_bore`, `solid_index`) and `app::operation` (`thread_rims`, `stamp_10167`). A change of the grant needs a new stamp salt.

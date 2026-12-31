@@ -94,6 +94,62 @@ fn an_entry_declared_under_the_mouth_posts() {
     }
 }
 
+/// Review of `ab4b124e50`: the split of the wall under, and over, the middle of the span.
+#[test]
+fn a_draft_over_a_straight_part_posts_with_a_low_entry() {
+    for (draft, z) in [(0.01, 10.0), (0.05, 10.0), (0.05, 14.0), (0.05, 6.0)] {
+        for entry in [19.85, 18.0] {
+            posts(&[(R + draft, MOUTH), (R, z), (R, 0.0)], entry, &format!("draft {draft} over {z}"));
+        }
+    }
+}
+
+#[test]
+fn a_draft_both_ways_from_a_parting_line_posts_with_a_low_entry() {
+    for draft in [0.03, 0.09] {
+        posts(&[(R + draft, MOUTH), (R, 10.0), (R + draft, 0.0)], 18.0, "narrow in the middle");
+        posts(&[(R, MOUTH), (R + draft, 10.0), (R, 0.0)], 18.0, "wide in the middle");
+    }
+}
+
+/// Second review of `ab4b124e50`: the lower part is drafted and goes on under the
+/// floor of the record. Each way out of the text posts, and so does the default.
+#[test]
+fn a_draft_that_crosses_the_exit_posts_with_each_break_through() {
+    let profile = [(R, MOUTH), (R, 12.5), (R + 0.02, 0.0)];
+    for (through, out) in [(true, None), (true, Some(0.0)), (false, None)] {
+        for flute in [0.5, 1.0] {
+            let gate = run_holes(Mesh::from_facets(block(&profile)), MOUTH, (MOUTH, 0.0), vec![hole(MOUTH, 6.0, through)], (mill(flute), 0.5), out, None);
+            assert_eq!(gate, Vec::<String>::new(), "through {through}, break-through {out:?}, flute {flute}");
+        }
+    }
+}
+
+/// Second review of `ab4b124e50`: a round at the mouth, with the record that `detect_holes` makes.
+#[test]
+fn a_round_at_the_mouth_posts() {
+    for (rho, n) in [(1.0, 4), (1.5, 5)] {
+        let mut profile: Vec<(f64, f64)> = (0..=n).rev().map(|k| {
+            let a = std::f64::consts::FRAC_PI_2 * k as f64 / n as f64;
+            (R + rho * (1.0 - a.cos()), MOUTH - rho * (1.0 - a.sin()))
+        }).collect();
+        profile.push((R, 0.0));
+        let gate = job(&profile, vec![hole(MOUTH - rho, 0.0, true)], 0.5);
+        assert_eq!(gate, Vec::<String>::new(), "round {rho} in {n} rings");
+    }
+}
+
+/// #10360: a cone in the span that ends exactly at the entry, then a wider wall.
+#[test]
+fn a_wider_wall_over_a_cone_that_ends_at_the_entry_does_not_post() {
+    for n in [1, 5, 20] {
+        let mut profile = vec![(R + 0.05, MOUTH)];
+        profile.extend((0..=n).map(|k| (R + 0.05 * (1.0 - k as f64 / n as f64), 12.0 - 4.0 * k as f64 / n as f64)));
+        profile.push((R, 0.0));
+        assert!(!job(&profile, vec![hole(12.0, 0.0, true)], 2.5).is_empty(), "{n} rings");
+    }
+}
+
 #[test]
 fn an_edge_break_at_the_mouth_posts() {
     posts(&[(R + 0.09, MOUTH), (R, 19.84), (R, 0.0)], 19.84, "edge break 0.09 x 0.16");

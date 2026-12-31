@@ -9,22 +9,22 @@ use super::*;
 use crate::verify::thread_opening::wall::wall_facets;
 
 /// Ordinary M3 x 0.5: the 60 degree thread is 0.5413 P deep (ISO 724).
-const R: f64 = 1.25;
+pub(super) const R: f64 = 1.25;
 const CREST: f64 = R + 0.5413 * 0.5;
 const EDGE: f64 = 0.9;
-const MOUTH: f64 = 20.0;
+pub(super) const MOUTH: f64 = 20.0;
 
-fn m3(top: f64, exit: Option<f64>, floor: Option<f64>) -> ThreadBore {
+pub(super) fn m3(top: f64, exit: Option<f64>, floor: Option<f64>) -> ThreadBore {
     ThreadBore { xy: Point2::new(0.0, 0.0), minor: R, major: CREST, top, exit, opening_floor: floor, wall: None, insert: None }
 }
 
 /// The record of one hole, through to 0 and blind to `floor`.
-fn both_kinds(top: f64, floor: f64) -> [ThreadBore; 2] {
+pub(super) fn both_kinds(top: f64, floor: f64) -> [ThreadBore; 2] {
     [m3(top, Some(0.0), None), m3(top, None, Some(floor))]
 }
 
 /// A round body with a hole down `profile` ((r, z), from the mouth to the exit).
-fn body(profile: &[(f64, f64)]) -> Vec<Triangle> {
+pub(super) fn body(profile: &[(f64, f64)]) -> Vec<Triangle> {
     let mut p = Plate(Vec::new());
     let ((r0, z0), (r1, z1)) = (profile[0], profile[profile.len() - 1]);
     p.band((r0, z0), (6.0, z0), |_| UP);
@@ -39,7 +39,7 @@ fn body(profile: &[(f64, f64)]) -> Vec<Triangle> {
 }
 
 /// One wall from `(r0, z0)` to `(r1, z1)` in `rings` rings.
-fn rings((r0, z0): (f64, f64), (r1, z1): (f64, f64), rings: usize) -> Vec<(f64, f64)> {
+pub(super) fn rings((r0, z0): (f64, f64), (r1, z1): (f64, f64), rings: usize) -> Vec<(f64, f64)> {
     (0..=rings).map(|k| {
         let f = k as f64 / rings as f64;
         (r0 + f * (r1 - r0), z0 + f * (z1 - z0))
@@ -47,7 +47,7 @@ fn rings((r0, z0): (f64, f64), (r1, z1): (f64, f64), rings: usize) -> Vec<(f64, 
 }
 
 /// The findings of a quarter turn of the thread with its tip at `z`.
-fn turn(faces: &[Triangle], bores: &[ThreadBore], z: f64, flute: f64) -> Vec<Warning> {
+pub(super) fn turn(faces: &[Triangle], bores: &[ThreadBore], z: f64, flute: f64) -> Vec<Warning> {
     let geom = ToolGeom { radius: EDGE, nose_radius: 0.0, flute_len: flute, shank_radius: 0.5, shank_len: 4.0, holder_radius: 0.5, holder_len: 20.0 };
     let r = CREST - EDGE;
     let m = Move::new(MoveKind::Feed, Point3::new(r, 0.0, z), Point3::new(0.0, r, z + 0.125), Some(300.0)).with_arc(Point2::new(0.0, 0.0), true);
@@ -55,7 +55,7 @@ fn turn(faces: &[Triangle], bores: &[ThreadBore], z: f64, flute: f64) -> Vec<War
     solid_hits_threaded(&path, faces, &Cutter::flat(&geom), &SolidLaw { step: 0.25, allow: 0.01, hole_walls: false }, &[], bores)
 }
 
-fn clean(faces: &[Triangle], bore: ThreadBore, what: &str) {
+pub(super) fn clean(faces: &[Triangle], bore: ThreadBore, what: &str) {
     for (z, flute) in [(10.5, 0.5), (10.5, 2.5), (14.0, 15.0), (bore.top - 1.0, 2.5), (bore.top - 0.3, 0.5)] {
         assert_eq!(turn(faces, &[bore], z, flute), Vec::new(), "{what}: tip {z}, flute {flute}, {bore:?}");
     }

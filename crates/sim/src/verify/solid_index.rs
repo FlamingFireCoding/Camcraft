@@ -34,7 +34,7 @@ pub(super) struct SolidIndex<'a> {
     cand: Vec<u32>,
     thread_openings: HashMap<usize, Vec<usize>>,
     thread_mouths: HashMap<usize, Vec<usize>>,
-    thread_walls: HashMap<usize, Vec<(usize, f64)>>,
+    thread_walls: HashMap<usize, Vec<super::thread_opening::wall::Grant>>,
 }
 
 impl<'a> SolidIndex<'a> {
@@ -223,7 +223,9 @@ impl<'a> SolidIndex<'a> {
                             holes.iter().any(|&i| bores.get(i).is_some_and(|b| b.holds_mouth(&self.facets[f as usize], p0, q0, radius, allow)))
                         });
                         let wall_connected = self.thread_walls.get(&(f as usize)).is_some_and(|entries| {
-                            entries.iter().any(|&(i, wall_r)| bores.get(i).is_some_and(|b| b.valid() && b.holds(wall_r, p0, q0, radius, allow)))
+                            let (z0, z1) = (p0.z.min(q0.z) + a.z0.max(tip), p0.z.max(q0.z) + a.z1);
+                            entries.iter().any(|g| g.covers(&self.facets[f as usize], z0, z1)
+                                && bores.get(g.hole).is_some_and(|b| b.valid() && b.holds(g.wall, p0, q0, radius, allow)))
                         });
                         let wall_other = bores.iter().any(|b| {
                             b.valid()

@@ -314,3 +314,6 @@ mod upper_tests;
 
 #[path = "thread_bore_own_wall_tests.rs"]
 mod own_wall_tests;
+
+#[path = "thread_bore_wall_lines_tests.rs"]
+mod wall_lines_tests;
