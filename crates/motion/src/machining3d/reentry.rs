@@ -22,6 +22,10 @@ use crate::geometry::Point3;
 /// from its open side by a tool that is not centre-cutting.
 pub const OPEN_SIDE_ENTRY: &str = "entry: a pass start inside the level is entered by a plunge where an earlier cut of the level cleared the cutter, then a feed in sideways";
 
+/// Said where a tool that is not centre-cutting plunges at a pass start
+/// whose core alone is cleared (#3885). `held_refusal` reads it.
+pub(super) const CORE_DIVE: &str = "entry: a pass start inside the level has no room for a helix or ramp - the tool is not centre-cutting, plunged over its cleared core";
+
 /// A straight cut by this same tool clears its full disc at every point
 /// of its centre line. Require the restart axis on that line, rather
 /// than merely near it (the core law permits an offset of half a radius).
@@ -149,7 +153,7 @@ pub(super) fn reenter(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask, entry: Entry
             *b = trial;
             return Some(dove);
         }
-        b.note_once("entry: a pass start inside the level has no room for a helix or ramp - the tool is not centre-cutting, plunged over its cleared core");
+        b.note_once(CORE_DIVE);
         return None;
     }
     if entry == Entry3D::Plunge && deep_bite(b, lvl, a.entry, tip).is_none() {

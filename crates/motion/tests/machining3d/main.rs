@@ -29,6 +29,7 @@ mod pocket_refusal;
 mod posed_subtract;
 mod predrilled;
 mod height_judge;
+mod held_core_dive;
 mod ramp_default_3d;
 mod ramp_transition_margin;
 mod rest_ball_tip;

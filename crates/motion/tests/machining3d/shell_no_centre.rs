@@ -57,28 +57,17 @@ const JOBS: [Job; 3] = [
     },
 ];
 
-/// The block round the pocket, one tool diameter wider on each side.
-fn part(j: &Job) -> (Vec<Triangle>, Region, (f64, f64)) {
-    let ([w, l, deep], [x0, x1, y0, y1], rim) = (j.size, j.isle, j.tool[0]);
-    let (hx, hy, under) = (w * 0.5, l * 0.5, -deep - 4.0);
-    let (ox, oy) = (hx + rim, hy + rim);
-    let height = |x: f64, y: f64| {
-        if x.abs() > ox || y.abs() > oy {
-            under
-        } else if x.abs() < hx && y.abs() < hy && !(x > x0 && x < x1 && y > y0 && y < y1) {
-            -deep
-        } else {
-            0.0
-        }
-    };
+/// A closed body on the plane `under`: each cell of the grid as high as
+/// `height` says at its middle.
+pub fn relief(xs: &[f64], ys: &[f64], under: f64, height: impl Fn(f64, f64) -> f64) -> Vec<Triangle> {
     let mut f = Vec::new();
     let mut quad = |q: [(f64, f64, f64); 4]| {
         let v = q.map(|(x, y, z)| Point3::new(x, y, z));
         f.push(Triangle::new(v[0], v[1], v[2]));
         f.push(Triangle::new(v[0], v[2], v[3]));
     };
-    for y in [-oy, -hy, y0, y1, hy, oy].windows(2) {
-        for x in [-ox, -hx, x0, x1, hx, ox].windows(2) {
+    for y in ys.windows(2) {
+        for x in xs.windows(2) {
             let ((xa, xb), (ya, yb)) = ((x[0], x[1]), (y[0], y[1]));
             let (cx, cy) = ((xa + xb) * 0.5, (ya + yb) * 0.5);
             let top = height(cx, cy);
@@ -96,6 +85,24 @@ fn part(j: &Job) -> (Vec<Triangle>, Region, (f64, f64)) {
             }
         }
     }
+    f
+}
+
+/// The block round the pocket, one tool diameter wider on each side.
+fn part(j: &Job) -> (Vec<Triangle>, Region, (f64, f64)) {
+    let ([w, l, deep], [x0, x1, y0, y1], rim) = (j.size, j.isle, j.tool[0]);
+    let (hx, hy, under) = (w * 0.5, l * 0.5, -deep - 4.0);
+    let (ox, oy) = (hx + rim, hy + rim);
+    let height = |x: f64, y: f64| {
+        if x.abs() > ox || y.abs() > oy {
+            under
+        } else if x.abs() < hx && y.abs() < hy && !(x > x0 && x < x1 && y > y0 && y < y1) {
+            -deep
+        } else {
+            0.0
+        }
+    };
+    let f = relief(&[-ox, -hx, x0, x1, hx, ox], &[-oy, -hy, y0, y1, hy, oy], under, height);
     let ring = [(-ox, -oy), (ox, -oy), (ox, oy), (-ox, oy)].map(|(x, y)| Point2::new(x, y));
     (f, Region::new(vec![Loop::new(ring.to_vec()).expect("loop")]).expect("region"), (ox, oy))
 }

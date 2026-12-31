@@ -13,6 +13,7 @@
 use super::descent::{Ask, from};
 use super::descent_place::plunge_at;
 use super::descent_retry::{commit_clear, rapid_to_descent, try_push_diag_ramp};
+use super::held_refusal::chord_law;
 use super::level_ctx::{LevelCtx, dive_link, feed_leg, traverse};
 use super::params::Entry3D;
 use super::rest_standing::standing;
@@ -34,9 +35,10 @@ pub(super) type Zig = (Vec<Point2>, usize, f64);
 /// Is `a` an entry Ramp with no angle of its own (#10184)? A level
 /// transition has the level link's angle, the rotary wrap states one for
 /// each level (`developed_entry`), and a rest pass keeps its own dive
-/// through at most one stepdown, whatever the entry (#8610).
+/// through at most one stepdown, whatever the entry (#8610). Never in the
+/// run that asks what the steep chord did (`held_refusal`).
 pub(super) fn no_angle(lvl: &LevelCtx, a: &Ask) -> bool {
-    a.arm == Entry3D::Ramp && !a.transition && !a.rest && !lvl.p.links.approach.ramp_zigs()
+    a.arm == Entry3D::Ramp && !a.transition && !a.rest && !lvl.p.links.approach.ramp_zigs() && !chord_law()
 }
 
 /// The angle of the zig along the first pass: the entry's own, the default

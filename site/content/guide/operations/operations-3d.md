@@ -243,6 +243,10 @@ When earlier cuts cleared the core, CamCraft still tries a clean **Helix** or
 **Ramp** first; if neither fits, it does not refuse the operation and plunges
 over the cleared core with the note
 `entry: a pass start inside the level has no room for a helix or ramp - the tool is not centre-cutting, plunged over its cleared core`.
+This plunge can take stock beside the core, so read the path there. With a
+**Ramp** with no ramp angle and **Offset shells** off, a path with this plunge
+is refused by name where one straight ramp to each level, at any angle, would
+be refused too. Pick a centre-cutting tool there.
 
 **Picked faces limit the clearing.** A 3D Pocket with a face selection
 clears only the footprint of the picked faces, found as 3D Finish finds

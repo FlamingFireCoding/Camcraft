@@ -18,6 +18,7 @@ use super::descent_ramp::{
     chord_fed, chord_from, chord_start, dives, last_drop, name_rest_dive, no_angle, open_column, ramp_zig, refuse, zig_angle, zig_fallback,
 };
 use super::descent_retry::{prior_plane, push_zig_at, rapid_to_descent, try_push_arc, try_push_diag_ramp, try_push_zig};
+use super::held_refusal::steep_chord;
 use super::level_ctx::{LevelCtx, dive_link, substituted_dive, traverse};
 use super::params::Entry3D;
 use super::rest_standing::{deep_bite, feed_axial, rest_top, standing};
@@ -137,6 +138,9 @@ pub(super) fn start(lvl: &LevelCtx, a: &Ask, leg: Point2) -> Point2 {
     }
     let cc = lvl.p.links.approach.center_cutting;
     match a.arm {
+        Entry3D::Ramp if steep_chord(lvl, a) => {
+            if chord_clears(lvl.cen, leg, a.entry) { lvl.p.links.approach.ramp_start(leg, a.entry) } else { sub() }
+        }
         Entry3D::Ramp => match (chord_start(lvl, a, leg).or_else(|| chord_from(lvl, a, leg)), ramp_zig(lvl, a)) {
             (Some(s), _) => s,
             (None, Ok(_)) => a.entry,
@@ -339,6 +343,24 @@ pub(super) fn descend(b: &mut PathBuilder, lvl: &LevelCtx, a: &Ask) -> Option<Po
         return None;
     }
     match a.arm {
+        // Only asked, never posted (`held_refusal`): the one chord from
+        // where the tool stands, as steep as it is.
+        Entry3D::Ramp if steep_chord(lvl, a) => {
+            if !ap.center_cutting && (leg.x - entry.x).hypot(leg.y - entry.y) <= 1e-6 {
+                return fallback(b, lvl, a, "the ramp has no run - it is a plunge", false);
+            }
+            if !chord_clears(lvl.cen, leg, entry) {
+                return fallback(b, lvl, a, "the ramp's chord is blocked", false);
+            }
+            let s = ap.ramp_start(leg, entry);
+            let s = if chord_clears(lvl.cen, s, entry) { s } else { leg };
+            let z0 = from(lvl, a, true);
+            if !try_push_diag_ramp(b, lvl, a, leg, s, z0) {
+                let why = blocked(b, lvl, &[s, entry], z0, "the ramp would cross an earlier cut");
+                return fallback(b, lvl, a, why, false);
+            }
+            None
+        }
         Entry3D::Ramp => {
             // No angle set: one chord, where that is no steeper than the
             // default angle (#10184). A chord that meets stock or an

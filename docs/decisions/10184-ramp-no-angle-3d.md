@@ -57,6 +57,39 @@ first form posted 18 of the 22 cleanly.
 The refusal names the way out: turn Offset shells off. When #10235 ends the
 steep steps, this limit can go.
 
+**Such a tool with no shell: the refusal stays where the new path plunges.**
+The 3 degree ramp also gets into levels where the steep chord was refused. In
+some of those jobs a later pass start of the same path then plunged beside its
+cleared core (#3885), up to 3.8 mm into stock, with a note only. So a path with
+that plunge is planned once more with the old chord (`held_refusal`). Where
+that run is refused, the operation is refused, and the text names a
+centre-cutting tool as the way out. Where it is not, the path stands with its
+note, and #10393 asks for a limit for this plunge.
+
+- One job of the review: at one pass start the chord was blocked, and the
+  helix that stood in ended in solid. The plunge of 2.37 mm is at another pass
+  start of the same level. So the cause of the old refusal is the entry.
+- The whole operation is asked, its own rest passes included, not one level:
+  the refusal and the plunge can be at different places.
+- The old chord is code that only asks. It never posts. It gave the same moves
+  or the same refusal as `main` in 5,908 of 5,908 random jobs with no shell.
+- Of 6,000 random jobs with stepped stock and tools that are not
+  centre-cutting, the jobs that `main` refuses and the change posts go from 183
+  (26 with that plunge) to 154 (0). In 5,024 mixed jobs they go from 20 (1) to
+  19 (0). The judge's cells are 0.1 mm here: the plunge can take a ring at the
+  rim that is narrower than 0.5 mm, and coarse cells do not see it.
+- The price: 3 of the 30 jobs that are refused again are clean to the judge.
+  They hold the note, but the plunge takes no stock that it can see. No job
+  that `main` posts is refused by this rule.
+- Open: 3 of 7,500 random jobs with stepped or open stock post on `main` with
+  no plunge, and with the change they post with one (1.8 to 3.0 mm), named by
+  the note. The rule holds refusals only, so these stay. To refuse them too is
+  one more condition in `held`: refuse also where the old chord's run posts
+  without the note.
+- Dropped: to refuse all jobs that `main` refuses. 173 jobs with a clean path
+  would stop. Dropped: to refuse each such plunge. That changes the law of
+  #3885 for jobs that `main` posts, which is #10393.
+
 **The dialog.** The 3D dialogs show Helix radius for a Ramp with no angle: the
 helix stands in there, and the refusal names that field.
 

@@ -10,32 +10,44 @@ use camcraft_motion::cl::{MoveKind, Toolpath};
 pub struct HeightMap {
     x0: f64,
     y0: f64,
+    cell: f64,
     nx: usize,
     ny: usize,
     top: Vec<f64>,
 }
 
 const CELL: f64 = 0.5;
+/// The cells of [`HeightMap::fine`]: it reads a ring of stock at the tool's
+/// rim that is narrower than a coarse cell.
+const FINE: f64 = 0.25;
 /// Stock over the tool's end by less than this is a cusp or a rounding.
 const SKIN: f64 = 0.02;
 
 impl HeightMap {
-    pub fn block((x0, y0, x1, y1): (f64, f64, f64, f64), top: f64) -> Self {
-        let n = |a: f64, b: f64| ((b - a) / CELL).round() as usize;
+    pub fn block(b: (f64, f64, f64, f64), top: f64) -> Self {
+        Self::of(b, top, CELL)
+    }
+
+    pub fn fine(b: (f64, f64, f64, f64), top: f64) -> Self {
+        Self::of(b, top, FINE)
+    }
+
+    fn of((x0, y0, x1, y1): (f64, f64, f64, f64), top: f64, cell: f64) -> Self {
+        let n = |a: f64, b: f64| ((b - a) / cell).round() as usize;
         let (nx, ny) = (n(x0, x1), n(y0, y1));
-        HeightMap { x0, y0, nx, ny, top: vec![top; nx * ny] }
+        HeightMap { x0, y0, cell, nx, ny, top: vec![top; nx * ny] }
     }
 
     fn disc(&self, x: f64, y: f64, r: f64) -> Vec<usize> {
         let span = |c: f64, o: f64, n: usize| {
-            let lo = ((c - r - o) / CELL - 0.5).ceil().max(0.0) as usize;
-            let hi = ((c + r - o) / CELL - 0.5).floor();
+            let lo = ((c - r - o) / self.cell - 0.5).ceil().max(0.0) as usize;
+            let hi = ((c + r - o) / self.cell - 0.5).floor();
             lo..if hi < 0.0 { 0 } else { (hi as usize + 1).min(n) }
         };
         let mut out = Vec::new();
         for iy in span(y, self.y0, self.ny) {
             for ix in span(x, self.x0, self.nx) {
-                let (cx, cy) = (self.x0 + (ix as f64 + 0.5) * CELL, self.y0 + (iy as f64 + 0.5) * CELL);
+                let (cx, cy) = (self.x0 + (ix as f64 + 0.5) * self.cell, self.y0 + (iy as f64 + 0.5) * self.cell);
                 if (cx - x).hypot(cy - y) <= r {
                     out.push(iy * self.nx + ix);
                 }
@@ -47,7 +59,7 @@ impl HeightMap {
     /// The stock that stands over `z` under a disc a cell smaller than the
     /// tool: a tool that only touches a wall does not read the wall.
     fn over(&self, x: f64, y: f64, z: f64, r: f64) -> f64 {
-        self.disc(x, y, r - CELL).into_iter().map(|i| self.top[i] - z).fold(0.0, f64::max)
+        self.disc(x, y, r - self.cell).into_iter().map(|i| self.top[i] - z).fold(0.0, f64::max)
     }
 
     fn cut(&mut self, x: f64, y: f64, z: f64, r: f64) {
@@ -84,7 +96,7 @@ pub fn judge(t: &Toolpath, map: &mut HeightMap, r: f64) -> Reading {
                 map.cut(b.x, b.y, b.z, r);
                 continue;
             }
-            let n = (run.hypot(drop) / (0.5 * CELL)).ceil().max(1.0) as usize;
+            let n = (run.hypot(drop) / (0.5 * map.cell)).ceil().max(1.0) as usize;
             let at = |k: usize| {
                 let f = k as f64 / n as f64;
                 (a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f)
