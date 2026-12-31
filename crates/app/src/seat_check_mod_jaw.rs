@@ -1,18 +1,25 @@
-//! A block that is drawn in a jaw of a mod vise (#9966, `seat_check`). On the
-//! machine it cannot stand there: the operator puts it against the jaw, nearer
-//! to the cut, and every fixture check read it in the wrong place.
+//! Steel of the table that is drawn in a jaw of a mod vise (#9966, #9984,
+//! `seat_check`): a block, parallels, a step block. On the machine it cannot
+//! stand there: the operator puts it against the jaw, nearer to the cut, and
+//! every fixture check read it in the wrong place.
 //!
 //! - **No stock is read.** Steel in steel is wrong with each stock, also with
 //!   none, or with one that cannot be read. The callers ask before they read it.
 //! - **The steel as it is.** A jaw is two boxes: the body, and the insert on its
 //!   face, each with its own width and height. The drawn solid takes the wider
-//!   of the two for both (`modvise::mesh`); a block can stand in that space.
-//! - **The real pose of both.** A turned or tilted block is read as it stands,
+//!   of the two for both (`modvise::mesh`); steel can stand in that space.
+//!   Parallels are two bars, and a step block is its steps: the room between the
+//!   bars and over a low step is no steel.
+//! - **The real pose of both.** Turned or tilted steel is read as it stands,
 //!   not by the box round it.
-//! - **Each pair of a jaw and a block**, whether the vise has the stock or not:
-//!   steel in steel is wrong beside a spare vise too.
-//! - **The depth is the shortest way out** of all of the jaw, mm ([`way_out`]).
-//!   A block that is in no part of the jaw by more than [`TOL`] is a touch.
+//! - **Each pair of a jaw and an accessory**, whether the vise has the stock or
+//!   not: steel in steel is wrong beside a spare vise too.
+//! - **The depth is the shortest way out**, mm, of all of the steel out of all
+//!   of the jaw ([`way_out`]). Steel that is in no part of the jaw by more than
+//!   [`TOL`] is a touch.
+//! - **In more than one jaw** the move out of one can go deeper into the other, where the
+//!   two are the sides of one opening. Two jaws side by side let one move clear them.
+//!   The text names the two repairs: clear of each jaw, or steel that fits.
 //! - **An imported shape has no sizes.** A jaw that is cut for a block keeps the
 //!   sizes that it was made with, and they say nothing of the cut. Where the
 //!   boxes round the two real shapes meet, the post says that it was not checked.
@@ -106,16 +113,16 @@ impl Solid {
     }
 }
 
-/// The shortest straight move that takes `steel` out of all of `jaw`, along a
-/// face or an edge of the two, mm. Out of one box alone it can come into the next
-/// one: out of the insert into the body. A jaw stands on its base, so nothing
-/// goes out down through it (`up` is its height).
-fn way_out(steel: &Solid, jaw: &[Solid], up: Point3) -> f64 {
-    // The boxes of a jaw have one pose, so the first one has all directions.
-    let Some(first) = jaw.first() else { return 0.0 };
-    let ways = steel.axes(first).into_iter().flat_map(|d| [d, Point3::new(-d.x, -d.y, -d.z)]).filter(|d| dot(*d, up) > -1e-9);
+/// The shortest straight move that takes all of `steel` out of all of `jaw`,
+/// along a face or an edge of the two, mm. One box alone can come out into the
+/// next one: the insert into the body, a bar into the place of the other. A jaw
+/// stands on its base, so nothing goes out down through it (`up` is its height).
+fn way_out(steel: &[Solid], jaw: &[Solid], up: Point3) -> f64 {
+    // The boxes of each side have one pose, so the first two have all directions.
+    let (Some(one), Some(two)) = (steel.first(), jaw.first()) else { return 0.0 };
+    let ways = one.axes(two).into_iter().flat_map(|d| [d, Point3::new(-d.x, -d.y, -d.z)]).filter(|d| dot(*d, up) > -1e-9);
     ways.map(|d| {
-        let mut full: Vec<Range> = jaw.iter().filter_map(|j| steel.meets_along(j, d)).collect();
+        let mut full: Vec<Range> = steel.iter().flat_map(|s| jaw.iter().filter_map(move |j| s.meets_along(j, d))).collect();
         full.sort_by(|a, b| a.0.total_cmp(&b.0));
         full.iter().fold(0.0, |gone, r| if r.0 <= gone + TOL { r.1.max(gone) } else { gone })
     })
@@ -138,11 +145,33 @@ fn steel_of(j: &JawParams, at: &Location) -> [Solid; 3] {
     ]
 }
 
+/// The boxes of accessory `a` at `at`, in the frames of `accessory::mesh`; `None`
+/// for a kind that this law does not read.
+fn boxes_of(a: &Accessory, at: &Location) -> Option<Vec<Solid>> {
+    // Centred in x, on its own floor.
+    let part = |long: f64, y0: f64, y1: f64, tall: f64| {
+        Solid::new(at, Point3::new(-0.5 * long, y0, 0.0), Point3::new(0.5 * long, y1, tall))
+    };
+    Some(match *a {
+        Accessory::Block { length, width, height } => vec![part(length, -0.5 * width, 0.5 * width, height)],
+        Accessory::Parallels { height, thickness, length, spacing } => {
+            let (near, far) = (0.5 * spacing, 0.5 * spacing + thickness);
+            vec![part(length, -far, -near, height), part(length, near, far, height)]
+        }
+        // Each step with all the steel behind it at its height.
+        Accessory::StepBlock { steps, rise, run, width } => {
+            let step = |i: u32| part(width, f64::from(i) * run, f64::from(steps) * run, f64::from(i + 1) * rise);
+            (0..steps).map(step).collect()
+        }
+        _ => return None,
+    })
+}
+
 /// How deep `steel` stands in the jaw `j` at `at`, mm, as [`way_out`] has it; `None` for a touch.
-fn deep_in(steel: &Solid, j: &JawParams, at: &Location) -> Option<f64> {
+fn deep_in(steel: &[Solid], j: &JawParams, at: &Location) -> Option<f64> {
     let jaw = steel_of(j, at);
     let up = quat_rotate_point(at.rot, Point3::new(0.0, 0.0, 1.0));
-    jaw.iter().any(|j| steel.depth_in(j) > TOL).then(|| way_out(steel, &jaw, up))
+    steel.iter().any(|s| jaw.iter().any(|j| s.depth_in(j) > TOL)).then(|| way_out(steel, &jaw, up))
 }
 
 /// Can the real shapes of `a` and `b` meet, by the boxes round them? Two that
@@ -157,32 +186,39 @@ fn boxes_meet(a: &Aabb, b: &Aabb) -> bool {
     over(a.min.x, a.max.x, b.min.x, b.max.x) && over(a.min.y, a.max.y, b.min.y, b.max.y) && over(a.min.z, a.max.z, b.min.z, b.max.z)
 }
 
-/// One finding for each block of `setup` and each mod vise jaw that it stands
-/// in. `from` is the setup that leaves the stock.
+/// One finding for each accessory of `setup` and each mod vise jaw that it
+/// stands in. `from` is the setup that leaves the stock.
 pub(super) fn judge(tagged: &[Steel], setup: &str, from: &str) -> Vec<Finding> {
     let mut out = Vec::new();
     for b in tagged {
-        let Some(Accessory::Block { length, width, height }) = b.def.accessory else {
-            continue;
+        let Some(steel) = b.def.accessory.as_ref().and_then(|a| boxes_of(a, &b.at)) else { continue };
+        let (stands, it, them, they_are) = match b.def.accessory {
+            Some(Accessory::Parallels { .. }) => ("they stand", "they", "them", "They are"),
+            _ => ("it stands", "it", "it", "It is"),
         };
-        let block = Solid::new(&b.at, Point3::new(-0.5 * length, -0.5 * width, 0.0), Point3::new(0.5 * length, 0.5 * width, height));
+        let mut held: Vec<(&str, f64)> = Vec::new();
         for o in tagged {
             let Some(jaw) = &o.def.mod_jaw else { continue };
             if let Some(shape) = [b, o].into_iter().find(|s| s.reshaped) {
                 if can_meet(b, o) {
                     let what = format!(
-                        "it stands at the mod vise jaw '{}', and '{}' has an imported shape: nothing checked if the two are in each other",
+                        "{stands} at the mod vise jaw '{}', and '{}' has an imported shape: nothing checked if the two are in each other",
                         o.name, shape.name
                     );
                     out.push(finding(&b.name, setup, from, Level::Unchecked, NOT_CHECKED, what));
                 }
                 continue;
             }
-            let Some(deep) = deep_in(&block, jaw, &o.at) else { continue };
-            let what = format!(
-                "it stands {deep:.3} mm in the mod vise jaw '{}'. On the machine it cannot stand there: move it clear of the jaw",
-                o.name
-            );
+            let Some(deep) = deep_in(&steel, jaw, &o.at) else { continue };
+            held.push((&o.name, deep));
+        }
+        let advice = if held.len() > 1 {
+            format!(". {they_are} in {} jaws at one time: move {them} clear of each jaw, or use steel that fits between the jaws", held.len())
+        } else {
+            format!(": move {them} clear of the jaw")
+        };
+        for (jaw, deep) in held {
+            let what = format!("{stands} {deep:.3} mm in the mod vise jaw '{jaw}'. On the machine {it} cannot stand there{advice}");
             out.push(finding(&b.name, setup, from, Level::Hold, "fixture_in_a_jaw", what));
         }
     }

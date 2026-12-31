@@ -176,6 +176,7 @@ fn live_over(
     let table_unjudged = judge(judged_path, &op.params, mill, frame.as_ref(), &over, &mut warns);
     if turning {
         super::first_traverse_turning::judge(judged_path, &over, &mut warns);
+        super::first_traverse_turning_stock::judge_live(world, op_name, setup, judged_path, (&material, stock_facets.as_deref()), &mut warns);
     }
     let posed = super::first_traverse_posed::Posed {
         turn: posed_turn,
