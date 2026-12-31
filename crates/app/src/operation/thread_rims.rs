@@ -222,25 +222,35 @@ fn clip_move_below_floor(m: &crate::cl::Move, floor_z: f64) -> crate::cl::Move {
     clipped
 }
 
+/// What a cut under the floor of `h` can meet: the facets that go down to the
+/// floor and the bores, both within `reach` of its axis in plan. One time for
+/// each hole, so a plate of many holes costs each finding its own hole only.
+fn below_floor(h: &Hole, reach: f64, facets: &[Triangle], bores: &[crate::verify::ThreadBore]) -> (Vec<Triangle>, Vec<crate::verify::ThreadBore>) {
+    let beside = |c: f64, a: f64, b: f64, d: f64| a.min(b).min(d) <= c + reach && a.max(b).max(d) >= c - reach;
+    let below = facets
+        .iter()
+        .copied()
+        .filter(|t| {
+            t.a.z.min(t.b.z).min(t.c.z) <= h.floor_z + 1e-6 && beside(h.xy.x, t.a.x, t.b.x, t.c.x) && beside(h.xy.y, t.a.y, t.b.y, t.c.y)
+        })
+        .collect();
+    let near = bores.iter().copied().filter(|b| (b.xy.x - h.xy.x).hypot(b.xy.y - h.xy.y) <= reach + b.major).collect();
+    (below, near)
+}
+
 fn gouges_below_floor(
     m: &crate::cl::Move,
     h: &Hole,
-    facets: &[Triangle],
+    (below, bores): &(Vec<Triangle>, Vec<crate::verify::ThreadBore>),
     cutter: &crate::verify::Cutter,
     law: crate::verify::SolidLaw,
     walls: &[crate::verify::HoleAxis],
-    bores: &[crate::verify::ThreadBore],
 ) -> bool {
     let clipped = clip_move_below_floor(m, h.floor_z);
     let max_h = h.floor_z - clipped.from.z.min(clipped.to.z);
     if !(max_h.is_finite() && max_h > 1e-6) {
         return false;
     }
-    let below: Vec<Triangle> = facets
-        .iter()
-        .copied()
-        .filter(|t| t.a.z.min(t.b.z).min(t.c.z) <= h.floor_z + 1e-6)
-        .collect();
     if below.is_empty() {
         return false;
     }
@@ -253,7 +263,7 @@ fn gouges_below_floor(
         ..*cutter
     };
     let single = crate::cl::Toolpath { moves: vec![clipped], ..crate::cl::Toolpath::default() };
-    !crate::verify::solid_hits_threaded(&single, &below, &trimmed, &law, walls, bores).is_empty()
+    !crate::verify::solid_hits_threaded(&single, below, &trimmed, &law, walls, bores).is_empty()
 }
 
 /// #10101, #10167: an internal through-hole Thread whose solid-law gouge
@@ -288,17 +298,20 @@ pub(super) fn note_thread_break_through_gouges(
         .iter()
         .map(|h| crate::verify::HoleAxis::declared(h.xy.x, h.xy.y, h.radius, h.floor_z))
         .collect();
+    let steel = cutter.radius.max(cutter.shank_radius).max(cutter.holder_radius);
+    let mut found = std::collections::HashMap::new();
     for w in warns {
         if let Warning::Gouge { at } = *w
             && let Some(m) = path.moves.get(at)
-            && let Some((h, d2)) = holes
+            && let Some((i, h, d2)) = holes
                 .iter()
-                .map(|h| (h, seg_d2(h.xy, Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y))))
-                .min_by(|(_, da), (_, db)| da.total_cmp(db))
+                .enumerate()
+                .map(|(i, h)| (i, h, seg_d2(h.xy, Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y))))
+                .min_by(|(_, _, da), (_, _, db)| da.total_cmp(db))
             && h.through
             && d2 <= (h.radius + 5.0).powi(2)
             && m.from.z.min(m.to.z) < h.floor_z - 1e-6
-            && gouges_below_floor(m, h, facets, cutter, law, &walls, bores)
+            && gouges_below_floor(m, h, found.entry(i).or_insert_with(|| below_floor(h, h.radius + 5.0 + steel, facets, bores)), cutter, law, &walls)
         {
             *w = Warning::ThreadBreakThroughGouge { at };
         }

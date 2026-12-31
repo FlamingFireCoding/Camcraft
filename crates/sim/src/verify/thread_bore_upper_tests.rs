@@ -16,7 +16,8 @@ fn an_upper_feature_wall_above_entry_is_refused_for_through_and_blind_bores() {
     let sti = ThreadBore { xy: Point2::new(0.0, 0.0), minor: 1.5648, major: 1.8354, top: 20.0, exit: Some(12.0), opening_floor: None, wall: None, insert: Some(1.5) };
     let blind = ThreadBore { exit: None, opening_floor: Some(12.0), ..sti };
     let blind_no_floor = ThreadBore { exit: None, opening_floor: None, ..sti };
-    let upper_tri = Triangle::new(Point3::new(1.6, 0.0, 20.0), Point3::new(1.6, 0.0, 32.0), Point3::new(1.6 * 0.999, 0.1, 32.0));
+    // On the band of the circle: only the height refuses it.
+    let upper_tri = Triangle::new(Point3::new(1.55, 0.0, 20.0), Point3::new(1.55, 0.0, 32.0), Point3::new(1.55 * 0.999, 0.1, 32.0));
     for b in [sti, blind, blind_no_floor] {
         assert_eq!(b.wall_on(&upper_tri, 1.5), None, "upper vertical wall above top must not be excused");
     }

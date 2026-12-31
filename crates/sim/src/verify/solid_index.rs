@@ -102,7 +102,7 @@ impl<'a> SolidIndex<'a> {
     pub(super) fn find_thread_openings(&mut self, bores: &[ThreadBore]) {
         self.thread_openings = super::thread_opening::opening_facets(self.facets, bores);
         self.thread_mouths = super::thread_opening::mouth_facets(self.facets, bores);
-        self.thread_walls = super::thread_opening::wall_facets(self.facets, bores);
+        self.thread_walls = super::thread_opening::wall::wall_facets(self.facets, bores);
     }
 
     fn span(&self, x0: f64, x1: f64, y0: f64, y1: f64) -> (usize, usize, usize, usize) {

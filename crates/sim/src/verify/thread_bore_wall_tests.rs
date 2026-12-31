@@ -311,3 +311,6 @@ fn a_lower_feature_wall_below_exit_is_refused_while_a_straight_hole_stays_clean(
 
 #[path = "thread_bore_upper_tests.rs"]
 mod upper_tests;
+
+#[path = "thread_bore_own_wall_tests.rs"]
+mod own_wall_tests;

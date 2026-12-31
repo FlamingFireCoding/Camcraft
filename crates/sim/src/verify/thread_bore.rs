@@ -166,8 +166,7 @@ impl ThreadBore {
             return Some(nearest);
         }
         let on = |r: f64| (r - circle).abs() <= (WALL_BAND_SHARE * circle).max(WALL_BAND);
-        let at_top = self.at_top(t, on);
-        (at_top || self.exit.is_some_and(|exit| self.at_exit(t, exit, on))).then_some(nearest)
+        (self.at_top(t, on) || self.exit.is_some_and(|exit| self.at_exit(t, exit, on))).then_some(nearest)
     }
 
     /// Non-vertical entry facet at `top`: on-circle vertices stay `<= top + WALL_BAND`.
@@ -211,9 +210,8 @@ impl ThreadBore {
     /// A stated bore (#6374) is read on its own circle only, the same way:
     /// the declared minor, moved in by as much as the wall stands inside
     /// the stated circle and never out.
-    /// `None` when `t` is no wall of this bore.
-    fn wall_for(&self, t: &Triangle, vertical_only: bool) -> Option<f64> {
-        let probe = |c| if vertical_only { self.wall_probe(t, c).and_then(|(n, v)| v.then_some(n)) } else { self.wall_on(t, c) };
+    /// `probe` reads the facet on a circle; `None` when it is no wall of this bore.
+    fn wall_for(&self, probe: impl Fn(f64) -> Option<f64>) -> Option<f64> {
         if let Some(stated) = self.wall {
             return Some((probe(stated)? + self.minor - stated).min(self.minor));
         }
@@ -226,11 +224,17 @@ impl ThreadBore {
     }
 
     pub(super) fn reach(&self, t: &Triangle) -> Option<f64> {
-        self.wall_for(t, false)
+        self.wall_for(|c| self.wall_on(t, c))
     }
 
     pub(super) fn vertical_wall_reach(&self, t: &Triangle) -> Option<f64> {
-        self.wall_for(t, true)
+        self.wall_for(|c| self.wall_probe(t, c).and_then(|(n, v)| v.then_some(n)))
+    }
+
+    /// The same of a face at or over the entry that is no wall ([`super::thread_opening::wall`]).
+    pub(super) fn mouth_reach(&self, t: &Triangle) -> Option<f64> {
+        let over = t.a.z.min(t.b.z).min(t.c.z) >= self.top - WALL_BAND;
+        self.wall_for(|c| self.wall_probe(t, c).and_then(|(n, v)| (over && !v).then_some(n)))
     }
 
     /// Whether a disc of radius `rho` swept between tips `p` and `q`

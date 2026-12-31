@@ -1,15 +1,25 @@
-## #10167 - Bound thread-bore wall grants at entry and anchor manifold floods against radius drift
+## #10167 - A thread's wall and mouth are its own by their place in the hole, not by their shape
 
 - **What was decided:**
-  - `thread_opening::wall_facets` runs for all valid `ThreadBore` entries (both through bores via `exit` and blind bores via `opening_floor`), rejecting vertical wall seeds whose span starts at or above `top - WALL_BAND` (and requiring any spanning seed to either end at `<= top + WALL_BAND` or reach deep below `top`), rejecting non-cylindrical cone facets (`r_max - r_min > CHORD_CREDIT`) as seeds, and locking manifold flood joins to stay within `CHORD_CREDIT` of the component seed's radius `seed_r`.
-  - `SolidIndex::hits_lo` (`wall_other`) skips all vertical walls (`vertical_wall_reach.is_some()`) regardless of `exit.is_some()`, so blind bores follow the same `thread_walls` connectivity gate as through bores.
-  - `ThreadBore::wall_on` adds an upper vertical cutoff (`hi > top + WALL_BAND && lo >= top - WALL_BAND`) and `at_top` (mirroring `at_exit`: on-circle vertices of non-vertical entry facets must stay `<= top + WALL_BAND`).
-  - `thread_rims::note_thread_break_through_gouges` only rewrites `Warning::Gouge` into `Warning::ThreadBreakThroughGouge` when the cutter portion below `floor_z` hits facets at or below `floor_z + 1e-6`, leaving upper-plate gouges above `entry_z` as plain `Warning::Gouge`.
-  - `operation::stamp` salts all internal `OpParams::Thread { external: false, .. }` (`thread-bore-upper-feature-entry-10167`) so blind caches also re-judge once.
+  - `thread_wall::wall_facets` finds the wall of each valid `ThreadBore`, through and blind, in the mesh.
+    - In the span of the thread (between its bottom and its entry) each wall facet on the band of the bore is its own, also with a draft.
+    - Past an end of the span a wall facet is its own only while it goes on from the wall in the span: over shared edges, and each corner within `CHORD_CREDIT` of the radius of that wall or of its line of draft. The line counts only when the whole wall in the span lies on it.
+    - A wall that starts at the entry or ends at the exit seeds nothing.
+  - A mouth face over the declared entry is the bore's when it touches a wall that the bore was granted. A steep face there (under 27 degrees from the axis, `MOUTH_NZ`) counts only when it is not higher than the thread is deep: an edge break, not a cone.
+  - `SolidIndex::hits_lo` (`wall_other`) reads no vertical wall. Blind bores follow the same map as through bores, so a blind record beside a through one excuses no wall under its floor (#10247, the row with one floor).
+  - `ThreadBore::wall_on` refuses a vertical wall over `top`, and `at_top` mirrors `at_exit`: the corners on the circle stay at or under `top + WALL_BAND`.
+  - `thread_rims::note_thread_break_through_gouges` names the break-through only when the part of the cutter under `floor_z` hits a facet at or under it. It gathers the facets near a hole one time for each hole.
+  - `stamp_10167` salts each internal Thread, so a saved result is judged again one time.
 - **Why:**
-  - Bounding seeds only on `exit` and skipping `wall_other` only for `exit.is_some()` left blind bores unguarded and allowed upper plates above `top` to pass on long-flute or overhanging cuts; checking per-edge step size during flooding would still allow a multi-ring slow cone to creep past `CHORD_CREDIT`, whereas comparing against `seed_r` caps total radial drift across any chain of rings.
+  - The first form of this change refused each wall facet with more than 0.01 mm between its corner radii as a seed. A hole with 0.015 mm of draft, drawn in one ring, then had no wall, and its thread was refused. In the span the metal is the thread's own, with a draft or without one.
+  - `CHORD_CREDIT` (0.01 mm) is a chosen tolerance and no limit for a draft. It is the tolerance of the simulation verdict, and here it says how near a facet past the span stands to the line of the wall in the span.
+  - One line for the whole wall, and not one for each facet: a cone at the end of the hole that begins inside the span would carry its own line, and the grant, past the exit.
+  - Each corner is compared with the wall in the span and not with the facet before it. A slow cone in many rings would creep away from one facet to the next.
+  - The mouth face of a hole whose entry is declared too low stands over `top`, as the underside of a plate over a gap does. Only the contact with the granted wall tells the two apart.
+  - `MOUTH_NZ` is a chosen limit. Of the cones that #10288 measured, the crests stand in the one of 20 degrees and leave the one of 30.
 - **Considered and dropped:**
-  - Checking per-edge radial delta `|r(i) - r(k)| <= CHORD_CREDIT`: rejected because a finely subdivided slow cone drifts across many rings past `CHORD_CREDIT`.
-  - Filtering `thread_rims::note_thread_break_through_gouges` by `entry_z` alone: rejected because a cut dipping below `floor_z` can still gouge steel only above `floor_z`; re-running `solid_hits_threaded` on the trimmed below-floor cutter and facets at `<= floor_z` directly identifies the offending steel without touching passing ops.
-- **Cost to change later:**
-  - Self-contained inside `sim::verify` (`thread_opening`, `thread_bore`, `solid_index`) and `app::operation` (`thread_rims`, `stamp`, `generate`, `kept_rejudge`); updating the `CHORD_CREDIT` drift or break-through predicate is a localized edit plus a new stamp salt.
+  - Only the removal of the seed limit for a cone: a drafted hole with a low entry, or in rings past the end of the span, is then still refused.
+  - A radius limit for each pair of neighbours: a finely divided slow cone drifts past it.
+  - A choice of the break-through text by `entry_z` alone: a cut that goes under `floor_z` can still hit steel only over the entry.
+- **What stays open:** a cone in one ring over the entry or under the exit (#10288), and a blind record whose floor is under the exit of a through record at the same place (#10247).
+- **Cost to change later:** local to `sim::verify` (`thread_wall`, `thread_bore`, `solid_index`) and `app::operation` (`thread_rims`, `stamp_10167`). A change of the grant needs a new stamp salt.

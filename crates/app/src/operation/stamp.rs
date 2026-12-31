@@ -206,11 +206,6 @@ fn stamp_full(
     if matches!(params, OpParams::Thread { external: false, holes, .. } if holes.iter().any(|h| h.through)) {
         h.write(b"thread-bore-lower-feature-exit-10101");
     }
-    // #10167: an upper feature wall/underside above entry and a slow-cone
-    // transition past CHORD_CREDIT are refused for both blind and through bores.
-    if matches!(params, OpParams::Thread { external: false, .. }) {
-        h.write(b"thread-bore-upper-feature-entry-10167");
-    }
     // A ball's hidden rest beyond its upright reach (a closed cross bore, an
     // undercut) no longer holds the post: it is named as an advisory
     // (`stock_sim::scan_reach`). A cache saved before can hold the old blocking
@@ -331,6 +326,7 @@ fn stamp_full(
     super::stamp_9269::write(params, &mut h); // #9269: a Circular vault's helix over a high floor
     super::stamp_9237::write(params, &mut h); // #9237: an Auto vault steps the core the outer ring left
     super::stamp_9122::write(params, &mut h); // #9122: a Thread with no turn below its top
+    super::stamp_10167::write(params, &mut h); // #10167: a feature over the entry of a thread, a slow cone at an end of it
     super::stamp_9142::write(params, &mut h); // #9142: the default run past the exit of a Thread with more than 4 starts
     super::stamp_9391::write(params, &mut h); // #9391: the feed of the arcs into and out of a Thread
     super::stamp_9418::write(params, &mut h); // #9418: a leaned contour leaves along the tool axis

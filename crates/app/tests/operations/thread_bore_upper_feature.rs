@@ -3,7 +3,7 @@
 //! to a wider feature wall, must not be acquitted by the threaded bore's wall
 //! grant.
 //!
-//! Gate map (M4.4): covers sim::verify (thread_bore, thread_opening, warning), app::operation (thread_rims, kept_rejudge, stamp), app::posting.
+//! Gate map (M4.4): covers sim::verify (thread_bore, thread_opening, warning), app::operation (thread_rims, kept_rejudge), app::posting.
 //! Lane shape (M4.4): runs in seconds.
 //! Provenance: clean-room test fixture constructed with `solid_part` primitives.
 
@@ -128,16 +128,32 @@ fn run_upper_job(
     break_through: Option<f64>,
     insert: Option<ThreadInsert>,
 ) -> Vec<String> {
+    let mut tm = thread_mill(1.8, 0.75, 0.4, 0.5);
+    tm.flute_len = flute_len;
+    tm.shank_d = 1.0;
+    tm.shank_len = 35.0;
+    let hole = Hole { xy: Point2::new(C.0, C.1), radius: drill_r, entry_z: thread_entry, floor_z: thread_floor, through: thread_through, stepped: false };
+    run_holes(part, stock_hi, (drill_entry, drill_floor), vec![hole], (tm, 0.5), break_through, insert)
+}
+
+/// Drills at the radius of the first record, from `drill.0` to `drill.1`, and
+/// threads each record with the mill `tm` at `pitch`. What blocks the post comes back.
+pub(super) fn run_holes(
+    part: Mesh,
+    stock_hi: f64,
+    (drill_entry, drill_floor): (f64, f64),
+    holes: Vec<Hole>,
+    (tm, pitch): (Tool, f64),
+    break_through: Option<f64>,
+    insert: Option<ThreadInsert>,
+) -> Vec<String> {
+    let (drill_r, thread_entry) = (holes[0].radius, holes[0].entry_z);
     let world = new_world();
     let mut h = History::default();
     h.execute(&world, ImportModel::from_mesh("part", part));
     let loc = Location { pos: Point3::new(C.0, C.1, -4.0), ..Default::default() };
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 44.0, dy: 44.0, dz: stock_hi + 4.0 }, loc).expect("stock"));
     h.execute(&world, AddTool::new(&world, "DRILL", tap_drill(drill_r * 2.0)).expect("drill"));
-    let mut tm = thread_mill(1.8, 0.75, 0.4, 0.5);
-    tm.flute_len = flute_len;
-    tm.shank_d = 1.0;
-    tm.shank_len = 35.0;
     h.execute(&world, AddTool::new(&world, "TM", tm).expect("thread mill"));
 
     let drill_params = OpParams::Drill {
@@ -169,8 +185,8 @@ fn run_upper_job(
         feed: 300.0,
         plunge_feed: 120.0,
         climb: true,
-        holes: vec![Hole { xy: Point2::new(C.0, C.1), radius: drill_r, entry_z: thread_entry, floor_z: thread_floor, through: thread_through, stepped: false }],
-        pitch: Some(0.5),
+        holes,
+        pitch: Some(pitch),
         hand: ThreadHand::Right,
         external: false,
         passes: Default::default(),
@@ -323,35 +339,4 @@ fn upper_controls_and_split_straight_holes_under_declared_entry_stay_clean() {
             assert_eq!(gate, Vec::<String>::new(), "short-flute entry=18 seam {seam:?} through={through} must stay clean");
         }
     }
-}
-
-#[test]
-fn blind_thread_and_drill_stamp_respond_only_to_10167_salt() {
-    const BASELINE_DRILL_STAMP: u64 = 10696544676694949425;
-    const BASELINE_BLIND_THREAD_STAMP: u64 = 11072647301139430958;
-    let world = new_world();
-    let mut h = History::default();
-    h.execute(&world, ImportModel::from_mesh("part", ear_with_upper_mesh(1.5, None)));
-    let loc = Location { pos: Point3::new(C.0, C.1, -4.0), ..Default::default() };
-    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 44.0, dy: 44.0, dz: ENTRY_Z + 4.0 }, loc).expect("stock"));
-    h.execute(&world, AddTool::new(&world, "DRILL", tap_drill(1.5648 * 2.0)).expect("drill"));
-    h.execute(&world, AddTool::new(&world, "TM", thread_mill(1.8, 0.75, 0.4, 0.5)).expect("tm"));
-    let hole = Hole { xy: Point2::new(C.0, C.1), radius: 1.5648, entry_z: ENTRY_Z, floor_z: EAR_LO, through: false, stepped: false };
-    let drill_params = OpParams::Drill {
-        break_through: Some(1.5), break_through_from: Default::default(), clearance_z: Height::fixed(ENTRY_Z + 10.0),
-        retract_z: None, top_z: Height::fixed(ENTRY_Z + 2.0), bottom_z: None, cycle: CycleChoice::Auto,
-        peck: 0.0, dwell: 0.0, feed: 130.0, plunge_feed: 100.0, holes: vec![hole], cross: Vec::new(), picks: Default::default(), deep_peck: None,
-    };
-    let thread_params = OpParams::Thread {
-        clearance_z: Height::fixed(ENTRY_Z + 10.0), retract_z: None, top_z: Height::fixed(ENTRY_Z), bottom_z: None,
-        infeed: 0.1, feed: 300.0, plunge_feed: 120.0, climb: true, holes: vec![hole], pitch: Some(0.5),
-        hand: ThreadHand::Right, external: false, passes: Default::default(), break_through: None, insert: Some(M3_STI), picks: Default::default(),
-    };
-    let src = SrcRef::Entity("part".into());
-    h.execute(&world, CreateOperation::new(&world, "Drill1", "DRILL", src.clone(), drill_params.clone()).expect("d"));
-    h.execute(&world, CreateOperation::new(&world, "Thread1", "TM", src.clone(), thread_params.clone()).expect("t"));
-    let d_stamp = operation::current_stamp(&world, "DRILL", &src, &drill_params, "Drill1", None).expect("d stamp");
-    let t_stamp = operation::current_stamp(&world, "TM", &src, &thread_params, "Thread1", None).expect("t stamp");
-    assert_eq!(d_stamp.0, BASELINE_DRILL_STAMP, "Drill1 stamp must not change on #10167");
-    assert_ne!(t_stamp.0, BASELINE_BLIND_THREAD_STAMP, "blind internal Thread stamp must change on #10167");
 }

@@ -10,9 +10,12 @@
 
 use std::collections::HashMap;
 
-use super::thread_bore::{CHORD_CREDIT, ThreadBore, WALL_BAND};
+use super::thread_bore::{CHORD_CREDIT, ThreadBore};
 use crate::geo2d::SCALE;
 use crate::geometry::{Point3, Triangle};
+
+#[path = "thread_wall.rs"]
+pub(super) mod wall;
 
 const PLANE_TOL: f64 = 1e-6;
 type Vertex = [i64; 3];
@@ -223,76 +226,6 @@ pub(super) fn mouth_facets(facets: &[Triangle], bores: &[ThreadBore]) -> HashMap
                 let plan = bore.plan_nearest(&facets[i]);
                 if plan >= wall - CHORD_CREDIT && plan <= bore.major + CHORD_CREDIT {
                     result.entry(i).or_default().push(hole);
-                }
-            }
-        }
-    }
-    result
-}
-
-/// Sparse mapping from vertical wall facets of a bore to `(bore,
-/// wall_radius)`: only vertical wall facets in the bore's span
-/// `[bottom, top]` (or connected to them across shared manifold wall edges on
-/// the same cylinder radius within [`CHORD_CREDIT`]) are granted (#10101,
-/// #10167). A separate plate below the exit or above the entry, an overlap
-/// above `top` / below `exit`, and a slow-cone transition whose radius drifts
-/// past [`CHORD_CREDIT`] from the wall seed stay refused, while a multi-ring
-/// straight hole connected across an intermediate seam stays granted.
-pub(super) fn wall_facets(facets: &[Triangle], bores: &[ThreadBore]) -> HashMap<usize, Vec<(usize, f64)>> {
-    let mut result: HashMap<usize, Vec<(usize, f64)>> = HashMap::new();
-    if !bores.iter().any(ThreadBore::valid) {
-        return result;
-    }
-    let links = neighbours(facets);
-    for (hole, bore) in bores.iter().enumerate() {
-        if !bore.valid() {
-            continue;
-        }
-        let exit = bore.exit.filter(|e| e.is_finite());
-        let bottom = exit.or_else(|| bore.opening_floor.filter(|f| f.is_finite() && *f < bore.top));
-        let walls: Vec<Option<f64>> = facets.iter().map(|t| bore.vertical_wall_reach(t)).collect();
-        let radii: Vec<(f64, f64)> = facets
-            .iter()
-            .map(|t| {
-                let (ra, rb, rc) = (bore.rho(t.a), bore.rho(t.b), bore.rho(t.c));
-                (ra.min(rb).min(rc), ra.max(rb).max(rc))
-            })
-            .collect();
-        let seeds: Vec<usize> = facets
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| {
-                walls[i]?;
-                let (r_min, r_max) = radii[i];
-                if r_max - r_min > CHORD_CREDIT {
-                    return None;
-                }
-                let lo = t.a.z.min(t.b.z).min(t.c.z);
-                let hi = t.a.z.max(t.b.z).max(t.c.z);
-                if lo >= bore.top - WALL_BAND || bottom.is_some_and(|b| hi <= b + WALL_BAND) {
-                    return None;
-                }
-                let exit_ok = exit.is_none_or(|e| lo >= e - WALL_BAND || hi >= bore.top - WALL_BAND || hi - e >= 0.5 * (bore.top - e));
-                let top_ok = hi <= bore.top + WALL_BAND
-                    || bottom.is_some_and(|b| lo <= b + WALL_BAND || bore.top - lo >= 0.5 * (bore.top - b));
-                (exit_ok && top_ok).then_some(i)
-            })
-            .collect();
-        if seeds.is_empty() {
-            continue;
-        }
-        let mut seen = vec![false; facets.len()];
-        for s in seeds {
-            if seen[s] {
-                continue;
-            }
-            let (s_min, s_max) = radii[s];
-            let seed_r = 0.5 * (s_min + s_max);
-            for i in flood([s], &links, &mut seen, |_, k| {
-                walls[k].is_some() && radii[k].0 >= seed_r - CHORD_CREDIT && radii[k].1 <= seed_r + CHORD_CREDIT
-            }) {
-                if let Some(wall_r) = walls[i] {
-                    result.entry(i).or_default().push((hole, wall_r));
                 }
             }
         }
