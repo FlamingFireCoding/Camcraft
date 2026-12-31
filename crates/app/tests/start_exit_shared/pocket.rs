@@ -242,6 +242,25 @@ fn pocket_refuses_a_tilt_with_picks_by_name() {
 }
 
 #[test]
+fn pocket_refuses_a_pick_with_predrilled_by_name() {
+    let world = block_world();
+    let mut op = pocket(Some((8.0, 0.0)), None);
+    if let OpParams::Pocket { links, .. } = &mut op.params {
+        links.approach.predrilled = true;
+    }
+    let e = camcraft_app::operation::generate(&world, &op, "").err().map(|e| format!("{e:?}"));
+    assert!(e.as_deref().is_some_and(|m| m.contains("2D Pocket") && m.contains("Pre-drilled")), "{e:?}");
+    // The command door refuses the pair too, in the same words.
+    let mut s = job();
+    let (err, r) = call(&mut s, "add_operation", json!({ "kind": "2D Pocket", "tool": "EM-1000-4FL", "name": "Pk" }));
+    assert!(!err, "{r}");
+    let patch = json!({ "name": "Pk", "params": { "links": { "approach": { "predrilled": true } }, "picks": { "start": [[8.0, 0.0]] } } });
+    let (err, r) = call(&mut s, "edit_operation", patch);
+    let text = r.to_string();
+    assert!(err && text.contains("2D Pocket") && text.contains("Pre-drilled"), "predrilled with a pick is refused by name: {text}");
+}
+
+#[test]
 fn pocket_picks_ride_edit_operation_and_undo_restores_them() {
     let mut s = job();
     let (err, r) = call(&mut s, "add_operation", json!({ "kind": "2D Pocket", "tool": "EM-1000-4FL", "name": "Pk" }));

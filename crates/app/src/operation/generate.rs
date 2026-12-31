@@ -1139,6 +1139,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             blend_turns,
             blend_radius,
             rest,
+            links,
             corner_relief,
             tilt,
             pass_start,
@@ -1152,16 +1153,21 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // empty seam is the automatic path, byte for byte. The
             // generator is the command door's second check, for a project
             // file or a caller that skipped it: a pick seats the flat rings
-            // of a level, so a tilted (3+2) plane takes no pick, and the
+            // of a level, so a tilted (3+2) plane takes no pick, the
             // rest pass cuts after the last level and ends where its last
-            // crumb ends, so a pick with Rest machining is refused by name
-            // - both in the same words as the command door, the tilt first
-            // as the door names it.
+            // crumb ends, and with Pre-drilled entry on the entry dives the
+            // proved hole and reseats the plan before the picks seat - so a
+            // pick with Rest machining or with Pre-drilled entry is refused
+            // by name, all in the same words as the command door, the tilt
+            // first as the door names it.
             let seam = machining3d::LevelSeam::of(picks).with_kind("2D Pocket");
-            if !seam.is_empty() && let Some(why) = super::pick_kinds::pocket_tilt_refusal(tilt.is_some()) {
+            if !seam.is_empty() && let Some(why) = super::pick_refusals::pocket_tilt_refusal(tilt.is_some()) {
                 return Err(GenError::Invalid(why));
             }
-            if !seam.is_empty() && let Some(why) = super::pick_kinds::pocket_pick_refusal(rest.is_some()) {
+            if !seam.is_empty() && let Some(why) = super::pick_refusals::pocket_pick_refusal(rest.is_some()) {
+                return Err(GenError::Invalid(why));
+            }
+            if !seam.is_empty() && let Some(why) = super::pick_refusals::pocket_predrilled_refusal(links.approach.predrilled) {
                 return Err(GenError::Invalid(why));
             }
             let region = region_for_job(

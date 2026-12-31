@@ -124,3 +124,41 @@ Offset plan: no Offset behaviour changes and its pins are untouched.
 seats rings sets its own name and nothing else moves. The refusal texts are
 one line each. If a future slice lands a pick-taking owed kind, the two
 emptied lists take their member back.
+
+## Rework round 2 - the pre-read of 2026-12-31 (the ORDER for #10330)
+
+Two points of the tank-agy pre-read were checked against the code; the
+verdicts and the repairs follow.
+
+- **Point 1 - Pre-drilled entry with a pick: true.** `predrilled::reseat`
+  reorders and splits the passes onto the proved hole before
+  `offset_picks::seat` runs, and `predrilled::entry` plunges at the hole
+  ahead of every entry arm, so a stated point cannot hold on the reseated
+  plan. The issue text leaves pre-drilled entry positions to their own
+  issue, so the pair is refused by name at both doors (the rest and tilt
+  pattern): `pocket_predrilled_refusal` now in `pick_refusals`, stated at
+  the command door arm and at the generator's second check. Pinned by
+  `pocket_refuses_a_pick_with_predrilled_by_name`. The #1449 machinery
+  itself is untouched.
+- **Point 2 - the arc_meet bypass: not reachable as described.** The cited
+  `substituted_dive` and `dive_link` do not exist in the codebase;
+  `dive_point` is a historical comment and `dive_room` certifies the helix
+  orbit. The only far-start plunge route was the predrilled hijack, which
+  point 1's refusal closes. The latent weakness was real: `held`
+  consulted `arc_meet` for any entry although the arc meet is the Arc
+  entry's ladder. `held` now reads the arc meet only when the operation's
+  entry is the Arc entry (`Entry3D::Arc` - the descent's arc ladder, the
+  same field the failing shipped pin `outside_arc_joins_the_outer_ring_at_the_start_pick`
+  uses); under any other entry a start farther than the reach is refused.
+  Pinned by `a_far_entry_is_refused_unless_the_entry_is_the_arc_entry` (a
+  synthetic plunge-lead-arc path). The first cut of the repair gated the
+  rescue on `links.approach.arc_xy`; the shipped pin showed the ladder
+  fires from `entry`, and the guard moved to that field in the same push.
+- **The 400-line split.** `pick_kinds.rs` stood over 400 lines on main and
+  grew with the round-1 rework. The by-name refusal texts and the hole
+  order move to `pick_refusals.rs`; `pick_kinds.rs` returns under 400. The
+  split is mechanical: the same texts, the callers rewired, no behaviour
+  change.
+- **Out of this push** (reported, not fixed here): the zigzag refusal's
+  advice wording under Zigzag, the MCP tools description wording, and
+  `take()` writing a rest pick without a refusal until Generate.

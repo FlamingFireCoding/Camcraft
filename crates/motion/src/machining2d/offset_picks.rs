@@ -21,8 +21,12 @@
 //! seats at its ends), a start farther than the reach from the first
 //! ring, an entry that begins farther than the reach from the start, an
 //! operation that ends farther than the reach from the exit.
-//! The Arc entry is the exception on the third law: it plunges in air, off
-//! the stock, and the pick holds the point where its arc meets the ring.
+//! The Arc entry is the exception on the third law, and only the Arc
+//! entry (#3325 rework round 2, `Entry3D::Arc` - the descent's arc ladder
+//! is its whole proof): it plunges in air, off the stock, and the pick
+//! holds the point where its arc meets the ring. Under any other entry a
+//! start farther than the reach is refused; a fitted ring's cutting arc
+//! never stands in for an entry ladder the entry law never asked for.
 //! The last two laws read the posted moves, so no entry rule or link can
 //! move a pick unseen.
 //!
@@ -32,6 +36,7 @@
 //! practice. No vendor material consulted.
 
 use crate::cl::{MoveKind, Toolpath};
+use crate::entry::Entry3D;
 use crate::geo2d::{Point2, Region};
 use crate::machining3d::{LevelSeam, first_ring_end, last_ring_start, seam_reach, seat_level};
 use crate::path_picks::PickRole;
@@ -153,9 +158,13 @@ pub(super) fn held(path: &Toolpath, p: &PocketParams, seam: &LevelSeam) -> Resul
         for z in cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)? {
             // A level that "Do not touch" blocks whole has no entry.
             let Some(at) = entry_of(path, z) else { continue };
-            // The Arc entry's plunge stands in air. The pick holds the
-            // point where the flat arc meets the ring, not that plunge.
-            if dist(at, s) > lim && arc_meet(path, z).is_none_or(|j| dist(j, s) > lim) {
+            // Only the Arc entry (#3325 rework round 2, `Entry3D::Arc`)
+            // reads the arc: its plunge stands in air, and the pick holds
+            // the point where the flat arc meets the ring, not that plunge.
+            // Any other entry that begins farther than the reach is refused
+            // - no cutting arc of a fitted ring stands in for an entry
+            // ladder the entry law never asked for.
+            if dist(at, s) > lim && (p.entry != Entry3D::Arc || arc_meet(path, z).is_none_or(|j| dist(j, s) > lim)) {
                 return Err(GenError::Invalid(format!(
                     "{}: the entry rule at Z {z:.3} begins its motion at ({:.3}, {:.3}), {:.3} mm from it, farther than \
                      the {lim:.3} mm a start point may sit from the entry - pick where the entry fits, change the entry, \
@@ -203,7 +212,10 @@ fn entry_of(path: &Toolpath, z: f64) -> Option<Point2> {
 /// The posted shape is one vertical plunge (in air), an optional straight
 /// lead at the plane, then one flat arc onto the pass start. Later arcs
 /// are the ring. `None` for a plunge, a helix or a ramp: those begin at
-/// the descent [`entry_of`] reads.
+/// the descent [`entry_of`] reads. [`held`] consults this only when the
+/// operation's entry is the Arc entry (`Entry3D::Arc`, the descent's arc
+/// ladder): a far start under any other entry is refused, and a fitted
+/// ring's first cutting arc never stands in for the entry ladder.
 fn arc_meet(path: &Toolpath, z: f64) -> Option<Point2> {
     let k = path.moves.iter().position(|m| {
         m.kind == MoveKind::Plunge
@@ -230,4 +242,80 @@ fn named(role: PickRole, q: Point2) -> String {
 
 fn dist(a: Point2, b: Point2) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
+}
+
+#[cfg(test)]
+mod held_arc_tests {
+    //! #3325 rework round 2: `held` reads the arc meet only for the Arc
+    //! entry (`Entry3D::Arc`). The bypass shape - a plunge far from the
+    //! pick, a flat lead, then the first cutting arc of a fitted ring -
+    //! is refused under any other entry.
+
+    use super::*;
+    use crate::cl::Move;
+    use crate::geometry::Point3;
+    use crate::machining2d::{Links, PocketStrategy};
+    use crate::path_picks::{PathPick, PathPicks};
+
+    /// The bypass shape the arc meet reads: one vertical plunge 60 mm out
+    /// of the pocket, one flat straight lead onto the pass start, then one
+    /// flat arc - the first cutting arc of a fitted ring - from (10, 10)
+    /// to (12, 12). The start pick sits at (11, 10), within the reach of
+    /// the arc meet and far from the plunge.
+    fn far_entry_path() -> Toolpath {
+        let plunge = Move::new(MoveKind::Plunge, Point3::new(60.0, 60.0, 10.0), Point3::new(60.0, 60.0, 0.0), None);
+        let lead = Move::new(MoveKind::Feed, Point3::new(60.0, 60.0, 0.0), Point3::new(10.0, 10.0, 0.0), Some(600.0));
+        let arc = Move::new(MoveKind::Feed, Point3::new(10.0, 10.0, 0.0), Point3::new(12.0, 12.0, 0.0), Some(600.0))
+            .with_arc(Point2::new(10.0, 12.0), true);
+        Toolpath::new(vec![plunge, lead, arc])
+    }
+
+    fn pocket(entry: Entry3D) -> PocketParams {
+        // One level at Z 0: the path's plane. (Top Z is not itself a
+        // level - the first cut is top - stepdown - so a 0/-2 ladder
+        // would walk [-2] and the synthetic path would never be read.)
+        PocketParams {
+            tool_diameter: 6.0,
+            stepover: 2.0,
+            stock_to_leave: 0.0,
+            clearance_z: 10.0,
+            top_z: 0.0,
+            bottom_z: 0.0,
+            stepdown: 2.0,
+            feed: 600.0,
+            plunge_feed: 200.0,
+            climb: true,
+            strategy: PocketStrategy::Waterline,
+            retract_z: None,
+            entry,
+            helix_radius: 1.5,
+            optimal_load: 0.1,
+            blend_turns: false,
+            blend_radius: None,
+            links: Links::PLANAR,
+        }
+    }
+
+    fn pocket_seam() -> LevelSeam {
+        LevelSeam::of(&PathPicks {
+            start: vec![PathPick::xy(Point2::new(11.0, 10.0))],
+            exit: vec![],
+            tabs: vec![],
+        })
+        .with_kind("2D Pocket")
+    }
+
+    #[test]
+    fn a_far_entry_is_refused_unless_the_entry_is_the_arc_entry() {
+        let seam = pocket_seam();
+        let why = held(&far_entry_path(), &pocket(Entry3D::Plunge), &seam).err().map(|e| e.to_string());
+        assert!(
+            why.as_deref().is_some_and(|w| w.contains("start point")),
+            "the plunge entry far from the pick is refused by name: {why:?}"
+        );
+        assert!(
+            held(&far_entry_path(), &pocket(Entry3D::Arc), &seam).is_ok(),
+            "the Arc entry reads its arc meet, and the pick holds on the ring"
+        );
+    }
 }
