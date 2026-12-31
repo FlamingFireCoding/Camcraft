@@ -172,6 +172,26 @@ fn is_round(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> bool {
     !flat && fits && !shoulder
 }
 
+/// Is the contact `piece`, `film` deep, the corner of a wide body that stands at an angle:
+/// a straight wedge from one point on, as blunt as a right angle or more? What a film of
+/// it has is a number of the film too. The tip of a narrow leg ends sooner.
+fn is_corner(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> bool {
+    let wide = piece.1 - piece.0;
+    let places = (0..128).map(|k| piece.0 + wide * (f64::from(k) + 0.5) / 128.0);
+    let near = 0.03 * film;
+    let tip: Vec<f64> = places.filter(|&u| deep(u, near)).collect();
+    let (Some(first), Some(last)) = (tip.first(), tip.last()) else { return false };
+    // Each side has its lean, from its places at the two depths.
+    let (left, right) = ((first - piece.0) / (film - near), (piece.1 - last) / (film - near));
+    let at = first + left * near;
+    let straight = |d: f64| {
+        let room = |lean: f64| (0.1 * lean + 0.15) * d;
+        [at - left * d + room(left), at + right * d - room(right)].iter().all(|&u| deep(u, d))
+            && ![at - left * d - room(left), at + right * d + room(right)].iter().any(|&u| deep(u, d))
+    };
+    left + right > 1.9 && [0.25, 0.5, 1.0].into_iter().all(straight)
+}
+
 /// What two jaws have of the stock at the heights `z`, over the width `wide` of `plan`.
 /// `on`: the faces of the stock there, which the jaws touch. Each jaw is read at its own
 /// face: a wide body between the jaws, or at the other one, holds nothing at this one.
@@ -180,7 +200,9 @@ pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range) 
     let jaw = |face: f64, into: f64| {
         let far = face + into * film;
         let c = Contact { s, plan, foot: (wide, (face.min(far), face.max(far))), z: (z.0 + TOL, z.1 - TOL), band: z, top: None };
-        c.grip(&c.pieces(0), |u, d| c.stands(u, face + into * d))
+        let (pieces, deep) = (c.pieces(0), |u: f64, d: f64| c.stands(u, face + into * d));
+        // A block that stands at an angle: `vise_grip::on_faces` answers for it.
+        if pieces.iter().any(|p| is_corner(*p, film, &deep)) { Grip::Held } else { c.grip(&pieces, deep) }
     };
     Grip::worst([jaw(on.0, 1.0), jaw(on.1, -1.0)].into_iter())
 }

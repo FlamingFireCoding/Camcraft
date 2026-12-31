@@ -39,6 +39,10 @@
   lying bar on a top says that it touches in a line (#8305), and not both
   words; at a setup's own stock, where the line word is not said, the small
   grip is.
+- **A block at an angle** that the jaws hold by its corners is no small rest
+  either. It has its own answer ("a jaw meets an edge of the stock and no flat
+  face"), and the seat check stays as it was for it. Only the corner of a wide
+  body counts: a straight wedge of a right angle or more, 1 mm deep.
 - The small grip is said also where the user's word confirms a hang.
 - The limit is one absolute number for all fixtures. A stop that keeps 1.5 mm
   of its block stays silent.

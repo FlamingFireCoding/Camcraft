@@ -76,6 +76,21 @@ fn a_flat_with_bevelled_corners_is_not_taken_for_the_line_of_a_round_bar() {
 }
 
 #[test]
+fn a_block_that_the_jaws_hold_by_its_corners_is_no_small_rest() {
+    // 60 x 30 mm at an angle, as wide over its corners as the vise is open.
+    for deg in [5.0_f64, 20.0, 37.0, 45.0, 80.0] {
+        let (sin, cos) = deg.to_radians().sin_cos();
+        let grow = 53.72 / (60.0 * sin + 30.0 * cos);
+        let to = |q: Point3| Point3::new(grow * (q.x * cos - q.y * sin), grow * (q.x * sin + q.y * cos), q.z);
+        let plain = cube(Point3::new(-30.0, -15.0, 0.0), Point3::new(30.0, 15.0, 8.0));
+        let mut j = own(false);
+        hold(&mut j, false);
+        mesh_from(&mut j, "at_an_angle", Mesh::from_facets(plain.facets.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect::<Vec<_>>()));
+        assert!(seat_check::findings(&j.0).is_empty(), "{deg}: {:?}", seat_check::findings(&j.0));
+    }
+}
+
+#[test]
 fn a_thin_round_leg_is_not_taken_for_the_line_of_a_round_bar() {
     let p = Point3::new;
     for d in [0.25, 0.6, 0.9] {
