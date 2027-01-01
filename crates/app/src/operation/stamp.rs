@@ -273,6 +273,7 @@ fn stamp_full(
     super::stamp_7498::write(params, &mut h); // #7498: the ladder's entry descent at the plunge feed
     super::stamp_9382::write(params, &mut h); // #9382: the rapid to a Ramp level transition of that ladder
     super::stamp_9407::write(params, &mut h); // #9407: keep-down hop rapid stops at plunge height over floor
+    super::stamp_10184::write(params, &mut h); // #10184: the 3D ladder's Ramp with no angle holds the default ramp angle
     super::stamp_6594::write(world, src, params, &mut h); // #6594: exact edge loops
     super::stamp_8105::write_picks(src, params, &mut h); // #8105: the finish clip keeps arcs
     super::failure::lost_salt(params, &mut h); // #7072: lost-coverage notes
@@ -304,6 +305,7 @@ fn stamp_full(
     super::stamp_9056::write(params, &mut h); // #9056: the shank and the holder on a leaning rapid over standing stock
     super::stamp_9769::write(params, &mut h); // #9769: leaning cuts keep standing stock above their swept flute volume
     super::stamp_10002::write(params, &mut h); // #10002: the cutter on a rapid after a leaning cut
+    super::stamp_10189::write(world, tool_name, params, &mut h); // #10189: a tap in a smaller hole on the axis of its own
     super::stamp_10187::write(params, &mut h); // #10187: the first rapid from the clearance height down
     super::stamp_9729::write(params, &mut h); // #9729: a leaning rapid turn over 180 degrees in B on the short way round
     super::stamp_9395::write(params, &mut h); // #9395: the flutes on a leaning rapid through standing stock
