@@ -115,7 +115,7 @@ pub(super) fn round_bar(d: f64) -> StockShape {
 }
 
 /// The corners of a round of `d` as a model with `n` facets, turned by `turn` of a facet.
-fn round_ring(d: f64, n: u32, turn: f64) -> Vec<(f64, f64)> {
+pub(super) fn round_ring(d: f64, n: u32, turn: f64) -> Vec<(f64, f64)> {
     (0..n).map(|k| (360.0 / f64::from(n) * (f64::from(k) + turn), 0.5 * d)).collect()
 }
 
@@ -125,7 +125,7 @@ fn round_model(d: f64, half: bool) -> Mesh {
 }
 
 /// `ring` as a bar of 60 mm that lies along X, with its lowest point at Z 0.
-fn lying(ring: &[(f64, f64)]) -> Mesh {
+pub(super) fn lying(ring: &[(f64, f64)]) -> Mesh {
     let up = polar_prism(ring, -30.0, 30.0);
     let low = up.facets.iter().flat_map(|t| [t.a, t.b, t.c]).map(|q| q.y).fold(f64::INFINITY, f64::min);
     let to = |q: Point3| Point3::new(q.z, q.x, q.y - low);

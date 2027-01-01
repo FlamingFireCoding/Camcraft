@@ -53,13 +53,27 @@
 - **A round of a model has flats, and is a round side too** (comment 8279486081 of
   #9489). With a flat at the jaw it does not draw back, and an upright bar of 25 mm
   with 48 facets said `only 0.610 mm`. So a contact is also such a line when the
-  surface there lies on one circle of any radius from 1 mm on (`on_a_circle`). A flat
+  surface there lies on one circle of a round of any size from 2 mm on (`on_a_circle`). A flat
   of the width `w` may stand `w * w / 8 r` inside the circle, and no more: a wide body
   behind a leg does. The flat is at most that of a round of 12 facets. On a top of an
   own stock the same rule is read, and a corner whose two sides both go back by 30
   degrees or less is that of a round; the edge of a square bar is not, and says its
   small grip as before. Dropped: to look at one fixed place 3 mm beside the contact,
   which took the bar itself for a body behind a leg.
+- **The check looks where the stock itself touches** (pre-read 8281021248 of #9489, run
+  in comment 8281280163). Three kinds of right jobs got a needless word: a round bar with
+  a short piece on a wide plate (8 of 2,000 usual jobs), a cut block on its corners in a
+  vise, and small or lying round models. One rule for the three:
+  - a section over a top is read over the contact of the stock, not at 17 fixed places
+    of the whole top. A contact of 15 mm was between two places of a 12 in plate;
+  - a contact on a cut stock is looked for over the whole depth of the film, not only in
+    its middle. A corner of 90 degrees is at least 0.04 mm wide there, more than the
+    step of 0.03125 mm;
+  - what is compared with a circle is the part of the surface that is at most a film
+    behind its own outermost point, wherever the steel is read. The smallest circle is
+    that in the flats of a round of 2 mm with 12 facets.
+
+  Dropped: more fixed places over a top. It moves the failure to shorter contacts.
 - **Scrap is no grip** (pre-read 8276218924 of #9489). The body of a stock in
   pieces has each piece in it. Only the one with the part is held, so a jaw, a
   top and a chuck read only that one (`Held::spans_at`). A vise and a block with

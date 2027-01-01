@@ -183,17 +183,19 @@ pub(super) fn of_feet(s: &Scene, plan: &Plan, z: f64, feet: &[Foot]) -> Grip {
     let foot = |f: &Foot| -> Option<Grip> {
         s.held.heights(plan, *f).filter(|h| (h.0 - z).abs() <= film)?;
         let c = Contact { s, plan, foot: *f, z: (z - film, z + film), band: (z - film, z + film + 4.0 * TOL), top: Some(z) };
-        // Is there material `d` mm over the top, somewhere over the foot in the section at `u`?
+        // The contact of the stock itself, along and across. The section at `u` is read where
+        // the stock touches over the other way, never at fixed places of the foot: a short
+        // contact on a wide plate is between those.
+        let on = [c.pieces(0), c.pieces(1)];
+        // Is there material `d` mm over the top, over the contact in the section at `u`?
         let deep = |of: usize, u: f64, d: f64| {
-            let over = if of == 0 { f.1 } else { f.0 };
-            (0..=16).any(|k| {
-                let v = over.0 + (over.1 - over.0) * (f64::from(k) + 0.5) / 17.0;
+            on[1 - of].iter().flat_map(|r| (0..17).map(move |k| r.0 + (r.1 - r.0) * (f64::from(k) + 0.5) / 17.0)).any(|v| {
                 let (x, y) = if of == 0 { plan.world(u, v) } else { plan.world(v, u) };
                 s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(|p| p.0 <= z + d && z + d <= p.1))
             })
         };
         // A foot that is itself narrow says its own width: that is all the stock stands on.
-        Some(Grip::worst([0, 1].into_iter().map(|of| c.grip(&c.pieces(of), |u, d| deep(of, u, d)))))
+        Some(Grip::worst([0, 1].into_iter().map(|of| c.grip(&on[of], |u, d| deep(of, u, d)))))
     };
     let all: Vec<Grip> = feet.iter().filter_map(foot).collect();
     all.iter().copied().reduce(|a, b| match (a, b) {

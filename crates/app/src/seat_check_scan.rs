@@ -13,6 +13,8 @@ use crate::held_stock::{Range, TOL};
 const STEPS: [f64; 2] = [0.25, 0.03125];
 /// The step along a contact that was found, mm.
 const CELL: f64 = TOL / 2.0;
+/// So far inside each end of the width it is read too, mm: the end itself is no place to read.
+const RIM: f64 = 1e-6;
 
 /// Is there anything in `range`? An end that is no number, or an upper end that is not
 /// over the lower one, leaves nothing to read.
@@ -39,7 +41,11 @@ pub(super) fn pieces(range: Range, over: Range, enough: f64, stands: impl Fn(f64
     let mut out: Vec<Range> = Vec::new();
     // Over the width: the eighths first, and the lattice when they find nothing.
     for (step, wide) in [(STEPS[0], (over.1 - over.0) / 8.0), (STEPS[0], STEPS[0]), (STEPS[1], STEPS[0])] {
-        let vs = places(over, wide.max(CELL));
+        let mut vs = places(over, wide.max(CELL));
+        // The whole depth too: a corner is widest where the film ends, over 0.04 mm there.
+        if has_length(over) {
+            vs.extend([over.0 + RIM, over.1 - RIM].map(|v| v.clamp(over.0, over.1)));
+        }
         let on = |u: f64| vs.iter().any(|&v| stands(u, v));
         out.clear();
         for u in places(range, step) {
@@ -107,7 +113,7 @@ const STEP: f64 = 0.01;
 /// The surface at the contact `piece`, `film` deep: each place, in order, with its depth
 /// behind the face of the steel. `deep(u, d)`: is there stock at `u`, `d` mm behind it?
 /// It is followed from its outermost point to each side as far as it goes on with no step,
-/// and until it is over 1 mm behind that point.
+/// for 4 mm, and until it is over 1.5 mm behind that point.
 fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Range> {
     /// A surface that goes back by more than this in one step has a step there, mm.
     const JUMP: f64 = 5.0 * STEP;
@@ -115,15 +121,17 @@ fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Ran
         return Vec::new();
     }
     let places = (0..=32).map(|k| piece.0 + (piece.1 - piece.0) * (f64::from(k) + 0.5) / 33.0);
-    let first = places.filter_map(|u| Some((u, begins(&|d| deep(u, d), -JUMP, film)?))).min_by(|a, b| a.1.total_cmp(&b.1));
+    // A face that is read too far in has stock before it: back to where that begins.
+    let air = |u: f64| (1..=20).map(|k| -JUMP * f64::from(k)).find(|&d| !deep(u, d)).unwrap_or(-JUMP);
+    let first = places.filter_map(|u| Some((u, begins(&|d| deep(u, d), air(u), film)?))).min_by(|a, b| a.1.total_cmp(&b.1));
     let Some(first) = first else { return Vec::new() };
     let mut out = vec![first];
     for side in [-STEP, STEP] {
         let (mut u, mut d) = first;
-        for _ in 0..300 {
+        for _ in 0..400 {
             u += side;
             let Some(next) = begins(&|d| deep(u, d), d - JUMP, d + JUMP) else { break };
-            if next - first.1 > 1.0 {
+            if next - first.1 > 1.5 {
                 break;
             }
             d = next;
@@ -149,7 +157,7 @@ fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Ran
 /// [`on_a_circle`] answers for it.
 pub(super) fn draws_back(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> bool {
     let line = outline(piece, film, deep);
-    is_line(&line) || on_a_circle(piece, &line)
+    is_line(&line) || on_a_circle(&line)
 }
 
 /// Does the surface `line` draw back from the steel, with a wide body behind it?
@@ -172,29 +180,49 @@ pub(super) fn is_round(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool
     let line = outline(piece, film, deep);
     let Some(first) = line.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1)) else { return false };
     let side = |to: f64| line.iter().any(|p| (p.0 - first.0 - to).abs() <= 0.6 * STEP && p.1 - first.1 <= BLUNT.1);
-    on_a_circle(piece, &line) || (is_line(&line) && side(BLUNT.0) && side(-BLUNT.0))
+    on_a_circle(&line) || (is_line(&line) && side(BLUNT.0) && side(-BLUNT.0))
 }
 
-/// Does the surface `line` at the contact `piece` lie on one circle of any radius from 1 mm
-/// on? The contact can be one flat of it: a flat of the width `w` stands `w * w / 8 r`
-/// inside its circle, and no flat of a round stands further in. A leg with a wide body
-/// behind it is further from each circle than that. A flat with a bevel at each side is a
-/// piece of a round only when the surface turns there as in one of 12 facets or more.
-fn on_a_circle(piece: Range, line: &[Range]) -> bool {
-    /// The smallest round, its radius in mm.
-    const LEAST: f64 = 1.0;
+/// The part of the surface `line` that is at most a film behind its outermost point. Each end
+/// is between two places of the line, where the surface goes through the film.
+fn in_the_film(line: &[Range]) -> Range {
+    let film = line.iter().map(|p| p.1).fold(f64::INFINITY, f64::min) + TOL;
+    let end = |last: Option<usize>, next: Option<usize>| {
+        let inside = last.and_then(|k| line.get(k))?;
+        let through = next.and_then(|k| line.get(k)).filter(|o| o.1 > film).map_or(0.0, |o| (o.0 - inside.0) * (film - inside.1) / (o.1 - inside.1));
+        Some(inside.0 + through)
+    };
+    let (lo, hi) = (line.iter().position(|p| p.1 <= film), line.iter().rposition(|p| p.1 <= film));
+    end(lo, lo.and_then(|k| k.checked_sub(1))).zip(end(hi, hi.map(|k| k + 1))).unwrap_or((0.0, 0.0))
+}
+
+/// Does the surface `line` lie on one circle, of a round of any size from 2 mm on? The
+/// contact is what stands at most a film behind its outermost point, wherever the steel is
+/// read. It can be one flat: a flat of the width `w` stands `w * w / 8 r` inside its circle,
+/// and no flat of a round stands further in. A leg with a wide body behind it is further
+/// from each circle than that. A flat with a bevel at each side is a piece of a round only
+/// when the surface turns there as in one of 12 facets or more.
+fn on_a_circle(line: &[Range]) -> bool {
+    /// The smallest circle, its radius in mm: that in the flats of a round of 2 mm with 12
+    /// facets, `cos 15`. The circle that fits such a round is between its flats and corners.
+    const LEAST: f64 = 0.9659;
     /// The rounding of a surface that is read, mm.
     const READ: f64 = 0.003;
     /// A flat of a round of 12 facets, in parts of its radius: `2 tan 15`.
     const FLAT: f64 = 0.536;
     /// What a film adds to the width of such a flat, mm: `2 * 0.02 / tan 30`.
     const FILM: f64 = 2.0 * TOL * 1.733;
-    let (mid, w) = (0.5 * (piece.0 + piece.1), piece.1 - piece.0);
-    // The flat at the steel and two more at each side of it.
-    let near: Vec<Range> = line.iter().copied().filter(|p| (p.0 - mid).abs() <= (2.5 * w).max(0.5)).map(|p| (p.0 - mid, p.1)).collect();
+    let at = in_the_film(line);
+    if !has_length(at) {
+        return false;
+    }
+    let (mid, w) = (0.5 * (at.0 + at.1), at.1 - at.0);
+    // The flat at the steel and two more at each side of it, as far as the surface is followed.
+    let side = (2.5 * w).clamp(0.5, 2.5);
+    let near: Vec<Range> = line.iter().copied().filter(|p| (p.0 - mid).abs() <= side).map(|p| (p.0 - mid, p.1)).collect();
     let Some((u, d, r)) = circle(&near) else { return false };
     // So far to each side it is followed: a surface that ends sooner is that of a leg.
-    let far = (2.5 * w).max(0.5).min(0.7 * r) - 2.0 * STEP;
+    let far = side.min(0.7 * r) - 2.0 * STEP;
     let goes_on = near.first().is_some_and(|p| p.0 <= -far) && near.last().is_some_and(|p| p.0 >= far);
     let off = near.iter().map(|p| ((p.0 - u).hypot(p.1 - d) - r).abs()).fold(0.0, f64::max);
     r >= LEAST && w <= FLAT * r + FILM && d > 0.0 && goes_on && off <= w * w / (8.0 * r) + READ

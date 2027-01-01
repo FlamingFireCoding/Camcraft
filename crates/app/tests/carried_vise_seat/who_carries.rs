@@ -17,6 +17,8 @@ mod grip_counts;
 mod grip_edges;
 #[path = "grip_material.rs"]
 mod grip_material;
+#[path = "grip_needless.rs"]
+mod grip_needless;
 #[path = "grip_probes.rs"]
 mod grip_probes;
 #[path = "grip_sources.rs"]
