@@ -93,6 +93,8 @@ mod svg_profile;
 mod stock_text;
 mod engrave_text;
 mod engrave_text_shots;
+mod sheet_stand_shot;
+mod sheet_stand_notice;
 mod stock_sketch_edit;
 mod stock_quick_op;
 mod stock_axis;

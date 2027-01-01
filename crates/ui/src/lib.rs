@@ -219,6 +219,8 @@ mod helix_view_tests;
 #[cfg(test)]
 mod field_view_tests;
 #[cfg(test)]
+mod sheet_stand_tests;
+#[cfg(test)]
 mod play_precalc_tests;
 #[cfg(test)]
 mod sim_readout_tests;
