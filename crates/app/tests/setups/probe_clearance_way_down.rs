@@ -40,7 +40,9 @@ fn a_block_over_the_touch_keeps_the_clearance_and_the_refusal() {
 /// Setup2 has a block of 120. Setup3 in that hold has an own block of 20 high and
 /// `2 * half` wide, and the probe. The block of 120 stands round it.
 fn in_a_well(half: f64) -> (World, History) {
-    behind_an_empty_setup([80.0, 80.0, 120.0], [2.0 * half, 2.0 * half, 20.0])
+    let (world, mut h) = behind_an_empty_setup([80.0, 80.0, 120.0], [2.0 * half, 2.0 * half, 20.0]);
+    high_ceiling(&world, &mut h);
+    (world, h)
 }
 
 /// The twins: the same block in the reach of the shank, and a little past it. In its

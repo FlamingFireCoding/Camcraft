@@ -80,6 +80,11 @@ clearance do not apply. Set a clearance over that stock yourself.
   set for this setup, or that it takes over, shows that the place over it is
   free. Check the stock of the setups before this one: an example is a block
   in a setup with no operation. Or set a clearance over the stock yourself.
+- The spindle of the machine goes down with the probe. When the machine
+  states no spindle body, CamCraft does not know how wide it is: then no
+  block in the setup may stand higher than the spindle nose at the touch,
+  also one far from the probe. Else the clearance stays as you set it, and
+  the program is refused when you post.
 - The way down of a raised probe is read again at each post, in the preview
   and in verify. When you make the block of another setup higher after the
   path was generated, and the way down is not clear any more, the program is

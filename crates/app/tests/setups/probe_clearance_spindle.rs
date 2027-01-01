@@ -1,15 +1,21 @@
 //! #8908: the spindle of the machine goes down with the probe. A block that stands past
 //! the holder and in the reach of the spindle nose keeps the clearance, and the post
-//! refuses the first rapid as it does with no raise. The pre-read of `79f3accc33` found
+//! refuses the first rapid as it does with no raise. So does a spindle that is not stated. The pre-read of `79f3accc33` found
 //! the job: the nose 23 deep in the stock of Setup1.
 //! Gate map: covers app::operation::probe_way_down and app::operation::probe_way_now.
 //! Provenance: our own blocks; the two machines are the ones that we ship.
 
 use super::*;
 
+/// The large mill as we ship it.
 fn mount(world: &World, h: &mut History, machine: &str) {
+    mount_as(world, h, machine, |_| ());
+}
+
+fn mount_as(world: &World, h: &mut History, machine: &str, edit: impl Fn(&mut camcraft_app::machine::Machine)) {
     let mut m = camcraft_app::machine::parse_mch(camcraft_app::posting::builtin_machine_text(machine).expect("the machine")).expect("reads");
     m.spindle_max = None; // the end mill of Setup1 is faster
+    edit(&mut m);
     h.execute(world, LoadMachine::new(world, "its.mch".into(), Some(m)).expect("mounts"));
 }
 
@@ -31,25 +37,74 @@ fn a_block_in_the_reach_of_the_spindle_keeps_the_clearance_and_the_refusal() {
     assert!(why.contains("ProbeWCS1: the first rapid (move 0)") && why.contains("under the stock top at Z108.000"), "{why}");
 }
 
-/// The twins: the same block under the nose, and no machine that states a spindle.
+/// The twin: the same block under the nose.
 #[test]
-fn a_block_under_the_spindle_or_with_no_stated_spindle_does_not_stop_the_raise() {
+fn a_block_under_the_spindle_does_not_stop_the_raise() {
     // The nose is at 84 at the end of the search, and the uncut block 2 over the cut.
-    for (cut, machine) in [(81.0, true), (108.0, false)] {
-        let (world, mut h) = beside(cut, 200.0, machine);
-        assert_eq!(path_of(&world, &mut h), Ok((15.0, cut + OVER)), "{cut} {machine}");
-        post_of(&world).unwrap_or_else(|why| panic!("{cut} {machine}: {why}"));
+    let (world, mut h) = beside(81.0, 200.0, true);
+    assert_eq!(path_of(&world, &mut h), Ok((15.0, 81.0 + OVER)));
+    post_of(&world).expect("under the nose");
+}
+
+/// A spindle with no stated size can reach each block: no machine, a machine that states no
+/// body, and one that states only a narrow nose, 20 long, with a head of no stated size on it.
+/// Nothing that stands over the place where the size ends is clear, and all under it is.
+#[test]
+fn a_spindle_that_is_not_stated_is_never_read_as_clear() {
+    type Edit = fn(&mut camcraft_app::machine::Machine);
+    let nose: Edit = |m| (m.spindle_d, m.spindle_len, m.spindle_nose_only) = (Some(50.0), Some(20.0), true);
+    let none: Edit = |m| (m.spindle_d, m.spindle_len) = (None, None);
+    for (case, edit, held, free) in [("no machine", None, 83.0, 81.0), ("no body", Some(none), 83.0, 81.0), ("nose only", Some(nose), 103.0, 101.0)] {
+        for (cut, raised) in [(held, false), (free, true)] {
+            let (world, mut h) = beside(cut, 200.0, false);
+            if let Some(edit) = edit {
+                mount_as(&world, &mut h, "Doosan DNM 5700", edit);
+            }
+            let start = if raised { cut } else { 15.0 } + OVER;
+            assert_eq!(path_of(&world, &mut h), Ok((15.0, start)), "{case} {cut}");
+            match (post_of(&world), raised) {
+                (Ok(_), true) => {}
+                (Err(why), false) => assert!(why.contains("ProbeWCS1: the first rapid (move 0)") && why.contains("under the stock top"), "{case} {cut}: {why}"),
+                (post, _) => panic!("{case} {cut}: {post:?}"),
+            }
+        }
     }
 }
 
-/// A raised path that was made before the machine with the spindle was mounted.
+/// The two jobs of the review of `d241dc7308`. The nose is at 84 at the touch, and the walls
+/// of a higher block are 30 from the probe. `main` refuses both, and so does this.
+#[test]
+fn the_two_jobs_of_the_review_are_refused_as_on_main() {
+    let deep = |machine: Option<&str>, first: Size, cut: f64, own: Size| {
+        let (world, mut h) = same_hold(first, Some(cut), own);
+        if let Some(machine) = machine {
+            mount(&world, &mut h, machine);
+            assert!(camcraft_app::fixture_housing::housing_of(camcraft_app::machine::of_setup(&world, Some("Setup2")).1.as_ref()).is_none());
+        }
+        assert_eq!(path_of(&world, &mut h), Ok((15.0, 15.0 + OVER)), "{machine:?}");
+        let why = post_of(&world).expect_err("under the block");
+        assert!(why.contains("ProbeWCS1: the first rapid (move 0)") && why.contains(&format!("under the stock top at Z{cut:.3}")), "{machine:?}: {why}");
+    };
+    deep(None, [200.0, 200.0, 110.0], 108.0, [60.0, 60.0, 15.0]);
+    deep(Some("Tormach 770M"), [80.0, 80.0, 311.5], 311.0, [60.0, 90.0, 15.0]);
+}
+
+/// A raised path that was made for a narrow spindle, before this machine was mounted.
 #[test]
 fn a_raised_path_is_refused_on_a_machine_whose_spindle_is_in_the_way() {
-    let (world, mut h) = beside(108.0, 200.0, false);
-    assert_eq!(path_of(&world, &mut h), Ok((15.0, 108.0 + OVER)));
-    mount(&world, &mut h, "Doosan DNM 5700");
-    let why = post_of(&world).expect_err("the nose goes into the block");
-    assert!(why.contains("the way down to its touch at Z15.000 is not clear"), "{why}");
+    let narrow = || {
+        let (world, mut h) = beside(108.0, 200.0, false);
+        mount_as(&world, &mut h, "Doosan DNM 5700", |m| m.spindle_d = Some(50.0));
+        assert_eq!(path_of(&world, &mut h), Ok((15.0, 108.0 + OVER)));
+        (world, h)
+    };
+    // As we ship it, and with no stated body.
+    for stated in [true, false] {
+        let (world, mut h) = narrow();
+        mount_as(&world, &mut h, "Doosan DNM 5700", |m| m.spindle_d = m.spindle_d.filter(|_| stated));
+        let why = post_of(&world).expect_err("the nose goes into the block");
+        assert!(why.contains("the way down to its touch at Z15.000 is not clear"), "{stated}: {why}");
+    }
 }
 
 /// Setup1 is a block `first` high with no operation, past the narrow blocks of the setups
@@ -71,8 +126,8 @@ fn an_uncut_block_of_an_empty_setup_in_the_reach_of_the_spindle_is_in_the_way() 
     assert_eq!(path_of(&world, &mut h), Ok((14.0, 14.0 + OVER)));
     let why = post_of(&world).expect_err("the nose would go 22 into the block");
     assert!(why.contains("ProbeWCS1: the first rapid (move 0)") && why.contains("under the stock top at Z82.000"), "{why}");
-    // The twins: a block under the nose, and no stated spindle.
-    for (first, machine) in [(80.0, true), (105.0, false)] {
+    // The twins: a block under the nose, with the spindle stated and not.
+    for (first, machine) in [(80.0, true), (80.0, false)] {
         let (world, mut h) = empty_setup_under_the_nose(first, machine);
         assert_eq!(path_of(&world, &mut h), Ok((14.0, 82.0 + OVER)), "{first} {machine}");
         post_of(&world).unwrap_or_else(|why| panic!("{first} {machine}: {why}"));

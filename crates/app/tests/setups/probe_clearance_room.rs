@@ -208,6 +208,7 @@ fn a_machine_whose_z_is_inverted_gives_no_reason_of_the_stock() {
     let text = camcraft_app::posting::builtin_machine_text(LOW_CEILING).expect("the machine");
     let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
     m.spindle_max = None;
+    narrow(&mut m);
     for z in m.axes.iter_mut().filter(|a| a.name == "Z") {
         z.direction = camcraft_app::machine::AxisDirection::Inverted;
     }
@@ -269,6 +270,7 @@ fn a_refusal_of_another_slide_has_no_reason_of_the_stock() {
     let (world, mut h) = same_hold([80.0, 80.0, 311.5], Some(311.0), [60.0, 90.0, 15.0]);
     let mut m = camcraft_app::machine::parse_mch(camcraft_app::posting::builtin_machine_text("Tormach 770M").expect("the machine")).expect("reads");
     m.spindle_max = None;
+    narrow(&mut m);
     m.axes.iter_mut().find(|a| a.name == "X").expect("an X axis").stroke = Some(10.0);
     h.execute(&world, LoadMachine::new(&world, "narrow.mch".into(), Some(m)).expect("mounts"));
     clearance(&world, &mut h, 100.0);

@@ -1,6 +1,6 @@
 //! #8908: can the setup probe go down from a raised clearance to its touch? It is
 //! raised only when no block that stands is over the touch, or in the way of the shank,
-//! the holder and the spindle that the machine states. Where one is, the clearance stays, and the post refuses the first
+//! the holder and the spindle. Where one is, the clearance stays, and the post refuses the first
 //! rapid as it does with no raise.
 //!
 //! **A block stands, uncut.** One thing alone takes material away: the stock that the
@@ -14,6 +14,10 @@
 //! ([`super::blocks_beside`]). A block of a setup with no operation counts too (#9357):
 //! the post gives only a note for it. What cannot be read is not clear.
 //!
+//! **A spindle that the machine does not state** has no size here, and is never read as
+//! clear: it can reach each block, so no block that stands may be higher than the place
+//! where it begins ([`unstated_from`]).
+//!
 //! Provenance: our own design over our own stock laws.
 
 use camcraft_motion::cancel;
@@ -22,7 +26,9 @@ use flecs_ecs::prelude::World;
 use super::GenError;
 use super::standing_top::{blocks, corners_of};
 use crate::commands::setup_probe::room::TOUCHES;
+use crate::fixture_housing::{HousingGap, gap_of, housing_of};
 use crate::geometry::{Aabb, Point3, Triangle, transform_point};
+use crate::machine::Machine;
 use crate::setup_stock::{self, StockSource};
 use crate::tools::Tool;
 
@@ -59,13 +65,15 @@ fn clear(world: &World, op_name: &str, setup: Option<&str>, tool: &Tool, way: &W
     if found.iter().filter(|b| !b.read).flat_map(|b| b.corners).any(|p| p.z > way.start - crate::verify::POSTED_ROUNDING) {
         return Ok(Some(false));
     }
-    let rounds = Rounds::of(tool, crate::fixture_struck::housing_of(crate::machine::of_setup(world, setup).1.as_ref()), way.touch);
+    let machine = crate::machine::of_setup(world, setup).1;
+    let rounds = Rounds::of(tool, housing_of(machine.as_ref()), way.touch);
+    let limit = unstated_from(machine.as_ref(), tool, way).unwrap_or(f64::INFINITY);
     let takes = setup_stock::uses_carried_stock(world, setup);
     // An own stock stands at the touch. The touch is on its top, or in it where a cut left less.
     if !takes {
         let Some(own) = facets(world, &into, &into) else { return Ok(None) };
         let (tops, _) = rounds.tops(&own)?;
-        if !rounds.passes(tool, way, |i| tops[i]) {
+        if own.iter().flat_map(|f| [f.a, f.b, f.c]).any(|p| p.z > limit) || !rounds.passes(tool, way, |i| tops[i]) {
             return Ok(Some(false));
         }
     }
@@ -84,11 +92,30 @@ fn clear(world: &World, op_name: &str, setup: Option<&str>, tool: &Tool, way: &W
     for (corners, taken) in &standing {
         cancel::check_inner()?;
         let top = |i: usize| top_of(corners, rounds.places[i].0, rounds.places[i].1).filter(|_| taken.is_none_or(|tops| tops[i].is_none()));
-        if rounds.reach(corners) && !rounds.passes(tool, way, top) {
+        if corners.iter().any(|p| p.z > limit) || rounds.reach(corners) && !rounds.passes(tool, way, top) {
             return Ok(Some(false));
         }
     }
     Ok(Some(true))
+}
+
+/// The height, at the end of the search, from which the spindle is not stated: the nose
+/// with no stated body, and the top of the nose where the machine states only that.
+/// `None`: the whole body is stated, or there is no milling spindle.
+fn unstated_from(machine: Option<&Machine>, tool: &Tool, way: &Way) -> Option<f64> {
+    let nose = part_ends(tool, way)[ROUNDS - 1];
+    gap_of(machine).map(|gap| match gap {
+        HousingGap::Body => nose,
+        HousingGap::Head => nose + housing_of(machine).map_or(0.0, |(_, length)| length),
+    })
+}
+
+/// The lower end of the ball, the shank, the holder and the spindle at the end of the search.
+fn part_ends(tool: &Tool, way: &Way) -> [f64; ROUNDS] {
+    let g = tool.geom();
+    let shank = way.low + g.flute_len;
+    let holder = shank + g.shank_len;
+    [way.touch.z + TOUCHES, shank, holder, holder + g.holder_len]
 }
 
 /// The setup whose own stock the user declared last, from `into` back over the setups
@@ -124,7 +151,8 @@ struct Rounds {
 }
 
 impl Rounds {
-    /// `spindle`: its radius and length, where the machine states them. With none there is no round of it.
+    /// `spindle`: its radius and length, where the machine states them. With none there is
+    /// no round of it, and [`unstated_from`] is its limit.
     fn of(tool: &Tool, spindle: Option<(f64, f64)>, at: Point3) -> Self {
         let g = tool.geom();
         let radius = [g.radius, g.shank_radius, g.holder_radius, spindle.map_or(0.0, |(r, _)| r)];
@@ -178,12 +206,8 @@ impl Rounds {
     /// The probe over one body, whose top at place `i` is `top(i)`. Nothing under the ball
     /// is over the touch: on a slanted face the ball meets its high side first.
     fn passes(&self, tool: &Tool, way: &Way, top: impl Fn(usize) -> Option<f64>) -> bool {
-        let (g, touch, each) = (tool.geom(), way.touch.z, self.places.len() / ROUNDS);
+        let (ends, each) = (part_ends(tool, way), self.places.len() / ROUNDS);
         let highest = |k: usize| (k * each..(k + 1) * each).filter_map(&top).fold(f64::NEG_INFINITY, f64::max);
-        let shank = way.low + g.flute_len;
-        let holder = shank + g.shank_len;
-        // The lower end of each part at the end of the search.
-        let ends = [touch + TOUCHES, shank, holder, holder + g.holder_len];
         (0..ROUNDS).all(|k| (k > 0 && self.radius[k] <= 0.0) || highest(k) <= ends[k])
     }
 }

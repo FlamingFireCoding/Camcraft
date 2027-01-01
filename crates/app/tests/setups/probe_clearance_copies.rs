@@ -30,6 +30,7 @@ fn a_second_block(dir: Option<[f64; 2]>) -> (World, History) {
     h.execute(&world, ImportModel::from_mesh("part", small_model(5.0)));
     h.execute(&world, AlignPartToSetup::angles(&world, "Setup2", [90.0, 0.0, 0.0]).expect("on its side"));
     pick(&world, &mut h, "Setup2", StockSource::FromPrevious);
+    high_ceiling(&world, &mut h);
     (world, h)
 }
 

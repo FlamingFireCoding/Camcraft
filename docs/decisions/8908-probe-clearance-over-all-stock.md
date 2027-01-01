@@ -160,9 +160,19 @@ touch at 20. From 25 over that block the probe would go down into it, and stop w
 - A block is in the way when it stands over the touch under the ball, or is higher than
   the lower end of the shank, of the holder or of the spindle within its radius. The
   spindle is the one that the machine states (`housing_of`), at the gauge length of the
-  probe. Where the machine states none, or only its nose, what is not stated is not
-  read, as in the fixture laws. A pre-read of this PR found the job: on a Doosan DNM
+  probe. A pre-read of this PR found the job: on a Doosan DNM
   the nose of 150 went 23 deep into the stock of the setup before.
+- **A spindle that is not stated is never read as clear.** With no machine, or one that
+  states no body, no size is assumed: the nose can reach each block of the setup. Its
+  height is known from the probe, so each block that stands must end under the nose at the
+  end of the search (70 over the tip of our catalog probe), wherever it is. On a machine
+  that states only its nose, the nose is read as stated, and each block must end under the
+  top of it, because the head above has no stated size. Else there is no raise, and the
+  post is refused as on `main`. The review of `d241dc7308` found the hole: before, such a
+  raise posted with no word. We did not choose to refuse each raise on such a machine: a
+  block that is lower than the nose is clear of a spindle of any width, and that is the job
+  of the issue (58 beside a touch at 15). The material that a declared stock takes away is
+  not taken off here, so this can only give a raise up.
 - A block of a setup that no operation cuts (#9357) counts too, over the touch and at the
   height that the probe is raised to. `main` gives only a note for it, but it refuses the
   program for another block, and a raise must not end in contact.

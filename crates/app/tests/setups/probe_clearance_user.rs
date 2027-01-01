@@ -31,10 +31,9 @@ fn clearance(world: &World, h: &mut History, z: f64) {
 fn round_the_block(beside: f64, z: f64, machine: bool) -> (World, History) {
     let (world, mut h) = behind_an_empty_setup([80.0, 80.0, beside], [40.0, 40.0, 15.0]);
     if machine {
-        let text = camcraft_app::posting::builtin_machine_text(LOW_CEILING).expect("the machine");
-        let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
-        m.spindle_max = None; // the end mill of Setup1 is faster
-        h.execute(&world, LoadMachine::new(&world, "low.mch".into(), Some(m)).expect("mounts"));
+        low_ceiling(&world, &mut h);
+    } else {
+        high_ceiling(&world, &mut h);
     }
     clearance(&world, &mut h, z);
     (world, h)
@@ -99,11 +98,27 @@ fn a_probe_with_no_stroke_over_the_stock_keeps_the_clearance_of_the_user() {
 fn low_ceiling(world: &World, h: &mut History) {
     let text = camcraft_app::posting::builtin_machine_text(LOW_CEILING).expect("the machine");
     let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
-    m.spindle_max = None;
+    m.spindle_max = None; // the end mill of Setup1 is faster
+    narrow(&mut m);
     h.execute(world, LoadMachine::new(world, "low.mch".into(), Some(m)).expect("mounts"));
 }
 
-/// The path was made with no machine, 25 over the stock of 316. On a machine whose
+/// A spindle that goes down beside each block here. With none stated, no probe is raised over
+/// a block that is higher than the nose.
+fn narrow(m: &mut camcraft_app::machine::Machine) {
+    (m.spindle_d, m.spindle_len) = (Some(20.0), Some(400.0));
+}
+
+/// A large mill with such a spindle, and room for each height here.
+fn high_ceiling(world: &World, h: &mut History) {
+    let text = camcraft_app::posting::builtin_machine_text("Doosan DNM 5700").expect("the machine");
+    let mut m = camcraft_app::machine::parse_mch(text).expect("reads");
+    m.spindle_max = None;
+    narrow(&mut m);
+    h.execute(world, LoadMachine::new(world, "high.mch".into(), Some(m)).expect("mounts"));
+}
+
+/// The path was made on a machine with room, 25 over the stock of 316. On one whose
 /// stroke ends under it, the operator reads why, before the numbers of the stroke.
 /// A new path has no room for 25 either, so the advice is a clearance between the
 /// stock and the end of the stroke: with one, the program posts.
