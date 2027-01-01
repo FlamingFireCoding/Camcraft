@@ -11,6 +11,7 @@
   - The contact of a small milled round is shorter than a grid cell. A cut stock with exact sides is read between the columns, not on them.
   - A stock that is known to a grid cell only has the widest contact that it can have.
   - A round from a mesh has flats, and its two contacts can miss each other. It is a round when the contacts are not more than 0.27 of the width apart, and the outline turns by 33 degrees or less at each contact. With 11 flats or more it is a round at each angle.
+  - **A stock that ends in the jaws is no edge (#8587).** A flat side with only its last 0.05 mm between the jaws has no lever there either, but its fault is the small grip, and that is a warning. So a contact at the end of a jaw is read 1 mm past that end, when the stock is no higher there. A corner at the end of the jaws stays an edge.
   - The high points of a casting are two edges too, but the jaws find other points after a very small turn. A side that is less even than it is out of square is not judged.
   - That holds only for a side that leans to the jaw by 3 degrees or less. A side with a relief in its middle looks uneven at each angle, and it stands on its lands at the ends. Measured on 8,000 blocks of 100 x 60 mm with rough sides (points 5 to 50 mm apart, up to 3 mm deep, equal over the height or not): the largest lean that such a side needs is 1.56 degrees.
 
@@ -33,4 +34,4 @@
 
 **Held, and it can be a right job:** a rough side with few high points. With points 50 mm apart and 1 mm deep the side is one or two long flat pieces, some tenths of a degree off the jaw, as a block at 0.5 degrees is. Held in runs of 200 blocks: 46 with points 50 mm apart, 6 with 25 mm, 0 with 12.5 mm or less. The words give the turn to the nearest flat face, with its way: "0.35 degrees counterclockwise, seen from above".
 
-**Cost to change later:** The rule is one file, `seat_check_contact.rs`, with seven numbers. The reading is `held_stock_outline.rs`. No stored field and no project format changes.
+**Cost to change later:** The rule is one file, `seat_check_contact.rs`, with eight numbers. The reading is `held_stock_outline.rs`. No stored field and no project format changes.

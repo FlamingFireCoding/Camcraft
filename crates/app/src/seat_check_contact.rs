@@ -14,6 +14,9 @@
 //!   stock until a side of it lies flat, and it stands. On two opposite corners it never does.
 //! - **A round from a mesh has flats** that can miss each other. It is a round when
 //!   its contacts are near opposite ([`APART`]) and no contact is a sharp edge ([`TURN`]).
+//! - **A stock that ends in the jaws is no edge.** A flat side with its last 0.05 mm between
+//!   the jaws has no lever there, but the small grip says that (#8587). So a contact at the
+//!   end of a jaw is read a little past that end ([`PAST`]).
 //! - **Only what is proved is a hold.** A stock that is known to a grid cell has the widest
 //!   contact that it can have, and a casting whose faces are less even than they are out
 //!   of square ([`uneven`]) stays as the other rules of the seat check have it.
@@ -45,6 +48,9 @@ const UNEVEN: f64 = 4.0;
 /// apart and up to 3 mm deep, a side of 100 mm needs up to 1.6. A side with a relief in its
 /// middle looks as uneven at each angle, and it stands on its lands.
 const LEANS: f64 = 3.0;
+
+/// How far past the end of a jaw the stock is read, mm, when its contact is at that end.
+const PAST: f64 = 1.0;
 
 /// The most that the jaws turn a stock that they hold until it stands, in degrees. The high
 /// points of a casting need 0.03 to 0.11; a block at 0.5 is on two edges (#9743).
@@ -95,6 +101,9 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
             return Ok(None);
         }
     }
+    if holds(past_the_end(&jaws[0], &low, a)?, past_the_end(&jaws[1], &high, b)?) {
+        return Ok(None);
+    }
     let off = turn.map_or_else(String::new, |t| {
         let way = if t < 0.0 { "clockwise" } else { "counterclockwise" };
         format!(" ({:.2} degrees {way} to a flat face, seen from above)", t.abs())
@@ -109,6 +118,19 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
 /// Do the contacts `a` and `b` have a lever each way?
 fn holds(a: Range, b: Range) -> bool {
     (a.1 - b.0).min(b.1 - a.0) >= LEVER
+}
+
+/// The contact `on` of the stock `o` at `jaw`, with what goes on past an end of the jaw that
+/// it reaches, when that is no higher.
+fn past_the_end(jaw: &Jaw, o: &Outline, on: Range) -> Result<Range, String> {
+    let near = TOL + if jaw.held.exact() { 0.0 } else { jaw.held.cell() };
+    let more = |at_it: bool| if at_it { PAST + 2.0 * jaw.held.tol } else { 0.0 };
+    let (low, high) = (more(on.0 <= jaw.wide.0 + near), more(on.1 >= jaw.wide.1 - near));
+    if low + high == 0.0 {
+        return Ok(on);
+    }
+    let wider = Jaw { wide: (jaw.wide.0 - low, jaw.wide.1 + high), ..*jaw }.outline(DEPTH)?;
+    Ok(wider.filter(|w| w.top - o.top <= jaw.held.tol).map_or(on, |w| w.along(w.top - o.top + jaw.held.tol)))
 }
 
 /// The least turn after which the stock stands between the jaws, in degrees, counterclockwise

@@ -4,8 +4,10 @@
 
 use super::corner_contact::*;
 use super::no_corner_contact::casting;
-use super::own_stock::holds;
+use super::own_stock::{Job, VISE, holds};
 use super::*;
+
+use camcraft_app::commands::MoveFixture;
 
 /// A block of 100 x 60 x 50, turned by `deg`. Both long sides stand back by `deep` between
 /// lands of `land` at the ends.
@@ -88,6 +90,52 @@ fn a_block_with_ends_that_lean_is_judged_as_one_with_square_ends() {
         for (deg, held) in [(0.0, true), (0.1, true), (-0.1, true), (0.2, false), (-0.2, false), (5.0, false), (-5.0, false)] {
             let all = holds(&from_mesh(&turned(&o, deg)).0);
             assert_eq!(all.is_empty(), held, "{lean}, {deg}: {all:?}");
+        }
+    }
+}
+
+/// The vise of the job, moved by `x` along its jaws.
+fn along(j: &mut Job, x: f64) {
+    let to = pose(&j.0, VISE);
+    j.1.execute(&j.0, MoveFixture::new(&j.0, VISE, at(to.x + x, to.y, to.z)).expect("move"));
+}
+
+fn jaw_width(j: &Job) -> f64 {
+    fixture::def_of(&j.0, &model::find_by_name(&j.0, VISE).expect("vise")).and_then(|d| d.vise).expect("vise").jaw_width
+}
+
+/// #8587: a flat side with only its last bit between the jaws is no edge. It is a small
+/// grip: a warning, and the program posts as it does on `main`.
+#[test]
+fn a_flat_side_that_ends_in_the_jaws_is_a_small_grip_and_no_edge() {
+    for cut in [false, true] {
+        for bit in [0.05, 0.1, 0.19, 0.3, 0.9] {
+            for way in [1.0, -1.0] {
+                let mut j = from_mesh(&BLOCK);
+                if cut {
+                    top(&mut j, 49.0);
+                }
+                let x = way * (50.0 + 0.5 * jaw_width(&j) - bit);
+                along(&mut j, x);
+                let all = seat_check::findings(&j.0);
+                assert!(!all.is_empty() && all.iter().all(|f| f.level == Level::Unchecked && !f.what.contains(EDGES)), "{cut} {bit} {way}: {all:?}");
+            }
+        }
+    }
+}
+
+/// The control: a corner that stands at the end of the jaws is an edge there too.
+#[test]
+fn a_corner_at_the_end_of_the_jaws_is_an_edge() {
+    let square = regular(4, 60.0, 90.0);
+    for bit in [0.05, 0.5, 2.0] {
+        for way in [1.0, -1.0] {
+            let mut j = from_mesh(&square);
+            close_by_hand(&mut j, 0.0);
+            let x = way * (0.5 * jaw_width(&j) - bit);
+            along(&mut j, x);
+            let all = seat_check::findings(&j.0);
+            assert!(all.iter().any(|f| f.level == Level::Hold && f.what.contains(EDGES)), "{bit} {way}: {all:?}");
         }
     }
 }
