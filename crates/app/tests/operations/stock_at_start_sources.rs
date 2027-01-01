@@ -16,13 +16,8 @@ fn dxf(world: &World, history: &mut History, body: &str) {
     let text = format!(
         "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{body}0\nENDSEC\n0\nEOF\n"
     );
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let file = std::env::temp_dir().join(format!("camcraft-7370-{}-{n}.dxf", std::process::id()));
-    std::fs::write(&file, text).expect("write dxf");
     let options = DxfOptions { name: Some("drawn".into()), ..Default::default() };
-    let cmd = ImportDxf::new(world, None, &file, &options);
-    std::fs::remove_file(&file).expect("remove dxf");
+    let cmd = ImportDxf::from_bytes(world, None, "drawn.dxf", text.as_bytes(), &options);
     history.execute(world, cmd.expect("import"));
 }
 

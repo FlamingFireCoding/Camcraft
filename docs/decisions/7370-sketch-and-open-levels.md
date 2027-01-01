@@ -19,10 +19,12 @@
 | 1 | 29479 | 521 | 0 | 0 |
 | 2 | 29456 | 544 | 0 | 0 |
 
-"Worse" is: a deeper bite over the stepdown, a deeper straight descent or rapid into stock, a warning that `main` does not give, or no level at Top with stock over Top under the path. The zeros are for these jobs only; a rim thinner than a cell can be missed. With the sweep read switched to "no stock" on purpose, 558 of 8000 jobs were worse.
+"Worse" is: a deeper bite over the stepdown, a deeper straight descent or rapid into stock, a warning that `main` does not give, or no level at Top with stock over Top under the path. The zeros are for these jobs only; a rim thinner than a cell can be missed. See **Known limit**. With the sweep read switched to "no stock" on purpose, 558 of 8000 jobs were worse.
 
 **Cost.** The read of the parts clips only the facets that stand over a move, in the box of its sweep. A drawn ring of 720 points beside a model of 320,000 facets takes 0.5 s, and 0.2 s with the read over the box (release build). Without this, 45,000 facets took more than 200 s.
 
-**Stamp.** `stamp_7370` writes a second salt, when an operation that cuts is ahead, for a Contour of these settings on a sketch chain or layer, a picked edge chain, or an open boundary. Those caches read Stale once. The stamp does not know the depth of the plan or the tool kind, and a picked edge chain can be a closed ring, so it covers more than the read.
+**Known limit: a fin thinner than a cell of the stock grid (0.25 mm).** The read takes the height of the stock at the middle of each cell (`PriorCell::left`), as the read of picked rings does since #6555 and PR #8237. A fin that stands between two middles is not seen. Measured: a stock of 47 mm, cleared to Z36.5 but for a wall 0.1 mm thick across the path, then a Contour on a drawn circle with a tool of 6 mm, Top Z36.5, Bottom Z34.5 and stepdown 2. With the wall between two middles (three of five places) the first cut is at Z34.5 and takes the wall 12.5 mm deep in one pass. `main` cuts at Z36.5 first, 10.5 mm deep, and then 2 mm. In the other two places, and with a wall of 0.3 mm, the level at Top stays. No finding holds the program on `main` or here.
+
+**Stamp.** `stamp_7370` writes a second salt, when an operation that cuts is ahead, for a Contour of these settings on a sketch (a whole one, a layer or a chain), a picked edge chain, or an open boundary. Those caches read Stale once. The stamp does not know the depth of the plan or the tool kind, and a picked edge chain can be a closed ring, so it covers more than the read.
 
 **Left.** 2D Offset, 2D Adaptive and Circular do not change. Deeper jobs, jobs with a stated transition, and the settings that are not listed keep the box read.

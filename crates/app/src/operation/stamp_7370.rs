@@ -33,7 +33,8 @@ pub(in crate::operation) fn write(world: &World, name: &str, setup: Option<&str>
         .and_then(|e| crate::model::operation_of(world, &e))
         .map(|op| op.area)
         .unwrap_or_default();
-    let more = new_source(&area, src, params);
+    let drawn = super::contour_sketch::is_sketch_contour(world, src, params);
+    let more = new_source(&area, src, params, drawn);
     if !(listed || more) || crate::rest::prior_digest(world, name, setup).is_none() {
         return;
     }
@@ -47,11 +48,11 @@ pub(in crate::operation) fn write(world: &World, name: &str, setup: Option<&str>
 
 /// The second salt: a Contour on a sketch contour, an open boundary or a
 /// picked edge chain (an open run is one) with the settings of
-/// `top_stock::new_source_settings`. The depth of the plan and the tool kind
+/// `top_stock::new_source_settings`. `drawn`: the source names a sketch, also a
+/// whole one (`contour_sketch::is_sketch_contour`, the test of the read). The depth of the plan and the tool kind
 /// are not known here, so it covers more than the read does.
-fn new_source(area: &AreaControls, src: &SrcRef, params: &OpParams) -> bool {
-    let chains = matches!(src, SrcRef::Selection(picks) if picks.iter().any(|p| matches!(p.feature,
-        FeatureSel::SketchChain(_) | FeatureSel::SketchLayer(_) | FeatureSel::Chain(_))));
+fn new_source(area: &AreaControls, src: &SrcRef, params: &OpParams, drawn: bool) -> bool {
+    let chains = drawn || matches!(src, SrcRef::Selection(picks) if picks.iter().any(|p| matches!(p.feature, FeatureSel::Chain(_))));
     (area.only_open() || (chains && area.is_default()))
         && crate::operation::top_stock::new_source_settings(params, true, ToolKind::EndMill)
 }
@@ -118,8 +119,12 @@ mod tests {
             write(&world, "C", None, src, &contour, &mut h);
             h.finish()
         };
+        let dxf = b"0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\ncut\n10\n0\n20\n0\n40\n30\n0\nENDSEC\n0\nEOF\n";
+        let options = crate::commands::DxfOptions { name: Some("drawn".into()), ..Default::default() };
+        history.execute(&world, crate::commands::ImportDxf::from_bytes(&world, None, "drawn.dxf", dxf, &options).expect("import"));
         let drawing = SrcRef::Selection(vec![crate::operation::GeoSel { entity: "drawn".into(), feature: FeatureSel::SketchLayer("cut".into()) }]);
         assert_ne!(of(&drawing), of(&SrcRef::Entity("part".into())), "a drawing has the second salt too");
+        assert_eq!(of(&SrcRef::Entity("drawn".into())), of(&drawing), "a whole drawing has it as its layer does");
         assert_eq!(digest(""), empty, "no name, no predecessors: no salt");
     }
 
@@ -156,17 +161,17 @@ mod tests {
             open: Some(crate::operation::OpenBoundary { picks: Vec::new(), side: crate::operation::ChainSide::Inside }),
             ..Default::default()
         };
-        assert!(new_source(&open, &face, &plain), "an open boundary, whatever the source");
-        assert!(!new_source(&AreaControls { offset: 1.0, ..open }, &face, &plain), "a second area control");
-        assert!(!new_source(&other, &layer, &plain), "an area control on a drawing");
-        for (name, src) in [("layer", &layer), ("chain", &chain), ("edge", &edge)] {
-            assert!(new_source(&area, src, &plain), "{name}");
+        assert!(new_source(&open, &face, &plain, false), "an open boundary, whatever the source");
+        assert!(!new_source(&AreaControls { offset: 1.0, ..open }, &face, &plain, false), "a second area control");
+        assert!(!new_source(&other, &layer, &plain, true), "an area control on a drawing");
+        for (name, src, drawn) in [("layer", &layer, true), ("chain", &chain, true), ("edge", &edge, false)] {
+            assert!(new_source(&area, src, &plain, drawn), "{name}");
         }
-        assert!(new_source(&area, &layer, &set(Side::Auto, None)));
-        assert!(!new_source(&area, &face, &plain), "picked closed rings keep their stamp");
-        assert!(!new_source(&area, &SrcRef::Entity("part".into()), &plain), "a whole part");
-        assert!(!new_source(&area, &layer, &set(Side::Inside, None)), "a ring cut from inside");
-        assert!(!new_source(&area, &layer, &set(Side::Outside, Some(Entry3D::Plunge))), "a setting off the list");
-        assert!(!new_source(&area, &layer, &seed_params(OpType::Offset2D.ordinal())), "another kind");
+        assert!(new_source(&area, &layer, &set(Side::Auto, None), true));
+        assert!(!new_source(&area, &face, &plain, false), "picked closed rings keep their stamp");
+        assert!(!new_source(&area, &SrcRef::Entity("part".into()), &plain, false), "a whole part");
+        assert!(!new_source(&area, &layer, &set(Side::Inside, None), true), "a ring cut from inside");
+        assert!(!new_source(&area, &layer, &set(Side::Outside, Some(Entry3D::Plunge)), true), "a setting off the list");
+        assert!(!new_source(&area, &layer, &seed_params(OpType::Offset2D.ordinal()), true), "another kind");
     }
 }
