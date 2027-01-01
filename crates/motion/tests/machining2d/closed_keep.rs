@@ -236,3 +236,32 @@ fn the_new_arcs_of_a_job_stay_clear_of_the_wall_beside_the_cut() {
     }
     assert!(with > 5 && without > 2, "the case shows nothing: {with} with new arcs, {without} without");
 }
+
+/// #8738: a call with the items alone has no job. With its arcs in the path at once it was
+/// refused for a wall that the lines of the same cut clear.
+#[test]
+fn a_call_with_the_items_alone_refuses_no_wall_that_the_lines_clear() {
+    const SIDES: u32 = 128;
+    let half = std::f64::consts::PI / f64::from(SIDES);
+    let own: Vec<Point2> = (0..SIDES).map(|k| f64::from(2 * k + 1) * half).map(|a| Point2::new(20.0 * a.cos(), 20.0 * a.sin())).collect();
+    let mut items = far_item();
+    items.items[0].tris = block(Point3::new(0.0, 21.0, -5.0), Point3::new(1.0, 32.0, 5.0));
+    let p = ContourParams { climb: false, ..cp(Side::Outside, Lead::None) };
+    let axis = 20.0 * half.cos() + RADIUS;
+    let mut cuts = 0;
+    for k in 0..=30 {
+        let x = axis + RADIUS - 0.015 + 0.001 * f64::from(k);
+        let walls = [wall("the next part", rect(x, -10.0, x + 10.0, 10.0))];
+        let keep = KeepClear { walls: &walls, own: None };
+        let job = NewArcs::default();
+        let as_a_job = closed_contour_clear(&region(&own), &p, Some(job.beside(&items)), keep).map(|path| job.given(path));
+        let alone = closed_contour_clear(&region(&own), &p, Some(Beside::from(&items)), keep);
+        match (as_a_job, alone) {
+            (Ok(a), Ok(b)) => assert_eq!(a.moves, b.moves, "wall at {x:.3}"),
+            (Err(_), Err(_)) => continue,
+            (a, b) => panic!("wall at {x:.3}: {:?} as a job, {:?} alone", a.err(), b.err()),
+        }
+        cuts += 1;
+    }
+    assert!(cuts > 5, "the case shows nothing: {cuts} cuts");
+}

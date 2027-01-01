@@ -7,12 +7,14 @@
 //! Provenance: our own design (docs/decisions/10214-entry-clear-of-islands.md)
 //! over the existing region offsets and wall check. No vendor material consulted.
 
+use camcraft_sim::verify::AvoidSpec;
+
 use crate::cl::{Move, MoveKind, Toolpath};
 use crate::geo2d::{Loop, Point2, Region, segments_cross};
 use crate::geometry::Point3;
 
 use super::contour::{ContourParams, PreparedBand, Side};
-use super::contour_avoid::{Beside, contour_avoid_kept};
+use super::contour_avoid::{Beside, NewArcs, contour_avoid_kept};
 use super::contour_chain_room::{SidedWall, sided_chain_path_clear};
 use super::contour_parts::closed_contour;
 use super::contour_region::contour_kept;
@@ -95,11 +97,22 @@ pub fn closed_contour_clear(
     avoid: Option<Beside<'_>>,
     keep: KeepClear<'_>,
 ) -> Result<Toolpath, GenError> {
+    if let Some(items) = avoid.and_then(Beside::alone) {
+        return as_a_job(items, |beside| closed_contour_clear(region, p, Some(beside), keep));
+    }
     let path = closed_contour(region, p, avoid)?;
     match entered(&path, region, p, keep)? {
         Some(_) => plan_again(&path, region, p, avoid, keep, Vec::new()),
         None => with_clear_arcs(path, region, p, avoid, keep),
     }
+}
+
+/// `plan` for a call with the items alone, as a job of its own: the walls are read
+/// against the lines first, and an arc that does not clear them stays out (#8738). With
+/// the arcs in the path at once, the cut was refused for a wall that its lines clear.
+fn as_a_job(items: &AvoidSpec, plan: impl FnOnce(Beside<'_>) -> Result<Toolpath, GenError>) -> Result<Toolpath, GenError> {
+    let job = NewArcs::default();
+    plan(job.beside(items)).map(|path| job.given(path))
 }
 
 /// `path`, which is clear of `keep`. Where its new arcs are not, its job leaves them out.

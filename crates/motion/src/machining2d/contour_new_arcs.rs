@@ -59,18 +59,24 @@ impl<'a> Beside<'a> {
         self.spec
     }
 
+    /// The items of a call with no job.
+    pub(in crate::machining2d) fn alone(self) -> Option<&'a AvoidSpec> {
+        self.job.is_none().then_some(self.spec)
+    }
+
     /// Whether no new arc is asked for.
     pub(super) fn none_asked(self) -> bool {
         self.job.is_some_and(|j| j.0.none)
     }
 
     /// `path` with the new arcs that its job keeps for it, where it keeps some.
-    pub(in crate::machining2d) fn to_come(self, path: &Toolpath) -> Option<Toolpath> {
+    #[must_use]
+    pub fn to_come(self, path: &Toolpath) -> Option<Toolpath> {
         self.job.and_then(|job| job.put(path))
     }
 
     /// No cut of `path` gets new arcs in its job: a plan with the same lines says so.
-    pub(in crate::machining2d) fn leave_out(self, path: &Toolpath) {
+    pub fn leave_out(self, path: &Toolpath) {
         if let Some(job) = self.job {
             job.keep(path, &[]);
         }
