@@ -78,18 +78,48 @@ pub fn rotary_flow_shaped(
     let ball = ball_of(cut, p)?;
     refuse(cut, p, c, &o)?;
     let q = RotaryFlowParams { tool: &ball, ..*p };
-    let planned = super::rotary_flow(chains, facets, ax, &q, c)?;
-    // The poses the kernel stood each centre under (the flat-face law
+    // The poses the kernel stands each centre under (the flat-face law
     // where it holds, the radial elsewhere): `Seat::end` refuses a cut
     // whose stated pose is not this law's.
     let basis = super::rotary_flow_flat::planned_basis(facets, ax, &q, cut.radius, c, true)?;
+    let lift = rim_lift(cut, basis.flats.is_some());
+    let q = raised(&q, lift);
+    let planned = super::rotary_flow(chains, facets, ax, &q, c)?;
     let law = |w: Point3| tool_axis(ax, &basis, w);
     let mut out = seated(&planned, facets, ax, p, cut, Some(&law))?;
     // A turn past the letters' pole is cut there, so the controller walks
     // the circle the seat proved (`rotary_flow_letters`).
     out.moves = super::rotary_flow_letters::walk_letters(KIND, out.moves)?;
+    out.notes.extend(lift_note(lift));
     out.notes.push(cut_note(cut));
     Ok(out)
+}
+
+/// How much higher the clearance and retract cylinders stand for `cut`
+/// where flat faces pose it (`flats`). Off the radial, the rim of its
+/// bottom comes nearer the axis than a ball on the same cylinder: by
+/// (sqrt 2 - 1)(radius - corner) at most, for any pose square to the
+/// axis. Raised by that, its bottom never stands nearer than the ball's.
+pub(super) fn rim_lift(cut: &ShapedCutter, flats: bool) -> f64 {
+    if !flats {
+        return 0.0;
+    }
+    (std::f64::consts::SQRT_2 - 1.0) * (cut.radius - cut.corner).max(0.0)
+}
+
+/// `p` with its clearance and retract cylinders `lift` higher.
+pub(super) fn raised<'a>(p: &RotaryFlowParams<'a>, lift: f64) -> RotaryFlowParams<'a> {
+    RotaryFlowParams { clearance: p.clearance + lift, retract: p.retract.map(|r| r + lift), ..*p }
+}
+
+/// Says that the cylinders stand higher, when they do.
+pub(super) fn lift_note(lift: f64) -> Option<String> {
+    (lift > 0.0).then(|| {
+        format!(
+            "{KIND}: the clearance and retract cylinders stand {lift:.3} mm higher - over a flat face the rim \
+             of the cutter's bottom reaches that much nearer the axis than a ball"
+        )
+    })
 }
 
 /// The ball of `cut`'s diameter that plans the passes (its spacing law,

@@ -35,7 +35,7 @@ use crate::machining2d::GenError;
 use super::axis::Axis;
 use super::rotary_flow::RotaryFlowParams;
 use super::rotary_flow_frame::tool_axis;
-use super::rotary_flow_shaped::{ball_of, cut_note, refuse, seated, with_seat, KIND};
+use super::rotary_flow_shaped::{ball_of, cut_note, lift_note, raised, refuse, rim_lift, seated, with_seat, KIND};
 use super::rotary_ladder::Ladder;
 use super::rotary_ladder_field::PriorCut;
 use super::rotary_ladder_run::{join, said_once, Levels};
@@ -105,8 +105,11 @@ pub fn rotary_flow_shaped_levels(
     // refused by name as the one-level program refuses it.
     refuse(cut, p, c, &ShapedOptions { stepdown: false, ..o })?;
     let q = RotaryFlowParams { tool: &ball, ..*p };
-    let mut lv = super::rotary_flow_levels_after(chains, facets, stock, ax, &q, c, 0.0, l, prior)?;
     let basis = super::rotary_flow_flat::planned_basis(facets, ax, &q, cut.radius, c, true)?;
+    // The links clear the stock and the user's cylinders by the rim too.
+    let lift = rim_lift(cut, basis.flats.is_some());
+    let mut lv = super::rotary_flow_ladder::levels_raised(chains, facets, stock, ax, &raised(&q, lift), c, l, prior, lift)?;
+    lv.notes.extend(lift_note(lift));
     let law = |w: Point3| tool_axis(ax, &basis, w);
     for (floor, path) in &mut lv.cut {
         *path = match *floor {
