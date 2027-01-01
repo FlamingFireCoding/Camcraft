@@ -50,6 +50,7 @@
   - The mouth of a hole drawn in a second body is read as in one body (#10437).
   - A lead-in cone over a low entry of 15 to 26 degrees from the axis is refused. That is the intent of `MOUTH_NZ`: the crests can stand in such a cone. `main` posts it.
   - In a mesh rounded to 0.01 mm, an edge of the hole's own wall 0.17 to 1.1 mm from a declared end can still be read as an edge at the end (5 of 13,600 generated walls). It is refused, and `main` posts it.
+  - In a mesh rounded to 0.01 mm, a small round at the mouth of a blind bore can be refused, when it ends in a level face: the rounding is as large as the difference between such a round and a cone. `main` posts it. Of 42 rounds of 0.05 to 0.8 mm that `main` posts (M2.5 insert, M6), 11 are refused.
   - A wall that a cross bore cuts into loose pieces: a piece that touches no other wall facet and does not prove itself in the span gets no grant.
   - An edge of the hole's own wall within 0.1 mm of a declared low entry is read as the end of the hole, and a line steeper than 1 degree over a low entry as a cone. Both are refused, and an entry at the mouth posts.
   - A cone under 1 degree that crosses a declared end is read as a draft, also when a wider wall follows it.
