@@ -169,7 +169,7 @@ fn a_short_bar_is_no_small_grip_at_any_place_of_a_wide_top() {
 }
 
 /// A prism of one closed surface from `outline`, whose corners go round its middle 0, `mid`.
-fn of_outline(outline: &[(f64, f64)], mid: f64) -> Mesh {
+pub(super) fn of_outline(outline: &[(f64, f64)], mid: f64) -> Mesh {
     let mut ring: Vec<(f64, f64)> = outline.iter().map(|&(x, y)| ((y - mid).atan2(x).to_degrees().rem_euclid(360.0), x.hypot(y - mid))).collect();
     ring.sort_by(|a, b| a.0.total_cmp(&b.0));
     turned(&polar_prism(&ring, 0.0, TALL), 0.0, mid)

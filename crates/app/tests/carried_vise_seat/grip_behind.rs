@@ -1,0 +1,90 @@
+//! #9505: a contact that begins at a point is a line only when the body behind it
+//! is thick. A thin rib at an angle and a low rib say their small grip; an edge and
+//! a corner of a body stay silent.
+//! Provenance: our own fixtures; the rows are those of the issue.
+
+use super::super::own_stock::{Job, VISE, own};
+use super::grip_material::mesh_from;
+use super::grip_needless::of_outline;
+use super::*;
+
+/// The front jaw of the vise is at this Y.
+const FRONT: f64 = -26.86;
+
+/// `front` (closed bodies, from the front jaw on) and a wide bar at the back jaw.
+fn with_bar(front: Vec<Mesh>) -> Job {
+    let p = Point3::new;
+    let mut all = cube(p(-25.0, 20.0, 0.0), p(25.0, 26.86, 29.0)).facets.to_vec();
+    all.extend(front.iter().flat_map(|m| m.facets.iter().copied()));
+    let mut j = own(false);
+    let v = vise::size("125 mm").expect("125 mm").half_open().with_opening(53.72);
+    mesh_from(&mut j, "billet", Mesh::from_facets(all));
+    j.1.execute(&j.0, InsertVise::new(&j.0, &v, None, VisePlacement::At(at(0.0, 26.86, 0.0))).expect("vise"));
+    j
+}
+
+fn small(j: &Job, case: &str) {
+    let all = seat_check::findings(&j.0);
+    assert!(all.len() == 1 && all[0].fixture == VISE && all[0].level == Level::Unchecked && all[0].what.contains("too small"), "{case}: {all:?}");
+}
+
+fn silent(j: &Job, case: &str) {
+    let all = seat_check::findings(&j.0);
+    assert!(all.is_empty(), "{case}: {all:?}");
+}
+
+/// A rib `thick` mm wide that meets the front jaw with one corner at `deg`, and a
+/// leg from its far end to the bar.
+fn rib(thick: f64, deg: f64) -> Job {
+    let (sin, cos) = deg.to_radians().sin_cos();
+    let long = 12.0;
+    let ring = [
+        (0.0, FRONT),
+        (long * cos, FRONT + long * sin),
+        (long * cos - thick * sin, FRONT + long * sin + thick * cos),
+        (-thick * sin, FRONT + thick * cos),
+    ];
+    let mid = FRONT + 0.5 * (long * sin + thick * cos);
+    let x = long * cos;
+    let leg = cube(Point3::new(x - 3.0, FRONT + long * sin - 0.3, 0.0), Point3::new(x, 21.0, 29.0));
+    let moved: Vec<(f64, f64)> = ring.iter().map(|q| (q.0 - 0.5 * x, q.1)).collect();
+    let leg = Mesh::from_facets(leg.facets.iter().map(|t| {
+        let to = |q: Point3| Point3::new(q.x - 0.5 * x, q.y, q.z);
+        Triangle::new(to(t.a), to(t.b), to(t.c))
+    }).collect::<Vec<_>>());
+    with_bar(vec![of_outline(&moved, mid), leg])
+}
+
+#[test]
+fn a_thin_rib_at_an_angle_says_its_width() {
+    for (thick, deg) in [(0.38, 10.0), (0.38, 35.0), (0.8, 45.0)] {
+        small(&rib(thick, deg), &format!("{thick} at {deg}"));
+    }
+}
+
+/// A body whose front is `front` (x and the distance from the jaw), closed far back.
+fn nose(front: &[(f64, f64)]) -> Job {
+    let mut ring: Vec<(f64, f64)> = front.iter().map(|q| (q.0, FRONT + q.1)).collect();
+    let (first, last) = (ring[0], ring[ring.len() - 1]);
+    ring.insert(0, (first.0, 21.0));
+    ring.push((last.0, 21.0));
+    with_bar(vec![of_outline(&ring, 0.0)])
+}
+
+#[test]
+fn a_low_rib_says_its_width() {
+    for (wide, tall, deg) in [(0.3_f64, 0.03_f64, 3.0_f64), (0.5, 0.04, 3.0), (0.8, 0.045, 2.0)] {
+        let slope = wide * deg.to_radians().tan();
+        let j = nose(&[(-15.0, tall), (-0.5 * wide, tall), (-0.5 * wide, 0.0), (0.5 * wide, slope), (0.5 * wide, tall), (15.0, tall)]);
+        small(&j, &format!("{wide} x {tall} at {deg}"));
+    }
+}
+
+#[test]
+fn an_edge_and_a_corner_of_a_body_are_silent() {
+    // A wedge of 35, 60 and 90 degrees, its edge at the jaw.
+    for half in [17.5_f64, 30.0, 45.0] {
+        let x = 6.0 * half.to_radians().tan();
+        silent(&nose(&[(-x, 6.0), (0.0, 0.0), (x, 6.0)]), &format!("a wedge of {half} each side"));
+    }
+}
