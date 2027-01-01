@@ -18,7 +18,8 @@
   - A steep first face of a mouth must be joined to the wall of the span over wall facets only. A wall over a chamfer is not.
   - A face that looks down is no mouth face.
   - A sliver (no more than 0.02 mm high and wide) has no direction: the rounding of the mesh decides it. It is judged by its place, and the rules on direction do not apply to it.
-  - A round can end in a level face before it is flat. Then a ring between its two ends must show the circle, to a tenth of its width and not more than `ROUND_TOL`.
+  - A round can end in a level face before it is flat. Then a ring between its two ends must show the circle, to a tenth of its width and not more than `ROUND_TOL`. No two rings can be so far apart that the circle rises more than a tenth of that width between them: a long cone over a small round is no round.
+  - A mouth that ends in a level face within `WALL_BAND` is an edge break. A sliver of a mouth that is no higher than the thread is deep is one too.
   - `SolidIndex::hits_lo` (`wall_other`) reads no vertical wall. Blind bores follow the same map as through bores, so a blind record beside a through one excuses no wall under its floor (#10247, the row with one floor).
   - `ThreadBore::by_shape` refuses a vertical wall over `top`, and `at_top` mirrors `at_exit`: the corners on the circle stay at or under `top + WALL_BAND`.
   - `thread_rims::note_thread_break_through_gouges` names the break-through only when the part of the cutter under `floor_z` hits a facet at or under it. It gathers the facets near a hole one time for each hole.
@@ -43,12 +44,14 @@
   - A choice of the break-through text by `entry_z` alone: a cut that goes under `floor_z` can still hit steel only over the entry.
 - **What stays open:**
   - A cone and a chamfer whose corners are on one such circle (15 degrees, 1.2 mm high, under 45 degrees) are the same mesh as a round in two rings. They post, as on `main`.
+  - The own wall of a hole that changes its line exactly at the declared entry, for example a draft of 0.3 degrees that goes on as a straight wall 5 mm higher, is refused when the change moves the wall by more than `CHORD_CREDIT`. It is the geometry of #10360. `main` posts it (1 of 758 right jobs of the last sweep).
+  - The mouth of a hole drawn in a second body is read as in one body (#10437).
   - A lead-in cone over a low entry of 15 to 26 degrees from the axis is refused. That is the intent of `MOUTH_NZ`: the crests can stand in such a cone. `main` posts it.
   - In a mesh rounded to 0.01 mm, an edge of the hole's own wall 0.17 to 1.1 mm from a declared end can still be read as an edge at the end (5 of 13,600 generated walls). It is refused, and `main` posts it.
   - A wall that a cross bore cuts into loose pieces: a piece that touches no other wall facet and does not prove itself in the span gets no grant.
   - An edge of the hole's own wall within 0.1 mm of a declared low entry is read as the end of the hole, and a line steeper than 1 degree over a low entry as a cone. Both are refused, and an entry at the mouth posts.
   - A cone under 1 degree that crosses a declared end is read as a draft, also when a wider wall follows it.
-  - A steeper cone that crosses a declared end with no ring there, and covers half of the span, keeps the grant past that end. The bands of 0.1 mm at the two ends keep a cut of that height. The two post on `main` too (#ISSUE).
+  - A steeper cone that crosses a declared end with no ring there, and covers half of the span, keeps the grant past that end. The bands of 0.1 mm at the two ends keep a cut of that height. The two post on `main` too (#10437).
   - In a cut that hits only the upper feature, the text of some findings can still name the break-through, when the hole's own wall has a ring under the floor. The job is held.
   - A cone in one ring over the entry or under the exit (#10288), and a blind record whose floor is under the exit of a through record at the same place (#10247).
 - **Cost to change later:** local to `sim::verify` (`thread_wall`, `thread_bore`, `solid_index`) and `app::operation` (`thread_rims`, `stamp_10167`). A change of the grant needs a new stamp salt.

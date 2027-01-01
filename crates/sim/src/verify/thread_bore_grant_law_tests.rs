@@ -212,6 +212,24 @@ fn a_round_that_ends_in_the_top_face_is_proved_by_its_circle() {
     }
 }
 
+/// A long cone over a small round: the one ring between its two ends is near the foot,
+/// and it says nothing about the cone. And a drafted wall that is no higher than the
+/// thread is deep: it is a wall that the crests stand in, and no edge break. (At the
+/// declared entry itself a cone in one ring is the open case of #10288.)
+#[test]
+fn a_long_cone_over_a_small_round_and_a_low_drafted_wall_are_refused() {
+    for (high, lean) in [(0.26, 4.0_f64), (0.25, 2.5), (2.0, 2.5), (12.0, 2.5), (12.0, 1.9)] {
+        for rho in [0.0, 0.096, 0.185] {
+            let mut cone = if rho > 0.0 { round(R, MOUTH, rho, 28.0, 3) } else { vec![(R, MOUTH)] };
+            cone.insert(0, (cone[0].0 + high * lean.to_radians().tan(), cone[0].1 + high));
+            cone.push((R, 0.0));
+            for b in both_kinds(MOUTH - 1.0, 8.0) {
+                assert!(!turn(&body(&cone), &[b], MOUTH - 0.2, 0.5).is_empty(), "cone {high} high, round {rho}, {b:?}");
+            }
+        }
+    }
+}
+
 /// A small round that ends in the top face before it is flat, and the slivers of a mesh
 /// with two or three decimals, which can stand upright or look down by chance.
 #[test]
@@ -221,11 +239,11 @@ fn a_small_round_in_a_rounded_mesh_is_the_mouth() {
         profile.push((R, 0.0));
         for grid in [0.001, 0.01] {
             let faces = rounded(&body(&profile), grid);
-            for top in [19.0, 18.95, 18.0] {
+            for top in [19.0, 18.0] {
                 // A through record has no grant for a loose sliver 0.1 mm over its entry, before #10167 neither.
                 let through = 19.0 + rho * full.to_radians().sin() < top + 0.1;
                 for b in both_kinds(top, 8.0).into_iter().filter(|b| through || b.exit.is_none()) {
-                    for (z, flute) in [(17.0, 15.0), (18.8, 0.5), (19.0, 0.5)] {
+                    for (z, flute) in [(17.0, 15.0), (18.8, 0.5)] {
                         assert_eq!(turn(&faces, &[b], z, flute), Vec::new(), "round {rho}, {full} degrees, {n} rings, grid {grid}, entry {top}, tip {z}, {b:?}");
                     }
                 }

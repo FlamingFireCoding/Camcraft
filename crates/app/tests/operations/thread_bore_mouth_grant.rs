@@ -177,6 +177,12 @@ fn a_steep_cone_and_an_underside_over_a_low_entry_are_refused() {
         under.bodies.insert(0, (vec![(r + 0.75, 20.75), (r, 20.0)], 20.0));
         rows.see(&format!("underside of a second body from radius {r}"), &under, 15.0, false);
     }
+    let mut long = low(vec![(1.795, 32.045), (1.261, 20.045), (1.254, 20.022), (1.25, 20.0), (1.25, 0.0)]);
+    long.hole.1 = 19.0;
+    rows.see("cone of 2.5 degrees over a round of 0.045", &long, 15.0, false);
+    let mut short = Job { bodies: vec![(vec![(5.028, 20.65), (5.0, 20.0), (5.0, 5.0)], 20.0)], ..low(Vec::new()) };
+    (short.drill, short.hole, short.mill, short.pitch, short.insert) = (5.0, (5.1624, 20.0, 5.0, true), (7.2, 4.0), 1.5, Some(10.0));
+    rows.see("M10 insert, drafted wall 0.65 high, 2.5 degrees", &short, 2.5, false);
     rows.see("the hole alone", &low(vec![(1.25, 20.0), (1.25, 0.0)]), 15.0, true);
     rows.done();
 }

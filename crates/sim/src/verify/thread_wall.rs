@@ -229,8 +229,9 @@ fn sliver(t: &Triangle, bore: &ThreadBore) -> bool {
 /// flatter than [`MOUTH_NZ`] each corner is on one circle that is tangent to the wall
 /// there. A cone is not, in each number of rings, and with a chamfer over it neither.
 /// The face itself ends at or under that flatter face: a wall that stands on a small
-/// round or chamfer is no part of it. A mouth that ends in a level face no higher than
-/// the thread is deep is an edge break, and needs no circle. A higher one does.
+/// round or chamfer is no part of it. A mouth that ends in a level face inside
+/// [`WALL_BAND`] is an edge break, and needs no circle. So is a sliver of a mouth that
+/// is no higher than the thread is deep. Each other one does.
 fn opens(facets: &[Triangle], links: &[Vec<usize>], bore: &ThreadBore, from: usize, foot: (f64, f64)) -> bool {
     let near = |t: &Triangle| corners(t).iter().map(|p| bore.rho(*p) - foot.1).fold(f64::INFINITY, f64::min);
     let sloped = |t: &Triangle| (0.02..1.0 - PLANE_TOL).contains(&upward(t)) && near(t) <= 2.0 * (bore.major - bore.minor);
@@ -240,7 +241,8 @@ fn opens(facets: &[Triangle], links: &[Vec<usize>], bore: &ThreadBore, from: usi
         level = links[i].iter().map(|&k| &facets[k]).filter(|t| upward(t) >= 1.0 - PLANE_TOL && !sliver(t, bore)).map(|t| heights(t).1 - foot.0).fold(level, f64::min);
         queue.extend(links[i].iter().copied().filter(|&k| (sloped(&facets[k]) || sliver(&facets[k], bore)) && seen.insert(k)));
     }
-    if level <= bore.major - bore.minor + PLANE_TOL && high <= level + PLANE_TOL {
+    let small = if sliver(&facets[from], bore) { bore.major - bore.minor } else { WALL_BAND };
+    if level <= small + PLANE_TOL && high <= level + PLANE_TOL {
         return true;
     }
     let at: Vec<(f64, f64)> = seen.iter().flat_map(|&i| corners(&facets[i])).map(|p| (p.z - foot.0, bore.rho(p) - foot.1)).collect();
@@ -256,7 +258,12 @@ fn opens(facets: &[Triangle], links: &[Vec<usize>], bore: &ThreadBore, from: usi
     let r = (wide * wide + top * top) / (2.0 * wide.max(PLANE_TOL));
     let tol = if ends_level { ROUND_TOL.min(0.1 * wide) } else { ROUND_TOL };
     // What is under the foot is the wall, and it has its own grant.
-    at.iter().filter(|p| (-PLANE_TOL..=top + PLANE_TOL).contains(&p.0)).all(|p| ((p.1 - r).hypot(p.0) - r).abs() <= tol)
+    let mut arc: Vec<(f64, f64)> = at.into_iter().filter(|p| (-PLANE_TOL..=top + PLANE_TOL).contains(&p.0)).collect();
+    arc.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The rings must show the circle over its whole height: a long straight piece over a
+    // small round stands off it between two rings (the rise of a chord is its square / 8 r).
+    let shown = !ends_level || arc.windows(2).all(|w| (w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2) <= 0.8 * wide * r);
+    shown && arc.iter().all(|p| ((p.1 - r).hypot(p.0) - r).abs() <= tol)
 }
 
 /// The faces of the mouth of `bore`: at or over the entry, a corner on the
