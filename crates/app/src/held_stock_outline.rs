@@ -91,7 +91,7 @@ impl Jaw<'_> {
     /// Does the exact stock stand at `out` on the line `a`?
     fn solid(&self, a: f64, out: f64) -> Result<bool, String> {
         let (x, y) = self.plan.world(a, out * self.side);
-        Ok(faces::stands(&self.held.body().continuous_spans_at(x, y)?, self.z))
+        Ok(faces::stands(&self.held.spans_at(x, y)?, self.z))
     }
 
     /// The outermost column next to the line `a`.

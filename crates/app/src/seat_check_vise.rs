@@ -5,7 +5,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use self::steps::steps;
-use super::contact::{Face, SQUARE, on_edges};
+use super::contact::{Face, SQUARE, on_edges, said as said_of};
 use super::edge::{on_an_edge, DOVETAIL};
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Level, Scene, Steel, Step};
@@ -240,11 +240,13 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let tol = s.held.tol;
     // #9743: the grip that the seat would leave, and the one of now for the word below.
     let edges = |z: f64| on_edges(&s.held, &plan, [Face { z: (z, z + reach), wide }; 2]);
+    let sits = up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty();
     let turns = match edges(to) {
-        Ok(turns) => turns,
-        Err(why) => return seen(vec![unread(f, why)], false),
+        // Only a seat that is right else is not judged: what is wrong with it stays a hold.
+        Err(why) if sits => return seen(vec![unread(f, why)], false),
+        read => said_of(read),
     };
-    if up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty() && turns.is_none() {
+    if sits && turns.is_none() {
         let lip = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0);
         // The flanks slope away from a lip: that can be its grip, or a floor.
         let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
@@ -281,7 +283,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if into > tol {
         what.push(format!("a jaw stands {into:.3} mm in the stock"));
     }
-    what.extend(turns.clone().filter(|_| touches(side, tol)));
+    what.extend(turns.iter().filter(|_| touches(side, tol)).map(|(why, _)| why.clone()));
     f.what = what.join(", ");
     f.in_jaw = in_jaw.iter().map(|(t, _)| t.steel.name.clone()).collect();
     f.up = if up.abs() > tol { up } else { 0.0 };
@@ -320,9 +322,9 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if in_jaw.iter().any(|(t, _)| matches!(t.kind, Kind::Block { .. })) {
         f.refusal = Some("stand the block between the jaws".into());
         f.steps.clear();
-    } else if let Some(why) = turns {
+    } else if let Some((why, advice)) = turns {
         // #9743: closed on two edges the jaws would touch it, and the hold would be gone.
-        f.refusal = Some(if touches(side, tol) { SQUARE.into() } else { format!("{why}: {SQUARE}") });
+        f.refusal = Some(if touches(side, tol) { advice.into() } else { format!("{why}: {advice}") });
     }
     // The user's word is about the height, not about a small grip (#8587).
     let said = s.unless_said(f, v);
