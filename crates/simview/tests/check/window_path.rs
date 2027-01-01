@@ -137,7 +137,7 @@ pub(super) fn near(a: Pos2, b: Pos2) -> bool {
 fn the_path_is_drawn_by_the_kind_of_each_move_and_by_its_place_to_the_playhead() {
     let (ctx, mut window) = open(loaded("path-pane.nc", ""));
     drawn(&ctx, &mut window, 0);
-    assert!(words(&ctx, &mut window).contains("The tool and its path show through the stock."));
+    assert!(words(&ctx, &mut window).contains("The path shows through the stock."));
     // At the start each move after the first one is to come. The first one has no length: the tool starts at its end.
     let first = lines(&shapes(&ctx, &mut window));
     let has = |all: &[Line], rapid: bool, stage: Stage| all.iter().filter(|line| line.rapid == rapid && line.stage == stage).count();
@@ -187,27 +187,18 @@ fn the_path_is_drawn_by_the_kind_of_each_move_and_by_its_place_to_the_playhead()
 }
 
 #[test]
-fn the_path_is_over_the_picture_and_under_the_tool_and_in_the_view() {
+fn the_path_is_over_the_picture_and_in_the_view() {
     let (ctx, mut window) = open(loaded("path-order.nc", ""));
     drawn(&ctx, &mut window, 0);
     let all = shapes(&ctx, &mut window);
     let path = lines(&all);
     let image = all.iter().position(|s| s.texture_id() != egui::TextureId::default()).expect("the image");
-    // The outline of the tool: a black line of 3 points under a white line.
-    let ink = |shape: &Shape| match shape {
-        Shape::Path(p) => match p.stroke.color {
-            ColorMode::Solid(colour) => Some((p.stroke.width, colour)),
-            ColorMode::UV(_) => None,
-        },
-        _ => None,
-    };
-    let tool = all.iter().position(|shape| ink(shape) == Some((3.0, Color32::BLACK))).expect("the tool");
     let (from, to) = (path.iter().map(|line| line.index).min().expect("a path"), path.iter().map(|line| line.index).max().expect("a path"));
-    assert!(image < from && to < tool, "the image is shape {image}, the path is {from} to {to}, the tool starts at {tool}");
+    assert!(image < from, "the image is shape {image}, the path is {from} to {to}");
     // The first move of a program has no length, and it is the move in hand
     // here. It has no line: no line of the path has two points at one place.
     let still = |shape: &Shape| matches!(shape, Shape::Path(p) if p.points.windows(2).any(|pair| pair[0] == pair[1]));
-    assert!(!all[image..tool].iter().any(still), "a line with no length is painted");
+    assert!(!all[image..=to].iter().any(still), "a line with no length is painted");
     // Each line and each dash has a dark one under it: wider, with the same
     // points, and painted after the picture and before it. A dash of a rapid
     // has a dark dash, so that a rapid is a dashed line on a light ground also.
@@ -297,11 +288,11 @@ fn a_path_of_more_chords_than_the_view_draws_says_which_moves_it_shows() {
     assert!(rect.contains_rect(said) && said.left() > rect.center().x, "{said:?} {rect:?}");
     // With the path off, the view does not say it.
     button(&ctx, &mut window, "Toolpath");
-    assert!(!words(&ctx, &mut window).contains("The path shows"));
+    assert!(!words(&ctx, &mut window).contains("The path shows the moves"));
     // The slot program has each of its moves in the path: no note.
     let (ctx, mut window) = open(loaded("path-pane-short.nc", ""));
     drawn(&ctx, &mut window, 0);
-    assert!(!words(&ctx, &mut window).contains("The path shows"));
+    assert!(!words(&ctx, &mut window).contains("The path shows the moves"));
 }
 
 #[test]

@@ -12,6 +12,9 @@ tracing = { workspace = true }
 camcraft-cl = { workspace = true }
 camcraft-geometry = { workspace = true }
 camcraft-tools = { workspace = true }
+# The bricks of one stock cut run on rayon's global pool, the one that the
+# app's and the motion crate's threads use. The browser build cuts serially.
+rayon = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

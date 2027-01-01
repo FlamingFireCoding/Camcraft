@@ -149,6 +149,7 @@ fn with_a_job_the_pop_ups_say_who_gives_the_setup_and_take_no_edit() {
         open(&ctx, &mut window, tab);
         let painted = words(&ctx, &mut window);
         assert!(painted.contains("This run was started with --job"), "{tab}: {painted}");
+        assert!(!painted.contains("Round along"), "{tab}: the form of a job's stock is not a choice: {painted}");
         if !field.is_empty() {
             type_in(&ctx, &mut window, field, "99");
             assert!(!words(&ctx, &mut window).contains("99"), "a field of the job takes no text");
@@ -216,7 +217,9 @@ fn parsed(words: &[String]) -> Args {
 
 #[test]
 fn the_command_reads_back_to_the_same_arguments() {
-    let lists: [&[&str]; 3] = [
+    let lists: [&[&str]; 5] = [
+        &["p.nc", "--dialect", "fanuc", "--stock", "-30,-20,-20,30,20,20,round-x", "--tools", "T1=6"],
+        &["p.nc", "--dialect", "fanuc", "--stock", "my stock/a bar.stl", "--tools", "T1=6"],
         &[
             "a part (v2)'s $x.nc", "--post", "none", "--dialect", "fanuc", "--machine", "C:\\my machines\\vmc.mch",
             "--stock", "-40.5,-20,-10,40,20,0.125",

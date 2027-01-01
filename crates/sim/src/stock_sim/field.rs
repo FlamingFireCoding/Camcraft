@@ -337,9 +337,9 @@ impl SdfField {
             .or_insert_with(|| Box::new([f64::NAN; BRICK3]))
     }
 
-    /// The cut layer's slot for a cell, allocating its brick. A caller
-    /// that changes the value must mark the brick dirty (the only one,
-    /// `claim_record`, does) - the playback upload trusts that ledger.
+    /// The cut layer's slot for a cell, allocating its brick: the
+    /// reference walk's write (`field_brick`).
+    #[cfg(test)]
     pub(crate) fn cut_mut(&mut self, key: [i32; 3]) -> &mut f64 {
         &mut layer_brick_mut(&mut self.cuts, brick_of(key))[in_brick(key)]
     }
@@ -363,7 +363,9 @@ impl SdfField {
 }
 
 /// A cut layer's brick for writing, allocated when absent and copied
-/// first when a clone of the field still shares it (copy-on-write).
+/// first when a clone of the field still shares it (copy-on-write): the
+/// write of the reference walk, one cell at a time.
+#[cfg(test)]
 pub(crate) fn layer_brick_mut(layer: &mut CutLayer, brick: [i32; 3]) -> &mut [f64; BRICK3] {
     Arc::make_mut(layer.entry(brick).or_insert_with(|| Arc::new([f64::NAN; BRICK3])))
 }

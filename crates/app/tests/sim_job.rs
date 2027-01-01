@@ -39,6 +39,10 @@ mod launch;
 mod machine;
 #[path = "sim_job/refusals.rs"]
 mod refusals;
+#[path = "sim_job/round_bar.rs"]
+mod round_bar;
+#[path = "sim_job/stock_forms.rs"]
+mod stock_forms;
 
 const EM: &str = "EM-0400-2FL";
 const BULL: &str = "BB-0600-R1";

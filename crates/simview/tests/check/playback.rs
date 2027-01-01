@@ -368,13 +368,13 @@ fn the_banded_picture_is_the_picture_of_one_march() {
     play.seek(5).expect("cuts");
     let view = std::sync::Arc::new(play.view());
     let whole = view.stock.preview(None, &camera.preview().expect("a camera"), 160, 121, view.tol).expect("marched");
-    let banded = trace(&Shot { stock: view.clone(), turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 160, h: 121, at: 5, frac: 0.0, machine: None }).expect("traced");
+    let banded = trace(&Shot { stock: view.clone(), turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 160, h: 121, at: 5, frac: 0.0, machine: None, flute: Vec::new() }).expect("traced");
     let differ = whole.depth.iter().zip(&banded.shade).filter(|(d, s)| d.is_finite() != (**s > 0)).count();
     assert!(differ <= 4, "{differ}");
     let light = |i: usize| 1 + (whole.shade[i].clamp(0.0, 1.0) * 254.0) as i32;
     let off = (0..banded.shade.len()).filter(|&i| banded.shade[i] > 0 && (light(i) - i32::from(banded.shade[i])).abs() > 2).count();
     assert!(off <= 20, "{off}");
-    let none = trace(&Shot { stock: view, turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 0, h: 121, at: 5, frac: 0.0, machine: None });
+    let none = trace(&Shot { stock: view, turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 0, h: 121, at: 5, frac: 0.0, machine: None, flute: Vec::new() });
     assert_eq!(none, Err("the picture has no pixel".to_owned()));
 }
 
@@ -401,8 +401,9 @@ fn a_machine_face_is_a_veil_before_the_real_stock_and_hidden_behind_it() {
     };
     let seen = |d: f64| {
         let machine = Some(half(d).to_vec().into());
-        let p = trace(&Shot { stock: stock.clone(), turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 160, h: 120, at: 5, frac: 0.0, machine }).expect("traced");
-        let all = p.machine.expect("asked for");
+        let p = trace(&Shot { stock: stock.clone(), turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 160, h: 120, at: 5, frac: 0.0, machine, flute: Vec::new() }).expect("traced");
+        assert!(p.machine, "asked for");
+        let all = p.steel;
         (0..all.len()).filter(|i| i % 160 < 79).map(|i| (p.shade[i] > 0, all[i].map(|s| s.before_stock))).collect::<Vec<_>>()
     };
     // Before the stock: seen at each pixel, and a veil at those that show the stock.
@@ -414,20 +415,23 @@ fn a_machine_face_is_a_veil_before_the_real_stock_and_hidden_behind_it() {
 }
 
 #[test]
-fn the_tool_outline_has_its_radius_and_a_round_end_for_a_ball() {
-    use camcraft_simview::playback::Tool;
+fn the_part_that_cuts_is_drawn_solid_at_the_tip_with_no_machine_and_no_length() {
+    use camcraft_sim::play::FieldPlay;
+    use camcraft_simview::playback::{Shot, Side, Turn, trace};
 
-    let camera = Camera::fit(Point3::new(-10.0, -10.0, -10.0), Point3::new(10.0, 10.0, 0.0), 1.0);
-    let tip = Point3::new(1.0, 2.0, 3.0);
-    for ball in [false, true] {
-        let lines = Tool { tip, radius: 4.0, ball, length: None }.outline(&camera);
-        let all: Vec<&Point3> = lines.iter().flatten().collect();
-        let low = all.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
-        assert!((low - tip.z).abs() < 1e-9, "ball {ball}: the lowest point is the tip, got {low}");
-        let wide = all.iter().map(|p| (p.x - tip.x).hypot(p.y - tip.y)).fold(0.0, f64::max);
-        assert!((wide - 4.0).abs() < 1e-9, "{wide}");
-        // A flat end is a full circle at the tip; a ball has one point there.
-        let at_tip = all.iter().filter(|p| (p.z - tip.z).abs() < 1e-9).count();
-        assert_eq!(at_tip > 10, !ball, "ball {ball}: {at_tip}");
+    let p = slot("play-flute.nc");
+    for (at, frac) in [(0, 0.0), (3, 0.5), (99, 0.0)] {
+        let (tool, faces) = (p.tool_at(at, frac).expect("a tool"), p.flute_at(at, frac));
+        let corners: Vec<Point3> = faces.iter().flat_map(|f| f.corners).collect();
+        let low = corners.iter().map(|c| c.z).fold(f64::INFINITY, f64::min);
+        let wide = corners.iter().map(|c| (c.x - tool.tip.x).hypot(c.y - tool.tip.y)).fold(0.0, f64::max);
+        assert!((low - tool.tip.z).abs() < 1e-9 && (wide - tool.radius).abs() < 1e-9, "{at}: {low} {wide} of {tool:?}");
     }
+    let (lo, hi) = p.bounds();
+    let mut play = FieldPlay::from_seed(p.inputs().clone()).expect("builds");
+    play.seek(3).expect("cuts");
+    let camera = Camera::fit(lo, hi, 1.0);
+    let shot = Shot { stock: std::sync::Arc::new(play.view()), turn: Turn::NONE, camera, travel: Point3::ZERO, quick: false, w: 120, h: 120, at: 3, frac: 0.0, machine: None, flute: p.flute_at(3, 0.0) };
+    let seen = trace(&shot).expect("traced");
+    assert!(!seen.machine && seen.steel.iter().flatten().any(|s| s.side == Side::Cutter), "the tool with no machine");
 }

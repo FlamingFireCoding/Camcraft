@@ -5,7 +5,7 @@
 //! Provenance: our own command over the gcode, post and sim crates.
 
 pub mod args;
-mod cutter;
+pub(crate) mod cutter;
 mod entry;
 mod entry_feed;
 mod fixtures;
@@ -71,6 +71,8 @@ pub struct Inputs {
     /// The name of the dialect the program was read in.
     pub dialect: String,
     pub program: Program,
+    /// The stock of `--stock`; empty with `--job`, whose job gives it.
+    pub stock: job::Blank,
     /// The sim job of `--job` (#2588).
     pub job: Option<Arc<job::Job>>,
     /// The A axis of the machine, from the command line or the job (#2224).
@@ -143,7 +145,8 @@ pub fn read_inputs(a: &Args) -> Result<Inputs, String> {
         }
     }
     gauge::settle(&mut program, tools);
-    Ok(Inputs { post, machine, dialect: dialect_name, program, job, a_axis })
+    let stock = if job.is_some() { job::Blank::default() } else { inputs::stock(a)? };
+    Ok(Inputs { post, machine, dialect: dialect_name, program, stock, job, a_axis })
 }
 
 /// Read the inputs and run each check. An `Err` is bad input; the
@@ -153,7 +156,7 @@ pub fn read_inputs(a: &Args) -> Result<Inputs, String> {
 /// # Errors
 /// The bad input of [`read_inputs`].
 pub fn judge(a: &Args) -> Result<Report, String> {
-    let Inputs { post, machine, dialect: dialect_name, program, job, .. } = read_inputs(a)?;
+    let Inputs { post, machine, dialect: dialect_name, program, stock, job, .. } = read_inputs(a)?;
     let tools = job.as_ref().map_or(&a.tools, |j| &j.tools);
 
     let mut r = Report::default();
@@ -161,7 +164,12 @@ pub fn judge(a: &Args) -> Result<Report, String> {
     header(&mut r, post.as_ref(), machine.as_ref());
     match &job {
         Some(j) => j.notes(&mut r),
-        None => cutter::end_notes(&program, &a.tools, &mut r),
+        None => {
+            if stock.form != job::Form::Box {
+                r.note(&format!("stock: {}", job::stated(&stock.form, stock.bbox)));
+            }
+            cutter::end_notes(&program, &a.tools, &mut r);
+        }
     }
     if let Some((line, why)) = program.first_sweep {
         r.not_judged(
@@ -198,7 +206,8 @@ pub fn judge(a: &Args) -> Result<Report, String> {
     match &job {
         Some(j) => j.check(&program, a.cell, &mut r),
         None => {
-            stock::check(&program, a.stock, &a.tools, a.cell, &job::Shapes::default(), &mut r);
+            let shapes = job::Shapes { form: stock.form, ..job::Shapes::default() };
+            stock::check(&program, stock.bbox, &a.tools, a.cell, &shapes, &mut r);
             fixtures::check(&program, &a.fixtures, a.no_fixture, &a.tools, &mut r);
         }
     }

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use camcraft_sim::fixture_mesh::FixtureMesh;
 
-use crate::geometry::{cube, quat_rotate_point, Point3, Triangle};
+use crate::geometry::{cube, cylinder, quat_rotate_point, Point3, Triangle};
 use crate::stock::StockShape;
 use crate::{fixture, model, model_fidelity, setup, setup_align, stock_export};
 
@@ -58,8 +58,12 @@ pub(super) fn part(world: &World, setup: Option<&str>) -> Result<Vec<u8>, String
     Ok(stock_export::stl_bytes(&tris))
 }
 
-/// The setup's stock: analytic for an axis-square box or an upright
-/// cylinder (a cylinder mesh holds less than its disc), else its mesh.
+/// The sides of the polygon that is drawn around a tilted cylinder.
+const SIDES: u32 = 180;
+
+/// The setup's stock: analytic for an axis-square box or a cylinder along X, Y or Z (a
+/// cylinder mesh holds less than its disc). A tilted cylinder goes out as the mesh of a
+/// polygon around its circle, so that no material is missing; each other stock as its mesh.
 pub(super) fn stock(world: &World, setup: Option<&str>) -> Result<Stock, String> {
     let name = setup::stock_entity_name(world, setup);
     let no_stock = || format!("no stock: '{name}' is not set - set the stock before the sim job");
@@ -70,7 +74,7 @@ pub(super) fn stock(world: &World, setup: Option<&str>) -> Result<Stock, String>
     let at = model::transform_of(world, &entity).unwrap_or_default();
     let bounds = model::stock_world_aabb_for(world, setup).ok_or_else(no_stock)?;
     let (lo, hi) = (bounds.min, bounds.max);
-    let analytic = |shape: &str, size: [f64; 3], lo: [f64; 3], hi: [f64; 3]| {
+    let analytic = |shape: &str, size: [f64; 3], lo: [f64; 3], hi: [f64; 3], axis: Option<[f64; 3]>| {
         Stock::Analytic(json!({
             "shape": shape,
             "units": "mm",
@@ -78,32 +82,46 @@ pub(super) fn stock(world: &World, setup: Option<&str>) -> Result<Stock, String>
             "extents_mm": { "min": lo, "max": hi },
             "centroid_mm": { "x": (lo[0] + hi[0]) / 2.0, "y": (lo[1] + hi[1]) / 2.0, "z": (lo[2] + hi[2]) / 2.0 },
             "top_z_mm": hi[2],
-            "cyl_axis": (shape == "cylindrical").then_some([0.0, 0.0, 1.0]),
+            "cyl_axis": axis,
         }))
     };
     match shape {
         StockShape::Box { .. } if setup_align::is_identity_rot(at.rot) => {
             let size = [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z];
-            Ok(analytic("rectangular", size, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]))
+            Ok(analytic("rectangular", size, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z], None))
         }
         StockShape::Cylinder { diameter, height } => {
             let axis = quat_rotate_point(at.rot, Point3::new(0.0, 0.0, 1.0));
-            if axis.z.abs() < 1.0 - 1e-12 {
-                return Err(format!("'{name}': a tilted cylinder stock - the job cannot state it exactly"));
-            }
+            let along = [axis.x, axis.y, axis.z].iter().position(|c| c.abs() >= 1.0 - 1e-12);
             let r = diameter / 2.0;
-            Ok(analytic(
-                "cylindrical",
-                [diameter, diameter, height],
-                [at.pos.x - r, at.pos.y - r, lo.z],
-                [at.pos.x + r, at.pos.y + r, hi.z],
-            ))
+            let Some(k) = along else {
+                return mesh(&name, &around(diameter, height, at.pos, at.rot));
+            };
+            // The box of the solid: its own facets along the axis, the exact radius across it.
+            let (lo, hi, pos) = ([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z], [at.pos.x, at.pos.y, at.pos.z]);
+            let lo = [0, 1, 2].map(|j| if j == k { lo[j] } else { pos[j] - r });
+            let hi = [0, 1, 2].map(|j| if j == k { hi[j] } else { pos[j] + r });
+            let size = [0, 1, 2].map(|j| if j == k { height } else { diameter });
+            let unit = [0, 1, 2].map(|j| if j == k { 1.0 } else { 0.0 });
+            Ok(analytic("cylindrical", size, lo, hi, Some(unit)))
         }
-        _ => {
-            let (bytes, _) = stock_export::file_bytes(&tris).map_err(|e| format!("'{name}': {e}"))?;
-            Ok(Stock::Mesh(bytes))
-        }
+        _ => mesh(&name, &tris),
     }
+}
+
+fn mesh(name: &str, tris: &[Triangle]) -> Result<Stock, String> {
+    let (bytes, _) = stock_export::file_bytes(tris).map_err(|e| format!("'{name}': {e}"))?;
+    Ok(Stock::Mesh(bytes))
+}
+
+/// The closed mesh of the polygon around the circle of a placed cylinder.
+fn around(diameter: f64, height: f64, pos: Point3, rot: [f64; 4]) -> Vec<Triangle> {
+    let wide = diameter / (std::f64::consts::PI / f64::from(SIDES)).cos();
+    let at = |p: Point3| {
+        let q = quat_rotate_point(rot, p);
+        Point3::new(q.x + pos.x, q.y + pos.y, q.z + pos.z)
+    };
+    cylinder(wide, height, SIDES).facets.iter().map(|t| Triangle::new(at(t.a), at(t.b), at(t.c))).collect()
 }
 
 fn solid(tris: &[Triangle], provenance: &'static str) -> Fixture {

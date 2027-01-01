@@ -5,9 +5,15 @@
 //! (`assets/posts`, `assets/machines/AGENTS.md`); the dialect profiles
 //! are `camcraft-gcode`'s.
 
+use std::path::Path;
+
 use camcraft_gcode::Dialect;
 use camcraft_post::machine::{kind, parse_mch, parse_mch_tree, Kind, Machine, MachineTree};
 use camcraft_post::post::{dialect, engine, js::Script, work_offset};
+use camcraft_sim::sim_bundle::read_stock_stl;
+
+use super::args::{Args, StockForm};
+use super::job::{Blank, Form};
 
 /// The dialect names that `--dialect` and a post's file name can give.
 pub const DIALECTS: &[&str] = &[
@@ -110,4 +116,17 @@ pub fn choose_dialect(flag: Option<&str>, post: Option<&PostManifest>) -> Result
             DIALECTS.join(", ")
         )),
     }
+}
+
+/// The stock of `--stock` (`a.form`): a mesh file is read with the STL reader of the sim job.
+pub(super) fn stock(a: &Args) -> Result<Blank, String> {
+    let form = match &a.form {
+        StockForm::Box => Form::Box,
+        StockForm::Round(axis) => Form::Round(*axis),
+        StockForm::Mesh(file) => {
+            let (facets, _) = read_stock_stl(Path::new(file)).map_err(|e| format!("--stock {file}: {e}"))?;
+            return Ok(Blank::mesh(file.clone(), facets.to_vec()));
+        }
+    };
+    Ok(Blank { bbox: a.stock, form })
 }

@@ -30,13 +30,11 @@ const HALVINGS: usize = 20;
 const MAX_READS: usize = 2_000_000;
 /// The most lines of feeds from a height that is not known that get their own line.
 const MAX_BLIND: usize = 8;
-/// Reads of a disc that are all clearer of material than this many cells prove the disc
-/// clear: the field answers with the distance at the centre of the read's cell (at most
-/// √3 / 2 cell away), and a point of the disc is at most √2 / 2 cell from a read.
+/// Reads of a disc that are all clearer of material than this many cells prove the disc clear: the field answers with the
+/// distance at the centre of the read's cell (at most √3 / 2 cell away), and a point of the disc is at most √2 / 2 cell from a read.
 pub(super) const CLEAR: f64 = 1.6;
 
-/// One plunge to judge: the move in the stock frame, its NC line, the tool
-/// radius and the stock's Z span.
+/// One plunge to judge: the move in the stock frame, its NC line, the tool radius and the stock's Z span.
 pub struct Plunge<'a> {
     pub mv: &'a Move,
     pub line: usize,
@@ -112,6 +110,8 @@ pub struct Entry {
     blind: Vec<usize>,
     /// The feeds down that are steeper than a ramp and not straight (`entry_feed`).
     pub(super) steep: super::entry_feed::Steep,
+    /// The stock is not a box or an upright cylinder: no plunge is read (`check::stock`).
+    pub(super) odd_stock: bool,
 }
 
 /// Whether `mv` is a straight feed along its own tool axis into the work.
@@ -165,14 +165,13 @@ impl Entry {
         self.tool = Some(ToolSpec { flute: plunge_tool(tool).flute, ..*tool });
     }
 
-    /// A move at an indexed A, or after a cut at one: the law cannot read the
-    /// stock from above, so a straight feed down is named as not judged, and so is
-    /// one that `turns` A and goes down steeper than a ramp (#2224).
+    /// A move that the law cannot read from above (indexed A, after a cut at one, an odd stock): a straight feed down
+    /// is named as not judged, and so is a steeper one than a ramp that `turns` A (#2224) or goes into an odd stock.
     pub fn posed(&mut self, mv: &Move, line: usize, turns: bool) {
         self.finish_hole();
         self.chain = PlungeChain::default();
         self.last_end = None;
-        if feeds_down(mv) || (turns && mv.kind != MoveKind::Rapid && super::turning::feeds_down_steeply(mv)) {
+        if feeds_down(mv) || ((turns || self.odd_stock) && mv.kind != MoveKind::Rapid && super::turning::feeds_down_steeply(mv)) {
             self.unread = Some(self.unread.map_or((line, line), |(a, b)| (a.min(line), b.max(line))));
         }
     }
@@ -365,7 +364,7 @@ impl Entry {
             report.not_judged(CHECK, &format!("lines {a}-{b}: the stock check leaves these lines out, so a plunge in them is not judged"));
         }
         if let Some((a, b)) = self.unread {
-            report.not_judged(CHECK, &format!("lines {a}-{b}: a plunge at an indexed A or with a turn of A, or after a cut at one, is not judged"));
+            report.not_judged(CHECK, &format!("lines {a}-{b}: {}", self.unread_why()));
         }
         let why = "starts or ends at a position (X, Y or Z) that this run does not know (X, Y and Z must each be stated before the feed, by --start or by a G0 or G1 line in G90; a G28, G30 or G53 move with no --wcs loses all three)";
         for line in self.blind.iter().take(MAX_BLIND) {

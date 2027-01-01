@@ -174,12 +174,16 @@ slices; each slice adds its choices here.
   the nearest first. The cube shows the new eye in the frame that turns
   it, and asks for the next frame, which gives the picture that eye. The
   cube is a parallel projection, and the picture has perspective.
-- **The path of the tool** is drawn over the picture and under the tool,
+- **The tool is solid.** The part that cuts has CamCraft's colour for it and
+  is opaque. The shank and the holder are steel, and a little of the cut is
+  seen through them. The tool stands in the picture as the stock does: stock
+  that is nearer to the eye hides it. A tool with no stated length of cut is
+  drawn as a cutter six radii high.
+- **The path of the tool** is drawn over the picture and over the tool,
   from the eye of the picture. A feed is a whole line and a rapid is a
   dashed line, so the kind of a move does not depend on a colour alone. The
   two colours are those of CamCraft's toolpath on a dark ground, in the two
-  themes: each line has a dark line under it, as the outline of the tool
-  has. The dark line is wider than its line
+  themes: each line has a dark line under it. The dark line is wider than its line
   by 1.5 points or more. The dark line under a rapid is dashed
   as the rapid is, so a rapid is a dashed line on a light ground also. A
   colour names a kind of move. No colour of the view means good or bad.
@@ -203,8 +207,13 @@ slices; each slice adds its choices here.
   the playhead, the eye or the place of the view changes. The playback
   counts the paths that it makes, so a test holds that a window at rest
   makes none.
-- **The path judges nothing.** It shows where the tool goes. The tool and
-  its path show through the stock, and the status bar says so.
+- **The path judges nothing.** It shows where the tool goes. The path shows
+  through the stock, and the status bar says so.
+- **The stock is cut on all cores, and ahead of the playhead.** One sweep cuts
+  each brick of the field on its own, so the bricks are cut at the same time
+  and the result is the same to the last bit. While the window waits, the
+  playback cuts the rest of the program and keeps checkpoints, so a later
+  jump starts from the checkpoint before it.
 - **The Tab key** reaches the ribbon first, then the view and its cube, then
   the cards, then the listing.
 - **The least size** of the window is 760 by 640 points. A screen of 1920

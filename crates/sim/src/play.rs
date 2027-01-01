@@ -20,6 +20,10 @@
 //!   rest. The snapshot count is bounded (`MAX_CHECKPOINTS`), so memory
 //!   is a constant multiple of one field, never proportional to moves.
 //!   (Dirty-brick deltas instead of whole snapshots are M7.3's cost law.)
+//! - **A stock can be cut ahead of the playhead (`cut_ahead`).** While
+//!   nothing is asked for, the checkpoints past the last one are cut on
+//!   a stock of their own, a few moves at a time. The shown stock does
+//!   not change, and a checkpoint is the same prefix whoever cut it.
 //! - **Completed moves cut the kept stock; the move in flight cuts a
 //!   copy (#1516).** The stock after `k` moves is exactly the prefix
 //!   cut above, and it alone is snapshotted and cut on. The move under
@@ -99,6 +103,8 @@ pub struct FieldPlay {
     ghost: HashSet<[i32; 3]>,
     /// Moves cut since the build: the replay law's yardstick (#2181).
     moves_cut: usize,
+    /// The stock cut ahead of the last checkpoint, and its moves.
+    ahead: Option<(usize, Stock)>,
     /// The layer mode (#2629, S3b): the twin-able ops' cut, off the field.
     layer: Option<cut::LayerMode>,
 }
@@ -159,6 +165,7 @@ impl FieldPlay {
             partial_bricks: HashSet::new(),
             ghost: HashSet::new(),
             moves_cut: 0,
+            ahead: None,
             layer: None,
         })
     }
@@ -264,6 +271,35 @@ impl FieldPlay {
                 self.keys.offer(to, &self.cur);
             }
         }
+        Ok(true)
+    }
+
+    /// Cut at most `moves` moves past the last checkpoint and keep each
+    /// checkpoint passed, the end of the program also (the module law);
+    /// `Ok(false)` when there is nothing left to cut ahead.
+    pub fn cut_ahead(&mut self, moves: usize) -> Result<bool, String> {
+        let (key, stock) = self.keys.floor(self.total).ok_or("playback lost its uncut stock")?;
+        // The layer mode keeps some of the cut outside of the stock.
+        if *key >= self.total || self.layer.is_some() {
+            self.ahead = None;
+            return Ok(false);
+        }
+        // A seek can have kept a later checkpoint since the last call.
+        let (at, stock) = self.ahead.take().filter(|(at, _)| at >= key).unwrap_or_else(|| {
+            let mut stock = stock.clone();
+            stock.set_dirty_tracking(false);
+            (*key, stock)
+        });
+        let boundary = self.keys.next_boundary(at, self.total);
+        let to = boundary.min(at.saturating_add(moves.max(1)));
+        let shown = std::mem::replace(&mut self.cur, stock);
+        let cut = self.cut(at, to);
+        let stock = std::mem::replace(&mut self.cur, shown);
+        cut?;
+        if to == boundary && !self.keys.offer(to, &stock) {
+            return Ok(false); // no room for more checkpoints
+        }
+        self.ahead = Some((to, stock));
         Ok(true)
     }
 

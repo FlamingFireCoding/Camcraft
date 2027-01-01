@@ -40,6 +40,11 @@
 //! - **The removal is calculated before playback (#2181).** See
 //!   `play_worker_precalc`: keyframes first, then a far target
 //!   restores the one at or before it and cuts at most one stride.
+//! - **An idle worker can cut ahead (`spawn_ahead`).** While the picture
+//!   asked for stands published, the worker cuts the checkpoints past the
+//!   last one in short chunks and reads the target between them: a later
+//!   jump restores the checkpoint before it. A refusal of such a cut ends
+//!   it with no word: the seek that needs the move gives the refusal.
 //! - **Refuse, never crash.** A build or cut failure is published as
 //!   `Err` and the worker ends; a poisoned lock reads as a lost worker
 //!   by name. Dropping the handle stops and joins the thread: no
@@ -62,6 +67,10 @@ use precalc::{precalc, refuse};
 #[path = "play_worker_frame.rs"]
 mod frame;
 use frame::{snapshot, Chain};
+
+#[path = "play_worker_ahead.rs"]
+mod ahead;
+use ahead::cut_ahead;
 
 /// The publication floor: at most ~20 views a second while cutting.
 pub const MIN_PUBLISH: Duration = Duration::from_millis(50);
@@ -135,7 +144,12 @@ impl PlayWorker {
     /// Start a worker over `seed` (the fields are built on the worker,
     /// so the call returns at once). `Err` only when no thread spawns.
     pub fn spawn(seed: impl Into<PlayInputs>) -> Result<Self, String> {
-        Self::start(seed, None, None)
+        Self::start(seed, None, None, false)
+    }
+
+    /// [`PlayWorker::spawn`], which cuts ahead while it is idle (the module law).
+    pub fn spawn_ahead(seed: impl Into<PlayInputs>) -> Result<Self, String> {
+        Self::start(seed, None, None, true)
     }
 
     /// `spawn` in the layer mode (#2629, GPU stock sim S3b): the ops that
@@ -143,10 +157,10 @@ impl PlayWorker {
     /// every frame is the whole packed layer. Only for an eye that reads
     /// the packed frame alone (`FieldView::stock` lacks those ops' cut).
     pub fn spawn_layered(seed: impl Into<PlayInputs>, cutter: Arc<LayerCutter>) -> Result<Self, String> {
-        Self::start(seed, None, Some(cutter))
+        Self::start(seed, None, Some(cutter), false)
     }
 
-    fn start(seed: impl Into<PlayInputs>, budget: Option<usize>, cutter: Option<Arc<LayerCutter>>) -> Result<Self, String> {
+    fn start(seed: impl Into<PlayInputs>, budget: Option<usize>, cutter: Option<Arc<LayerCutter>>, ahead: bool) -> Result<Self, String> {
         let seed = seed.into();
         let index = seed.index();
         let shared = Arc::new(Shared::default());
@@ -156,7 +170,7 @@ impl PlayWorker {
         let inner = Arc::clone(&shared);
         let handle = std::thread::Builder::new()
             .name("camcraft-playback".into())
-            .spawn(move || run(&inner, seed, budget, cutter))
+            .spawn(move || run(&inner, seed, budget, cutter, ahead))
             .map_err(|e| format!("playback worker would not start: {e}"))?;
         Ok(PlayWorker { shared, index, handle: Some(handle), shown: AtomicUsize::new(usize::MAX), shown_frac: AtomicU64::new(0) })
     }
@@ -290,7 +304,7 @@ fn next_target(shared: &Shared, pos: (usize, f64), published: Option<(usize, f64
     }
 }
 
-fn run(shared: &Shared, seed: PlayInputs, budget: Option<usize>, cutter: Option<Arc<LayerCutter>>) {
+fn run(shared: &Shared, seed: PlayInputs, budget: Option<usize>, cutter: Option<Arc<LayerCutter>>, mut more: bool) {
     let now: Clock = seed.clock;
     let mut play = match FieldPlay::from_seed(seed) {
         Ok(p) => p,
@@ -311,7 +325,9 @@ fn run(shared: &Shared, seed: PlayInputs, budget: Option<usize>, cutter: Option<
     }
     let (mut published, mut last, mut chunk) = (None, None::<Duration>, 64usize);
     let mut chain = Chain::default();
-    while let Some((k, f)) = next_target(shared, (play.at(), play.frac()), published, play.total()) {
+    loop {
+        more = more && cut_ahead(shared, &mut play, published, now);
+        let Some((k, f)) = next_target(shared, (play.at(), play.frac()), published, play.total()) else { return };
         // A jump (the module law) cuts checkpoint to checkpoint with
         // the ledger off, and stays one until it lands (the last stride
         // is not a play step); a play step cuts a frame's worth of moves.

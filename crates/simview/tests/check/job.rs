@@ -269,16 +269,15 @@ fn a_workholding_list_that_is_not_whole_is_never_a_pass() {
 }
 
 #[test]
-fn a_mesh_stock_is_not_judged() {
-    let dir = Job { stock: r#""stock_source":"mesh","stock":{"file":"part.stl"}"#.to_owned(), ..job() }.write();
-    let (code, out) = run(&dir, &program(CRASH), &[]);
-    assert_eq!(code, Some(2), "the fixture hit stands: {out}");
-    for check in ["stock", "holder law", "spindle", "entry"] {
-        assert!(out.contains(&format!("NOT JUDGED  {check}: the job states its stock as a mesh (part.stl)")), "{out}");
-    }
-    assert!(!out.contains("PASS        stock") && !out.contains("FAIL        stock"), "{out}");
-    let (code, out) = run(&dir, &program(""), &[]);
-    assert_eq!(code, Some(3), "{out}");
+fn a_mesh_stock_is_judged_in_the_program_frame() {
+    // The mesh is the part of the job: X-1..1 Y-1..1 Z-2..-1, which the slot does not meet at X-30.
+    let dir = Job { stock: r#""stock_source":"mesh","stock":{"file":"part.stl"}"#.to_owned(), solids: vec![], ..job() }.write();
+    let body = "%\nG21\nG90 G54\nT1 M6\nS8000 M3\nG0 X-20. Y0. Z10.\nG0 Z-1.5\nG0 X20.\nM30\n%\n";
+    // The mesh is 1 mm thick: the stock probe needs cells under half of that.
+    let (code, out) = run(&dir, body, &["--cell", "0.25"]);
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("job stock: mesh part.stl in X-1.000..1.000 Y-1.000..1.000 Z-2.000..-1.000"), "{out}");
+    assert!(out.contains("FAIL        stock: line 8: the rapid runs T1 through material"), "{out}");
 }
 
 #[test]

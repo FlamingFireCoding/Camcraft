@@ -28,13 +28,18 @@
 //!   it lies at least `phi - residual` up the ray. A cell that already
 //!   holds an entry at or below that bound keeps it whatever the
 //!   search finds: the search is skipped, the layer is unchanged.
-//! - **One read of the brick per visit.** A visit reads each cell's
-//!   cut and entry once, before that cell's one write, so a copy of the
-//!   brick's two values taken when the visit starts answers every read
-//!   exactly; the writes go through `claim_record` and `up_record` as
-//!   before, only for a value that changes.
+//! - **A brick is cut on its own (`BrickWork`).** A cell's new values
+//!   come from its own old ones and the sweep, so a brick is cut from a
+//!   copy of its two values, on any thread, and the field takes the
+//!   copy back only where a value changed. Bricks share nothing: the
+//!   order and the number of the threads change no bit.
 
-use super::field::{brick_of, center_of, in_brick, SdfField, BRICK, BRICK3};
+use std::sync::Arc;
+
+use super::field::{center_of, in_brick, SdfField, BRICK, BRICK3};
+#[cfg(test)]
+use super::field::brick_of;
+use super::field_batch::{clip_to, CutStats};
 use super::field_cut::Sweep;
 use super::field_ray;
 
@@ -57,58 +62,113 @@ enum Meet {
 /// The cells of one block that the sweep's clipped window holds.
 type Span = [(i32, i32); 3];
 
-/// One brick's cut and entry values as the visit found them (NaN:
-/// none), indexed by `in_brick` (the module law).
-struct Snap {
+/// One brick in hand: its cut and entry values (NaN: none), indexed by
+/// `in_brick`, and what the walk of it cost (the module law).
+pub(super) struct BrickWork {
+    key: [i32; 3],
+    cell: f64,
+    cap: f64,
+    region: Span,
     cut: [f64; BRICK3],
     up: [f64; BRICK3],
+    /// The count of its cells at `cap`.
+    full: u16,
+    cut_new: bool,
+    up_new: bool,
+    stats: CutStats,
+}
+
+/// What the cut of one brick leaves: the values that changed.
+pub(super) struct BrickDone {
+    key: [i32; 3],
+    cut: Option<Arc<[f64; BRICK3]>>,
+    up: Option<Arc<[f64; BRICK3]>>,
+    full: u16,
+    stats: CutStats,
 }
 
 impl SdfField {
-    /// One sweep against one brick: dismissed, filled, or walked.
-    pub(super) fn cut_brick(&mut self, bk: [i32; 3], ax: [f64; 3], sw: &Sweep) {
-        #[cfg(test)]
-        if self.cost.reference {
-            return self.cut_brick_reference(bk, ax, sw);
+    /// Cut the sweeps `list` of `sweeps` from a copy of brick `key`.
+    pub(super) fn cut_copy(&self, key: [i32; 3], list: &[u32], sweeps: &[([f64; 3], Sweep)]) -> BrickDone {
+        let mut w = BrickWork {
+            key,
+            cell: self.cell,
+            cap: self.cap,
+            region: self.cost.region,
+            cut: self.cuts.get(&key).map_or([f64::NAN; BRICK3], |b| **b),
+            up: self.cut_ups.get(&key).map_or([f64::NAN; BRICK3], |b| **b),
+            full: self.cost.full.get(&key).copied().unwrap_or(0),
+            cut_new: false,
+            up_new: false,
+            stats: CutStats::default(),
+        };
+        for n in list {
+            if usize::from(w.full) == BRICK3 {
+                w.stats.bricks_skipped += 1;
+                break; // a full brick is final (`field_batch`'s law)
+            }
+            if let Some((ax, sw)) = sweeps.get(*n as usize) {
+                w.cut_brick(*ax, sw);
+            }
         }
-        let Some(w) = self.clipped(sw.window(self.cell, self.cap, ax)) else {
-            self.cost.stats.bricks_skipped += 1;
+        BrickDone { key, cut: w.cut_new.then(|| Arc::new(w.cut)), up: w.up_new.then(|| Arc::new(w.up)), full: w.full, stats: w.stats }
+    }
+
+    /// Take the values of a cut brick back. A brick with no change is
+    /// left as it is, so that it stays the one a keyframe shares (#2194).
+    pub(super) fn take_back(&mut self, done: BrickDone) {
+        self.cost.stats.add(&done.stats);
+        if let Some(up) = done.up {
+            self.cut_ups.insert(done.key, up);
+        }
+        if let Some(cut) = done.cut {
+            self.cuts.insert(done.key, cut);
+            if done.full > 0 {
+                self.cost.full.insert(done.key, done.full);
+            }
+            // The only write into the cut layer: a change marks its
+            // brick for the next upload (M13.1), while the ledger is kept.
+            if self.cost.track_dirty {
+                self.cost.dirty.insert(done.key);
+            }
+        }
+    }
+}
+
+impl BrickWork {
+    /// One sweep against the brick: dismissed, filled, or walked.
+    fn cut_brick(&mut self, ax: [f64; 3], sw: &Sweep) {
+        let bk = self.key;
+        let Some(w) = clip_to(self.region, sw.window(self.cell, self.cap, ax)) else {
+            self.stats.bricks_skipped += 1;
             return;
         };
         let lo = [bk[0].saturating_mul(BRICK), bk[1].saturating_mul(BRICK), bk[2].saturating_mul(BRICK)];
         let span = |a: usize| (lo[a].max(w[a].0), lo[a].saturating_add(BRICK - 1).min(w[a].1));
         let span = [span(0), span(1), span(2)];
         if span.iter().any(|s| s.0 > s.1) {
-            self.cost.stats.bricks_skipped += 1;
+            self.stats.bricks_skipped += 1;
             return;
         }
         let meet = self.block_meet(ax, sw, lo, BRICK);
         if matches!(meet, Meet::Clear) {
-            self.cost.stats.bricks_skipped += 1;
+            self.stats.bricks_skipped += 1;
             return;
         }
-        self.cost.stats.bricks_touched += 1;
-        let mut snap = Snap { cut: [f64::NAN; BRICK3], up: [f64::NAN; BRICK3] };
-        if let Some(b) = self.cuts.get(&bk) {
-            snap.cut = **b;
-        }
-        if let Some(b) = self.cut_ups.get(&bk) {
-            snap.up = **b;
-        }
-        self.cut_block(ax, sw, lo, BRICK, span, meet, &snap);
+        self.stats.bricks_touched += 1;
+        self.cut_block(ax, sw, lo, BRICK, span, meet);
     }
 
     /// The block test (the module law) for the `s`^3 cube at `lo`.
     fn block_meet(&self, ax: [f64; 3], sw: &Sweep, lo: [i32; 3], s: i32) -> Meet {
         let mid = |a: usize| (lo[a] as f64 + 0.5 * s as f64) * self.cell;
         let half_diag = 0.5 * (s - 1) as f64 * SQRT3;
-        self.meet(ax, sw, Point3::new(mid(0), mid(1), mid(2)), half_diag)
+        meet(self.cell, self.cap, ax, sw, Point3::new(mid(0), mid(1), mid(2)), half_diag)
     }
 
     /// Walk one judged block: skip it, fill it, split it, or run the
     /// per-cell law over its cells inside `span`.
-    #[allow(clippy::too_many_arguments)]
-    fn cut_block(&mut self, ax: [f64; 3], sw: &Sweep, lo: [i32; 3], s: i32, span: Span, meet: Meet, snap: &Snap) {
+    fn cut_block(&mut self, ax: [f64; 3], sw: &Sweep, lo: [i32; 3], s: i32, span: Span, meet: Meet) {
         match meet {
             Meet::Clear => {}
             Meet::Mixed if s > 2 => {
@@ -121,19 +181,19 @@ impl SdfField {
                                 continue; // outside the sweep's window
                             }
                             let m = self.block_meet(ax, sw, c, h);
-                            self.cut_block(ax, sw, c, h, span, m, snap);
+                            self.cut_block(ax, sw, c, h, span, m);
                         }
                     }
                 }
             }
-            Meet::Deep | Meet::Mixed => self.cut_cells(ax, sw, (lo, s), span, matches!(meet, Meet::Deep), snap),
+            Meet::Deep | Meet::Mixed => self.cut_cells(ax, sw, (lo, s), span, matches!(meet, Meet::Deep)),
         }
     }
 
     /// The per-cell law over the cells of the block at `lo` inside
     /// `span` (`block`: its low corner and side); `deep`: every one is
     /// clamped to `cap` with entry 0.
-    fn cut_cells(&mut self, ax: [f64; 3], sw: &Sweep, block: ([i32; 3], i32), span: Span, deep: bool, snap: &Snap) {
+    fn cut_cells(&mut self, ax: [f64; 3], sw: &Sweep, block: ([i32; 3], i32), span: Span, deep: bool) {
         let (lo, s) = block;
         let cell = self.cell;
         let r = |a: usize| (lo[a].max(span[a].0), lo[a].saturating_add(s - 1).min(span[a].1));
@@ -142,7 +202,8 @@ impl SdfField {
             for j in sj.0..=sj.1 {
                 for i in si.0..=si.1 {
                     let key = [i, j, k];
-                    let (cut, up) = (snap.cut[in_brick(key)], snap.up[in_brick(key)]);
+                    let at = in_brick(key);
+                    let (cut, up) = (self.cut[at], self.up[at]);
                     if cut >= self.cap {
                         continue; // a full cell is final
                     }
@@ -155,12 +216,16 @@ impl SdfField {
                             None => continue,
                         }
                     };
-                    // Each record reads again and writes only a change.
+                    // The lowest entry and the deepest cut are kept.
                     if u.is_finite() && (up.is_nan() || u < up) {
-                        self.up_record(key, u);
+                        self.up[at] = u;
+                        self.up_new = true;
                     }
                     if cut.is_nan() || v > cut {
-                        self.claim_record(key, v);
+                        self.cut[at] = v;
+                        self.cut_new = true;
+                        // Not full before: a full cell was left above.
+                        self.full += u16::from(v >= self.cap);
                     }
                 }
             }
@@ -174,7 +239,7 @@ impl SdfField {
         if sw.stadium(q) >= self.cap {
             return None; // a window corner, by one cheap test
         }
-        self.cost.stats.cells_evaluated += 1;
+        self.stats.cells_evaluated += 1;
         let phi = sw.dist(ax, q);
         if phi >= self.cap {
             return None; // its cut could never beat the mesh's -cap
@@ -192,49 +257,28 @@ impl SdfField {
         } else if phi - sw.residual() > self.cell || entry_cannot_lower(up, phi, sw.residual(), self.cell) {
             f64::NAN
         } else {
-            self.cost.stats.entry_searches += 1;
+            self.stats.entry_searches += 1;
             field_ray::vertical_entry(ax, sw, q, self.cell)
         };
         Some(((-phi).min(self.cap), u))
     }
+}
 
-    /// Max one claim into the cut layer, counting the brick full.
-    fn claim_record(&mut self, key: [i32; 3], v: f64) {
-        let cap = self.cap;
-        // Read first: a visit that changes nothing takes no writable
-        // slot, so it copies no brick that a keyframe shares (#2194).
-        let cur = self.cuts.get(&brick_of(key)).map_or(f64::NAN, |b| b[in_brick(key)]);
-        if cur.is_nan() || v > cur {
-            let was_full = cur >= cap;
-            *self.cut_mut(key) = v;
-            if v >= cap && !was_full {
-                *self.cost.full.entry(brick_of(key)).or_insert(0) += 1;
-            }
-            // The only write into the cut layer: every value change
-            // marks its brick for the next upload (M13.1) - while the
-            // ledger is kept at all.
-            if self.cost.track_dirty {
-                self.cost.dirty.insert(brick_of(key));
-            }
-        }
+/// The block test at its center `c`, `half_diag` cells from its
+/// farthest cell center (the module law's two bounds).
+fn meet(cell: f64, cap: f64, ax: [f64; 3], sw: &Sweep, c: Point3, half_diag: f64) -> Meet {
+    let reach = half_diag * cell;
+    let slack = sw.residual() + 1e-9 * cell;
+    if sw.stadium(c) >= cap + reach {
+        return Meet::Clear; // the stadium is a lower bound already
     }
-
-    /// The block test at its center `c`, `half_diag` cells from its
-    /// farthest cell center (the module law's two bounds).
-    fn meet(&self, ax: [f64; 3], sw: &Sweep, c: Point3, half_diag: f64) -> Meet {
-        let reach = half_diag * self.cell;
-        let slack = sw.residual() + 1e-9 * self.cell;
-        if sw.stadium(c) >= self.cap + reach {
-            return Meet::Clear; // the stadium is a lower bound already
-        }
-        let d = sw.dist(ax, c);
-        if d - slack >= self.cap + reach {
-            Meet::Clear
-        } else if d + reach + slack <= -self.cap {
-            Meet::Deep
-        } else {
-            Meet::Mixed
-        }
+    let d = sw.dist(ax, c);
+    if d - slack >= cap + reach {
+        Meet::Clear
+    } else if d + reach + slack <= -cap {
+        Meet::Deep
+    } else {
+        Meet::Mixed
     }
 }
 
@@ -244,14 +288,15 @@ impl SdfField {
     /// then the per-cell law over every cell of a mixed brick, with
     /// every entry searched and every claim recorded - the walk as it
     /// stood before the block tests and the entry bound.
-    fn cut_brick_reference(&mut self, bk: [i32; 3], ax: [f64; 3], sw: &Sweep) {
+    pub(super) fn cut_brick_reference(&mut self, bk: [i32; 3], ax: [f64; 3], sw: &Sweep) {
         let Some(w) = self.clipped(sw.window(self.cell, self.cap, ax)) else {
             return;
         };
         let lo = [bk[0].saturating_mul(BRICK), bk[1].saturating_mul(BRICK), bk[2].saturating_mul(BRICK)];
         let span = |a: usize| (lo[a].max(w[a].0), lo[a].saturating_add(BRICK - 1).min(w[a].1));
         let (si, sj, sk) = (span(0), span(1), span(2));
-        let meet = self.block_meet(ax, sw, lo, BRICK);
+        let mid = |a: usize| (lo[a] as f64 + 0.5 * BRICK as f64) * self.cell;
+        let meet = meet(self.cell, self.cap, ax, sw, Point3::new(mid(0), mid(1), mid(2)), 0.5 * (BRICK - 1) as f64 * SQRT3);
         if matches!(meet, Meet::Clear) || si.0 > si.1 || sj.0 > sj.1 || sk.0 > sk.1 {
             return;
         }
@@ -292,6 +337,24 @@ impl SdfField {
                     }
                     self.claim_record(key, v);
                 }
+            }
+        }
+    }
+
+    /// Max one claim into the cut layer, counting the brick full.
+    fn claim_record(&mut self, key: [i32; 3], v: f64) {
+        let cap = self.cap;
+        // Read first: a visit that changes nothing takes no writable
+        // slot, so it copies no brick that a keyframe shares (#2194).
+        let cur = self.cuts.get(&brick_of(key)).map_or(f64::NAN, |b| b[in_brick(key)]);
+        if cur.is_nan() || v > cur {
+            let was_full = cur >= cap;
+            *self.cut_mut(key) = v;
+            if v >= cap && !was_full {
+                *self.cost.full.entry(brick_of(key)).or_insert(0) += 1;
+            }
+            if self.cost.track_dirty {
+                self.cost.dirty.insert(brick_of(key));
             }
         }
     }

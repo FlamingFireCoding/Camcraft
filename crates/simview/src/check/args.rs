@@ -27,12 +27,17 @@ USAGE:
                to a temporary folder, and it is removed). --stock, --tools, --fixture, --continuous-a,
                --no-fixture and --indexed-a are refused with it, and so is a program that
                uses another work offset than the job's, or G10, G52 or G92. What
-               the job does not state exactly is named as not judged (a mesh stock, a tool with
+               the job does not state exactly is named as not judged (a tool with
                no holder, no workholding or a partial list of it). Exit 0 does not say that
                the program matches the job's planned toolpaths or spares its part: neither
                is compared
     --setup    the setup of the project; needed when it has more than one
-    <box>      x0,y0,z0,x1,y1,z1 in mm, in the frame of the program's first work offset
+    <box>      x0,y0,z0,x1,y1,z1 in mm, in the frame of the program's first work offset.
+               A seventh word `round-x`, `round-y` or `round-z` makes the stock a cylinder
+               along that axis that fills the box, which must then be square across it.
+               --stock <file.stl> gives the stock as a closed mesh, mm, in the same frame.
+               A round stock along X or Y and a mesh stock are read plane by plane, and a
+               straight plunge into one is named as not judged
     <T map>    T1=6,T2=10:ball,T3=8:flute=20:holder=40x50:shank=8x30,T4=6:probe
                the diameter in mm, then optional words: `ball`, `probe`, `flute=<length>`,
                `shank=<diameter>x<length>`, `holder=<diameter>x<length>`,
@@ -105,6 +110,20 @@ EXIT:
     3  one or more checks were not judged (each is named)
 ";
 
+/// The form that `--stock` states.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum StockForm {
+    #[default]
+    Box,
+    /// The seventh word `round-x`, `round-y` or `round-z`: a cylinder along axis 0, 1 or 2 that fills the box.
+    Round(usize),
+    /// A mesh file in the frame of the program; `stock` then stays zero.
+    Mesh(String),
+}
+
+/// The seventh words of `--stock`, at the index of their axis.
+pub const ROUND_WORDS: [&str; 3] = ["round-x", "round-y", "round-z"];
+
 /// The parsed command line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Args {
@@ -117,6 +136,7 @@ pub struct Args {
     pub dialect: Option<String>,
     /// x0, y0, z0, x1, y1, z1
     pub stock: [f64; 6],
+    pub form: StockForm,
     pub tools: BTreeMap<u32, ToolSpec>,
     /// Offset number (1 = G54 .. 6 = G59) to its machine position.
     pub wcs: BTreeMap<u8, [f64; 3]>,
@@ -176,7 +196,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 file => a.post = Some(file.to_owned()),
             },
             "--dialect" => a.dialect = Some(value("--dialect")?),
-            "--stock" => stock = Some(boxed("--stock", &value("--stock")?)?),
+            "--stock" => stock = Some(stated_stock(&value("--stock")?)?),
             "--fixture" => a.fixtures.push(boxed("--fixture", &value("--fixture")?)?),
             "--no-fixture" => a.no_fixture = true,
             "--tools" => {
@@ -237,7 +257,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         return Err("--no-fixture says that nothing stands in the work area, and --fixture states a box there: give one of the two".into());
     }
     if a.job.is_none() {
-        a.stock = stock.ok_or("--stock is required: the stock box x0,y0,z0,x1,y1,z1")?;
+        (a.stock, a.form) = stock.ok_or("--stock is required: the stock box x0,y0,z0,x1,y1,z1")?;
         if !tools {
             return Err("--tools is required: a T map such as T1=6,T2=10:ball".into());
         }
@@ -274,6 +294,30 @@ pub(crate) fn boxed(name: &str, s: &str) -> Result<[f64; 6], String> {
         return Err(format!("{name} needs x0 < x1, y0 < y1, z0 < z1, not {s:?}"));
     }
     Ok(b)
+}
+
+/// The value of `--stock`: a box, a box with a seventh word for a round stock, or a STL file.
+fn stated_stock(s: &str) -> Result<([f64; 6], StockForm), String> {
+    if s.to_ascii_lowercase().ends_with(".stl") {
+        return Ok(([0.0; 6], StockForm::Mesh(s.to_owned())));
+    }
+    let words: Vec<&str> = s.split(',').collect();
+    if words.len() != 7 {
+        return Ok((boxed("--stock", s)?, StockForm::Box));
+    }
+    let word = words[6].trim();
+    let axis = ROUND_WORDS
+        .iter()
+        .position(|w| w.eq_ignore_ascii_case(word))
+        .ok_or_else(|| format!("--stock: the seventh word is round-x, round-y or round-z, not {word:?}"))?;
+    let b = boxed("--stock", &words[..6].join(","))?;
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let (du, dv) = (b[u + 3] - b[u], b[v + 3] - b[v]);
+    if (du - dv).abs() > 1e-6 {
+        let (name, u, v) = (ROUND_WORDS[axis], ["X", "Y", "Z"][u], ["X", "Y", "Z"][v]);
+        return Err(format!("--stock {name}: the box must be square across its axis, and it is {du} mm in {u} and {dv} mm in {v}"));
+    }
+    Ok((b, StockForm::Round(axis)))
 }
 
 /// `G54=x,y,z`: the offset number (1..6) and its machine position.

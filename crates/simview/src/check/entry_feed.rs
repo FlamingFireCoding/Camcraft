@@ -107,6 +107,22 @@ fn near(stock: &Stock, f: &Feed<'_>, r: f64) -> Result<bool, ()> {
 }
 
 impl Entry {
+    /// The entry check of a run whose stock is `odd`: not a box or an upright cylinder.
+    #[must_use]
+    pub(super) fn of_stock(mut self, odd: bool) -> Self {
+        self.odd_stock = odd;
+        self
+    }
+
+    /// Why the law did not read the lines of `unread`.
+    pub(super) fn unread_why(&self) -> &'static str {
+        if self.odd_stock {
+            "a plunge into a stock that is not a box or an upright cylinder, at an indexed A or with a turn of A, is not judged"
+        } else {
+            "a plunge at an indexed A or with a turn of A, or after a cut at one, is not judged"
+        }
+    }
+
     /// Read the move `f` on the stock before it is cut. A suspected plunge or
     /// steep feed into material is read again on the exact stock, after the
     /// `pending` moves are cut.

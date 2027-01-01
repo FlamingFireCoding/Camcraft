@@ -1,10 +1,10 @@
 //! The 3D view of the window (#2587, #9456): the picture of the cut stock and
-//! of the solid machine (#9061) with the path of the tool and the tool drawn
+//! of the solid machine and tool (#9061) with the path of the tool drawn
 //! over it, under the cards of `cards` and the view cube. It shows material,
 //! so it has no colour that means good or bad.
 //! Provenance: our own layout over egui's painter and widgets.
 
-use egui::{Color32, ColorImage, Key, PointerButton, Rect, Role, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, ColorImage, Key, PointerButton, Rect, Role, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 
 use super::{Kind, View, ink, look, weak};
 use crate::playback::{Camera, Engine, Picture, Placed, Playback, Side, Steel};
@@ -25,13 +25,17 @@ const PIXELS: f32 = 4_000_000.0;
 /// How long the pane counts as moving after the last change, in seconds.
 const SETTLE: f64 = 0.2;
 /// The machine in full light: the spindle side, the work side, and the
-/// shank and the holder. None means good or bad.
+/// shank and the holder; and the part of the tool that cuts, in CamCraft's
+/// colour for it. None means good or bad.
 const HEAD: [u8; 3] = [0x8C, 0xC8, 0xFF];
 const WORK: [u8; 3] = [0x8A, 0x84, 0x78];
 const TOOL: [u8; 3] = [0xD8, 0xD8, 0xE0];
+const CUTTER: [u8; 3] = [0xDE, 0xB2, 0x5C];
 /// How much of the light of a pixel is the machine's where it stands
-/// before the stock: the cut is seen through it.
+/// before the stock: the cut is seen through it. The shank and the holder
+/// are more solid, and the part that cuts is solid.
 const VEIL: f32 = 0.25;
+const TOOL_VEIL: f32 = 0.6;
 
 #[derive(Default)]
 pub(super) struct Scene {
@@ -71,7 +75,7 @@ impl Scene {
     /// that the picture does not have, has none. The picture tells it: a pose at
     /// the playhead, asked for here, would replace the pose of the cut stock.
     pub(super) fn can_fit_machine(&self) -> bool {
-        !self.no_machine && self.picture().is_none_or(|picture| picture.machine.is_some())
+        !self.no_machine && self.picture().is_none_or(|picture| picture.machine)
     }
 
     /// Hold the part still, or the machine: the eye keeps its place at the
@@ -147,15 +151,19 @@ fn image(picture: &Picture) -> ColorImage {
             Side::Head => HEAD,
             Side::Work => WORK,
             Side::Tool => TOOL,
+            Side::Cutter => CUTTER,
         };
         let [r, g, b] = base.map(|c| (u16::from(c) * u16::from(s.light) / 255) as u8);
         Color32::from_rgb(r, g, b)
     };
     let mut pixels: Vec<Color32> = picture.shade.iter().map(grey).collect();
-    for (pixel, s) in pixels.iter_mut().zip(picture.machine.iter().flatten()) {
-        if let Some(s) = *s {
-            *pixel = if s.before_stock { pixel.lerp_to_gamma(steel(s), VEIL) } else { steel(s) };
-        }
+    for (pixel, s) in pixels.iter_mut().zip(&picture.steel) {
+        let Some(s) = *s else { continue };
+        *pixel = match s.side {
+            Side::Head | Side::Work if s.before_stock => pixel.lerp_to_gamma(steel(s), VEIL),
+            Side::Tool if s.before_stock => pixel.lerp_to_gamma(steel(s), TOOL_VEIL),
+            _ => steel(s),
+        };
     }
     ColorImage::new([picture.w as usize, picture.h as usize], pixels)
 }
@@ -220,6 +228,7 @@ fn picture(ui: &mut Ui, playback: &Playback, scene: &mut Scene) -> (egui::Respon
     let no_machine = scene.no_machine;
     let placed = |at, frac| Placed {
         machine: if no_machine { None } else { playback.machine_at(at, frac).ok() },
+        flute: playback.flute_at(at, frac),
         travel: if hold_part { Point3::ZERO } else { playback.travel_at(at, frac) },
     };
     let driven = match engine {
@@ -256,14 +265,13 @@ fn picture(ui: &mut Ui, playback: &Playback, scene: &mut Scene) -> (egui::Respon
     if let Some(texture) = &scene.texture {
         ui.painter_at(rect).image(texture.id(), shown, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
-    // The path is under the tool, and each is from the picture's own eye.
+    // The path is from the picture's own eye.
     let part = if scene.no_path { None } else { path::show(ui, rect, shown, playback, picture, &mut scene.path) };
-    tool(ui, rect, shown, playback, picture);
     let holes = (picture.unresolved > 0).then(|| format!("{} {} could not be drawn", picture.unresolved, if picture.unresolved == 1 { "pixel" } else { "pixels" }));
     notes.extend(playback.behind(picture.at).into_iter().chain(holes).chain(part).map(|text| (visuals.text_color(), text)));
     // A machine that is not drawn at all is named in the status bar.
     if !scene.no_machine
-        && picture.machine.is_none()
+        && !picture.machine
         && playback.machine().is_ok()
         && let Err(why) = playback.machine_at(picture.at, picture.frac)
     {
@@ -287,26 +295,6 @@ fn fitted(rect: Rect, picture: &Picture, ppp: f32) -> Rect {
     Rect::from_center_size(rect.center(), size * scale)
 }
 
-/// The tool over a picture that is shown in `shown`, from the picture's own eye.
-fn tool(ui: &Ui, rect: Rect, shown: Rect, playback: &Playback, picture: &Picture) {
-    let painter = ui.painter_at(rect);
-    let Some(tool) = playback.tool_at(picture.at, picture.frac) else { return };
-    let eye = picture.eye();
-    let (w, h) = (f64::from(shown.width()), f64::from(shown.height()));
-    // Dark under light, so that the lines read on any ground.
-    for stroke in [Stroke::new(3.0, Color32::BLACK), Stroke::new(1.0, Color32::WHITE)] {
-        for line in tool.outline(&eye) {
-            let points: Option<Vec<_>> = line
-                .iter()
-                .map(|p| eye.project(*p, w, h).map(|(x, y)| shown.min + vec2(x as f32, y as f32)))
-                .collect();
-            if let Some(points) = points {
-                painter.add(Shape::line(points, stroke));
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,14 +302,18 @@ mod tests {
     #[test]
     fn the_cut_is_seen_through_the_machine_and_the_machine_is_solid_elsewhere() {
         let camera = Camera::fit(zero(), zero(), 1.0);
-        let steel = |before_stock| Some(Steel { light: 255, side: Side::Head, before_stock });
-        let picture = |machine| Picture { camera, travel: zero(), quick: false, at: 0, frac: 0.0, w: 4, h: 1, shade: vec![200, 200, 0, 0], unresolved: 0, machine };
-        let bare = image(&picture(None)).pixels;
-        let with = image(&picture(Some(vec![None, steel(true), steel(false), None]))).pixels;
+        let of = |side, before_stock| Some(Steel { light: 255, side, before_stock });
+        let steel = |before_stock| of(Side::Head, before_stock);
+        let picture = |steel: Vec<Option<Steel>>| Picture { camera, travel: zero(), quick: false, at: 0, frac: 0.0, w: 4, h: 1, shade: vec![200, 200, 0, 0], unresolved: 0, machine: !steel.is_empty(), steel };
+        let bare = image(&picture(Vec::new())).pixels;
+        let with = image(&picture(vec![None, steel(true), steel(false), None])).pixels;
         assert_eq!((with[0], with[3]), (bare[0], bare[3]), "no machine there");
         assert_eq!(with[2], Color32::from_rgb(HEAD[0], HEAD[1], HEAD[2]), "solid with no stock behind");
         let far = |a: Color32, b: Color32| (0..3).map(|k| u32::from(a[k].abs_diff(b[k]))).sum::<u32>();
         assert!(with[1] != bare[1] && far(with[1], bare[1]) < far(with[1], with[2]), "nearer to the stock than to the machine: {with:?}");
+        // The part that cuts is solid before the stock also.
+        let cutter = image(&picture(vec![None, of(Side::Cutter, true), None, None])).pixels;
+        assert_eq!(cutter[1], Color32::from_rgb(CUTTER[0], CUTTER[1], CUTTER[2]));
     }
 
     #[test]
@@ -332,7 +324,7 @@ mod tests {
             assert_eq!((w, h), ((1000.0 * ppp) as u32, (600.0 * ppp) as u32));
             let k = if ppp > 1.25 { 1 } else { 2 };
             assert_eq!(at_rest(rect.size() * ppp), (k * w, k * h), "{ppp}: two each way while there is room");
-            let picture = Picture { camera: Camera::fit(zero(), zero(), 1.0), travel: zero(), quick: false, at: 0, frac: 0.0, w: k * w, h: k * h, shade: Vec::new(), unresolved: 0, machine: None };
+            let picture = Picture { camera: Camera::fit(zero(), zero(), 1.0), travel: zero(), quick: false, at: 0, frac: 0.0, w: k * w, h: k * h, shade: Vec::new(), unresolved: 0, steel: Vec::new(), machine: false };
             let shown = fitted(rect, &picture, ppp);
             for (have, want) in [(shown.width() * ppp, w as f32), (shown.height() * ppp, h as f32), ((shown.left() * ppp).fract().abs().min(1.0 - (shown.left() * ppp).fract().abs()), 0.0)] {
                 assert!((have - want).abs() < 0.01, "{ppp}: {have} is not {want}");

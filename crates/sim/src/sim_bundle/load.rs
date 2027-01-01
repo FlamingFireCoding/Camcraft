@@ -171,14 +171,32 @@ fn read_stl_checked(
     expected_bytes: Option<u64>,
 ) -> Result<(u64, Arc<[Triangle]>, FixtureBox), SimBundleError> {
     let (path, bytes) = check_file_ref(dir, label, rel, expected_bytes)?;
-    if let Some(n) = binary_stl_count(&path).filter(|&n| n > MAX_MESH_TRIS as u64) {
+    let (facets, aabb) = read_stl_at(&path, label, rel)?;
+    Ok((bytes, facets, aabb))
+}
+
+/// The triangles of the STL file at `path`, a stock outside a bundle, and their box. It has
+/// the limits of a bundle's mesh.
+///
+/// # Errors
+/// A missing, corrupt, empty or too large file, by name.
+pub fn read_stock_stl(path: &Path) -> Result<(Arc<[Triangle]>, FixtureBox), SimBundleError> {
+    let name = path.display().to_string();
+    if !path.is_file() {
+        return Err(SimBundleError::MissingFile(name));
+    }
+    read_stl_at(path, "stock", &name)
+}
+
+fn read_stl_at(path: &Path, label: &str, rel: &str) -> Result<(Arc<[Triangle]>, FixtureBox), SimBundleError> {
+    if let Some(n) = binary_stl_count(path).filter(|&n| n > MAX_MESH_TRIS as u64) {
         return Err(SimBundleError::InvalidMesh {
             label: label.to_owned(),
             file: rel.to_owned(),
             reason: format!("facet count {n} exceeds {MAX_MESH_TRIS}"),
         });
     }
-    let mesh = stl::parse_file(&path).map_err(|e| SimBundleError::InvalidMesh {
+    let mesh = stl::parse_file(path).map_err(|e| SimBundleError::InvalidMesh {
         label: label.to_owned(),
         file: rel.to_owned(),
         reason: e.to_string(),
@@ -195,7 +213,7 @@ fn read_stl_checked(
         file: rel.to_owned(),
         reason: "empty or non-finite triangles".to_owned(),
     })?;
-    Ok((bytes, mesh.facets, aabb))
+    Ok((mesh.facets, aabb))
 }
 
 pub(super) fn load_mesh(

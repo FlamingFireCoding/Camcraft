@@ -26,7 +26,7 @@ pub use machine::{MAX_FACES, Place, Rig};
 pub use path::{PATH_CHORDS, Path, Run, Stage};
 pub use readout::{Motion, Readout, Said};
 pub use render::{Picture, Shot, Tracer, trace};
-pub use solid::{Band, Face, Side, Steel};
+pub use solid::{Band, Face, Flute, Side, Steel};
 pub use transport::{FACTORS, SPEED, Transport};
 pub use turn::Turn;
 
@@ -61,25 +61,6 @@ impl Tool {
     pub fn nose(&self) -> Option<Point3> {
         self.length.map(|l| Point3::new(self.tip.x, self.tip.y, self.tip.z + l))
     }
-
-    /// The lines that draw the tool from `camera`: its end, its two sides
-    /// and a ring `6 * radius` up. It does not show the tool's length.
-    #[must_use]
-    pub fn outline(&self, camera: &Camera) -> Vec<Vec<Point3>> {
-        let Some(eye) = camera.preview() else { return Vec::new() };
-        let (p, r, side) = (self.tip, self.radius, eye.right);
-        // The height of the lowest full circle.
-        let low = if self.ball { r } else { 0.0 };
-        let top = 6.0 * r;
-        let turn = |i: u32, of: u32| (f64::from(i) * std::f64::consts::TAU / f64::from(of)).sin_cos();
-        let ring = |z: f64| (0..=48).map(|i| turn(i, 48)).map(|(s, c)| Point3::new(p.x + r * c, p.y + r * s, p.z + z)).collect();
-        let at = |a: f64, z: f64| Point3::new(p.x + side.x * a, p.y + side.y * a, p.z + z);
-        let mut lines: Vec<Vec<Point3>> = vec![ring(low), ring(top), vec![at(-r, low), at(-r, top)], vec![at(r, low), at(r, top)]];
-        if self.ball {
-            lines.push((24..=48).map(|i| turn(i, 48)).map(|(s, c)| at(r * c, r + r * s)).collect());
-        }
-        lines
-    }
 }
 
 /// The machine as it was posed for one place of the playhead: the move and
@@ -109,6 +90,8 @@ pub struct Playback {
     view: (Point3, Point3),
     /// The shank and the holder of the tool of each move, where they are stated.
     bands: Vec<Arc<[Band]>>,
+    /// The part that cuts of the tool of each move.
+    flutes: Vec<Arc<Flute>>,
     pub transport: Transport,
     /// Why the last jump to a line did not move the playhead.
     note: Option<String>,
@@ -157,7 +140,7 @@ fn bounds(facets: &[Triangle]) -> (Point3, Point3) {
 impl Playback {
     #[must_use]
     pub fn new(seed: PlaySeed) -> Self {
-        let PlaySeed { mut inputs, lines, lengths, index_a, said, words, bands, machine } = seed;
+        let PlaySeed { mut inputs, lines, lengths, index_a, said, words, bands, flutes, machine } = seed;
         let moves: Vec<(Move, f64, bool)> =
             inputs.ops.iter().flat_map(|op| op.moves.iter().map(|_| (op.radius, op.ball))).zip(words).map(|((r, ball), mv)| (mv, r, ball)).collect();
         let turns: Vec<Turn> = inputs.ops.iter().flat_map(|op| op.moves.iter().map(Turn::of)).collect();
@@ -180,6 +163,7 @@ impl Playback {
             said,
             view,
             bands,
+            flutes,
             transport,
             note: None,
             machine,
@@ -261,6 +245,14 @@ impl Playback {
         };
         let length = self.lengths.get(at.min(self.moves.len().saturating_sub(1))).copied().flatten();
         Some(Tool { tip: point(mv, f), radius, ball, length })
+    }
+
+    /// The faces of the part of the tool that cuts, with the tool `frac` of
+    /// the way along move `at` (as [`Playback::tool_at`]), in the stock's frame.
+    #[must_use]
+    pub fn flute_at(&self, at: usize, frac: f64) -> Vec<Face> {
+        let flute = self.flutes.get(at.min(self.moves.len().saturating_sub(1)));
+        flute.zip(self.tool_at(at, frac)).map_or_else(Vec::new, |(flute, tool)| flute.faces(tool.tip, usize::MAX))
     }
 
     /// The machine, or why it is not drawn.

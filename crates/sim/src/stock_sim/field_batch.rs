@@ -28,16 +28,29 @@
 //!   min, so walking a batch brick-major (every sweep that reaches a
 //!   brick, while it is hot) answers exactly what move-major does -
 //!   and a long program stops re-walking the same brick per move.
+//! - **The bricks of a batch are cut on all cores.** A brick is cut from
+//!   its own values alone (`field_brick`), so the threads share nothing
+//!   to write, and the field is the same bit for bit on any number of
+//!   them. The browser build cuts them one after the other.
 
 use std::collections::{HashMap, HashSet};
 
 use super::field::{brick_of, cell_of, SdfField, BRICK, BRICK3};
+use super::field_brick::BrickDone;
 use super::field_cut::Sweep;
 
 /// Moves per batch: a long program walks in batches this size, so the
 /// brick work list stays bounded while each brick is visited once per
 /// batch rather than once per move.
 pub(crate) const BATCH_MOVES: usize = 1024;
+
+/// The bricks cut before their values go back into the field: a bound on
+/// the copies that one batch holds (8 KiB for each brick at the most).
+const BRICKS_AT_ONCE: usize = 4096;
+
+/// The (brick, sweep) pairs under which one thread is as fast as many.
+#[cfg(not(target_arch = "wasm32"))]
+const PAIRS_FOR_THREADS: usize = 64;
 
 /// The field's cost-law state: where a cut can matter, which cut
 /// bricks are full (count of cells at `cap`; 512 means final), and
@@ -96,6 +109,16 @@ pub struct CutStats {
     /// Ray-entry searches run (#5263: only where one can lower the
     /// entry layer).
     pub entry_searches: u64,
+}
+
+impl CutStats {
+    /// Count what the cut of one brick cost.
+    pub(super) fn add(&mut self, more: &Self) {
+        self.bricks_touched += more.bricks_touched;
+        self.bricks_skipped += more.bricks_skipped;
+        self.cells_evaluated += more.cells_evaluated;
+        self.entry_searches += more.entry_searches;
+    }
 }
 
 impl SdfField {
@@ -223,31 +246,49 @@ impl SdfField {
             }
         }
         self.cost.stats.bricks_visited += work.len() as u64;
-        for (bk, list) in work {
-            for n in list {
-                if self.cost.full.get(&bk).copied() == Some(BRICK3 as u16) {
-                    self.cost.stats.bricks_skipped += 1;
-                    break; // a full brick is final (the module law)
+        #[cfg(test)]
+        if self.cost.reference {
+            for (bk, list) in work {
+                for (ax, sw) in list.iter().filter_map(|n| sweeps.get(*n as usize)) {
+                    self.cut_brick_reference(bk, *ax, sw);
                 }
-                let Some((ax, sw)) = sweeps.get(n as usize) else {
-                    continue;
-                };
-                self.cut_brick(bk, *ax, sw);
+            }
+            return;
+        }
+        let work: Vec<([i32; 3], Vec<u32>)> = work.into_iter().collect();
+        for part in work.chunks(BRICKS_AT_ONCE) {
+            for done in self.cut_bricks(part, sweeps) {
+                self.take_back(done);
             }
         }
     }
 
+    /// Each brick of `work` cut from its copy (the module law).
+    fn cut_bricks(&self, work: &[([i32; 3], Vec<u32>)], sweeps: &[([f64; 3], Sweep)]) -> Vec<BrickDone> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if work.iter().map(|(_, list)| list.len()).sum::<usize>() >= PAIRS_FOR_THREADS {
+            use rayon::prelude::*;
+            return work.par_iter().map(|(bk, list)| self.cut_copy(*bk, list, sweeps)).collect();
+        }
+        work.iter().map(|(bk, list)| self.cut_copy(*bk, list, sweeps)).collect()
+    }
+
     /// The sweep's window intersected with the cut region.
     pub(crate) fn clipped(&self, w: [(i32, i32); 3]) -> Option<[(i32, i32); 3]> {
-        let mut out = w;
-        for a in 0..3 {
-            out[a] = (w[a].0.max(self.cost.region[a].0), w[a].1.min(self.cost.region[a].1));
-            if out[a].0 > out[a].1 {
-                return None;
-            }
-        }
-        Some(out)
+        clip_to(self.cost.region, w)
     }
+}
+
+/// The window `w` inside `region`.
+pub(super) fn clip_to(region: [(i32, i32); 3], w: [(i32, i32); 3]) -> Option<[(i32, i32); 3]> {
+    let mut out = w;
+    for a in 0..3 {
+        out[a] = (w[a].0.max(region[a].0), w[a].1.min(region[a].1));
+        if out[a].0 > out[a].1 {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]

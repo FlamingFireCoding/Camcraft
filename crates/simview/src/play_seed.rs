@@ -18,15 +18,13 @@
 //! With no part model the seed plays material, not a verdict.
 //!
 //! Provenance: our own mapping over the `check` read path and the
-//! `camcraft_sim::play` seed types; the box facets are the outward
-//! quad split of our own app's `accessory::mesh::cuboid`.
+//! `camcraft_sim::play` seed types.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use camcraft_sim::cl::{Move, MoveKind};
-use camcraft_sim::geometry::{Point3, Triangle};
 use camcraft_sim::play::{PlayInputs, PlayOpPlan};
 use camcraft_sim::stock_sim::auto_cell;
 
@@ -34,7 +32,8 @@ use crate::check::args::{Args, ToolSpec};
 use crate::check::frames::{shift, shifted, span};
 use crate::check::{read_inputs, Inputs};
 use crate::generic;
-use crate::playback::{Band, Place, Rig, Said};
+use crate::check::cutter::Cutter;
+use crate::playback::{Band, Flute, Place, Rig, Said};
 
 /// A program ready to play: the inputs of `FieldPlay::from_seed` and the
 /// NC line of each move it plays.
@@ -59,6 +58,8 @@ pub struct PlaySeed {
     /// The shank and the holder of the tool of each played move (#9061); none where the
     /// whole length is not stated.
     pub bands: Vec<Arc<[Band]>>,
+    /// The part that cuts of the tool of each played move.
+    pub flutes: Vec<Arc<Flute>>,
     /// The machine to pose at the playhead, or why there is none.
     pub machine: Result<Rig, String>,
 }
@@ -86,22 +87,6 @@ fn monotonic() -> Duration {
     ORIGIN.get_or_init(Instant::now).elapsed()
 }
 
-/// The closed, outward box `lo..hi` as 12 triangles.
-fn cuboid(lo: Point3, hi: Point3) -> Vec<Triangle> {
-    let c = |i: usize| {
-        Point3::new(
-            if i & 1 == 0 { lo.x } else { hi.x },
-            if i & 2 == 0 { lo.y } else { hi.y },
-            if i & 4 == 0 { lo.z } else { hi.z },
-        )
-    };
-    let quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-    quads
-        .iter()
-        .flat_map(|q| [Triangle::new(c(q[0]), c(q[1]), c(q[2])), Triangle::new(c(q[0]), c(q[2]), c(q[3]))])
-        .collect()
-}
-
 /// The shank and the holder of `tool` over its tip, from the flute up.
 fn stack(tool: &ToolSpec) -> Vec<Band> {
     let (Some(mut from), Some(holder)) = (tool.flute, tool.holder) else { return Vec::new() };
@@ -111,6 +96,17 @@ fn stack(tool: &ToolSpec) -> Vec<Band> {
         from += length;
     }
     out
+}
+
+/// The lines that draw a round corner of a cutter.
+const CORNER_STEPS: u32 = 8;
+/// The height of a cutter whose flute length is not stated, in radii.
+const OPEN_HEIGHT: f64 = 6.0;
+
+/// The part of `tool` that cuts: its end as the stock is cut with it, and its flute.
+fn flute(tool: &ToolSpec) -> Flute {
+    let cutter = Cutter::of(tool);
+    Flute::new(cutter.outline(CORNER_STEPS), tool.flute.unwrap_or(OPEN_HEIGHT * cutter.r))
 }
 
 /// The play seed of the program of `a`.
@@ -135,13 +131,14 @@ pub fn seed_of(a: &Args, inputs: Inputs) -> Result<PlaySeed, String> {
 /// # Errors
 /// As [`seed_of`].
 pub fn seed_from(a: &Args, inputs: Inputs, machines: Result<&Path, String>) -> Result<PlaySeed, String> {
-    let Inputs { mut program, job, machine, a_axis, .. } = inputs;
+    let Inputs { mut program, stock, job, machine, a_axis, .. } = inputs;
     let name = &a.program;
     // A sim job (#2588) gives the stock and the tools; a seed never plays the empty box.
-    let (tools, stock_box) = match &job {
-        None => (&a.tools, a.stock),
-        Some(j) => (&j.tools, j.play_box().map_err(|why| format!("{name}: {why}"))?),
+    let (tools, blank) = match &job {
+        None => (&a.tools, stock),
+        Some(j) => (&j.tools, j.play_stock().map_err(|why| format!("{name}: {why}"))?),
     };
+    let stock_box = blank.bbox;
     let origin = program.sections.first().and_then(|s| s.origin);
     let machine = generic::rig(machine.as_ref(), origin, a_axis.is_some(), stock_box, machines);
     // A posted program goes home with G28 or G53. Where the picture has put the
@@ -165,7 +162,7 @@ pub fn seed_from(a: &Args, inputs: Inputs, machines: Result<&Path, String>) -> R
     }
     let base = program.sections.first().map(|s| (s.offset, s.origin));
     let (mut ops, mut lines, mut lengths, mut bands) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut index_a, mut said, mut words) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut index_a, mut said, mut words, mut flutes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for s in &program.sections {
         let Some((first, last)) = span(&s.lines, &s.skip) else { continue };
         let Some(d) = base.and_then(|b| shift(b, (s.offset, s.origin))) else {
@@ -214,15 +211,16 @@ pub fn seed_from(a: &Args, inputs: Inputs, machines: Result<&Path, String>) -> R
         said.extend(std::iter::repeat_n(section, s.lines.len()));
         let stack: Arc<[Band]> = stack(tool).into();
         bands.extend(s.moves.iter().map(|_| Arc::clone(&stack)));
+        flutes.extend(std::iter::repeat_n(Arc::new(flute(tool)), s.moves.len()));
     }
     if ops.is_empty() {
         return Err(format!("{name}: the program has no move to play"));
     }
-    let [x0, y0, z0, x1, y1, z1] = stock_box;
+    let [x0, y0, _, x1, y1, _] = stock_box;
     let r_min = ops.iter().map(|o| o.radius).fold(f64::INFINITY, f64::min);
     let cell = a.cell.unwrap_or_else(|| auto_cell(r_min, x1 - x0, y1 - y0));
     let inputs = PlayInputs {
-        stock_facets: cuboid(Point3::new(x0, y0, z0), Point3::new(x1, y1, z1)),
+        stock_facets: blank.facets(),
         ops,
         cell,
         part: None,
@@ -230,5 +228,5 @@ pub fn seed_from(a: &Args, inputs: Inputs, machines: Result<&Path, String>) -> R
         rest: Vec::new(),
         clock: monotonic,
     };
-    Ok(PlaySeed { inputs, lines, lengths, index_a, said, words, bands, machine })
+    Ok(PlaySeed { inputs, lines, lengths, index_a, said, words, bands, flutes, machine })
 }

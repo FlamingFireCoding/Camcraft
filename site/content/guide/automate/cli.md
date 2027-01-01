@@ -409,6 +409,20 @@ axis, such as a clamp or a door: each one is kept and moves nothing. A
 code that the reader already knows (M0 to M9, M30, M88, M89) and M98 or
 M99 are refused.
 
+**The shape of the stock.** The stock of `--stock` is a box. For a round bar,
+give a seventh word: `round-x`, `round-y` or `round-z` names the axis of the
+bar, for example `--stock -30,-20,-20,30,20,20,round-x`. The bar fills the box,
+so the box must be square across that axis. For each other shape, give a STL
+file of a closed mesh in mm, in the frame of the program: `--stock blank.stl`.
+The stock of a sim job can have the same shapes. In the window, the Stock
+pop-up has the choice of a box or a round bar.
+
+A box and an upright cylinder have no material over air until a tool makes it.
+A bar along X or Y and a mesh can have it, so the check reads the whole height
+over the tool for these. It takes more time. Two things are not judged on them:
+a straight plunge, and a mesh that the stock grid cannot build (an open mesh,
+or a mesh that is too large for the cell).
+
 **The end of a cutter.** A tool of `--tools` states the end that it cuts
 with: `flat`, `ball`, `corner=<radius>` for a bull nose, or `point=<angle>`
 for a drill (the angle of its point in degrees), for example
@@ -496,7 +510,7 @@ the project has several setups: the `camcraft-cli` in the same folder as
 
 The check refuses a program that uses another work offset than the job's, or
 `G10`, `G52` or `G92`. It does not judge what the job does not state exactly,
-and says so: a stock given as a mesh, a tool without a complete holder, and a
+and says so: a tool without a complete holder, and a
 job with no fixtures or with a fixture list that is not complete (a machine
 table with no fixture model is such a list). A fixture whose mesh is not
 closed is judged as its bounding box.

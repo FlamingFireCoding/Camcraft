@@ -4,7 +4,7 @@
 //! Provenance: our own writer of our own command line; the quoting rules are
 //! those of a POSIX shell, and of PowerShell and the Microsoft C runtime.
 
-use crate::check::args::{Args, ToolSpec};
+use crate::check::args::{Args, StockForm, ToolSpec, ROUND_WORDS};
 use crate::check::length::LengthComp;
 use camcraft_gcode::DReading;
 
@@ -81,7 +81,11 @@ pub fn words(a: &Args) -> Vec<String> {
         add("--post", "none".to_owned());
     }
     if a.job.is_none() {
-        add("--stock", list(&a.stock));
+        add("--stock", match &a.form {
+            StockForm::Box => list(&a.stock),
+            StockForm::Round(axis) => format!("{},{}", list(&a.stock), ROUND_WORDS[*axis % 3]),
+            StockForm::Mesh(file) => file.clone(),
+        });
         add("--tools", a.tools.iter().map(|(n, t)| tool(*n, t)).collect::<Vec<_>>().join(","));
     }
     for (n, at) in &a.wcs {

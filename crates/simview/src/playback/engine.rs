@@ -32,13 +32,15 @@ impl Drop for Detached {
 pub struct Placed {
     /// The faces to draw, where the machine is drawn.
     pub machine: Option<Arc<[Face]>>,
+    /// The part of the tool that cuts.
+    pub flute: Vec<Face>,
     /// As [`Shot::travel`].
     pub travel: Point3,
 }
 
 impl Placed {
-    /// No machine, and an eye that goes with the stock.
-    pub const NONE: Self = Self { machine: None, travel: Point3::ZERO };
+    /// No machine and no tool, and an eye that goes with the stock.
+    pub const NONE: Self = Self { machine: None, flute: Vec::new(), travel: Point3::ZERO };
 }
 
 /// What tells one shot from another.
@@ -55,7 +57,7 @@ struct Asked {
 
 impl Asked {
     fn of(p: &Picture) -> Self {
-        Self { at: p.at, frac: p.frac.to_bits(), camera: p.camera, travel: p.travel, size: (p.w, p.h), quick: p.quick, machine: p.machine.is_some() }
+        Self { at: p.at, frac: p.frac.to_bits(), camera: p.camera, travel: p.travel, size: (p.w, p.h), quick: p.quick, machine: p.machine }
     }
 }
 
@@ -75,7 +77,7 @@ impl Engine {
     /// A thread that could not be started.
     pub fn spawn(playback: &Playback) -> Result<Self, String> {
         // Wrapped at once: a tracer that does not start drops it too.
-        let worker = Detached(Some(PlayWorker::spawn(playback.inputs().clone())?));
+        let worker = Detached(Some(PlayWorker::spawn_ahead(playback.inputs().clone())?));
         Ok(Self { worker, tracer: Tracer::spawn()?, turns: playback.turns().to_vec(), frame: None, sent: None, picture: None })
     }
 
@@ -105,11 +107,11 @@ impl Engine {
         }
         if let Some(frame) = &self.frame {
             // At the playhead of the cut stock, not at the newer one asked for.
-            let Placed { machine, travel } = placed(frame.at, frame.frac);
+            let Placed { machine, flute, travel } = placed(frame.at, frame.frac);
             let want = Asked { at: frame.at, frac: frame.frac.to_bits(), camera, travel, size: (w, h), quick, machine: machine.is_some() };
             if self.sent != Some(want) {
                 let turn = self.turns.get(frame.at).or(self.turns.last()).copied().unwrap_or(Turn::NONE);
-                self.tracer.request(Shot { stock: Arc::clone(&frame.view), turn, camera, travel, quick, w, h, at: frame.at, frac: frame.frac, machine });
+                self.tracer.request(Shot { stock: Arc::clone(&frame.view), turn, camera, travel, quick, w, h, at: frame.at, frac: frame.frac, machine, flute });
                 self.sent = Some(want);
             }
         }

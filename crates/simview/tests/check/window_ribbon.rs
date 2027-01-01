@@ -69,8 +69,8 @@ fn path(ctx: &egui::Context, window: &mut Window) -> usize {
 fn machine(ctx: &egui::Context, window: &mut Window, shown: bool) -> usize {
     for _ in 0..3000 {
         frame(ctx, window, Vec::new());
-        if let Some(picture) = window.picture().filter(|picture| picture.machine.is_some() == shown) {
-            return picture.machine.iter().flatten().flatten().count();
+        if let Some(picture) = window.picture().filter(|picture| picture.machine == shown) {
+            return picture.steel.iter().flatten().filter(|s| s.side.of_machine()).count();
         }
         std::thread::sleep(Duration::from_millis(10));
     }

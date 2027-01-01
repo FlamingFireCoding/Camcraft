@@ -23,14 +23,14 @@ use super::program::{g_words, Program};
 use super::report::Report;
 use super::turning::AAxis;
 
-pub use stock::round_stock;
+pub use stock::{round_stock, Blank, Form};
 
 /// What a job states beyond the T map. The end of each cutter (a bull corner, a drill
 /// point) is in its `ToolSpec`, as for a T map (#9519).
 #[derive(Clone, Debug, Default)]
 pub struct Shapes {
-    /// The stock is an upright cylinder that fills the stock box in X and Y.
-    pub round: bool,
+    /// The form of the stock in the stock box.
+    pub form: Form,
     /// The tools whose record states no kind.
     pub untyped: Vec<u32>,
     /// The holder segments of each tool that states them, bottom-up.
@@ -59,6 +59,11 @@ pub struct Job {
     /// Why the workholding list cannot be taken as whole.
     gaps: Vec<String>,
     notes: Vec<String>,
+}
+
+/// The stock of a report: its form and its box.
+pub(super) fn stated(form: &Form, [x0, y0, z0, x1, y1, z1]: [f64; 6]) -> String {
+    format!("{} X{x0:.3}..{x1:.3} Y{y0:.3}..{y1:.3} Z{z0:.3}..{z1:.3}", form.words())
 }
 
 fn is_project(path: &Path) -> bool {
@@ -134,9 +139,9 @@ fn from_bundle(name: &str, dir: &Path) -> Result<Job, String> {
         return Err(bad(format!("the manifest frame is {:?}, not \"setup\": its solids cannot be placed", bundle.provenance.frame)));
     }
     let (offset, origin) = work_offset(&bundle).map_err(bad)?;
-    let (stock, round) = stock::place(&bundle.stock, origin);
+    let (stock, form) = stock::place(&bundle.stock, origin);
     let mut notes = Vec::new();
-    let mut shapes = Shapes { round, ..Shapes::default() };
+    let mut shapes = Shapes { form, ..Shapes::default() };
     let tools = tools::collect(&bundle.tools, &mut shapes, &mut notes).map_err(bad)?;
     let (boxes, meshes, gaps) = fixtures::place(&bundle, origin);
     let a_axis = bundle.rotary.map(|a| AAxis { sense: camcraft_gcode::IndexedA { reversed: a.reversed }, continuous: a.continuous });
@@ -188,9 +193,8 @@ impl Job {
             self.name,
             self.word()
         ));
-        if let Ok([x0, y0, z0, x1, y1, z1]) = self.stock {
-            let shape = if self.shapes.round { "upright cylinder in" } else { "box" };
-            r.note(&format!("job stock: {shape} X{x0:.3}..{x1:.3} Y{y0:.3}..{y1:.3} Z{z0:.3}..{z1:.3}"));
+        if let Ok(bbox) = self.stock {
+            r.note(&format!("job stock: {}", stated(&self.shapes.form, bbox)));
         }
         if let Some(a) = self.a_axis {
             let how = if a.continuous { "also turns while the tool moves" } else { "only indexes" };
@@ -223,12 +227,11 @@ impl Job {
         fixtures::check(self, program, r);
     }
 
-    /// The stock box that a play seed can play.
-    pub(crate) fn play_box(&self) -> Result<[f64; 6], String> {
+    /// The stock that a play seed plays.
+    pub(crate) fn play_stock(&self) -> Result<Blank, String> {
         match &self.stock {
-            Ok(_) if self.shapes.round => Err("the job's stock is a cylinder: the play seed plays a box stock only".into()),
-            Ok(stock) => Ok(*stock),
-            Err(why) => Err(format!("{why}: the play seed plays a box stock only")),
+            Ok(bbox) => Ok(Blank { bbox: *bbox, form: self.shapes.form.clone() }),
+            Err(why) => Err(format!("{why}: the play seed has no stock to play")),
         }
     }
 

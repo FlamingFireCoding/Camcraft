@@ -38,7 +38,7 @@ impl PlayWorker {
     /// `spawn`, but the worker first calculates the whole removal with
     /// keyframes held to `budget` bytes (the sim crate's law).
     pub fn spawn_precalc(seed: impl Into<PlayInputs>, budget: usize) -> Result<Self, String> {
-        Self::start(seed, Some(budget), None)
+        Self::start(seed, Some(budget), None, false)
     }
 
     /// `spawn_precalc` in the layer mode (`spawn_layered`; #3336, GPU
@@ -46,7 +46,7 @@ impl PlayWorker {
     /// own ops, and `cutter` cuts the layer ops for each picture. For an
     /// eye that reads the packed frame alone.
     pub fn spawn_layered_precalc(seed: impl Into<PlayInputs>, budget: usize, cutter: Arc<LayerCutter>) -> Result<Self, String> {
-        Self::start(seed, Some(budget), Some(cutter))
+        Self::start(seed, Some(budget), Some(cutter), false)
     }
 }
 

@@ -66,7 +66,9 @@ impl SdfField {
         }
     }
 
-    /// Record one proven entry, keeping the LOWEST (the union law).
+    /// Record one proven entry, keeping the LOWEST (the union law): the
+    /// reference walk's write (`field_brick`).
+    #[cfg(test)]
     pub(crate) fn up_record(&mut self, key: [i32; 3], u: f64) {
         // Read first: only a change takes the writable brick, which
         // copies it when a keyframe shares it (#2194).

@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::command;
-use crate::check::args::{self, Args, Parsed};
+use crate::check::args::{self, Args, Parsed, StockForm};
 use crate::check::tmap::{self, HoleTool, ToolSpec};
 
 /// The end of a cutter, as the pop-up offers it.
@@ -163,6 +163,8 @@ pub(super) struct Draft {
     /// The row of `tools` that the form shows.
     pub selected: usize,
     pub stock: [String; 6],
+    /// The form of the stock. A mesh comes from the command line and is kept as it is.
+    pub form: StockForm,
     pub fixtures: Vec<[String; 6]>,
     pub no_fixture: bool,
     /// G54 to G59.
@@ -207,7 +209,8 @@ impl Draft {
             job,
             tools: a.tools.iter().map(|(n, t)| Tool::of(*n, t)).collect(),
             selected: 0,
-            stock: if job { Default::default() } else { a.stock.map(|v| v.to_string()) },
+            stock: if job || matches!(a.form, StockForm::Mesh(_)) { Default::default() } else { a.stock.map(|v| v.to_string()) },
+            form: a.form.clone(),
             fixtures: a.fixtures.iter().map(|b| b.map(|v| v.to_string())).collect(),
             no_fixture: a.no_fixture,
             wcs: std::array::from_fn(|i| Point::of(u8::try_from(i + 1).ok().and_then(|n| a.wcs.get(&n)))),
@@ -256,7 +259,11 @@ impl Draft {
             if out.tools.is_empty() {
                 return Err("--tools states no tool".to_owned());
             }
-            out.stock = args::boxed("--stock", &joined(&self.stock)).map_err(|why| format!("Stock: {why}"))?;
+            out.form = self.form.clone();
+            out.stock = match self.form {
+                StockForm::Mesh(_) => [0.0; 6],
+                _ => args::boxed("--stock", &joined(&self.stock)).map_err(|why| format!("Stock: {why}"))?,
+            };
             out.fixtures.clear();
             for (i, values) in self.fixtures.iter().enumerate() {
                 let b = args::boxed("--fixture", &joined(values)).map_err(|why| format!("Box {}: {why}", i + 1))?;

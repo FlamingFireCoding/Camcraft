@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use camcraft_simview::check::args::Args;
+use camcraft_simview::check::args::{Args, StockForm};
 use camcraft_simview::viewer::Model;
 use camcraft_simview::window::{Window, command};
 use egui::{Event, Id, Key, Modifiers, Pos2};
@@ -294,4 +294,38 @@ fn a_window_made_with_a_job_alone_has_no_edit_controls() {
     let painted = words(&ctx, &mut window);
     assert!(!painted.contains("Setup") && !painted.contains("Offsets"), "{painted}");
     assert!(window.args().is_none());
+}
+
+#[test]
+fn the_form_of_the_stock_is_chosen_kept_and_shown_in_the_command() {
+    let (ctx, mut window) = started(passing("setup-form.nc"));
+    open(&ctx, &mut window, "Stock");
+    // The box of this run is 40 mm in Y and 10 mm in Z: a round bar along X does not fit it.
+    type_in(&ctx, &mut window, "Stock min Z", "-40");
+    button(&ctx, &mut window, "Round along X");
+    settle(&ctx, &mut window);
+    again(&ctx, &mut window);
+    let a = window.args().expect("args").clone();
+    assert_eq!((a.form.clone(), a.stock), (StockForm::Round(0), [-40.0, -20.0, -40.0, 40.0, 20.0, 0.0]));
+    let line = command::command(&a, command::Shell::Posix);
+    assert!(line.contains("--stock '-40,-20,-40,40,20,0,round-x'"), "{line}");
+    agrees(&window);
+    // The form stays in the pop-up.
+    open(&ctx, &mut window, "Stock");
+    again(&ctx, &mut window);
+    assert_eq!(window.args().map(|a| a.form.clone()), Some(StockForm::Round(0)));
+}
+
+#[test]
+fn a_mesh_stock_of_the_command_line_is_named_and_kept() {
+    let mut a = passing("setup-mesh.nc");
+    let mesh = super::stock_forms::overhang("setup-mesh", 0);
+    (a.form, a.stock) = (StockForm::Mesh(mesh.clone()), [0.0; 6]);
+    let ctx = egui::Context::default();
+    let mut window = Window::with_setup(&ctx, a);
+    ended(&ctx, &mut window);
+    open(&ctx, &mut window, "Stock");
+    assert!(words(&ctx, &mut window).contains("setup-mesh.stl"));
+    again(&ctx, &mut window);
+    assert_eq!(window.args().map(|a| a.form.clone()), Some(StockForm::Mesh(mesh)));
 }

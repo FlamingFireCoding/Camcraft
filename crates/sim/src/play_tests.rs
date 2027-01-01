@@ -99,6 +99,64 @@ fn play_worker_lands_on_the_end_from_plain_inputs() {
     assert!(frame.view.stock.distance(IN_SLOT) > 0.0, "the landed picture holds the cut");
 }
 
+/// 150 short cuts in steps down along the block: checkpoints at 64 and 128.
+fn staircase() -> PlayInputs {
+    let at = |i: usize| Point3::new(0.1 * i as f64, 10.0, 9.0 - 0.02 * i as f64);
+    PlayInputs { ops: vec![op("Stairs", (0..150).map(|i| feed(at(i), at(i + 1))).collect())], ..inputs() }
+}
+
+/// The stock of `play` at a net of points.
+fn read_all(play: &FieldPlay) -> Vec<u64> {
+    let stock = play.view().stock;
+    let point = |i: usize| Point3::new(0.25 + 0.5 * (i % 40) as f64, 7.25 + 0.5 * (i / 40 % 12) as f64, 4.25 + 0.5 * (i / 480) as f64);
+    (0..40 * 12 * 12).map(|i| stock.distance(point(i)).to_bits()).collect()
+}
+
+#[test]
+fn a_cut_ahead_changes_no_picture_and_a_later_jump_starts_from_it() {
+    let mut plain = FieldPlay::from_seed(staircase()).expect("playback builds");
+    let mut play = FieldPlay::from_seed(staircase()).expect("playback builds");
+    play.seek_to(10, 0.5).expect("cut");
+    let (shown, before) = (read_all(&play), play.checkpoints());
+    let mut steps = 0;
+    while play.cut_ahead(7).expect("cuts") {
+        steps += 1;
+        assert!(steps < 100, "the cut ahead has no end");
+    }
+    assert!(steps >= 150 / 7, "{steps}: at most seven moves in a step");
+    assert_eq!((play.at(), play.frac(), read_all(&play)), (10, 0.5, shown), "the picture stays");
+    assert_eq!(play.checkpoints(), before + 3, "64, 128 and the end");
+    // Each jump cuts only what is past the checkpoint before it, and gives the stock of a plain seek.
+    for (k, most) in [(150, 0), (130, 2), (70, 6), (20, 20), (149, 21)] {
+        let cut = play.moves_cut;
+        play.seek(k).expect("restores");
+        assert!(play.moves_cut - cut <= most, "to {k}: {} moves cut", play.moves_cut - cut);
+        plain.seek(k).expect("cuts");
+        assert_eq!(read_all(&play), read_all(&plain), "the stock at {k}");
+    }
+    assert!(!play.cut_ahead(7).expect("nothing is left"));
+}
+
+#[test]
+fn an_idle_worker_cuts_ahead_and_still_answers() {
+    let w = PlayWorker::spawn_ahead(staircase()).expect("worker");
+    let mut plain = FieldPlay::from_seed(staircase()).expect("playback builds");
+    for k in [0, 150, 40, 149, 3] {
+        w.request(k);
+        let deadline = test_clock() + Duration::from_secs(60);
+        let frame = loop {
+            if let Some(f) = w.take().map(|r| r.expect("no refusal")).filter(|f| f.at == k) {
+                break f;
+            }
+            assert!(test_clock() < deadline, "the worker never landed on {k}");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        plain.seek(k).expect("cuts");
+        let p = Point3::new(10.25, 10.25, 7.25);
+        assert_eq!(frame.view.stock.distance(p).to_bits(), plain.view().stock.distance(p).to_bits(), "at {k}");
+    }
+}
+
 #[test]
 fn play_index_maps_a_playhead_by_name() {
     let a = feed(Point3::new(0.0, 0.0, 12.0), Point3::new(1.0, 0.0, 12.0));

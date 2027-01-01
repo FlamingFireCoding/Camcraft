@@ -54,3 +54,24 @@ fn the_command_line_of_the_simulate_button_is_read_whole() {
     let with_check: Vec<String> = std::iter::once("check".to_owned()).chain(raw).collect();
     assert!(parse(&with_check).is_err());
 }
+
+#[test]
+fn a_cylinder_stock_along_x_is_judged_as_one_and_a_tilted_axis_is_not_judged() {
+    let lying = |axis: &str| analytic("cylindrical", [-30.0, -20.0, -20.0, 30.0, 20.0, 20.0]).replace("[0,0,1]", axis);
+    let holder = r#""holder":{"segments":[{"height_mm":50,"dia_lower_mm":40,"dia_upper_mm":40}]}"#;
+    let small = tool("1", 6.0, 0.0, &format!(r#","stickout_mm":30,{holder}"#));
+    let run_at = |axis: &str, y: f64, z: f64| {
+        let job = Job { stock: lying(axis), tools: vec![small.clone()], solids: vec![], ..job() };
+        run(&job.write(), &format!("%\nG21\nG90 G54\nT1 M6\nS8000 M3\nG0 X-50. Y{y}. Z50.\nG0 Z{z}.\nG0 X50.\nM30\n%\n"), &[])
+    };
+    for axis in ["[1,0,0]", "[-1,0,0]"] {
+        let (code, out) = run_at(axis, 22.0, -15.0);
+        assert!(code == Some(2) && out.contains("FAIL        stock: line 8"), "{out}");
+        assert!(out.contains("job stock: cylinder along X in X-30.000..30.000"), "{out}");
+        let (_, out) = run_at(axis, 19.0, 19.0);
+        assert!(out.contains("PASS        stock: ") && !out.contains("FAIL        stock"), "{out}");
+    }
+    let (code, out) = run_at("[0.6,0,0.8]", 19.0, 19.0);
+    assert_eq!(code, Some(3), "{out}");
+    assert!(out.contains("NOT JUDGED  stock: the job's cylinder stock does not state a cyl_axis along X, Y or Z"), "{out}");
+}

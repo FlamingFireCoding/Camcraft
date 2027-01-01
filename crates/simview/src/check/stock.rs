@@ -15,13 +15,13 @@ use std::collections::BTreeMap;
 use camcraft_gcode::SpindleDir;
 use camcraft_sim::cl::{Move, MoveKind};
 use camcraft_sim::geometry::Point3;
-use camcraft_sim::stock_sim::{auto_cell, Stock, FIELD_BAND};
+use camcraft_sim::stock_sim::{auto_cell, Stock};
 
 use super::args::ToolSpec;
 use super::cutter::{backs_out, bands, cut, Cutter};
 use super::{entry::Entry, entry_feed::Feed};
 use super::frames::{shifted, span};
-use super::job::{round_stock, Shapes};
+use super::job::{Form, Shapes};
 use super::posed::{ring_disc, Column};
 use super::probe::{Probe, ProbeMode};
 use super::program::Program;
@@ -69,7 +69,7 @@ pub(super) fn disc_in_material(stock: &Stock, p: Point3, r: f64, thr: f64, reads
 }
 
 /// Judge and cut each section in order. `tools` is the T map, with the end of each cutter;
-/// `shapes` is what a sim job states beyond it (#2588): a round stock and holder segments.
+/// `shapes` is the form of the stock in that box, and what a sim job states beyond it (#2588).
 pub fn check(
     program: &Program, stock_box: [f64; 6], tools: &BTreeMap<u32, ToolSpec>, cell: Option<f64>, shapes: &Shapes,
     report: &mut Report,
@@ -84,15 +84,11 @@ pub fn check(
         report.not_judged(CHECK, why);
         return spindle_gap(report, why);
     }
-    let built = if shapes.round {
-        round_stock(stock_box, cell)
-    } else {
-        Stock::field_box(Point3::new(x0, y0, z0), Point3::new(x1, y1, z1), cell, FIELD_BAND)
-    };
-    let mut stock = match built {
+    let mut stock = match shapes.form.build(stock_box, cell) {
         Ok(s) => s,
         Err(e) => {
-            let why = format!("the stock box does not build: {e}");
+            let what = if matches!(shapes.form, Form::Mesh { .. }) { "mesh" } else { "box" };
+            let why = format!("the stock {what} does not build: {e}");
             report.not_judged(CHECK, &why);
             return spindle_gap(report, &why);
         }
@@ -105,10 +101,11 @@ pub fn check(
     // The NC line of the last rapid, and of the last holder-law move, that was sampled in part.
     let (mut stock_part, mut holder_part): (Option<usize>, Option<usize>) = (None, None);
     let mut holder_unstated: Vec<u32> = Vec::new();
-    // Whether a move with a tool axis (#5120) has been cut: then material can stand past air
-    // on any column, and each probe reads its whole column.
-    let mut posed_cut = false;
-    let mut entry = Entry::default();
+    // Whether material can stand past air on a column: from the start for a stock that is not
+    // a box or an upright cylinder, and after a cut with a tool axis (#5120). Then each probe
+    // reads its whole column.
+    let mut posed_cut = !shapes.form.read_from_below();
+    let mut entry = Entry::default().of_stock(posed_cut);
     // The line of the last rapid, holder and spindle finding.
     let mut named: [Option<usize>; 3] = [None; 3];
     for s in &program.sections {

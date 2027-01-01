@@ -21,7 +21,7 @@ use super::{at, program, tmp, tree_mch, STOCK, TOOLS};
 /// How many pixels of the picture show the spindle side, the work side and
 /// the holder, and how many of all have the stock behind them.
 fn steel(window: &Window) -> [usize; 4] {
-    let all: Vec<Steel> = window.picture().and_then(|p| p.machine.as_ref()).into_iter().flatten().flatten().copied().collect();
+    let all: Vec<Steel> = window.picture().into_iter().flat_map(|p| p.steel.iter().flatten()).filter(|s| s.side.of_machine()).copied().collect();
     let of = |side| all.iter().filter(|s| s.side == side).count();
     [of(Side::Head), of(Side::Work), of(Side::Tool), all.iter().filter(|s| s.before_stock).count()]
 }
@@ -44,7 +44,7 @@ fn fit(ctx: &egui::Context, window: &mut Window, label: &str) {
 fn settled(ctx: &egui::Context, window: &mut Window, machine: bool) {
     for _ in 0..3000 {
         frame(ctx, window, Vec::new());
-        if window.picture().is_some_and(|p| p.machine.is_some() == machine && !p.quick) {
+        if window.picture().is_some_and(|p| p.machine == machine && !p.quick) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -65,13 +65,13 @@ fn the_machine_is_in_the_picture_and_moves_with_the_playhead() {
     fit(&ctx, &mut window, "Fit machine");
     let [head, work, tool, _] = steel(&window);
     assert!(head > 0 && work > 0 && tool > 0, "each side is drawn: {:?}", steel(&window));
-    let first = window.picture().expect("a picture").machine.clone();
+    let first = window.picture().expect("a picture").steel.clone();
     // The fourth move is the slot along X: past it, the spindle stands 60 mm over.
     for _ in 0..4 {
         button(&ctx, &mut window, "Step forward");
     }
     drawn(&ctx, &mut window, 4);
-    assert_ne!(first, window.picture().expect("a picture").machine, "the spindle moved with the playhead");
+    assert_ne!(first, window.picture().expect("a picture").steel, "the spindle moved with the playhead");
 }
 
 #[test]
@@ -82,6 +82,8 @@ fn the_machine_can_be_turned_off_and_on() {
     button(&ctx, &mut window, "Machine");
     settled(&ctx, &mut window, false);
     assert_eq!(steel(&window), [0; 4], "turned off");
+    let cutter = |window: &Window| window.picture().into_iter().flat_map(|p| p.steel.iter().flatten()).filter(|s| s.side == Side::Cutter).count();
+    assert!(cutter(&window) > 0, "the part of the tool that cuts stays");
     let painted = words(&ctx, &mut window);
     assert!(painted.contains("at the playhead, switched off.") && !painted.contains("solid faces"), "{painted}");
     let (_, without) = drawn(&ctx, &mut window, 0);

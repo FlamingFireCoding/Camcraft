@@ -96,7 +96,7 @@ fn notes(ui: &mut Ui, playback: &Playback, scene: &Scene) {
     let cell = playback.cell();
     let coarse = playback.tool_at(playback.transport.at(), 0.0).is_some_and(|t| t.radius < cell);
     let coarse = if coarse { ", coarser than the tool" } else { "" };
-    say(ui, dim, &format!("Material only, not a check. Cells of {cell:.2} mm{coarse}. The tool and its path show through the stock."));
+    say(ui, dim, &format!("Material only, not a check. Cells of {cell:.2} mm{coarse}. The path shows through the stock."));
     let machine = match playback.machine() {
         Ok(rig) => {
             let source = if rig.source() == BodySource::Urdf { "URDF" } else { "generated" };
@@ -104,7 +104,7 @@ fn notes(ui: &mut Ui, playback: &Playback, scene: &Scene) {
             // Short: a longer sentence takes a row from the view.
             let drawn = if scene.no_machine {
                 "switched off"
-            } else if scene.picture().is_some_and(|picture| picture.machine.is_none()) {
+            } else if scene.picture().is_some_and(|picture| !picture.machine) {
                 "not drawn here"
             } else {
                 "as solid faces"

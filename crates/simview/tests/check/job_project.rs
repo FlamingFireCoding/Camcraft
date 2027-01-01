@@ -76,7 +76,7 @@ fn a_rapid_from_a_height_that_a_home_move_took_is_not_judged_through_the_stock()
 }
 
 #[test]
-fn the_play_seed_plays_a_job_box_and_refuses_another_stock() {
+fn the_play_seed_plays_each_stock_of_a_job() {
     let seeded = |job: Job| {
         let dir = job.write();
         let raw: Vec<String> = [nc(&program("")).as_str(), "--job", &dir, "--dialect", "fanuc"].iter().map(|s| (*s).to_owned()).collect();
@@ -89,11 +89,14 @@ fn the_play_seed_plays_a_job_box_and_refuses_another_stock() {
     let xs: Vec<f64> = played.inputs.stock_facets.iter().flat_map(|t| [t.a.x, t.b.x, t.c.x]).collect();
     assert!(xs.iter().all(|x| *x == -40.0 || *x == 40.0), "{xs:?}");
     let mesh = Job { stock: r#""stock_source":"mesh","stock":{"file":"part.stl"}"#.to_owned(), ..job() };
-    let why = seeded(mesh).expect_err("no box");
-    assert!(why.contains("a mesh stock is not judged: the play seed plays a box stock only"), "{why}");
-    let round = Job { stock: analytic("cylindrical", [-20.0, -20.0, -10.0, 20.0, 20.0, 0.0]), ..job() };
-    let why = seeded(round).expect_err("no box");
-    assert!(why.contains("the job's stock is a cylinder: the play seed plays a box stock only"), "{why}");
+    let played = seeded(mesh).expect("a mesh stock plays");
+    assert!(played.inputs.stock_facets.iter().flat_map(|t| [t.a.x, t.b.x, t.c.x]).all(|x| x.abs() == 1.0));
+    let lying = analytic("cylindrical", [-30.0, -20.0, -20.0, 30.0, 20.0, 20.0]).replace("[0,0,1]", "[1,0,0]");
+    let played = seeded(Job { stock: lying, ..job() }).expect("a lying cylinder plays");
+    assert!(played.inputs.stock_facets.iter().flat_map(|t| [t.a.x, t.b.x, t.c.x]).all(|x| x.abs() == 30.0));
+    let tilted = analytic("cylindrical", [-20.0, -20.0, -10.0, 20.0, 20.0, 0.0]).replace("[0,0,1]", "[0.6,0,0.8]");
+    let why = seeded(Job { stock: tilted, ..job() }).expect_err("no stock");
+    assert!(why.contains("cyl_axis along X, Y or Z: the play seed has no stock to play"), "{why}");
 }
 
 /// A copy of `camcraft-sim` in an empty folder, with `cli` beside it when given.

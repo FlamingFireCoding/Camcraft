@@ -9,7 +9,7 @@ use flecs_ecs::prelude::World;
 
 use camcraft_app::commands::{
     AlignPartToSetup, CreateOperation, CreatePatternFolder, CreateSetup, History, ImportModel, SetPartInSpindle, SetSetupMachine,
-    SetSetupPost, SetSetupTrunnion, SetSetupWorkOffset, SetStock, SetToolCutter, SetWcsFlip,
+    SetSetupPost, SetSetupTrunnion, SetSetupWorkOffset, SetToolCutter, SetWcsFlip,
     SetWcsOrigin,
     TagFixture,
 };
@@ -116,13 +116,6 @@ fn stock_the_job_cannot_state_is_refused() {
         stock(w, h, StockShape::Box { dx: 60.0, dy: 50.0, dz: 22.0 }, Point3::new(1.5, 2.5, 0.0));
         assert!(setup_stock::same_hold(w, "Setup1", "Setup2"));
         assert_eq!(setup_stock::effective(w, "Setup2"), Some(StockSource::Own));
-    });
-    refused("tilted", "'Stock': a tilted cylinder stock", None, |w, h| {
-        let rot = [0.15f64.sin(), 0.0, 0.0, 0.15f64.cos()];
-        let at = Location { pos: Point3::new(0.0, 0.0, -2.0), rot };
-        let shape = StockShape::Cylinder { diameter: 90.0, height: 30.0 };
-        h.execute(w, SetStock::new(w, shape, at).expect("tilted stock"));
-        regenerate(w, h);
     });
 }
 

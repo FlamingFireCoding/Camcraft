@@ -20,6 +20,61 @@ pub enum Side {
     Work,
     /// The shank and the holder of the tool.
     Tool,
+    /// The part of the tool that cuts.
+    Cutter,
+}
+
+impl Side {
+    /// Whether it is a part of the machine. The part that cuts is drawn with no machine also.
+    #[must_use]
+    pub fn of_machine(self) -> bool {
+        self != Self::Cutter
+    }
+}
+
+/// The part of a tool that cuts, as a turned solid: the outline of one half
+/// of its section from the middle of its end to its top, as (radius, height
+/// over the tip), mm.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flute(Vec<[f64; 2]>);
+
+impl Flute {
+    /// The cutter with the end `end` (from the axis out to its radius) and its top at `top`.
+    #[must_use]
+    pub fn new(mut end: Vec<[f64; 2]>, top: f64) -> Self {
+        if let Some([radius, high]) = end.last().copied() {
+            // A drill point can be longer than the flute that is stated.
+            if top > high {
+                end.push([radius, top]);
+            }
+            end.push([0.0, top.max(high)]);
+        }
+        Self(end)
+    }
+
+    /// The faces of the cutter of an upright tool with its tip at `tip`.
+    #[must_use]
+    pub fn faces(&self, tip: Point3, body: usize) -> Vec<Face> {
+        let at = |i: usize, [r, z]: [f64; 2]| {
+            let (s, c) = (i as f64 * std::f64::consts::TAU / SIDES as f64).sin_cos();
+            Point3::new(tip.x + r * c, tip.y + r * s, tip.z + z)
+        };
+        let mut out = Vec::new();
+        for pair in self.0.windows(2) {
+            let [low, high] = pair else { continue };
+            for i in 0..SIDES {
+                let (a, b, c, d) = (at(i, *low), at(i + 1, *low), at(i, *high), at(i + 1, *high));
+                // A ring on the axis is one point: it has one face, not two.
+                if low[0] > 0.0 {
+                    out.push([a, b, d]);
+                }
+                if high[0] > 0.0 {
+                    out.push([a, d, c]);
+                }
+            }
+        }
+        out.into_iter().map(|corners| Face { corners, side: Side::Cutter, body }).collect()
+    }
 }
 
 /// A round part of the tool: its radius, and its two ends over the tip, mm.
@@ -101,7 +156,7 @@ fn light(c: &[Point3; 3], to: Point3) -> Option<u8> {
 
 impl Scan {
     /// Place `faces`; `None` for a camera that is not finite.
-    pub(super) fn new(faces: &[Face], camera: &Camera, w: u32, h: u32) -> Option<Self> {
+    pub(super) fn new<'a>(faces: impl IntoIterator<Item = &'a Face>, camera: &Camera, w: u32, h: u32) -> Option<Self> {
         let eye = camera.preview()?;
         let near = 1e-3 * camera.distance;
         let tan = [eye.tan_half_fov * f64::from(w) / f64::from(h), eye.tan_half_fov];
@@ -111,7 +166,7 @@ impl Scan {
         };
         // A unit direction: 0.8, 0.36 and 0.48 squared add to 1.
         let to = mix([-0.8, -0.36, 0.48]);
-        let mut flats = Vec::with_capacity(faces.len());
+        let mut flats = Vec::new();
         for f in faces {
             let Some(light) = light(&f.corners, to) else { continue };
             let seen = f.corners.map(|p| {
@@ -286,6 +341,46 @@ mod tests {
         assert_eq!(of(0), 0, "and not over the eye");
         assert!(rows(&face([at(-5.0, 0.0, 0.0), at(-9.0, 1.0, 0.0), at(-9.0, 0.0, 1.0)]), f64::INFINITY).iter().all(Option::is_none), "all behind the eye");
         assert!(rows(&face([at(50.0, 0.0, 0.0); 3]), f64::INFINITY).iter().all(Option::is_none), "no area");
+    }
+
+    #[test]
+    fn a_cutter_is_a_closed_solid_with_its_faces_outward_and_its_end_as_stated() {
+        use crate::check::cutter::Cutter;
+        let tip = Point3::new(3.0, -4.0, 5.0);
+        let pi = std::f64::consts::PI;
+        let cutter = |ball, corner, point| Cutter { r: 4.0, ball, corner, point };
+        // The volume of a cylinder 20 high, less what its end leaves out.
+        let whole = pi * 16.0 * 20.0;
+        let cases = [
+            (cutter(false, None, None), whole),
+            (cutter(true, None, None), whole - (pi * 64.0 - 2.0 / 3.0 * pi * 64.0)),
+            (cutter(false, None, Some(1.0)), whole - (pi * 64.0 - pi * 64.0 / 3.0)),
+            // Pappus: the corner that is cut off, at its centroid.
+            (cutter(false, Some(1.0), None), whole - 2.0 * pi * (4.0 - (1.0 / 6.0) / (2.0 - pi / 2.0)) * (1.0 - pi / 4.0)),
+        ];
+        for (cutter, want) in cases {
+            let faces = Flute::new(cutter.outline(8), 20.0).faces(tip, 7);
+            let volume: f64 = faces.iter().map(|f| f.corners.map(|p| p - tip)).map(|[a, b, c]| {
+                let n = Point3::new(b.y * c.z - b.z * c.y, b.z * c.x - b.x * c.z, b.x * c.y - b.y * c.x);
+                dot(a, n) / 6.0
+            }).sum();
+            assert!((0.985 * want..want).contains(&volume), "{cutter:?}: {volume} of {want}");
+            // Closed: each edge is in two faces, one time each way.
+            let key = |p: Point3| [p.x, p.y, p.z].map(|v| (v * 1e6).round() as i64);
+            let mut edges: Vec<_> = faces.iter().flat_map(|f| [(0, 1), (1, 2), (2, 0)].map(|(i, j)| (key(f.corners[i]), key(f.corners[j])))).collect();
+            let back: std::collections::HashSet<_> = edges.iter().map(|(a, b)| (*b, *a)).collect();
+            assert!(edges.iter().all(|e| back.contains(e)), "{cutter:?}: an open edge");
+            let all = edges.len();
+            edges.sort_unstable();
+            edges.dedup();
+            assert_eq!(edges.len(), all, "{cutter:?}: a face twice");
+            let low = faces.iter().flat_map(|f| f.corners).map(|p| p.z).fold(f64::INFINITY, f64::min);
+            assert_eq!(low, tip.z, "the lowest point is the tip");
+        }
+        // A point longer than the flute that is stated is drawn whole.
+        let drill = Flute::new(cutter(false, None, Some(1.0)).outline(8), 2.0).faces(tip, 0);
+        let high = drill.iter().flat_map(|f| f.corners).map(|p| p.z - tip.z).fold(0.0, f64::max);
+        assert!((high - 4.0).abs() < 1e-9, "{high}");
     }
 
     #[test]

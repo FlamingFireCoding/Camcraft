@@ -46,6 +46,8 @@ pub struct Shot {
     pub frac: f64,
     /// The faces of the machine at that playhead, where it is drawn.
     pub machine: Option<Arc<[Face]>>,
+    /// The faces of the part of the tool that cuts.
+    pub flute: Vec<Face>,
 }
 
 /// A traced picture.
@@ -65,8 +67,10 @@ pub struct Picture {
     /// Pixels that the march could not answer. No stock is drawn there, so a machine that stands
     /// behind the stock can show in one.
     pub unresolved: usize,
-    /// The machine at each pixel, where it was asked for.
-    pub machine: Option<Vec<Option<Steel>>>,
+    /// The machine and the tool at each pixel; empty where neither was asked for.
+    pub steel: Vec<Option<Steel>>,
+    /// Whether the machine was asked for.
+    pub machine: bool,
 }
 
 impl Picture {
@@ -112,7 +116,8 @@ fn trace_until(shot: &Shot, stop: &AtomicBool, columns: &mut Option<Columns>) ->
     if w == 0 || h == 0 {
         return Err("the picture has no pixel".to_owned());
     }
-    let scan = shot.machine.as_ref().and_then(|faces| Scan::new(faces, &placed, w, h));
+    let faces = || shot.machine.iter().flat_map(|faces| faces.iter()).chain(&shot.flute);
+    let scan = if faces().next().is_some() { Scan::new(faces(), &placed, w, h) } else { None };
     let threads = available_parallelism().map_or(1, NonZero::get).saturating_sub(1).max(1);
     let bands = u32::try_from(4 * threads).unwrap_or(1).min(h);
     let row = |i: u32| (u64::from(h) * u64::from(i) / u64::from(bands)) as u32;
@@ -158,17 +163,15 @@ fn trace_until(shot: &Shot, stop: &AtomicBool, columns: &mut Option<Columns>) ->
     seen.sort_unstable_by_key(|(i, _)| *i);
     let mut shade = Vec::with_capacity(w as usize * h as usize);
     let mut unresolved = 0;
-    let mut machine = scan.as_ref().map(|_| Vec::with_capacity(w as usize * h as usize));
+    let mut all = Vec::with_capacity(if scan.is_some() { w as usize * h as usize } else { 0 });
     for (_, rows) in seen {
         let (rows, steel) = rows?;
-        if let (Some(all), Some(steel)) = (&mut machine, steel) {
-            all.extend(steel);
-        }
+        all.extend(steel.into_iter().flatten());
         unresolved += rows.unresolved;
         let light = |(d, s): (&f64, &f32)| if d.is_finite() { 1 + (s.clamp(0.0, 1.0) * 254.0) as u8 } else { 0 };
         shade.extend(rows.depth.iter().zip(&rows.shade).map(light));
     }
-    Ok(Some(Picture { camera: shot.camera, travel: shot.travel, quick: shot.quick, at: shot.at, frac: shot.frac, w, h, shade, unresolved, machine }))
+    Ok(Some(Picture { camera: shot.camera, travel: shot.travel, quick: shot.quick, at: shot.at, frac: shot.frac, w, h, shade, unresolved, steel: all, machine: shot.machine.is_some() }))
 }
 
 #[derive(Default)]

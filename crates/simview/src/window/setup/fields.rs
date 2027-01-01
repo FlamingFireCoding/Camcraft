@@ -6,6 +6,7 @@
 use egui::{Id, Label, Response, RichText, Stroke, StrokeKind, TextEdit, Ui, vec2};
 
 use super::draft::{Draft, Point};
+use crate::check::args::StockForm;
 use crate::window::{rounded, weak};
 
 /// The width of a field of a number.
@@ -81,8 +82,28 @@ fn size(values: &[String; 6]) -> Option<String> {
     (x1 > x0 && y1 > y0 && z1 > z0).then(|| format!("{} x {} x {} mm", rounded(x1 - x0), rounded(y1 - y0), rounded(z1 - z0)))
 }
 
+/// The choice of the stock's form: the box, or a round bar that fills it.
+fn forms(ui: &mut Ui, form: &mut StockForm) {
+    ui.horizontal(|ui| {
+        let choices = [(StockForm::Box, "Box"), (StockForm::Round(0), "Round along X"), (StockForm::Round(1), "Round along Y"), (StockForm::Round(2), "Round along Z")];
+        for (value, name) in choices {
+            let choice = ui.radio_value(form, value, name);
+            ring(ui, &choice);
+        }
+    });
+}
+
 pub(super) fn stock(ui: &mut Ui, draft: &mut Draft) {
-    ui.add(Label::new("The stock is a box, in the frame of the program's first work offset.").wrap());
+    if let StockForm::Mesh(file) = &draft.form {
+        ui.add(Label::new(format!("The stock is the mesh of the file {file}, given on the command line, in the frame of the program's first work offset.")).wrap());
+        return;
+    }
+    // The form of a job's stock is not in the draft, so the pop-up does not show one.
+    if !draft.job {
+        ui.add(Label::new("The stock is a box, or a round bar that fills the box, in the frame of the program's first work offset.").wrap());
+        ui.add_space(6.0);
+        forms(ui, &mut draft.form);
+    }
     ui.add_space(6.0);
     corners(ui, draft.job, "Stock", &mut draft.stock);
     ui.add_space(6.0);

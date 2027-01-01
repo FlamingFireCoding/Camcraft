@@ -14,6 +14,8 @@ mod job;
 mod job_drill;
 mod job_project;
 mod job_shapes;
+// A stock of any form: a lying round bar and a mesh.
+mod stock_forms;
 // #9649: a rapid out along the tool axis reads the round end.
 mod round_end;
 mod linuxcnc_dialect;

@@ -110,3 +110,22 @@ point below.
   that it ran through material. Each rapid is now not judged until the program
   states the axes that the home move took. A feed stays judged as before, because
   it cuts.
+
+## #2224 - a stock of any shape
+
+**Recommended default, taken unattended.** The maintainer can overturn each
+point below.
+
+- **A round bar on the A axis is the usual stock.** The sim job states a
+  cylinder along X or Y as an analytic cylinder with its `cyl_axis`. A tilted
+  cylinder goes out as a mesh of a polygon around its circle, so that no
+  material is missing. `--stock` takes `round-x`, `round-y`, `round-z` or a STL
+  file.
+- **A stock that is not a box or an upright cylinder is read plane by plane**
+  from the first move, as after a turned cut. The upright probe reads one plane
+  of a column, and a bulge or an overhang can stand over air there.
+- **A straight plunge into such a stock is not judged**, also a steep feed that
+  is not straight. The plunge law reads the surface from above. Dropped: a new
+  plunge law for a column with air in it.
+- **A mesh that the field refuses stays not judged** (an open shell, a work
+  limit). Long facets are split first, so that a large flat facet is no reason.

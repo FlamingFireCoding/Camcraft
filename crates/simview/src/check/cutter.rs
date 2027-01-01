@@ -79,8 +79,8 @@ pub(super) fn bands(t: &ToolSpec) -> Option<Vec<(&'static str, f64, f64)>> {
 
 /// The tool of one section as the stock engine cuts it. `point` is the cotangent of a
 /// drill's half point angle; the programmed point of a move is the apex of that cone.
-#[derive(Clone, Copy)]
-pub(super) struct Cutter {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cutter {
     pub r: f64,
     pub ball: bool,
     pub corner: Option<f64>,
@@ -89,7 +89,7 @@ pub(super) struct Cutter {
 
 impl Cutter {
     /// The cutter of `tool`, as its T map or its sim job states it.
-    pub(super) fn of(tool: &ToolSpec) -> Self {
+    pub(crate) fn of(tool: &ToolSpec) -> Self {
         Self { r: 0.5 * tool.diameter, ball: tool.ball, corner: tool.corner, point: tool.cone() }
     }
 
@@ -102,6 +102,20 @@ impl Cutter {
         let corner = if self.ball { self.r } else { self.corner.unwrap_or(0.0) };
         let out = (radius - (self.r - corner)).clamp(0.0, corner);
         corner - (corner * corner - out * out).max(0.0).sqrt()
+    }
+
+    /// The outline of half the end of the cutter, from its middle out to its radius, as
+    /// (radius, height over the tip): the corners, and `steps` lines for a round corner.
+    pub(crate) fn outline(&self, steps: u32) -> Vec<[f64; 2]> {
+        let corner = if self.ball { self.r } else { self.corner.unwrap_or(0.0).clamp(0.0, self.r) };
+        let mut radii = vec![0.0];
+        if self.point.is_none() && corner > 0.0 {
+            // Even steps of the angle, so that the steep part is as round as the flat one.
+            let quarter = std::f64::consts::FRAC_PI_2 / f64::from(steps.max(1));
+            radii.extend((0..steps).map(|i| self.r - corner + corner * (f64::from(i) * quarter).sin()).filter(|r| *r > 0.0));
+        }
+        radii.push(self.r);
+        radii.into_iter().map(|r| [r, self.rise(r)]).collect()
     }
 }
 

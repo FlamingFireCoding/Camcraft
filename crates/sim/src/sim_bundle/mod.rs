@@ -23,6 +23,7 @@ use crate::fixture_mesh::{FixtureMesh, MeshError};
 use crate::geometry::Triangle;
 
 pub use plan::{write_plan, PlanManifest, PlanManifestOp, PlanOpSource, PlannedOp, PLAN_DIR};
+pub use load::read_stock_stl;
 pub use rotary::BundleRotary;
 pub use schema::{
     AabbMm, AnalyticStock, AnalyticStockShape, BundleHolder, BundleTool, BundleToolKind, FixtureStatus,
