@@ -18,7 +18,7 @@ use flecs_ecs::prelude::World;
 use super::{Chain, Entry, Segment, carry, chain_of_placed, passed};
 use crate::rest::ahead::{Ahead, all_ahead_placed, digest_of};
 use crate::stock_sim::route::blocks_differ;
-use crate::stock_sim::{Dexel, active_folder_of, plan_placed_ops, refuse_unjudged};
+use crate::stock_sim::{Dexel, TiltRead, active_folder_of, plan_placed_ops, refuse_unjudged};
 
 /// The setups that the stock of `setup` passes with the cuts of the program in
 /// them, from the block that it is made of, when a cut stands behind a clip, or
@@ -122,10 +122,11 @@ pub fn clipped_digest(world: &World, name: &str, setup: Option<&str>) -> Option<
 /// on the block of the first segment, also when that setup cuts nothing.
 /// The cell resolves the cutters and `finest`: the radius of the probe that reads
 /// the height (#9266), or infinity.
+/// A law asks for the covering read of a tilted turn (#9351).
 ///
 /// # Errors
 /// Each refusal of the program sim.
-pub fn standing_stock(world: &World, name: &str, setup: Option<&str>, finest: f64) -> Result<Option<Dexel>, String> {
+pub fn standing_stock(world: &World, name: &str, setup: Option<&str>, finest: f64, read: TiltRead) -> Result<Option<Dexel>, String> {
     let Some(segments) = cuts_behind_a_clip(world, name, setup)? else { return Ok(None) };
     let into = segments.last().and_then(|s| s.setup.clone()).ok_or("no setup")?;
     let ops: Vec<_> = segments.iter().flat_map(|s| &s.ops).filter_map(|a| crate::model::find_by_name(world, &a.name).map(|e| (a.name.clone(), e))).collect();
@@ -137,7 +138,33 @@ pub fn standing_stock(world: &World, name: &str, setup: Option<&str>, finest: f6
     let first = planned.first().map(|p| crate::setup::effective(world, p.setup.as_deref()));
     let end = first.and_then(|first| segments.iter().position(|s| s.setup == first)).map_or(segments.len(), |i| i + 1);
     let lead = segments.into_iter().take(end).map(|s| s.setup).collect();
-    carry::walk(world, &planned, lead, Some(&into), false, finest)?.held.into_tops().map(Some)
+    carry::walk(world, &planned, lead, (Some(&into), read), false, finest)?.held.into_tops().map(Some)
+}
+
+/// The stock that would come into `setup` before `name` when another part lies in `from` (#9854): it starts on
+/// the block of `from`, and only the cuts from there on are in it. `None` without a cut in a setup before
+/// `from`: the program has nothing else to bring then.
+///
+/// # Errors
+/// Each refusal of the program sim.
+pub(crate) fn standing_from(world: &World, name: &str, from: &str, setup: &str, finest: f64) -> Result<Option<Dexel>, String> {
+    let names = crate::setup::names(world);
+    let at = |s: Option<&str>| names.iter().position(|n| Some(n.as_str()) == s);
+    let in_program = |a: &Ahead| crate::model::find_by_name(world, &a.name).is_some_and(|e| !crate::active_program::is_suppressed(world, &e));
+    let ahead: Vec<Ahead> = all_ahead_placed(world, name, false).into_iter().filter(|a| a.cut && a.setup.as_deref() != Some(setup) && in_program(a)).collect();
+    if !ahead.iter().any(|a| at(a.setup.as_deref()) < at(Some(from))) {
+        return Ok(None);
+    }
+    let later = ahead.iter().filter(|a| at(a.setup.as_deref()) >= at(Some(from)));
+    let ops: Vec<_> = later.filter_map(|a| crate::model::find_by_name(world, &a.name).map(|e| (a.name.clone(), e))).collect();
+    let planned = plan_placed_ops(world, &ops)?;
+    refuse_unjudged(&planned)?;
+    let first = planned.first().map_or_else(|| Some(setup.to_owned()), |p| crate::setup::effective(world, p.setup.as_deref()));
+    let mut lead = vec![Some(from.to_owned())];
+    if first.as_deref() != Some(from) {
+        lead.extend(crate::stock_sim::route::route(world, Some(from), first.as_deref()));
+    }
+    carry::walk(world, &planned, lead, (Some(setup), TiltRead::Exact), false, finest)?.held.into_tops().map(Some)
 }
 
 fn all_disabled_folders(world: &World, ops: &[(String, flecs_ecs::prelude::Entity)]) -> bool {
@@ -208,7 +235,8 @@ fn carried_placed_ops(world: &World, name: &str, setup: Option<&str>) -> Result<
 
 /// The carried stock body entering `setup` before `name`, expanding active
 /// pattern-folder copies (#9266); `None` when no cuts precede it on the chain.
-/// The cell resolves the cutters and `tool_r`, as in `carried_stock_body`.
+/// The cell resolves the cutters and `tool_r`, as in `carried_stock_body`. The
+/// setup probe reads it, so a tilted turn is read exactly (#9351).
 ///
 /// # Errors
 /// Each refusal of pattern placement expansion or program carry simulation.
@@ -231,7 +259,7 @@ pub fn carried_placed_body(world: &World, name: &str, setup: Option<&str>, tool_
         .and_then(|first| chain.segments.iter().position(|s| s.setup == first))
         .map_or(chain.segments.len(), |i| i + 1);
     let lead = chain.segments.into_iter().take(end).map(|s| s.setup).collect();
-    let dex = carry::walk(world, &planned, lead, Some(&into), false, tool_r)?
+    let dex = carry::walk(world, &planned, lead, (Some(&into), TiltRead::Exact), false, tool_r)?
         .held
         .into_tops()?;
     let bounds = super::bounds_in(&dex, block)
