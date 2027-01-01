@@ -14,6 +14,7 @@
 //! -- --ignored`).
 
 mod common;
+#[path = "operations/blend_level_drop.rs"] mod blend_level_drop; // #9219
 #[path = "operations/regenerate_program.rs"] mod regenerate_program;
 #[path = "operations/regenerate_sparing.rs"] mod regenerate_sparing;
 #[path = "operations/regenerate_watched.rs"] mod regenerate_watched;
