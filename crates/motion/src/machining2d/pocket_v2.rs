@@ -12,7 +12,7 @@ use camcraft_pathkernel::guide::{Curve, Family};
 use camcraft_pathkernel::link::{Hop, Level, LinkPolicy, LinkProof, LinkStage, LinkTally};
 use camcraft_pathkernel::plan::{Cut, Plan, Step};
 use camcraft_pathkernel::recipe_pocket::{Fill, PocketKind, PocketPlan, PocketRecipe, pocket_recipe};
-use camcraft_pathkernel::recipe_spiral::SpiralLeads;
+use camcraft_pathkernel::recipe_spiral::{LapParts, SpiralLeads};
 use camcraft_pathkernel::{Bounds, KernelRegion, Loop, MaterialSide, PlannerEngine, ToolShape, Verdict, WorkPlane, region};
 
 use super::arcs::ARC_FIT_TOL;
@@ -23,7 +23,7 @@ use super::kernel_region::selection_of_area;
 use super::pocket::PocketParams;
 use super::pocket_strategy::PocketStrategy;
 use super::v2_links::supported_approach;
-use super::v2_shared::{Solid, exit_at, finish_steps, flat, named, refused};
+use super::v2_shared::{Solid, exit_at, finish_steps, flat, helix_start, named, refused};
 use crate::cl::Toolpath;
 use crate::entry::Entry3D;
 use crate::geo2d::{Point2, Region};
@@ -181,17 +181,45 @@ fn steps(plan: &PocketPlan, clearing: &KernelRegion, heights: Heights, choice: &
     steps.push(Step::Exit(exit()?));
     let outlines = rings.rings().iter().filter(|r| r.level() == 0).map(|r| geometry(Loop::new(r.pts().to_vec()))).collect::<Result<Vec<_>, _>>()?;
     let cleared = geometry(Area::new(geometry(Region::new(outlines))?))?;
-    finish_steps(V2_POCKET, &mut steps, finish, &plan.arcs, &cleared, heights, choice, tool)?;
+    let laps: Vec<LapParts> = plan.arcs.iter().cloned().map(LapParts::from).collect();
+    finish_steps(V2_POCKET, &mut steps, finish, &laps, &cleared, heights, choice, tool)?;
     geometry(Plan::new(steps))
 }
 
-/// The V2 path of a 2D Pocket of `walls` (one outline with no island):
-/// for each level a helix, the offset rings from the inside out and the
-/// finish laps; between levels the tool goes to the clearance plane. The
-/// top of the stock must not stand above Top of Part: the caller checks it.
+/// The V2 path of a 2D Pocket of `walls`: each pocket outline is a piece
+/// with its own entry (#7791). The top of the stock must not stand above Top
+/// of Part: the caller checks it.
 pub fn pocket_v2(p: &PocketParams, walls: &Region, corner_relief: &CornerRelief) -> Result<Toolpath, GenError> {
+    crate::machining2d::v2_shared::camcraft_only(V2_POCKET)?;
     p.validate()?;
     supported(p, corner_relief)?;
+    let mut paths = Vec::new();
+    for piece in pieces::of(walls)? {
+        paths.push(if piece.loops().len() > 1 { with_islands(p, &piece)? } else { one_pocket(p, &piece)? });
+    }
+    pieces::joined(paths, p.clearance_z)
+}
+
+/// The path of one outline with islands (`islands`), on the walls moved in by
+/// the stock to leave. The move may close no passage: neither an island nor a
+/// part of the pocket is lost without a word.
+fn with_islands(p: &PocketParams, walls: &Region) -> Result<Toolpath, GenError> {
+    kind_of(p, walls)?;
+    if p.stock_to_leave <= 0.0 {
+        return islands::pocket(p, walls);
+    }
+    let left = geometry(walls.offset(-p.stock_to_leave))?;
+    let outer = left.loops().iter().filter(|l| l.area() > 0.0).count();
+    if outer != 1 || left.loops().len() != walls.loops().len() {
+        return Err(refuse("does not plan a pocket where the stock to leave closes a passage between an island and a wall: lower the stock to leave"));
+    }
+    islands::pocket(p, &left)
+}
+
+/// The path of one outline with no island: for each level a helix, the
+/// offset rings from the inside out and the finish laps; between levels the
+/// tool goes to the clearance plane.
+fn one_pocket(p: &PocketParams, walls: &Region) -> Result<Toolpath, GenError> {
     one_outline(walls)?;
     // #7793: the stock to leave is planned on the walls moved in by it; the
     // recipe keeps the tool disc off those walls. The guards read the walls
@@ -221,10 +249,15 @@ pub fn pocket_v2(p: &PocketParams, walls: &Region, corner_relief: &CornerRelief)
     let air = HELIX_AIR.min(p.clearance_z - p.top_z);
     let mut levels: Vec<(Plan, WorkPlane)> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
+    let typed = choice.material().angle();
+    let mut flattest = typed;
     for z in cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)? {
         crate::cancel::check_inner()?;
         let heights = geometry(Heights::new(p.top_z - z, air, p.clearance_z - z))?;
         let plane = geometry(WorkPlane::setup_xy(z))?;
+        // #8896: no helix starts above the clearance plane.
+        let choice = geometry(helix_start::under_clearance(&choice, heights))?;
+        flattest = flattest.min(choice.material().angle());
         let recipe = PocketRecipe {
             engine: PlannerEngine::New,
             kind,
@@ -258,6 +291,9 @@ pub fn pocket_v2(p: &PocketParams, walls: &Region, corner_relief: &CornerRelief)
     let feeds = geometry(EmitFeeds::new(p.feed, p.plunge_feed, p.plunge_feed))?;
     let mut path = links::relink(geometry(emit_levels(&plans, emit_h, feeds))?.path, p)?;
     path.notes.extend(notes);
+    if flattest < typed {
+        path.notes.push(helix_start::lowered(V2_POCKET, typed, flattest));
+    }
     Ok(path)
 }
 
@@ -272,9 +308,23 @@ fn one_outline(walls: &Region) -> Result<(), GenError> {
     Ok(())
 }
 
+#[path = "pocket_v2_islands.rs"]
+mod islands;
+#[path = "pocket_v2_islands_check.rs"]
+mod islands_check;
+#[path = "pocket_v2_islands_line.rs"]
+mod islands_line;
 #[path = "pocket_v2_links.rs"]
 mod links;
+#[path = "pocket_v2_pieces.rs"]
+mod pieces;
 
 #[cfg(test)]
 #[path = "pocket_v2_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "pocket_v2_pieces_tests.rs"]
+mod pieces_tests;
+#[cfg(test)]
+#[path = "pocket_v2_islands_tests.rs"]
+mod islands_tests;

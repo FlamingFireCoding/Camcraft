@@ -319,6 +319,61 @@ fn a_lifted_ring_link_dives_only_into_a_column_the_level_above_opened() {
 }
 
 #[test]
+fn a_lifted_ring_link_with_stock_solid_refuses_uncut_stock_above_one_stepdown() {
+    use super::super::contour_stock_start::StockSolid;
+    use super::lifted_dive;
+    use crate::approach::KEEP_DOWN_DIVE_REFUSAL;
+    use crate::cl::PathBuilder;
+    use crate::geometry::cube;
+    let e2 = Point2::new(10.0, 12.0);
+    let refused_with = |min: Point3, max: Point3| {
+        let mut p = params(Some(Entry3D::Arc), 4.0, 21.5);
+        p.stock_solid = StockSolid::new(cube(min, max).facets.to_vec(), 0.0);
+        assert!(p.stock_solid.is_some(), "valid stock solid");
+        let mut b = PathBuilder::new(Point3::new(e2.x - 10.0, e2.y, p.clearance_z));
+        assert!(lifted_dive(&mut b, &p, e2, 28.5, p.retract_z, Some(Entry3D::Arc), None));
+        assert_eq!((b.at().x, b.at().y, b.at().z), (e2.x, e2.y, 28.5), "the dive stands on e2");
+        b.notes().iter().any(|n| n.starts_with(KEEP_DOWN_DIVE_REFUSAL))
+    };
+    let block = |top: f64| refused_with(Point3::new(0.0, 0.0, 0.0), Point3::new(20.0, 20.0, top));
+    // Dive onto Z 28.5 with stepdown 4: stock up to 32.5 is at most one stepdown.
+    assert!(!block(32.5), "block top 32.5 is posted");
+    assert!(block(32.6), "block top 32.6 is refused");
+    assert!(block(36.5), "block top 36.5 is refused");
+    // Tool radius 3: edge 0.05 mm inside the rim at e2.x + 3.
+    let rim_edge = refused_with(Point3::new(e2.x + 2.95, 0.0, 0.0), Point3::new(20.0, 20.0, 36.5));
+    assert!(rim_edge, "block to Z 36.5 with edge 0.05 mm inside the rim is refused");
+}
+
+#[test]
+fn a_lifted_ring_link_refuses_stock_between_dive_open_grid_points() {
+    use super::super::contour_stock_start::StockSolid;
+    use super::lifted_dive;
+    use crate::approach::KEEP_DOWN_DIVE_REFUSAL;
+    use crate::cl::PathBuilder;
+    use crate::geometry::cube;
+    // Grid pitch is 0.1 * r = 0.3 mm, the margin delta 0.212 mm and the
+    // StockSolid pad 0.01 mm. A lug to Z 36.5 on `[lo, hi]` (x and y from e2).
+    let e2 = Point2::new(10.0, 12.0);
+    let refused = |lo: (f64, f64), hi: (f64, f64)| {
+        let mut p = params(Some(Entry3D::Arc), 4.0, 21.5);
+        let lug = cube(Point3::new(e2.x + lo.0, e2.y + lo.1, 0.0), Point3::new(e2.x + hi.0, e2.y + hi.1, 36.5));
+        p.stock_solid = StockSolid::new(lug.facets.to_vec(), 0.0);
+        assert!(p.stock_solid.is_some(), "valid stock solid: else the column check refuses");
+        let mut b = PathBuilder::new(Point3::new(e2.x - 10.0, e2.y, p.clearance_z));
+        assert!(lifted_dive(&mut b, &p, e2, 28.5, p.retract_z, Some(Entry3D::Arc), None));
+        b.notes().iter().any(|n| n.starts_with(KEEP_DOWN_DIVE_REFUSAL))
+    };
+    // Mid-cell (#8789): padded to [0.13, 0.17]^2, 0.184 mm from its four
+    // nearest grid points; a margin under 0.184 mm misses it.
+    assert!(refused((0.14, 0.14), (0.16, 0.16)), "stock in the middle of a grid cell is refused");
+    // Near e2: padded 0.127 mm from the grid point at e2.
+    assert!(refused((0.10, 0.10), (0.20, 0.20)), "stock between grid points near e2 is refused");
+    // Control: 0.29 mm past the rim (x 3.29 padded), over a margin's reach.
+    assert!(!refused((3.30, -0.05), (3.40, 0.05)), "a lug outside the tool disc is posted");
+}
+
+#[test]
 fn the_thin_last_level_dive_meets_at_most_one_stepdown() {
     // Stepdown 5, Bottom Z 16: the last level is 0.5 mm. The arc's lead
     // room is blocked there, and the room's dive point (3.45, 25.5) stands

@@ -190,7 +190,7 @@ declaredOptions = {
     type: "enum",
     title: "Turning feed mode",
     group: "Behavior",
-    description: "Feed mode for turning cuts (G99 per rev recommended; threading always uses G99, rigid tap always uses G98).",
+    description: "Feed mode for turning cuts (G99 per rev recommended; threading always uses G99, rigid tap always uses G98; G98 turning cuts are refused with G96 constant surface speed).",
     choices: [
       { id: "G99", title: "G99 (feed per revolution)" },
       { id: "G98", title: "G98 (feed per minute)" }
@@ -810,7 +810,7 @@ function onParameter(name, value) {
   if (name === "OriginZ" && has(value)) { orgZ = Number(value); return; }
   if (name === "SurfaceSpeed" && has(value)) { sCss = Number(value); return; }
   if (name === "MaxSpindleSpeed" && has(value)) { sMax = Number(value); return; }
-  if (name === "SpindleDirection") { spinRev = String(value || "") === "reverse"; return; }
+  if (name === "SpindleDirection") { setDirection(String(value || "") === "reverse"); return; }
   if (name === "TapHand") { tapLeft = String(value || "").toLowerCase() === "left"; return; }
   if (name === "ThreadStarts" && has(value)) { threadStarts = Math.round(Number(value)); return; }
   if (name === "Dwell" && has(value)) {
@@ -870,6 +870,17 @@ function onParameter(name, value) {
   }
 }
 
+// #8549: a change while the section's spindle runs would post no M03 / M04,
+// so it is refused and the running direction stands. Before the spindle
+// starts (emitSpindleIfPending), the section can still state its direction.
+function setDirection(rev) {
+  if (sectionOpen && spindleRunning && rev !== spinRev) {
+    refuse("spindle direction change to " + (rev ? "M04" : "M03") + " inside an open section - the section's spindle runs " + (spinRev ? "M04" : "M03") + "; state the direction before the section");
+    return;
+  }
+  spinRev = rev;
+}
+
 function onSpindleSpeed() {
   sRpm = Number(properties.SpindleSpeed) || 0;
   spindleWait = true;
@@ -905,7 +916,10 @@ function emitSpindleIfPending() {
   if (spinRev) note("SPINDLE M04 - REVERSE ROTATION");
   if (sCss > 0) {
     var cap = cssCap();
-    if (!(cap > 0)) {
+    if (configuredFeedMode === "G98") {
+      // #9661: F is mm/min at the stated rpm, but G96 turns at the rpm of each diameter.
+      refuse("G96 constant surface speed cannot be used with G98 feed per minute - use G99 feed per revolution");
+    } else if (!(cap > 0)) {
       refuse("constant surface speed (G96) with no rpm clamp (G50 S) - state machine spindle max or tool max rpm");
     } else {
       // G50 S alone in its block before G96 (MT p. 34; TT p. 27).
@@ -1337,10 +1351,10 @@ function threadRecordWhy(p, r0, r1, cycleName, allowId) {
     return allowId ? "thread start and end have the same radial distance" : "not an external thread";
   }
   if (isOd) {
-    if (Math.abs(2 * Math.abs(r1) - p.MinorDiameter) > 2 * EPS) return "the end point does not stand on the minor diameter";
+    if (Math.abs(2 * Math.abs(r1) - p.MinorDiameter) > 3 * EPS) return "the end point does not stand on the minor diameter"; // #8548 / #5565: end radius and diameter round apart by 1 um
     if (!(Math.abs(r0) > p.MajorDiameter / 2)) return "the start point stands inside the crest";
   } else {
-    if (Math.abs(2 * Math.abs(r1) - p.MajorDiameter) > 2 * EPS) return "the end point does not stand on the major diameter";
+    if (Math.abs(2 * Math.abs(r1) - p.MajorDiameter) > 3 * EPS) return "the end point does not stand on the major diameter"; // #8548 / #5565: end radius and diameter round apart by 1 um
     if (!(Math.abs(r0) < p.MinorDiameter / 2)) return "the start point stands outside the minor diameter clearance";
   }
   if (p.Hand !== "right" && p.Hand !== "left") return "the thread record states no hand";

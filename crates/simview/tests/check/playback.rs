@@ -145,13 +145,51 @@ fn a_thin_sheet_is_drawn_in_cells_for_its_face() {
 }
 
 #[test]
-fn a_stock_thinner_than_a_cell_is_known_in_each_direction() {
+fn a_stock_at_most_a_cell_thick_is_known_in_each_direction() {
     for (i, (x, y, z)) in [(1000.0, 600.0, 0.5), (0.5, 600.0, 1000.0), (600.0, 0.5, 1000.0)].into_iter().enumerate() {
-        assert!(stocked(&format!("play-foil{i}.nc"), x, y, z).thinner_than_a_cell(), "{x} x {y} x {z}");
+        assert!(stocked(&format!("play-foil{i}.nc"), x, y, z).at_most_a_cell_thick(), "{x} x {y} x {z}");
     }
     // The face limit leaves a cell under the smallest side.
-    assert!(!stocked("play-2mm.nc", 1000.0, 600.0, 2.0).thinner_than_a_cell());
-    assert!(!stocked("play-thick.nc", 200.0, 160.0, 20.0).thinner_than_a_cell());
+    assert!(!stocked("play-2mm.nc", 1000.0, 600.0, 2.0).at_most_a_cell_thick());
+    assert!(!stocked("play-thick.nc", 200.0, 160.0, 20.0).at_most_a_cell_thick());
+}
+
+/// A stock of `x` by `y` by `z` mm, evenly about Z0, so that both cell centres
+/// can lie on its faces (#8543): its playback with the check's cell `check`.
+fn about_zero(name: &str, [x, y, z]: [f64; 3], check: Option<f64>) -> Playback {
+    let mut a = args(&tmp(name, &program("")), TOOLS);
+    a.stock = [-x / 2.0, -y / 2.0, -z / 2.0, x / 2.0, y / 2.0, z / 2.0];
+    a.cell = check;
+    Playback::new(seed(&a).expect("seeds"))
+}
+
+#[test]
+fn a_stock_as_thick_as_the_checks_cell_is_known() {
+    let p = about_zero("play-as-check.nc", [200.0, 160.0, 2.0], Some(2.0));
+    assert_eq!(p.cell(), 2.0);
+    assert!(p.at_most_a_cell_thick());
+}
+
+#[test]
+fn rounding_in_stock_thickness_still_reports_at_most_a_cell_thick() {
+    for (name, zlo, zhi, cell) in [
+        ("play-round-09.nc", 0.45_f64, 1.35_f64, 0.9_f64),
+        ("play-round-18.nc", 0.9_f64, 2.7_f64, 1.8_f64),
+    ] {
+        let mut a = args(&tmp(name, &program("")), TOOLS);
+        a.stock = [-40.0, -20.0, zlo, 40.0, 20.0, zhi];
+        a.cell = Some(cell);
+        let p = Playback::new(seed(&a).expect("seeds"));
+        assert_eq!(p.cell(), cell, "{name}");
+        assert!(p.at_most_a_cell_thick(), "{name}: hi-lo={} vs cell={}", zhi - zlo, p.cell());
+    }
+}
+
+#[test]
+fn a_stock_as_thick_as_the_volume_limits_cell_is_known() {
+    let p = about_zero("play-as-volume.nc", [1000.0, 1000.0, 1.0], None);
+    assert_eq!(p.cell(), 1.0);
+    assert!(p.at_most_a_cell_thick());
 }
 
 #[test]
@@ -176,7 +214,7 @@ fn a_sheet_at_the_cell_of_its_thickness_is_drawn() {
     let mut a = args(&tmp("play-capped.nc", &program("")), TOOLS);
     a.stock = [-500.0, -300.0, -1.25, 500.0, 300.0, 1.25];
     let p = Playback::new(seed(&a).expect("seeds"));
-    assert!((p.cell() - 2.4975).abs() < 1e-9 && !p.thinner_than_a_cell(), "{}", p.cell());
+    assert!((p.cell() - 2.4975).abs() < 1e-9 && !p.at_most_a_cell_thick(), "{}", p.cell());
     let (lo, hi) = p.bounds();
     let camera = Camera::fit(lo, hi, 160.0 / 120.0);
     let mut engine = Engine::spawn(&p).expect("threads");
@@ -288,7 +326,7 @@ fn the_camera_projects_and_fits_the_whole_stock() {
 }
 
 /// Drive `engine` until the picture of move `at` is drawn and nothing is left.
-fn picture(engine: &mut Engine, at: usize, camera: Camera) -> Picture {
+pub fn picture(engine: &mut Engine, at: usize, camera: Camera) -> Picture {
     let end = Instant::now() + Duration::from_secs(120);
     loop {
         engine.drive(at, 0.0, camera, 160, 120).expect("the playback runs");
@@ -321,7 +359,7 @@ fn the_picture_is_not_empty_and_changes_with_the_cut() {
 #[test]
 fn the_banded_picture_is_the_picture_of_one_march() {
     use camcraft_sim::play::FieldPlay;
-    use camcraft_simview::playback::{trace, Shot};
+    use camcraft_simview::playback::{trace, Shot, Turn};
 
     let p = slot("play-bands.nc");
     let (lo, hi) = p.bounds();
@@ -330,13 +368,13 @@ fn the_banded_picture_is_the_picture_of_one_march() {
     play.seek(5).expect("cuts");
     let view = std::sync::Arc::new(play.view());
     let whole = view.stock.preview(None, &camera.preview().expect("a camera"), 160, 121, view.tol).expect("marched");
-    let banded = trace(&Shot { stock: view.clone(), camera, w: 160, h: 121, at: 5, frac: 0.0 }).expect("traced");
+    let banded = trace(&Shot { stock: view.clone(), turn: Turn::NONE, camera, w: 160, h: 121, at: 5, frac: 0.0 }).expect("traced");
     let differ = whole.depth.iter().zip(&banded.shade).filter(|(d, s)| d.is_finite() != (**s > 0)).count();
     assert!(differ <= 4, "{differ}");
     let light = |i: usize| 1 + (whole.shade[i].clamp(0.0, 1.0) * 254.0) as i32;
     let off = (0..banded.shade.len()).filter(|&i| banded.shade[i] > 0 && (light(i) - i32::from(banded.shade[i])).abs() > 2).count();
     assert!(off <= 20, "{off}");
-    let none = trace(&Shot { stock: view, camera, w: 0, h: 121, at: 5, frac: 0.0 });
+    let none = trace(&Shot { stock: view, turn: Turn::NONE, camera, w: 0, h: 121, at: 5, frac: 0.0 });
     assert_eq!(none, Err("the picture has no pixel".to_owned()));
 }
 
@@ -347,7 +385,7 @@ fn the_tool_outline_has_its_radius_and_a_round_end_for_a_ball() {
     let camera = Camera::fit(Point3::new(-10.0, -10.0, -10.0), Point3::new(10.0, 10.0, 0.0), 1.0);
     let tip = Point3::new(1.0, 2.0, 3.0);
     for ball in [false, true] {
-        let lines = Tool { tip, radius: 4.0, ball }.outline(&camera);
+        let lines = Tool { tip, radius: 4.0, ball, length: None }.outline(&camera);
         let all: Vec<&Point3> = lines.iter().flatten().collect();
         let low = all.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
         assert!((low - tip.z).abs() < 1e-9, "ball {ball}: the lowest point is the tip, got {low}");

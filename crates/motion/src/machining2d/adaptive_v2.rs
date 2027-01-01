@@ -28,7 +28,7 @@ use super::v2_shared::{Solid, exit_at, finish_steps, flat, named, refused};
 use crate::cl::Toolpath;
 use crate::entry::Entry3D;
 use crate::geo2d::Region;
-use crate::kernel_emit::{EmitFeeds, EmitHeights, LevelPlan, emit_levels};
+use crate::kernel_emit::{EmitFeeds, EmitHeights, EmitRefusal, LevelPlan, emit_levels};
 
 /// The text that leads each refusal that names a feature.
 pub const V2_ADAPTIVE: &str = "V2 adaptive";
@@ -61,7 +61,9 @@ fn supported(p: &PocketParams, corner_relief: &CornerRelief) -> Result<(), GenEr
         tool_diameter: _,
         // Not read by 2D Adaptive on either planner: the load is the step.
         stepover: _,
-        stock_to_leave,
+        // #7801: planned on the walls moved in by it (`outlines`);
+        // `validate` refuses a negative one.
+        stock_to_leave: _,
         clearance_z: _,
         top_z: _,
         bottom_z: _,
@@ -82,9 +84,6 @@ fn supported(p: &PocketParams, corner_relief: &CornerRelief) -> Result<(), GenEr
     } = p;
     if !*climb {
         return Err(refuse("does not plan conventional milling yet"));
-    }
-    if *stock_to_leave != 0.0 {
-        return Err(refuse("does not plan stock to leave yet: set it to 0"));
     }
     if *entry != Entry3D::Helix {
         return Err(refuse("enters by a helix only: set Entry to Helix"));
@@ -184,7 +183,8 @@ fn spiral_step(diameter: f64, load: f64, helix: f64) -> f64 {
     (x - helix).min(load * diameter)
 }
 
-/// The load of the moves of `path`, read off a solid stock over `walls`:
+/// The load of the moves of `path`, read off a solid stock over `walls`
+/// (the true walls: the stock to leave is stock, #7801):
 /// refused above the operation's optimal load and [`V2_LOAD_TOLERANCE`].
 fn check_load(p: &PocketParams, walls: &Region, path: &Toolpath) -> Result<(), GenError> {
     let spec = crate::quality::QualitySpec::new(p.tool_diameter);
@@ -212,16 +212,19 @@ fn check_load(p: &PocketParams, walls: &Region, path: &Toolpath) -> Result<(), G
     Ok(())
 }
 
-/// The V2 path of a 2D Adaptive of `walls` (one outline with no island):
-/// for each level a helix, the morphing spiral and the finish lap; between
-/// levels the tool goes to the clearance plane. The top of the stock must
-/// not stand above Top of Part: the caller checks it.
+/// The V2 path of a 2D Adaptive of `walls` (one outline or several, with
+/// no island): for each outline in turn, for each level a helix, the
+/// morphing spiral and the finish lap; between levels and between outlines
+/// the tool goes to the clearance plane. The stock to leave stays on the
+/// walls (#7801). The top of the stock must not stand above `p.top_z`: the
+/// caller starts it at the true stock top.
 pub fn adaptive_v2(
     p: &PocketParams,
     method: AdaptiveMethod,
     walls: &Region,
     corner_relief: &CornerRelief,
 ) -> Result<Toolpath, GenError> {
+    crate::machining2d::v2_shared::camcraft_only(V2_ADAPTIVE)?;
     match method {
         AdaptiveMethod::Spiral => {}
         // `recipe_trochoidal` holds no lift between its strokes, no finish
@@ -234,16 +237,13 @@ pub fn adaptive_v2(
     }
     p.validate()?;
     supported(p, corner_relief)?;
-    if walls.loops().iter().filter(|l| l.area() > 0.0).count() != 1 {
-        return Err(refuse(
-            "plans one pocket outline at a time: pick one pocket",
-        ));
-    }
-    if walls.loops().len() != 1 {
-        return Err(refuse("does not plan islands yet"));
-    }
+    let outlines = outlines(walls, p.stock_to_leave)?;
     let r = p.tool_diameter * 0.5;
-    let selection = geometry(selection_of_area(walls))?;
+    let selections = outlines
+        .iter()
+        .map(|o| geometry(selection_of_area(o)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let levels_z = cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)?;
     let tool = geometry(ToolShape::disc(r, 0.0, false, p.top_z - p.bottom_z + r))?;
     let bounds = geometry(Bounds::new(None, Region::empty(), p.top_z, p.bottom_z))?;
     let material = geometry(MaterialChoice::new(
@@ -257,13 +257,16 @@ pub fn adaptive_v2(
     let plan_at = |step: f64| -> Result<(Toolpath, Vec<String>), GenError> {
         let mut levels: Vec<(Plan, WorkPlane)> = Vec::new();
         let mut notes: Vec<String> = Vec::new();
-        for z in cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)? {
+        // #7800: each outline whole, all its levels, then the next one; the
+        // tool goes to the clearance plane between them as between levels.
+        for (k, (selection, z)) in selections.iter().flat_map(|s| levels_z.iter().map(move |z| (s, *z))).enumerate() {
             crate::cancel::check_inner()?;
+            let of = outline_of(k / levels_z.len().max(1), selections.len());
             let heights = geometry(Heights::new(p.top_z - z, air, p.clearance_z - z))?;
             let plane = geometry(WorkPlane::setup_xy(z))?;
             let recipe = SpiralRecipe {
                 engine: PlannerEngine::New,
-                selection: &selection,
+                selection,
                 bounds: &bounds,
                 plane,
                 tool,
@@ -287,15 +290,12 @@ pub fn adaptive_v2(
                 },
             };
             let (plan, said) = match spiral_recipe(&recipe) {
-                Ok(v) => done(v)?,
-                Err(e) => return Err(refuse(&format!("is refused: at Z{z:.3}, {}", e.text()))),
+                // An incomplete plan and each refusal of its steps name the level.
+                Ok(v) => done(v).and_then(|(plan, said)| Ok((steps(&plan, heights, &choice, tool)?, said))).map_err(|e| placed(e, z, &of))?,
+                Err(e) => return Err(refuse(&format!("is refused: at Z{z:.3}{of}, {}", told(&e, p.stock_to_leave)))),
             };
-            notes.extend(
-                said.into_iter()
-                    .filter(|n| !notes.contains(n))
-                    .collect::<Vec<_>>(),
-            );
-            levels.push((steps(&plan, heights, &choice, tool)?, plane));
+            notes.extend(said.into_iter().filter(|n| !notes.contains(n)).collect::<Vec<_>>());
+            levels.push((plan, plane));
         }
         if levels.is_empty() {
             return Err(GenError::Empty("the pocket has no level".into()));
@@ -309,7 +309,7 @@ pub fn adaptive_v2(
             .collect();
         let emit_h = geometry(EmitHeights::new(p.clearance_z, p.top_z))?;
         let feeds = geometry(EmitFeeds::new(p.feed, p.plunge_feed, p.plunge_feed))?;
-        let path = geometry(emit_levels(&plans, emit_h, feeds))?.path;
+        let path = emit_levels(&plans, emit_h, feeds).map_err(|e| emitted(e, &levels_z, &selections))?.path;
         Ok((path, notes))
     };
     // The closed-form step holds the load on a round first turn; the
@@ -323,6 +323,34 @@ pub fn adaptive_v2(
     }
     path.notes.extend(notes);
     Ok(path)
+}
+
+/// A refusal of the level at `z` of the outline `of` (from [`outline_of`]):
+/// in a job of several outlines it names the level and the outline as the
+/// recipe's refusals do (#8778 review). One outline keeps its text.
+fn placed(e: GenError, z: f64, of: &str) -> GenError {
+    match e {
+        GenError::Invalid(s) if !of.is_empty() => match s.strip_prefix(&format!("{V2_ADAPTIVE} ")) {
+            Some(rest) => GenError::Invalid(format!("{V2_ADAPTIVE} is refused: at Z{z:.3}{of}, {}", rest.strip_prefix("is refused: ").unwrap_or(rest))),
+            None => GenError::Invalid(s),
+        },
+        e => e,
+    }
+}
+
+/// A refusal of the converter. In a job of several outlines its level is
+/// counted within its outline, of `per` levels each (#8778 review).
+fn emitted<S>(e: EmitRefusal, per: &[f64], of: &[S]) -> GenError {
+    match e.level() {
+        Some(l) if of.len() > 1 => refuse(&format!("is refused: kernel plan to toolpath: {}{}", e.reason(), emit_place(l, e.step(), per.len(), of.len()))),
+        _ => refuse(&format!("is refused: {e}")),
+    }
+}
+
+fn emit_place(level: usize, step: Option<usize>, per: usize, of: usize) -> String {
+    let per = per.max(1);
+    let step = step.map_or(String::new(), |s| format!(", step {}", s.saturating_add(1)));
+    format!(" (outline {} of {of}, level {}{step})", level / per + 1, level % per + 1)
 }
 
 /// The plan of the first step that `judge` accepts, and that step. Above
@@ -346,6 +374,13 @@ fn hold_load<T>(
     Err(refusal.unwrap_or_else(|| refuse("is refused: no spiral step was tried")))
 }
 
+#[path = "adaptive_v2_outlines.rs"]
+mod outlines;
+use outlines::{outline_of, outlines, told};
+
 #[cfg(test)]
 #[path = "adaptive_v2_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "adaptive_v2_stock_tests.rs"]
+mod stock_tests;

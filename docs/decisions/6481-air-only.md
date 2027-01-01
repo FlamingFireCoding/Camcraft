@@ -53,5 +53,10 @@ A translated pattern copy would need a new proof at its destination.
 Controller smoothing can change a proved path. Refuse these combinations
 and protect the original cuts of an earlier pattern used for entry.
 Recheck saved paths on generation after opening a project. Require
-project version 111 only when the policy is enabled so older readers
+project version 119 only when the policy is enabled so older readers
 cannot silently drop it.
+
+A cut recipe with Air Only takes library version 6. Version 5 ignores an
+unknown key, and the decision of #10006 gives a later key a new number.
+Dropped: Air Only in version 5, which is safe only if both ship in one
+release.
