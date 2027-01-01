@@ -57,6 +57,17 @@ fn the_rapid_down_keeps_the_plunge_height_over_the_stock() {
     assert_eq!(t.moves[4].feed, Some(100.0));
 }
 
+/// Stock that reaches the rapid exactly: no rapid down ends on it (#8946).
+#[test]
+fn stock_at_the_height_of_the_rapid_keeps_the_plunge_height_too() {
+    let ap = Approach { material_top: Some(2.0), plunge_height: 5.0, ..Approach::DEFAULT };
+    let lift = TabLift::new((25.0, 2.0), (0.0, -9.0), (2, 2.0), 100.0, &ap).unwrap();
+    let mut t = link(-9.0, 2.0, -9.0);
+    lift.raise(&mut t, NONE);
+    let legs: Vec<(MoveKind, f64)> = t.moves[2..5].iter().map(|m| (m.kind, m.to.z)).collect();
+    assert_eq!(legs, [(MoveKind::Rapid, 7.0), (MoveKind::Rapid, 7.0), (MoveKind::Plunge, 2.0)]);
+}
+
 #[test]
 fn a_rapid_at_the_plane_and_the_low_hop_over_a_tab_stay() {
     for z in [5.0, 9.0, -6.0] {

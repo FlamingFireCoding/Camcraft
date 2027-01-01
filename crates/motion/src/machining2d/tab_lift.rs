@@ -139,9 +139,9 @@ impl TabLift {
         }
         let (up, over) = (Point3::new(m.from.x, m.from.y, self.plane), Point3::new(m.to.x, m.to.y, self.plane));
         let mut legs = vec![Move { to: up, ..*m }, Move { from: up, to: over, ..*m }];
-        // Never a rapid down into the stock: the rest is a feed. Where the stock stands over the rapid that is replaced, the feed
-        // starts the plunge height over it (#8946), never over the plane of the raised rapids.
-        let feed_from = if self.stock > z { self.stock + self.height } else { z };
+        // Never a rapid down into the stock: the rest is a feed. Where the stock reaches the rapid that is replaced, at the same
+        // height too, the feed starts the plunge height over it (#8946), never over the plane of the raised rapids.
+        let feed_from = if self.stock >= z - 1e-9 { self.stock + self.height } else { z };
         let stop = Point3::new(m.to.x, m.to.y, feed_from.clamp(z, self.plane));
         if stop.z < self.plane {
             legs.push(Move { from: over, to: stop, ..*m });

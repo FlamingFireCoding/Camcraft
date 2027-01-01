@@ -32,7 +32,8 @@ pub(super) fn ring_dive(
     mat_top: Option<f64>,
 ) {
     let cur = b.at();
-    let traverse_z = p.carried_hop(hop_z);
+    // #8946: the rapid across clears the same top as the dive after it. In a tilted frame that is the top of the stock.
+    let traverse_z = super::start_plane::carried_hop(super::contour_arc_lane::rapid_top(p), p.links.approach.plunge_height, p.clearance_z, hop_z);
     if cur.z < hop_z {
         b.push(MoveKind::Feed, Point3::new(cur.x, cur.y, hop_z), Some(p.feed));
     }
