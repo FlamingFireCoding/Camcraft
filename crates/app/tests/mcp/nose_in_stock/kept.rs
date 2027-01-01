@@ -53,7 +53,8 @@ fn a_path_that_is_made_again_is_read() {
     assert_eq!(deep(&mut job), None);
 }
 
-/// `C2` takes over the stock of the setup before, with the channel in it, or has the same block of its own with no channel.
+/// `C2` takes over the stock of the setup before, with the channel in it, or its setup states a whole block. That one is named: the
+/// program cut the same block before.
 #[test]
 fn an_other_source_of_the_stock_is_read() {
     let mut job = plate("kept_setup");
@@ -61,8 +62,9 @@ fn an_other_source_of_the_stock_is_read() {
     job.slot("LONG", "C1", 0.0, 92.0, [100.0, 10.0]);
     job.c.ok("add_setup", json!({ "name": "S2", "datum_from": "S1" }));
     job.slot("T10", "C2", 0.0, 11.0, [10.0, 8.0]);
-    for (source, held) in [("from_previous", None), ("own", Some("22.0")), ("from_previous", None)] {
+    for (source, named) in [("from_previous", false), ("own", true), ("from_previous", false)] {
         job.c.ok("set_setup_stock_source", json!({ "setup": "S2", "source": source }));
-        assert_eq!(deep(&mut job).as_deref(), held, "{source}");
+        let (found, line) = job.verify();
+        assert!(found.is_empty() && line.contains(LINE) == named, "{source}: {found:?} {line}");
     }
 }
