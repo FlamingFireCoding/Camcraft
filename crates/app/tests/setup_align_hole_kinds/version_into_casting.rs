@@ -79,8 +79,12 @@ fn vise_of(label: &str) -> ViseParams {
 }
 
 fn insert_plate(world: &World, h: &mut History, pos: Point3) -> String {
+    insert_plate_in(world, h, "Setup2", pos)
+}
+
+pub(super) fn insert_plate_in(world: &World, h: &mut History, setup: &str, pos: Point3) -> String {
     let at = Location { pos, ..Default::default() };
-    let cmd = InsertPlate::new(world, &plate_of("300 x 300 mm"), Some("Setup2"), PlatePlacement::At(at)).expect("the plate of Setup2");
+    let cmd = InsertPlate::new(world, &plate_of("300 x 300 mm"), Some(setup), PlatePlacement::At(at)).expect("the plate of the setup");
     let name = cmd.name().to_owned();
     h.execute(world, cmd);
     name
@@ -194,7 +198,7 @@ fn a_vise_of_camcraft_that_moves_into_the_casting_asks_nothing() {
 }
 
 /// The end of the mesh along X, and its middle along Y.
-fn end_and_middle(tris: &[Triangle]) -> (f64, f64) {
+pub(super) fn end_and_middle(tris: &[Triangle]) -> (f64, f64) {
     let points = || tris.iter().flat_map(|t| [t.a, t.b, t.c]);
     let (lo, hi) = points().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
     (points().fold(f64::NEG_INFINITY, |hi, p| hi.max(p.x)), f64::midpoint(lo, hi))
@@ -240,7 +244,7 @@ fn deep_box(world: &World, h: &mut History, depth: f64, shift: f64) {
 
 /// The rig of `mod_vise_edit.rs`, moved by `shift` along Y. Then the box gets deeper.
 /// The result is the adjustable jaw, which is not fitted again yet.
-fn pair_at_a_deeper_box(world: &World, h: &mut History, (from, to): (f64, f64), shift: f64) -> String {
+pub(super) fn pair_at_a_deeper_box(world: &World, h: &mut History, (from, to): (f64, f64), shift: f64) -> String {
     deep_box(world, h, from, shift);
     let row = camcraft_app::modvise::preset("1 in grid 3/8-16").expect("preset");
     let (fixed, adjustable) = (row.fixed(), row.adjustable());
@@ -257,6 +261,12 @@ fn pair_at_a_deeper_box(world: &World, h: &mut History, (from, to): (f64, f64), 
     jaw
 }
 
+/// The largest Y of the jaw. The side of the casting is at Y-30.
+fn end_of(world: &World, jaw: &str) -> f64 {
+    let e = model::find_by_name(world, jaw).expect("the jaw");
+    model::world_facets(world, &e).expect("its facets").iter().flat_map(|t| [t.a, t.b, t.c]).fold(f64::NEG_INFINITY, |y, p| y.max(p.y))
+}
+
 /// `RefitModVise` gives the jaw another slide (its shape) and another hole (its place) in
 /// one step. The update read the new shape at the old place, and the move read the old
 /// shape at the new place, so a jaw that got longer came into the casting with no note.
@@ -270,12 +280,14 @@ fn a_jaw_that_is_fitted_again_into_the_casting_asks() {
         let (world, mut h) = casting();
         let jaw = pair_at_a_deeper_box(&world, &mut h, depths, 0.0);
         refit(&world, &mut h, &jaw);
-        let e = model::find_by_name(&world, &jaw).expect("the jaw");
-        let end = model::world_facets(&world, &e).expect("its facets").iter().flat_map(|t| [t.a, t.b, t.c]).fold(f64::NEG_INFINITY, |y, p| y.max(p.y));
+        let end = end_of(&world, &jaw);
         for deep in [-2.0, 1.0, 3.0, 6.0, 10.0, 15.0] {
             let (world, mut h) = casting();
             floor(&world, 6.0);
             let jaw = pair_at_a_deeper_box(&world, &mut h, depths, deep - 30.0 - end);
+            // A jaw that is in the casting from its insert on asked there (#10163).
+            assert_eq!(!own_notes(&world, "Slot").is_empty(), end_of(&world, &jaw) > -30.0 + 1e-6, "box {depths:?}, {deep} mm in: the insert");
+            reviewed(&world, &mut h);
             program(&world, &mut h).expect("posts before");
             // The old shape at the new place is in the casting: one question too many.
             let asks = deep > 0.0 || depths == (52.0, 100.0);

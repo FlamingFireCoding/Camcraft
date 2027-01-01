@@ -245,8 +245,8 @@ function reverseOk() {
 var tapRefused = false;   // the tapping refusal, once per program
 var tiltRefused = false;  // one named refusal per program, not per line
 function tiltOk(p) {  // this post is 3-axis: a tilted record is refused
-  if (!has(p.A)) return true;
-  if (!tiltRefused) { tiltRefused = true; msg(ax.why() ? "tilted move - the Grbl 1.1 post indexes one A about +X that turns the part; the A of this machine cannot be used: " + ax.why() : "tilted move - the Grbl 1.1 post is 3-axis and has no rotary or RTCP output"); }
+  if (!has(p.A) && !has(p.B) && !has(p.C)) return true;
+  if (!tiltRefused) { tiltRefused = true; var head = headTilt(p, "Grbl 1.1", ""); msg(ax.why() ? "tilted move - the Grbl 1.1 post indexes one A about +X that turns the part; the A of this machine cannot be used: " + ax.why() : head ? coolantWho() + head : "tilted move - the Grbl 1.1 post is 3-axis and has no rotary or RTCP output"); }
   return false;
 }
 
@@ -548,6 +548,13 @@ function startPreamble() {
   offsetSeen();             // #9963
   if (optStr("showSequenceNumbers", "off") === "op-start") seqNextForce = true;
   opNotes();
+  if (wcsAt && wcsAt !== wcsWord) {
+    var mz = machineSafeZ();
+    if (mz === null) {
+      msg("work offset changed from " + wcsAt + " to " + wcsWord + " inside one program with no lift to a machine safe Z - state the Z axis's safe_retract in the machine file, or post with \"One file per setup\"");
+    }
+  }
+  wcsAt = wcsWord;
   block(["G17", "G90", wcsWord, "G40", "G80"]);
   planeG = 17;              // the preamble states the plane
   // A touch probe states 0 rpm: no spindle start and no cutting fluid.
@@ -643,6 +650,7 @@ function onSectionEnd() { endPreamble(); clearZ = null; hopZ = null; }  // #1616
 // at the point the stream says it starts from (the target when the
 // stream names none); a cycle at its first hole.
 var xyUnknown = true;
+var wcsAt = "";
 // #9963: the work offset changed since the last traverse. The clearance
 // height is a height of the new datum, and the tool still stands over the
 // part of the old one: down first can drive it into that part. On a machine
