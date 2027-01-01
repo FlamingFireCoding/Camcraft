@@ -17,10 +17,18 @@
 - To feed down to the end point where stock stands in that column: dropped. It is a feed that the plan does not have. These programs stay held.
 - To read each sliver exactly in the rapid law itself: not done here. It would change the verdict on programs that post now.
 
+**The second point of the issue (the rapid down has no plunge height over carried stock): not changed.**
+- What the issue says is so: `descent_dive::feed_down_over` and `contour_ring_link::ring_dive` give the retract plane to `FeedStart::rapid_stop`, so the rapid ends on the top of material that stands over that plane.
+- A repair was tried: give `rapid_stop` the plane of `start_plane::carried_hop` of that material. It was dropped. It turns `contour_tab_rule_plane::the_rapid_down_stops_on_the_stated_stock` (#8648) red. That test states the opposite rule for stated stock over the retract plane: "not in it, and not at the plunge height over it". Which rule is right must be decided before the code changes.
+- A change of this kind also changes paths that post now, so it needs a stamp salt (#3704).
+
 **What stays held (open under #8946).**
-- A program with a link that ends on standing stock, a sliver or a hair of it included. The rectangle that was measured on the issue (Zigzag) is one: its pass along the wall starts 0.014 mm beside the end of a row.
-- An operation that a pattern folder copies, one in a tilted (3+2) setup or on a mill-turn machine, and a link inside a span with cutter compensation.
-- A program with its clearance plane under the top of the stock block, and a first approach that goes down into the stock.
+- A program with a link that ends on standing stock, a sliver or a hair of it included. The rectangle that was measured on the issue (Zigzag) is one: its pass along the wall starts 0.014 mm beside the end of a row. To lift such a link needs a feed down that the plan does not have.
+- An operation that a pattern folder copies: the laws do not read the copies.
+- An operation in a tilted (3+2) setup: `generate.rs` lifts only in the untilted frame, and `way_down.rs` reads a column along world Z. On a mill-turn machine: the lift is not shown to be right there.
+- A link inside a span with cutter compensation: a move of it changes the path that the control offsets.
+- A program with its clearance plane under the top of the stock block: a link at that plane does not cross over the stock.
+- A first approach that goes down into the stock: the lift changes links only.
 
 **Cost to change later.**
 - Small. Two modules and one call around the laws of an untilted path in `generate.rs`. Nothing else reads it but the stamp status.
