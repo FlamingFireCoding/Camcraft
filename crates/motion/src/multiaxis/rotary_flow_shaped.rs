@@ -95,7 +95,7 @@ pub fn rotary_flow_shaped(
     Ok(out)
 }
 
-/// How much higher the clearance and retract cylinders stand for `cut`
+/// How much higher the cylinders the cutter links on stand for `cut`
 /// where flat faces pose it (`flats`). Off the radial, the rim of its
 /// bottom comes nearer the axis than a ball on the same cylinder: by
 /// (sqrt 2 - 1)(radius - corner) at most, for any pose square to the
@@ -116,8 +116,8 @@ pub(super) fn raised<'a>(p: &RotaryFlowParams<'a>, lift: f64) -> RotaryFlowParam
 pub(super) fn lift_note(lift: f64) -> Option<String> {
     (lift > 0.0).then(|| {
         format!(
-            "{KIND}: the clearance and retract cylinders stand {lift:.3} mm higher - over a flat face the rim \
-             of the cutter's bottom reaches that much nearer the axis than a ball"
+            "{KIND}: over a flat face the rim of the cutter's bottom reaches nearer the axis than a ball, \
+             so the cylinder it links on stands {lift:.3} mm higher"
         )
     })
 }
