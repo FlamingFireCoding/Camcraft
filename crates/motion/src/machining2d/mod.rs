@@ -275,7 +275,7 @@ mod thread_exit_tests;
 mod thread_feed_tests;
 
 pub use arcs::{fit_arcs, fit_arcs_sided, Seg, ARC_FIT_TOL};
-pub(crate) use arc_side::area_left;
+pub(crate) use {arc_side::area_left, arcs::fit_arcs_ends};
 pub use blend::MIN_BLEND_RADIUS;
 pub use bore::{bore, bore_carried, bore_started, bore_started_ranges, BoreHole, BoreParams};
 pub use bore_helix::{
