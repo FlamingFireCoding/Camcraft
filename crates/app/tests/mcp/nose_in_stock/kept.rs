@@ -3,6 +3,8 @@
 //!
 //! Provenance: our own shapes.
 
+use camcraft_app::operation::nose_in_stock_memo::reads;
+
 use super::each_copy::folder_of;
 use super::folders::{folder, plate};
 use super::*;
@@ -53,8 +55,7 @@ fn a_path_that_is_made_again_is_read() {
     assert_eq!(deep(&mut job), None);
 }
 
-/// `C2` takes over the stock of the setup before, with the channel in it, or its setup states a whole block. That one is named: the
-/// program cut the same block before.
+/// The stock that a setup takes over or states is in the key: each switch makes one new read, of `C2`, and no switch makes none.
 #[test]
 fn an_other_source_of_the_stock_is_read() {
     let mut job = plate("kept_setup");
@@ -62,9 +63,12 @@ fn an_other_source_of_the_stock_is_read() {
     job.slot("LONG", "C1", 0.0, 92.0, [100.0, 10.0]);
     job.c.ok("add_setup", json!({ "name": "S2", "datum_from": "S1" }));
     job.slot("T10", "C2", 0.0, 11.0, [10.0, 8.0]);
-    for (source, named) in [("from_previous", false), ("own", true), ("from_previous", false)] {
+    for source in ["from_previous", "own"] {
         job.c.ok("set_setup_stock_source", json!({ "setup": "S2", "source": source }));
-        let (found, line) = job.verify();
-        assert!(found.is_empty() && line.contains(LINE) == named, "{source}: {found:?} {line}");
+        for new in [1, 0] {
+            let before = reads();
+            assert_eq!(deep(&mut job), None, "{source}");
+            assert_eq!(reads() - before, new, "{source}");
+        }
     }
 }
