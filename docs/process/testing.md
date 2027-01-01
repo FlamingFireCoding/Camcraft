@@ -74,7 +74,7 @@ tests are in `crates/ui/tests/`; they start the real app through
 
   | Class | The change | Before the merge |
   |---|---|---|
-  | `SMALL` | only look, words, icons, translations or docs (the closed list below) | the quick gate and the counted review. No **Wide run** |
+  | `SMALL` | only look, words, icons, translations or docs (the closed list below) | the quick gate, the **SMALL steps** and the counted review. No **Wide run** |
   | `NORMAL` | all other work | as now: the quick gate, the review, and the **Wide run** of the train or of the PR |
   | `SAFETY` | the **Safety floor**, and each `P1` | as `NORMAL`, with the evidence of the safety floor level (**Review tier**) |
 
@@ -93,23 +93,33 @@ tests are in `crates/ui/tests/`; they start the real app through
     1. Each changed line is one of these:
        - text in a Markdown file below `docs/` (not `docs/process/`) or
          `site/`, when no test and no code reads that file. Search the file
-         name in `crates/` and `xtask/` to see this. A template, a script
-         and a configuration file are not text;
+         name in `crates/`, `xtask/` and `site/tests/` to see this, and look
+         for tests that read its whole folder. A template, a script and a
+         configuration file are not text;
        - a translation in a catalogue file, not the code of `crates/i18n`;
-       - a picture or an icon that is not a golden picture of a test;
+       - a picture or an icon that no test compares;
        - in `crates/ui/src` or `crates/ui-kit/src`: a colour, a space, an
          icon or a word that the page shows, and the golden picture that
-         follows from it.
+         the run of its test wrote. The reviewer runs that test.
     2. No other line of Rust changes: no condition, no number with a
        meaning, no field, no parser, no call, no test.
     3. It changes no value, default, unit or limit that the program reads,
        shows or sends.
-    4. It changes no word of a warning, a refusal or a confirmation, in no
-       language.
+    4. It changes no word of a warning, a refusal or a confirmation, and no
+       word that names a side, a direction, a mode or a unit (Inside and
+       Outside, Climb and Conventional), in no language. It changes no
+       status text that code compares. It changes no colour or icon that
+       stands for a warning, a refusal, an error, a plunge, a rapid or rest
+       material.
     5. It is not a safety PR (**A safety PR is read from the diff**), not
        breaking, not a process PR, and it has no `P1` issue.
 
     In doubt, the PR is `NORMAL`.
+  - **SMALL steps.** The quick plan of a small change can be empty. So a
+    `SMALL` PR also runs the lib tests of `camcraft-ui`, of the crates in
+    `crates/ui-kit` and `crates/i18n`, and the site tests, on its final
+    head. A step that says `SKIP` is not a pass. A train with only `SMALL`
+    riders runs the same steps one time on its head.
   - The quick gate prints each group that it leaves. The author names these
     groups in the PR body, so that a red run on `main` has a first place to
     look.

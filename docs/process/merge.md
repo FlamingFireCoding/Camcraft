@@ -399,7 +399,8 @@ skill and this layer disagree, this layer is correct.
   merge one by one, as **Merge batches are small** and **Refresh only at
   merge time** say.
   - One **Wide run** is made on the head of each train, before the merge.
-    A train whose riders are all `SMALL` needs none (**Test class**).
+    A train whose riders are all `SMALL` gets the **SMALL steps** on its
+    head in place of it (**Test class**).
     No other suite runs on a train: each rider has its counted review, and
     the post-merge run tests the train on `main`.
   - A train gives a rider no right. Each rule of "Merge law" stays for each
@@ -503,7 +504,7 @@ skill and this layer disagree, this layer is correct.
      review" gives one. Each step runs one time, on the train head. The
      named mutation stays in the review of each rider.
   5. The record of the **Wide run** on the train head, green (for a train
-     with only `SMALL` riders: the `Tests:` row of each rider's review). The agent
+     with only `SMALL` riders: of the **SMALL steps** on the train head). The agent
      reads it and does not run it again.
   - The check runs no other test. "Not run" is never a pass for a row.
   - A finding against a rider is a change request on that PR (**An open

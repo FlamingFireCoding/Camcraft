@@ -464,7 +464,7 @@ gh pr view <N> --json state,closingIssuesReferences
 ```
 
 - One suite run is made on a train: `cargo xtask gate quick --wide --base
-  origin/main` on its head, before the merge (AGENTS.md **Wide run**; not for a train with only `SMALL` riders, **Test class**). Do
+  origin/main` on its head, before the merge (AGENTS.md **Wide run**; a train with only `SMALL` riders gets the **SMALL steps** in its place, **Test class**). Do
   not start a different gate for it. A safety train also gets the rows of
   AGENTS.md **Train check**, row 4.
 - The train body has one `BREAKING CHANGE:` line for each breaking rider
