@@ -56,7 +56,7 @@ pub(super) fn closed_shells(facets: &[Triangle]) -> bool {
 
 /// The number of edge-connected shells of `facets`, `None` unless each one
 /// is closed, oriented and outward.
-pub(super) fn outward_shells(facets: &[Triangle]) -> Option<usize> {
+fn outward_shells(facets: &[Triangle]) -> Option<usize> {
     if facets.is_empty() {
         return None;
     }

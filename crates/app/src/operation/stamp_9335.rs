@@ -9,8 +9,6 @@
 //! #9421: the law now also finds a thin core in the metal that only the round has. The
 //! same operations can hold such a rapid, so the word of the salt is a new one, and a
 //! cache made with the word of #9335 reads Stale once too.
-//! #9658: a rapid straight down is now read in that metal too, and a leaning one stands
-//! on what a round end left there, so the word is a new one again.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #8825
 //! pattern); no vendor material.
 
@@ -56,7 +54,7 @@ pub(in crate::operation) fn write(world: &World, setup: Option<&str>, src: &SrcR
 }
 
 /// The word of the salt.
-const WORD: &[u8] = b"rapid-round-bar-9658";
+const WORD: &[u8] = b"rapid-round-bar-9421";
 
 #[cfg(test)]
 thread_local! {
@@ -100,9 +98,9 @@ mod tests {
             BAR_WORD.with(|c| c.set(WORD));
             s
         };
-        // A document from before #9335, one from before #9421, and one from before #9658.
-        let moved = [&b""[..], &b"rapid-round-bar-9335"[..], &b"rapid-round-bar-9421"[..]].map(|old| stamp(old) != stamp(WORD));
-        assert!(moved.iter().all(|m| *m == moved[0]), "they are stale for the same operations");
+        // A document from before #9335, and one from before #9421.
+        let moved = [&b""[..], &b"rapid-round-bar-9335"[..]].map(|old| stamp(old) != stamp(WORD));
+        assert_eq!(moved[0], moved[1], "the two are stale for the same operations");
         moved[0]
     }
 

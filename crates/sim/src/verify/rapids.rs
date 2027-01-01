@@ -8,7 +8,7 @@
 //! whose centre an earlier cut cleared can still land its far side on
 //! uncut stock. Each sample is judged at the height the tool's own
 //! tip stands at its radius - the tip plane plus the ball's, bull
-//! corner's or point's rise there ([`super::Cutter::lift_at`]), so a ball
+//! corner's or point's rise there ([`Cutter::lift_at`]), so a ball
 //! diving beside a wall whose rim is lifted clear of it is air (the
 //! judged cutter: square when the context names no tip, which can
 //! only over-report).
@@ -48,9 +48,10 @@
 //! thinned to fit - it fails closed and is convicted, a refusal with a
 //! name rather than a silent pass.
 //!
-//! Refined (#9318, #9658): a rapid that this march passes, sideways or straight
-//! down, is read once more by [`super::rapids_capsule`], which finds a core thinner
-//! than a ring spacing.
+//! Refined (#9318): a rapid that this march passes is read once more by
+//! [`super::rapids_capsule`], which finds a core thinner than a ring spacing.
+//! Then [`super::peak`] asks for the metal that a round end left beside its tip (#9658):
+//! the reads here take each cut as flat. It adds findings and takes none away.
 //!
 //! A round stock (#9289): its mesh stands inside the true circle at the
 //! middle of each side, so a sample there is in stock too
@@ -64,31 +65,13 @@
 //! the reading above. It gets the same samples, toward its axis, and a station
 //! at each of its ends.
 //!
-//! A cut leaves the stock as its cutter stood there (#9658), so a round end that
-//! goes back through its own slot stands on the stock at each sample, and under it
-//! at the lift of the ring before. Where a cut lowered the column of a sample, the
-//! reading above is thus read again, at points of the band that each have their own
-//! lift: the sample, the middle of the band, and the first point of the stock when
-//! the band begins off it. These points alone prove no band clear: a wall that an
-//! earlier level left can stand between two of them. So a finding is taken back only
-//! where a second read has no such gap. Over the outline of the stock and past it
-//! that is the capsule read behind the march, which a rapid straight down gets too,
-//! up to the true top of the raw stock ([`Rest::raw_top`]). It does not see the metal
-//! between a round stock and its mesh, so there [`BAND`] points of the band are read.
-//! A column that no cut lowered, a cutter with no lift in the band, a rapid that
-//! leans and one near the cut of a tool that leans keep the reading above.
-//!
-//! The column reads the cut of a tool that leaned as an upright one. On the side away from
-//! the lean that is too low, and the one flat top of the context covers a part of that error.
-//! So near a cut whose shape is not known a rapid keeps that top ([`Ground::OneTop`]), unless it
-//! leans itself: then law (d7) reads the whole tool against the solid.
-//!
 //! The outline is joined from slices, and the widest line of a stock that leans
 //! or lies can be between two of them (#9360). Where the outline has no stock,
 //! a sample is read against the metal of the facets ([`super::sliced_stock`]).
-use super::cut_read::LEVEL;
 use super::laws::xy;
 use super::midpose;
+use super::peak::Peaks;
+use super::probe::Cutter;
 use super::rapids_capsule::{Ground, uncut_in_capsule};
 use super::rapids_posed::{self, PartIndex};
 use super::rapids_posed_bar;
@@ -101,7 +84,6 @@ use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::Point2;
-use std::cell::OnceCell;
 
 /// (d) Rapids: lateral travel inside stock - under the clearance plane
 /// or at it (issue #2121: the plane itself may be set inside the stock,
@@ -135,6 +117,7 @@ pub(super) fn rapids_in_stock(
     path: &Toolpath,
     cx: &VerifyContext,
     rest: &Rest,
+    cutter: &Cutter,
     warns: &mut Vec<Warning>,
 ) {
     if cx.mode == Mode::Radial {
@@ -142,7 +125,6 @@ pub(super) fn rapids_in_stock(
         return;
     }
     if !matches!(cx.mode, Mode::Revolve | Mode::Rotary) {
-        let cutter = rest.cutter();
         let poses = midpose::poses(path);
         let mut part = PartIndex::new();
         let round = RoundStock::of(cx);
@@ -154,6 +136,8 @@ pub(super) fn rapids_in_stock(
         };
         let stock_top = bar.map_or(cx.stock_top_z, |b| b.top().max(cx.stock_top_z));
         let sliced = SlicedStock::of(cx);
+        // #9658: what a round end leaves beside its tip. It only adds a finding, where the reads here have none.
+        let peaks = Peaks::of(path, &poses, rest, cutter);
         // #9360: for a point past the outline, metal between the tip at `tip` and `below`, less the cuts before move `i`.
         let past = |q: Point2, i: usize, tip: f64, below: f64| {
             sliced.as_ref().is_some_and(|s| s.metal(q, tip, rest.surface_before(q, i).min(below)))
@@ -163,59 +147,13 @@ pub(super) fn rapids_in_stock(
                 continue;
             }
             let (a, b) = (xy(&m.from), xy(&m.to));
-            let pose = poses.get(i).copied().unwrap_or((m.axis, m.axis));
-            let leans = rapids_posed::leaning(pose);
-            // Whether the shape of each cut near the rapid is known.
-            let shapes = OnceCell::new();
-            let shapes = || {
-                *shapes.get_or_init(|| {
-                    let near = rest.near_capsule(a, b, cx.tool.radius);
-                    near.iter().filter_map(|&k| rest.cut().get(k)).all(|c| c.sure || c.move_idx >= i)
-                })
-            };
-            // The second reading of a sample is for an upright rapid over such cuts.
-            let known = || !leans && shapes();
-            // The raw stock over a point: its true top only where each cut near the rapid is known.
-            let stays = rapids_posed::leaning((pose.0, pose.0)) && rapids_posed::leaning((pose.1, pose.1));
-            let true_top = || stays || shapes();
-            let raw_top = |q: Point2| if true_top() { rest.raw_top(q) } else { cx.stock_top_z };
-            let ground = || if true_top() { Ground::Outline } else { Ground::OneTop };
             let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let pose = poses.get(i).copied().unwrap_or((m.axis, m.axis));
             // #904: the footprint gives a coarse model's excess back.
             let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
             let samples = |c: Point2| {
                 let on_bar = bar.into_iter().flat_map(move |b: RoundBar| b.toward(c, d));
                 footprint(c, d).chain(round.into_iter().flat_map(move |r| r.toward(c, d))).chain(on_bar)
-            };
-            // Metal at `q` over the tip height `tip` and under `below`, less the cuts before this move.
-            let meets = |q: Point2, tip: f64, below: f64, tol: f64| {
-                let read = if in_stock(q) { tip < rest.surface_under(q, i, raw_top(q)) - tol } else { past(q, i, tip, below) };
-                read || in_bar(q, tip, i)
-            };
-            // The sample `q` about `c`, with the radius `rho` that its lift is read at (module doc).
-            let hit = |c: Point2, (q, rho): (Point2, f64), z: f64, below: f64, tol: f64| {
-                if !meets(q, z + cutter.lift_at(rho), below, tol) {
-                    return false;
-                }
-                let own = (q.x - c.x).hypot(q.y - c.y).min(d);
-                let top = bar.and_then(|b| b.top_at(q)).unwrap_or_else(|| raw_top(q));
-                if cutter.lift_at(own) <= cutter.lift_at(rho) || rest.surface_under(q, i, top) >= top || !known() {
-                    return true;
-                }
-                let at = |r: f64| Point2::new(c.x + (q.x - c.x) * (r / own), c.y + (q.y - c.y) * (r / own));
-                let in_it = |r: f64| meets(at(r), z + cutter.lift_at(r) + LEVEL, below, tol);
-                let stock = |r: f64| in_stock(at(r)) || bar.is_some_and(|b| b.top_at(at(r)).is_some());
-                let first = || {
-                    // An uncut wall there is hit, one that a pass of this cutter took is not.
-                    let (mut air, mut wall) = (rho, own);
-                    for _ in 0..WALL_STEPS {
-                        let mid = 0.5 * (air + wall);
-                        if stock(mid) { wall = mid } else { air = mid }
-                    }
-                    in_it(wall)
-                };
-                let steps = if bar.is_some() || round.is_some() { BAND } else { 2 };
-                (1..=steps).any(|k| in_it(rho + (own - rho) * k as f64 / steps as f64)) || (stock(own) && !stock(rho) && first())
             };
             if dx * dx + dy * dy <= cx.z_tol * cx.z_tol {
                 // Issue #96: do not judge an upward retract by a stock
@@ -226,17 +164,19 @@ pub(super) fn rapids_in_stock(
                 // rapid in stock. A peck's re-entry stays above its
                 // own earlier plunge, so it is acquitted by the cuts.
                 let down = m.to.z < m.from.z - cx.z_tol;
-                // #9658: the samples have gaps, so the disc is read as a sideways rapid is,
-                // with the tolerance in Z of the samples. That read is of an upright tool.
-                let bad = down
-                    && (samples(a).any(|s| hit(a, s, m.to.z, m.from.z, cx.z_tol))
-                        || (!leans && uncut_in_capsule(rest, cutter, ground(), (a, a), m.to.z + cx.z_tol, d, i))
-                        || (!leans && bar.is_some_and(|round| uncut_in_capsule(rest, cutter, Ground::Bar(round), (a, a), m.to.z + cx.z_tol, d, i)))
+                let under = |(q, rho): (Point2, f64)| {
+                    let tip = m.to.z + cutter.lift_at(rho);
+                    let read = if in_stock(q) { tip < rest.surface_before(q, i) - cx.z_tol } else { past(q, i, tip, m.from.z) };
+                    read || in_bar(q, tip, i)
+                };
+                let hit = down
+                    && (samples(a).any(under)
                         || (!crate::stop::cut_short()
                             && sliced
                                 .as_ref()
-                                .is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, a, (m.to.z, m.from.z, d), i))));
-                if bad {
+                                .is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, a, (m.to.z, m.from.z, d), i)))
+                        || peaks.as_ref().is_some_and(|p| p.hit(m, i, pose, d)));
+                if hit {
                     warns.push(Warning::RapidInStock { at: i });
                 }
                 if rest.law_failed() || crate::stop::cut_short() {
@@ -265,25 +205,30 @@ pub(super) fn rapids_in_stock(
                 && stations(a, b, d).is_none_or(|it| {
                     let ends = bar.into_iter().flat_map(|r| r.ends_on(a, b));
                     it.chain(round.map(|r| r.nearest_on(a, b))).chain(ends).any(|c| {
-                        samples(c).any(|s| hit(c, s, low, f64::INFINITY, 0.0))
+                        samples(c).any(|(q, rho)| {
+                            let tip = low + cutter.lift_at(rho);
+                            let read = if in_stock(q) { tip < rest.surface_before(q, i) } else { past(q, i, tip, f64::INFINITY) };
+                            read || in_bar(q, tip, i)
+                        })
                     })
                 });
             let bad = marched
-                || (!above && uncut_in_capsule(rest, cutter, ground(), (a, b), low, d, i))
+                || (!above && uncut_in_capsule(rest, cutter, Ground::Outline, (a, b), low, d, i))
                 // #9421: the metal of a lying bar over its mesh and beside the outline.
                 || (!above && bar.is_some_and(|round| uncut_in_capsule(rest, cutter, Ground::Bar(round), (a, b), low + cx.z_tol, d, i)))
                 || (!above
                     && !crate::stop::cut_short()
                     && sliced.as_ref().is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, b, (low, f64::INFINITY, d), i)))
-                || (!crate::stop::cut_short() && rest.hidden_along(a, b, low, d, i));
+                || (!crate::stop::cut_short() && rest.hidden_along(a, b, low, d, i))
+                || (!crate::stop::cut_short() && peaks.as_ref().is_some_and(|p| p.hit(m, i, pose, d)));
             if rest.law_failed() || crate::stop::cut_short() {
                 return; // #9318: a read that the job's stop ended is no verdict
             }
             if !bad {
                 continue;
             }
-            let cleared = leans
-                && !rapids_posed::in_rest(m, i, (path, &poses), cx, rest, cutter, &mut part)
+            let cleared = rapids_posed::leaning(pose)
+                && !rapids_posed::in_rest(m, i, pose, cx, rest, cutter, &mut part)
                 // #9421: that reading knows the mesh of the bar only.
                 && !bar.is_some_and(|round| {
                     let pieces = rapids_posed::pieces(m, pose, cutter, cx.gouge_tol);
@@ -300,12 +245,6 @@ pub(super) fn rapids_in_stock(
     }
 }
 
-/// The points of a band that are read again on a round: the outline has not all of its metal.
-const BAND: usize = 32;
-
-/// The halvings that find the first point of the stock between two rings.
-const WALL_STEPS: usize = 24;
-
 /// Rim samples of the footprint disc (#106) - [`super::rapids_radial`]'s count.
 const RIM: usize = 16;
 
@@ -321,20 +260,15 @@ pub(super) const RINGS: usize = 8;
 /// had before #106. Shared with law (d3) (#3679's plunge depth law
 /// reads the same disc).
 pub(super) fn footprint(c: Point2, d: f64) -> impl Iterator<Item = (Point2, f64)> {
-    footprint_bands(c, d).map(|(q, _, inner)| (q, inner))
-}
-
-/// The points of [`footprint`], each with its own radius and that of the ring inward.
-pub(super) fn footprint_bands(c: Point2, d: f64) -> impl Iterator<Item = (Point2, f64, f64)> {
     let d = if d.is_finite() && d > 0.0 { d } else { 0.0 };
     let rings = if d > 0.0 { RINGS } else { 0 };
-    std::iter::once((c, 0.0, 0.0)).chain((1..=rings).flat_map(move |k| {
+    std::iter::once((c, 0.0)).chain((1..=rings).flat_map(move |k| {
         let rad = d * k as f64 / RINGS as f64;
         let inner = d * (k - 1) as f64 / RINGS as f64;
         let n = (RIM * k).div_ceil(RINGS).max(1);
         (0..n).map(move |j| {
             let t = std::f64::consts::TAU * j as f64 / n as f64;
-            (Point2::new(c.x + rad * t.cos(), c.y + rad * t.sin()), rad, inner)
+            (Point2::new(c.x + rad * t.cos(), c.y + rad * t.sin()), inner)
         })
     }))
 }

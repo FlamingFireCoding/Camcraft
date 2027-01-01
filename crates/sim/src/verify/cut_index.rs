@@ -13,156 +13,10 @@
 //! order every reader of [`super::rest::Rest`] relies on.
 
 use super::laws::dist2_seg;
+use super::rest::Cut;
 
-use crate::cl::Move;
 use crate::geo2d::Point2;
 
-/// A column's cut-order staircase (M13.7): `(move index, height)` steps,
-/// index ascending and height strictly descending - the column's surface
-/// once every chord of a move index below `upto` has cut is the last
-/// step whose index is below `upto`, capped at the stock top.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Steps {
-    pub(super) steps: Vec<(usize, f64)>,
-    pub(super) top: f64,
-}
-
-impl Steps {
-    /// The column surface before move `upto` - exactly what
-    /// [`super::rest::Rest::surface_before`] answers for the same column.
-    pub(super) fn before(&self, upto: usize) -> f64 {
-        let k = self.steps.partition_point(|s| s.0 < upto);
-        let z = match k.checked_sub(1).and_then(|j| self.steps.get(j)) {
-            Some(s) => s.1,
-            None => f64::INFINITY,
-        };
-        z.min(self.top)
-    }
-}
-
-/// A cutting chord: its XY ends, tip heights at those ends, and move index.
-/// `sure` says that the height of the cutter over a point of a slope is known: the
-/// tool stands upright and its tip is stated. Where it is not, the cut leaves
-/// nothing lower than its higher end, as each slope was read before #9658.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Cut {
-    pub(super) a: Point2,
-    pub(super) b: Point2,
-    pub(super) za: f64,
-    pub(super) zb: f64,
-    pub(super) move_idx: usize,
-    pub(super) sure: bool,
-}
-
-impl Cut {
-    pub(super) fn flat(a: Point2, b: Point2, z: f64, move_idx: usize) -> Self {
-        Self { a, b, za: z, zb: z, move_idx, sure: true }
-    }
-
-    pub(super) fn sloped(a: Point2, b: Point2, za: f64, zb: f64, move_idx: usize) -> Self {
-        Self { a, b, za, zb, move_idx, sure: true }
-    }
-
-    pub(super) fn z_min(&self) -> f64 {
-        self.za.min(self.zb)
-    }
-
-    pub(super) fn z_max(&self) -> f64 {
-        self.za.max(self.zb)
-    }
-
-    /// Tip height at the closest point of `a -> b` to `q`.
-    pub(super) fn z_at(&self, q: Point2) -> f64 {
-        if self.za == self.zb {
-            return self.za;
-        }
-        let (abx, aby) = (self.b.x - self.a.x, self.b.y - self.a.y);
-        let len2 = abx * abx + aby * aby;
-        if len2 <= 0.0 {
-            return self.z_max();
-        }
-        let t = (((q.x - self.a.x) * abx + (q.y - self.a.y) * aby) / len2).clamp(0.0, 1.0);
-        self.za + t * (self.zb - self.za)
-    }
-
-    /// The height that the cut leaves with its tip at `z` and its cutter `lift` over the tip.
-    pub(super) fn leaves(&self, z: f64, lift: f64) -> f64 {
-        if self.sure { z + lift } else { (z + lift).max(self.z_max()) }
-    }
-
-    /// The bounds of `z_at(q)` for every `q` within `hd` of `p`, the lower one first.
-    pub(super) fn z_within(&self, p: Point2, hd: f64) -> (f64, f64) {
-        if self.za == self.zb {
-            return (self.za, self.za);
-        }
-        let (abx, aby) = (self.b.x - self.a.x, self.b.y - self.a.y);
-        let len2 = abx * abx + aby * aby;
-        if len2 <= 0.0 {
-            return (self.z_max(), self.z_max());
-        }
-        if !hd.is_finite() {
-            return (self.z_min(), self.z_max());
-        }
-        let tp = ((p.x - self.a.x) * abx + (p.y - self.a.y) * aby) / len2;
-        let dt = hd.max(0.0) / len2.sqrt();
-        let z0 = self.za + (tp - dt).clamp(0.0, 1.0) * (self.zb - self.za);
-        let z1 = self.za + (tp + dt).clamp(0.0, 1.0) * (self.zb - self.za);
-        (z0.min(z1), z0.max(z1))
-    }
-
-    /// The lowest that the cutter came to `q` on this slope, with the radius `r` and with
-    /// the cut `wider` at each height ([`super::cut_read::CutRead::wider`]); never over `near`,
-    /// the height at the place next to `q`. Each place of the tool within `r` of `q` took the
-    /// stock there down to its own height. So each place that is tried gives a true bound,
-    /// and the search needs no proof. It is for a point: it is no bound for a square.
-    pub(super) fn lowest_at(&self, q: Point2, r: f64, wider: f64, cutter: &super::probe::Lift, near: f64) -> f64 {
-        let (dx, dy, dz) = (self.b.x - self.a.x, self.b.y - self.a.y, self.zb - self.za);
-        let len2 = dx * dx + dy * dy;
-        if !self.sure || dz == 0.0 || !(dz.is_finite() && len2.is_finite() && len2 > 0.0) {
-            return near;
-        }
-        let far = |t: f64| (self.a.x + dx * t - q.x).hypot(self.a.y + dy * t - q.y);
-        let mid = ((q.x - self.a.x) * dx + (q.y - self.a.y) * dy) / len2;
-        let half = ((r * r - far(mid).powi(2)).max(0.0) / len2).sqrt();
-        let (mut lo, mut hi) = ((mid - half).max(0.0), (mid + half).min(1.0));
-        let deepest = self.za + dz * if dz < 0.0 { hi } else { lo };
-        if lo > hi || deepest.partial_cmp(&near) != Some(std::cmp::Ordering::Less) {
-            return near;
-        }
-        let z = |t: f64| self.za + dz * t + cutter.lift_at((far(t) - wider).max(0.0).min(r));
-        for _ in 0..LOWEST_STEPS {
-            let (u, v) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
-            if z(u) <= z(v) { hi = v } else { lo = u }
-        }
-        near.min(z(lo)).min(z(hi))
-    }
-
-    /// Whether the cut leaves the stock at `q`, `rho` from its centre line, over `under` for
-    /// certain. The lift never falls toward the rim, so no place of the cutter within `r` of `q`
-    /// is lower there than the lowest tip in reach with the lift at `rho`.
-    pub(super) fn over(&self, q: Point2, r: f64, rho: f64, cutter: &super::probe::Lift, under: f64) -> bool {
-        self.z_within(q, r).0 + cutter.lift_at(rho) > under + 1e-6
-    }
-
-    /// How high this chord leaves the stock at `q`, when `q` is within `r` of it. A height
-    /// that is over `under` for certain decides nothing for the caller and is not worked out.
-    pub(super) fn left_at(&self, q: Point2, r: f64, cutter: &super::probe::Lift, under: f64) -> Option<f64> {
-        let r2 = (r + 1e-9) * (r + 1e-9);
-        let d2 = dist2_seg(q, self.a, self.b);
-        if d2 > r2 {
-            return None;
-        }
-        let rho = d2.sqrt().min(r);
-        if self.over(q, r, rho, cutter, under) {
-            return Some(f64::INFINITY);
-        }
-        let near = self.leaves(self.z_at(q), cutter.lift_at(rho));
-        Some(self.lowest_at(q, r, 0.0, cutter, near))
-    }
-}
-
-/// The steps of [`Cut::lowest_at`]: the last one is under a ten-thousandth of the way in reach.
-const LOWEST_STEPS: usize = 24;
 /// Cells per axis at most.
 const MAX_SIDE: f64 = 512.0;
 /// A chord whose box covers more cells than this is filed as wide.
@@ -186,13 +40,13 @@ impl CutIndex {
     pub(super) fn new(cut: &[Cut], r: f64) -> Self {
         let r = if r.is_finite() { r.max(0.0) } else { 0.0 };
         let pad = r + 1e-6;
-        let fin = |c: &Cut| c.a.x.is_finite() && c.a.y.is_finite() && c.b.x.is_finite() && c.b.y.is_finite();
+        let fin = |c: &Cut| c.0.x.is_finite() && c.0.y.is_finite() && c.1.x.is_finite() && c.1.y.is_finite();
         let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
         for c in cut.iter().filter(|c| fin(c)) {
-            x0 = x0.min(c.a.x.min(c.b.x) - pad);
-            y0 = y0.min(c.a.y.min(c.b.y) - pad);
-            x1 = x1.max(c.a.x.max(c.b.x) + pad);
-            y1 = y1.max(c.a.y.max(c.b.y) + pad);
+            x0 = x0.min(c.0.x.min(c.1.x) - pad);
+            y0 = y0.min(c.0.y.min(c.1.y) - pad);
+            x1 = x1.max(c.0.x.max(c.1.x) + pad);
+            y1 = y1.max(c.0.y.max(c.1.y) + pad);
         }
         let mut idx = Self { x0, y0, cell: 1.0, nx: 0, ny: 0, cells: Vec::new(), wide: Vec::new() };
         if !(x1 >= x0 && y1 >= y0 && (x1 - x0).is_finite() && (y1 - y0).is_finite()) {
@@ -211,8 +65,8 @@ impl CutIndex {
         let reach = pad + cell * std::f64::consts::FRAC_1_SQRT_2;
         let reach2 = reach * reach;
         for (k, c) in cut.iter().enumerate().filter(|(_, c)| fin(c)) {
-            let (ix0, iy0) = idx.cell_of(c.a.x.min(c.b.x) - pad, c.a.y.min(c.b.y) - pad);
-            let (ix1, iy1) = idx.cell_of(c.a.x.max(c.b.x) + pad, c.a.y.max(c.b.y) + pad);
+            let (ix0, iy0) = idx.cell_of(c.0.x.min(c.1.x) - pad, c.0.y.min(c.1.y) - pad);
+            let (ix1, iy1) = idx.cell_of(c.0.x.max(c.1.x) + pad, c.0.y.max(c.1.y) + pad);
             let count = (ix1 - ix0 + 1).saturating_mul(iy1 - iy0 + 1);
             if count > WIDE {
                 idx.wide.push(k);
@@ -221,7 +75,7 @@ impl CutIndex {
             for iy in iy0..=iy1 {
                 for ix in ix0..=ix1 {
                     let centre = Point2::new(x0 + (ix as f64 + 0.5) * cell, y0 + (iy as f64 + 0.5) * cell);
-                    if dist2_seg(centre, c.a, c.b) <= reach2
+                    if dist2_seg(centre, c.0, c.1) <= reach2
                         && let Some(list) = idx.cells.get_mut(iy * nx + ix)
                     {
                         list.push(k);
@@ -325,29 +179,4 @@ impl CutIndex {
         out.dedup();
         out
     }
-}
-
-/// The cuts one cutting move `m` (move index `i`) proves. A flat move
-/// cleared each column its disc swept down to its Z. A sloped straight
-/// move linearly interpolates its tip height between endpoints; a sloped
-/// arc claims its shallower Z over its chords and its deeper end point at
-/// that end's Z (#4695). Non-finite Z keeps the old end-Z reading, which
-/// `CutIndex` and the laws already fail closed on.
-pub(super) fn move_cuts(m: &Move, chord_tol: f64, i: usize) -> Vec<Cut> {
-    let (z0, z1) = (m.from.z, m.to.z);
-    let sloped = z0.is_finite() && z1.is_finite() && z0 != z1;
-    if sloped && m.arc.is_none() {
-        let (a, b) = (Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y));
-        let deep = if z1 < z0 { m.to } else { m.from };
-        let p = Point2::new(deep.x, deep.y);
-        return vec![Cut::sloped(a, b, z0, z1, i), Cut::flat(p, p, deep.z, i)];
-    }
-    let span = if sloped { z0.max(z1) } else { z1 };
-    let mut cuts: Vec<Cut> = m.chords(chord_tol).into_iter().map(|(a, b)| Cut::flat(a, b, span, i)).collect();
-    if sloped {
-        let deep = if z1 < z0 { m.to } else { m.from };
-        let p = Point2::new(deep.x, deep.y);
-        cuts.push(Cut::flat(p, p, deep.z, i));
-    }
-    cuts
 }

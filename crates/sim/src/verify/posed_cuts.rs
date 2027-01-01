@@ -77,7 +77,7 @@ impl PosedCuts {
         if out.atoms.is_empty() {
             return out;
         }
-        let mut at: Vec<usize> = rest.near_capsule(a, b, d + cutter.radius + cutter.flute_len).into_iter().filter_map(|k| rest.cut().get(k)).map(|c| c.move_idx).filter(|&i| i < upto).collect();
+        let mut at: Vec<usize> = rest.near_capsule(a, b, d + cutter.radius + cutter.flute_len).into_iter().filter_map(|k| rest.cut().get(k)).map(|c| c.3).filter(|&i| i < upto).collect();
         at.sort_unstable_by(|a, b| b.cmp(a));
         at.dedup();
         for i in at {

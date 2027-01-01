@@ -186,12 +186,9 @@ pub(super) fn inside(p: [f64; 3], t: [f64; 3], a: [f64; 3], ball: bool) -> f64 {
 }
 
 /// 180 random jobs: four slots with random leans, then one rapid, in each third job an upright
-/// one. The metal in the rapid is read point by point: for an upright rapid the metal alone that
-/// is over the end of the cutter of a cut, read as upright, because law (d) reads the other
-/// (#9658: that end is a ball here, not its tip plane). Each named rapid has metal in it, and each
-/// strike of a leaning rapid that is 0.4 mm deep is named. Law (d) has each column in which its
-/// stock stands over the cutter, so for an upright rapid the two laws are asked together: with
-/// 0.4 mm of any metal, one of them names it.
+/// one. The metal in the rapid is read point by point: for an upright rapid the metal over the
+/// tip of a cut alone, because law (d) reads the other. Each strike that is 0.4 mm deep is named,
+/// and each named rapid has metal in it.
 #[test]
 fn a_named_rapid_has_metal_in_it_and_a_deep_strike_is_named() {
     let mut seed = 0x1_0002u64;
@@ -199,7 +196,7 @@ fn a_named_rapid_has_metal_in_it_and_a_deep_strike_is_named() {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         lo + (hi - lo) * ((seed >> 11) as f64) / ((1u64 << 53) as f64)
     };
-    let (mut hits, mut clear, mut left_to_d) = ([0, 0], [0, 0], 0);
+    let (mut hits, mut clear) = ([0, 0], [0, 0]);
     for job in 0..180 {
         let ball = job % 2 == 0;
         let mut line = |kind: MoveKind, z: (f64, f64)| {
@@ -218,38 +215,23 @@ fn a_named_rapid_has_metal_in_it_and_a_deep_strike_is_named() {
         };
         let depth = |m: &Move, p: [f64; 3], n: i32| (0..=n).map(|k| inside(p, place(m, k, n), m.axis.expect("axis"), ball)).fold(f64::NEG_INFINITY, f64::max);
         // The metal at `p` in the rapid: how deep it is, negative with none.
-        // With `share`, of an upright rapid, only what law (d) does not read.
-        let metal = |p: [f64; 3], n: i32, share: bool| {
-            let end = |d: f64| if ball { 3.0 - (9.0 - d * d).max(0.0).sqrt() } else { 0.0 };
-            let over = |t: [f64; 3]| {
-                let d = (p[0] - t[0]).hypot(p[1] - t[1]);
-                (3.0 - d).min(p[2] - t[2] - end(d))
-            };
-            let disc = |m: &Move| (0..=n).map(|k| over(place(m, k, n))).fold(f64::NEG_INFINITY, f64::max);
+        let metal = |p: [f64; 3], n: i32| {
+            let disc = |m: &Move| (0..=n).map(|k| place(m, k, n)).map(|t| (3.0 - (p[0] - t[0]).hypot(p[1] - t[1])).min(p[2] - t[2])).fold(f64::NEG_INFINITY, f64::max);
             let mut here = depth(&moves[4], p, n).min(TOP - p[2]);
-            if upright && share && here > 0.0 {
+            if upright && here > 0.0 {
                 here = here.min(moves[..4].iter().map(disc).fold(f64::NEG_INFINITY, f64::max));
             }
             if here <= 0.0 { here } else { moves[..4].iter().map(|m| -depth(m, p, n)).fold(here, f64::min) }
         };
         // The deepest at the section `x`, from points `step` mm apart round `c`.
-        let deepest_of = |share: bool, x: f64, c: [f64; 2], half: i32, step: f64, n: i32| {
+        let deepest = |x: f64, c: [f64; 2], half: i32, step: f64, n: i32| {
             let at = |iy: i32, iz: i32| [x, c[0] + f64::from(iy) * step, c[1] + f64::from(iz) * step];
-            (-half..=half).flat_map(|iy| (-half..=half).map(move |iz| (iy, iz))).map(|(iy, iz)| (metal(at(iy, iz), n, share), at(iy, iz))).max_by(|a, b| a.0.total_cmp(&b.0)).expect("points")
+            (-half..=half).flat_map(|iy| (-half..=half).map(move |iz| (iy, iz))).map(|(iy, iz)| (metal(at(iy, iz), n), at(iy, iz))).max_by(|a, b| a.0.total_cmp(&b.0)).expect("points")
         };
-        let deepest = |x: f64, c: [f64; 2], half: i32, step: f64, n: i32| deepest_of(true, x, c, half, step, n);
         let mut worst = [-11.0, 0.0, 11.0].map(|x| deepest(x, [0.013, 46.07], 45, 0.3, 48).0).into_iter().fold(f64::NEG_INFINITY, f64::max);
         // The pose is modal: the tool turns far over the stock, so that each line holds its lean.
-        let turned: Vec<Move> = moves.iter().flat_map(|m| [go(MoveKind::Rapid, (0.0, 0.0, 300.0), (0.0, 0.0, 300.0), m.axis), *m]).collect();
-        let corner_r = if ball { 3.0 } else { 0.0 };
-        let named = !named(turned.clone(), corner_r).is_empty();
-        if upright && !named {
-            let all = [-11.0, 0.0, 11.0].map(|x| deepest_of(false, x, [0.013, 46.07], 45, 0.3, 48).0).into_iter().fold(f64::NEG_INFINITY, f64::max);
-            let t = tool(3.0);
-            let by_d = named_by_law_d(turned, &t, Some(Cutter { corner_r, ..Cutter::flat(&t) }));
-            assert!(all < 0.4 || !by_d.is_empty(), "job {job}: {all:.3} mm deep in metal, and no law names it");
-            left_to_d += usize::from(all >= 0.4);
-        }
+        let turned = moves.iter().flat_map(|m| [go(MoveKind::Rapid, (0.0, 0.0, 300.0), (0.0, 0.0, 300.0), m.axis), *m]).collect();
+        let named = !named(turned, if ball { 3.0 } else { 0.0 }).is_empty();
         if named && worst <= 0.0 {
             // A thin rest between two slots: look closer, along the whole rapid.
             // The round ends of the slots, past X 12, are read each 0.1 mm.
@@ -258,11 +240,11 @@ fn a_named_rapid_has_metal_in_it_and_a_deep_strike_is_named() {
                 worst = worst.max(deepest(x, [p[1], p[2]], 10, 0.02, 480).0);
             }
         }
-        assert!(named || upright || worst < 0.4, "job {job}: {worst:.3} mm deep in metal and not named");
+        assert!(named || worst < 0.4, "job {job}: {worst:.3} mm deep in metal and not named");
         assert!(!named || worst > 0.0, "job {job}: named, and the nearest metal is {:.3} mm away", -worst);
         if named { hits[usize::from(upright)] += 1 } else { clear[usize::from(upright)] += 1 }
     }
-    assert!(hits[0] > 40 && clear[0] > 20 && hits[1] > 15 && clear[1] > 3 && left_to_d > 3, "leaning and upright: {hits:?} named, {clear:?} clear, {left_to_d} left to law (d)");
+    assert!(hits[0] > 40 && clear[0] > 20 && hits[1] > 15 && clear[1] > 3, "leaning and upright: {hits:?} named, {clear:?} clear");
 }
 
 #[path = "rapid_stack_lean_round_tests.rs"]

@@ -223,11 +223,11 @@ fn gentle_20deg_face_under_118deg_drill_point_clears_quickly() {
     let a = Point2::new(-40.0, edge.y + 2.0);
     let b = Point2::new(40.0, edge.y + 2.0);
     assert!(
-        !stock.uncut_in_capsule(&rest, rest.cutter(), a, b, (edge.z - 0.5, f64::INFINITY, 9.99), 0),
+        !stock.uncut_in_capsule(&rest, &drill, a, b, (edge.z - 0.5, f64::INFINITY, 9.99), 0),
         "0.70 mm clear under 118-deg drill must not hit budget"
     );
     assert!(
-        stock.uncut_in_capsule(&rest, rest.cutter(), a, b, (edge.z - 2.0, f64::INFINITY, 9.99), 0),
+        stock.uncut_in_capsule(&rest, &drill, a, b, (edge.z - 2.0, f64::INFINITY, 9.99), 0),
         "2.0 mm under edge hits metal"
     );
 
@@ -309,7 +309,7 @@ fn unresolved_min_half_leaf_with_tetrahedron_tip_inside_capsule_is_caught() {
     let rest = crate::verify::rest::Rest::new(&path, &cx, 0.01, &[]);
     let stock = SlicedStock::of(&cx).expect("tetrahedron is not exact");
     assert!(
-        stock.uncut_in_capsule(&rest, rest.cutter(), Point2::new(0.0, 0.0), Point2::new(0.0, 0.0), (0.0, 100.0, 1.0), 0),
+        stock.uncut_in_capsule(&rest, &Cutter::flat(&tool), Point2::new(0.0, 0.0), Point2::new(0.0, 0.0), (0.0, 100.0, 1.0), 0),
         "direct helper catches tetrahedron tip inside r=1 capsule"
     );
     assert_eq!(
@@ -318,7 +318,3 @@ fn unresolved_min_half_leaf_with_tetrahedron_tip_inside_capsule_is_caught() {
         "verify catches tetrahedron tip on vertical rapid down"
     );
 }
-
-/// The same block with a ball and a bull nose (#9658).
-#[path = "sliced_stock_capsule_lift_tests.rs"]
-mod lift;

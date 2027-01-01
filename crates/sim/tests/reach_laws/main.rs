@@ -3,11 +3,8 @@
 //! module keeps its own provenance and Gate map.
 
 mod axis_door;
-mod beside_a_cut;
 mod edge_field;
-mod leaning_bar;
 mod edge_judge;
-mod leaning_chain;
 mod leaning_holder;
 mod cycle_cut;
 mod engrave_in_stock;
@@ -41,5 +38,4 @@ mod thin_stock;
 mod tilt_tolerance;
 mod vertical_rapid_part;
 mod vertical_rapids;
-mod upright_after_lean;
 mod wide_reach;

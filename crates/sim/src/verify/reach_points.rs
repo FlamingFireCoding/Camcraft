@@ -89,16 +89,12 @@ pub(super) fn reach_cut(m: &Move, i: usize, p: Point2, z: f64) -> (usize, Option
     if m.arc.is_some() || (p == Point2::new(m.to.x, m.to.y) && z == m.to.z) {
         (i + 1, None)
     } else {
-        let (a, b) = (Point2::new(m.from.x, m.from.y), p);
+        let span = m.from.z.max(z);
         (
             i,
             Some([
-                if m.from.z.is_finite() && z.is_finite() && m.from.z != z {
-                    Cut::sloped(a, b, m.from.z, z, i)
-                } else {
-                    Cut::flat(a, b, m.from.z.max(z), i)
-                },
-                Cut::flat(p, p, z, i),
+                (Point2::new(m.from.x, m.from.y), p, span, i),
+                (p, p, z, i),
             ]),
         )
     }

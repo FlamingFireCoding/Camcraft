@@ -107,56 +107,6 @@ fn a_rapid_in_its_own_channel_is_clear() {
     assert!(!run(vec![Move::new(MoveKind::Feed, a, b, Some(500.0)), rapid]), "in its own channel");
 }
 
-/// #9658: the same channel with a ball and a bull nose, deep in the bar and with the rim alone in
-/// it. A ball that comes 0.02 mm to the side of its channel or lower goes through metal.
-#[test]
-fn a_round_end_is_clear_in_its_own_channel_in_the_bar() {
-    use crate::verify::Cutter;
-    let empty = Region::default();
-    let bar = RoundBar::of(&mesh(50.0, 0.0, 90.0, 0.0)).expect("a bar");
-    let tool = tool(3.0);
-    for (name, corner_r) in [("ball", 3.0), ("bull nose", 1.0)] {
-        let cutter = Some(Cutter { corner_r, ..Cutter::flat(&tool) });
-        let cx = VerifyContext { region: &empty, stock: Some(&empty), tool: &tool, cutter, stock_top_z: 90.0, clearance_z: 120.0, gouge_tol: 0.01, z_tol: 1e-6, round_bar: Some(bar), ..VerifyContext::default() };
-        let held = |moves: Vec<Move>| verify(&Toolpath { moves, ..Toolpath::default() }, &cx).iter().any(|w| matches!(w, Warning::RapidInStock { .. }));
-        for y in [30.0, 49.4] {
-            let at = |x: f64, z: f64| Point3::new(x, y, z);
-            let cut = Move::new(MoveKind::Feed, at(-10.0, 35.0), at(140.0, 35.0), Some(500.0));
-            let back = |z: f64| Move::new(MoveKind::Rapid, at(100.0, z), at(10.0, z), None);
-            assert!(held(vec![back(35.0)]), "{name} at Y{y}: in the bar");
-            for up in [0.0, 0.2, 1.0] {
-                assert!(!held(vec![cut, back(35.0 + up)]), "{name} at Y{y}: {up} mm over its own channel");
-            }
-            assert!(held(vec![cut, back(34.9)]), "{name} at Y{y}: 0.1 mm under its own channel");
-        }
-    }
-}
-
-/// The same on an upright round, whose samples toward the centre are more than those of the rings.
-#[test]
-fn a_round_end_is_clear_in_its_own_slot_in_an_upright_round() {
-    use crate::verify::{Cutter, RoundStock};
-    let ring = |r: f64| (0..32).map(move |k| f64::from(k) * std::f64::consts::TAU / 32.0).map(move |t| Point2::new(r * t.cos(), r * t.sin()));
-    let outline = Region::new(vec![Loop::new(ring(20.0).collect()).expect("a loop")]).expect("an outline");
-    let tool = tool(3.0);
-    for (name, corner_r) in [("ball", 3.0), ("bull nose", 1.0)] {
-        let cutter = Some(Cutter { corner_r, ..Cutter::flat(&tool) });
-        let cx = VerifyContext { region: &outline, stock: Some(&outline), tool: &tool, cutter, stock_top_z: 10.0, clearance_z: 20.0, gouge_tol: 0.01, z_tol: 1e-6, analytic_stock: true, ..VerifyContext::default() };
-        assert!(RoundStock::of(&cx).is_some(), "the outline is read as a round");
-        let held = |moves: Vec<Move>| verify(&Toolpath { moves, ..Toolpath::default() }, &cx).iter().any(|w| matches!(w, Warning::RapidInStock { .. }));
-        for y in [0.0, 7.0, 22.4] {
-            let at = |x: f64, z: f64| Point3::new(x, y, z);
-            let cut = Move::new(MoveKind::Feed, at(-30.0, 5.0), at(30.0, 5.0), Some(500.0));
-            let back = |z: f64| Move::new(MoveKind::Rapid, at(9.0, z), at(-9.0, z), None);
-            assert!(held(vec![back(5.0)]), "{name} at Y{y}: in the round");
-            for up in [0.0, 0.2, 1.0] {
-                assert!(!held(vec![cut, back(5.0 + up)]), "{name} at Y{y}: {up} mm over its own slot");
-            }
-            assert!(held(vec![cut, back(4.9)]), "{name} at Y{y}: 0.1 mm under its own slot");
-        }
-    }
-}
-
 /// The solid is closed, holds the bar, and is not far out of it.
 #[test]
 fn the_solid_holds_the_bar() {

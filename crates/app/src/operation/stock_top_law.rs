@@ -111,18 +111,6 @@ pub(super) fn round_bar(analytic: bool, stock: Option<&[Triangle]>) -> Option<ve
     stock.filter(|_| analytic).and_then(verify::RoundBar::of)
 }
 
-/// #9658: the facets of the stock of `setup` are known to stand no lower than the stock
-/// itself: the model that it was taken from is there and neither it nor the copy has a
-/// record of a coarse or an unknown chord. Only then may a rapid read the height of the
-/// mesh over a point.
-pub(super) fn stock_mesh_exact(world: &flecs_ecs::prelude::World, setup: Option<&str>) -> bool {
-    use crate::model_fidelity::{chord_behind, stock_fidelity_known};
-    let own = crate::setup::stock_entity_name(world, setup);
-    stock_fidelity_known(world, setup)
-        && crate::setup_stock::effective_stock_entity_name(world, setup)
-            .is_some_and(|used| [own, used].iter().all(|n| chord_behind(world, n).is_none()))
-}
-
 /// The solids that stand for the judged stock: itself, and [`round_solid`]
 /// beside it. On a round that leans the wider one has a flatter top, so alone it
 /// would stand lower than the stock on the high side. Empty without a stock.
@@ -257,30 +245,5 @@ mod tests {
         assert_eq!(cap_solids(Some(&stock), &[], None).len(), 1, "no part: the stock alone");
         assert_eq!(cap_solids(Some(&stock), &part, Some(&stock)).len(), 3, "the round of a bar stands beside them");
         assert!(cap_solids(None, &part, Some(&stock)).is_empty(), "no stock solid: no acquittal");
-    }
-
-    /// #9658: only a model at full fidelity, still there, says how high its stock stands.
-    #[test]
-    fn a_coarse_an_unknown_and_a_deleted_stock_model_are_not_exact() {
-        use crate::commands::{DeleteEntity, History, ImportModel, SetStock};
-        use crate::{model, model_fidelity as fidelity, stock::StockShape};
-        let block = || crate::geometry::cube(crate::geometry::Point3::new(0.0, 0.0, 0.0), crate::geometry::Point3::new(9.0, 9.0, 9.0));
-        for (chord, want) in [(None, true), (Some(1.0), false), (Some(fidelity::UNKNOWN_MM), false)] {
-            for late in [false, true] {
-                let (w, mut h) = (crate::world::new_world(), History::default());
-                h.execute(&w, ImportModel::from_mesh("blank", block()));
-                let mark = || fidelity::set(&w, &model::find_by_name(&w, "blank").expect("the model"), chord);
-                if !late {
-                    mark();
-                }
-                h.execute(&w, SetStock::new(&w, StockShape::FromModel { source: "blank".into() }, Default::default()).expect("stock"));
-                if late {
-                    mark(); // a file from before the copy had its own mark
-                }
-                assert_eq!(super::stock_mesh_exact(&w, None), want, "chord {chord:?}, marked late: {late}");
-                h.execute(&w, DeleteEntity::new(&w, "blank").expect("delete"));
-                assert!(!super::stock_mesh_exact(&w, None), "chord {chord:?}: the model is gone");
-            }
-        }
     }
 }

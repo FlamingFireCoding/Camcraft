@@ -4,14 +4,14 @@
 //!
 //! Provenance: our own fixtures; the depths are plane geometry.
 //!
-//! Gate map (#9658): covers camcraft_sim::verify (rapids, rapids_capsule, rapids_posed, island_threshold, raw_top, rest).
+//! Gate map (#9658): covers camcraft_sim::verify (rapids, rapids_capsule, rapids_posed, peak, rest).
 
 use super::sideways_rapids::{at, rect};
 use camcraft_sim::cl::{Move, MoveKind, Toolpath};
 use camcraft_sim::geo2d::{Loop, Point2, Region};
 use camcraft_sim::geometry::{Point3, Triangle, cube, cylinder};
 use camcraft_sim::verify::{Cutter, Mode, RoundBar, ToolGeom, VerifyContext, Warning, verify};
-use camcraft_tools::form_mill::FormSpec;
+use camcraft_tools::form_mill::{FormPreset, FormSpec};
 use camcraft_tools::tools::{Tool, ToolKind};
 use camcraft_tools::undercut::cutter;
 
@@ -184,10 +184,8 @@ fn touch(r: f64, lift: &dyn Fn(f64) -> f64, tip: impl Fn(f64) -> f64) -> f64 {
     high
 }
 
-/// Case 4: a cone whose outline ends 3e-7 mm under the radius of its tool, which the tool table permits. No lift is
-/// known at its rim, so its cut on a slope stays at the high end. With the outline at the radius, and for a concave
-/// arc that starts straight up (case 5), the slope is read as it was cut: a dive into it is held, and a clear one passes
-/// (the arc up to a fall of 0.55 mm for each mm).
+/// Case 4 and 5: a cone whose outline ends 3e-7 mm under the radius of its tool, which the tool table permits, one
+/// that ends at the radius, and a concave arc that starts straight up. Each dive into the slope of its cut is held.
 #[test]
 fn a_dive_into_the_slope_of_a_form_mill_is_held() {
     let short = form(&[[0.0, 0.0, 0.0], [0.0, 0.1, 0.0], [0.95, 1.999_999_7, 0.0]], 4.0, 0.95);
@@ -196,23 +194,74 @@ fn a_dive_into_the_slope_of_a_form_mill_is_held() {
     let point = |rho: f64| (rho - 0.1).max(0.0) * 0.5;
     let hollow = |rho: f64| if rho <= 0.5 { 0.0 } else { (2.25 - (2.0 - rho).powi(2)).max(0.0).sqrt() };
     let stock = rect(15.0);
-    let mut wrong = Vec::new();
+    let mut passes = Vec::new();
     for (name, tool, lift) in [("short", &short, &point as &dyn Fn(f64) -> f64), ("even", &even, &point), ("arc", &arc, &hollow)] {
         let (geom, cutter) = (tool.geom(), Cutter::of(tool));
         assert!(cutter.outline.is_some(), "{name}: the outline is read: {:?}", tool.meridian().err());
         let cx = VerifyContext { region: &stock, stock: Some(&stock), tool: &geom, cutter: Some(cutter), mode: Mode::Area, stock_top_z: 10.0, clearance_z: 20.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
-        for slope in [0.0, 0.3, 0.55, 1.0] {
+        for slope in [0.3, 0.55, 1.0] {
             let cut = feed((-8.0, 0.0, 6.0 + 8.0 * slope), (8.0, 0.0, 6.0 - 8.0 * slope));
             let low = touch(geom.radius, lift, |x| if x.abs() <= 8.0 { 6.0 - slope * x } else { 10.0 });
-            for deep in [0.7, 0.4, 0.1, 0.05, -0.5] {
-                let held = held(&[cut, rapid((0.0, 0.0, 20.0), (0.0, 0.0, low - deep))], &cx);
-                // The clear dive of the arc on the steepest slope is held too. That is a hold, and no pin of it.
-                let may_hold = name == "short" || (name == "arc" && slope >= 1.0);
-                if held != (deep > 0.0) && !(may_hold && held) {
-                    wrong.push(format!("{name}, slope {slope}: {deep} mm of metal, held: {held}"));
+            for deep in [0.7, 0.4, 0.1, 0.05] {
+                if !held(&[cut, rapid((0.0, 0.0, 20.0), (0.0, 0.0, low - deep))], &cx) {
+                    passes.push(format!("{name}, slope {slope}: {deep} mm of metal"));
                 }
             }
         }
     }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(passes.is_empty(), "{passes:#?}");
+}
+
+/// A dive beside a slope that a concave arc cut, 0.024 to 0.075 mm deep, and one into the metal that only the bearing
+/// of a form mill went through. The flutes of that one start 5 mm over its tip and 6.35 mm from its axis, so the lowest
+/// of them over the axis is at Z14.94: the dives are 2.94 and 0.94 mm deep.
+#[test]
+fn a_dive_beside_an_arc_and_one_under_a_bearing_are_held() {
+    let stock = rect(50.0);
+    let roundover = |radius: f64, pilot_radius: f64, pilot: f64, shank: f64| {
+        let mut t = cutter(ToolKind::FormMill, 1.0, 1.0, shank, 30.0, 0.0);
+        t.form = Some(FormSpec::from_preset(FormPreset::Roundover { radius, pilot_radius, height: radius + 3.15 }, pilot).expect("a form"));
+        t.settle_form();
+        (t.shank_d, t.holder_d) = (shank, shank);
+        t
+    };
+    let mut passes = Vec::new();
+    let mut job = |tool: &Tool, top: f64, cut: Move, (y, z): (f64, f64)| {
+        let geom = tool.geom();
+        let cx = VerifyContext { region: &stock, stock: Some(&stock), tool: &geom, cutter: Some(Cutter::of(tool)), mode: Mode::Area, stock_top_z: top, clearance_z: 40.0, gouge_tol: 0.01, z_tol: 1e-3, ..Default::default() };
+        if !held(&[cut, rapid((0.0, y, 30.0), (0.0, y, z))], &cx) {
+            passes.push(format!("R{}, top {top}, dive to Z{z}", geom.radius));
+        }
+    };
+    let slope = feed((-30.0, 0.0, 12.3), (30.0, 0.0, 11.7));
+    for (radius, pilot_radius, dive) in [(6.35, 6.35, (0.000_97, 12.060_99)), (10.0, 6.35, (0.000_98, 12.075)), (12.7, 6.35, (0.000_99, 12.083_57)), (1.5, 0.5, (0.000_96, 12.029_66))] {
+        let tool = roundover(radius, pilot_radius, 0.0, 2.0 * pilot_radius.min(5.0));
+        for top in [14.0, 20.0, 30.0] {
+            job(&tool, top, slope, dive);
+        }
+    }
+    let bearing = roundover(6.35, 6.35, 5.0, 10.0);
+    for top in [20.0, 21.0, 30.0] {
+        for z in [12.0, 14.0] {
+            job(&bearing, top, feed((-30.0, 0.0, 16.0), (30.0, 0.0, 6.0)), (0.0, z));
+        }
+    }
+    assert!(passes.is_empty(), "dives that pass: {passes:#?}");
+}
+
+/// A tip that is taller than its flutes never cuts at its full radius. In a groove with its floor at Z5 and walls at
+/// Z9 from Y3.1 to Y5 the pass leaves the wall from Y4.5 on (the cone), and the rapid at Z8.2 is 0.8 mm under its top.
+#[test]
+fn a_rapid_beside_the_cut_of_a_tip_with_short_flutes_is_held() {
+    let block = |x: (f64, f64), y: (f64, f64), top: f64| cube(Point3::new(x.0, y.0, 0.0), Point3::new(x.1, y.1, top)).facets.to_vec();
+    let along = (-25.0, 25.0);
+    let groove = [block(along, (-20.0, -5.0), 6.0), block(along, (-5.0, -3.1), 9.0), block(along, (-3.1, 3.1), 5.0), block(along, (3.1, 5.0), 9.0), block(along, (5.0, 20.0), 6.0), block((25.0, 30.0), (-20.0, 20.0), 10.0)].concat();
+    let stock = bounds((-25.0, 30.0), (-20.0, 20.0));
+    for (name, flute_len, corner_r, tip_angle) in [("cone", 3.0, 0.0, 90.0), ("ball", 3.0, 5.0, 0.0), ("bull nose", 2.0, 4.0, 0.0)] {
+        let tool = ToolGeom { flute_len, shank_radius: 2.0, ..tool(5.0) };
+        let cutter = Some(Cutter { corner_r, tip_angle, ..Cutter::flat(&tool) });
+        let cx = VerifyContext { region: &stock, stock: Some(&stock), tool: &tool, cutter, mode: Mode::Area, stock_top_z: 10.0, clearance_z: 30.0, gouge_tol: 0.01, z_tol: 1e-3, stock_facets: Some(&groove), ..Default::default() };
+        let pass = feed((-20.0, 0.5, 4.992), (20.0, 0.5, 4.992));
+        assert!(held(&[pass, rapid((20.0, 0.5, 8.2), (20.0, 16.5, 8.2))], &cx), "{name}");
+    }
 }

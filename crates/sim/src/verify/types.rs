@@ -290,9 +290,6 @@ pub struct VerifyContext<'a> {
     /// their metal where [`Self::stock`], joined from slices, has none. `None`
     /// reads the outline alone.
     pub stock_facets: Option<&'a [crate::geometry::Triangle]>,
-    /// [`Self::stock_facets`] are known to stand no lower than the stock (#9658): its
-    /// model is at full fidelity. `false` reads the one top of the stock.
-    pub stock_mesh_exact: bool,
 }
 
 /// The inert tool of [`VerifyContext::default`].
@@ -348,7 +345,6 @@ impl Default for VerifyContext<'_> {
             analytic_stock: false,
             round_bar: None,
             stock_facets: None,
-            stock_mesh_exact: false,
         }
     }
 }

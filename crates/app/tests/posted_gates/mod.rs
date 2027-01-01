@@ -118,7 +118,6 @@ fn region_law(t: &Toolpath, region: &Region, tool: &ToolGeom, mode: Mode, top: f
             analytic_stock: false,
             round_bar: None,
             stock_facets: None,
-            stock_mesh_exact: false,
         },
     )
 }

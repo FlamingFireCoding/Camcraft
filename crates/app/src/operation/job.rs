@@ -67,8 +67,6 @@ pub struct GenJob {
     pub(super) stock_fidelity_known: bool,
     /// #9001: the excess of the holder law, without the mark of an unknown chord (`material::judged_excess`).
     pub(super) stack_excess: f64,
-    /// #9658: the stock's mesh is at full fidelity, and that is known (`stock_top_law::stock_mesh_exact`).
-    pub(super) stock_mesh_exact: bool,
     /// #9001: the true shape of a carried stock that is judged as a box, for the holder law; #9212: and the copies of the path.
     pub(super) stack_carried: super::rapid_copies::Stock,
     /// #9377: the points of the blocks at the places past the first one (`blocks_beside::points`), for the first traverse.
@@ -677,7 +675,6 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         analytic_stock,
         stock_fidelity_known:crate::model_fidelity::stock_fidelity_known(world, setup),
         stack_excess: super::material::judged_excess(world, setup, &op.src),
-        stock_mesh_exact: super::stock_top_law::stock_mesh_exact(world, setup),
         stack_carried,
         blocks_beside,
         section_z,

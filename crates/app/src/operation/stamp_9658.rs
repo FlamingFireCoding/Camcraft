@@ -1,17 +1,9 @@
-//! The scoped salt of #9658. Cut columns in `Rest::clears_at` and
-//! `rapids_capsule` now lift by the cutter profile at the column's radial
-//! offset instead of clearing the full tool radius at tip height. A cache made
-//! before under the stock top can hold a rapid through an uncut peak with a
-//! clean verdict, so it reads `Stale` once and cannot post before regeneration.
-//! A flat end mill is no exception: a rapid straight down is now read over its
-//! whole disc and not at its samples alone, so a thin rib or an edge between two
-//! of them can hold a program that had a clean verdict. That holds for an undercut
-//! too: no cut clears stock in its law, but its rapids get the same read. `lean-top` is
-//! for an upright rapid beside the cut of a leaning tool: a reading before it took the
-//! true top of a lying bar there and could pass metal. Rotary/radial/
-//! lathe modes, own-law operations, and operations entirely at or above the
-//! stock top keep their stamp. A round that lies is higher than its mesh, so
-//! `stamp_9335` has its own word for it.
+//! The scoped salt of #9658. The rapid law reads now the peak that a ball or a bull nose
+//! leaves between its passes (`verify::peak`). A cache made before under the stock top can
+//! hold a rapid through such a peak with a clean verdict, so it reads `Stale` once and
+//! cannot post before it is generated again. Each tool with a flat or a pointed end, the
+//! undercut, rotary, radial and lathe modes, the operations with a law of their own, and an
+//! operation wholly at or above the stock top keep their stamp: the read names nothing there.
 //! Provenance: our own staleness design (`stamp`, the #3704 law, the #9318
 //! pattern); no vendor material.
 
@@ -20,6 +12,8 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::World;
 
 use super::{OpParams, SrcRef};
+use crate::model;
+use crate::tools::ToolKind;
 use crate::verify::Mode;
 
 /// The kinds that `generate` judges by a law of their own.
@@ -38,10 +32,11 @@ fn own_law(params: &OpParams) -> bool {
 }
 
 /// Whether this op's rapid/rest verdict can change under #9658.
-fn applies(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
-    if matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve)
-        || own_law(params)
-    {
+fn applies(world: &World, tool_name: &str, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> bool {
+    let round_end = model::find_by_name(world, tool_name)
+        .and_then(|e| model::tool_of(world, &e))
+        .is_some_and(|t| t.kind == ToolKind::BallNose || t.corner_r > 0.0);
+    if !round_end || matches!(params.kind().info().mode, Mode::Radial | Mode::Rotary | Mode::Revolve | Mode::Undercut) || own_law(params) {
         return false;
     }
     let excess = super::material::judged_excess(world, setup, src).max(0.0);
@@ -51,13 +46,14 @@ fn applies(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) 
 /// Write the #9658 salt into `h` where [`applies`] holds.
 pub(in crate::operation) fn write(
     world: &World,
+    tool_name: &str,
     setup: Option<&str>,
     src: &SrcRef,
     params: &OpParams,
     h: &mut std::hash::DefaultHasher,
 ) {
-    if !skip_salt() && applies(world, setup, src, params) {
-        h.write(b"cut-column-dive-disc-and-lean-top-9658");
+    if !skip_salt() && applies(world, tool_name, setup, src, params) {
+        h.write(b"round-end-peak-9658");
     }
 }
 
@@ -80,12 +76,11 @@ const fn skip_salt() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model;
     use crate::commands::{AddTool, CreateOperation, GenerateOperation, History, SetStock};
     use crate::operation::{Height, OpStatus, OpType, current_stamp, seed_params, status_of};
     use crate::schema::Location;
     use crate::stock::StockShape;
-    use crate::tools::{Tool, ToolKind};
+    use crate::tools::Tool;
 
     fn world(h: &mut History) -> World {
         let world = crate::world::new_world();
@@ -116,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn each_cutter_under_the_stock_top_moves_its_stamp() {
+    fn only_a_round_end_under_the_stock_top_moves_its_stamp() {
         let w = world(&mut History::default());
         let p = circular(7.0, 4.0, 7.2);
         let bull_now = current_stamp(&w, "BULL5", &SrcRef::Stock, &p, "C1", None).expect("bull");
@@ -125,14 +120,13 @@ mod tests {
 
         let flat_now = current_stamp(&w, "FLAT10", &SrcRef::Stock, &p, "C1", None).expect("flat");
         let flat_old = as_before(|| current_stamp(&w, "FLAT10", &SrcRef::Stock, &p, "C1", None).expect("flat old"));
-        assert_ne!(flat_now, flat_old, "a flat end mill can hold a dive that is refused now");
+        assert_eq!(flat_now, flat_old, "a flat end leaves no peak and keeps its stamp");
 
-        // No cut clears stock for an undercut, but its dives get the read of the whole disc too.
         let undercut = seed_params(OpType::SlotUndercut.ordinal());
         assert_eq!(undercut.kind().info().mode, Mode::Undercut);
-        let under_now = current_stamp(&w, "FLAT10", &SrcRef::Stock, &undercut, "C1", None);
-        let under_old = as_before(|| current_stamp(&w, "FLAT10", &SrcRef::Stock, &undercut, "C1", None));
-        assert!(under_now.is_some() && under_now != under_old, "an undercut can hold a dive that is refused now");
+        let under_now = current_stamp(&w, "BULL5", &SrcRef::Stock, &undercut, "C1", None);
+        let under_old = as_before(|| current_stamp(&w, "BULL5", &SrcRef::Stock, &undercut, "C1", None));
+        assert!(under_now.is_some() && under_now == under_old, "no cut clears stock in the undercut law");
 
         let above = circular(12.0, 11.0, 13.0);
         let above_now = current_stamp(&w, "BULL5", &SrcRef::Stock, &above, "C1", None).expect("above");
@@ -172,20 +166,9 @@ mod tests {
         assert!(err.contains("C1") && err.contains("regenerate"), "{err}");
     }
 
-    /// The hole of #10214, saved before both salts: only this one moves its stamp.
-    #[test]
-    fn a_saved_hole_beside_an_island_moves_for_this_salt_alone() {
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clear_of_islands_8e7b87d_hole.camproj");
-        let w = crate::world::new_world();
-        crate::project::open(&w, &std::fs::read_to_string(file).expect("the recorded project")).expect("opens");
-        let e = model::find_by_name(&w, "Cut").expect("op");
-        assert_eq!(status_of(&w, &e), OpStatus::Stale);
-        assert_eq!(as_before(|| status_of(&w, &e)), OpStatus::Ok);
-    }
-
     #[test]
     fn the_stamp_writes_the_salt() {
         let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/operation/stamp.rs")).expect("stamp.rs");
-        assert!(src.contains("stamp_9658::write(world, setup, src, params, &mut h)"), "stamp_full must call stamp_9658");
+        assert!(src.contains("stamp_9658::write(world, tool_name, setup, src, params, &mut h)"), "stamp_full must call stamp_9658");
     }
 }

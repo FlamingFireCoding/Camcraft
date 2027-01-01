@@ -229,9 +229,6 @@ fn a_ball_that_dives_into_an_edge_between_the_samples_is_held() {
         };
         verify(&Toolpath { moves, ..Toolpath::default() }, &cx).contains(&Warning::RapidInStock { at: dive })
     };
-    // Uncut, 0.08 mm deep, with the nearest point between two samples of the rim.
-    assert!(run(11.25, 2.9, &[]), "an uncut edge");
-    assert!(!run(11.25, 2.5, &[]), "under the ball");
     // A pass at 7.99 mm lowered the stock at the sample alone; its edge still stands 3.05 mm high.
     let pass = at(MoveKind::Feed, (7.99, -30.0, 1.7), (7.99, 30.0, 1.7));
     assert!(run(0.0, 3.05, &[pass]), "the edge that the pass left");

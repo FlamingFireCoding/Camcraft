@@ -89,7 +89,6 @@ fn judge(t: &Toolpath, region: &Region, model: Option<&[Triangle]>) -> Vec<Warni
         analytic_stock: false,
         round_bar: None,
         stock_facets: None,
-        stock_mesh_exact: false,
     };
     verify(t, &cx)
 }

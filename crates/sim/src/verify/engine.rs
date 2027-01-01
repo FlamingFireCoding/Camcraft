@@ -204,7 +204,7 @@ pub fn verify_bodies_with_prior<'a>(
 
     // (d) Rapids in stock - [`rapids`].
     let mut rapid_warns = Vec::new();
-    run_law(&rest, &mut rapid_warns, |w| rapids::rapids_in_stock(path, cx, &rest, w));
+    run_law(&rest, &mut rapid_warns, |w| rapids::rapids_in_stock(path, cx, &rest, &cutter, w));
     // #1445: a fine bore's stopped-spindle rapids are read with the
     // stopped bar, inside the cylinder its own feed in cut. Only law (d)
     // is acquitted: the solid law's shank and holder collisions remain.

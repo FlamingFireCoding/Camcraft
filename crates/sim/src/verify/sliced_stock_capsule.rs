@@ -14,23 +14,18 @@
 //! triangles, pruning squares wholly cleared by a single earlier cut chord
 //! (including model islands).
 //!
-//! A cut leaves the stock as high as its cutter stood there (#9658), so a peak
-//! between two passes of a ball or a bull nose is metal here too. Which way each
-//! height errs, and why, is in [`super::super::cut_read`].
-//!
 //! Provenance: our own conservative rest-model geometry on the capsule sweep
 //! and Sutherland-Hodgman facet clipping (textbook computational geometry); no
 //! vendor material consulted.
 
 use std::collections::HashMap;
 
-use super::super::cut_read::{Beside, CutRead, Over};
 use super::super::laws::dist2_seg;
-use super::super::probe::Lift;
+use super::super::probe::Cutter;
 use super::super::rapids_capsule::{
-    IslandView, STOP_EVERY, Wall, clear_of_island, max_squares, piece_near, walls_near,
+    IslandView, STOP_EVERY, Wall, along_cut, clear_of_island, highest, max_squares, piece_near, walls_near,
 };
-use super::super::rest::Rest;
+use super::super::rest::{Cut, Rest};
 use super::super::stock_top::{dist2_seg_tri, dist2_tri};
 use super::super::thin_stock::GRAZE;
 use super::super::traverse_solids::clip;
@@ -74,13 +69,24 @@ impl ClippedTri {
     }
 }
 
+/// Slacked column surface before the current rapid, using `r2 = (tool.radius + slack)^2`
+/// to match [`super::super::rapids_capsule`]'s chordal-seam slack (#9318).
+fn surface_slacked(rest: &Rest, cuts: &[Cut], chords: &[usize], q: Point2, top: f64, r2: f64) -> f64 {
+    let cleared = chords
+        .iter()
+        .filter_map(|&k| cuts.get(k))
+        .find(|c| dist2_seg(q, c.0, c.1) <= r2 && rest.cx().model.is_none_or(|f| !rest.island_holds(f, c.2, q, c.3)))
+        .map_or(f64::INFINITY, |c| c.2);
+    cleared.min(top)
+}
+
 /// Whether any candidate triangle clipped to the terminal leaf square `[p ± half]`
 /// still enters the capsule above the cutter surface outside the 2D sliced outline.
 fn leaf_has_candidate_metal(
     tris: &[ClippedTri],
     near_tris: &[usize],
     rest: &Rest,
-    cutter: &Lift,
+    cutter: &Cutter,
     (a, b): (Point2, Point2),
     (low, d2_max): (f64, f64),
     (p, half): (Point2, f64),
@@ -122,7 +128,7 @@ impl SlicedStock<'_> {
     pub(in crate::verify) fn uncut_in_capsule(
         &self,
         rest: &Rest,
-        cutter: &Lift,
+        cutter: &Cutter,
         a: Point2,
         b: Point2,
         (low, below, d): (f64, f64, f64),
@@ -169,20 +175,18 @@ impl SlicedStock<'_> {
         let r = cx.tool.radius + slack;
         let r2 = (r + 1e-9) * (r + 1e-9);
         let cuts = rest.cut();
-        // Wider by the slack at each height: the smallest square is refused here.
-        let read = CutRead { cuts, cutter, radius: cx.tool.radius, wider: slack };
         let top_z = cx.stock_top_z.min(below);
         let local: Vec<usize> = rest
             .near_capsule(a, b, d + slack)
             .into_iter()
             .filter(|&k| {
                 cuts.get(k).is_some_and(|c| {
-                    c.move_idx < i
-                        && c.z_min() <= top_z
-                        && c.a.x.max(c.b.x) + r >= x0
-                        && c.a.x.min(c.b.x) - r <= x1
-                        && c.a.y.max(c.b.y) + r >= y0
-                        && c.a.y.min(c.b.y) - r <= y1
+                    c.3 < i
+                        && c.2 <= top_z
+                        && c.0.x.max(c.1.x) + r >= x0
+                        && c.0.x.min(c.1.x) - r <= x1
+                        && c.0.y.max(c.1.y) + r >= y0
+                        && c.0.y.min(c.1.y) - r <= y1
                 })
             })
             .collect();
@@ -196,7 +200,7 @@ impl SlicedStock<'_> {
             let d2 = dist2_seg(c, a, b);
             if d2 <= d2_max && !rest.in_stock(c) {
                 let tip = low + cutter.lift_at(d2.sqrt());
-                let top = read.column(rest, local.iter().filter_map(|&k| cuts.get(k)), (c, 0.0), top_z, r2, 0);
+                let top = surface_slacked(rest, cuts, &local, c, top_z, r2);
                 if rest.law_failed() {
                     return false;
                 }
@@ -268,7 +272,7 @@ impl SlicedStock<'_> {
 
             if d_seg <= d && !in_stock {
                 let tip = low + cutter.lift_at(d_seg);
-                let top = read.column(rest, chords.iter().filter_map(|&k| cuts.get(k)), (p, 0.0), top_z, r2, 0);
+                let top = surface_slacked(rest, cuts, &chords, p, top_z, r2);
                 if rest.law_failed() {
                     return false;
                 }
@@ -277,10 +281,9 @@ impl SlicedStock<'_> {
                 }
             }
 
-            let at = Over { p, hd, low, min_tip, slack };
-            let beside = Beside { piece: piece_near(a, b, p, hd), margin: r - d, max_rho: (d_seg + hd).min(d) + (r - d) };
-            let cover = read.cover(&chords, &at, &beside, cx.model.is_some());
-            let covered = cover.is_some_and(|z| clear_of_island(rest, z, p, hd, cap_box, &mut islands));
+            let whole = if r > hd { highest(cuts, &chords, p, min_tip, (r - hd) * (r - hd)) } else { None };
+            let cover = whole.or_else(|| along_cut(cuts, &chords, min_tip, piece_near(a, b, p, hd), r - d));
+            let covered = cover.is_some_and(|c| clear_of_island(rest, c, p, hd, cap_box, &mut islands));
             if rest.law_failed() {
                 return false;
             }
@@ -305,7 +308,7 @@ impl SlicedStock<'_> {
                 let child_chords: Vec<usize> = chords
                     .iter()
                     .copied()
-                    .filter(|&k| cuts.get(k).is_some_and(|c| dist2_seg(q, c.a, c.b) <= child_reach2))
+                    .filter(|&k| cuts.get(k).is_some_and(|c| dist2_seg(q, c.0, c.1) <= child_reach2))
                     .collect();
                 let child_walls = walls_near(&walls, q, child_half * std::f64::consts::SQRT_2);
                 stack.push((cx_q, cy_q, child_half, child_chords, near_tris.clone(), child_walls));
@@ -319,7 +322,7 @@ impl SlicedStock<'_> {
     /// rise above `low + lift(min_rho) + GRAZE`.
     fn clipped_in_capsule(
         &self,
-        cutter: &Lift,
+        cutter: &Cutter,
         a: Point2,
         b: Point2,
         (low, below, d): (f64, f64, f64),

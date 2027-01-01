@@ -29,12 +29,7 @@
 //! The disc is [`super::rapids::footprint`]'s rings, judged as law (d)
 //! judges a dive: each sample at the height the tool's own profile
 //! stands at its radius ([`Cutter::lift_at`]), so a ball or a point
-//! whose lifted rim clears the floor is air there. A band between two rings
-//! that no cut lowered is read at the lift of the ring inward, as law (d)
-//! reads it: the stock can begin anywhere in the band. Where a cut lowered a
-//! point of the band, the floor rises toward the rim as the tool does (#9658),
-//! up to the stock top at the rim of a deep cut, so the band is read at
-//! [`BAND`] steps, each at its own lift, and the deepest counts. One finding per
+//! whose lifted rim clears the floor is air there. One finding per
 //! move, at the worst convicting sample. A reading that cannot be
 //! compared - a non-finite limit, a NaN bite - convicts: the
 //! `partial_cmp` form of `!(depth <= limit + z_tol)` reads NaN as no
@@ -46,17 +41,11 @@
 
 use super::laws::xy;
 use super::probe::Cutter;
-use super::rapids::footprint_bands;
+use super::rapids::footprint;
 use super::rest::Rest;
 use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{MoveKind, Toolpath};
-use crate::geo2d::Point2;
-
-/// The points of a band between two rings that are read where a cut lowered the stock.
-const BAND: usize = 8;
-/// The halvings that find where the uncut stock starts between two of those points.
-const HALVES: usize = 6;
 
 /// (d3) Feed plunge depth (#3679): every non-rapid axial descent whose
 /// disc meets stock that the cuts before it did not clear below one
@@ -101,42 +90,11 @@ pub(super) fn plunge_depth(
         // form: a non-finite stepdown or a NaN bite is no acquittal -
         // the dive is named, never passed.
         let mut worst: Option<f64> = None;
-        for (q, rho, inner) in footprint_bands(b, d) {
+        for (q, rho) in footprint(b, d) {
             if !rest.in_stock(q) {
                 continue;
             }
-            let bite = |floor: f64, r: f64| m.from.z.min(floor) - (m.to.z + cutter.lift_at(r));
-            // The most that this band can take, with nothing in it lowered.
-            let uncut = bite(cx.stock_top_z, inner);
-            if uncut <= limit + cx.z_tol {
-                continue;
-            }
-            let at = |r: f64| Point2::new(b.x + (q.x - b.x) * (r / rho), b.y + (q.y - b.y) * (r / rho));
-            let floor = |r: f64| rest.surface_before(if r < rho { at(r) } else { q }, i);
-            let lowered = |z: f64| z < cx.stock_top_z;
-            let read: Vec<(f64, f64)> = (0..=BAND)
-                .map(|k| inner + (rho - inner) * k as f64 / BAND as f64)
-                .filter(|r| *r >= rho || rest.in_stock(at(*r)))
-                .map(|r| (r, floor(r)))
-                .collect();
-            let depth = if read.iter().any(|(_, z)| lowered(*z)) {
-                // Between a lowered point and an uncut one the uncut stock starts
-                // where the search ends, not at the uncut point.
-                let starts = read.windows(2).filter_map(|w| match w {
-                    [(near, zn), (far, zf)] if lowered(*zn) && !lowered(*zf) => {
-                        let (mut lo, mut hi) = (*near, *far);
-                        for _ in 0..HALVES {
-                            let mid = 0.5 * (lo + hi);
-                            if lowered(floor(mid)) { lo = mid } else { hi = mid }
-                        }
-                        Some(bite(*zf, lo))
-                    }
-                    _ => None,
-                });
-                read.iter().map(|(r, z)| bite(*z, *r)).chain(starts).fold(f64::NEG_INFINITY, f64::max)
-            } else {
-                uncut
-            };
+            let depth = m.from.z.min(rest.surface_before(q, i)) - (m.to.z + cutter.lift_at(rho));
             if depth.partial_cmp(&(limit + cx.z_tol)).is_none_or(|o| o.is_gt()) {
                 worst = Some(match worst {
                     // The deepest convicting sample is the named one;

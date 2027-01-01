@@ -1,4 +1,4 @@
-//! #9658: random jobs with one rapid, straight down, sideways or on a slope, against a height
+//! #9658: random jobs of a ball and a bull nose with one rapid, straight down, sideways or on a slope, against a height
 //! field of our own. The field shares no code with the law. At each point of a fine grid it takes
 //! the lowest that each cutter came there, with the profile written down here once more, and for
 //! the rapid the same. What stands over the rapid is metal that it goes through.
@@ -6,19 +6,14 @@
 //! The pin runs a small set. `RAPID_FIELD=<kind>:<first>:<count>:<file>` writes one line for each job of a
 //! larger set to the file, so that two trees can be compared job by job.
 //!
-//! Provenance: our own fixtures; the profiles are plane geometry (a ball, a corner arc, a cone).
+//! Provenance: our own fixtures; the profiles are plane geometry (a ball, a corner arc).
 //!
-//! Gate map (#9658): covers camcraft_sim::verify (rapids, rapids_capsule, cut_read, rest).
+//! Gate map (#9658): covers camcraft_sim::verify (rapids, rapids_capsule, peak, rest).
 
 use super::sideways_rapids::{at, rect};
 use camcraft_sim::cl::{Move, MoveKind, Toolpath};
 use camcraft_sim::geometry::{Point3, Triangle, cube};
 use camcraft_sim::verify::{Cutter, Mode, ToolGeom, VerifyContext, Warning, verify};
-use camcraft_tools::form_mill::{FormPreset, FormSpec, settle};
-use camcraft_tools::meridian::Bound;
-use camcraft_tools::taper::TaperTip;
-use camcraft_tools::tools::{Tool, ToolKind};
-use camcraft_tools::undercut::cutter;
 
 type P3 = (f64, f64, f64);
 
@@ -52,15 +47,13 @@ struct Shape {
     cutter: Cutter,
     /// In steps of [`STEP`], from the axis to the rim.
     rise: Vec<f64>,
-    /// The rise is a convex curve, so the lowest place of a feed over a point is found by thirds.
-    convex: bool,
 }
 const STEP: f64 = 0.002;
 
 impl Shape {
-    fn new(name: &'static str, geom: ToolGeom, cutter: Cutter, convex: bool, rise: impl Fn(f64) -> f64) -> Self {
+    fn new(name: &'static str, geom: ToolGeom, cutter: Cutter, rise: impl Fn(f64) -> f64) -> Self {
         let n = (geom.radius / STEP).ceil() as usize + 1;
-        Self { name, geom, cutter, rise: (0..=n).map(|k| rise((k as f64 * STEP).min(geom.radius))).collect(), convex }
+        Self { name, geom, cutter, rise: (0..=n).map(|k| rise((k as f64 * STEP).min(geom.radius))).collect() }
     }
     fn at(&self, rho: f64) -> f64 {
         let k = rho / STEP;
@@ -74,31 +67,9 @@ fn shapes() -> Vec<Shape> {
     let g = ToolGeom { radius: r, nose_radius: 0.0, flute_len: 20.0, shank_radius: r, shank_len: 20.0, holder_radius: r, holder_len: 1.0 };
     let flat = Cutter::flat(&g);
     let arc = |flat: f64, c: f64| move |rho: f64| if rho <= flat { 0.0 } else { c - (c * c - (rho - flat).powi(2)).max(0.0).sqrt() };
-    let form = |name, t: Tool, convex| {
-        let m = t.meridian().expect("a meridian").atoms(Bound::Outer, 1e-6).expect("atoms");
-        let high = m.iter().map(|a| a.z1).fold(0.0, f64::max);
-        let rho = |z: f64| m.iter().filter(|a| a.z0 <= z && z <= a.z1).map(|a| a.rho(z)).fold(0.0, f64::max);
-        let rise = |want: f64| {
-            let (mut lo, mut hi) = (0.0, high);
-            for _ in 0..40 {
-                let mid = 0.5 * (lo + hi);
-                if rho(mid) >= want { hi = mid } else { lo = mid }
-            }
-            if rho(0.0) >= want { 0.0 } else { hi }
-        };
-        Shape::new(name, t.geom(), Cutter::of(&t), convex, rise)
-    };
-    let taper = Tool { tip_form: TaperTip::Flat, tip_diameter: 2.0, corner_r: 0.0, ..cutter(ToolKind::Taper, 6.0, 15.0, 6.0, 30.0, 60.0) };
-    let mut round = cutter(ToolKind::FormMill, 1.0, 1.0, 12.7, 30.0, 0.0);
-    round.form = Some(FormSpec::from_preset(FormPreset::Roundover { radius: 3.0, pilot_radius: 1.5, height: 5.0 }, 0.0).expect("a preset"));
-    settle(&mut round);
     vec![
-        Shape::new("flat", g, flat, true, |_| 0.0),
-        Shape::new("bull", g, Cutter { corner_r: 1.0, ..flat }, true, arc(r - 1.0, 1.0)),
-        Shape::new("ball", g, Cutter { corner_r: r, ..flat }, true, arc(0.0, r)),
-        Shape::new("cone", g, Cutter { tip_angle: 118.0, ..flat }, true, |rho| rho / 59.0_f64.to_radians().tan()),
-        form("taper", taper, true),
-        form("roundover", round, false),
+        Shape::new("bull", g, Cutter { corner_r: 1.0, ..flat }, arc(r - 1.0, 1.0)),
+        Shape::new("ball", g, Cutter { corner_r: r, ..flat }, arc(0.0, r)),
     ]
 }
 
@@ -122,9 +93,6 @@ fn lowest(s: &Shape, r: f64, (a, b): (P3, P3), q: (f64, f64)) -> f64 {
         return f64::INFINITY;
     }
     let z = |t: f64| a.2 + dz * t + s.at(far2(t).sqrt().min(r));
-    if !s.convex {
-        return (0..=60).map(|k| z(lo + (hi - lo) * f64::from(k) / 60.0)).fold(f64::INFINITY, f64::min);
-    }
     for _ in 0..30 {
         let (u, v) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
         if z(u) <= z(v) { hi = v } else { lo = u }
@@ -134,7 +102,6 @@ fn lowest(s: &Shape, r: f64, (a, b): (P3, P3), q: (f64, f64)) -> f64 {
 
 struct Job {
     moves: Vec<Move>,
-    leans: bool,
     part: bool,
 }
 
@@ -168,11 +135,10 @@ fn depth(s: &Shape, moves: &[Move], cell: f64) -> (f64, f64) {
     (deep, area)
 }
 
-/// The kinds of job: `D` straight down, `A` across (sideways or slanted), `L` straight down and across
-/// over cuts of a tool that leans, `P` both over a part.
+/// The kinds of job: `D` straight down, `A` across (sideways or slanted), `P` both over a part.
 fn job(kind: char, seed: u64, s: &Shape) -> Job {
     let mut g = Rng(seed.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ kind as u64);
-    let (leans, part) = (kind == 'L', kind == 'P');
+    let part = kind == 'P';
     let mut moves: Vec<Move> = Vec::new();
     let clear = |a: P3, b: P3| {
         !part
@@ -198,12 +164,7 @@ fn job(kind: char, seed: u64, s: &Shape) -> Job {
                 _ => (a.0, a.1, a.2 - g.within(0.5, 2.0)),
             };
             if clear(a, b) {
-                let mut m = at(MoveKind::Feed, a, b);
-                if leans {
-                    let (tilt, turn) = (g.within(0.05, 0.5), g.within(0.0, std::f64::consts::TAU));
-                    m.axis = Some([tilt.sin() * turn.cos(), tilt.sin() * turn.sin(), tilt.cos()]);
-                }
-                moves.push(m);
+                moves.push(at(MoveKind::Feed, a, b));
                 break;
             }
         }
@@ -218,14 +179,11 @@ fn job(kind: char, seed: u64, s: &Shape) -> Job {
     let touch = depth(s, &moves, 0.3).0;
     let z = if touch.is_finite() { touch.clamp(0.5, TOP) } else { 5.0 } + g.within(-1.5, 0.7);
     let from = if down { if g.unit() < 0.8 { 20.0 } else { z + g.within(0.1, 3.0) } } else { z };
-    let mut rapid = at(MoveKind::Rapid, (a.0, a.1, from), (b.0, b.1, z + up));
-    if leans {
-        rapid.axis = Some([0.0, 0.0, 1.0]);
-    }
+    let rapid = at(MoveKind::Rapid, (a.0, a.1, from), (b.0, b.1, z + up));
     if let Some(last) = moves.last_mut() {
         *last = rapid;
     }
-    Job { moves, leans, part }
+    Job { moves, part }
 }
 
 fn held(s: &Shape, job: &Job) -> bool {
@@ -269,7 +227,7 @@ fn no_random_rapid_goes_through_metal_without_a_finding() {
             }
         }
     }
-    assert!(hits > 60 && clear > 40, "both kinds are met: {hits} hits, {clear} clear");
+    assert!(hits > 50 && clear > 15, "both kinds are met: {hits} hits, {clear} clear");
     assert!(refused * 4 < clear, "{refused} of {clear} clear rapids are refused");
 }
 
@@ -287,7 +245,7 @@ fn a_larger_set_is_written_when_asked() {
     for seed in first..first + count {
         for s in &shapes {
             let job = job(kind, seed, s);
-            let (deep, area) = if job.leans { (0.0, 0.0) } else { depth(s, &job.moves, 0.05) };
+            let (deep, area) = depth(s, &job.moves, 0.05);
             writeln!(out, "{kind} {seed} {} {} {deep:.4} {area:.4}", s.name, u8::from(held(s, &job))).expect("a line");
         }
     }

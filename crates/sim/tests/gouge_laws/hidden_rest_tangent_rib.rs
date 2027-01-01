@@ -111,7 +111,6 @@ fn judge(t: &Toolpath, model: &[Triangle], stock: &[Triangle]) -> Vec<Warning> {
         analytic_stock: false,
         round_bar: None,
         stock_facets: None,
-        stock_mesh_exact: false,
         open_centerline: false,
     };
     verify_finish_envelope(t, &cx)

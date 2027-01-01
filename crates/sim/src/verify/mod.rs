@@ -218,8 +218,6 @@ mod crossing_apart;
 mod crossing_arcs;
 mod crossing_joint;
 mod crossing_meet;
-// #9658, #9590: how high an earlier cut leaves the stock under a rapid.
-mod cut_read;
 mod cut_index;
 mod engine;
 mod entry_advice;
@@ -274,6 +272,7 @@ mod probe;
 mod probe_meridian_tests;
 mod rapids;
 mod rapids_capsule;
+mod peak;
 // #9001: the shank and the holder on a lateral rapid.
 mod rapid_shadow; mod rapid_stack; mod sliced_stock; pub use sliced_stock::{SlicedStock, outline_is_exact}; // #9360: metal that the outline misses
 // #9056, #9769: the shank and the holder on a leaning rapid.
@@ -316,7 +315,6 @@ mod sample_close;
 // #4816: the one guard of the stock-solid acquittal.
 mod solid_cap;
 mod rest;
-mod raw_top;
 mod column_top;
 mod island_threshold;
 // #3831: the prismatic Z slabs a ramped path sections once.

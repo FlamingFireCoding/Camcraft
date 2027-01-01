@@ -23,7 +23,6 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use super::cut_read::CutRead;
 use super::laws::dist2_seg;
 use super::midpose::Pose;
 use super::posed_cuts::PosedCuts;
@@ -202,8 +201,7 @@ pub(super) fn in_bar(
         return false;
     }
     let cuts = rest.cut();
-    let read = CutRead { cuts, cutter: rest.cutter(), radius: cx.tool.radius, wider: 0.0 };
-    let chords: Vec<usize> = rest.near_capsule(a, b, d + slack).into_iter().filter(|&k| cuts.get(k).is_some_and(|c| c.move_idx < i)).collect();
+    let chords: Vec<usize> = rest.near_capsule(a, b, d + slack).into_iter().filter(|&k| cuts.get(k).is_some_and(|c| c.3 < i)).collect();
     let min_half = slack.max(MIN_HALF).min(d * 0.25).max(0.005);
     let half = 0.5 * (hi.x - lo.x).max(hi.y - lo.y).max(min_half * 2.0);
     let mut islands: Islands = HashMap::new();
@@ -232,18 +230,18 @@ pub(super) fn in_bar(
         let Some(mut high) = bar.top_near(p, hd) else {
             continue;
         };
-        // The lowest that one cut leaves all metal within `reach` of `p`, as its cutter stood there (#9658). The
-        // part is asked at that height.
+        // The deepest cut that takes each column within `reach` of `p`. The chords
+        // ascend in Z and a part island only shrinks as Z rises, so the ones that
+        // are clear of the island are the last ones.
         let mut floor = |reach: f64| {
             let near = (r - reach).max(0.0) + 1e-9;
-            let over = chords.iter().filter_map(|&k| cuts.get(k)).filter(|_| r > reach);
-            let mut left: Vec<f64> = over
-                .map(|c| (c, dist2_seg(p, c.a, c.b)))
-                .filter(|(_, d2)| *d2 <= near * near)
-                .map(|(c, d2)| read.left(c, p, reach, d2.sqrt() + reach))
-                .collect();
-            left.sort_by(f64::total_cmp);
-            left.into_iter().find(|&z| clear_of_island(rest, z, p, reach, (lo, hi), &mut islands)).unwrap_or(f64::INFINITY)
+            let over: Vec<usize> = if r > reach {
+                chords.iter().copied().filter(|&k| cuts.get(k).is_some_and(|c| dist2_seg(p, c.0, c.1) <= near * near)).collect()
+            } else {
+                Vec::new()
+            };
+            let held = over.partition_point(|&k| cuts.get(k).is_some_and(|c| !clear_of_island(rest, c, p, reach, (lo, hi), &mut islands)));
+            over.get(held).and_then(|&k| cuts.get(k)).map_or(f64::INFINITY, |c| c.2)
         };
         high = high.min(floor(hd));
         let under = below.top_near(p, hd).map_or(f64::NEG_INFINITY, |z| -z);
@@ -278,7 +276,7 @@ pub(super) fn in_bar(
         let reach = r + half * std::f64::consts::SQRT_2 + 1e-9;
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let q = Point2::new(p.x + sx * half, p.y + sy * half);
-            let near = chords.iter().copied().filter(|&k| cuts.get(k).is_some_and(|c| dist2_seg(q, c.a, c.b) <= reach * reach)).collect();
+            let near = chords.iter().copied().filter(|&k| cuts.get(k).is_some_and(|c| dist2_seg(q, c.0, c.1) <= reach * reach)).collect();
             open.push_back((q, half, near));
         }
     }

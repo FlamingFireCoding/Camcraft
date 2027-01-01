@@ -18,14 +18,14 @@
 //!   also grow by half the travel between two of the poses;
 //! - raw stock under an overhang of the part is stock here.
 
-use super::super::cut_read::CutRead;
 use super::super::dive_proof::CutAhead;
+use super::super::laws::dist2_seg;
 use super::super::midpose::{self, Pose};
 use super::super::rapid_stack::StandingStock;
 use super::super::rapid_stack_lean_cuts::LeaningCuts;
 use super::super::rapid_stack_lean_sweep::{Reading, swept_cyl_span};
 use super::super::rapid_stack_lean_turn::unit;
-use super::super::rest::Rest;
+use super::super::rest::{Cut, Rest};
 use super::super::tilt_band;
 use super::super::types::VerifyContext;
 use super::lattice::{Lattice, Tops, cell_of};
@@ -40,17 +40,11 @@ use std::cell::OnceCell;
 use std::ops::Range;
 
 /// [`Rest::surface_before`] with each cut `round` mm smaller: a cut clears the column of
-/// `q` only when it clears all that is that near to it, and only down to the highest that
-/// the end of its cutter leaves there (#9658, [`super::super::cut_read`]).
+/// `q` only when it clears all that is that near to it.
 fn surface_round(rest: &Rest, q: Point2, upto: usize, round: f64) -> f64 {
     let (cx, r) = (rest.cx(), rest.cx().tool.radius - round);
-    if r.is_nan() || r <= 0.0 {
-        return cx.stock_top_z;
-    }
-    let read = CutRead { cuts: rest.cut(), cutter: rest.cutter(), radius: cx.tool.radius, wider: 0.0 };
-    let from = rest.island_threshold(q);
-    let before = rest.open_cuts(q, from).filter(|c| c.move_idx < upto);
-    read.column(rest, before, (q, round), cx.stock_top_z, r * r, from)
+    let clears = |c: &&Cut| c.3 < upto && r > 0.0 && dist2_seg(q, c.0, c.1) <= r * r && rest.clears(c, q);
+    rest.near(q, rest.island_threshold(q)).find(clears).map_or(f64::INFINITY, |c| c.2).min(cx.stock_top_z)
 }
 
 /// One grown band on a straight run at one pose.
@@ -160,33 +154,5 @@ impl<'c, 'a> Upright<'c, 'a> {
         let (at, widest) = places(m, pose, reach, self.cx.gouge_tol)?;
         let grow = half + 0.5 * widest + if m.arc.is_some() { self.cx.gouge_tol.max(0.0) } else { 0.0 };
         at.iter().flat_map(|&(tip, a)| self.bands.iter().map(move |&b| Swept::new((tip, tip), a, b, grow))).collect()
-    }
-}
-
-#[cfg(test)]
-mod round_tests {
-    use super::*;
-    use crate::cl::MoveKind;
-    use crate::tools::ToolGeom;
-    use crate::verify::Cutter;
-
-    /// #9658: one pass at Z1 along X. With half a cell of 0.25 mm round it, a column 2 mm
-    /// from the pass stands as high as the ball leaves the stock at 2.25 mm.
-    #[test]
-    fn a_column_stands_as_high_as_the_cut_leaves_the_half_cell_round_it() {
-        let tool = ToolGeom { radius: 3.0, nose_radius: 0.0, flute_len: 20.0, shank_radius: 3.0, shank_len: 20.0, holder_radius: 3.0, holder_len: 20.0 };
-        let path = Toolpath { moves: vec![Move::new(MoveKind::Feed, Point3::new(-9.0, 0.0, 1.0), Point3::new(9.0, 0.0, 1.0), Some(500.0))], ..Toolpath::default() };
-        let column = |corner_r: f64, y: f64, upto: usize| {
-            let cutter = Some(Cutter { corner_r, ..Cutter::flat(&tool) });
-            let cx = VerifyContext { tool: &tool, cutter, stock_top_z: 9.0, gouge_tol: 0.01, ..VerifyContext::default() };
-            surface_round(&Rest::new(&path, &cx, 0.01, &[]), Point2::new(0.0, y), upto, 0.25)
-        };
-        let ball = 1.0 + 3.0 - (9.0_f64 - 2.25 * 2.25).sqrt();
-        for y in [2.0, -2.0] {
-            assert!((column(3.0, y, 1) - ball).abs() < 1e-9, "a ball at Y{y}: {}", column(3.0, y, 1));
-            assert_eq!(column(0.0, y, 1), 1.0, "a flat end at Y{y}");
-        }
-        assert_eq!(column(3.0, 2.8, 1), 9.0, "the pass does not hold the half cell");
-        assert_eq!(column(3.0, 0.0, 0), 9.0, "a cut that comes later");
     }
 }

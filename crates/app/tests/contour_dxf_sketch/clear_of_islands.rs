@@ -249,12 +249,6 @@ fn a_saved_path_through_the_island_reads_stale_and_a_saved_hole_beside_it_stays(
 
     let world = saved("hole");
     let op = model::find_by_name(&world, "Cut").expect("op");
-    // #9658 came after this file and moves its stamp once, as a version bump does. That the law of
-    // #10214 alone leaves it is pinned in `stamp_9658`; here the hole keeps its moves.
-    assert_eq!(operation::status_of(&world, &op), OpStatus::Stale, "saved before the salt of #9658");
-    let old = model::toolpath_of(&world, &op).expect("the old cache").path.moves;
-    run(&world, &mut History::default(), GenerateOperation::new(&world, "Cut"), "generate");
-    assert_eq!(operation::status_of(&world, &op), OpStatus::Ok);
-    assert_eq!(model::toolpath_of(&world, &op).expect("toolpath").path.moves, old, "no contour is in the way of this hole");
+    assert_eq!(operation::status_of(&world, &op), OpStatus::Ok, "no contour is in the way of this hole");
 }
 

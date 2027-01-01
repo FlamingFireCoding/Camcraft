@@ -21,7 +21,7 @@
 //!
 //! The stock solid is therefore "stock minus what earlier cuts of the
 //! same path swept", with the sweep read the way `surface` reads it: a
-//! cut clears a column from the place of its cutter there up (#9658). Exact in Z, sampled
+//! chord clears its disc's column from its plane up. Exact in Z, sampled
 //! in XY - the hidden region's boundary every [`STEP`] (nudged a hair
 //! inside) and rings in the band annulus / lines along the rapid's disc.
 //! A hidden sliver thinner than the sampling can be missed; a slice that
@@ -160,12 +160,9 @@ impl<'a> Rest<'_, 'a> {
             return false;
         }
         let top = h + cx.z_tol;
-        // Candidates walk deepest tip first, so once `c.z_min() > top` every
-        // remaining chord leaves the stock over `top` too.
-        !self
-            .near(q, 0)
-            .take_while(|c| c.z_min() <= top)
-            .any(|c| c.move_idx < upto && self.clears_at(c, q).is_some_and(|z| z <= top))
+        // Candidates walk deepest first, so the planes at or below h are
+        // a prefix of the walk.
+        !self.near(q, 0).take_while(|c| c.2 <= top).any(|c| c.3 < upto && self.clears(c, q))
     }
 
     /// The plane's hidden stock when it can stand within `reach` of the
@@ -236,10 +233,9 @@ impl<'a> Rest<'_, 'a> {
             .chain(hid.samples.iter().copied())
             .filter(in_ring)
             .any(|q| {
-                let top = h + self.cx().z_tol;
                 self.uncut(&hid, q, h, upto)
                     && !partial.is_some_and(|cuts| {
-                        cuts.iter().any(|c| self.clears_at(&self.known(c), q).is_some_and(|z| z <= top))
+                        cuts.iter().any(|c| c.2 <= h + self.cx().z_tol && self.clears(c, q))
                     })
             })
     }
@@ -353,7 +349,3 @@ fn lattice(lo: Point2, hi: Point2) -> impl Iterator<Item = Point2> {
     let at = |a: f64, len: f64, k: usize, n: usize| if n == 0 { a } else { a + len * k as f64 / n as f64 };
     (0..=ny).flat_map(move |j| (0..=nx).map(move |i| Point2::new(at(lo.x, w, i, nx), at(lo.y, d, j, ny))))
 }
-
-#[cfg(test)]
-#[path = "hidden_tests.rs"]
-mod tests;
