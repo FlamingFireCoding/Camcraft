@@ -4,7 +4,7 @@
 //!
 //! The order is the one of the post (`posting_pattern::plan`): an operation ahead of a different folder has made all its copies, and so
 //! has a member of the same folder in the order "by tool". In the order "by part" it has made the copies up to
-//! the one of the reader, and no later one.
+//! the one of the reader, and no later one; a member after the reader has made the copies before that one.
 //!
 //! Provenance: our own document model of the pattern folders (#3012).
 
@@ -25,8 +25,6 @@ pub(crate) struct CopiesAhead {
     ops: Vec<Ahead>,
     /// A copy that cuts is not among them: it cannot be read as columns, or there are too many.
     pub(crate) lost: bool,
-    /// Copy 1 of the folder is off, and the plan of the program ahead has a cut there that the program does not make.
-    pub(crate) phantom: bool,
 }
 
 impl CopiesAhead {
@@ -45,17 +43,21 @@ impl CopiesAhead {
             // A block that the setup declares over the carried stock was not there for the setups before.
             let (declared, last) = (declares(world, &chain).is_some(), chain.segments.len().saturating_sub(1));
             let (mut out, mut work) = (Self::default(), 0_usize);
-            out.phantom = placing.first_off && chain.ops().any(|a| a.cut && placing.with(a));
-            // By part, a member after this one has cut the copies before too, and that is not read.
-            out.lost = at > 0 && !by_tool && placing.same.iter().any(|m| m != name && !chain.ops().any(|a| a.name == *m));
             if at > 0 {
-                let own = itself(world, name).filter(|a| a.cut);
-                work = own.as_ref().map_or(0, |a| a.moves.len().saturating_mul(at));
-                out.lost |= own.is_none() || work > MOST_MOVES;
-                for c in so_far(if work > MOST_MOVES { 0 } else { at }) {
-                    let there = own.as_ref().and_then(|a| moved(a, c)).and_then(|a| turned(a, &[]));
-                    out.lost |= there.is_none();
-                    out.ops.extend(there);
+                // By part, the members after this one have cut the copies before too.
+                let later = if by_tool { Vec::new() } else { members_after(world, name, &placing) };
+                for a in std::iter::once(name.to_owned()).chain(later).map(|m| itself(world, &m)) {
+                    if a.as_ref().is_some_and(|a| a.suppressed) {
+                        continue;
+                    }
+                    let a = a.filter(|a| a.cut);
+                    work = work.saturating_add(a.as_ref().map_or(0, |a| a.moves.len().saturating_mul(at)));
+                    out.lost |= a.is_none() || work > MOST_MOVES;
+                    for c in so_far(if work > MOST_MOVES { 0 } else { at }) {
+                        let there = a.as_ref().and_then(|a| moved(a, c)).and_then(|a| turned(a, &[]));
+                        out.lost |= there.is_none();
+                        out.ops.extend(there);
+                    }
                 }
             }
             for (i, (s, t)) in chain.segments.into_iter().zip(&turns).enumerate() {
@@ -112,4 +114,10 @@ impl CopiesAhead {
         let ops: Vec<SimOp> = atoms(&self.ops, &tips).into_iter().map(|(op, drill)| if drill && bores { SimOp { cone: None, ..op } } else { op }).collect();
         cut(&ops)
     }
+}
+
+/// The members of the folder that the program cuts after `name`.
+fn members_after(world: &World, name: &str, placing: &Placing) -> Vec<String> {
+    let order = crate::setup::operation_order(world).into_iter().map(|(n, _)| n);
+    order.skip_while(|n| n != name).skip(1).filter(|n| placing.same.contains(n)).collect()
 }

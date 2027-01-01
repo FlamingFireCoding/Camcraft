@@ -20,7 +20,7 @@ type V = [f64; 3];
 const HALVINGS: i32 = 3;
 /// A cell this fine is not halved again, mm.
 const FINE: f64 = 0.1;
-/// The most moves of all copies, each with the ones before it, that are read one by one.
+/// The most moves of all copies, each with the others, that are read one by one.
 const MOST_WORK: usize = 2_000_000;
 
 const THIN: &str = "the nose is closer to the stock than its cells can tell, or a thin fin can stand beside it";
@@ -56,13 +56,12 @@ impl Job<'_> {
     ///
     /// A place on the first plate meets that plate less all that the program cut before it, so a hit there is one.
     pub(super) fn at_each_place(&self, places: &[V], beside: &[V]) -> Found {
-        let work = places.len().saturating_mul(places.len()).saturating_mul(self.path.moves.len());
-        let one_by_one = places.len() == 1 || work <= MOST_WORK;
+        let in_full = read_in_full(places.len(), self.path.moves.len());
         let mut out = Found::Clear;
-        for (k, p) in places.iter().enumerate().filter(|(_, p)| !beside.contains(p)) {
+        for (n, (k, p)) in places.iter().enumerate().filter(|(_, p)| !beside.contains(p)).enumerate() {
             let path = shifted(self.path, *p);
             let there = Job { path: &path, copies: Some((k, OnceCell::new())), ..self.whole() };
-            match crate::rest::as_alone(|| there.on_the_plate(one_by_one)) {
+            match crate::rest::as_cut(|| there.on_the_plate(n < in_full)) {
                 Found::Clear => {}
                 hold @ Found::Hold(..) => return hold,
                 unread if out == Found::Clear => out = unread,
@@ -77,15 +76,15 @@ impl Job<'_> {
         Job { copies: None, ..*self }
     }
 
-    fn on_the_plate(&self, one_by_one: bool) -> Found {
-        let copies = self.copies();
-        if !one_by_one || copies.as_ref().is_ok_and(|c| c.is_some_and(|c| c.phantom)) {
+    /// `in_full`: over the stock that stands there. Else the uncut block can clear the place, and nothing holds it.
+    fn on_the_plate(&self, in_full: bool) -> Found {
+        if !in_full {
             let clear = self.standing.is_empty() && matches!(self.uncut(), Ok(Some(Seen::Clear)));
             return if clear { Found::Clear } else { Found::Unread(COPY.into()) };
         }
         match self.in_the_program() {
             // A copy that is not read can have taken the wall away.
-            Found::Hold(..) if copies.map_or(true, |c| c.is_some_and(|c| c.lost)) => Found::Unread(COPY.into()),
+            Found::Hold(..) if self.copies().map_or(true, |c| c.is_some_and(|c| c.lost)) => Found::Unread(COPY.into()),
             found => found,
         }
     }
@@ -259,6 +258,12 @@ impl Job<'_> {
     }
 }
 
+/// How many of `places` are read over the stock that stands there, in the order of the program: a strike that each copy has is in the
+/// first one, which is read in each case.
+fn read_in_full(places: usize, moves: usize) -> usize {
+    (MOST_WORK / places.saturating_mul(moves).max(1)).clamp(1, places.max(1))
+}
+
 /// `path` moved by `d`.
 fn shifted(path: &Toolpath, d: V) -> Toolpath {
     let mut there = path.clone();
@@ -281,5 +286,18 @@ fn said(seen: Seen) -> Found {
         Seen::Clear => Found::Clear,
         Seen::Unsure => Found::Unread(THIN.into()),
         Seen::Hit(hit, near) => Found::Hold(hit, near),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_in_full;
+
+    /// Each place where the work is small, else the first ones, and never none.
+    #[test]
+    fn the_first_places_are_read_until_the_work_is_done() {
+        for (places, moves, read) in [(1, 9_000_000, 1), (25, 2_600, 25), (36, 1_543, 36), (36, 2_600, 21), (16, 10_000, 12), (10_000, 10_000, 1), (0, 0, 1)] {
+            assert_eq!(read_in_full(places, moves), read, "{places} places of {moves} moves");
+        }
     }
 }

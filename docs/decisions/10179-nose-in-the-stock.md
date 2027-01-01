@@ -26,7 +26,9 @@
   plate less all that the program cut before that place: the other copies of the folders ahead
   and its own copies before, in the order of the post ("by tool" or "by part")
   (`rest::CopiesAhead`). So a wall that copy 2 of an earlier cut took away holds nothing, and a
-  copy that comes to a wall is held. A hit is only named where one of these cuts cannot be read.
+  copy that comes to a wall is held. Where copy 1 is off, no cut of the folder counts at that
+  place (`rest::as_cut`). By part, a member after the operation has cut the copies before too.
+  A hit is only named where one of these cuts cannot be read.
   A copy that is not proved to be on the first plate can be cleared or named, not held.
 - **One read for each operation and edit.** `verify` asks two times for each operation, and the
   post and the Checks rows ask again. The answer is kept under a key of all that the read takes
@@ -76,8 +78,10 @@ nose that leans in it needs the solid of the stock after the cuts. They are name
   close", or named. The finest cell is 1/32 of the radius of the tool (0.16 mm for a tool of
   10 mm) and not under 1/1023 of the length of the stock. A right job with a smaller gap at the
   side of the nose can be held.
-- A folder with so many copies and moves that they cannot be read one by one (2 million moves,
-  each copy with the ones before it) is cleared by the uncut block or named.
+- The places of a folder are read one by one in the order of the program, until the work is 2
+  million moves (for each place, the moves of the operation times its copies). The first place is
+  always read, so a strike that each copy has is held on each plate. The places after that are
+  cleared by the uncut block or named: a strike that only one of them has is not held there.
 - The part is not read on its own. A part that stands out of its stock is not seen here.
 - Above the stated body nothing is known, except where the machine says that it states the
   nose only.

@@ -15,6 +15,8 @@ use super::{Client, tmp_dir};
 
 #[path = "nose_in_stock/whole_move.rs"] mod whole_move;
 #[path = "nose_in_stock/folders.rs"] mod folders;
+#[path = "nose_in_stock/each_copy.rs"] mod each_copy;
+#[path = "nose_in_stock/kept.rs"] mod kept;
 
 const KIND: &str = "nose_in_stock";
 const LINE: &str = "spindle nose not checked against the stock while the tool cuts";

@@ -8,7 +8,7 @@
 use super::*;
 
 /// The posted places of the last tool, each number modal. No line of the machine's own zero is in it.
-fn posted(nc: &str) -> Vec<[f64; 3]> {
+pub(super) fn posted(nc: &str) -> Vec<[f64; 3]> {
     let after = nc.rfind("M06").or_else(|| nc.rfind("M6")).expect("a tool change");
     let (mut at, mut out) = ([f64::NAN; 3], Vec::new());
     for line in nc[after..].lines().filter(|l| !l.contains("G28") && !l.contains("G53") && !l.starts_with('(')) {
@@ -63,14 +63,14 @@ fn a_leaning_nose_that_crosses_the_block_between_two_ends_is_named() {
 }
 
 /// Six slots with the long tool leave a rib X -4 to 4 on a floor at Z 10.
-fn rib(job: &mut Job) {
+pub(super) fn rib(job: &mut Job) {
     for (i, x) in [-52.0, -33.0, -14.0, 14.0, 33.0, 52.0].into_iter().enumerate() {
         job.slot("LONG", &format!("R{i}"), x, 20.0, [100.0, 10.0]);
     }
 }
 
 /// One slot through the rib with a tool that is all flute, `flute` mm from the tip to the nose.
-fn through_the_rib(job: &mut Job, flute: f64, end: f64, stepdown: f64) {
+pub(super) fn through_the_rib(job: &mut Job, flute: f64, end: f64, stepdown: f64) {
     job.tool("F10", "end_mill", 10.0, [flute, 0.0, 0.0]);
     job.op("slot", "F10", "C2", [100.0, 12.0], json!({ "a": [0.0, -end], "b": [0.0, end], "width": 10.0, "stepdown": stepdown }));
 }

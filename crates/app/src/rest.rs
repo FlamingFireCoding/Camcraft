@@ -60,7 +60,7 @@ mod carried_cache;
 mod copies;
 pub(crate) use copies::{numbered_places, places};
 mod alone;
-pub(crate) use alone::{as_alone, as_posted, leave_ahead, same_as_alone};
+pub(crate) use alone::{as_alone, as_cut, as_posted, leave_ahead, same_as_alone};
 mod copy_gap;
 pub use copy_gap::{CopyGap, copy_gap};
 pub(crate) mod credit;

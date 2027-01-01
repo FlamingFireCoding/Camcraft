@@ -8,18 +8,18 @@ use camcraft_app::operation::nose_in_stock_memo::reads;
 use super::*;
 
 /// A block of 200 x 120 x 100 with the short tool, 70 mm to the nose.
-fn plate(tag: &str) -> Job {
+pub(super) fn plate(tag: &str) -> Job {
     wide(tag, 200.0)
 }
 
-fn wide(tag: &str, x: f64) -> Job {
+pub(super) fn wide(tag: &str, x: f64) -> Job {
     let mut job = Job::new(tag, Nose::Whole, 110.0, [x, 120.0, 100.0]);
     job.tool("T10", "end_mill", 10.0, [25.0, 15.0, 30.0]);
     job
 }
 
 /// Two copies of `members`, `spacing` apart along X.
-fn folder(job: &mut Job, members: &[&str], spacing: f64, order: &str) {
+pub(super) fn folder(job: &mut Job, members: &[&str], spacing: f64, order: &str) {
     let pattern = json!({ "type": "linear", "dir": [1, 0], "count": 2, "spacing": spacing });
     job.c.ok("create_pattern_folder", json!({ "pattern": pattern, "members": members, "order": order }));
     job.c.ok("generate", json!({}));
