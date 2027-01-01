@@ -24,6 +24,9 @@ use crate::geometry::Triangle;
 #[path = "section_ahead.rs"]
 pub(super) mod ahead;
 
+/// More than an outline may differ from the radius of its tool, mm ([`super::Cutter::judged`]).
+const RIM: f64 = 2e-6;
+
 pub(super) struct Rest<'c, 'a> {
     cx: &'c VerifyContext<'a>,
     /// The per-solid index ranges of `cx.model` when the model is a
@@ -105,7 +108,9 @@ impl<'c, 'a> Rest<'c, 'a> {
         let cutter = super::Cutter::judged(cx.tool, cx.cutter);
         // #9658: a slope is read at its own height only where the shape of the cut is known.
         let tip = |c: &super::Cutter| (c.corner_r, c.tip_angle, c.outline, c.undercut, c.pilot);
-        let stated = cx.cutter.is_some_and(|c| tip(&c) == tip(&cutter));
+        // A drawn outline can end a hair under the radius, and then no lift is known at the rim.
+        let rim = cutter.lift_at(cx.tool.radius) >= cutter.lift_at(cx.tool.radius - RIM);
+        let stated = rim && cx.cutter.is_some_and(|c| tip(&c) == tip(&cutter));
         let upright: Vec<bool> = super::midpose::poses(path).into_iter().map(|p| stated && !super::rapids_posed::leaning(p)).collect();
         let sure = |i: usize| upright.get(i).is_some_and(|u| *u);
         let mut cut: Vec<Cut> = path
@@ -299,9 +304,12 @@ impl<'c, 'a> Rest<'c, 'a> {
     }
 
     /// [`Self::surface_before`] as if each cut left its tip plane: no higher than the stock.
+    /// No cut under the plane of the [`Self::island_threshold`] counts, as before #9658.
     pub(super) fn tips_before(&self, q: Point2, upto: usize) -> f64 {
         let reach = self.cx.tool.radius + 1e-9;
-        let open = |c: &Cut| self.cx.model.is_none_or(|f| !self.island_holds(f, c.z_max(), q, c.move_idx));
+        let from = self.island_threshold(q);
+        let over_part = |c: &Cut| from == 0 || self.plane_under(c.z_max()).is_some_and(|(k, _)| k >= from);
+        let open = |c: &Cut| over_part(c) && self.cx.model.is_none_or(|f| !self.island_holds(f, c.z_max(), q, c.move_idx));
         let cuts = self.near(q, 0).filter(|c| c.move_idx < upto && dist2_seg(q, c.a, c.b) <= reach * reach && open(c));
         cuts.map(Cut::z_max).fold(self.cx.stock_top_z, f64::min)
     }

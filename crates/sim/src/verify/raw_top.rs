@@ -6,7 +6,7 @@
 //!
 //! | Stock | Top |
 //! |---|---|
-//! | a declared round that lies | [`super::RoundBar::top_at`] |
+//! | a declared round that lies, over a part that is no coarser than promised | [`super::RoundBar::top_at`] |
 //! | a mesh of closed shells | its highest facet over the point |
 //! | each other one: a flat top, an open mesh, a mesh coarser than promised or of unknown fidelity, a declared shape that is no bar | the one top of the context |
 //!
@@ -29,10 +29,16 @@ impl Rest<'_, '_> {
     fn sloped(&self) -> Option<&ColumnTops> {
         let cx = self.cx();
         let read = || {
-            let facets = cx.stock_facets.filter(|f| cx.stock_mesh_exact && !cx.analytic_stock && !cx.model_excess.is_nan() && cx.model_excess <= 0.0 && !outline_is_exact(f))?;
+            let facets = cx.stock_facets.filter(|f| cx.stock_mesh_exact && !cx.analytic_stock && self.part_is_fine() && !outline_is_exact(f))?;
             ColumnTops::of(facets).filter(ColumnTops::closed)
         };
         self.raw.0.get_or_init(read).as_ref()
+    }
+
+    /// Whether the mesh of the part is as near to it as promised: else its top is not sure.
+    fn part_is_fine(&self) -> bool {
+        let excess = self.cx().model_excess;
+        !excess.is_nan() && excess <= 0.0
     }
 
     /// `stock` or the part over it, whichever is higher, and not over the one top of the
@@ -49,7 +55,7 @@ impl Rest<'_, '_> {
 
     /// The top of the raw stock over `q`, where the outline of the stock holds `q`.
     pub(super) fn raw_top(&self, q: Point2) -> f64 {
-        if let Some(bar) = self.cx().round_bar {
+        if let Some(bar) = self.cx().round_bar.filter(|_| self.part_is_fine()) {
             return self.with_part(bar.top_at(q), |t| t.highest(q));
         }
         self.sloped().map_or(self.cx().stock_top_z, |s| self.with_part(s.highest(q), |t| t.highest(q)))
@@ -57,7 +63,7 @@ impl Rest<'_, '_> {
 
     /// A height that [`Self::raw_top`] is not over at any point within `r` of `q`.
     pub(super) fn raw_near(&self, q: Point2, r: f64) -> f64 {
-        if let Some(bar) = self.cx().round_bar {
+        if let Some(bar) = self.cx().round_bar.filter(|_| self.part_is_fine()) {
             return self.with_part(bar.top_near(q, r), |t| t.highest_near(q, r));
         }
         self.sloped().map_or(self.cx().stock_top_z, |s| self.with_part(s.highest_near(q, r), |t| t.highest_near(q, r)))

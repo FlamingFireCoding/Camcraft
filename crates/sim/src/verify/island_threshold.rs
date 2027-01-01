@@ -92,35 +92,35 @@ impl Rest<'_, '_> {
             let over_part = from == 0 || self.plane_under(high).is_some_and(|(k, _)| k >= from);
             return (over_part && !self.island_holds(f, high, q, c.move_idx)).then_some(z.max(high));
         }
-        if self.open_at(f, q, z, from) {
-            Some(z)
-        } else {
-            (z < high && self.open_at(f, q, high, from)).then_some(high)
-        }
+        self.open_from(f, q, z, from).or_else(|| (z < high).then(|| self.open_from(f, q, high, from))?)
     }
 
-    /// Whether the part is known to leave `q` open at `z`. The section at the highest
-    /// plane of the path at or under `z` decides, so no plane is cut that the path has
-    /// not. No plane under `from` does: walls with no lids have no section under them.
+    /// The lowest height, `z` or over it, from which the part is known to leave `q` open.
+    /// The section at the highest plane of the path at or under `z` decides, so no plane is
+    /// cut that the path has not. No plane under `from` does: walls with no lids have no
+    /// section under them.
     ///
     /// Between two planes the highest facet over `q` decides, with the tolerance of
     /// [`Self::under_part`]. "Not sure" is no answer here: it would hold a right program
     /// at each edge of a facet. An open mesh has metal with no facet over it, in walls with
-    /// no lids. So there a facet decides only when it is the top of the mesh, or when the
-    /// first plane of the path over it leaves `q` open.
-    fn open_at(&self, f: &[Triangle], q: Point2, z: f64, from: usize) -> bool {
+    /// no lids. So there a facet decides only when it is the top of the mesh. Else `q` is open
+    /// from the first plane of the path over the facet, and what is under that plane stands.
+    fn open_from(&self, f: &[Triangle], q: Point2, z: f64, from: usize) -> Option<f64> {
         let under = self.plane_under(z).filter(|(k, _)| *k >= from);
         if under.is_some_and(|(_, (z, at))| !self.island_holds(f, z, q, at)) {
-            return true;
+            return Some(z);
         }
-        let Some(tops) = self.tops(f) else { return false };
-        let Some(top) = tops.highest(q) else { return tops.closed() };
+        let tops = self.tops(f)?;
+        let Some(top) = tops.highest(q) else { return tops.closed().then_some(z) };
         let tol = self.under_part();
-        let ends = || {
-            let k = self.planes.at.partition_point(|p| p.0 < top);
-            self.planes.at.get(k).is_some_and(|&(z, at)| !self.island_holds(f, z, q, at))
-        };
-        z + tol >= top && (tops.closed() || top + tol >= tops.summit() || ends())
+        if z + tol < top {
+            return None;
+        }
+        if tops.closed() || top + tol >= tops.summit() {
+            return Some(z);
+        }
+        let k = self.planes.at.partition_point(|p| p.0 < top).max(from);
+        self.planes.at.get(k).filter(|&&(z, at)| !self.island_holds(f, z, q, at)).map(|p| p.0.max(z))
     }
 
     /// The highest plane at or under `z`, with its place in the list and its move.

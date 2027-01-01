@@ -67,10 +67,10 @@
 | What | The height that is used |
 |---|---|
 | The part, closed shells of any number | the highest facet. Under a slab, or with two bodies, it is the top of them all |
-| The part, an open mesh | the same, but it counts only when the first plane of the path over it leaves the point open, or when it is the top of the mesh. Walls with no lids have metal with no facet over it. No new plane is cut |
+| The part, an open mesh | the same, but only where it is the top of the mesh. Else the point is open from the first plane of the path over the facet that leaves it open, and what is under that plane stands. Walls with no lids have metal with no facet over it. No new plane is cut |
 | A cut a little under the part | it counts up to the gouge tolerance: a pass of a finish is under the part by up to its own tolerance. `first_open` and `opened` have the same limit |
 | A cut on a slope, at a point | the lowest place of the cutter in reach (`Cut::lowest_at`). Each place of the tool took the stock down to its own height, so each place that is tried is a true bound. A square keeps its high bound |
-| The raw stock (`Rest::raw_top`) | a bar that lies: its true height. A mesh of closed shells whose model is at full fidelity: its highest facet. Never under a closed part that stands out of it |
+| The raw stock (`Rest::raw_top`) | a bar that lies, over a part mesh that is no coarser than promised: its true height. A mesh of closed shells whose model is at full fidelity: its highest facet. Never under a closed part that stands out of it |
 
 **Where the code is not sure of metal it takes the higher value**, and a height that is too high can only hold a rapid:
 
@@ -148,6 +148,35 @@ The hits that still pass are older than this change: `main` passes them too.
 - **For a rapid that leans, law (d7) owns the class.** Law (d) reads the axis of such a tool and the true top of the stock, and it can free a hit that `main` holds. This is on purpose: law (d7) reads the whole tool against the solid. `leaning_chain::a_rapid_in_metal_beside_a_leaning_cut_is_named` pins one job of each kind through the chain.
 - The hold at the tips of the earlier cuts (`Rest::tips_before` in `rapids_posed`) had no test in this crate. `leaning_bar::a_hit_that_only_the_tip_planes_hold_is_held` is one.
 - **Limit: the law holds a few clear upright rapids that `main` passes.** The review counts 174 of 30000 jobs, 154 of them with 0.06 mm of air or less, and at most 0.39 mm (a cone of 90 degrees). The same change finds 918 real hits that `main` passes.
+
+**The pre-read of `bed0fa57f8`: four more places where the surface is not known.** In each, `main` held a rapid and this change freed it, with metal in its way. Each is read as on `main` again, and none got a finer rule.
+
+| Place | The metal that passed | Now |
+|---|---|---|
+| A point over an inner facet of an open part mesh, under the first plane of the path that leaves the point open | 2.5 mm in walls with no lid | the column is open from that plane up, and not from the facet |
+| A lying bar with a part mesh that is coarser than promised, or of unknown error, and stands out of the bar | 0.3 mm of the true part | the one top of the context. `sloped` had this limit, and the bar did not |
+| The tip planes of `Rest::tips_before`, with a cut under a roof of the part | up to 0.28 mm in the stock over the roof, in law (d) alone | a cut under the plane where the part ends does not count |
+| A form mill whose outline ends a hair (here 0.0000003 mm) under the radius of the tool, which the tool table permits | 0.74 mm beside a cut on a slope | no lift is known at its rim, so its cuts are not `Cut::sure`, and a slope stays at its high end |
+
+- `reach_laws/known_surface.rs` has one pin for each. All four fail on `bed0fa57f8`.
+- A concave arc that starts straight up has a lift that is at most 0.027 mm too low, and the same on `main`. No dive into metal passes with it, so nothing changes there. It is in the pin of the form mill.
+- Two clear rapids stay held, before and now: a leaning ball straight back through its own slot over such a roof, and a dive 0.5 mm over the cut of that arc on a slope of 45 degrees.
+- The word of `stamp_9658.rs` stays. No build with the head before was merged, and each cache that `main` saved under the stock top is stale one time already.
+
+Measured again with the same seeds on `main` (`b42ec19825`) and with the repair. The numbers of `bed0fa57f8` are those of the tables above, and it ran again for the sets "no floor facets" and `rapid_field`. No hit that `main` holds passes in any set.
+
+| Set | Jobs | Hits | Hits that pass: `main` / before / **now** | Clear | Clear, held: `main` / before / **now** | Clear, held by `main`, free: before / **now** |
+|---|---|---|---|---|---|---|
+| upright after a lean, lying bar | 6000 | 2902 | 60 / 48 / **48** | 2560 | 1548 / 1649 / **1649** | 0 / **0** |
+| the same, block | 1800 | 897 | 49 / 40 / **40** | 776 | 223 / 236 / **236** | 0 / **0** |
+| the same, sloped top | 3000 | 1471 | 27 / 23 / **23** | 1283 | 974 / 1030 / **1030** | 1 / **1** |
+| the same, the three over a part | 5000 | 2413 | 147 / 144 / **144** | 2162 | 895 / 929 / **929** | 1 / **1** |
+| `edge_field`, no floor facets (an open mesh) | 1360 | 499 | 6 / 0 / **0** | 804 | 247 / 69 / **82** | 179 / **166** |
+| `edge_field`, the other six | 8160 | 2784 | 116 / 0 / **0** | 4109 | 1550 / 350 / **350** | 1201 / **1201** |
+| `rapid_field`, seeds 0 to 399 of three kinds | 7200 | 4878 | 727 / 0 / **0** | 1515 | 26 / 11 / **11** | 17 / **17** |
+
+- The price is 13 clear rapids in the open mesh, which `main` holds too.
+- For a flat or sloped stock and a lying bar with leaning cuts, the finer height frees almost nothing, as decided above. The peak of the issue and its control programs are free as before (`circular_ring_links.rs`).
 
 **The time of one rapid.** One rapid with little air over many passes of a taper needed more than 10 s. Two things took the time, and no answer changes with either:
 
