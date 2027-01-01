@@ -262,14 +262,13 @@ pub(super) fn axial_reach(
         // A low part ear under Place 1 clears no copy at another place.
         let on_raw = !drills.folded() && raw_top.is_some_and(|t| c.r_z >= t - TOL);
         let over_all = r_plane::nothing_stands_over(part, stock, c.r_z);
+        // #9850 review: the disc-local proofs are the operation's own
+        // place's - `disc_clears_round` gates them on `!drills.folded()`;
+        // the folder's cycle keeps the crossing, and `r_plane_open` asks
+        // each place its own question beside the copies.
+        let whole = r_plane::whole_stock_grid(prior, drills.folded(), drills.first_off());
         let on_grid = round.is_some_and(|cyl| {
-            prior.is_some()
-                // #9850 review: the disc-local proofs are the operation's
-                // own place's - `disc_clears_round` gates them on
-                // `!drills.folded()`; the folder's cycle keeps the
-                // crossing, and `r_plane_open` asks each place its own
-                // question beside the copies.
-                && r_plane::disc_clears_round(cyl, prior.map(|p| p.dex), q, body, c.r_z, pb, !drills.folded())
+            prior.is_some() && r_plane::disc_clears_round(cyl, whole, q, body, c.r_z, pb, !drills.folded())
         });
         let crosses = !(on_raw || over_all || on_grid);
         let pr = r_plane_open(drills, round, prior, q, c.r_z, body, pb, crosses)?;

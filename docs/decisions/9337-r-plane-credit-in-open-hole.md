@@ -522,7 +522,8 @@ split along its domain seam: the four pattern-folder rows to
 `rim_hole_folder_9850.rs`, the delta rows to `rim_hole_delta_9850.rs`
 (P3a/P3b post, P4a/P4b/P5/P6a-P6c refuse, P6d/P6e controls), the yaw
 frame rows already in `rim_hole_frame_9850.rs`; `wcs_yaw.rs` is 398
-lines. Every file under the 400-line law.
+lines. That claim was wrong: `rest/copies.rs` grew to 445 lines and
+`rim_hole_delta_9850.rs` to 417 (review 6583979693, corrected below).
 
 **What was dropped.** P4c (the review's spot variant of the disabled
 Copy 1 row) is not re-pinned: its exact layout is not recoverable from
@@ -544,3 +545,23 @@ under the off-axis WCS. `wcs_yaw_tests.rs`:
 `a_place_offset_turns_as_a_displacement_not_about_the_origin` (the
 vector carry with a non-zero origin). The reviewer's mutations M1-M4
 name the same rows.
+
+## The whole-stock proof and the split - review 6583979693 (2027-01-01)
+
+**The rule chosen.** In a pattern folder the whole-stock proof
+(`grid_peak_under`) reads the world grid (`PriorRead::per_place`),
+which holds no cut of a disabled copy. With no world grid, the grid in
+the first place's frame serves only while Copy 1 is on, because each of
+its cuts then posts. With Copy 1 off there is no grid, and the crossing
+stays (`whole_stock_grid`, `drill_r_plane.rs`).
+
+**What was dropped.** No grid at all for each folder without a world
+grid: a folder whose earlier operations are all its own members has
+none, and it would be refused although each cut of its grid posts. A
+world grid for such a folder too: a larger change than the finding.
+
+**The split.** `unshifted` is in `rest/copies_world.rs`. The rows of
+Place 1's own proofs are in `rim_hole_place_one_9850.rs`. This does not
+change the files that were over 400 lines before this work.
+
+**Pin.** `a_disabled_copy_face_proves_no_whole_stock`.

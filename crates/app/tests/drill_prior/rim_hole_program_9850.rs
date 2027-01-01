@@ -48,7 +48,7 @@ pub(super) struct Second {
     pub(super) dir: [f64; 3],
 }
 
-fn face_params(cut: f64) -> OpParams {
+pub(super) fn face_params(cut: f64) -> OpParams {
     OpParams::Face {
         floor_stock: 0.0,
         holes: Default::default(),

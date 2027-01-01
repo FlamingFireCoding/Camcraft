@@ -169,6 +169,8 @@ mod rim_hole_folder_9850;
 // read, the disabled Copy 1, the ear and the air corner.
 #[path = "drill_prior/rim_hole_delta_9850.rs"]
 mod rim_hole_delta_9850;
+#[path = "drill_prior/rim_hole_place_one_9850.rs"]
+mod rim_hole_place_one_9850;
 // #9850: the later review rows of the rim hole credit.
 #[path = "drill_prior/rim_hole_rows_9850.rs"]
 mod rim_hole_rows_9850;

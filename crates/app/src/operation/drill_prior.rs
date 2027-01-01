@@ -194,7 +194,8 @@ pub(super) struct PriorRead<'a> {
     /// copies' cuts are shifted into the first place's frame, and never
     /// a disabled Copy 1's cut, which posts no rapid. `None` for an
     /// operation in no folder, for a carried chain, and where the work is
-    /// too much: the merged grid is then the per-place read as well.
+    /// too much: the merged grid is then the per-place read as well, but
+    /// only while Copy 1 is on.
     pub per_place: Option<&'a Dexel>,
     pub revolved: bool,
 }

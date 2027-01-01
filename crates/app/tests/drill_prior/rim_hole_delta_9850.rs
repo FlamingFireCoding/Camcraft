@@ -1,9 +1,9 @@
-//! The delta rows of review 6567953595 (#9850): the probes `P3` to `P6`
-//! that the per-place rework had to turn. `P3` posts once each place's
-//! read answers its own material; `P4` refuses once a disabled Copy 1's
-//! pocket clears no enabled place; `P5`/`P6` refuse once Place 1's ear
-//! and air corner clear no other place; `P6d`/`P6e` keep the
-//! outside-AABB controls refusing. The harness is `rim_hole_program_9850.rs`.
+//! The delta rows of review 6567953595 (#9850), the read of each place:
+//! `P3` posts once each place's read answers its own material; `P4`, and
+//! the face of review 6583979693, refuse once a disabled Copy 1's cut
+//! clears no enabled place. The rows of Place 1's own proofs are in
+//! `rim_hole_place_one_9850.rs`. The harness of the programs is
+//! `rim_hole_program_9850.rs`.
 //!
 //! Provenance: the review's own probes; our own synthetic fixture; no
 //! vendor material.
@@ -27,8 +27,8 @@ use camcraft_app::stock::StockShape;
 use flecs_ecs::prelude::World;
 
 use super::low_hop_beside_9001::catalog_tool;
-use super::rim_hole_dive_9337::{add, drill_op, drill_tool, spot, FLOOR, R_PLANE, STOCK_R, STOCK_TOP};
-use super::rim_hole_program_9850::{expect_row, program, Ahead, Second};
+use super::rim_hole_dive_9337::{add, drill_op, drill_tool, FLOOR, R_PLANE, STOCK_R, STOCK_TOP};
+use super::rim_hole_program_9850::{expect_row, face_params, program, Ahead, Second};
 
 /// The partial circular pocket of the review's `P3b` and `P4` rows: a
 /// disk of `radius` at `centre`, cut from the stock top down to `floor`.
@@ -51,7 +51,7 @@ fn circular(centre: Point2, radius: f64, floor: f64) -> OpParams {
 /// between places. `disable_copy1` turns Copy 1 off. The result is the
 /// world after `Second`'s generation, or the text of the refusal.
 #[allow(clippy::too_many_arguments)]
-fn delta_row(
+pub(super) fn delta_row(
     ear: bool,
     pilot: Option<(f64, Point2, f64)>,
     circ: Option<(Point2, f64, f64, bool)>,
@@ -163,7 +163,7 @@ fn create_folder(
 }
 
 /// The row must refuse at `place` by the R plane law (uncut metal, or a hole that does not carry).
-fn expect_place(name: &str, res: Result<World, String>, place: u32) {
+pub(super) fn expect_place(name: &str, res: Result<World, String>, place: u32) {
     let want = format!("place {place}");
     match res {
         Err(e) if e.contains("R plane") => {
@@ -267,151 +267,40 @@ fn a_disabled_copy_pocket_clears_no_rim_place() {
     expect_place("P4b", res, 2);
 }
 
-/// P5 of the review: the low Z10 part ear under Place 1 (60, 0),
-/// outside the round. `on_raw` on the ear's read cleared the crossing
-/// for the whole folder and skipped Place 2 on uncut Z30; a Place-1-local
-/// proof clears no other place.
-///
-/// The ear row never reaches the folder's second pass: the ear is part
-/// material the drill must not cut, the alone pass posts a path the post
-/// holds (Gouge at the ear), and the module law of `operation::member`
-/// stands that answer - "a refusal of the first one, or a path of it that
-/// the post holds, is the answer; a folder ends no refusal and no hold."
-/// So the ear row is refused at the post, never posted. The no-ear
-/// control refuses at Place 2 as the review's control did.
-#[test]
-fn a_low_ear_under_place_one_clears_no_place_on_uncut_metal() {
-    let at = Point2::new(60.0, 0.0);
-    let row = |ear: bool| {
-        delta_row(
-            ear,
-            Some((6.0, at, 0.0)),
-            None,
-            at,
-            30.0,
-            R_PLANE,
-            [-1.0, 0.0, 0.0],
-            60.0,
-            false,
-        )
-    };
-    // The ear row: the held alone answer generates; the post refuses it.
-    let world = row(true).unwrap_or_else(|e| panic!("P5a: the held alone answer generates: {e}"));
-    match super::post(&world, super::FANUC, "p5a-ear-9850") {
-        Err(e) => println!("P5a (ear): the post refuses the held alone answer: {e}"),
-        Ok(_) => panic!("P5a: the ear row posted - the post must hold the gouging path"),
+/// Review 6583979693: `Face1` to Z10 and the drill `Second` (base at
+/// (160, 0), entry Z10, R Z12) in a 2-place folder that steps -160 in X.
+/// The pilot at (40, 0) arms the law. With Copy 1 off, the enabled face
+/// cuts air at X -160 and Place 2 drills at (0, 0) on uncut Z30, so the
+/// whole-stock proof must not read the face of Copy 1. With Copy 1 on,
+/// the face is in the program and the same job generates.
+fn faced_base(disable_copy1: bool) -> Result<(), String> {
+    let world = camcraft_app::world::new_world();
+    let mut h = History::default();
+    let shape = StockShape::Cylinder { diameter: 2.0 * STOCK_R, height: STOCK_TOP };
+    h.execute(&world, SetStock::new(&world, shape, Default::default()).expect("stock"));
+    h.execute(&world, AddTool::new(&world, "PilotBit", drill_tool(6.0)).expect("pilot tool"));
+    let pilot = drill_op(Point2::new(40.0, 0.0), 3.0, STOCK_TOP, 0.0, STOCK_TOP + 2.0);
+    add(&world, &mut h, "Hole1", "PilotBit", pilot).expect("Hole1");
+    h.execute(&world, AddTool::new(&world, "Mill", catalog_tool("EM-1000-4FL")).expect("mill"));
+    add(&world, &mut h, "Face1", "Mill", face_params(10.0)).expect("Face1");
+    h.execute(&world, AddTool::new(&world, "Dive", drill_tool(6.0)).expect("second tool"));
+    let second = drill_op(Point2::new(160.0, 0.0), 3.0, 10.0, FLOOR, 12.0);
+    let op = CreateOperation::new(&world, "Second", "Dive", SrcRef::Stock, second).expect("create Second");
+    h.execute(&world, op);
+    let members = ["Face1".to_owned(), "Second".to_owned()];
+    create_folder(&world, &mut h, &members, [-1.0, 0.0, 0.0], 160.0)?;
+    if disable_copy1 {
+        let key = folder_of_member(&world, "Second").map(|(k, _)| k).expect("the folder holds Second");
+        h.execute(&world, SetPatternInstanceEnabled::new(&world, &key, 1, false).expect("disable copy 1"));
     }
-    expect_place("P5b control (no ear)", row(false), 2);
+    super::generate(&world, &mut h, "Second")
 }
 
-/// P6a of the review: Place 1 at (42, 42), an empty corner of the
-/// round's dexel AABB, gives `pb = Some(-inf)`; the ungated
-/// `read_at_or_under` then cleared the crossing for every place. Place 2
-/// at (0, 0) on uncut Z30 must refuse.
 #[test]
-fn an_air_corner_place_one_clears_no_interior_place() {
-    let res = delta_row(
-        false,
-        Some((6.0, Point2::new(42.0, 42.0), 0.0)),
-        None,
-        Point2::new(42.0, 42.0),
-        30.0,
-        R_PLANE,
-        [-1.0, -1.0, 0.0],
-        42.0 * std::f64::consts::SQRT_2,
-        false,
-    );
-    expect_place("P6a", res, 2);
-}
-
-/// P6b and P6c of the review: the same air corner at Place 1, with
-/// Place 2 at `spot(0.05)` and the credit's limits at that place - the
-/// 5.9 mm narrow pilot (limit 1) and the 10 mm pilot that stops over
-/// the R plane at Z15 (limit 2). Both rows refuse at the limits even
-/// though Place 1's air corner once disarmed the whole credit.
-#[test]
-fn an_air_corner_with_a_narrow_or_shallow_pilot_stays_refused() {
-    let p = spot(0.05);
-    let dir = [p.x - 42.0, p.y - 42.0, 0.0];
-    let spacing = (p.x - 42.0).hypot(p.y - 42.0);
-    let narrow = delta_row(
-        false,
-        Some((5.9, p, 0.0)),
-        None,
-        Point2::new(42.0, 42.0),
-        30.0,
-        R_PLANE,
-        dir,
-        spacing,
-        false,
-    );
-    if let Some(e) = expect_row("P6b (narrow pilot)", narrow, "refused") {
-        panic!("P6b: {e}");
+fn a_disabled_copy_face_proves_no_whole_stock() {
+    match faced_base(true) {
+        Err(e) => assert!(e.contains("R plane") && e.contains("place 2"), "the wrong refusal: {e}"),
+        Ok(()) => panic!("generated: Place 2 stands on uncut Z30, and the face of Copy 1 is not in the program"),
     }
-    let shallow = delta_row(
-        false,
-        Some((10.0, p, 15.0)),
-        None,
-        Point2::new(42.0, 42.0),
-        30.0,
-        R_PLANE,
-        dir,
-        spacing,
-        false,
-    );
-    if let Some(e) = expect_row("P6c (shallow pilot)", shallow, "refused") {
-        panic!("P6c: {e}");
-    }
-}
-
-/// P6d and P6e, the review's controls: Place 1 at (60, 0), outside the
-/// AABB, gives no air-corner read, and both rows refused at generation
-/// as intended. The controls keep refusing.
-///
-/// P6d refuses by the R plane's alone-pass law: Place 1 stands outside
-/// the round, the alone pass reads the entry fallback and refuses at the
-/// generic message. The module law of `operation::member` stands that
-/// refusal ("a refusal of the first one, or a path of it that the post
-/// holds, is the answer"), so the folder's second pass never runs and the
-/// per-place message stays unreachable for this fixture - as it is on
-/// main.
-#[test]
-fn the_outside_aabb_controls_still_refuse() {
-    let d = delta_row(
-        false,
-        Some((6.0, Point2::new(42.0, 42.0), 0.0)),
-        None,
-        Point2::new(60.0, 0.0),
-        30.0,
-        R_PLANE,
-        [-1.0, 0.0, 0.0],
-        60.0,
-        false,
-    );
-    match d {
-        Err(e) if e.contains("R plane") => {
-            println!("P6d control: refused by the R plane's alone-pass law: {e}");
-        }
-        Err(e) => panic!("P6d: refused by another law - {e}"),
-        Ok(_) => panic!("P6d: posted, but the control must refuse"),
-    }
-    let p = spot(0.05);
-    // The direction runs from Second's own place to the spot: the y part
-    // is the spot's y alone, for Second stands at (60, 0).
-    let dir = [p.x - 60.0, p.y, 0.0];
-    let spacing = (p.x - 60.0).hypot(p.y);
-    let e = delta_row(
-        false,
-        Some((5.9, p, 0.0)),
-        None,
-        Point2::new(60.0, 0.0),
-        30.0,
-        R_PLANE,
-        dir,
-        spacing,
-        false,
-    );
-    if let Some(w) = expect_row("P6e control", e, "refused") {
-        panic!("P6e: {w}");
-    }
+    faced_base(false).expect("with Copy 1 on the face is in the program");
 }

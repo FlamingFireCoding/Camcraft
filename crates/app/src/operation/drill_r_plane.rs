@@ -15,6 +15,7 @@ use crate::schema::Location;
 use crate::stock_sim::{Columns, Dexel};
 
 use super::TOL;
+use super::super::drill_prior::PriorRead;
 
 /// The setup's round stock as an exact upright cylinder (#9850 review):
 /// its axis centre in XY and its true radius. Only an UPRIGHT cylinder is
@@ -151,6 +152,21 @@ pub(super) fn read_at_or_under(pb: Option<f64>, r_z: f64) -> bool {
     match pb {
         Some(z) => (z.is_finite() && r_z >= z - TOL) || (z.is_infinite() && z.is_sign_negative()),
         None => false,
+    }
+}
+
+/// The grid of the whole-stock proof (#9850 review 6583979693): the grid
+/// that holds no cut which does not post. In a pattern folder that is the
+/// world grid ([`PriorRead::per_place`]). The grid in the first place's
+/// frame stands for it only while Copy 1 is on; with Copy 1 off it holds
+/// the cut of that copy, which is not in the program, so there is no grid
+/// and the crossing stays. Outside a folder it is the prior grid.
+pub(super) fn whole_stock_grid(prior: Option<PriorRead<'_>>, folded: bool, first_off: bool) -> Option<&Dexel> {
+    let p = prior?;
+    match p.per_place {
+        Some(world) if folded => Some(world),
+        _ if folded && first_off => None,
+        _ => Some(p.dex),
     }
 }
 
