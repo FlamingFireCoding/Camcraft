@@ -151,20 +151,27 @@ fn no_grant_is_wider_than_the_rule_before() {
     // one: a facet can stand on the band of the one with a corner and of the other whole.
     let mut split = 0;
     for case in 0..60 {
-        let (nominal, minor, major) = if unit() < 0.5 { (1.5, 1.5648, 1.8354) } else { (4.0, 4.135, 4.812) };
+        // The last kind is a plain bore.
+        let (nominal, minor, major) = [(1.5, 1.5648, 1.8354), (4.0, 4.135, 4.812), (R, R, 1.52065)][case % 3];
         let low = nominal - 0.01 + unit() * (minor - nominal);
         let (wide, high) = (low + 0.14 * unit(), MOUTH + 5.0 * unit());
         let (top, foot) = if unit() < 0.7 { (wide, low) } else { (low, wide) };
-        let mut faces = body(&rings((top, high), (foot, 8.0), 1 + (unit() * 4.0) as usize));
+        // One slope, or a slope between two straight parts that crosses the entry or the exit.
+        let mut wall = rings((top, high), (foot, 8.0), 1 + (unit() * 4.0) as usize);
+        if unit() < 0.5 {
+            let at = if unit() < 0.5 { 16.0 } else { 9.0 };
+            wall = vec![(top, 30.0), (top, at + 4.5), (foot, at), (foot, 0.0)];
+        }
+        let mut faces = body(&wall);
         let grid = [0.0, 0.0, 0.001, 0.01][(unit() * 4.0) as usize];
         if grid > 0.0 {
             faces = rounded(&faces, grid);
         }
-        for (exit, floor) in [(Some(8.0), None), (None, Some(10.0))] {
-            let b = ThreadBore { minor, major, insert: Some(nominal), ..m3(MOUTH, exit, floor) };
+        for (exit, floor) in [(Some(8.0), None), (Some(12.0), None), (None, Some(10.0))] {
+            let b = ThreadBore { minor, major, insert: (nominal < minor).then_some(nominal), ..m3(MOUTH, exit, floor) };
             for (i, (new, old)) in new_grants(&faces, &b).into_iter().zip(old_grants(&faces, &b)).enumerate() {
                 let wider = new.is_some_and(|n| old.is_none_or(|o| n > o + 1e-9));
-                assert!(!wider, "drafted insert bore {case}, {b:?}, facet {:?}: {new:?}, before {old:?}", faces[i]);
+                assert!(!wider, "drafted bore {case},{b:?}, facet {:?}: {new:?}, before {old:?}", faces[i]);
                 split += usize::from(b.wall_probe(&faces[i], nominal).is_some_and(|w| !w.1) && b.wall_probe(&faces[i], minor).is_some_and(|w| w.1));
             }
         }
