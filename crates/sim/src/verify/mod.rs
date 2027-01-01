@@ -333,6 +333,8 @@ mod rotary_geom;
 mod rotary_turn; // #9876: a rapid's turn on the joints that the post writes.
 pub(crate) mod seat;
 mod shaped_rest;
+#[cfg(test)]
+mod shaped_rest_tests;
 mod section;
 mod same_metal;
 mod solid;
