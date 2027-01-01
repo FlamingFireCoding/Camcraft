@@ -1,7 +1,9 @@
-//! The scoped salt of #10017. Law (d7) now clips `half` to `strip` in
-//! `swept_cyl_span` so a leaning band's exact span cannot miss a short chord
-//! near the end of travel. A saved cache from before this fix can carry a
-//! clear verdict from a too-short span and reads Stale once (`#3704`).
+//! The scoped salt of #10017. Law (d7) now clips `half` to `strip` for the
+//! swept rapid bands (`Swept::span` via `swept_cyl_span_clipped`) so a leaning
+//! band's exact span cannot miss a short chord near the end of travel, while
+//! keeping `main`'s unclipped reading for earlier leaning cuts (`Piece::spans`,
+//! #10038). A saved cache from before this fix reads Stale once (`#3704`)
+//! whether its old span produced a false clear or a hold that changes.
 //!
 //! Provenance: our own staleness design (`stamp`, `#3704`, the `#9056` scope);
 //! no vendor material.

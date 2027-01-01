@@ -11,7 +11,7 @@ fn a_short_chord_at_the_end_of_the_travel_is_in_the_span() {
     let (from, to) = (Point3::new(0.0, 0.0, 0.0), Point3::new(-28.814_421_4, -8.360_094_5, 31.316_110_8));
     let q = Point2::new(-34.775_637_6, 7.740_425_4);
     let (s0, len) = (0.691_778_9, 6.850_548_1);
-    let (lo, hi) = swept_cyl_span(from, to, a, s0, s0 + len, 15.971_192_4, q, Reading::Exact).expect("the band is on the line");
+    let (lo, hi) = swept_cyl_span_clipped(from, to, a, s0, s0 + len, 15.971_192_4, q, Reading::Exact).expect("the band is on the line");
     assert!(lo <= 26.768 + 1e-3 && hi >= 29.887 - 1e-3, "{lo} to {hi}");
 }
 
@@ -41,7 +41,7 @@ fn the_exact_span_holds_the_band_at_each_place_of_the_travel() {
             };
             let Some((lo, hi)) = (0..=200).filter_map(at).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { continue };
             read += 1;
-            let span = swept_cyl_span(Point3::new(0.0, 0.0, 0.0), to, a, s0, s0 + len, r, q, Reading::Exact);
+            let span = swept_cyl_span_clipped(Point3::new(0.0, 0.0, 0.0), to, a, s0, s0 + len, r, q, Reading::Exact);
             worst = worst.max(span.map_or(f64::INFINITY, |(l, h)| (l - lo).max(hi - h)));
         }
         assert!(read > 5_000, "{read} lines");
