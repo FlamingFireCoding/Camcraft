@@ -53,29 +53,16 @@ fn a_path_that_is_made_again_is_read() {
     assert_eq!(deep(&mut job), None);
 }
 
-/// `C2` takes over the stock of the setup before. That one is turned half round, and the channel is then at the other side.
+/// `C2` takes over the stock of the setup before, with the channel in it, or has the same block of its own with no channel.
 #[test]
-fn a_turn_of_the_setup_before_is_read() {
+fn an_other_source_of_the_stock_is_read() {
     let mut job = plate("kept_setup");
-    let stl = job.dir.join("part.stl");
-    std::fs::write(&stl, solid()).expect("write stl");
-    job.c.ok("import_model", json!({ "path": stl.display().to_string() }));
     job.c.ok("add_setup", json!({ "name": "S1" }));
-    job.slot("LONG", "C1", 10.0, 92.0, [100.0, 10.0]);
+    job.slot("LONG", "C1", 0.0, 92.0, [100.0, 10.0]);
     job.c.ok("add_setup", json!({ "name": "S2", "datum_from": "S1" }));
-    job.c.ok("set_setup_stock_source", json!({ "setup": "S2", "source": "from_previous" }));
-    job.slot("T10", "C2", 10.0, 11.0, [10.0, 8.0]);
-    assert_eq!(deep(&mut job), None);
-    job.c.ok("turn_part", json!({ "setup": "S1", "deg": [0.0, 0.0, 180.0] }));
-    assert_eq!(deep(&mut job).as_deref(), Some("22.0"));
-}
-
-/// A small solid at the floor of the block, under each cut.
-fn solid() -> String {
-    let p = [[-5.0, -5.0, 0.0], [5.0, -5.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 2.0]];
-    let facet = |f: &[usize; 3]| {
-        let corners: String = f.iter().map(|i| format!("vertex {} {} {}\n", p[*i][0], p[*i][1], p[*i][2])).collect();
-        format!("facet normal 0 0 0\nouter loop\n{corners}endloop\nendfacet\n")
-    };
-    format!("solid part\n{}endsolid part\n", [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]].iter().map(facet).collect::<String>())
+    job.slot("T10", "C2", 0.0, 11.0, [10.0, 8.0]);
+    for (source, held) in [("from_previous", None), ("own", Some("22.0")), ("from_previous", None)] {
+        job.c.ok("set_setup_stock_source", json!({ "setup": "S2", "source": source }));
+        assert_eq!(deep(&mut job).as_deref(), held, "{source}");
+    }
 }
