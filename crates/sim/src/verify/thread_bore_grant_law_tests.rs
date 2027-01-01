@@ -167,8 +167,9 @@ fn no_grant_is_wider_than_the_rule_before() {
         if grid > 0.0 {
             faces = rounded(&faces, grid);
         }
-        for (exit, floor) in [(Some(8.0), None), (Some(12.0), None), (None, Some(10.0))] {
-            let b = ThreadBore { minor, major, insert: (nominal < minor).then_some(nominal), ..m3(MOUTH, exit, floor) };
+        let low_entry = 11.0 + 8.0 * unit();
+        for (entry, exit, floor) in [(MOUTH, Some(8.0), None), (MOUTH, Some(12.0), None), (MOUTH, None, Some(10.0)), (low_entry, Some(8.0), None), (low_entry, None, Some(10.0))] {
+            let b = ThreadBore { minor, major, insert: (nominal < minor).then_some(nominal), ..m3(entry, exit, floor) };
             for (i, (new, old)) in new_grants(&faces, &b).into_iter().zip(old_grants(&faces, &b)).enumerate() {
                 let wider = new.is_some_and(|n| old.is_none_or(|o| n > o + 1e-9));
                 assert!(!wider, "drafted bore {case},{b:?}, facet {:?}: {new:?}, before {old:?}", faces[i]);
@@ -209,6 +210,21 @@ fn a_facet_of_an_insert_bore_has_one_reading() {
                 assert!(b.vertical_wall_reach(t).is_none() || b.mouth_reach(t).is_none(), "{t:?}");
                 assert!(heights(t) != (20.04, z) || !map.contains_key(&i) && b.reach(t).is_none(), "{t:?}");
             }
+        }
+    }
+}
+
+/// A wall over a low entry that leaves the band of the nominal circle outside the minor
+/// one. It is read on the minor circle, and its grant ends at the declared major circle.
+#[test]
+fn an_insert_bore_is_granted_nothing_past_its_declared_major_circle() {
+    let faces = body(&[(1.62, MOUTH), (1.595, 18.0), (1.5, 12.0), (1.5, 8.0)]);
+    for b in [sti(18.0, Some(8.0), None), sti(18.0, None, Some(12.0))] {
+        let grants = new_grants(&faces, &b);
+        let over = |t: &Triangle| heights(t) == (18.0, MOUTH) && b.vertical_wall_reach(t).is_some();
+        assert!(faces.iter().zip(&grants).any(|(t, g)| over(t) && g.is_some()), "the wall over the entry is the bore's, {b:?}");
+        for (t, grant) in faces.iter().zip(grants) {
+            assert!(grant.is_none_or(|g| g <= b.minor + 1e-9), "{t:?}: {grant:?}, {b:?}");
         }
     }
 }

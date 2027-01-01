@@ -214,11 +214,11 @@ impl ThreadBore {
     /// minor wall the helix's major cylinder grows from, or - on a declared
     /// wire insert's NOMINAL circle (module doc) - the declared minor shifted
     /// by where the wall stands in the nominal's band, never past the declared
-    /// minor: a wall on the nominal caps at the declared major circle, and a
+    /// minor: a wall of an insert bore caps at the declared major circle, and a
     /// wall drawn inside the band moves the cap in with it, as the minor-wall
     /// reading does. A stated bore (#6374) is read the same way.
     fn cap_wall(&self, r: &Reading) -> f64 {
-        if r.minor { r.nearest } else { (r.nearest + self.minor - r.circle).min(self.minor) }
+        if r.minor && self.insert.is_none() { r.nearest } else { (r.nearest + self.minor - r.circle).min(self.minor) }
     }
 
     /// [`Self::cap_wall`] of a facet that is the thread's own by its shape.

@@ -14,7 +14,7 @@
   - **A grant is never wider than what was proved for it.** Three rules hold for each grant:
     - All corners of the face pass. A face that ends over the height of the proved mouth gets nothing: a drafted wall that stands on a small round or on a chamfer is the part. No corner over that height is left out of the test.
     - The grant ends at the height where the face ends. It is never open to the top.
-    - One facet has one reading (`ThreadBore::read`). In an insert bore a facet can stand on the band of the nominal circle and on that of the minor circle. It is a wall when it is a wall on one of them, and a wall is never a mouth face. The cap is read on the circle that proved the wall: a wall with a draft that leaves the band of the nominal circle gets the cap of the minor one, as on `main`.
+    - One facet has one reading (`ThreadBore::read`). In an insert bore a facet can stand on the band of the nominal circle and on that of the minor circle. It is a wall when it is a wall on one of them, and a wall is never a mouth face. The cap is read on the circle that proved the wall: a wall with a draft that leaves the band of the nominal circle gets the cap of the minor one, as on `main`. On each circle of an insert bore the cap ends at the declared major circle.
   - A steep first face of a mouth must be joined to the wall of the span over wall facets only. A wall over a chamfer is not.
   - A face that looks down is no mouth face.
   - A sliver (no more than 0.02 mm high and wide) has no direction: the rounding of the mesh decides it. It is judged by its place, and the rules on direction do not apply to it.
