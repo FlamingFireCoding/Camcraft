@@ -10,6 +10,7 @@
   - its eye: "Hide stock" and "Hide work zero" in that menu;
   - Del on the selected work zero: "Delete work zero" in that menu.
 - The "Setups" page goes: the Browser is the list, and the menu makes and deletes setups. The ribbon cell "Setups" opens the page of the active setup.
+- Replaced by `343-setup-rows-and-fixtures-in-the-browser.md`: the short rows under a setup (Stock, Work zero, Tools, Fixtures) stay, and a fixture stands under its setup's Fixtures row, not under MODELS. The two points below and the line "Considered and dropped" read as before that decision.
 - A fixture and a placed profile stand under MODELS, one time. A fixture says how the collision check judges it, and its setup when there are more.
 - The radio shows only when there is a choice. A setup folds by its arrow.
 - A document that names no setup has one node "Setup".

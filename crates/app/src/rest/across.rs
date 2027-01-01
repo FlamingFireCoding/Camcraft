@@ -29,7 +29,7 @@
 #[path = "standing.rs"]
 mod standing;
 pub use standing::{carried_placed_body, carried_placed_digest, clipped_digest, standing_stock};
-pub(crate) use standing::standing_start;
+pub(crate) use standing::{standing_from, standing_start};
 #[path = "upright.rs"]
 mod upright;
 pub use upright::entered_upright_body;
@@ -38,7 +38,7 @@ mod steps;
 pub use steps::{carried_turns, suppressed_cuts_ahead, suppressed_cuts_carried_in};
 #[path = "round_rim.rs"]
 pub(super) mod round_rim;
-use steps::{all_segments, all_segments_placed, passed, skip_before, steps_of};
+use steps::{all_segments, all_segments_placed, passed, skip_before, steps_of, stops_of};
 
 use super::ahead::Ahead;
 use super::copies::Credited;
@@ -57,6 +57,7 @@ pub const REST_CARRY_REFUSAL: &str = "this operation reads the stock earlier set
 
 /// The operations of one setup in the chain, and the turn the body takes
 /// entering it (`None` for the setup the chain starts on).
+#[derive(Clone)]
 pub(super) struct Segment {
     pub(super) setup: Option<String>,
     pub(super) turn: Option<CarryTurn>,
@@ -64,6 +65,7 @@ pub(super) struct Segment {
 }
 
 /// The program ahead of one operation as its rest reads it.
+#[derive(Clone)]
 pub(super) struct Chain {
     pub(super) segments: Vec<Segment>,
 }
@@ -132,7 +134,8 @@ fn chain_of_with(world: &World, name: &str, setup: Option<&str>, with_moves: boo
     } else {
         all_segments(world, name, setup, with_moves)
     };
-    // #9143: a boundary of a left-out setup that refuses the carry still does.
+    // #9143: a boundary of a left-out setup that refuses the carry still does. #9181: not of one that the stock passes.
+    segments = passed(world, stops_of(world, segments), crate::setup::effective(world, setup));
     reached(world, &mut segments)?;
     segments = passed(world, steps_of(segments), crate::setup::effective(world, setup));
     loop {
