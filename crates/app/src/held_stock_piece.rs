@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use super::{ALL, Held, Kept, Plan, Range, TOL, Uncut};
 use crate::fixture_carried::MESH_VISIT_BUDGET;
 use crate::geo2d::Point2;
-use crate::geometry::Point3;
+use crate::geometry::{Point3, Triangle};
 use crate::stock_sim::Body;
 use crate::{model, setup_align};
 
@@ -46,11 +46,11 @@ impl Held {
     }
 
     /// The material of the held piece on the line at `x`, `y`, read exactly. A piece that is
-    /// cut free from it is in the body too, and it is not held. Nothing is cut free from a
-    /// stock that is known by its own surface.
+    /// cut free from it is in the body too, and it is not held. Nothing is cut free from an
+    /// uncut stock that is one body.
     pub(crate) fn spans_at(&self, x: f64, y: f64) -> Result<Spans, String> {
         let mut spans = self.kept.body.continuous_spans_at(x, y)?;
-        if self.kept.pieces > 1 && self.kept.whole.is_none() {
+        if self.kept.pieces > 1 && self.kept.one_body.is_none() {
             let held = self.columns_round(x, y);
             spans.retain(|s| of_one(&held, s));
         }
@@ -87,15 +87,36 @@ const SAMPLES: usize = 4096;
 pub(super) fn keep(world: &World, name: &str, from: &str, body: Body, uncut: Option<Option<Uncut>>) -> Result<Read, String> {
     Ok(of_the_part(world, name, from, &body).map(|(columns, pieces)| {
         let cut = uncut.is_none();
-        // Of more pieces, only one is held. A rib that is thinner than a column is joined to its
-        // body in no column: a closed surface that is one is one body, in whatever columns.
-        let one = |u: &Uncut| match u {
-            Uncut::Box(_) => true,
-            Uncut::Mesh(all) => body.has_continuous_history() && super::bodies::shells(all).len() == 1,
-        };
-        let whole = uncut.flatten().filter(|u| pieces == 1 || one(u));
-        Arc::new(Kept { body, columns, pieces, cut, whole })
+        // Of more pieces, only one is held: where it stands, its columns say. A rib that is
+        // thinner than a column is joined to its body in none, so the small grip asks the surface.
+        let (whole, more) = if pieces == 1 { (uncut.flatten(), None) } else { (None, uncut.flatten()) };
+        let one_body = more.filter(|u| matches!(u, Uncut::Mesh(all) if body.has_continuous_history() && is_one_body(all)));
+        Arc::new(Kept { body, columns, pieces, cut, whole, one_body })
     }))
+}
+
+/// Is this closed surface one body? Two facets go on into each other over an edge that only
+/// these two have. Bodies that touch at a corner or along an edge are two: four facets meet there.
+fn is_one_body(facets: &[Triangle]) -> bool {
+    type Corner = [u64; 3];
+    let corner = |p: Point3| -> Corner { [p.x, p.y, p.z].map(|v| (v + 0.0).to_bits()) };
+    let real: Vec<[Corner; 3]> = facets.iter().map(|t| [corner(t.a), corner(t.b), corner(t.c)]).filter(|[a, b, c]| a != b && b != c && c != a).collect();
+    let mut edges = std::collections::BTreeMap::<(Corner, Corner), Vec<usize>>::new();
+    for (k, [a, b, c]) in real.iter().enumerate() {
+        for (p, q) in [(a, b), (b, c), (c, a)] {
+            edges.entry((*p.min(q), *p.max(q))).or_default().push(k);
+        }
+    }
+    let mut up: Vec<usize> = (0..real.len()).collect();
+    for two in edges.values() {
+        if let [a, b] = two[..] {
+            let (a, b) = (root(&mut up, a), root(&mut up, b));
+            if let Some(r) = up.get_mut(a.max(b)) {
+                *r = a.min(b);
+            }
+        }
+    }
+    !real.is_empty() && (0..real.len()).all(|k| root(&mut up, k) == 0)
 }
 
 /// What was read: a refusal in its own words is kept too.

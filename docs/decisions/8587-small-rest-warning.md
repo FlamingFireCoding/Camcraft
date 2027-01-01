@@ -78,12 +78,21 @@
   are told in its columns, and a rib that is thinner than a column, at an angle to them, is
   joined to its body in none. It counted as scrap: of two lands of 0.798 and 0.45 mm one
   was read (a needless word), and of two ribs of 0.3 mm none (a small grip with no word).
-  An uncut stock whose closed surface is one shell keeps that surface and has no scrap. The
-  words on the number of pieces stay as on `main`, also where they are wrong: a comb of 12
-  ribs of 0.38 x 6 mm at 45 degrees "is in 87 pieces", and its seat is not judged. **One hold of `main` changes with it**
-  (review 6584014071): where no rib at a jaw was read, `main` held the post with "a jaw
-  stands ... off the stock", and the jaw touches the ribs. The jaw is now judged at the
-  ribs, as in the same job with no turn: more than 1.0 mm says nothing, less is the warning.
+  The small grip reads the surface of an uncut stock that is one closed body, and nothing of
+  it is scrap. Two facets are of one body when they share an edge that only these two have:
+  blocks that touch at a corner or along an edge are two. The words on the number of pieces
+  stay as on `main`, also where they are wrong: a comb of 12 ribs of 0.38 x 6 mm at 45
+  degrees "is in 87 pieces", and its seat is not judged.
+- **Each hold of `main` stays** (early read 8284216596, decision 8284293161). Only the small
+  grip reads that surface. Where a jaw stands, and how high the stock is, comes from the
+  piece with the part in the columns, as on `main`. An earlier commit of this work, never in
+  the pull request, used the surface there too. It let holds go: a jaw on a block that shares
+  only an edge with the stock, on a lug that hangs on a foil of 0.005 to 0.3 mm, and on thin
+  ribs at a turn. `main` holds these with "a jaw stands 6.000 mm off the stock" and the like,
+  and so does this. In 300 random jobs with ribs, lugs and loose pieces on a turned stock
+  `main` holds 148. This holds the same 148 with the same text; that commit let 48 go. The
+  price: a jaw that touches two ribs of 0.3 mm at 30 degrees is held as "5.427 mm off the
+  stock", as on `main`, and not warned with its 0.600 mm.
 - **Scrap is no grip** (pre-read 8276218924 of #9489). The body of a stock in
   pieces has each piece in it. Only the one with the part is held, so a jaw, a
   top and a chuck read only that one (`Held::spans_at`). A vise and a block with
@@ -161,6 +170,21 @@
 - **A bar held on an edge of under about 75 degrees** says a small grip, where `main` says
   nothing: 99 of 100 bars of 30 to 74 degrees, 0 of 100 from 76 on. The body behind such an
   edge is not wide enough for `draws_back`. A wider rule would hide thin legs.
+- **A thin rib that meets the jaw at an angle with its corner** is silent, as on `main` (early
+  read 8284216596): 0.38 mm thick at 10 and at 35 degrees, 0.8 mm at 45. Its side goes back
+  like the side of a wide body. In #9505.
+- **A rib that stands out by less than 0.05 mm** and has a tip at a slope is silent, as on
+  `main`: 0.3 mm wide and 0.03 mm tall at 3 degrees, 0.5 x 0.04 at 3, 0.8 x 0.045 at 2. The
+  surface is followed over the step onto the body behind. With a flat tip it says its length
+  (0.5 x 0.045: `only 0.500 mm`). In #9505.
+- **A needless word on a lying round model** in three rare kinds, 0 of the 2,000 usual jobs: 2
+  to 3 mm with 12 to 16 facets, a flat down, turned by 1 to 5 degrees to the plate (2.0 mm
+  with 12 facets, 15 mm long, at 1 degree: `only 0.849 mm`); and 25 to 50 mm, a hair beside a
+  flat and 0.0195 mm over the plate (25 mm with 24 facets: `only 0.957 mm`). In #9505.
+- **Thin ribs on a stock with a loose piece beside it**: the mesh is no one body, so a rib that
+  no column joins counts as scrap again. 3.693 mm of ribs said `only 0.575 mm`. Of the 300 random
+  jobs above 5 have a needless word of this kind, and in 4 more the word is right and its
+  length too small (0.999 mm said 0.577). In #9505.
 - **A chuck reads its jaws 0.21 mm deep** (a grip of 38 mm), to find the flats of
   a round model. A shank that is thinner than its collar by less than that
   counts as held, and a short one adds to the number. In #9505.
