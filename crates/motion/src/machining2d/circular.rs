@@ -60,6 +60,9 @@ mod circular_exit;
 #[path = "circular_picks.rs"]
 mod circular_picks;
 
+#[path = "circular_turn.rs"]
+mod circular_turn;
+
 #[path = "circular_rings.rs"]
 mod circular_rings;
 pub(super) use circular_rings::{ring_loop, ring_walk};
@@ -217,6 +220,11 @@ pub fn circular(region: &Region, p: &CircularParams) -> Result<Toolpath, GenErro
 pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPicks) -> Result<Toolpath, GenError> {
     p.validate()?;
     let seat = circular_picks::plan(p, picks)?;
+    circular_picks::reach(picks, &seat, |seat| seated(p, picks, seat))
+}
+
+/// The path of [`circular_picked`] with its picks seated.
+fn seated(p: &CircularParams, picks: &CircularPicks, seat: &circular_picks::Seat) -> Result<Toolpath, GenError> {
     let r = p.tool_diameter * 0.5;
     let rc = p.radius - (r + p.stock_to_leave);
     if rc <= 0.0 {
@@ -294,7 +302,7 @@ pub fn circular_picked(_region: &Region, p: &CircularParams, picks: &CircularPic
         if picks.z_unread {
             b.note_once(CIRCULAR_PICK_Z_UNREAD);
         }
-        circular_flat::walk(&mut b, p, rc, last, center_region.as_ref(), motion, &seat)?;
+        circular_flat::walk(&mut b, p, rc, last, center_region.as_ref(), motion, seat)?;
         return finish(b, p.clearance_z);
     }
     for index in 0..=last {
