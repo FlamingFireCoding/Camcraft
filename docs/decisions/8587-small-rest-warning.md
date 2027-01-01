@@ -57,6 +57,17 @@
   at the piece before it. Two ribs of 0.459 and 0.400 mm with 0.004 mm of air
   were read as 1.322 mm and had no word. Air under 0.01 mm can still be read as
   stock (0.863 in place of 0.859 mm).
+- **Together with the spare pair of #9536** (`main` with #9731). The two rules
+  meet in one place, `judge` in `seat_check_vise.rs`. The pair that carries
+  gives the height of the seat, and the grip is read at that height. A higher
+  spare pair was a false hold; with a small grip beside it the post now goes on,
+  and the word on the small grip is there. A pair that reaches only 0.5 mm under
+  the stock is not spare: it holds the post by its height, also where the grip in
+  the jaws is small. A spare pair off its floor is held, and a gap of an own stock
+  that is read to a cell keeps its word. `grip_and_spare.rs` pins the four. The
+  merge takes no other warning or refusal of `main` away: the rules that wait for
+  a finding (`stray_jaw`, `real_bed`, `beside`) ask for a hold, and a small grip
+  is none.
 - **An empty range has no contact**, also one whose end is no number: the length
   is then "not known". The insert of a fixture refuses a nest that misses its
   jaw, so no job is known that gives such a range.

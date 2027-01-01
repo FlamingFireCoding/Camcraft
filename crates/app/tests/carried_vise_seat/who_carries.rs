@@ -9,6 +9,8 @@ use super::*;
 mod alone;
 #[path = "dovetail.rs"]
 mod dovetail;
+#[path = "grip_and_spare.rs"]
+mod grip_and_spare;
 #[path = "grip_counts.rs"]
 mod grip_counts;
 #[path = "grip_edges.rs"]
