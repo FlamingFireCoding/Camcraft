@@ -46,7 +46,8 @@
   - A choice of the break-through text by `entry_z` alone: a cut that goes under `floor_z` can still hit steel only over the entry.
 - **What stays open:**
   - A cone and a chamfer whose corners are on one such circle (15 degrees, 1.2 mm high, under 45 degrees) are the same mesh as a round in two rings. They post, as on `main`.
-  - The own wall of a hole that changes its line exactly at the declared entry, for example a draft of 0.3 degrees that goes on as a straight wall 5 mm higher, is refused when the change moves the wall by more than `CHORD_CREDIT`. It is the geometry of #10360. `main` posts it (1 of 758 right jobs of the last sweep).
+  - The own wall of a hole that changes its line exactly at the declared entry, for example a draft of 0.3 degrees that goes on as a straight wall 5 mm higher, is refused when the change moves the wall by more than `CHORD_CREDIT`. It is the geometry of #10360. `main` posts it. How often that is depends on the shapes that are drawn: it was 1 of 758 right jobs of our own sweep. In the sweep of a reviewer, where walls, steps and second bodies begin exactly at the declared ends, 86 of 306 right jobs are refused, most of them for a corner of the wall at a declared end.
+  - A second body with the same bore over the entry, for example a thin plate with the joint at the entry or 1 to 2 mm over it. Its wall is joined to no wall in the span, so it gets no grant. It is refused, and `main` posts it.
   - The mouth of a hole drawn in a second body is read as in one body (#10437).
   - A lead-in cone over a low entry of 15 to 26 degrees from the axis is refused. That is the intent of `MOUTH_NZ`: the crests can stand in such a cone. `main` posts it.
   - In a mesh rounded to 0.01 mm, an edge of the hole's own wall 0.17 to 1.1 mm from a declared end can still be read as an edge at the end (5 of 13,600 generated walls). It is refused, and `main` posts it.
