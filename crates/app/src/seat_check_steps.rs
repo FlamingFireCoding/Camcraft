@@ -85,7 +85,7 @@ pub(super) fn steps(f: &mut Finding, v: &Steel, p: &ViseParams, plan: &Plan, shi
         // #9721 review, BLOCKER 2: a block that carries nothing must not move
         // either. The seat never makes a job that posts where the block was
         // held before with it in another place.
-        let seats_it = t.carries && !matches!(t.kind, Kind::Block { plan: None, .. });
+        let seats_it = t.counts() && !matches!(t.kind, Kind::Block { plan: None, .. });
         if seats_it {
             f.steps.push(Step::Move(t.steel.name.clone(), pose));
         }

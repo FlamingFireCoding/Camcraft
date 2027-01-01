@@ -333,6 +333,8 @@ mod rotary_geom;
 mod rotary_turn; // #9876: a rapid's turn on the joints that the post writes.
 pub(crate) mod seat;
 mod shaped_rest;
+#[cfg(test)]
+mod shaped_rest_tests;
 mod section;
 mod same_metal;
 mod solid;
@@ -349,6 +351,8 @@ mod tilt_band;
 mod tilt_span;
 mod traverse_solids;
 mod swept;
+mod tap_ring;
+mod tap_wall;
 mod thread_bore;
 mod thread_opening;
 // #7461: the thread-wall grant is the cutting edge's on a cutting arc.
@@ -413,6 +417,7 @@ pub use laws::CROSSING_TOUCH;
 pub use engine::{verify, verify_bodies, verify_bodies_with_prior};
 pub use finish::verify_finish_envelope;
 pub use flute_reach::{flute_note, flute_reach};
+pub use tap_wall::{TappedHole, inside_the_tapped_wall, narrowest_width};
 pub use thread_bore::{CHORD_CREDIT, ThreadBore};
 pub use air::cuts_no_material;
 pub use prior::{acquit_by_prior, acquit_plunge_by_prior, prior_ball_surface, prior_material_top, prior_surface};
@@ -441,7 +446,7 @@ pub use workholding::{
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
 pub use rotary::{rotary_hits, rotary_hits_in, RotaryAxis, RotaryLaw};
-pub use rotary_first::{turn_ways, FirstTurn, FirstTurnLaw, TurnWay};
+pub use rotary_first::{turn_ways, FirstTurn, FirstTurnLaw, FirstTurnProof, TurnWay, Unread};
 pub use rotary_first_steel::{FirstTurnSteel, TurnTable};
 pub use rotary_turn::{rapid_turn_hit, turns_off_the_letters, RapidTurn};
 pub use table_turn::{HeadTilt, MachinePath, TablePose, machine_path, other_ways};
