@@ -1,6 +1,6 @@
 //! #8908: can the setup probe go down from a raised clearance to its touch? It is
-//! raised only when no block that stands is over the touch, or in the way of the shank
-//! and the holder. Where one is, the clearance stays, and the post refuses the first
+//! raised only when no block that stands is over the touch, or in the way of the shank,
+//! the holder and the spindle that the machine states. Where one is, the clearance stays, and the post refuses the first
 //! rapid as it does with no raise.
 //!
 //! **A block stands, uncut.** One thing alone takes material away: the stock that the
@@ -29,7 +29,7 @@ use crate::tools::Tool;
 /// The rings and the rays on which a round of the probe is read. A ray is 0.012 of the
 /// round from the next one at its side, and the last ring is 0.01 past it: no corner of
 /// a block between two rays is in the round by more than a hair.
-const RINGS: u32 = 16;
+const RINGS: u32 = 40;
 const RAYS: u32 = 256;
 const PAST: f64 = 1.01;
 
@@ -59,7 +59,7 @@ fn clear(world: &World, op_name: &str, setup: Option<&str>, tool: &Tool, way: &W
     if found.iter().filter(|b| !b.read).flat_map(|b| b.corners).any(|p| p.z > way.start - crate::verify::POSTED_ROUNDING) {
         return Ok(Some(false));
     }
-    let rounds = Rounds::of(tool, way.touch);
+    let rounds = Rounds::of(tool, crate::fixture_struck::housing_of(crate::machine::of_setup(world, setup).1.as_ref()), way.touch);
     let takes = setup_stock::uses_carried_stock(world, setup);
     // An own stock stands at the touch. The touch is on its top, or in it where a cut left less.
     if !takes {
@@ -116,17 +116,18 @@ fn box_round(points: &[Point3]) -> Option<[Point3; 8]> {
     Some(corners_of(&Aabb { min: around(f64::min)?, max: around(f64::max)? }))
 }
 
-/// The places under the ball, the shank and the holder, round by round, all in one list.
+/// The places under the ball, the shank, the holder and the spindle, round by round, all in one list.
 struct Rounds {
     at: Point3,
-    radius: [f64; 3],
+    radius: [f64; ROUNDS],
     places: Vec<(f64, f64)>,
 }
 
 impl Rounds {
-    fn of(tool: &Tool, at: Point3) -> Self {
+    /// `spindle`: its radius and length, where the machine states them. With none there is no round of it.
+    fn of(tool: &Tool, spindle: Option<(f64, f64)>, at: Point3) -> Self {
         let g = tool.geom();
-        let radius = [g.radius, g.shank_radius, g.holder_radius];
+        let radius = [g.radius, g.shank_radius, g.holder_radius, spindle.map_or(0.0, |(r, _)| r)];
         Self { at, radius, places: radius.iter().flat_map(|r| in_round(*r)).map(|(x, y)| (at.x + x, at.y + y)).collect() }
     }
 
@@ -138,7 +139,7 @@ impl Rounds {
     /// [`GenError::Cancelled`].
     fn tops(&self, mesh: &[Triangle]) -> Result<(Vec<Option<f64>>, usize), GenError> {
         const CELLS: usize = 64;
-        let (mut tops, mut tests, each) = (vec![None; self.places.len()], 0, self.places.len() / 3);
+        let (mut tops, mut tests, each) = (vec![None; self.places.len()], 0, self.places.len() / ROUNDS);
         for (k, wide) in self.radius.iter().map(|r| r * PAST).enumerate().filter(|(_, wide)| *wide > 0.0) {
             // A cell of the square round the round; what is past it is in the last one.
             let cell = |v: f64, mid: f64| (((v - mid + wide) / (2.0 * wide) * CELLS as f64) as usize).min(CELLS - 1);
@@ -174,21 +175,21 @@ impl Rounds {
         self.meets(ends(corners.map(|p| p.x)), ends(corners.map(|p| p.y)), self.radius.into_iter().fold(0.0, f64::max) * PAST)
     }
 
-    /// The probe over one body, whose top at place `i` is `top(i)`. The ball touches a
-    /// face on purpose, also a slanted one: a body is over the touch when all of it under
-    /// the ball is, or when a wall in it is higher than the middle of the ball.
+    /// The probe over one body, whose top at place `i` is `top(i)`. Nothing under the ball
+    /// is over the touch: on a slanted face the ball meets its high side first.
     fn passes(&self, tool: &Tool, way: &Way, top: impl Fn(usize) -> Option<f64>) -> bool {
-        let (g, touch, each) = (tool.geom(), way.touch.z, self.places.len() / 3);
-        let [ball, shank, holder] = [0, 1, 2].map(|k| (k * each..(k + 1) * each).filter_map(&top).fold(NONE, |(lo, hi), z| (lo.min(z), hi.max(z))));
-        if ball.1.is_finite() && (ball.0 > touch + TOUCHES || ball.1 > touch + g.radius) {
-            return false;
-        }
-        (g.shank_radius <= 0.0 || shank.1 <= way.low + g.flute_len) && (g.holder_radius <= 0.0 || holder.1 <= way.low + g.flute_len + g.shank_len)
+        let (g, touch, each) = (tool.geom(), way.touch.z, self.places.len() / ROUNDS);
+        let highest = |k: usize| (k * each..(k + 1) * each).filter_map(&top).fold(f64::NEG_INFINITY, f64::max);
+        let shank = way.low + g.flute_len;
+        let holder = shank + g.shank_len;
+        // The lower end of each part at the end of the search.
+        let ends = [touch + TOUCHES, shank, holder, holder + g.holder_len];
+        (0..ROUNDS).all(|k| (k > 0 && self.radius[k] <= 0.0) || highest(k) <= ends[k])
     }
 }
 
-/// The lowest and the highest top of a body under a round, where it has no top at all.
-const NONE: (f64, f64) = (f64::INFINITY, f64::NEG_INFINITY);
+/// The ball, the shank, the holder and the spindle.
+const ROUNDS: usize = 4;
 
 /// The two ends of some numbers, out by more than the rounding of a facet's edge.
 fn ends<const N: usize>(of: [f64; N]) -> (f64, f64) {

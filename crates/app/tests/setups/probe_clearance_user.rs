@@ -228,9 +228,8 @@ fn a_clearance_under_the_ridge_that_the_law_reads_stays_where_a_face_took_the_to
         (world, h)
     };
     // The ridge of the uncut block, from the same job with a hole and no Face.
-    let (whole, mut h) = tilted(None);
-    clearance(&whole, &mut h, 5.0);
-    let ridge = path_of(&whole, &mut h).expect("the probe").1 - OVER;
+    let (whole, _) = tilted(None);
+    let ridge = camcraft_app::setup_stock::effective_stock_aabb(&whole, Some("Setup2")).expect("the stock").max.z;
     // The Face took 1 square to the top, which is 0.866 in Z at 30 degrees.
     let stands = ridge - 30.0_f64.to_radians().cos();
     let (world, mut h) = tilted(Some(19.0));
@@ -265,9 +264,10 @@ fn the_block_round_a_model_is_read_as_the_part_is_turned() {
 }
 
 /// A long block, tilted: its ridge is an edge, and a grid reads the middle of a
-/// column beside that edge. A clearance between the two is in the stock.
+/// column beside that edge. A clearance between the two is in the stock. The touch is on
+/// the slanted face, so the probe is not raised, and the post refuses it.
 #[test]
-fn a_clearance_just_under_the_ridge_of_a_tilted_stock_is_raised() {
+fn a_clearance_just_under_the_ridge_of_a_tilted_stock_stays_and_is_refused() {
     let (world, mut h) = two(None, StockSource::FromPrevious);
     off(&world, &mut h);
     block(&world, &mut h, "Setup1", [60.0, 160.0, 20.0]);
@@ -279,10 +279,12 @@ fn a_clearance_just_under_the_ridge_of_a_tilted_stock_is_raised() {
     pick(&world, &mut h, "Setup2", StockSource::FromPrevious);
     h.execute(&world, SetSetupProbeWorkOffset::new(&world, Some("Setup2"), true).expect("the probe"));
     let ridge = camcraft_app::setup_stock::effective_stock_aabb(&world, Some("Setup2")).expect("the stock").max.z;
-    for (z, high) in [(ridge - 0.02, ridge + OVER), (ridge + 0.02, ridge + 0.02)] {
+    for (z, free) in [(ridge - 0.02, false), (ridge + 0.02, true)] {
         clearance(&world, &mut h, z);
         let (_, top) = path_of(&world, &mut h).expect("the probe");
-        assert!((top - high).abs() < 1e-6, "ridge {ridge}, clearance {z}: {top}, not {high}");
+        assert!((top - z).abs() < 1e-6, "ridge {ridge}, clearance {z}: {top}");
+        let held = post_of(&world).err().filter(|why| why.contains("ProbeWCS1: the first rapid"));
+        assert_eq!(held.is_none(), free, "ridge {ridge}, clearance {z}: {held:?}");
     }
 }
 

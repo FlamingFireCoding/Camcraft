@@ -3,6 +3,8 @@
 use super::*;
 
 const TOUCH: f64 = 20.0;
+/// A spindle nose of 150, as on a large mill.
+const SPINDLE: Option<(f64, f64)> = Some((75.0, 250.0));
 
 /// The probe of the catalog, a ball of 4 on a stem of 30 and a shank of 20, in a holder of 40.
 fn probe() -> Tool {
@@ -15,7 +17,7 @@ fn boxed((min, max): (Point3, Point3)) -> [Point3; 8] {
 
 fn clear_of(block: (Point3, Point3)) -> bool {
     let (solid, touch) = (boxed(block), Point3::new(0.0, 0.0, TOUCH));
-    let (way, rounds) = (Way { touch, low: TOUCH - 2.0, start: 200.0 }, Rounds::of(&probe(), touch));
+    let (way, rounds) = (Way { touch, low: TOUCH - 2.0, start: 200.0 }, Rounds::of(&probe(), SPINDLE, touch));
     let free = rounds.passes(&probe(), &way, |i| top_of(&solid, rounds.places[i].0, rounds.places[i].1));
     assert!(free || rounds.reach(&solid), "a block in the way is in the reach");
     free
@@ -40,10 +42,19 @@ fn a_wall_is_in_the_way_of_the_part_of_the_probe_that_reaches_it() {
     let low = TOUCH - 2.0;
     let (shank, holder) = (low + g.flute_len, low + g.flute_len + g.shank_len);
     assert!(g.radius < g.shank_radius && g.shank_radius < g.holder_radius, "{g:?}");
-    for (r, up) in [(g.radius, TOUCH), (g.shank_radius, shank), (g.holder_radius, holder)] {
+    for (r, up) in [(g.radius, TOUCH), (g.shank_radius, shank), (g.holder_radius, holder), (75.0, holder + g.holder_len)] {
         assert!(!clear_of(wall(r - 0.2, up + 0.5)), "in the reach of {r}, over {up}");
         assert!(clear_of(wall(r * 1.01 + 0.01, up + 0.5)), "past the reach of {r}, over {up}");
         assert!(clear_of(wall(r - 0.2, up - 0.5)), "in the reach of {r}, under {up}");
+    }
+}
+
+/// A narrow post all in the round of the spindle is seen: the places are 2 apart there.
+#[test]
+fn a_narrow_bar_in_the_reach_of_the_spindle_is_in_the_way() {
+    for k in 0..40 {
+        let x = 30.0 + f64::from(k);
+        assert!(!clear_of((Point3::new(x, -3.0, 0.0), Point3::new(x + 2.5, 3.0, 150.0))), "at {x}");
     }
 }
 
@@ -71,15 +82,15 @@ fn waves(n: u32) -> Vec<Triangle> {
 /// at first each place tested each facet, 25 s for a stock of 196,608.
 #[test]
 fn a_fine_stock_is_read_near_each_place_only_and_gives_the_same_top() {
-    let rounds = Rounds::of(&probe(), Point3::new(1.0, 2.0, TOUCH));
-    let each = rounds.places.len() / 3;
+    let rounds = Rounds::of(&probe(), SPINDLE, Point3::new(1.0, 2.0, TOUCH));
+    let each = rounds.places.len() / ROUNDS;
     for n in [1, 9] {
         let mesh = waves(n);
         let (tops, _) = rounds.tops(&mesh).expect("not cancelled");
         for ((x, y), top) in rounds.places.iter().zip(&tops) {
             assert_eq!(*top, mesh.iter().filter_map(|t| top_of_facet(*t, *x, *y)).reduce(f64::max), "{n}: {x} {y}");
         }
-        assert!(tops[..each].iter().all(Option::is_some) && tops[2 * each..].iter().any(Option::is_none), "the holder is past the stock");
+        assert!(tops[..each].iter().all(Option::is_some) && tops[2 * each..3 * each].iter().any(Option::is_none), "the holder is past the stock");
     }
     let mesh = waves(128);
     let (_, tests) = rounds.tops(&mesh).expect("not cancelled");
@@ -91,7 +102,7 @@ fn a_fine_stock_is_read_near_each_place_only_and_gives_the_same_top() {
 #[test]
 fn a_cancelled_read_is_no_answer() {
     let _flag = cancel::Scope::install(std::sync::Arc::new(true.into()));
-    assert_eq!(Rounds::of(&probe(), Point3::new(0.0, 0.0, TOUCH)).tops(&waves(2)), Err(GenError::Cancelled));
+    assert_eq!(Rounds::of(&probe(), SPINDLE, Point3::new(0.0, 0.0, TOUCH)).tops(&waves(2)), Err(GenError::Cancelled));
 }
 
 /// Setup2 takes the stock of Setup1, with the part turned by `turn`.

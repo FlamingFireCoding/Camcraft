@@ -9,6 +9,8 @@ use super::*;
 
 #[path = "probe_clearance_way_now.rs"]
 mod way_now;
+#[path = "probe_clearance_spindle.rs"]
+mod spindle;
 
 /// In one hold: Setup1 (a block of 20, a Face), Setup2 (the own block `second`, no
 /// operation), and Setup3 that takes that stock, with the probe.

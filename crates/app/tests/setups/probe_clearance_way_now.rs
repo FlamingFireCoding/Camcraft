@@ -228,32 +228,6 @@ fn the_margin_over_a_hole_or_after_a_probe_is_no_raise() {
     not_named(&world);
 }
 
-/// The other side: a carried block of 20 that is tilted by 35 degrees. The probe touches
-/// its middle, and the law holds it under the high side. 25 over that side is 25 over the
-/// whole block too, and here it is a raise. The block of Setup1 that grew holds it.
-#[test]
-fn a_raise_over_the_high_side_of_the_tilted_block_is_a_raise() {
-    let (world, mut h) = two(None, StockSource::Own);
-    off(&world, &mut h);
-    block(&world, &mut h, "Setup1", [40.0, 130.0, 5.0]);
-    block(&world, &mut h, "Setup2", [16.0, 120.0, 20.0]);
-    drilled_at(&world, &mut h, "Setup2", (0.0, 40.0), (20.0, 2.0));
-    h.execute(&world, ImportModel::from_mesh("part", cube(Point3::new(-3.0, -3.0, 0.0), Point3::new(3.0, 3.0, 3.0))));
-    next(&world, &mut h, "Setup2", "Setup3", None);
-    h.execute(&world, AlignPartToSetup::angles(&world, "Setup3", [35.0, 0.0, 0.0]).expect("tilt"));
-    pick(&world, &mut h, "Setup3", StockSource::FromPrevious);
-    probe_in(&world, &mut h, "Setup3", 2);
-    clearance(&world, &mut h, 5.0);
-    let (touch, start) = path_of(&world, &mut h).expect("the probe");
-    let over = camcraft_app::setup_stock::effective_stock_aabb(&world, Some("Setup3")).expect("the tilted block").max.z;
-    assert!(start > touch + OVER + 20.0 && (start - over - OVER).abs() < 1e-6, "{touch} {start} {over}");
-    block(&world, &mut h, "Setup1", [40.0, 130.0, 50.0]);
-    assert_eq!(on_record(&world), (OpStatus::Ok, start));
-    // One way out: the simulation of a tilted block is slow.
-    let why = post_of(&world).expect_err("into the block of 50");
-    assert!(why.contains("the way down to its touch"), "{why}");
-}
-
 /// Two stocks take a block down, each to its own top: the block of 60 stands to 40 only,
 /// because the block of Setup2 is as wide. The small block of the probe is not.
 #[test]

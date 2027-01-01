@@ -158,7 +158,11 @@ touch at 20. From 25 over that block the probe would go down into it, and stop w
   copy that nobody edited declares nothing, and the own stock of a setup between takes
   nothing away.
 - A block is in the way when it stands over the touch under the ball, or is higher than
-  the lower end of the shank or of the holder within its radius.
+  the lower end of the shank, of the holder or of the spindle within its radius. The
+  spindle is the one that the machine states (`housing_of`), at the gauge length of the
+  probe. Where the machine states none, or only its nose, what is not stated is not
+  read, as in the fixture laws. A pre-read of this PR found the job: on a Doosan DNM
+  the nose of 150 went 23 deep into the stock of the setup before.
 - A block of a setup that no operation cuts (#9357) counts too, over the touch and at the
   height that the probe is raised to. `main` gives only a note for it, but it refuses the
   program for another block, and a raise must not end in contact.
@@ -175,9 +179,11 @@ block. Now 270 are gained, and none has. We chose the rule that is easy to check
 `main` posts a touch under such a block when the user sets a clearance over it. That is
 not changed here.
 
-A tilted block that is over the touch by less than the radius of the ball, and falls away
-under it, does not stop a raise here, because the ball touches a slanted face on purpose.
-There the path law of `main` (#9175) holds the program, not this rule.
+**A touch on a slanted face is not raised.** The ball meets the high side of such a face
+before its tip is at the touch, up to 0.8 mm for a ball of 4 at 44 degrees. An earlier
+version raised the probe there, and left the program to the path law of `main` (#9175).
+That law does not read each of these jobs: a stock that the setup takes, with no clip,
+is not walked. So the clearance stays, and `main` refuses the post.
 
 **The way down is read again at each post** (`operation/probe_way_now.rs`). A path is made
 for the blocks of that time. When the user then edits the block of an earlier setup with
