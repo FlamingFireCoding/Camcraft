@@ -227,11 +227,18 @@ fn a_thin_rib_of_one_body_is_no_scrap_at_any_turn() {
     let (mut wrong, mut small_ones) = (Vec::new(), Vec::new());
     for deg in [0.0, 11.4, 30.0, 45.0, 73.0, 210.4] {
         for tall in [2.0, 6.0] {
-            needless(&mut wrong, &format!("12 ribs of 0.38, {tall} tall, turned {deg}"), Some(in_a_turned_vise(&ribbed(&twelve, tall), deg)));
-            needless(&mut wrong, &format!("two lands, {tall} tall, turned {deg}"), Some(in_a_turned_vise(&ribbed(&[(-4.0, -3.202), (5.0, 5.45)], tall), deg)));
+            // No other word too: where no rib is read, the jaw is held as "off the stock".
+            for (case, ribs) in [("12 ribs of 0.38", &twelve[..]), ("two lands", &[(-4.0, -3.202), (5.0, 5.45)])] {
+                let all = seat_check::findings(&in_a_turned_vise(&ribbed(ribs, tall), deg));
+                // The word of `main` on a tall comb that its columns read as many pieces stays.
+                let of_main = ribs.len() == 12 && tall > 2.0 && deg != 0.0;
+                if !all.iter().all(|f| of_main && f.level == Level::Unchecked && f.what.contains("its seat cannot be judged")) {
+                    wrong.push(format!("{case}, {tall} tall, turned {deg}: {all:?}"));
+                }
+            }
             // Two of 0.3 mm are a small grip of 0.6 mm at each turn.
-            let said = small(&in_a_turned_vise(&ribbed(&[(-4.0, -3.7), (5.0, 5.3)], tall), deg));
-            if said.len() != 1 || !said[0].contains("only 0.600 mm") {
+            let said = seat_check::findings(&in_a_turned_vise(&ribbed(&[(-4.0, -3.7), (5.0, 5.3)], tall), deg));
+            if said.len() != 1 || said[0].level != Level::Unchecked || !said[0].what.contains("only 0.600 mm") {
                 small_ones.push(format!("two ribs of 0.3, {tall} tall, turned {deg}: {said:?}"));
             }
         }

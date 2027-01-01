@@ -79,7 +79,11 @@
   joined to its body in none. It counted as scrap: of two lands of 0.798 and 0.45 mm one
   was read (a needless word), and of two ribs of 0.3 mm none (a small grip with no word).
   An uncut stock whose closed surface is one shell keeps that surface and has no scrap. The
-  note on the number of pieces stays as on `main`.
+  words on the number of pieces stay as on `main`, also where they are wrong: a comb of 12
+  ribs of 0.38 x 6 mm at 45 degrees "is in 87 pieces", and its seat is not judged. **One hold of `main` changes with it**
+  (review 6584014071): where no rib at a jaw was read, `main` held the post with "a jaw
+  stands ... off the stock", and the jaw touches the ribs. The jaw is now judged at the
+  ribs, as in the same job with no turn: more than 1.0 mm says nothing, less is the warning.
 - **Scrap is no grip** (pre-read 8276218924 of #9489). The body of a stock in
   pieces has each piece in it. Only the one with the part is held, so a jaw, a
   top and a chuck read only that one (`Held::spans_at`). A vise and a block with
@@ -143,11 +147,14 @@
 - **A leg with the outline of a round** is silent: a flat with a bevel of 30 degrees
   or less at each side, each about as wide as the flat (0.654 mm with bevels at 29
   degrees, 1 of 600 random legs). A round model of under 12 facets, or under 2 mm,
-  can still say a small grip.
+  can still say a small grip. So can a narrow oval whose tip has a radius under about 2.2
+  mm: 10.065 x 43.856 mm with 86 facets says `only 0.493 mm` (review 6584014071).
 - **A leg with rounded corners** is mostly silent, as on `main` (review 6583535179). The
   film goes round the corner and adds to the flat, and the rest looks like a round side.
   With radii of 0.3 to 2 mm 254 of 300 random legs (a flat of 0.1 to 0.95 mm) have no word;
-  with an arc of 3 to 20 mm at one side 297 of 300. A word that comes names too much.
+  with an arc of 3 to 20 mm at one side 297 of 300. A word that comes names too much, by up
+  to `2 * sqrt(2 * r * 0.02)` mm: a flat of 0.3 mm with radii of 0.1 mm says 0.420, and with
+  0.5 mm nothing; 0.6 with 0.75 says 0.937; 0.9 with 0.1 or more says nothing.
 - **A block held on a rounded corner** can say a small grip also with 20 facets to the
   round and more: 3 of 500 random blocks (radius 1 to 4.9 mm, 3 to 12 facets to a corner).
   The flats of the block come soon beside the corner.
