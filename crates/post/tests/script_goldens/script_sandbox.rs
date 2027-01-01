@@ -226,6 +226,30 @@ fn each_array_wrapper_counts_the_steps_of_its_callback() {
     }
 }
 
+/// #8430: `call`, `apply`, `Map` and `Set` `forEach` and a `JSON.parse`
+/// reviver count the steps of the function that they start.
+#[test]
+fn each_call_wrapper_counts_the_steps_of_its_function() {
+    let run = |call: &str| {
+        let mut spent = 0;
+        let cps = format!("function f() {{ for (var i = 0; i < 900000; i++) {{}} return 0; }}\n{call}");
+        Script::load_metered(&cps, &mut spent).unwrap_or_else(|e| panic!("{call}: {e}"));
+        spent
+    };
+    let direct = run("f();");
+    for call in [
+        "f.call(null);",
+        "f.apply(null, []);",
+        "Reflect.apply(f, null, []);",
+        "new Map([[1, 1]]).forEach(f);",
+        "new Set([1]).forEach(f, {z: 5});",
+        "JSON.parse('1', f);",
+    ] {
+        let spent = run(call);
+        assert!(spent.abs_diff(direct) <= 65_536, "{call}: {spent} steps, a direct call uses {direct}");
+    }
+}
+
 /// #8430: a frozen, sealed or usual `thisArg` reaches the callback, so the
 /// posted block keeps its Z word.
 #[test]
