@@ -224,5 +224,5 @@ fn only_in<'a>(a: &'a [Move], b: &[Move]) -> impl Iterator<Item = &'a Move> {
 #[path = "clear_link_tests.rs"]
 mod tests;
 #[cfg(test)]
-#[path = "clear_link_jobs.rs"]
+#[path = "clear_link_jobs_tests.rs"]
 mod jobs;
