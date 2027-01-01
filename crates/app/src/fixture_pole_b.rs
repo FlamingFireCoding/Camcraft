@@ -17,9 +17,8 @@ use crate::fixture_struck::padded_hits;
 use crate::fixture_table_head::{machine_path_of, riding_hits, same_move, standing_hits};
 use crate::machine;
 use crate::operation;
-use crate::pole_swing::Swings;
 use crate::schema::Operation;
-use crate::swing_pieces::angle_about_x;
+use crate::swing_pieces::{Pieces, each_way_about_x};
 use crate::tools::ToolGeom;
 use crate::verify::{Warning, Workholding};
 
@@ -76,23 +75,26 @@ pub(crate) fn swept_hits(
     let stacked = wh.chain.is_some_and(crate::verify::TurningChain::stacked);
     // Where the table turns, `runs` has the steel that stands still, on the
     // joints of each move. A post that writes A alone leaves a B table at
-    // zero: the frame of the part is that of the machine, with no line to turn about.
+    // zero: the frame of the part is that of the machine.
     let b_stands = !joints && !stacked && m.as_ref().is_some_and(crate::fixture_table_head::a_head_over_b_table);
+    // A piece of a turn reports the move of the path that it is from.
+    let on_pieces = |pieces: &Pieces, wh: &Workholding<'_>| -> Vec<Warning> {
+        let own = |w| match w {
+            Warning::FixtureHit { at, fixture_part } => pieces.source(at).map(|at| Warning::FixtureHit { at, fixture_part }),
+            _ => None,
+        };
+        laws(&pieces.path, wh).into_iter().filter_map(own).collect()
+    };
     let mut posted = Vec::new();
     if b_stands && !wh.fixed.is_empty() {
-        let standing = Workholding { turning: &[], axis: None, chain: None, ..*wh };
-        let stated = as_stated_by_a(path, swings.as_ref());
-        posted = laws(path, &standing);
-        posted.retain(|w| matches!(w, Warning::FixtureHit { at, .. } if stated.get(*at) == Some(&true)));
+        // The whole way of A, with no line to turn about. `swings` has only the turns that leave the way of the
+        // letters, and that way was read with the table turned.
+        posted = on_pieces(&each_way_about_x(path), &Workholding { turning: &[], axis: None, chain: None, ..*wh });
     }
     if let Some(swings) = &swings {
-        let (fixed, axis) = if b_stands { (wh.fixed, None) } else { (in_part_frame.fixed, wh.axis) };
-        let on_swing = Workholding { fixed: if stacked { &[] } else { fixed }, axis, chain: wh.chain.filter(|_| !stacked), ..in_part_frame };
-        // A piece of a turn reports the move of the path that it is from.
-        posted.extend(laws(&swings.posted.path, &on_swing).into_iter().filter_map(|w| {
-            let Warning::FixtureHit { at, fixture_part } = w else { return None };
-            swings.posted.source(at).map(|at| Warning::FixtureHit { at, fixture_part })
-        }));
+        let fixed = if b_stands { wh.fixed } else { in_part_frame.fixed };
+        let fixed = if stacked { &[] } else { fixed };
+        posted.extend(on_pieces(&swings.posted, &Workholding { fixed, chain: wh.chain.filter(|_| !stacked), ..in_part_frame }));
     }
     for w in posted {
         let mut known = false;
@@ -112,25 +114,6 @@ pub(crate) fn swept_hits(
     }
     let other_way = hits.iter().filter(|(_, other)| *other).map(|(w, _)| *w).collect();
     Ok((hits.into_iter().map(|(w, _)| w).collect(), other_way))
-}
-
-/// For each move of `path`, if a post that writes A alone makes it as the path states it: the tool is in the YZ
-/// plane at the two ends, where A alone reaches it, and the move has no way of its own in `swings`.
-fn as_stated_by_a(path: &Toolpath, swings: Option<&Swings>) -> Vec<bool> {
-    let mut out = Vec::with_capacity(path.moves.len());
-    // The first move starts on its own pose (`verify::midpose`), and no axis is the upright.
-    let mut before = true;
-    for (i, mv) in path.moves.iter().enumerate() {
-        let after = mv.axis.map_or(before, |axis| angle_about_x(axis).is_some());
-        out.push(after && (before || i == 0));
-        before = after;
-    }
-    for at in swings.into_iter().flat_map(|s| (0..s.posted.path.moves.len()).filter_map(|piece| s.posted.source(piece))) {
-        if let Some(stated) = out.get_mut(at) {
-            *stated = false;
-        }
-    }
-    out
 }
 
 #[cfg(test)]

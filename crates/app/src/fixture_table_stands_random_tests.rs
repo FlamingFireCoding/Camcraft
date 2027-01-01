@@ -8,9 +8,12 @@ use super::*;
 
 type V = [f64; 3];
 
-/// How many jobs with a program on each of the six machines. The count of `docs/decisions/10156-standing-table-way.md`
-/// is from 600.
-const JOBS: usize = 100;
+/// How many jobs with a program on each of the six machines. `CAMCRAFT_RANDOM_JOBS=600` gives the count of
+/// `docs/decisions/10156-standing-table-way.md`.
+fn jobs() -> usize {
+    std::env::var("CAMCRAFT_RANDOM_JOBS").ok().and_then(|n| n.parse().ok()).unwrap_or(100)
+}
+
 const RADIUS: f64 = 3.0;
 const LONG: f64 = 40.0;
 
@@ -29,19 +32,21 @@ impl Random {
         lo + (hi - lo) * self.below(10_001) as f64 / 10_000.0
     }
 
-    /// An angle about X, two times of three past A 90.
+    /// An angle about X over the whole turn: a pole or the pose underneath, near to them, or any one.
     fn angle(&mut self) -> f64 {
-        let (lo, hi) = [(5.0, 85.0), (95.0, 175.0), (95.0, 175.0)][self.below(3)];
-        self.within(lo, hi).round() * [1.0, -1.0][self.below(2)]
+        let any = self.within(-180.0, 180.0).round();
+        let named = [90.0, -90.0, 180.0, -180.0][self.below(4)];
+        let near = named + self.within(-0.01, 0.01);
+        [any, any, any, named, near][self.below(5)]
     }
 
-    /// Two to four poses about X: held, a small turn, or a new one.
+    /// Two to six poses about X: held, a small turn, half a turn, or a new one.
     fn poses(&mut self) -> Vec<f64> {
         let mut poses = vec![self.angle()];
-        for _ in 0..1 + self.below(3) {
+        for _ in 0..1 + self.below(5) {
             let at = poses[poses.len() - 1];
-            let next = [at, at, at + self.within(-20.0, 20.0).round(), self.angle()][self.below(4)];
-            poses.push(next.clamp(-178.0, 178.0));
+            let next = [at, at + self.within(-20.0, 20.0).round(), at + 180.0, self.angle(), self.angle()][self.below(5)];
+            poses.push(if next > 180.0 { next - 360.0 } else { next });
         }
         poses
     }
@@ -153,7 +158,8 @@ fn run(m: &Machine, seed: u64, mut each: impl FnMut(&str)) -> Count {
     machine::set(&world, "m.mch", Some(m));
     h.execute(&world, crate::commands::GenerateOperation::new(&world, "OP").expect("generate"));
     let mut job = 0;
-    while job - count.no_program < JOBS {
+    while job - count.no_program < jobs() {
+        assert!(job < 10 * jobs(), "too many jobs with no program: {count:?}");
         job += 1;
         let kind = KINDS[random.below(2)];
         let poses = random.poses();
@@ -165,14 +171,21 @@ fn run(m: &Machine, seed: u64, mut each: impl FnMut(&str)) -> Count {
             let mut by = || if walks { random.within(-12.0, 12.0) } else { 0.0 };
             (path.moves[i].from, path.moves[i].to) = (from, Point3::new(from.x + by(), from.y + by(), from.z + by()));
         }
-        // A clamp on the tool at a pose of the path, or beside it, or where a turn of the table to B 180 has it.
+        // A clamp on the tool at a pose of the path or on the way to the next one, on the one side or on the other. Or
+        // beside it, where a turn of the table to B 180 has it, or at any place that the tool can reach.
         let on = random.below(poses.len());
-        let (p, up) = (path.moves[on].to, random.within(2.0, 38.0));
-        let (s, c) = poses[on].to_radians().sin_cos();
-        let mut mid = [p.x, p.y - up * s, p.z + up * c];
-        match random.below(4) {
-            1 => mid = mid.map(|v| v + random.within(-20.0, 20.0)),
+        let next = (on + 1).min(poses.len() - 1);
+        let (turn, share) = (poses[next] - poses[on], random.within(0.0, 1.0));
+        let turn = [0.0, turn, turn - 360.0 * turn.signum()][random.below(3)];
+        let (p, q, up) = (path.moves[on].to, path.moves[next].to, random.within(2.0, 38.0));
+        let share = if turn == 0.0 { 0.0 } else { share };
+        let p = [p.x + (q.x - p.x) * share, p.y + (q.y - p.y) * share, p.z + (q.z - p.z) * share];
+        let (s, c) = (poses[on] + turn * share).to_radians().sin_cos();
+        let mut mid = [p[0], p[1] - up * s, p[2] + up * c];
+        match random.below(6) {
+            0 | 1 => mid = mid.map(|v| v + random.within(-20.0, 20.0)),
             2 => (mid[0], mid[2]) = (-mid[0], -mid[2]),
+            3 => mid = p.map(|v| v + random.within(-45.0, 45.0)),
             _ => {}
         }
         let half = [0, 1, 2].map(|_| random.within(0.5, 3.0));
@@ -215,7 +228,7 @@ fn judged(name: &str, m: &Machine, seed: u64) {
     });
     println!("COUNT {name}: {count:?}");
     assert_eq!(count.missed, 0, "{name}: {count:?}, {first:?}");
-    assert!(count.found > JOBS / 10 && count.clear > JOBS / 10, "{name}: {count:?}");
+    assert!(count.found > jobs() / 10 && count.clear > jobs() / 10, "{name}: {count:?}");
 }
 
 #[test]

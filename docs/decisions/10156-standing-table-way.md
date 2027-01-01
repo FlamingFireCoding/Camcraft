@@ -1,14 +1,25 @@
 ## #10156 - A clamp beside a B table that a post never turns is read where it stands
 
 **What was decided.** A post that writes A alone never turns a B table under an
-A head. For such a post the gate now reads the steel that stands still in the
-frame of the part on the whole path. It is one rule, with no list of angles:
+A head. For such a post the gate now also reads the steel that stands still in the
+frame of the part on the whole path of the A axis. It is one rule, with no list of
+angles and no list of turns (`swing_pieces::each_way_about_x`):
 
-- A move that A alone makes as the path states it is read as stated. Its tool is
-  in the YZ plane at the two ends.
-- A move that A makes on its own way is read on that way, in pieces, as before
-  (#9846). The letters of that move are not read: they turn a B that stands.
+- Each move whose two ends are in the YZ plane is read: a held pose, a turn on the
+  way of the letters, a turn on a way of its own, the first move and the last.
+- A turn is cut in pieces of 1 degree at most along the angle of A, the short way,
+  as the posts write it.
+- At half a turn a post goes to the one side or to the other by the last digit. So
+  the two sides are read, and a strike on either one holds the job.
+- A 180 and A -180 are one pose. Their letters are B 180 and B -180, and the move
+  between them is read as a held pose.
 - The line of the operation is not used. This table turns nothing about it.
+
+**What the first form missed.** The first form read a move as the letters state it,
+and left out each move that has a way of its own. At half a turn between A 90 and
+A -90 one side is the way of the letters and the other side is not. Only the other
+side was read. After a pose past A 90 the clamp was then struck with no message
+(the audit of #10326: A 120, A 90, A -90, a clamp at A 20). Now no move is left out.
 
 **The way out is part of the program.** After the last move the post sends Z home
 with the head still tilted (#9847). The joint solver had the table at B 180
@@ -34,31 +45,39 @@ change only adds findings, and nothing that `main` holds is released.
 writes A alone refuses it by name, so there is no program with a table that stands.
 
 **What was measured.** 3,600 random jobs with a program, 600 on each of six
-machines (the B table with no end, or with a travel; it can wrap, or not). Poses
-on the two sides of A 90, a feed or a rapid, the clamp on the tool, near it or
-far from it. The judge reads the A words in the text of the program and shares
-no code with the laws. It has its own geometry.
+machines (the B table with no end, or with a travel; it can wrap, or not). Each
+path has 2 to 6 poses over the whole turn of A: the poles, the pose underneath,
+half turns, poses 0.01 degrees beside them, and any other one. A feed or a rapid,
+the tip held or on a line. The clamp is on the tool at a pose or on the way, on
+the one side or on the other, or at any place within reach. The judge reads the A
+words in the text of the program, steps the angle by 0.5 degrees or less, and
+shares no code with the laws. It has its own geometry. The same seeds ran on `main`.
 
 | By the A words | `main` | This change |
 |---|---|---|
-| struck, and no message | 828 | 0 |
-| struck, and held | 1,075 | 1,903 |
-| clear by 0.5 mm or more, and posted | 949 | 900 |
-| clear by 0.5 mm or more, and held | 723 | 772 |
-| within 0.5 mm: not judged | 25 | 25 |
+| struck, and no message | 104 | 0 |
+| struck, and held | 1,123 | 1,227 |
+| clear by 0.5 mm or more, and posted | 1,595 | 1,576 |
+| clear by 0.5 mm or more, and held | 714 | 733 |
+| nearer than that: not judged | 64 | 64 |
 
-**Which right jobs are held now.** 49 of the 949, all with a script that is not
-shipped. They are one kind: a clamp near a leaning tool, 41 on a feed and 8 on a
-rapid. The shared laws put an upright column round a leaning tool, and
-that column is wider than the tool. They do the same at A 60 on `main`.
+No job that `main` holds is released.
 
-**Which right jobs were held before.** 723, and they stay held: the reading by
-the joints has the clamp at B 180, and with these programs it is not there.
+**Which right jobs are held now.** 19 of the 1,595, 15 on a feed and 4 on a
+rapid, all with a script that is not shipped. On 4 of them the clamp is at a half
+turn: the program went to the other side. On the other 15 the shared laws read more
+room at a leaning tool than the tool has: on a feed they put an upright column round
+it. They do the same at A 60 on `main`.
+
+**Which right jobs were held before.** 714, and they stay held: most of them by the
+reading by the joints, which has the clamp at B 180.
 
 **Considered and dropped.**
 
-- To replace the reading by the joints. It would release the 723 jobs. But a
+- To replace the reading by the joints. It would release most of the 714 jobs. But a
   script that writes the B of the letters would lose its only right reading.
+- To leave out the one side of a half turn that the post does not take. It depends
+  on the last digit of the letters, and a script of a user can choose the other way.
 - To read the letters of each move. From A 60 to A 120 they turn B by 180
   degrees. That holds a clamp that no tool comes near.
 - A narrower column in the shared laws. It is a change for each machine.
@@ -70,5 +89,5 @@ the joints has the clamp at B 180, and with these programs it is not there.
 - The random jobs do not have the way out. Two pins have it.
 - The clearance report says "not computed" for a path past A 90, as before.
 
-**Cost to change later.** Low: `as_stated_by_a` and one reading in
-`fixture_pole_b::swept_hits`, and `operation::tilted_retract::standing` (app crate).
+**Cost to change later.** Low: `swing_pieces::each_way_about_x` and one
+reading in `fixture_pole_b::swept_hits`, and `operation::tilted_retract::standing` (app crate).

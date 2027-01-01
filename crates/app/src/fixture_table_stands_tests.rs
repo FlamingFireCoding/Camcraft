@@ -133,6 +133,117 @@ fn a_pose_that_a_alone_does_not_reach_keeps_the_reading_by_the_joints() {
     }
 }
 
+/// The endless B table, and an A head that can count on through 180 to each side.
+fn table_under_a_wide_head() -> Machine {
+    crate::pole_swing::tests::with_travel(endless_b_table(), "A", (-7200.0, 7200.0))
+}
+
+/// `path` and `steel` 150 mm along X, where neither the tool nor the spindle comes near the part.
+fn off_the_part(mut path: Toolpath, mut steel: FixtureBox) -> (Toolpath, FixtureBox) {
+    for p in path.moves.iter_mut().flat_map(|mv| [&mut mv.from, &mut mv.to]).chain([&mut steel.min, &mut steel.max]) {
+        p.x += 150.0;
+    }
+    (path, steel)
+}
+
+/// The path of the audit of #10326 and its kind: half a turn of A after a pose past A 90. A post goes to the one side
+/// or to the other by the last digit, so a clamp on each side holds the program, and the one 20 mm aside does not.
+/// The pose of the letters turns the table to B 180 in the solver, and one of the two sides is the way of the letters.
+#[test]
+fn a_half_turn_after_a_pose_past_a_90_is_read_on_each_side() {
+    let m = table_under_a_wide_head();
+    // The poses, and an angle on each side of the turn to the last one. The first three go through the two posts too.
+    let rows = [
+        ([120.0, 90.0, -90.0], [20.0, 160.0]),
+        ([120.0, -90.0, 90.0], [20.0, 160.0]),
+        ([120.0, 150.0, -30.0], [60.0, -120.0]),
+        ([-120.0, 90.0, -90.0], [-20.0, -160.0]),
+        ([-120.0, -90.0, 90.0], [20.0, 160.0]),
+        ([120.0, -30.0, 150.0], [60.0, -120.0]),
+        ([-120.0, -170.0, 10.0], [-60.0, 100.0]),
+    ];
+    for (kind, (poses, sides)) in KINDS.into_iter().flat_map(|k| rows.map(|r| (k, r))) {
+        let path = swing(kind, &poses.map(|a| [a, 0.0]));
+        for side in sides {
+            assert!(struck_a_alone(&m, &path, on_the_shank(side)).contains(&2), "{kind:?} {poses:?}, a clamp at A{side}");
+            assert_eq!(struck_a_alone(&m, &path, aside(on_the_shank(side), 20.0)), Vec::<usize>::new(), "{kind:?} {poses:?}, 20 mm from A{side}");
+        }
+    }
+    for (post, kind, (poses, sides)) in ["Haas", "Tormach PathPilot"].into_iter().flat_map(|p| KINDS.map(|k| (p, k))).flat_map(|(p, k)| rows[..3].iter().map(move |r| (p, k, *r))) {
+        let posted = |steel: FixtureBox| {
+            let (path, steel) = off_the_part(swing(kind, &poses.map(|a| [a, 0.0])), steel);
+            let world = job(post, &m, path, steel);
+            let dir = tempfile::tempdir().expect("a folder");
+            crate::posting::post_script(&world, &dir.path().join("post.nc"), &saved_before_9901(post)).map(|p| p.program)
+        };
+        for side in sides {
+            let what = format!("{post} {kind:?} {poses:?}, a clamp at A{side}");
+            let why = posted(on_the_shank(side)).expect_err(&what);
+            assert!(why.contains("at move 2 strikes a fixture (clamp)"), "{what}: {why}");
+        }
+        let what = format!("{post} {kind:?} {poses:?}, 20 mm to the side");
+        match posted(aside(on_the_shank(sides[0]), 20.0)) {
+            Ok(program) => {
+                let to = poses[2];
+                assert!([to, to - 360.0, to + 360.0].iter().any(|a| program.contains(&format!(" A{a}"))), "{what}: {program}");
+            }
+            // Off a pole the joints of a feed would turn B in the cut. An older law holds that, with no clamp too.
+            Err(why) => assert!(kind == MoveKind::Feed && poses[1] == 150.0 && why.contains("no continuous A/B joint branch"), "{what}: {why}"),
+        }
+    }
+}
+
+/// Half a turn with no pose past A 90 before it, and several moves in a row after one: a turn of A that the letters
+/// state too, a held pose, and a move that states no axis. The clamp is on the way of one move alone.
+#[test]
+fn each_move_of_a_path_past_a_90_is_read_where_the_clamp_stands() {
+    let m = table_under_a_wide_head();
+    type Row<'a> = (&'a [f64], f64, usize);
+    let rows: [Row; 6] = [
+        (&[90.0, -90.0], 20.0, 1),
+        (&[-90.0, 90.0], 160.0, 1),
+        (&[120.0, 60.0, 20.0, -20.0], 0.0, 3),
+        (&[120.0, 120.0, 170.0, -140.0], 180.0, 3),
+        (&[-120.0, -60.0, -60.0, 0.0, 40.0], 20.0, 4),
+        (&[120.0, 90.0, -90.0, -150.0, 150.0], 180.0, 4),
+    ];
+    for (kind, (poses, clamp, at)) in KINDS.into_iter().flat_map(|k| rows.map(|r| (k, r))) {
+        let path = swing(kind, &poses.iter().map(|a| [*a, 0.0]).collect::<Vec<_>>());
+        let hits = struck_a_alone(&m, &path, on_the_shank(clamp));
+        assert!(hits.contains(&at), "{kind:?} {poses:?}, a clamp at A{clamp}: {hits:?}");
+        assert_eq!(struck_a_alone(&m, &path, aside(on_the_shank(clamp), 20.0)), Vec::<usize>::new(), "{kind:?} {poses:?}, 20 mm away");
+    }
+    // A move that states no axis holds A 120.
+    for kind in KINDS {
+        let mut path = swing(kind, &[[120.0, 0.0], [120.0, 0.0]]);
+        path.moves[1].axis = None;
+        assert_eq!(struck_a_alone(&m, &path, on_the_shank(120.0)), vec![0, 1], "{kind:?}: no axis stated");
+    }
+}
+
+/// A 180 and A -180 are one pose. The letters are B 180 and B -180, and no axis turns between them: a clamp on the way
+/// of those letters stays clear.
+#[test]
+fn the_pose_underneath_is_held_for_each_of_its_two_names() {
+    let m = table_under_a_wide_head();
+    for (kind, (from, to)) in KINDS.into_iter().flat_map(|k| [(180.0, -180.0), (-180.0, 180.0)].map(|r| (k, r))) {
+        let path = swing(kind, &[[from, 0.0], [to, 0.0], [to, 0.0]]);
+        assert_eq!(struck_a_alone(&m, &path, on_the_shank(180.0)), vec![0, 1, 2], "{kind:?} A{from} to A{to}");
+        assert_eq!(struck_a_alone(&m, &path, on_the_tool(28.0, 0.0, 90.0)), Vec::<usize>::new(), "{kind:?} A{from} to A{to}, a clamp at B 90");
+    }
+}
+
+/// The gate leaves a pose off the YZ plane to the post: a saved script that writes A alone refuses it by name.
+#[test]
+fn a_saved_script_refuses_a_pose_that_a_alone_does_not_reach() {
+    for post in ["Haas", "Tormach PathPilot"] {
+        let world = job(post, &table_under_a_wide_head(), swing(MoveKind::Rapid, &[[120.0, 0.0], [30.0, 40.0]]), aside(on_the_shank(120.0), 900.0));
+        let dir = tempfile::tempdir().expect("a folder");
+        let why = crate::posting::post_script(&world, &dir.path().join("post.nc"), &saved_before_9901(post)).map(|p| p.program).expect_err(post);
+        assert!(why.contains("cannot reach it"), "{post}: {why}");
+    }
+}
+
 /// An operation with a line of its own about Y, and the tool from below at A 180. About that line the pose is a half
 /// turn of the part, but this table stands: the clamp is under the tip.
 #[test]
