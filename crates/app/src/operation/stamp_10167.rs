@@ -14,7 +14,7 @@ use super::OpParams;
 /// Write the #10167 salt into `h` for an internal Thread.
 pub(in crate::operation) fn write(params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if matches!(params, OpParams::Thread { external: false, .. }) && !skip_salt() {
-        h.write(b"thread-bore-proved-grant-10167");
+        h.write(b"thread-bore-proved-circle-10167");
     }
 }
 

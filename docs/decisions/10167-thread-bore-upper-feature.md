@@ -14,11 +14,13 @@
   - **A grant is never wider than what was proved for it.** Three rules hold for each grant:
     - All corners of the face pass. A face that ends over the height of the proved mouth gets nothing: a drafted wall that stands on a small round or on a chamfer is the part. No corner over that height is left out of the test.
     - The grant ends at the height where the face ends. It is never open to the top.
-    - One facet has one reading (`ThreadBore::read`). In an insert bore a facet can stand on the band of the nominal circle and on that of the minor circle. It is a wall when it is a wall on one of them, and a wall is never a mouth face.
+    - One facet has one reading (`ThreadBore::read`). In an insert bore a facet can stand on the band of the nominal circle and on that of the minor circle. It is a wall when it is a wall on one of them, and a wall is never a mouth face. The cap is read on the circle that proved the wall: a wall with a draft that leaves the band of the nominal circle gets the cap of the minor one, as on `main`.
   - A steep first face of a mouth must be joined to the wall of the span over wall facets only. A wall over a chamfer is not.
   - A face that looks down is no mouth face.
   - A sliver (no more than 0.02 mm high and wide) has no direction: the rounding of the mesh decides it. It is judged by its place, and the rules on direction do not apply to it.
   - A round can end in a level face before it is flat. Then a ring between its two ends must show the circle, to a tenth of its width and not more than `ROUND_TOL`. No two rings can be so far apart that the circle rises more than a tenth of that width between them: a long cone over a small round is no round.
+    - Each corner of a round is measured from its own foot, the mean of the foot corners on its side of the hole: a record a little off the centre moves the foot with the round. Each corner is on the circle to `ROUND_TOL`. The tenth of the width is asked of the mean of each ring on each side, because one corner of a mesh with two decimals can stand further off.
+    - The width of a round is the mean of its top ring. It was that of the first corner of a hash set, so one file posted in one run and was held in the next. No order of a hash map or set decides an answer now (`neighbours` sorts its links).
   - A mouth that ends in a level face within `WALL_BAND` is an edge break. A sliver of a mouth that is no higher than the thread is deep is one too.
   - `SolidIndex::hits_lo` (`wall_other`) reads no vertical wall. Blind bores follow the same map as through bores, so a blind record beside a through one excuses no wall under its floor (#10247, the row with one floor).
   - `ThreadBore::by_shape` refuses a vertical wall over `top`, and `at_top` mirrors `at_exit`: the corners on the circle stay at or under `top + WALL_BAND`.

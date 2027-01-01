@@ -156,7 +156,7 @@ impl ThreadBore {
     /// The one reading of `t` (#10167): each question below asks it, so a facet is
     /// never a wall on one circle and a mouth face on another. The circle is the
     /// stated bore; else a declared insert's nominal where `t` is on its band; else
-    /// the minor circle. A wall on any of them is a wall.
+    /// the minor circle. A wall on any of them is a wall, read on the circle that proved it.
     fn read(&self, t: &Triangle) -> Option<Reading> {
         let nominal = self.insert.filter(|n| n.is_finite() && *n > 0.0 && *n <= self.minor);
         let circles = if self.wall.is_some() { [self.wall, None] } else { [nominal, Some(self.minor)] };
@@ -165,7 +165,7 @@ impl ThreadBore {
             self.wall_probe(t, circle).map(|(nearest, wall)| Reading { circle, minor: i == 1, nearest, wall })
         });
         let first = found.next()?;
-        Some(Reading { wall: first.wall || found.any(|r| r.wall), ..first })
+        Some(if first.wall { first } else { found.find(|r| r.wall).unwrap_or(first) })
     }
 
     /// Whether `t`, read as `r`, is the thread's own by its shape and height alone.

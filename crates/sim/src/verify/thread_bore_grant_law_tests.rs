@@ -146,6 +146,30 @@ fn no_grant_is_wider_than_the_rule_before() {
         }
     }
     assert!(same > 20_000 && less > 2_000, "the judge is not idle: {same} the same, {less} narrower");
+
+    // The wall of an insert bore with a draft, from the nominal circle to past the minor
+    // one: a facet can stand on the band of the one with a corner and of the other whole.
+    let mut split = 0;
+    for case in 0..60 {
+        let (nominal, minor, major) = if unit() < 0.5 { (1.5, 1.5648, 1.8354) } else { (4.0, 4.135, 4.812) };
+        let low = nominal - 0.01 + unit() * (minor - nominal);
+        let (wide, high) = (low + 0.14 * unit(), MOUTH + 5.0 * unit());
+        let (top, foot) = if unit() < 0.7 { (wide, low) } else { (low, wide) };
+        let mut faces = body(&rings((top, high), (foot, 8.0), 1 + (unit() * 4.0) as usize));
+        let grid = [0.0, 0.0, 0.001, 0.01][(unit() * 4.0) as usize];
+        if grid > 0.0 {
+            faces = rounded(&faces, grid);
+        }
+        for (exit, floor) in [(Some(8.0), None), (None, Some(10.0))] {
+            let b = ThreadBore { minor, major, insert: Some(nominal), ..m3(MOUTH, exit, floor) };
+            for (i, (new, old)) in new_grants(&faces, &b).into_iter().zip(old_grants(&faces, &b)).enumerate() {
+                let wider = new.is_some_and(|n| old.is_none_or(|o| n > o + 1e-9));
+                assert!(!wider, "drafted insert bore {case}, {b:?}, facet {:?}: {new:?}, before {old:?}", faces[i]);
+                split += usize::from(b.wall_probe(&faces[i], nominal).is_some_and(|w| !w.1) && b.wall_probe(&faces[i], minor).is_some_and(|w| w.1));
+            }
+        }
+    }
+    assert!(split > 500, "the walls stand between the two circles: {split}");
 }
 
 /// Pre-read 1A: a drafted wall over a round at the mouth of an M3 hole. It touches the
@@ -225,6 +249,31 @@ fn a_long_cone_over_a_small_round_and_a_low_drafted_wall_are_refused() {
             cone.push((R, 0.0));
             for b in both_kinds(MOUTH - 1.0, 8.0) {
                 assert!(!turn(&body(&cone), &[b], MOUTH - 0.2, 0.5).is_empty(), "cone {high} high, round {rho}, {b:?}");
+            }
+        }
+    }
+}
+
+/// Pre-read 2: the width of a round was that of one corner of its top ring, the first one
+/// of a hash set. So one file had two answers, and a record off the centre by less than the
+/// allowance was refused.
+#[test]
+fn a_round_has_one_answer_in_each_run_and_off_the_centre_too() {
+    let mut profile = round(R, 19.0, 0.8, 28.0, 5);
+    profile.push((R, 0.0));
+    let faces = body(&profile);
+    for (off, grid) in [(0.0, 0.01), (0.005, 0.0), (0.005, 0.001)] {
+        let faces = if grid > 0.0 { rounded(&faces, grid) } else { faces.clone() };
+        for top in [19.0, 18.0] {
+            for b in both_kinds(top, 8.0) {
+                let b = ThreadBore { xy: Point2::new(off, 0.0), ..b };
+                for run in 0..6 {
+                    let refused = faces.iter().zip(new_grants(&faces, &b)).filter(|(t, grant)| {
+                        let (lo, hi) = heights(t);
+                        lo >= 19.0 - 1e-9 && hi > lo && b.plan_nearest(t) < R + 0.05 && grant.is_none()
+                    }).count();
+                    assert_eq!(refused, 0, "off {off}, grid {grid}, run {run}, {b:?}");
+                }
             }
         }
     }

@@ -160,6 +160,24 @@ fn a_drafted_wall_over_an_insert_bore_is_refused() {
     rows.done();
 }
 
+/// The bore of an insert with a draft, from the minor circle down to the nominal one. Its
+/// wall is proved on the minor circle only, and the cap is read there, as for each other wall.
+#[test]
+fn a_drafted_insert_bore_is_capped_on_the_circle_that_proved_it() {
+    let mut rows = Rows::default();
+    for blind in [false, true] {
+        let mut see = |name: &str, mut job: Job, drill: f64, posts: bool| {
+            (job.drill, job.hole.3) = (drill, !blind);
+            rows.see(&format!("{name}, blind {blind}"), &job, 15.0, posts);
+        };
+        see("M3, 1.61 to 1.495", Job::m3_sti(vec![(vec![(1.61, 20.0), (1.495, 12.0)], 20.0)]), 1.489, false);
+        see("M3, straight 1.495", Job::m3_sti(vec![(vec![(1.495, 20.0), (1.495, 12.0)], 20.0)]), 1.489, true);
+        see("M8, 4.135 to 4.05", Job::m8_sti(vec![(vec![(4.135, 20.0), (4.05, 12.0)], 20.0)]), 4.04, false);
+        see("M8, straight 4.05", Job::m8_sti(vec![(vec![(4.05, 20.0), (4.05, 12.0)], 20.0)]), 4.04, true);
+    }
+    rows.done();
+}
+
 /// Two cuts over a low entry that the rule before this one posted too: a steep cone in
 /// one ring over a small chamfer, and the underside of a second body on the mouth.
 #[test]

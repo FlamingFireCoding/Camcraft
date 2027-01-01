@@ -22,7 +22,7 @@
 //! `thread_opening`, and a plain chord test of a polyline. No vendor source
 //! consulted.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::super::thread_bore::{CHORD_CREDIT, ThreadBore, WALL_BAND};
 use super::{PLANE_TOL, Vertex, flood, key, neighbours};
@@ -236,7 +236,7 @@ fn opens(facets: &[Triangle], links: &[Vec<usize>], bore: &ThreadBore, from: usi
     let near = |t: &Triangle| corners(t).iter().map(|p| bore.rho(*p) - foot.1).fold(f64::INFINITY, f64::min);
     let sloped = |t: &Triangle| (0.02..1.0 - PLANE_TOL).contains(&upward(t)) && near(t) <= 2.0 * (bore.major - bore.minor);
     let high = heights(&facets[from]).1 - foot.0;
-    let (mut seen, mut queue, mut level) = (HashSet::from([from]), vec![from], f64::INFINITY);
+    let (mut seen, mut queue, mut level) = (BTreeSet::from([from]), vec![from], f64::INFINITY);
     while let Some(i) = queue.pop() {
         level = links[i].iter().map(|&k| &facets[k]).filter(|t| upward(t) >= 1.0 - PLANE_TOL && !sliver(t, bore)).map(|t| heights(t).1 - foot.0).fold(level, f64::min);
         queue.extend(links[i].iter().copied().filter(|&k| (sloped(&facets[k]) || sliver(&facets[k], bore)) && seen.insert(k)));
@@ -245,7 +245,13 @@ fn opens(facets: &[Triangle], links: &[Vec<usize>], bore: &ThreadBore, from: usi
     if level <= small + PLANE_TOL && high <= level + PLANE_TOL {
         return true;
     }
-    let at: Vec<(f64, f64)> = seen.iter().flat_map(|&i| corners(&facets[i])).map(|p| (p.z - foot.0, bore.rho(p) - foot.1)).collect();
+    // Each corner stands over its own foot: the mean of the foot corners on its side of the
+    // hole. A record off the centre moves the two together, and the mean takes out the rounding.
+    let side = |p: Point3| (((p.y - bore.xy.y).atan2(p.x - bore.xy.x) / std::f64::consts::TAU + 1.0) * 16.0) as usize % 16;
+    let all = || seen.iter().flat_map(|&i| corners(&facets[i]));
+    let feet: Vec<(usize, f64)> = all().filter(|p| (p.z - foot.0).abs() <= PLANE_TOL).map(|p| (side(p), bore.rho(p))).filter(|f| (f.1 - foot.1).abs() <= 2.0 * ROUND_TOL).collect();
+    let under: [f64; 16] = std::array::from_fn(|s| side_mean(feet.iter().copied(), s).unwrap_or(foot.1));
+    let at: Vec<(f64, f64, usize)> = all().map(|p| (p.z - foot.0, bore.rho(p) - under[side(p)], side(p))).collect();
     let top = seen.iter().map(|&i| &facets[i]).filter(|t| sloped(t) && upward(t) >= MOUTH_NZ).map(|t| heights(t).1 - foot.0).fold(f64::INFINITY, f64::min);
     // A round that ends in a level face before it is flat: a ring between its two ends
     // must show the circle, closer than a straight cone of that width comes to it.
@@ -254,16 +260,32 @@ fn opens(facets: &[Triangle], links: &[Vec<usize>], bore: &ThreadBore, from: usi
     if high > top + PLANE_TOL {
         return false;
     }
-    let Some(&(_, wide)) = at.iter().find(|p| (p.0 - top).abs() <= PLANE_TOL) else { return false };
+    // The width of the round is the mean of its top ring, and not that of one corner.
+    let (sum, n) = at.iter().filter(|p| (p.0 - top).abs() <= PLANE_TOL).fold((0.0, 0.0), |s, p| (s.0 + p.1, s.1 + 1.0));
+    if n == 0.0 {
+        return false;
+    }
+    let wide: f64 = sum / n;
     let r = (wide * wide + top * top) / (2.0 * wide.max(PLANE_TOL));
-    let tol = if ends_level { ROUND_TOL.min(0.1 * wide) } else { ROUND_TOL };
     // What is under the foot is the wall, and it has its own grant.
-    let mut arc: Vec<(f64, f64)> = at.into_iter().filter(|p| (-PLANE_TOL..=top + PLANE_TOL).contains(&p.0)).collect();
+    let mut arc: Vec<(f64, f64, usize)> = at.into_iter().filter(|p| (-PLANE_TOL..=top + PLANE_TOL).contains(&p.0)).collect();
     arc.sort_by(|a, b| a.0.total_cmp(&b.0));
     // The rings must show the circle over its whole height: a long straight piece over a
     // small round stands off it between two rings (the rise of a chord is its square / 8 r).
     let shown = !ends_level || arc.windows(2).all(|w| (w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2) <= 0.8 * wide * r);
-    shown && arc.iter().all(|p| ((p.1 - r).hypot(p.0) - r).abs() <= tol)
+    let off = |p: &(f64, f64, usize)| (p.1 - r).hypot(p.0) - r;
+    // To a tenth of the width, asked of each ring on each side: one rounded corner is further off.
+    let close = !ends_level || arc.chunk_by(|a, b| b.0 - a.0 <= PLANE_TOL).all(|ring| {
+        (0..16).filter_map(|s| side_mean(ring.iter().map(|p| (p.2, off(p))), s)).all(|m| m.abs() <= 0.1 * wide)
+    });
+    shown && close && arc.iter().all(|p| off(p).abs() <= ROUND_TOL)
+}
+
+/// The mean of the values on the side `side` of a hole: of its sixteen sides that one and
+/// its two neighbours. None where the mesh has no corner.
+fn side_mean(of: impl Iterator<Item = (usize, f64)>, side: usize) -> Option<f64> {
+    let (sum, n) = of.filter(|v| (v.0 + 17 - side) % 16 <= 2).fold((0.0, 0.0), |s, v| (s.0 + v.1, s.1 + 1.0));
+    (n > 0.0).then(|| sum / n)
 }
 
 /// The faces of the mouth of `bore`: at or over the entry, a corner on the

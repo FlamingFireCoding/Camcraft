@@ -105,6 +105,8 @@ fn neighbours(facets: &[Triangle]) -> Vec<Vec<usize>> {
             links[*b].push(*a);
         }
     }
+    // The map gives its edges in a new order in each run: no answer hangs on it.
+    links.iter_mut().for_each(|l| l.sort_unstable());
     links
 }
 
