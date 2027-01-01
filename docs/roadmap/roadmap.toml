@@ -42,7 +42,7 @@ issues = [9406, 9415, 9432, 9433, 9434, 9445, 9447, 9460, 9505, 9569, 6545, 9402
 [[area.milestone]]
 id = "cut-0-35-0-t04"
 name = "Train 35-04 (safety): P1: unsafe or wrong output [simulation, G-code, 3D, 2D, other, multi-axis, turning]"
-issues = [9470, 9477, 6696, 9407, 7377, 7469, 9342, 9536, 9526, 9392, 9651, 9702, 9778, 9714, 9710, 9852, 9876, 9866, 9870, 9727, 9929, 9934, 10189, 10155, 10167, 10159, 10179]
+issues = [9470, 9477, 6696, 9407, 7469, 9342, 9536, 9526, 9392, 9651, 9702, 9778, 9714, 9710, 9852, 9876, 9866, 9870, 9727, 9929, 9934, 10189, 10155, 10167, 10159, 10179]
 
 [[area.milestone]]
 id = "cut-0-35-0-t05"
@@ -72,7 +72,7 @@ issues = [7575, 8510, 8418, 8737, 9148]
 [[area.milestone]]
 id = "cut-0-35-0-t10"
 name = "Train 35-10 (safety): Open pull requests [simulation, G-code, multi-axis]"
-issues = [9134, 9137, 6684, 8891, 8908, 5013, 8246]
+issues = [9137, 6684, 8891, 8908, 5013, 8246]
 
 [[area.milestone]]
 id = "cut-0-35-0-t11"
@@ -410,7 +410,7 @@ issues = [10360, 10361, 10366, 4890, 6483, 7712, 8124, 8782]
 [[area.milestone]]
 id = "cut-0-36-0-t45"
 name = "Train 36-45 (safety): Added after the plan [turning]"
-issues = [10381, 10382]
+issues = [10381, 10382, 9134]
 
 [[area.milestone]]
 id = "cut-0-36-0-t46"
@@ -426,6 +426,11 @@ issues = [10437, 10435]
 id = "cut-0-36-0-t48"
 name = "Train 36-48: Added after the plan [app, build, other]"
 issues = [8719, 8812, 8814, 9679, 8886, 9506, 6486, 9051, 9150]
+
+[[area.milestone]]
+id = "cut-0-36-0-t49"
+name = "Train 36-49 (safety): Added after the plan [2D]"
+issues = [7377, 10448]
 
 # ---------------------------------------------------------------- 3
 [[area]]
