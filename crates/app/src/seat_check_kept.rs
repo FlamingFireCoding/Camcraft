@@ -110,6 +110,7 @@ fn all(world: &World) -> Vec<Finding> {
         // Whatever the stock is, also one that cannot be read.
         in_steel(world, Some(&name), from.as_deref().unwrap_or(&name), &mut out);
     }
+    super::stray_jaw::judge(world, &mut out);
     out
 }
 
