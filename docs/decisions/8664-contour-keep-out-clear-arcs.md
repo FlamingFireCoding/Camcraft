@@ -214,3 +214,35 @@ A pocket has a choice of its own for its arcs (#9241), inside the run of each me
 The two never act on the same operation. `AvoidSink` carries the arcs of the rings,
 and `contour_avoid_emit.rs` and `contour_avoid_piece.rs` read them before an item cuts
 a ring.
+
+## A law read on the plan must hold with the new arcs too (#8738)
+
+**Decided.** The app plans with the lines and gets the arcs later. So each law that
+the app reads on a plan, and that an arc can fail, is read with the arcs too, or is
+read again after them. Where only the arcs fail, the job leaves them out of that cut
+(`Beside::leave_out`) and the cut keeps its lines.
+
+- **The wall of a sided open chain** (`contour_sketch_open::check_closed_path`), for
+  one chain and for chains cut as one region. Before, a DXF sketch with a 64-facet
+  circle beside a "Do not touch" item and an open line 2.995 mm from the tool on the
+  lines posted an arc 2.974 mm from that line, for an allowance of 2.990 mm. The
+  verifier has no body for a drawn line, so nothing after the plan saw it.
+- **The other closed walls of the drawing** (`contour_keep::with_clear_arcs`): the
+  same rule, in the generator.
+- **The walls of the neighbours** are #10214's (docs/decisions/10214-entry-clear-of-islands.md):
+  a new wall check on a sketch cut needs the same two readings.
+- **The count of the cuts of the closed loops**, which the tab lift reads (#9462), is
+  made again with the arcs (`tab_stock::given`). The count of the lines reached into
+  the open runs after the loops, and lifted their rapids.
+- **A call with the items alone** (`closed_contour_clear` with no job) runs as a job of
+  its own, so the walls are read on the lines first. Before, it refused a wall that
+  the lines clear. `clear_of_cuts` called this way keeps the path where a second plan
+  with arcs enters a wall; the app always gives a job.
+
+**Why no repair of the gap filter.** `keeps` and `reaches` (`contour_avoid_gap3.rs`) can
+skip a facet that the verifier hits by up to 0.0023 mm with its arc margin. The arc is
+not nearer to the item than the gap there, and `passes` asks the verifier about all
+items, so the cost is the lines of that path and no cut.
+
+**Cost.** Where the arcs of one cut fail a wall, all arcs of that chain's path stay
+out, also far from the wall.
