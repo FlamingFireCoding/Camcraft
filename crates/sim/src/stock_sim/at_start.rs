@@ -34,6 +34,7 @@ pub trait ProgramAhead {
 }
 
 /// A plan that the runs of one job share (#9276).
+/// Each method is passed on: a default here would hide the plan's own answer.
 impl<P: ProgramAhead> ProgramAhead for std::sync::Arc<P> {
     fn left(&self) -> Result<Dexel, String> {
         P::left(self)
@@ -45,6 +46,10 @@ impl<P: ProgramAhead> ProgramAhead for std::sync::Arc<P> {
 
     fn setup_sure(&self) -> Result<Dexel, String> {
         P::setup_sure(self)
+    }
+
+    fn upright_sure(&self) -> Result<Dexel, String> {
+        P::upright_sure(self)
     }
 }
 
