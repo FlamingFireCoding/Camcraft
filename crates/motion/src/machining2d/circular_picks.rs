@@ -41,7 +41,7 @@ use crate::verify::verify_crossed_pairs;
 use super::super::arcs::{ARC_FIT_TOL, Seg};
 use super::super::Lead;
 use super::super::face::GenError;
-use super::circular_flat::LIFT_INTO_STOCK;
+use super::circular_turn::LIFT_INTO_STOCK;
 use super::{CircularParams, RING_MAX_CHORDS, ring_chords, ring_loop, ring_walk};
 
 /// The note of a pick whose Z the Circular does not read.
@@ -136,15 +136,17 @@ pub(super) fn reach(
     let Some(q) = picks.exit else { return first };
     // The law the post is held by, at the tolerance the verifier reads it.
     let clear = |t: &Toolpath| verify_crossed_pairs(t, ARC_FIT_TOL).is_empty();
-    if matches!(&first, Ok(t) if clear(t)) || matches!(first, Err(GenError::Cancelled)) {
+    // A lift that ends in a plunge into the stock, on the finished wall, is no
+    // way to the exit point.
+    let plunges = |t: &Toolpath| t.notes.iter().any(|n| n == LIFT_INTO_STOCK);
+    if matches!(&first, Ok(t) if clear(t) && !plunges(t)) || matches!(first, Err(GenError::Cancelled)) {
         return first;
     }
-    // An exit alone turns the whole ring plan: it has no second way. A lift
-    // that ends in a plunge into the stock, on the finished wall, is none.
+    // An exit alone turns the whole ring plan: it has no second way.
     if seat.start.is_some()
         && let Ok(t) = run(&Seat { second: true, ..*seat })
         && clear(&t)
-        && !t.notes.iter().any(|n| n == LIFT_INTO_STOCK)
+        && !plunges(&t)
     {
         return Ok(t);
     }
@@ -159,6 +161,11 @@ pub(super) fn reach(
         GenError::Invalid(format!("Circular: the exit point ({:.3}, {:.3}) cannot be reached - {why}, {help}", q.x, q.y))
     };
     Err(match first {
+        Ok(t) if clear(&t) => named(
+            "no link in the plane to the last ring clears the cuts of this level, and a lift would plunge \
+             into uncut stock on the wall; move the exit point",
+        )
+        .with_ghost(&t),
         Ok(t) => named(crossing_words(p)).with_ghost(&t),
         Err(why) => named(&format!("{why}; move the exit point")),
     })

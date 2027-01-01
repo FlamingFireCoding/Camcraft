@@ -20,8 +20,13 @@
 
 use std::f64::consts::{FRAC_PI_6, PI, TAU};
 
+use crate::cl::PathBuilder;
 use crate::geo2d::Point2;
+use crate::plunge_law;
 use crate::ring_zig::MIN_ARC_CHORD;
+
+use super::super::levels::Motion;
+use super::circular_flat::{CircularDisk, ExitLink};
 
 /// The least gap of the two rings (mm). The link's arcs stand a quarter of
 /// the gap apart at the least, which must stay over the verifier's 0.01 mm
@@ -34,6 +39,32 @@ const ROUND: f64 = 1e-9;
 
 /// Rays this near (radians) are opposite: the plain half circle joins them.
 const OPPOSITE: f64 = 1e-4;
+
+/// The note of a lift to the ring of the exit ray that ends in a plunge into
+/// stock: `circular_picks::reach` does not take that path.
+pub(super) const LIFT_INTO_STOCK: &str = "exit point: the lift to the last ring would plunge into uncut stock";
+
+/// Say [`LIFT_INTO_STOCK`] where the lift that stands in for a link to `e`
+/// goes straight down into stock. Inside first, that ring is the finished
+/// wall: no part of the cutter goes down in stock there. Outside first it is
+/// an inner ring: a turn link that fails goes down there by the entry law, as
+/// a plain link does, and the second way asks for a cleared core.
+pub(super) fn note_plunge(b: &mut PathBuilder, disk: &CircularDisk, m: &Motion, e: Point2, z: f64) {
+    if !m.over_stock(e) {
+        return;
+    }
+    let centre = m.links.approach.center_cutting;
+    let core = plunge_law::into_solid(b, e, z, m.top_z, m.tool_r());
+    // Another tool enters a solid core by a helix or a ramp, or is refused.
+    let down = if disk.inside_out {
+        (centre || !core) && plunge_law::disc_into_solid(b, e, z, m.top_z, m.tool_r())
+    } else {
+        centre && core && disk.exit == ExitLink::Lift
+    };
+    if down {
+        b.note_once(LIFT_INTO_STOCK);
+    }
+}
 
 /// One arc of a link: its centre and its end. It turns the way of the cut.
 pub(super) type Turn = (Point2, Point2);

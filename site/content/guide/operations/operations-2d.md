@@ -1787,7 +1787,8 @@ ends on the exit ray. With an exit point and no start point, all rings turn
 together until the last ring stands on the exit ray. With both points, the
 link to the last ring turns on to the exit ray, or the tool lifts where that
 link is not possible. To get round a crossing it lifts only where it does not
-go down into uncut stock. A circle with one ring only closes its turn on the
+go down into uncut stock on the finished wall: else the exit point is refused
+by name. A circle with one ring only closes its turn on the
 start ray, and the tool then crosses the cleared middle to the exit ray.
 
 A point at the middle, outside the circle, or on a vault Circular, or on a

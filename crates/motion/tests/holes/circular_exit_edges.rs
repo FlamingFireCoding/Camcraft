@@ -166,6 +166,58 @@ fn the_opposite_ray_is_reached_with_each_entry() {
     }
 }
 
+/// Two rings: the link to the wall ring can cross the way down of the level
+/// (the arc of a helix about the centre, the feed of a plunge). The tool then
+/// does not lift and go down beside uncut stock on the wall, also where the
+/// stock is thinner than the core of the cutter: the exit point is refused by
+/// name.
+#[test]
+fn a_link_that_crosses_the_way_down_never_plunges_on_the_wall() {
+    let (mut made, mut refused) = (0, 0);
+    for (rc, stepover, lead) in [(3.0, 2.0, None), (2.5, 1.4, None), (7.0, 1.4, Some(1.38))] {
+        for entry in [Entry3D::Helix, Entry3D::Plunge] {
+            for climb in [true, false] {
+                let mut p = params(rc, climb);
+                (p.stepover, p.entry, p.helix_radius) = (stepover, entry, 2.5);
+                p.links.approach.helix_cw = !climb;
+                p.links.approach.lead_out = lead.map(|length| Lead::Perpendicular { length });
+                for k in 0..128 {
+                    let to = f64::from(4 * k) * STEP;
+                    let what = format!("rc {rc} {entry:?} climb {climb} to {to}");
+                    match way(&p, 0.0, to) {
+                        Ok(t) => {
+                            assert!(verify_crossed_pairs(&t, 0.01).is_empty(), "{what}: crosses");
+                            assert_eq!(downs_on_the_wall(&t, rc), 0, "{what}: a plunge on the wall");
+                            made += 1;
+                        }
+                        Err(e) => {
+                            assert!(e.to_string().contains("the exit point ("), "{what}: {e}");
+                            refused += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(made > 0 && refused > 0, "made {made}, refused {refused}");
+}
+
+/// Outside first the last ring is the inner one, not the wall. Where the link
+/// crosses the way down, the tool lifts and goes down there as it did at the
+/// first ring: no exit ray is lost.
+#[test]
+fn outside_first_each_exit_ray_of_two_rings_is_made() {
+    for climb in [true, false] {
+        let mut p = params(3.0, climb);
+        p.pass_start = PassStart::Outside;
+        for k in 0..128 {
+            let to = f64::from(4 * k) * STEP;
+            let t = way(&p, 0.0, to).unwrap_or_else(|e| panic!("climb {climb} to {to}: {e}"));
+            assert!(verify_crossed_pairs(&t, 0.01).is_empty(), "climb {climb} to {to}: crosses");
+        }
+    }
+}
+
 /// A circle of one ring has little room for a lead-out: some rays are
 /// refused. The words then ask for a shorter one, not for one shorter than a
 /// stepover that it is already shorter than.
@@ -247,7 +299,7 @@ fn a_lead_out_under_the_stepover_never_plunges_on_the_wall() {
     let mut refused = 0;
     for entry in [Entry3D::Plunge, Entry3D::Helix] {
         for climb in [true, false] {
-            for length in [0.5, 1.0, 1.1, 1.5, 1.9, 1.99] {
+            for length in [0.5, 1.0, 1.1, 1.5, 1.9, 1.95, 1.99] {
                 let mut p = params(7.0, climb);
                 p.entry = entry;
                 p.links.approach.lead_out = Some(Lead::Perpendicular { length });
@@ -260,10 +312,10 @@ fn a_lead_out_under_the_stepover_never_plunges_on_the_wall() {
                             assert_eq!(downs_on_the_wall(&t, 7.0), 0, "{what}: a plunge on the wall");
                             assert!((off(last_feed(&t).x, last_feed(&t).y) - (7.0 - length)).abs() < 1e-5, "{what}");
                         }
-                        // The last hundredth of the stepover leaves the link no room.
+                        // The last hundredths of the stepover leave the link no room.
                         Err(e) => {
                             let e = e.to_string();
-                            assert!(length > 1.95, "{what}: {e}");
+                            assert!(length > 1.93, "{what}: {e}");
                             assert!(e.contains("the exit point (") && e.contains("make the lead-out shorter,"), "{what}: {e}");
                             refused += 1;
                         }

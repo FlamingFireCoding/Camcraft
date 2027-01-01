@@ -51,11 +51,6 @@ pub(in super::super) enum ExitLink {
     Lift,
 }
 
-/// The note of a [`ExitLink::Lift`] that would plunge into stock on the ring
-/// of the exit ray, which can be the finished wall: `circular_picks::reach`
-/// refuses that path.
-pub(super) const LIFT_INTO_STOCK: &str = "exit point: the lift to the last ring would plunge into uncut stock";
-
 /// No tangent link joins these two rays, or the plan asks for a lift.
 const NO_TURN: &str = "no in-plane link to the exit ring clears the cuts of this level";
 
@@ -161,16 +156,14 @@ pub(in super::super) fn ring_link(
     let r_arc = 0.5 * chord;
     let plain = disk.exit == ExitLink::Plain || circular_turn::opposite(disk.center, at, e);
     let arc_c = Point2::new(0.5 * (at.x + e.x), 0.5 * (at.y + e.y));
-    let arcs = match disk.exit {
-        _ if plain => vec![(arc_c, e)],
-        ExitLink::Turn { lead } => circular_turn::arcs(disk.center, at, e, disk.climb, lead).ok_or(NO_TURN)?,
-        ExitLink::Plain | ExitLink::Lift => {
-            // A centre-cutting tool goes straight down after this lift.
-            if m.links.approach.center_cutting && m.over_stock(e) && plunge_law::into_solid(b, e, z, m.top_z, m.tool_r()) {
-                b.note_once(LIFT_INTO_STOCK);
-            }
-            return Err(NO_TURN);
-        }
+    let turned = match disk.exit {
+        _ if plain => Some(vec![(arc_c, e)]),
+        ExitLink::Turn { lead } => circular_turn::arcs(disk.center, at, e, disk.climb, lead),
+        ExitLink::Plain | ExitLink::Lift => None,
+    };
+    let Some(arcs) = turned else {
+        circular_turn::note_plunge(b, &disk, m, e, z);
+        return Err(NO_TURN);
     };
     let length = if plain { PI * r_arc } else { circular_turn::length(at, &arcs, disk.climb) };
     if !m.links.within_stay_down(length) {
@@ -189,6 +182,9 @@ pub(in super::super) fn ring_link(
         return Err(CUTS_PART);
     }
     if pts.windows(2).any(|w| chord_hits_plan(w[0], w[1], level_cuts)) {
+        if !plain {
+            circular_turn::note_plunge(b, &disk, m, e, z);
+        }
         return Err(CROSSES_CUT);
     }
     let reach = r * SWATH / (1.0 - plunge_law::CORE);
