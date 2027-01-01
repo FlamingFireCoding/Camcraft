@@ -70,3 +70,4 @@ mod flat_spiral;
 mod flat_stepdown_tool;
 // The stepdown after earlier operations of its setup (#7511).
 mod stepdown_prior;
+mod flat_rim;
