@@ -243,6 +243,18 @@ fn a_shank_over_stock_outside_the_pocket_reads_the_part() {
     assert_eq!(found, old, "the findings and their order must not move");
 }
 
+/// #7121: once each disc has its finding, no later plane can change one.
+/// The empty index has no bit map, so each later sample paid the stock test.
+#[test]
+fn a_letter_whose_discs_are_all_settled_reads_no_later_sample() {
+    // The last two of 20 levels, each height its own plane: the shank is in the part from the first planes.
+    let job = letter_job(O, 60, 18, 20, 240);
+    let (found, stats) = job.law();
+    assert!(stats.discs_dropped > 0 && stats.slices > 100, "many planes, and the discs settle: {stats:?}");
+    assert!(10 * stats.bucket_reads < stats.raw_sum, "samples read after the last disc left: {stats:?}");
+    assert_eq!(found, job.reference(), "the findings and their order must not move");
+}
+
 /// FNV-1a over the findings as they print: one line a case, the same on
 /// every build that gives the same findings.
 pub(super) fn digest(w: &[Warning]) -> u64 {
