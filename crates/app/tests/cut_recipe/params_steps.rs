@@ -155,7 +155,7 @@ fn highest_version_wins_with_spindle_rpm_and_in_mixed_libraries() {
 
 #[test]
 fn an_air_only_recipe_steps_the_library_to_version_6_and_keeps_the_policy() {
-    for (kind, key) in [(OpType::Pocket, "pocket"), (OpType::Adaptive2D, "adaptive2_d"), (OpType::Pocket3D, "pocket3_d")] {
+    for (kind, key) in [(OpType::Pocket, "pocket"), (OpType::Adaptive2D, "adaptive2_d"), (OpType::Pocket3D, "pocket3d")] {
         let strict = with_json_patch(kind, key, |v| {
             v[key]["links"] = json!({ "approach": { "air_only": true } });
         });
