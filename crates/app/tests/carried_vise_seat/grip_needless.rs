@@ -5,7 +5,7 @@
 
 use super::super::own_stock::own;
 use super::grip_material::{mesh_from, polar_prism};
-use super::grip_sources::{lying,model_stock, round_ring, turned};
+use super::grip_sources::{lying, model_stock, round_ring, turned};
 use super::*;
 use camcraft_app::geometry::quat_from_axis_angle;
 
@@ -140,6 +140,181 @@ fn a_round_model_that_lies_a_part_of_a_film_over_a_block_is_no_small_grip() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+#[test]
+fn a_short_bar_is_no_small_grip_at_any_place_of_a_wide_top() {
+    // Review 6583535179, BLOCKER: all 15 mm of the bar are on the top. It lay between two places.
+    let mut wrong = Vec::new();
+    for k in -7..=7 {
+        let x0 = 2.0 * f64::from(k);
+        let mut j = own(false);
+        lay_bar(&mut j, 10.0, x0, 15.0);
+        on_a_block(&mut j, 300.0);
+        needless(&mut wrong, &format!("bar 10 mm, 15 long from X {x0}, top of 300"), Some(j.0));
+    }
+    // It reaches over the edge of a block of 80 mm by 2 mm only, and by 13 mm.
+    for x0 in [38.0, 27.0, -53.0, -42.0] {
+        let mut j = own(false);
+        lay_bar(&mut j, 10.0, x0, 15.0);
+        on_a_block(&mut j, 80.0);
+        needless(&mut wrong, &format!("bar 10 mm, 15 long from X {x0}, top of 80"), Some(j.0));
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+/// A prism of one closed surface from `outline`, whose corners go round its middle 0, `mid`.
+fn of_outline(outline: &[(f64, f64)], mid: f64) -> Mesh {
+    let mut ring: Vec<(f64, f64)> = outline.iter().map(|&(x, y)| ((y - mid).atan2(x).to_degrees().rem_euclid(360.0), x.hypot(y - mid))).collect();
+    ring.sort_by(|a, b| a.0.total_cmp(&b.0));
+    turned(&polar_prism(&ring, 0.0, TALL), 0.0, mid)
+}
+
+/// A bar of 30 x 40 mm with a rib at its front, `tall`, for each of `ribs` (from, to along X):
+/// one closed surface, whose facets meet at shared corners. Its caps are strips, and no sliver.
+fn ribbed(ribs: &[(f64, f64)], tall: f64) -> Mesh {
+    let p = |(x, y): (f64, f64), z: f64| Point3::new(x, y, z);
+    let mut front = vec![(-15.0, -20.0)];
+    for &(lo, hi) in ribs {
+        front.extend([(lo, -20.0), (lo, -20.0 - tall), (hi, -20.0 - tall), (hi, -20.0)]);
+    }
+    front.push((15.0, -20.0));
+    let mut t = Vec::new();
+    let mut quad = |a: Point3, b: Point3, c: Point3, d: Point3| t.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+    for w in front.windows(2) {
+        quad(p(w[0], 0.0), p(w[1], 0.0), p(w[1], TALL), p(w[0], TALL));
+        if w[1].0 > w[0].0 {
+            // The caps over this step, the back, and the rib's own part of the caps.
+            let (a, b, c, d) = ((w[0].0, -20.0), (w[1].0, -20.0), (w[1].0, 20.0), (w[0].0, 20.0));
+            quad(p(d, 0.0), p(c, 0.0), p(b, 0.0), p(a, 0.0));
+            quad(p(a, TALL), p(b, TALL), p(c, TALL), p(d, TALL));
+            quad(p(c, 0.0), p(d, 0.0), p(d, TALL), p(c, TALL));
+            if w[0].1 < -20.0 {
+                quad(p(a, 0.0), p(b, 0.0), p(w[1], 0.0), p(w[0], 0.0));
+                quad(p(w[0], TALL), p(w[1], TALL), p(b, TALL), p(a, TALL));
+            }
+        }
+    }
+    quad(p((15.0, -20.0), 0.0), p((15.0, 20.0), 0.0), p((15.0, 20.0), TALL), p((15.0, -20.0), TALL));
+    quad(p((-15.0, 20.0), 0.0), p((-15.0, -20.0), 0.0), p((-15.0, -20.0), TALL), p((-15.0, 20.0), TALL));
+    Mesh::from_facets(t)
+}
+
+/// `mesh` in a vise that closes on it, and both turned by `deg` about Z.
+fn in_a_turned_vise(mesh: &Mesh, deg: f64) -> World {
+    let ys = || mesh.facets.iter().flat_map(|t| [t.a.y, t.b.y, t.c.y]);
+    let wide = ys().fold(f64::NEG_INFINITY, f64::max) - ys().fold(f64::INFINITY, f64::min);
+    let p = vise::size("125 mm").expect("125 mm").half_open().with_opening(wide);
+    let in_it = |deg: f64, to: VisePlacement| {
+        let (world, mut h) = own(false);
+        h.execute(&world, ImportModel::from_mesh("billet", turned(mesh, deg, 0.0)));
+        h.execute(&world, SetStock::new(&world, model_stock(), Location::default()).expect("stock"));
+        h.execute(&world, InsertVise::new(&world, &p, None, to).expect("vise"));
+        world
+    };
+    let fit = pose(&in_it(0.0, VisePlacement::FitStock), super::super::own_stock::VISE);
+    let (sin, cos) = deg.to_radians().sin_cos();
+    let pos = Point3::new(fit.x * cos - fit.y * sin, fit.x * sin + fit.y * cos, fit.z);
+    in_it(deg, VisePlacement::At(Location { pos, rot: quat_from_axis_angle(2, deg.to_radians()) }))
+}
+
+#[test]
+fn a_thin_rib_of_one_body_is_no_scrap_at_any_turn() {
+    // Review 6583535179: the rows of the finding. Ribs of 0.38 mm, 12 of them: 4.56 mm of steel
+    // contact. Two lands of 0.798 and 0.45 mm: 1.248 mm. Each is over the limit of 1.0 mm. The
+    // wider land is joined to the body in the columns at a turn, and the other one is not.
+    let twelve: Vec<(f64, f64)> = (0..12).map(|k| -12.0 + 2.1 * f64::from(k)).map(|x| (x, x + 0.38)).collect();
+    let (mut wrong, mut small_ones) = (Vec::new(), Vec::new());
+    for deg in [0.0, 11.4, 30.0, 45.0, 73.0, 210.4] {
+        for tall in [2.0, 6.0] {
+            needless(&mut wrong, &format!("12 ribs of 0.38, {tall} tall, turned {deg}"), Some(in_a_turned_vise(&ribbed(&twelve, tall), deg)));
+            needless(&mut wrong, &format!("two lands, {tall} tall, turned {deg}"), Some(in_a_turned_vise(&ribbed(&[(-4.0, -3.202), (5.0, 5.45)], tall), deg)));
+            // Two of 0.3 mm are a small grip of 0.6 mm at each turn.
+            let said = small(&in_a_turned_vise(&ribbed(&[(-4.0, -3.7), (5.0, 5.3)], tall), deg));
+            if said.len() != 1 || !said[0].contains("only 0.600 mm") {
+                small_ones.push(format!("two ribs of 0.3, {tall} tall, turned {deg}: {said:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty() && small_ones.is_empty(), "{wrong:#?} {small_ones:#?}");
+}
+
+#[test]
+fn of_two_small_feet_of_one_top_the_best_one_counts() {
+    // Review 6583535179, NIT. A pair of parallels is one top with two feet, 18.9 mm apart. By
+    // hand: a stock of 20 mm has 0.55 mm on each of them in the middle, so 0.4 and 0.7 mm here.
+    for dy in [0.15, -0.15] {
+        let mut j = own(false);
+        mesh_from(&mut j, "billet", cube(Point3::new(-20.0, -10.0, 0.0), Point3::new(20.0, 10.0, TALL)));
+        let pair = Accessory::Parallels { height: 20.0, thickness: 3.0, length: 100.0, spacing: 18.9 };
+        j.1.execute(&j.0, InsertAccessory::new(&j.0, &pair, None, AccessoryPlacement::At(at(0.0, dy, -20.0))).expect("pair"));
+        let said = small(&j.0);
+        assert!(said.len() == 1 && said[0].contains("only 0.700 mm"), "{dy}: {:?}", seat_check::findings(&j.0));
+    }
+}
+
+/// An arc of `n` facets round `mid` with the radius `r`, from `from` to `to` degrees.
+fn arc(mid: (f64, f64), r: f64, n: u32, from: f64, to: f64) -> Vec<(f64, f64)> {
+    (0..=n).map(|k| (from + (to - from) * f64::from(k) / f64::from(n)).to_radians().sin_cos()).map(|(s, c)| (mid.0 + r * c, mid.1 + r * s)).collect()
+}
+
+/// `leg`, whose front is at Y 0, at the front jaw, a wide bar at the other jaw, and a web of 0.9 mm.
+fn legged(leg: &Mesh, deep: f64) -> Mesh {
+    let p = Point3::new;
+    let mut all = turned(leg, 0.0, -26.86).facets.to_vec();
+    all.extend(cube(p(-0.45, -26.86 + 0.5 * deep, 0.0), p(0.45, 21.0, TALL)).facets.iter().copied());
+    all.extend(cube(p(-25.0, 20.0, 0.0), p(25.0, 26.86, TALL)).facets.iter().copied());
+    Mesh::from_facets(all)
+}
+
+/// The limits that the decision file names, in numbers: needless words on a block on a rounded
+/// corner and on a bar on a sharp edge, and legs with a rounded corner that have no word.
+#[test]
+#[ignore = "heavy lane:1,300 jobs at the named limits"]
+fn named_limits() {
+    let mut d = Dice(88);
+    let (mut corners, mut edges, mut lost) = (0, [0; 2], [0; 2]);
+    for _ in 0..500 {
+        let (w, h, r, n, deg) = (d.mm(12.0, 60.0), d.mm(10.0, 50.0), d.mm(1.0, 4.9), d.of(&[3, 4, 5, 6, 8, 12]), d.mm(10.0, 80.0));
+        let (x, y) = (0.5 * w - r, 0.5 * h - r);
+        let all: Vec<_> = [(x, y, 0.0), (-x, y, 90.0), (-x, -y, 180.0), (x, -y, 270.0)].iter().flat_map(|&(x, y, a)| arc((x, y), r, n, a, a + 90.0)).collect();
+        let Some(world) = in_a_vise(&turned(&of_outline(&all, 0.0), deg, 0.0), None) else { continue };
+        let said = small(&world);
+        if !said.is_empty() {
+            corners += 1;
+            println!("LIMIT corner {w:.2} x {h:.2} r {r:.2} of {n} at {deg:.1}: {said:?}");
+        }
+    }
+    for k in 0..200 {
+        // The edge at the front jaw, and the side opposite to it at the other one.
+        let (edge, tall) = (if k % 2 == 0 { d.mm(30.0, 74.0) } else { d.mm(76.0, 120.0) }, d.mm(10.0, 30.0));
+        let half = tall * (0.5 * edge).to_radians().tan();
+        let Some(world) = in_a_vise(&of_outline(&[(0.0, 0.0), (half, tall), (-half, tall)], 0.6 * tall), None) else { continue };
+        edges[k % 2] += usize::from(!small(&world).is_empty());
+    }
+    for k in 0..600 {
+        // A flat that goes round to each side of the leg, or into a large arc at one side.
+        let (flat, one) = (d.mm(0.1, 0.95), k % 2 == 1);
+        let r = if one { d.mm(3.0, 20.0) } else { d.mm(0.3, 2.0) };
+        let half = 0.5 * flat;
+        let mut all = arc((half, r), r, 24, 270.0, if one { 300.0 } else { 359.0 });
+        let (x1, y1) = all[all.len() - 1];
+        if one {
+            all.extend([(x1, y1 + 4.0), (-half, y1 + 4.0), (-half, 0.0)]);
+        } else {
+            all.extend([(x1, y1 + 4.0), (-x1, y1 + 4.0)]);
+            all.extend(arc((-half, r), r, 24, 181.0, 270.0));
+        }
+        let Some(world) = in_a_vise(&legged(&of_outline(&all, 0.5 * y1 + 1.0), y1 + 4.0), None) else { continue };
+        let all = seat_check::findings(&world);
+        lost[k % 2] += usize::from(all.is_empty());
+        assert!(all.iter().all(|f| f.level == Level::Unchecked), "{k}: the leg is judged: {all:?}");
+        if k < 24 {
+            println!("LIMIT leg, flat {flat:.3} r {r:.2}, one side {one}: {:?}", all.iter().map(|f| f.what.clone()).collect::<Vec<_>>());
+        }
+    }
+    println!("LIMITS words: rounded corners {corners} of 500, edges under 75 degrees {} of 100, over 75 {} of 100; silent legs: {} of 300 rounded, {} of 300 with a large arc", edges[0], edges[1], lost[0], lost[1]);
+    assert_eq!(edges[1], 0, "an edge of over 75 degrees");
 }
 
 /// A sum that repeats: the jobs of a seed are the same on each machine.

@@ -83,7 +83,7 @@ pub(crate) struct Kept {
     pieces: usize,
     /// Did an operation cut it?
     cut: bool,
-    /// An uncut stock in one piece: its own surface.
+    /// An uncut stock in one piece, or whose closed surface is one body: its own surface.
     whole: Option<Uncut>,
 }
 

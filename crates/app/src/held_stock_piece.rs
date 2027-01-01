@@ -46,10 +46,11 @@ impl Held {
     }
 
     /// The material of the held piece on the line at `x`, `y`, read exactly. A piece that is
-    /// cut free from it is in the body too, and it is not held.
+    /// cut free from it is in the body too, and it is not held. Nothing is cut free from a
+    /// stock that is known by its own surface.
     pub(crate) fn spans_at(&self, x: f64, y: f64) -> Result<Spans, String> {
         let mut spans = self.kept.body.continuous_spans_at(x, y)?;
-        if self.kept.pieces > 1 {
+        if self.kept.pieces > 1 && self.kept.whole.is_none() {
             let held = self.columns_round(x, y);
             spans.retain(|s| of_one(&held, s));
         }
@@ -86,7 +87,13 @@ const SAMPLES: usize = 4096;
 pub(super) fn keep(world: &World, name: &str, from: &str, body: Body, uncut: Option<Option<Uncut>>) -> Result<Read, String> {
     Ok(of_the_part(world, name, from, &body).map(|(columns, pieces)| {
         let cut = uncut.is_none();
-        let whole = uncut.flatten().filter(|_| pieces == 1); // of more pieces, only one is held
+        // Of more pieces, only one is held. A rib that is thinner than a column is joined to its
+        // body in no column: a closed surface that is one is one body, in whatever columns.
+        let one = |u: &Uncut| match u {
+            Uncut::Box(_) => true,
+            Uncut::Mesh(all) => body.has_continuous_history() && super::bodies::shells(all).len() == 1,
+        };
+        let whole = uncut.flatten().filter(|u| pieces == 1 || one(u));
         Arc::new(Kept { body, columns, pieces, cut, whole })
     }))
 }

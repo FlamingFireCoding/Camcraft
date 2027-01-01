@@ -176,7 +176,7 @@ fn root(up: &[usize], mut i: usize) -> usize {
 }
 
 /// The connected parts of a mesh: facets that share a corner.
-fn shells(facets: &[Triangle]) -> Vec<Vec<Triangle>> {
+pub(super) fn shells(facets: &[Triangle]) -> Vec<Vec<Triangle>> {
     let mut ids = BTreeMap::<[u64; 3], usize>::new();
     let mut up: Vec<usize> = Vec::new();
     let mut corner = |p: Point3, up: &mut Vec<usize>| {

@@ -74,6 +74,12 @@
     that in the flats of a round of 2 mm with 12 facets.
 
   Dropped: more fixed places over a top. It moves the failure to shorter contacts.
+- **One closed surface is one body** (review 6583535179 of #9489). The pieces of a stock
+  are told in its columns, and a rib that is thinner than a column, at an angle to them, is
+  joined to its body in none. It counted as scrap: of two lands of 0.798 and 0.45 mm one
+  was read (a needless word), and of two ribs of 0.3 mm none (a small grip with no word).
+  An uncut stock whose closed surface is one shell keeps that surface and has no scrap. The
+  note on the number of pieces stays as on `main`.
 - **Scrap is no grip** (pre-read 8276218924 of #9489). The body of a stock in
   pieces has each piece in it. Only the one with the part is held, so a jaw, a
   top and a chuck read only that one (`Held::spans_at`). A vise and a block with
@@ -138,6 +144,16 @@
   or less at each side, each about as wide as the flat (0.654 mm with bevels at 29
   degrees, 1 of 600 random legs). A round model of under 12 facets, or under 2 mm,
   can still say a small grip.
+- **A leg with rounded corners** is mostly silent, as on `main` (review 6583535179). The
+  film goes round the corner and adds to the flat, and the rest looks like a round side.
+  With radii of 0.3 to 2 mm 254 of 300 random legs (a flat of 0.1 to 0.95 mm) have no word;
+  with an arc of 3 to 20 mm at one side 297 of 300. A word that comes names too much.
+- **A block held on a rounded corner** can say a small grip also with 20 facets to the
+  round and more: 3 of 500 random blocks (radius 1 to 4.9 mm, 3 to 12 facets to a corner).
+  The flats of the block come soon beside the corner.
+- **A bar held on an edge of under about 75 degrees** says a small grip, where `main` says
+  nothing: 99 of 100 bars of 30 to 74 degrees, 0 of 100 from 76 on. The body behind such an
+  edge is not wide enough for `draws_back`. A wider rule would hide thin legs.
 - **A chuck reads its jaws 0.21 mm deep** (a grip of 38 mm), to find the flats of
   a round model. A shank that is thinner than its collar by less than that
   counts as held, and a short one adds to the number. In #9505.
