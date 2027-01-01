@@ -3,26 +3,37 @@
 **Decided.**
 1. The rapid law of `main` stays as it is, each read of it. `verify::peak` is one more read behind it. `rapids` asks it only about a rapid that all other reads pass, and it can only hold. So no rapid that `main` holds can pass: this follows from the form of the code and not from a list of cases.
 2. It names a rapid only where metal is certain. Each word of the situation of #9658 is one check, and what is not known is a "no": a ball or a bull nose with its corner inside its flutes (no point, outline, undercut or pilot), an upright cut and an upright rapid, the outline of a flat-topped stock or the true round of a lying bar, an earlier cut that reached the point, and metal from one gouge tolerance up.
-3. A cut is read at the lowest place where its end came over the point, and a chord of an arc as near and as low as the true arc can be. So the metal that is named did stay. One thing is held without that proof: a rapid whose search needs more squares than `rapids_capsule` permits. None of the jobs below is a clear rapid that is held for this.
-4. The scoped salt `round-end-peak-9658` marks the saved path of a ball or a bull nose under the stock top as stale once. Each other tool keeps its stamp.
+3. A cut is read at the lowest place where its end came over the point, and a chord of an arc as near and as low as the true arc can be. So the metal that is named did stay.
+4. Four usual right jobs that the first form held are free (https://github.com/NeoTech/Camcraft/pull/9739#issuecomment-8284753916):
+   - **Beside its own cut.** Each cut is read one gouge tolerance nearer in plan. The side of a round end is steep: 0.001 mm beside the middle of a cut is up to 0.02 mm in height, and a posted point has three decimals.
+   - **Back along many short pieces.** Pieces that go one way, with each joint within half a gouge tolerance of one line, are also read as that line. If the search still comes to its limit, the rapid is held as `RapidNotJudged`, and the text says that it was not judged.
+   - **No declared stock.** The check is silent. The highest point of a part says nothing of the stock over a low place of it.
+   - **After other operations.** The check reads the stock that the operations ahead left, the lowest cell beside the point. Where there are such operations and that stock cannot be read, it is silent.
+5. The scoped salt `round-end-peak-9658` marks the saved path of a ball or a bull nose under the stock top as stale once. Each other tool keeps its stamp.
 
 **Why.** The form before this one lowered the cuts inside the reads of `main`. It repaired #9658, and it also let go of rapids that `main` held: each round of review found a new kind (an open mesh, a coarse part, a roof, a form mill, a bearing, a tip taller than its flutes). The coordinator decided for one rule: https://github.com/NeoTech/Camcraft/pull/9739#issuecomment-8280779000. That decision permits a proof that frees a rapid in the situation of #9658. This form needs no such proof, because #9658 asks for a hold and not for a rapid that is free.
 
 **Measured** against `main` `a384a3a6df`, the same jobs on both:
-- 24,000 chance jobs of 12 tools, 5 stocks and 7 parts, with flat, sloped, round, plunge and leaning cuts: `main` holds 14,840. Of those the new law passes 0. It holds 85 more, each with a ball or a bull nose.
-- 5,400 jobs of a ball and a bull nose against a height field of our own: 3,548 go at least 0.05 mm through metal. `main` passes 185 of them, the new law 4, and in each of the 4 the metal is stock that no cut reached. No clear rapid is newly held.
-- 6,300 jobs with edges, slopes, bars and rounds: 0 holds lost, 97 new. The judge called 4 of them clear on its coarse grid. The two with the most air were asked again on a grid of 0.01 mm, and both are in metal, 0.084 and 0.021 mm deep.
-
-- Time, a ball finish of 12,504 moves with 60 links of up to 100 mm straight over its cusps, debug build, busy host: 4.6 s against 0.9 s. The same finish without those links: 0.14 s against 0.10 s.
+- 24,000 chance jobs of 12 tools, 5 stocks and 7 parts, with flat, sloped, round, plunge and leaning cuts: `main` holds 14,840. Of those the new law passes 0. It holds 83 more, each with a ball or a bull nose. A judge with no code of the verifier looked at each of the 83: metal stands over the tool in all of them, from 0.019 to 2.08 mm high.
+- The first form held 85 more. The two that are free now have 0.013 and 0.017 mm in height, inside the gouge tolerance beside the cut.
+- 24,000 usual jobs of a flat, a bull and a ball end, with three decimals: parallel passes, one line, lines of 50 to 400 short pieces, rings, passes after a Face, and passes on a part with no stock. `main` holds 1,793, and the new law passes 0 of those. It holds 2,259 more: 647 over passes, 1,093 over rings, 518 after a Face, 1 along short pieces, and none on a part with no stock. The same judge looked at each. In 2,258 metal stands over the tool, from 0.011 mm high. The last one is a clear rapid along a sloped line of short pieces, held as not judged.
+- Whole jobs through the app, on `main`, on the first form and on this one. A Face to Z7 and then the Circular of #9658: the first form lifted its links, or held it where a pattern folder copies both; now it posts as on `main`. Where the folder copies the Circular alone, the second block is not faced, and the hold is right. 29 traces and slots, 14 of them with a rapid back in their own groove, posted on all three: no program of the app was found that the first form held for the first two reasons. The two jobs with no declared stock are held by `main` too, for their first dive.
+- Time, a ball finish of 12,504 moves with 60 links of up to 100 mm straight over its cusps, debug build, busy host: 7.1 s against 0.9 s where the links are 0.01 mm under the cusps, 3.1 s against 0.9 s where they are 0.02 mm over them, and 1.4 s against 0.9 s where they are 1 mm over the floor.
 
 **Dropped.**
 - The lift of each cut inside `Rest`, `rapids_capsule`, `sliced_stock_capsule` and the posed reads, and the true height of the stock and of the part beside it.
 - One more condition on `sure` for the tip that is taller than its flutes. It closes that class and not the next one.
+- More squares for the search. A longer line of pieces would come to that limit too.
+
+**Known limit, a new hold.** A clear rapid along a sloped line of many short pieces can come to the limit of the search. It is held as not judged, and `main` posts it.
 
 **What this does not reach.** In each of these the answer is that of `main`:
+- A part with no declared stock, and a path in a tilted plane with operations ahead of it.
+- A tip that is taller than its flutes: the corner of the tool is not inside its flutes, so the check is silent.
+- A peak that is gone when each cut is read one gouge tolerance nearer.
 - Metal that `main` misses beside a drill, a taper, a form mill or a counterbore, beside a cut of a leaning tool, on a leaning rapid, in a stock with a sloped or an open top, and in stock that no cut reached and that lies between two samples of a rapid.
 - A peak narrower than about 0.01 mm in the search.
 - Clear rapids that `main` holds: over a slope that a cut took lower at one end, beside a part in a finish pass, over the cut round of a lying bar.
 - The depth in the advice for a plunge, and the reads of the neck, the shank and the hidden stock.
 
-**Cost of a change.** Small: one module, one call in each of the two branches of `rapids`, one salt. To free a clear rapid later needs its own proof and its own issue.
+**Cost of a change.** Small: one module, one call in each of the two branches of `rapids`, one field of the context, one salt. To free a clear rapid later needs its own proof and its own issue.

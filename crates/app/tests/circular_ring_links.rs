@@ -36,6 +36,9 @@ use camcraft_app::tools::{Tool, ToolKind, catalog};
 use camcraft_app::verify::Warning;
 use camcraft_app::world::new_world;
 
+#[path = "circular_ring_links/after_a_face.rs"]
+mod after_a_face;
+
 const TOOL: &str = "EM-0600-4FL";
 const N: usize = 128;
 /// The modeled hole's radius: the issue's envelope.

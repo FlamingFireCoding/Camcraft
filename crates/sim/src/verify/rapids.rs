@@ -84,6 +84,7 @@ use super::types::{Mode, VerifyContext, Warning};
 
 use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::Point2;
+use crate::stock_sim::Columns;
 
 /// (d) Rapids: lateral travel inside stock - under the clearance plane
 /// or at it (issue #2121: the plane itself may be set inside the stock,
@@ -113,11 +114,14 @@ use crate::geo2d::Point2;
 /// cannot see the air under an overhang, and a swarf link retracting
 /// down a contact normal under a tube's equator is air by the mesh.
 /// Upright rapids keep the column verdict byte-identical.
-pub(super) fn rapids_in_stock(
+///
+/// `left` is what the operations ahead left of the stock, for [`Peaks`] alone.
+pub(super) fn rapids_in_stock<'p, 'd: 'p>(
     path: &Toolpath,
     cx: &VerifyContext,
     rest: &Rest,
     cutter: &Cutter,
+    mut left: impl FnMut() -> Option<&'p Columns<'d>>,
     warns: &mut Vec<Warning>,
 ) {
     if cx.mode == Mode::Radial {
@@ -174,10 +178,11 @@ pub(super) fn rapids_in_stock(
                         || (!crate::stop::cut_short()
                             && sliced
                                 .as_ref()
-                                .is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, a, (m.to.z, m.from.z, d), i)))
-                        || peaks.as_ref().is_some_and(|p| p.hit(m, i, pose, d)));
+                                .is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, a, (m.to.z, m.from.z, d), i))));
                 if hit {
                     warns.push(Warning::RapidInStock { at: i });
+                } else if down {
+                    warns.extend(peaks.as_ref().and_then(|p| p.finding(m, i, pose, d, &mut left)));
                 }
                 if rest.law_failed() || crate::stop::cut_short() {
                     return;
@@ -219,12 +224,12 @@ pub(super) fn rapids_in_stock(
                 || (!above
                     && !crate::stop::cut_short()
                     && sliced.as_ref().is_some_and(|s| s.uncut_in_capsule(rest, cutter, a, b, (low, f64::INFINITY, d), i)))
-                || (!crate::stop::cut_short() && rest.hidden_along(a, b, low, d, i))
-                || (!crate::stop::cut_short() && peaks.as_ref().is_some_and(|p| p.hit(m, i, pose, d)));
+                || (!crate::stop::cut_short() && rest.hidden_along(a, b, low, d, i));
             if rest.law_failed() || crate::stop::cut_short() {
                 return; // #9318: a read that the job's stop ended is no verdict
             }
             if !bad {
+                warns.extend(peaks.as_ref().and_then(|p| p.finding(m, i, pose, d, &mut left)));
                 continue;
             }
             let cleared = rapids_posed::leaning(pose)

@@ -26,6 +26,7 @@ mod plunge_depth;
 mod posed_rapids;
 mod radial_rapids;
 mod rapid_field;
+mod peak_right_jobs;
 mod ramp_descents;
 mod ramp_limit;
 mod ramp_rest;
