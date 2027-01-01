@@ -32,7 +32,7 @@ The rule, decided on the issue: a rapid down ends the plunge height over the sto
 - 240 cases in the application: 60 paths change in the same way. No verdict changes: 216 post and 24 are held, as on `main`.
 - Sketch Trace, sketch Engrave and rings Bore over stock of Z 8.5 and 10 with the retract plane at Z 8: the first rapid ends 2 mm higher, and they post as before.
 
-**Not changed, and the same on `main`.** These rapids come from a start height of an entry, not from a stop over the material. A Circular ramp starts 0.1 mm over the top of the stock, whatever the plunge height. A 2D Contour wall ramp starts the plunge height over the level that it takes to be above, one stepdown over its level; carried stock can stand higher than that level. In the motion cases with the stock 2 mm over that level, this rapid ends on the stock with a plunge height of 2 mm, and 1.5 mm in the stock with one of 0.5 mm. This was not measured in the application.
+**Not changed, and the same on `main`.** A Circular ramp starts 0.1 mm over the top of the stock, whatever the plunge height. That is the start gap of the ramp, not a stop over the material.
 
 **Cost to change later.** Small: three call sites and one salt. A change of the rule makes the paths in scope Stale once more.
 
