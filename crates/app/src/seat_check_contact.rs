@@ -72,6 +72,10 @@ pub(super) struct Face {
 /// # Errors
 /// The exact stock cannot be read.
 pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Option<String>, String> {
+    #[cfg(test)]
+    if tests::UNREAD.get() {
+        return Err("no body".into());
+    }
     let jaws = [(-1.0, faces[0]), (1.0, faces[1])].map(|(side, f)| Jaw { held, plan, side, z: f.z, wide: f.wide });
     if held.exact() && held.cut() && flat(held, plan, jaws)? {
         return Ok(None);
@@ -203,6 +207,39 @@ pub(super) const SQUARE: &str = "turn the part or the vise until the jaws lie on
 #[cfg(test)]
 mod tests {
     use super::{SQUARE, said};
+    use crate::commands::{History, InsertVise, SetStock, VisePlacement};
+    use crate::seat_check::{Level, findings};
+
+    thread_local! {
+        /// The edge read fails, as when a line of the model costs too many reads.
+        pub(super) static UNREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// #9743: an own block in a vise that stands `under` it. The findings with an edge read
+    /// that fails.
+    fn unread_at(under: f64) -> Vec<(Level, String)> {
+        let (world, mut h) = (crate::world::new_world(), History::default());
+        let shape = crate::stock::StockShape::Box { dx: 100.0, dy: 60.0, dz: 50.0 };
+        h.execute(&world, SetStock::new(&world, shape, Default::default()).expect("stock"));
+        let p = crate::vise::size("125 mm").expect("125 mm").half_open().with_opening(60.0);
+        let pos = crate::geometry::Point3::new(0.0, 30.0, -under);
+        let at = crate::schema::Location { pos, ..Default::default() };
+        h.execute(&world, InsertVise::new(&world, &p, None, VisePlacement::At(at)).expect("vise"));
+        UNREAD.set(true);
+        let all = findings(&world).into_iter().map(|f| (f.level, f.what)).collect();
+        UNREAD.set(false);
+        all
+    }
+
+    /// Early read 8293418363: the error came back before the older holds were written, and a
+    /// vise at a wrong height was "not checked" only.
+    #[test]
+    fn a_grip_that_cannot_be_read_hides_no_other_hold() {
+        let all = unread_at(5.0);
+        assert!(all.len() == 1 && all[0].0 == Level::Hold && all[0].1.contains("5.000 mm over"), "{all:?}");
+        let all = unread_at(0.0);
+        assert!(all.len() == 1 && all[0].1.contains("no body"), "{all:?}");
+    }
 
     /// A stock that cannot be read is not turned to a flat face.
     #[test]
