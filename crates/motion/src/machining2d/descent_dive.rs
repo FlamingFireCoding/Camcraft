@@ -23,8 +23,9 @@ use super::levels::{Cert, Motion};
 /// `xy` (M11.3, the user's hand-test: no feed through tens of mm of
 /// air): a rapid first to the plunge height over `mat_top` - the
 /// material's top at this level, air above by the superset law - held
-/// under the retract plane, then the feed. A zero plunge height feeds
-/// the whole way, as every pre-M11.3 path did.
+/// under the retract plane, or under clearance where `mat_top` stands
+/// over the retract plane (#8946), then the feed. A zero plunge height
+/// feeds the whole way, as every pre-M11.3 path did.
 pub(super) fn feed_down(b: &mut PathBuilder, xy: Point2, z: f64, mat_top: f64, m: &Motion, feed: f64) {
     feed_down_over(b, xy, z, mat_top, m, feed, m.over_stock(xy));
 }
@@ -44,7 +45,9 @@ pub(super) fn feed_down_over(
 ) {
     // #4720: the feed-start choice; under the material it refuses the op.
     let a = &m.links.approach;
-    rapid_to_feed_start(b, xy, z, a.feed_start.rapid_stop(a.plunge_height, mat_top, m.hop_z));
+    // #8946: material over the retract plane raises the plane of the stop, so the plunge height stays over it.
+    let under = super::start_plane::carried_hop(mat_top, a.plunge_height, m.clearance_z, m.hop_z);
+    rapid_to_feed_start(b, xy, z, a.feed_start.rapid_stop(a.plunge_height, mat_top, under));
     // The centre-cutting law's backstop (`plunge_law`): every planar
     // plunge asks it; a site that can stand a helix or ramp in asked
     // first.
