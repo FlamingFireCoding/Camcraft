@@ -173,6 +173,16 @@ touch at 20. From 25 over that block the probe would go down into it, and stop w
   block that is lower than the nose is clear of a spindle of any width, and that is the job
   of the issue (58 beside a touch at 15). The material that a declared stock takes away is
   not taken off here, so this can only give a raise up.
+- **A shank or a holder with a length and no diameter is such a part too** (pre-read of
+  `2dd3ffa914`): nothing may stand over its lower end, wherever it is.
+- **Nothing is sampled** (`operation/probe_way_parts.rs`). What a block has over the lower end
+  of a part is laid down in the plan view, and its exact distance from the axis is compared
+  with the radius (and 1 % more). Before, a round was read at 40 rings and 256 rays, and a
+  block of 1.7 mm between two rings was not seen. Where a declared stock takes a block away,
+  it must have all of the block that the part reaches: an edge of its outline in there, also
+  that of an inner step, stops the raise.
+- **Only a probe of the stock is raised.** A probe that the user pointed at a part can stand
+  beside a part that is no block of the setup, and the way down reads blocks only.
 - A block of a setup that no operation cuts (#9357) counts too, over the touch and at the
   height that the probe is raised to. `main` gives only a note for it, but it refuses the
   program for another block, and a raise must not end in contact.

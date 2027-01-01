@@ -184,3 +184,35 @@ fn a_high_part_of_the_own_stock_is_no_raise_and_posts_as_on_main() {
         post_of(&world).unwrap_or_else(|why| panic!("{high} {stated}: {why}"));
     }
 }
+
+/// A probe that the user pointed at a part beside the stock. The part is 110 high and no block
+/// of the setup, so the way down does not read it: there is no raise, and the post refuses the
+/// clearance as on `main` (pre-read 8293813050 of `2dd3ffa914`).
+#[test]
+fn a_probe_that_is_pointed_at_a_part_is_not_raised() {
+    let (world, mut h) = same_hold([60.0, 60.0, 12.0], None, [60.0, 60.0, 15.0]);
+    h.execute(&world, ImportModel::from_mesh("tall", cube(Point3::new(40.0, -20.0, 0.0), Point3::new(80.0, 20.0, 110.0))));
+    path_of(&world, &mut h).expect("the probe of the stock");
+    post_of(&world).expect("over its own block");
+    let at_the_part = camcraft_app::commands::EditOperationLinks::new(&world, "ProbeWCS1", None, Some(SrcRef::Entity("tall".into())));
+    h.execute(&world, at_the_part.expect("another source"));
+    let (touch, start) = path_of(&world, &mut h).expect("the probe");
+    assert!(start <= touch + OVER + 1e-6, "raised from {touch} to {start}");
+    let why = post_of(&world).expect_err("under the top of the part");
+    assert!(why.contains("ProbeWCS1: the first rapid (move 0)") && why.contains("Z110.000"), "{why}");
+}
+
+/// A holder of 60 long with no stated diameter: how wide it is, nobody knows, so a block that is
+/// higher than its lower end (84) stops the raise. One that is lower does not.
+#[test]
+fn a_holder_with_no_stated_diameter_is_never_read_as_clear() {
+    for (cut, raised) in [(108.0, false), (83.0, false), (81.0, true)] {
+        let (world, mut h) = beside(cut, 200.0, false);
+        let mut probe = catalog_tool("PRB-0400");
+        (probe.holder_d, probe.holder_len) = (0.0, 60.0);
+        h.execute(&world, camcraft_app::commands::ChangeTool::new(&world, "PRB-0400", probe).expect("the holder"));
+        let start = if raised { cut } else { 15.0 } + OVER;
+        assert_eq!(path_of(&world, &mut h), Ok((15.0, start)), "{cut}");
+        assert_eq!(post_of(&world).is_ok(), raised, "{cut}: {:?}", post_of(&world));
+    }
+}
