@@ -3,10 +3,11 @@
 //!
 //! `ring_arc_main::or_main` chooses between the two paths at the end of
 //! the emitter. A step after it can still tell lines from arcs. Found by
-//! our own check: the 2D Offset looks for the arc of an Arc entry on the
-//! finished path (`offset_picks::held`), took the first arc of the ring
-//! for it on `main`, found a line there, and refused a start point that
-//! `main` holds.
+//! our own check, when `offset_picks::held` still ran after the emitter: it
+//! looked for the arc of an Arc entry on the finished path, took the first
+//! arc of the ring for it on `main`, found a line there, and refused a start
+//! point that `main` holds. That check is in the emitter now (#3325), so
+//! `or_main` covers it.
 //!
 //! So the choice is not over until the last reader has read the path:
 //!

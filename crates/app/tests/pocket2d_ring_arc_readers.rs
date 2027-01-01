@@ -1,8 +1,8 @@
 //! Issue #9241, #9276: a ring arc that goes back to the lines of its
 //! vertices changes no other thing of the job. Steps that come after the
 //! ring fit read the finished path, and two of them could tell a line from
-//! an arc: the start point law of the 2D Offset (it looks for the arc of
-//! an Arc entry on the path) and the step that plans the levels again from
+//! an arc: the start point law of the 2D Offset (it looked for the arc of
+//! an Arc entry on the path, until #3325) and the step that plans the levels again from
 //! the stock in a box round the path. Our own check of the change found
 //! both jobs. Here they give what `main` gives, through the MCP doors:
 //! import, setup, stock, WCS, tool, operation, picks, generate, verify,
@@ -124,24 +124,28 @@ fn arcs(moves: &[Move]) -> usize {
     moves.iter().filter(|m| m.arc.is_some()).count()
 }
 
-// The start point is on the ring where the Arc entry meets it on `main`.
-// With lines in the place of the first arc of the ring it was refused:
-// "the entry rule at Z 3.000 begins its motion at ... farther than the
-// 3.000 mm a start point may sit from the entry". The path is the one of
-// `main` now, all its arcs with it.
+// The reader of the start point took the first arc of the ring for the arc of
+// an Arc entry. With lines in its place it gave another answer than on `main`.
+// Since #3325 it reads the record of the entry, and `main` refuses the first of
+// these start points too. Each answer here is the one of `main` (120290aa79).
 #[test]
-fn a_start_point_that_main_posts_is_posted() {
+fn a_start_point_gets_the_answer_of_main() {
     let part = block_with_pocket(9.0, 6.5, &ROUND_END, 3.0, 5.0);
-    let made = job("start", &part, 1.0, [5.0, 5.0, 5.0, 5.0, 0.0, 1.0], None, json!({
+    let at = |tag: &str, x: f64, y: f64| job(tag, &part, 1.0, [5.0, 5.0, 5.0, 5.0, 0.0, 1.0], None, json!({
         "stepdown": 2.0, "stock_to_leave": 0.005, "stepover": 0.4, "climb": true, "plunge_feed": 300.0,
         "entry": "helix", "pass_start": "outside", "blend_turns": false,
         "top_z": { "reference": "bottom_of_selection", "offset": 2.0 },
         "bottom_z": { "reference": "bottom_of_selection", "offset": 0.0 },
-        "picks": { "start": [[3.844, -1.179]] }
+        "picks": { "start": [[x, y]] }
     }));
-    assert_eq!(made.refused, None);
-    assert!(made.held.is_empty() && made.posted, "{:?}", made.held);
-    assert_eq!((made.moves.len(), arcs(&made.moves)), (130, 36), "the moves and the arcs of main");
+    let far = at("far", 3.844, -1.179).refused.expect("a start point far from the entry");
+    assert!(far.contains("5.435 mm from it, farther than the 1.500 mm"), "{far}");
+    for (x, y, moves) in [(4.1, 0.0, 132), (3.9, 1.0, 136), (-1.594, 0.592, 140), (-3.4, -1.7, 144)] {
+        let made = at("start", x, y);
+        assert_eq!(made.refused, None, "({x}, {y})");
+        assert!(made.held.is_empty() && made.posted, "({x}, {y}): {:?}", made.held);
+        assert_eq!((made.moves.len(), arcs(&made.moves)), (moves, 32), "({x}, {y}): the moves and the arcs of main");
+    }
 }
 
 // A Face cuts the top of the part, a raw rim stands round it. On `main`

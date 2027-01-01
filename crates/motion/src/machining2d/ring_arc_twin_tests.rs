@@ -12,7 +12,7 @@ use crate::entry::Entry3D;
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::pass_start::{PassStart, StartSide};
-use crate::machining2d::pocket::{PocketParams, PocketStrategy, pocket_seated_on};
+use crate::machining2d::pocket::{PocketParams, PocketStrategy};
 use crate::machining2d::{CornerRelief, GenError, OFFSET_PICK_Z_UNREAD, adaptive_spiral_avoid, notes_but_fit, offset_picked_on};
 use crate::machining3d::LevelSeam;
 use crate::verify::{AvoidItem, AvoidSpec, Cutter};
@@ -157,17 +157,6 @@ fn with_main_makes_the_arcs_of_main() {
     assert!(watched(|| { _ = with_main(made); made() }).1, "after it in the same job");
 }
 
-/// A pocket 8.7 mm long and 4.56 mm wide with one round end.
-const SMALL: [(f64, f64); 10] = [
-    (-4.0, -2.28), (4.0, -2.28), (4.344, -1.679), (4.579, -1.028), (4.698, -0.346),
-    (4.698, 0.346), (4.579, 1.028), (4.344, 1.679), (4.0, 2.28), (-4.0, 2.28),
-];
-
-fn small() -> Region {
-    let wall = SMALL.iter().map(|&(x, y)| Point2::new(x, y)).collect();
-    Loop::new(wall).and_then(|l| Region::new(vec![l])).unwrap_or_else(|e| panic!("{e}"))
-}
-
 fn params(strategy: PocketStrategy) -> PocketParams {
     PocketParams {
         tool_diameter: 1.0,
@@ -192,20 +181,40 @@ fn params(strategy: PocketStrategy) -> PocketParams {
 }
 
 // The job that our own check found: a 2D Offset from Outside with a Helix
-// entry. The helix does not fit at the start point, an Arc entry stands in
-// for it, and the start point is read where its arc meets the ring. The
-// first arc of the ring is that arc on main. It goes back to lines here,
-// and the start point was refused.
+// entry and a start point. The reader of the start point took the first arc of
+// the ring for the arc of an Arc entry, and with lines there it gave another
+// answer than on main. Since #3325 that reader is in the emitter and reads the
+// record of the entry. For start points all round the pocket the answer is the
+// one of main: the same refusal, or the same path but for the lines.
 #[test]
-fn a_start_point_that_main_holds_is_held() {
-    let (p, side) = (params(PocketStrategy::Waterline), StartSide::from(PassStart::Outside));
-    let seam = LevelSeam { start: Some(Point2::new(3.844, -1.179)), exit: None, z_unread: true };
-    let emitter = || pocket_seated_on(&small(), &p, &[], &CornerRelief::default(), &side, &seam);
-    assert!(watched(emitter).1, "control: an arc goes back to lines");
-    let job = || offset_picked_on(&small(), &p, None, &CornerRelief::default(), &side, &seam);
-    let ours = job().unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(Ok(&ours), with_main(job).as_ref(), "the path of main, with its notes");
-    assert!(ours.notes.iter().any(|n| n == OFFSET_PICK_Z_UNREAD), "{:?}", ours.notes);
+fn a_start_point_gets_the_answer_of_main() {
+    let wall = (0..48).map(|k| std::f64::consts::TAU * f64::from(k) / 48.0).map(|t| Point2::new(7.0 * t.cos(), 5.6 * t.sin())).collect();
+    let area = Loop::new(wall).and_then(|l| Region::new(vec![l])).unwrap_or_else(|e| panic!("{e}"));
+    let p = PocketParams { tool_diameter: 3.0, stepover: 1.2, helix_radius: 1.2, ..params(PocketStrategy::Waterline) };
+    let side = StartSide::from(PassStart::Outside);
+    let (mut refused, mut held, mut lines) = (0, 0, 0);
+    for k in 0..72 {
+        let a = f64::from(k) * std::f64::consts::TAU / 72.0;
+        for r in [0.0, 0.3, 0.9] {
+            let seam = LevelSeam { start: Some(Point2::new(7.0 * r * a.cos(), 5.6 * r * a.sin())), exit: None, z_unread: true, kind: "2D Offset" };
+            let job = || offset_picked_on(&area, &p, None, &CornerRelief::default(), &side, &seam);
+            let ((ours, beside), given) = watched(|| { let ours = job(); let beside = ours.as_ref().ok().map(|t| main_of(t).into_owned()); (ours, beside) });
+            match (ours, with_main(job)) {
+                (Ok(ours), Ok(main)) => {
+                    assert_eq!(beside.map(|t| t.moves), Some(main.moves.clone()), "{r} {k}");
+                    assert_eq!(notes_but_fit(&ours), notes_but_fit(&main), "{r} {k}");
+                    assert!(ours.notes.iter().any(|n| n == OFFSET_PICK_Z_UNREAD), "{:?}", ours.notes);
+                    held += 1;
+                    lines += usize::from(given);
+                }
+                (ours, main) => {
+                    assert_eq!(ours, main, "{r} {k}: refused on one side only");
+                    refused += 1;
+                }
+            }
+        }
+    }
+    assert!(refused > 5 && held > 5 && lines > 5, "control: {refused} refused, {held} held, {lines} with lines");
 }
 
 /// A protected square post, 2 mm wide.
