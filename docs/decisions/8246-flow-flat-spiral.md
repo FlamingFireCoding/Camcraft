@@ -1,8 +1,8 @@
 ## #8246 - Rotary Flow: spiral link styles and stepdown with a flat end mill or a bull nose
 
-Stacked on #8119 (Rotary Flow takes a flat end mill and a bull nose) and
-#8055 (the spiral link styles under Rotary Flow's stepdown); merges after
-both.
+Builds on #8119 (Rotary Flow takes a flat end mill and a bull nose) and
+#8055 (the spiral link styles under Rotary Flow's stepdown), both on
+`main`.
 
 **Decided (recommended option taken unattended).**
 
@@ -76,6 +76,21 @@ both.
    still not measured: every program carries #8119's "cannot be posted"
    note, and the verifier's `RestUnjudged` holds the post.
 
+6. **Over a flat face the link cylinders stand higher by the rim**
+   (`rotary_flow_shaped::rim_lift`). The flat-face law (#7380) poses the
+   cutter off the station radial. A ball on a cylinder of radius `d`
+   about the axis then still reaches `d - r`, but a flat bottom's rim
+   reaches `d - r - (sqrt 2 - 1)(r - c)` (`r` the radius, `c` the
+   corner; the bound holds for every pose square to the axis). With a
+   clearance that the ball clears the blank by, the opening rapid put a
+   3 mm end mill 0.61 mm into a 15 mm blank (1.5 mm shank, Lift and both
+   spirals). So where the part has a flat, the clearance and retract
+   cylinders, and the stepdown's hop over the stock, stand
+   `(sqrt 2 - 1)(r - c)` higher, and a note says so. No job is refused
+   for it. A ball, and a part with no flat, are unchanged. This also
+   changes the one-level Lift program of #8119, which had the same
+   rapid on `main`.
+
 **Evidence.**
 
 - Before (the #8119 base): both spiral styles, with a flat end mill and a
@@ -106,6 +121,9 @@ both.
   inside and stands at most `SAG` out, about a tilted axis; a flat end mill
   and a bull nose under the floor are lifted onto it, never more than
   `SAG` over it; a floor that cannot be laid is refused by name.
+- `tests/rotary_flow/flat_rim.rs`: on the stadium bar in a round blank
+  of R 15, no rapid of a flat or bull-nose program (each link style, no
+  stepdown and a stepdown) brings the cutter's bottom into the blank.
 - Through the app (`tests/rotary_flow_flat_tool.rs`): both spiral styles,
   and a stepdown with Lift and with Spiral, on the turned bar with a flat
   end mill and a bull nose, are judged by the verifier on the real cutter
