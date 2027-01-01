@@ -37,7 +37,7 @@ fn silent(j: &Job, case: &str) {
 /// leg from its far end to the bar.
 fn rib(thick: f64, deg: f64) -> Job {
     let (sin, cos) = deg.to_radians().sin_cos();
-    let long = 12.0;
+    let long = 30.0;
     let ring = [
         (0.0, FRONT),
         (long * cos, FRONT + long * sin),

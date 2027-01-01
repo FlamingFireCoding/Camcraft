@@ -152,7 +152,7 @@ impl Contact<'_> {
         let edge = edges && self.top.is_some();
         let mut left = 0.0;
         for &p in pieces {
-            match scan::length(p, self.s.held.tol, edge, &deep) {
+            match scan::length(p, self.s.held.tol, (self.top.is_some(), edge), &deep) {
                 // On a top the depth is the height, and the contact has its own width.
                 Some(length) => left += if self.top.is_some() { p.1 - p.0 } else { length },
                 None => return Grip::Held,
@@ -194,7 +194,8 @@ pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range, 
         c.grip(&c.pieces(0), |u, d| c.stands(u, face + into * d))
     };
     let along = Grip::worst([jaw(on.0, 1.0), jaw(on.1, -1.0)].into_iter());
-    if tall { Grip::worst([along, region::of_height(s, plan, z, wide, on)].into_iter()) } else { along }
+    // Jaws that are themselves this low are made to hold so little.
+    if tall && z.1 - z.0 > ENOUGH { Grip::worst([along, region::of_height(s, plan, z, wide, on)].into_iter()) } else { along }
 }
 
 /// What a top at the height `z`, with the feet `feet`, has of the stock: the best of its

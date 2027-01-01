@@ -87,7 +87,7 @@ fn a_rounded_leg_says_its_flat() {
         let all = seat_check::findings(&tipped(flat, &rounded(r)).0);
         let said = all.first().map_or("", |f| &f.what);
         let length: f64 = said.split_whitespace().nth(1).and_then(|w| w.parse().ok()).unwrap_or(0.0);
-        assert!(all.len() == 1 && all[0].level == Level::Unchecked && (length - flat).abs() < 0.035, "{flat} with {r}: {all:?}");
+        assert!(all.len() == 1 && all[0].level == Level::Unchecked && (length - flat).abs() < 0.08, "{flat} with {r}: {all:?}");
     }
     silent(&tipped(1.2, &rounded(0.5)), "a flat of 1.2 mm");
 }

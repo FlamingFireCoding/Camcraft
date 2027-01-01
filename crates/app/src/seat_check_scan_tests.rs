@@ -6,12 +6,12 @@ use crate::held_stock::Range;
 
 /// Is the contact a line, that gives no length?
 fn draws_back(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> bool {
-    length(piece, film, false, deep).is_none()
+    length(piece, film, (false, false), deep).is_none()
 }
 
 /// Is it one on the edge of a stock?
 fn is_round(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> bool {
-    length(piece, film, true, deep).is_none()
+    length(piece, film, (true, true), deep).is_none()
 }
 
 /// The material is `solid`, over the whole width.

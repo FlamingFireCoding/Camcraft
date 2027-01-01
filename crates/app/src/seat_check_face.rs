@@ -28,7 +28,14 @@ pub(super) fn flat(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> f64 {
         if !deep(u, deepest) {
             return f64::INFINITY;
         }
+        // A face that is read too far in has stock before it: back to where that begins.
         let (mut air, mut steel) = (-0.05, deepest);
+        for _ in 0..20 {
+            if !deep(u, air) {
+                break;
+            }
+            air -= 0.05;
+        }
         for _ in 0..30 {
             let mid = 0.5 * (air + steel);
             if deep(u, mid) { steel = mid } else { air = mid }
@@ -60,7 +67,9 @@ pub(super) fn flat(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> f64 {
     // A width that grows faster with depth is that of a rounded corner: its root is taken
     // off. One that grows no faster than the depth, or ends, is taken off as a line.
     let flat = if then > first + 1e-5 { a - first * first / (then - first) } else { a - first / 3.0 };
-    if flat >= FLAT_MIN { flat } else { 0.0 }
+    // A facet that is a little tilted leaves a rest of the sum: a flat is the most of
+    // the width that is there at once.
+    if flat >= FLAT_MIN && flat >= 0.5 * a { flat } else { 0.0 }
 }
 
 /// How much of `piece` stands, read at the places `at`, each end then by halves.

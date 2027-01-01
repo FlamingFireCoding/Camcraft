@@ -118,7 +118,7 @@ const DEEPEST: f64 = 2.0;
 /// there; a step is at one of the two depths.
 fn is_step(deep: &impl Fn(f64, f64) -> bool, (u, from, to): (f64, f64, f64)) -> bool {
     let by = to - from;
-    by > TOL && begins(&|d| deep(u, d), from - TOL, to + TOL).is_none_or(|mid| mid - from < 0.2 * by || to - mid < 0.2 * by)
+    by > 0.5 * TOL && begins(&|d| deep(u, d), from - TOL, to + TOL).is_none_or(|mid| mid - from < 0.2 * by || to - mid < 0.2 * by)
 }
 
 /// The surface at the contact `piece`, `film` deep: each place, in order, with its depth
@@ -160,7 +160,7 @@ fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Ran
 ///
 /// All is measured from the outermost point of the stock itself, so a face that is read a
 /// part of a film too far in or out changes nothing.
-pub(super) fn length(piece: Range, film: f64, edge: bool, deep: &impl Fn(f64, f64) -> bool) -> Option<f64> {
+pub(super) fn length(piece: Range, film: f64, (top, edge): (bool, bool), deep: &impl Fn(f64, f64) -> bool) -> Option<f64> {
     let line = outline(piece, film, deep);
     let flat = super::face::flat(piece, deep);
     // A round of a model has a flat at the steel: only the circle answers for it.
@@ -171,7 +171,16 @@ pub(super) fn length(piece: Range, film: f64, edge: bool, deep: &impl Fn(f64, f6
         return Some(flat);
     }
     let round = !edge || blunt(&line);
-    if round && is_line(&line, deep) { None } else { Some(piece.1 - piece.0) }
+    // On a top the depth is the height: a wall goes straight up and draws back from nothing.
+    if round && (!top || draws_back(&line)) && is_line(&line, deep) { None } else { Some(piece.1 - piece.0) }
+}
+
+/// Has the surface `line` at a tenth of a film less than most of the width that it has at
+/// a whole film?
+fn draws_back(line: &[Range]) -> bool {
+    let first = outermost(line).1;
+    let wide = |to: f64| line.iter().filter(|p| p.1 - first <= to).count() as f64 * STEP;
+    wide(0.1 * TOL) < 0.7 * wide(TOL)
 }
 
 /// Does the surface `line`, that begins at a point, go back to a wide body?

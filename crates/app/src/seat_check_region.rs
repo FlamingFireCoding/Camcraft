@@ -54,7 +54,7 @@ pub(super) fn of_height(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range
         let deep = |h: f64, d: f64| h >= z.0 && h <= z.1 && stand.iter().step_by(step).any(|&u| spans(u, face + into * d).iter().any(|p| p.0 <= h && h <= p.1));
         let mut left = 0.0;
         for &p in &pieces {
-            match scan::length(p, film, false, &deep) {
+            match scan::length(p, film, (false, false), &deep) {
                 Some(length) => left += length,
                 None => return Grip::Held,
             }
