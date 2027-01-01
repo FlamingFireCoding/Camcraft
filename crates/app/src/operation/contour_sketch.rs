@@ -293,7 +293,7 @@ pub(super) fn generate_plan(
                         sub = machining2d::closed_contour_clear(&reg, &g_cp, beside, keep)?;
                     }
                     let only = closed_items.first().copied().filter(|_| closed_items.len() == 1);
-                    super::contour_sketch_open::check_closed_path(&walls, only, &sub, &g_cp)
+                    super::contour_sketch_open::check_closed_path(&walls, only, &sub, &g_cp, beside)
                         .map_err(|error| error.after_moves(&path.moves))?;
                     let notes = std::mem::take(&mut sub.notes);
                     path = if path.moves.is_empty() { sub } else { stitch(path, sub) };
@@ -333,7 +333,7 @@ pub(super) fn generate_plan(
                             sub = machining2d::closed_contour_clear(&reg, &c_cp, beside, around.of(item, eff_side))?;
                         }
                         sub = machining2d::clear_of_cuts(sub, &reg, &c_cp, beside, around.of(item, eff_side), &path.moves)?;
-                        super::contour_sketch_open::check_closed_path(&walls, Some(item), &sub, &c_cp)
+                        super::contour_sketch_open::check_closed_path(&walls, Some(item), &sub, &c_cp, beside)
                             .map_err(|error| error.after_moves(&path.moves))?;
                         let notes = std::mem::take(&mut sub.notes);
                         path = if path.moves.is_empty() { sub } else { stitch(path, sub) };
