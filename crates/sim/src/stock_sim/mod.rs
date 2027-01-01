@@ -238,7 +238,7 @@ pub use cut::{auto_cell, first_posed, simulate, SimOp, POSED_REFUSAL};
 pub(crate) use cut::{check_ops, subtract_moves};
 pub use standing_rim::{Rim, RimMet, RimPass, RimTool};
 pub use standing_rim_shape::OwnBlock;
-pub use sure::{cap_finite_top, simulate_sure, sure_box_top, sure_top};
+pub use sure::{cap_finite_top, simulate_sure, simulate_sure_within, sure_box_top, sure_top};
 pub(crate) use sure::{cut_surely, rim_rise};
 pub use declared_gaps::DeclaredGaps;
 pub use deviate::{color_classes, deviate, off_part, Deviation, OffPart, DEV_TOL, ProgramSim, SimSurface};
