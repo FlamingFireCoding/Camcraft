@@ -74,7 +74,7 @@ tests are in `crates/ui/tests/`; they start the real app through
 
   | Class | The change | Before the merge |
   |---|---|---|
-  | `SMALL` | look, text, icons, translations or docs; nothing that reaches a program or a check | the quick gate and the counted review. No **Wide run** |
+  | `SMALL` | only look, words, icons, translations or docs (the closed list below) | the quick gate and the counted review. No **Wide run** |
   | `NORMAL` | all other work | as now: the quick gate, the review, and the **Wide run** of the train or of the PR |
   | `SAFETY` | the **Safety floor**, and each `P1` | as `NORMAL`, with the evidence of the safety floor level (**Review tier**) |
 
@@ -86,17 +86,30 @@ tests are in `crates/ui/tests/`; they start the real app through
     each raise it when the diff calls for it, and say so on the PR. Only
     the coordinator sets it lower, before the counted review. A class never
     lowers what the diff calls for (**The class follows the diff**).
-  - **`SMALL` is a closed list.** A PR is `SMALL` only when all these points
-    are true. The reviewer checks them on the exact head and writes one
-    row for them in its table. The merger reads the files again.
-    1. Each changed file is below `docs/` (not `docs/process/`), `site/`,
-       `crates/i18n/`, `crates/ui-kit/` or `crates/ui/`. A `Cargo.toml`, a
-       `build.rs` and a script are not on the list.
-    2. It is not a safety PR (**A safety PR is read from the diff**), not
+  - **`SMALL` is a closed list.** It goes by the kind of each changed line,
+    not by the folder. A PR is `SMALL` only when all these points are true.
+    The reviewer checks them on the exact head and writes one row for them
+    in its table. The merger reads the diff again.
+    1. Each changed line is one of these:
+       - text in a Markdown file below `docs/` (not `docs/process/`) or
+         `site/`, when no test and no code reads that file. Search the file
+         name in `crates/` and `xtask/` to see this. A template, a script
+         and a configuration file are not text;
+       - a translation in a catalogue file, not the code of `crates/i18n`;
+       - a picture or an icon that is not a golden picture of a test;
+       - in `crates/ui/src` or `crates/ui-kit/src`: a colour, a space, an
+         icon or a word that the page shows, and the golden picture that
+         follows from it.
+    2. No other line of Rust changes: no condition, no number with a
+       meaning, no field, no parser, no call, no test.
+    3. It changes no value, default, unit or limit that the program reads,
+       shows or sends.
+    4. It changes no word of a warning, a refusal or a confirmation, in no
+       language.
+    5. It is not a safety PR (**A safety PR is read from the diff**), not
        breaking, not a process PR, and it has no `P1` issue.
-    3. It changes no value, default, unit or limit that the page reads or
-       sends to a command. It hides, removes or weakens no warning,
-       refusal or confirmation. In doubt, it is `NORMAL`.
+
+    In doubt, the PR is `NORMAL`.
   - The quick gate prints each group that it leaves. The author names these
     groups in the PR body, so that a red run on `main` has a first place to
     look.
