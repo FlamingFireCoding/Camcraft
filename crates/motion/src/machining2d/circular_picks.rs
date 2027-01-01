@@ -39,7 +39,9 @@ use crate::ring_zig::MIN_ARC_CHORD;
 use crate::verify::verify_crossed_pairs;
 
 use super::super::arcs::{ARC_FIT_TOL, Seg};
+use super::super::Lead;
 use super::super::face::GenError;
+use super::circular_flat::LIFT_INTO_STOCK;
 use super::{CircularParams, RING_MAX_CHORDS, ring_chords, ring_loop, ring_walk};
 
 /// The note of a pick whose Z the Circular does not read.
@@ -124,7 +126,12 @@ pub(super) fn plan(p: &CircularParams, picks: &CircularPicks) -> Result<Seat, Ge
 ///
 /// # Errors
 /// The planner's refusals, and an exit point that the path cannot reach.
-pub(super) fn reach(picks: &CircularPicks, seat: &Seat, run: impl Fn(&Seat) -> Result<Toolpath, GenError>) -> Result<Toolpath, GenError> {
+pub(super) fn reach(
+    p: &CircularParams,
+    picks: &CircularPicks,
+    seat: &Seat,
+    run: impl Fn(&Seat) -> Result<Toolpath, GenError>,
+) -> Result<Toolpath, GenError> {
     let first = run(seat);
     let Some(q) = picks.exit else { return first };
     // The law the post is held by, at the tolerance the verifier reads it.
@@ -132,8 +139,12 @@ pub(super) fn reach(picks: &CircularPicks, seat: &Seat, run: impl Fn(&Seat) -> R
     if matches!(&first, Ok(t) if clear(t)) || matches!(first, Err(GenError::Cancelled)) {
         return first;
     }
-    if let Ok(t) = run(&Seat { second: true, ..*seat })
+    // An exit alone turns the whole ring plan: it has no second way. A lift
+    // that ends in a plunge into the stock, on the finished wall, is none.
+    if seat.start.is_some()
+        && let Ok(t) = run(&Seat { second: true, ..*seat })
         && clear(&t)
+        && !t.notes.iter().any(|n| n == LIFT_INTO_STOCK)
     {
         return Ok(t);
     }
@@ -148,13 +159,25 @@ pub(super) fn reach(picks: &CircularPicks, seat: &Seat, run: impl Fn(&Seat) -> R
         GenError::Invalid(format!("Circular: the exit point ({:.3}, {:.3}) cannot be reached - {why}, {help}", q.x, q.y))
     };
     Err(match first {
-        Ok(t) => named(
-            "the way to it, or the lead-out from it, crosses a feed move at the same depth; \
-             move the exit point, make the lead-out shorter than the stepover",
-        )
-        .with_ghost(&t),
+        Ok(t) => named(crossing_words(p)).with_ghost(&t),
         Err(why) => named(&format!("{why}; move the exit point")),
     })
+}
+
+/// What crosses on the way to the exit point, and what to change. A lead-out
+/// is named only where one is set.
+fn crossing_words(p: &CircularParams) -> &'static str {
+    match p.links.approach.lead_out {
+        Some(Lead::Perpendicular { length }) if length >= p.stepover => {
+            "the way to it, or the lead-out from it, crosses a feed move at the same depth; \
+             move the exit point, make the lead-out shorter than the stepover"
+        }
+        Some(Lead::Perpendicular { .. }) => {
+            "the way to it, or the lead-out from it, crosses a feed move at the same depth; \
+             move the exit point, make the lead-out shorter"
+        }
+        _ => "the way to it crosses a feed move at the same depth; move the exit point",
+    }
 }
 
 /// Steps of the vertex grid in one turn, and one step as an angle.
@@ -229,7 +252,7 @@ pub(super) fn rings(p: &CircularParams, rc: f64, last: usize, seat: &Seat) -> Ri
         passes.push(ring);
     }
     let exit = match (seat.exit, rhos.last()) {
-        (Some(e), Some(&rho)) if e != at && rhos.len() == 1 => Some(across(p, rho, at, e, seat.second)),
+        (Some(e), Some(&rho)) if e != at && rhos.len() == 1 => across(p, rho, at, e, seat.second),
         (Some(e), Some(&rho)) if e != at => {
             let ring = ring_loop_at(p.center, rho, p.climb, e);
             let run = ring_walk(p.center, &ring, p.climb);
@@ -245,29 +268,32 @@ pub(super) fn rings(p: &CircularParams, rc: f64, last: usize, seat: &Seat) -> Ri
 /// law: the stepover is within the cutter radius), so the middle is cleared.
 /// The ring's arcs break at `e`, so the line ends on a point of the cut.
 ///
-/// `bow`: a helix entry can stand between the line and a ray that the cut
+/// `second`: a helix entry can stand between the line and a ray that the cut
 /// reaches in its second half turn. The tool then goes the way of the cut,
-/// on a circle through both points that stands a quarter of the radius
-/// inside the ring half way.
-fn across(p: &CircularParams, rho: f64, u: usize, e: usize, bow: bool) -> (Vec<Point2>, Vec<Seg>) {
-    let ring = ring_loop_at(p.center, rho, p.climb, u);
+/// on a bow: a circle through both points that stands a quarter of the
+/// radius inside the ring half way. To the opposite ray the bow is the first
+/// way: the line there goes through the centre and through the end of that
+/// helix, and the last bit of a number would decide if the two cross.
+///
+/// `None`: the ring ends where it starts. The exit ray is nearer to the start
+/// than the shortest arc that posts (0.01 mm), or the whole ring is so small.
+fn across(p: &CircularParams, rho: f64, u: usize, e: usize, second: bool) -> Option<(Vec<Point2>, Vec<Seg>)> {
+    let mut poly = ring_loop_at(p.center, rho, p.climb, u);
     let d = if p.climb { (e + GRID - u) % GRID } else { (u + GRID - e) % GRID };
     let sgn = if p.climb { 1.0 } else { -1.0 };
     let at = |steps: f64| on_ring(p.center, rho, u as f64 + sgn * steps);
-    let (d, turn, end) = (d as f64, GRID as f64, on_ring(p.center, rho, e as f64));
-    let mut segs = ring_walk(p.center, &ring, p.climb);
-    let home = ring.first().copied().unwrap_or(end);
-    // A break so near the start that its arc could not post is left out: the
-    // line is then shorter than a chord of the ring and stays off the cut.
-    if (end.x - home.x).hypot(end.y - home.y) >= MIN_ARC_CHORD {
-        let stops = if d > 0.5 * turn { [at(0.5 * d), end, home] } else { [end, at(0.5 * (d + turn)), home] };
-        segs = stops.into_iter().map(|to| Seg::Arc { center: p.center, ccw: p.climb, to }).collect();
+    let (end, home) = (on_ring(p.center, rho, e as f64), poly.first().copied()?);
+    if rho < MIN_ARC_CHORD || (end.x - home.x).hypot(end.y - home.y) < MIN_ARC_CHORD {
+        return None;
     }
-    let mut poly = ring;
-    if bow && d > 0.5 * turn {
+    let bow = if 2 * d == GRID { !second } else { second && 2 * d > GRID };
+    let (d, turn) = (d as f64, GRID as f64);
+    let stops = if d > 0.5 * turn { [at(0.5 * d), end, home] } else { [end, at(0.5 * (d + turn)), home] };
+    let mut segs: Vec<Seg> = stops.into_iter().map(|to| Seg::Arc { center: p.center, ccw: p.climb, to }).collect();
+    if bow {
         // The circle about a centre `shift` along the middle ray that holds
-        // both ring points and the middle point. The cosine is negative
-        // here, so the divisor is not near zero.
+        // both ring points and the middle point. The cosine is zero or
+        // negative here, so the divisor is not near zero.
         let inset = 0.25 * rho;
         let shift = -inset * (2.0 * rho - inset) / (2.0 * (rho - inset - rho * (0.5 * d * STEP).cos()));
         let way = u as f64 + sgn * 0.5 * d;
@@ -278,5 +304,5 @@ fn across(p: &CircularParams, rho: f64, u: usize, e: usize, bow: bool) -> (Vec<P
         segs.push(Seg::Line(vec![end]));
     }
     poly.push(end);
-    (poly, segs)
+    Some((poly, segs))
 }

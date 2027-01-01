@@ -110,3 +110,34 @@ fn each_exit_ray_of_a_circular_posts_in_mm() {
 fn each_exit_ray_of_a_circular_posts_in_inch() {
     each_ray_posts(&INCH);
 }
+
+/// A circle of one ring whose helix winds against the cut, with the exit ray
+/// opposite the start ray: the one job posts in each turned work frame.
+#[test]
+fn the_opposite_exit_ray_posts_at_each_yaw_of_the_work_frame() {
+    let job = Job { radius: 4.5, ..MM };
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let mut s = server(&job, "inside", true);
+    must(&mut s, "edit_operation", json!({ "name": "Cir", "params": {
+        "entry": "helix", "helix_radius": 0.5, "links": { "approach": { "helix_cw": true } }
+    } }));
+    let mut held = Vec::new();
+    for yaw in [0.0_f64, 30.0, 90.0, -45.0, 121.7] {
+        if yaw != 0.0 {
+            let half = (0.5 * yaw).to_radians();
+            must(&mut s, "set_wcs", json!({ "origin": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, half.sin(), half.cos()] }));
+        }
+        for k in 0..16 {
+            let deg = 22.5 * f64::from(k);
+            let picks = json!({ "start": [on_ray(&job, deg)], "exit": [on_ray(&job, deg + 180.0)] });
+            must(&mut s, "edit_operation", json!({ "name": "Cir", "params": { "picks": picks } }));
+            let (bad, r) = call(&mut s, "generate", json!({}));
+            let file = dir.path().join("yaw.nc");
+            let (bad, r) = if bad { (bad, r) } else { call(&mut s, "post", json!({ "post": "Fanuc", "output": file.display().to_string() })) };
+            if bad {
+                held.push(format!("yaw {yaw} start {deg}: {:.200}", r["content"][0]["text"].as_str().unwrap_or_default()));
+            }
+        }
+    }
+    assert!(held.is_empty(), "{} of 80 jobs are held:\n{}", held.len(), held.join("\n"));
+}

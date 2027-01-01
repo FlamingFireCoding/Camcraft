@@ -40,15 +40,21 @@ pub(in super::super) struct CircularDisk {
 
 /// How the walk reaches the ring that an exit pick seats (#3325). Each other
 /// ring, and each ring of a bore, is reached by the plain half circle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(in super::super) enum ExitLink {
     /// No ring is seated by an exit pick.
     Plain,
-    /// By the tangent arcs of `circular_turn`.
-    Turn,
+    /// By the tangent arcs of `circular_turn`, clear of a lead-out from that
+    /// ring of the length `lead` (0: none).
+    Turn { lead: f64 },
     /// From a lift.
     Lift,
 }
+
+/// The note of a [`ExitLink::Lift`] that would plunge into stock on the ring
+/// of the exit ray, which can be the finished wall: `circular_picks::reach`
+/// refuses that path.
+pub(super) const LIFT_INTO_STOCK: &str = "exit point: the lift to the last ring would plunge into uncut stock";
 
 /// No tangent link joins these two rays, or the plan asks for a lift.
 const NO_TURN: &str = "no in-plane link to the exit ring clears the cuts of this level";
@@ -83,6 +89,11 @@ pub(super) fn walk(
         b.note_once(&format!("{PASS_START_NOTE} {}: the first ring can cut the full tool width in solid stock", p.pass_start.label()));
     }
     let mut links = RingLinks::new(None, p.tool_diameter * 0.5, None).map_err(|e| e.with_ghost_moves(b.moves()))?;
+    // `validate` refused every other shape by name.
+    let lead = match p.links.approach.lead_out {
+        Some(Lead::Perpendicular { length }) => Some(length),
+        _ => None,
+    };
     links.circular = Some(CircularDisk {
         center: p.center,
         radius: rc,
@@ -92,16 +103,11 @@ pub(super) fn walk(
         rings: passes.len(),
         exit: match (rings.has_exit(), seat.second) {
             (false, _) => ExitLink::Plain,
-            (true, false) => ExitLink::Turn,
+            (true, false) => ExitLink::Turn { lead: lead.unwrap_or(0.0) },
             (true, true) => ExitLink::Lift,
         },
     });
     let motion = motion.with_ring_links(Some(links));
-    // `validate` refused every other shape by name.
-    let lead = match p.links.approach.lead_out {
-        Some(Lead::Perpendicular { length }) => Some(length),
-        _ => None,
-    };
     if lead.is_none() && !rings.has_exit() {
         run_level_walks(b, passes, &zs, &motion, Some(runs), cert.as_ref(), cert.as_ref());
         return Ok(());
@@ -155,10 +161,16 @@ pub(in super::super) fn ring_link(
     let r_arc = 0.5 * chord;
     let plain = disk.exit == ExitLink::Plain || circular_turn::opposite(disk.center, at, e);
     let arc_c = Point2::new(0.5 * (at.x + e.x), 0.5 * (at.y + e.y));
-    let arcs = match plain {
-        true => vec![(arc_c, e)],
-        false if disk.exit == ExitLink::Lift => return Err(NO_TURN),
-        false => circular_turn::arcs(disk.center, at, e, disk.climb).ok_or(NO_TURN)?,
+    let arcs = match disk.exit {
+        _ if plain => vec![(arc_c, e)],
+        ExitLink::Turn { lead } => circular_turn::arcs(disk.center, at, e, disk.climb, lead).ok_or(NO_TURN)?,
+        ExitLink::Plain | ExitLink::Lift => {
+            // A centre-cutting tool goes straight down after this lift.
+            if m.links.approach.center_cutting && m.over_stock(e) && plunge_law::into_solid(b, e, z, m.top_z, m.tool_r()) {
+                b.note_once(LIFT_INTO_STOCK);
+            }
+            return Err(NO_TURN);
+        }
     };
     let length = if plain { PI * r_arc } else { circular_turn::length(at, &arcs, disk.climb) };
     if !m.links.within_stay_down(length) {
