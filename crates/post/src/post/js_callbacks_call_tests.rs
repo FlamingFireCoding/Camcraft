@@ -54,3 +54,19 @@ fn each_call_wrapper_gives_the_value_of_the_native_built_in() {
     }
     assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), TABLE.len(), wrong.join("\n"));
 }
+
+/// `bind` reads `length` and `name`, the native built-ins do not. A getter
+/// there must not run: the wrapper refuses the function by name.
+#[test]
+fn a_function_with_a_getter_for_name_or_length_is_refused_and_the_getter_does_not_run() {
+    let refused = run("", "log.push('TypeError', 0); return log;");
+    for key in ["name", "length"] {
+        for start in ["f.call(null)", "f.apply(null, [])", "Reflect.apply(f, null, [])", "new Set([1]).forEach(f, {})"] {
+            let body = format!(
+                "var n = 0; function f() {{}} Object.defineProperty(f, '{key}', {{ get: function () {{ n++; return 1; }} }}); \
+                 try {{ {start}; log.push('ran'); }} catch (e) {{ log.push(e.name); }} log.push(n); return log;"
+            );
+            assert_eq!(run(CALL_GUARDS_JS, &body), refused, "{key}: {start}");
+        }
+    }
+}

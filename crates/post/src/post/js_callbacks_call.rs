@@ -28,6 +28,8 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
   var _setValues = _call.bind(Set.prototype.values);
   var _setNext = _call.bind(Object.getPrototypeOf(new Set().values()).next);
   var _parse = JSON.parse;
+  var _descriptor = Object.getOwnPropertyDescriptor, _protoOf = Object.getPrototypeOf;
+  var _hasOwn = _call.bind(Object.prototype.hasOwnProperty);
   var _maxArgs = 100000;
   function def(target, name, fn) {
     _defineProperty(fn, "name", { value: name, configurable: true });
@@ -40,6 +42,22 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
     var n = +v;
     if (!(n > 0)) return 0;
     return _floor(n);
+  }
+  // `bind` reads the `length` and the `name` of its target; the native
+  // built-ins do not. An accessor there would run where it must not, thus the
+  // wrapper refuses such a function. A Proxy cannot be seen from here.
+  function accessor(fn, key, inherited) {
+    for (var o = fn; o !== null; o = inherited ? _protoOf(o) : null) {
+      var d = _descriptor(o, key);
+      if (d !== undefined) return !_hasOwn(d, "value");
+    }
+    return false;
+  }
+  function bound(fn, all) {
+    if (typeof fn === "function" && (accessor(fn, "length", false) || accessor(fn, "name", true))) {
+      throw new _TypeError("post script: a function with a getter for its name or length cannot be started here");
+    }
+    return _bindAll(fn, all);
   }
   // The `this` and the items of the array-like `list`, for `bind`.
   function withList(thisArg, list) {
@@ -56,22 +74,22 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
   def(Function.prototype, "call", function (thisArg) {
     var all = [thisArg];
     for (var i = 1; i < arguments.length; i++) all[i] = arguments[i];
-    return _bindAll(this, all)();
+    return bound(this, all)();
   });
   def(Function.prototype, "apply", function (thisArg, list) {
     if (typeof this !== "function") throw new _TypeError("apply needs a function");
-    return _bindAll(this, withList(thisArg, list))();
+    return bound(this, withList(thisArg, list))();
   });
   def(Reflect, "apply", function (target, thisArg, list) {
     if (typeof target !== "function") throw new _TypeError("Reflect.apply needs a function");
     if (!isObject(list)) throw new _TypeError("the argument list is not an object");
-    return _bindAll(target, withList(thisArg, list))();
+    return bound(target, withList(thisArg, list))();
   });
   function eachOf(values, next, isMap) {
     return function (fn, thisArg) {
       var it = values(this);
       if (typeof fn !== "function") throw new _TypeError("forEach callback is not a function");
-      var f = thisArg === undefined ? fn : _bindAll(fn, [thisArg]);
+      var f = thisArg === undefined ? fn : bound(fn, [thisArg]);
       for (var r = next(it); !r.done; r = next(it)) {
         if (isMap) f(r.value[1], r.value[0], this); else f(r.value, r.value, this);
       }
@@ -93,7 +111,7 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
         else _define(val, name, { value: next, writable: true, enumerable: true, configurable: true });
       }
     }
-    return _bindAll(reviver, [holder, key, val])();
+    return bound(reviver, [holder, key, val])();
   }
   def(JSON, "parse", function (text, reviver) {
     var value = _parse(text);
