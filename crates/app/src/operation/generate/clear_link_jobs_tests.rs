@@ -199,11 +199,8 @@ const RINGS: Job = Job {
     corner: 0.0,
     center_cutting: false,
     strategy: PocketStrategy::OffsetRings,
-    step: 0.21,
-    stepdown: 4.0,
-    leave: 0.0,
-    entry: Entry3D::Arc,
-    helix: 2.5,
+    step: 0.21, stepdown: 4.0, leave: 0.0,
+    entry: Entry3D::Arc, helix: 2.5,
     limit: None,
 };
 
@@ -398,3 +395,6 @@ fn over_random_jobs_only_a_held_path_changes_and_only_for_a_better_one() {
     }
     assert!(posted >= 60 && repaired >= 1, "the jobs show both sides: {posted} post, {repaired} repaired");
 }
+
+#[path = "clear_link_carried_tests.rs"]
+mod carried;

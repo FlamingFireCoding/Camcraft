@@ -14,7 +14,9 @@ ladder ask them:
 The second path is posted only if it is better. Else the first path stays, with
 its hold. Better means all of these:
 
-- the post takes it;
+- the post takes it, and no feed of it reaches carried stock that the setup does not
+  declare. `run_one` says that hold on the finished path, after this choice, so the
+  choice asks it of both paths: a first path with that hold is not planned again;
 - each finding of it is one of the first path, at any move, with the same limits
   and no number that is worse (an engagement of 70 degrees is no partner of one
   of 41). Where it is not certain which way is worse, the finding must be equal;
@@ -27,6 +29,8 @@ its hold. Better means all of these:
   that no straight wall lies between two rows. **Blind spot:** a difference whose
   part past the 0.01 mm is less than about one cell in area can be missed (0.009
   mm2 for a 6 mm tool: for example a strip 0.02 mm wide and under 1 mm long).
+  An entry arc in the XZ or YZ plane is read as its chords: turned as it stands it
+  would be another arc, and hide what is cut beside it.
 
 A cancel is asked between the two plans. The arcs belong to one plan on one
 thread: every job starts with none, also a job that a thread of the pool takes

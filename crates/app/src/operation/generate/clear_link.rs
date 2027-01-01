@@ -57,8 +57,11 @@ pub(super) fn dispatch(mut job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenE
         again.prior = Some(Ok(std::sync::Arc::clone(prior)));
         again.prior_staged = None;
     }
+    // `run_one` says it on the path after this; a feed that reaches it holds the post too.
+    let over = again.carried_overhang.take();
+    let outside = |p: &Toolpath| over.as_ref().is_some_and(|o| o.note(p, tool.diameter * 0.5).starts_with(crate::operation::CARRIED_OUTSIDE_DECLARED));
     let first = v2::dispatch(job)?;
-    let Some(arcs) = crossed_arcs(&first.0, &first.1) else { return Ok(first) };
+    let Some(arcs) = to_plan_off(&first, outside) else { return Ok(first) };
     camcraft_motion::cancel::check()?;
     again.settle_prior();
     // The path is in the setup's frame; a turned work offset is planned in its own.
@@ -66,7 +69,7 @@ pub(super) fn dispatch(mut job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenE
     let second = v2::dispatch(*again);
     drop(scope);
     match second {
-        Ok(second) if better(&first, &second, &tool) => Ok(second),
+        Ok(second) if taken(&first, &second, &tool, outside) => Ok(second),
         Err(GenError::Cancelled) => Err(GenError::Cancelled),
         _ => Ok(first),
     }
@@ -75,6 +78,11 @@ pub(super) fn dispatch(mut job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenE
 /// A cut that stays on one plane.
 fn flat(m: &Move) -> bool {
     m.kind == MoveKind::Feed && m.axis.is_none() && (m.from.z - m.to.z).abs() <= SAME_PLANE && m.arc.is_none_or(|a| a.plane.is_xy())
+}
+
+/// [`crossed_arcs`] of `first`, where no feed of it is `outside` ([`taken`]): that holds it too.
+fn to_plan_off(first: &(Toolpath, Vec<Warning>), outside: impl Fn(&Toolpath) -> bool) -> Option<Vec<Move>> {
+    crossed_arcs(&first.0, &first.1).filter(|_| !outside(&first.0))
 }
 
 /// The arcs on the planes where a straight feed of `path` crosses one; `None` when the post takes the path, or when anything
@@ -92,6 +100,11 @@ fn crossed_arcs(path: &Toolpath, warns: &[Warning]) -> Option<Vec<Move>> {
     let on_one = |m: &&Move| m.arc.is_some() && flat(m) && planes.iter().any(|z| (m.to.z - z).abs() <= SAME_PLANE);
     let arcs: Vec<Move> = path.moves.iter().filter(on_one).copied().collect();
     (!arcs.is_empty()).then_some(arcs)
+}
+
+/// [`better`], with no feed of `second` that is `outside`: in carried stock that the setup does not declare.
+fn taken(first: &(Toolpath, Vec<Warning>), second: &(Toolpath, Vec<Warning>), tool: &Tool, outside: impl Fn(&Toolpath) -> bool) -> bool {
+    !outside(&second.0) && better(first, second, tool)
 }
 
 /// Whether the `second` path of an operation is to be posted in place of the held `first` one.
@@ -176,7 +189,12 @@ fn same_stock(first: &Toolpath, second: &Toolpath, tool: &Tool) -> bool {
         }
         m
     };
-    let cuts = |p: &Toolpath| p.moves.iter().filter(|m| m.kind != MoveKind::Rapid).copied().map(turn).collect::<Vec<Move>>();
+    // An arc in XZ or YZ has no such form after the turn: it is read as its chords.
+    let chords = |m: &Move| match m.arc {
+        Some(arc) if !arc.plane.is_xy() => m.segments3(SAME_STOCK / 10.0).into_iter().map(|(from, to)| Move { from, to, arc: None, ..*m }).collect(),
+        _ => vec![*m],
+    };
+    let cuts = |p: &Toolpath| p.moves.iter().filter(|m| m.kind != MoveKind::Rapid).flat_map(chords).map(turn).collect::<Vec<Move>>();
     let (a, b) = (cuts(first), cuts(second));
     let only: Vec<&Move> = only_in(&a, &b).chain(only_in(&b, &a)).collect();
     if only.is_empty() {

@@ -3,7 +3,7 @@
 //! Z -2 with an arc pass, a dive and the link from it to the pass start.
 
 use super::*;
-use crate::cl::PathBuilder;
+use crate::cl::{ArcPlane, PathBuilder};
 use crate::tools::catalog;
 
 const Z: f64 = -2.0;
@@ -72,6 +72,14 @@ fn takes(second: Toolpath, warns: Vec<Warning>) -> bool {
 fn a_clean_second_path_over_the_same_stock_is_taken() {
     assert!(takes(level((1.0, 0.0)), Vec::new()));
     assert!(takes(level((1.0, 0.0)), vec![Warning::EntryStandIn { at: 1, entries: 1 }]), "a finding that the first path has too");
+}
+
+#[test]
+fn a_path_that_feeds_into_undeclared_carried_stock_is_held_for_more() {
+    let (first, second) = ((level((3.0, 1.0)), vec![crossing(2, 3)]), (level((1.0, 0.0)), Vec::new()));
+    assert!(to_plan_off(&first, |p| *p == second.0).is_some() && to_plan_off(&first, |p| *p == first.0).is_none(), "the first path is held for that too");
+    assert!(taken(&first, &second, &tool(6.0), |p| *p == first.0), "the first path is not asked again here");
+    assert!(!taken(&first, &second, &tool(6.0), |p| *p == second.0));
 }
 
 #[test]
@@ -209,5 +217,30 @@ fn a_straight_wall_that_moves_two_hundredths_is_seen() {
         bent.moves.insert(5, second_half);
         let bent = if turn { quarter(bent) } else { bent };
         assert!(!same_stock(&at(0.0), &bent, &tool(6.0)) && !same_stock(&bent, &at(0.0), &tool(6.0)), "bent, turned {turn}");
+    }
+}
+
+/// An entry on an arc in XZ or YZ is in both paths, and one path cuts deeper beside it. Turned as an arc in XY the
+/// entry was read as a long way round, 5.6 mm deep, and hid that cut.
+#[test]
+fn an_entry_arc_in_a_vertical_plane_hides_no_cut() {
+    for yz in [false, true] {
+        let to = |x: f64, y: f64, z: f64| if yz { at(y, x, z) } else { at(x, y, z) };
+        let plane = if yz { ArcPlane::Yz } else { ArcPlane::Xz };
+        let path = |deep: Option<(f64, f64)>| {
+            let mut p = level((1.0, 0.0));
+            let mut arc = Move::new(MoveKind::Feed, to(-10.0, 0.0, 2.0), to(-12.0, 0.0, 0.0), Some(100.0)).with_arc(Point2::new(-12.0, 2.0), !yz);
+            arc.arc.as_mut().expect("an arc").plane = plane;
+            p.moves.push(arc);
+            p.moves.extend(deep.map(|(x, y)| Move::new(MoveKind::Plunge, to(x, y, 1.0), to(x, y, -1.0), Some(100.0))));
+            p
+        };
+        assert!(same_stock(&path(None), &path(None), &tool(6.0)));
+        for k in 0..=12 {
+            for j in -4..=4 {
+                let spot = (-20.0 + f64::from(k), f64::from(j));
+                assert!(!same_stock(&path(None), &path(Some(spot)), &tool(6.0)), "yz {yz}: a cut to Z -1 at {spot:?} is not seen");
+            }
+        }
     }
 }
