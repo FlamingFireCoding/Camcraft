@@ -84,12 +84,14 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
     let (wide, middle) = (low.top + high.top, |r: Range| 0.5 * (r.0 + r.1));
     let apart = (middle(a) - middle(b)).abs();
     let depth = (DEPTH * wide).max(2.0 * held.tol);
-    let blunt = |o: &Outline, on: Range| {
+    // A round whose contact is near the end of the jaws goes on past them.
+    let blunt = |jaw: &Jaw, o: &Outline, on: Range| -> Result<bool, String> {
         let round = o.along(depth);
+        let round = past_the_end(jaw, o, round, APART * wide)?.map_or(round, |w| w.along(w.top - o.top + depth));
         let slope = |run: f64| depth.atan2(run).to_degrees();
-        slope(middle(on) - round.0) + slope(round.1 - middle(on)) <= TURN
+        Ok(slope(middle(on) - round.0) + slope(round.1 - middle(on)) <= TURN)
     };
-    if apart <= APART * wide && blunt(&low, a) && blunt(&high, b) {
+    if apart <= APART * wide && blunt(&jaws[0], &low, a)? && blunt(&jaws[1], &high, b)? {
         return Ok(None);
     }
     let turn = settles(&low, &high);
@@ -101,7 +103,11 @@ pub(super) fn on_edges(held: &Held, plan: &Plan, faces: [Face; 2]) -> Result<Opt
             return Ok(None);
         }
     }
-    if holds(past_the_end(&jaws[0], &low, a)?, past_the_end(&jaws[1], &high, b)?) {
+    let on_it = |jaw: &Jaw, o: &Outline, on: Range| -> Result<Range, String> {
+        let wider = past_the_end(jaw, o, on, PAST + 2.0 * held.tol)?;
+        Ok(wider.map_or(on, |w| w.along(w.top - o.top + held.tol)))
+    };
+    if holds(on_it(&jaws[0], &low, a)?, on_it(&jaws[1], &high, b)?) {
         return Ok(None);
     }
     let off = turn.map_or_else(String::new, |t| {
@@ -120,17 +126,21 @@ fn holds(a: Range, b: Range) -> bool {
     (a.1 - b.0).min(b.1 - a.0) >= LEVER
 }
 
-/// The contact `on` of the stock `o` at `jaw`, with what goes on past an end of the jaw that
-/// it reaches, when that is no higher.
-fn past_the_end(jaw: &Jaw, o: &Outline, on: Range) -> Result<Range, String> {
+/// The outline read `more` past each end of the jaw that `on` reaches, when the stock is
+/// no higher there: what ends at the jaw can go on past it. `None`: `on` ends in the jaw,
+/// or the stock past it is higher.
+///
+/// # Errors
+/// The exact stock cannot be read.
+fn past_the_end(jaw: &Jaw, o: &Outline, on: Range, more: f64) -> Result<Option<Outline>, String> {
     let near = TOL + if jaw.held.exact() { 0.0 } else { jaw.held.cell() };
-    let more = |at_it: bool| if at_it { PAST + 2.0 * jaw.held.tol } else { 0.0 };
-    let (low, high) = (more(on.0 <= jaw.wide.0 + near), more(on.1 >= jaw.wide.1 - near));
+    let at = |it: bool| if it { more } else { 0.0 };
+    let (low, high) = (at(on.0 <= jaw.wide.0 + near), at(on.1 >= jaw.wide.1 - near));
     if low + high == 0.0 {
-        return Ok(on);
+        return Ok(None);
     }
     let wider = Jaw { wide: (jaw.wide.0 - low, jaw.wide.1 + high), ..*jaw }.outline(DEPTH)?;
-    Ok(wider.filter(|w| w.top - o.top <= jaw.held.tol).map_or(on, |w| w.along(w.top - o.top + jaw.held.tol)))
+    Ok(wider.filter(|w| w.top - o.top <= jaw.held.tol))
 }
 
 /// The least turn after which the stock stands between the jaws, in degrees, counterclockwise

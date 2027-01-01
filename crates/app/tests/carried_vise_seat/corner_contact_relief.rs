@@ -139,3 +139,20 @@ fn a_corner_at_the_end_of_the_jaws_is_an_edge() {
         }
     }
 }
+
+/// A round that is only just past its middle in the jaws is a round there too.
+#[test]
+fn a_round_whose_middle_is_near_the_end_of_the_jaws_is_no_edge() {
+    for deg in [0.0, 1.5, 43.1, 104.2, 133.4] {
+        let bar = regular(48, 44.0, deg);
+        for past in [1.0, 1.5, 2.1] {
+            for way in [1.0, -1.0] {
+                let mut j = from_mesh(&bar);
+                let x = way * (0.5 * jaw_width(&j) - past);
+                along(&mut j, x);
+                let all = seat_check::findings(&j.0);
+                assert!(all.is_empty(), "{deg} {past} {way}: {all:?}");
+            }
+        }
+    }
+}
