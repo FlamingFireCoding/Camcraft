@@ -67,7 +67,44 @@ tests are in `crates/ui/tests/`; they start the real app through
     selects each suite of that crate.
   - The wide plan runs before each merge to `main` (**Wide run**): one time
     for each train, on its head, and one time for each PR that merges
-    outside a train, on its final head.
+    outside a train, on its final head. The one exception is the class
+    SMALL (**Test class**).
+- **Test class** (maintainer's decision of 2027-01-01). Each job has one
+  class. It says which tests run before the merge.
+
+  | Class | The change | Before the merge |
+  |---|---|---|
+  | `SMALL` | look, text, icons, translations or docs; nothing that reaches a program or a check | the quick gate and the counted review. No **Wide run** |
+  | `NORMAL` | all other work | as now: the quick gate, the review, and the **Wide run** of the train or of the PR |
+  | `SAFETY` | the **Safety floor**, and each `P1` | as `NORMAL`, with the evidence of the safety floor level (**Review tier**) |
+
+  - **The coordinator sets it at the handout.** The order or the prompt to
+    the worker has the line `Tests: <class> - <reason>`, and the worker
+    copies it into the PR body. An agent that picks an issue itself sets
+    the class. A job with no line is `NORMAL`.
+  - **The class can only go up.** The worker, the reviewer and the merger
+    each raise it when the diff calls for it, and say so on the PR. Only
+    the coordinator sets it lower, before the counted review. A class never
+    lowers what the diff calls for (**The class follows the diff**).
+  - **`SMALL` is a closed list.** A PR is `SMALL` only when all these points
+    are true. The reviewer checks them on the exact head and writes one
+    row for them in its table. The merger reads the files again.
+    1. Each changed file is below `docs/` (not `docs/process/`), `site/`,
+       `crates/i18n/`, `crates/ui-kit/` or `crates/ui/`. A `Cargo.toml`, a
+       `build.rs` and a script are not on the list.
+    2. It is not a safety PR (**A safety PR is read from the diff**), not
+       breaking, not a process PR, and it has no `P1` issue.
+    3. It changes no value, default, unit or limit that the page reads or
+       sends to a command. It hides, removes or weakens no warning,
+       refusal or confirmation. In doubt, it is `NORMAL`.
+  - The quick gate prints each group that it leaves. The author names these
+    groups in the PR body, so that a red run on `main` has a first place to
+    look.
+  - **A red `main` from a `SMALL` PR.** The merger reverts the PR first. The
+    repair comes as a new PR of the class `NORMAL`.
+  - **The stop.** After two such reverts in seven days, no PR is `SMALL`
+    until the maintainer decides again. The coordinator counts them and
+    reports the second one to him.
 - **The light lane** (#2569, #6194). `cargo xtask gate light` runs the light
   twins of the heavy tests, in release. It is a tool: no review runs it, of
   each level, and it is not a condition for "ready" or for a merge of a PR to
