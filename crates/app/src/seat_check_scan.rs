@@ -84,9 +84,71 @@ pub(super) fn sum(pieces: &[Range]) -> f64 {
     pieces.iter().map(|r| r.1 - r.0).sum()
 }
 
+/// The depth where the stock begins at one place, between `lo`, where it does not stand,
+/// and `hi`; `None` when it does not stand at `hi`.
+fn begins(deep: &impl Fn(f64) -> bool, lo: f64, hi: f64) -> Option<f64> {
+    if !deep(hi) {
+        return None;
+    }
+    if deep(lo) {
+        return Some(lo);
+    }
+    let (mut no, mut yes) = (lo, hi);
+    for _ in 0..12 {
+        let mid = 0.5 * (no + yes);
+        if deep(mid) { yes = mid } else { no = mid }
+    }
+    Some(yes)
+}
+
+/// Is the contact `piece`, `film` deep, the line of a round side or the corner of a body
+/// that stands at an angle? Its width is then a number of the film and no length of a grip.
+/// `deep(u, d)`: is there stock at `u`, `d` mm behind the face of the steel?
+///
+/// The stock is followed from the contact to each side, as far as its surface goes on with
+/// no step. All is measured from its own outermost point, so a face that is read a part of
+/// a film too far in or out changes nothing. Two things make such a contact:
+/// - it draws back: at a tenth of a film it has less than most of the width that it has at
+///   a whole film. A flat face has the same width, with bevelled corners most of it;
+/// - a wide body comes to the steel there: a round of over 1.0 mm, or a corner of a right
+///   angle that is over 1.5 mm wide. A thin leg, also a round one, is a small rest.
+pub(super) fn draws_back(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> bool {
+    /// The step along the surface, mm.
+    const STEP: f64 = 0.01;
+    /// A surface that goes back by more than this in one step has a step there, mm.
+    const JUMP: f64 = 5.0 * STEP;
+    /// The wide body: over `.1` mm wide at most `.0` mm behind the outermost point.
+    const WIDE: [Range; 2] = [(0.45, 1.0), (1.0, 1.5)];
+    /// A flat with bevelled corners has more than this share of its width at once.
+    const MOST: f64 = 0.7;
+    if !has_length(piece) {
+        return false;
+    }
+    let places = (0..=32).map(|k| piece.0 + (piece.1 - piece.0) * (f64::from(k) + 0.5) / 33.0);
+    let first = places.filter_map(|u| Some((u, begins(&|d| deep(u, d), -JUMP, film)?))).min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some(first) = first else { return false };
+    let mut depths = vec![first.1];
+    for side in [-STEP, STEP] {
+        let (mut u, mut d) = first;
+        for _ in 0..200 {
+            u += side;
+            let Some(next) = begins(&|d| deep(u, d), d - JUMP, d + JUMP) else { break };
+            // Past the last depth that is asked for.
+            if next - first.1 > WIDE[1].0 {
+                break;
+            }
+            d = next;
+            depths.push(d);
+        }
+    }
+    let out = depths.iter().copied().fold(f64::INFINITY, f64::min);
+    let wide = |to: f64| depths.iter().filter(|d| **d - out <= to).count() as f64 * STEP;
+    wide(0.1 * TOL) < MOST * wide(TOL) && WIDE.iter().any(|w| wide(w.0) > w.1)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CELL, pieces, sum};
+    use super::{CELL, draws_back, pieces, sum};
     use crate::held_stock::Range;
 
     /// The material is `solid`, over the whole width.
@@ -120,5 +182,50 @@ mod tests {
         // Shorter than the film that each end keeps free: read, in its own ends.
         let hair = pieces((0.0, 1e-4), (0.0, 1.0), 1.0, |_, _| true);
         assert!((sum(&hair) - 1e-4).abs() < 1e-9, "{hair:?}");
+    }
+
+    /// The contact that the surface `back` (how far behind the steel it is at `u`) has in a
+    /// film of 0.02 mm, where the face is read `off` mm too far in.
+    fn line(back: impl Fn(f64) -> f64, off: f64) -> bool {
+        let deep = |u: f64, d: f64| back(u) <= d + off;
+        let on: Vec<f64> = (-3000..3000).map(|k| 0.001 * f64::from(k)).filter(|u| deep(*u, 0.01)).collect();
+        draws_back((on[0], on[on.len() - 1]), 0.02, &deep)
+    }
+
+    fn round(d: f64) -> impl Fn(f64) -> f64 {
+        move |u| if 2.0 * u.abs() > d { f64::INFINITY } else { 0.5 * d - (0.25 * d * d - u * u).sqrt() }
+    }
+
+    #[test]
+    fn a_round_and_a_corner_draw_back_wherever_the_face_is_read() {
+        for off in [-0.008, 0.0, 0.006, 0.012] {
+            for d in [1.2, 3.0, 6.0, 18.0, 19.05, 22.0, 40.0] {
+                assert!(line(round(d), off), "{d} {off}");
+            }
+            for deg in [2.0_f64, 5.0, 30.0, 45.0, 60.0, 88.0] {
+                let lean = deg.to_radians().tan();
+                assert!(line(|u| if u < 0.0 { -u * lean } else { u / lean }, off), "{deg} {off}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_flat_or_a_thin_leg_does_not_draw_back() {
+        for off in [-0.008, 0.0, 0.006, 0.012] {
+            for half in [0.0127, 0.15, 0.48] {
+                // Alone, with a wide body 0.03 and 0.3 mm behind it, and with bevelled corners.
+                for body in [f64::INFINITY, 0.03, 0.3] {
+                    assert!(!line(|u| if u.abs() <= half { 0.0 } else { body }, off), "{half} {body} {off}");
+                }
+                if half > 0.1 {
+                    assert!(!line(|u| (u.abs() - half).max(0.0), off), "{half} bevelled {off}");
+                }
+            }
+            for d in [0.3, 0.6, 0.9] {
+                assert!(!line(round(d), off), "{d} {off}");
+                let corner = d * std::f64::consts::FRAC_1_SQRT_2;
+                assert!(!line(|u| if u.abs() > corner { f64::INFINITY } else { u.abs() }, off), "square {d} {off}");
+            }
+        }
     }
 }

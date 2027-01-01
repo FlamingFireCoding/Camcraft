@@ -19,6 +19,8 @@ mod grip_edges;
 mod grip_material;
 #[path = "grip_probes.rs"]
 mod grip_probes;
+#[path = "grip_sources.rs"]
+mod grip_sources;
 #[path = "law.rs"]
 mod law;
 #[path = "once.rs"]

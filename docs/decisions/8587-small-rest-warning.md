@@ -30,19 +30,30 @@
   says it.
 - **A chuck** says its worst jaw. A jaw has what stands at it anywhere over its
   width, so a narrow keyway takes nothing from it.
-- **The line of a round side is no small grip.** The width that a film of it
-  has is a number of the film: an upright bar of 6 mm said `only 0.914 mm`. A
-  contact is such a line when it draws back from the steel over most of its
-  width, a round of 1.0 mm fits in the stock there, and no wide body stands
-  close behind it. A thin round leg (0.25, 0.6, 0.9 mm) and a flat with bevelled
-  corners are no such line and say their length. A
-  lying bar on a top says that it touches in a line (#8305), and not both
-  words; at a setup's own stock, where the line word is not said, the small
-  grip is.
-- **A block at an angle** that the jaws hold by its corners is no small rest
-  either. It has its own answer ("a jaw meets an edge of the stock and no flat
-  face"), and the seat check stays as it was for it. Only the corner of a wide
-  body counts: a straight wedge of a right angle or more, 1 mm deep.
+- **The line of a round side or of a corner is no small grip.** The width that a
+  film of it has is a number of the film: an upright bar of 6 mm said `only
+  0.914 mm`. The check says nothing about its length, as `main`. A block at an
+  angle has its own answer ("a jaw meets an edge of the stock and no flat
+  face"), and a lying bar on a top says that it touches in a line (#8305). An
+  own stock that stands on its edge on a top has no such word, so there the small
+  grip is said, as before.
+- **The jaws have one rule for a stock from each source** (review 6582149607 of #9489,
+  decision 8277093143). Two rules asked for a face that is known exactly. After
+  one facing cut the face of an 18 mm bar was read 0.012 mm too far in, and the
+  bar said `only 0.927 mm`. Now the surface is followed from the contact to each
+  side, and all is measured from its own outermost point
+  (`seat_check_scan.rs`, `draws_back`). A contact is such a line when two things
+  are true:
+  - at 0.002 mm behind that point it has less than 0.7 of the width that it has
+    at 0.02 mm. A flat has the same width, with bevelled corners most of it;
+  - the body there is wide: over 1.0 mm at 0.45 mm behind the point, or over 1.5
+    mm at 1.0 mm. A step in the surface ends it, so a wide body behind a narrow
+    leg does not count. A thin round or square leg (up to 0.9 mm) is a small
+    rest and says it.
+- **Scrap is no grip** (pre-read 8276218924 of #9489). The body of a stock in
+  pieces has each piece in it. Only the one with the part is held, so a jaw, a
+  top and a chuck read only that one (`Held::spans_at`). A vise and a block with
+  0.5 mm of the part, and the cut-free frame beside it, now say `only 0.500 mm`.
 - The small grip is said also where the user's word confirms a hang.
 - **It is one more word and takes no other word away** (pre-read of #9489,
   comment 8269104278). An own stock that is read to a grid cell (a model in two
@@ -82,7 +93,10 @@
   over: when nothing else is found, the warning says that the length is not
   known; beside a wider contact it is left out of the sum. The film law of the
   carried stock drops a sliver under one cell before this check sees it, and
-  the vise then holds the post ("holds nothing"). A block under such a sliver
+  the vise then holds the post ("holds nothing"). Not with a pair of parallels
+  that is longer than the jaws: the pair carries the part, the vise is a spare
+  one, and nothing is said (0.05 and 0.14 mm with a pair of 150 mm; `main` the
+  same; #9505). A block under such a sliver
   is not seen under the part at all, and nothing is said: this silence was
   there before, and it is a row of #9505.
 - **An open model stock** (a facet is missing) has no inside. Its surface at
@@ -92,6 +106,13 @@
   stock"). A real jaw can hold at the two shoulders.
 - **A steel plate thinner than 1.0 mm on its edge** says its own thickness.
   That is all that the stock stands on. Kept.
+- **A bevelled leg or a thin round leg** says the width that it has 0.02 mm
+  deep, up to 0.27 mm more than the flat that touches.
+- **A chuck reads its jaws 0.21 mm deep** (a grip of 38 mm), to find the flats of
+  a round model. A shank that is thinner than its collar by less than that
+  counts as held, and a short one adds to the number. In #9505.
+- **A large mesh with no even rows** takes long: about 200,000 facets took 259 s
+  in place of 49 s in a debug build. The answer is right. In #9505.
 - A contact on a top is read once along and once across. A tube corner or a
   bar at 45 degrees over the whole foot reads as wide. The height of the stock
   in the jaws, plain soft jaws and the blocks of a mod vise have no such
@@ -106,6 +127,8 @@
 - `Level::Hold`: the issue asks for a warning, and a hold would change the post
   of setups that run today.
 - The rule that each chord is silent: it silenced a thin round leg too.
+- To measure the length of a contact on a round side or at a corner of a cut
+  stock. A finer reading is in #9505.
 
 **Cost to change later.** Small. The limit, the texts and the rules are in
 `crates/app/src/seat_check_grip.rs`, with one call for each kind of holder.

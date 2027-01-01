@@ -10,8 +10,11 @@
 //!   that an operation cut has no such list: there a lattice looks ([`scan`]).
 //! - **No contact passes in silence.** Steel that touches, and no length found: the
 //!   warning says that the length is not known.
-//! - **A round side is no small grip.** It touches in a line, and the width that a film
-//!   of it has is a number of the film.
+//! - **A round side or a corner is no small grip.** It touches in a line, and the width
+//!   that a film of it has is a number of the film ([`scan::draws_back`]). The rule
+//!   asks for no face that is known exactly, so it is the same for a stock that is cut.
+//! - **Scrap that is cut free is no grip.** Only the held piece is read
+//!   ([`crate::held_stock::Held::spans_at`]).
 //!
 //! Provenance: our own design over `held_stock`, with the fixture figures of
 //! `accessory::chuck` and `vise_grip`.
@@ -35,7 +38,7 @@ pub(crate) const GRIP_SMALL: &str = "fixture_grip_small";
 /// What steel that touches the stock has of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Grip {
-    /// More than [`SMALL_GRIP`], or the line of a round side.
+    /// More than [`SMALL_GRIP`], or the line of a round side or of a corner.
     Held,
     /// This length, mm.
     Small(f64),
@@ -92,7 +95,7 @@ impl Contact<'_> {
         let on = |&(lo, hi): &Range| {
             self.top.is_none_or(|top| lo <= top + self.s.held.tol) && hi.min(self.band.1) - lo.max(self.band.0) > TOL
         };
-        self.s.held.body().continuous_spans_at(x, y).is_ok_and(|spans| spans.iter().any(on))
+        self.s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(on))
     }
 
     /// The pieces of the contact along number `of` of the foot (0 along, 1 across),
@@ -130,9 +133,15 @@ impl Contact<'_> {
     /// behind the face of the steel?
     fn grip(&self, pieces: &[Range], deep: impl Fn(f64, f64) -> bool) -> Grip {
         let left = scan::sum(pieces);
-        if left > ENOUGH || pieces.iter().any(|p| is_round(*p, &deep)) {
+        if left > ENOUGH {
+            return Grip::Held;
+        }
+        let edges = self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z]).is_some();
+        // A stock that stands on its edge on a top has no other word, where its edges are known.
+        let line = |p: &Range| if edges && self.top.is_some() { is_round(*p, &deep) } else { scan::draws_back(*p, self.s.held.tol, &deep) };
+        if pieces.iter().any(line) {
             Grip::Held
-        } else if left > 0.0 && (self.s.held.exact() || self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z]).is_none()) {
+        } else if left > 0.0 && (self.s.held.exact() || !edges) {
             Grip::Small(left)
         } else {
             Grip::Unread
@@ -176,26 +185,6 @@ fn is_round(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> bool {
     !flat && fits && !shoulder
 }
 
-/// Is the contact `piece`, `film` deep, the corner of a wide body that stands at an angle:
-/// a straight wedge from one point on, as blunt as a right angle or more? What a film of
-/// it has is a number of the film too. The tip of a narrow leg ends sooner.
-fn is_corner(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> bool {
-    let wide = piece.1 - piece.0;
-    let places = (0..128).map(|k| piece.0 + wide * (f64::from(k) + 0.5) / 128.0);
-    let near = 0.03 * film;
-    let tip: Vec<f64> = places.filter(|&u| deep(u, near)).collect();
-    let (Some(first), Some(last)) = (tip.first(), tip.last()) else { return false };
-    // Each side has its lean, from its places at the two depths.
-    let (left, right) = ((first - piece.0) / (film - near), (piece.1 - last) / (film - near));
-    let at = first + left * near;
-    let straight = |d: f64| {
-        let room = |lean: f64| (0.1 * lean + 0.15) * d;
-        [at - left * d + room(left), at + right * d - room(right)].iter().all(|&u| deep(u, d))
-            && ![at - left * d - room(left), at + right * d + room(right)].iter().any(|&u| deep(u, d))
-    };
-    left + right > 1.9 && [0.25, 0.5, 1.0].into_iter().all(straight)
-}
-
 /// What two jaws have of the stock at the heights `z`, over the width `wide` of `plan`.
 /// `on`: the faces of the stock there, which the jaws touch. Each jaw is read at its own
 /// face: a wide body between the jaws, or at the other one, holds nothing at this one.
@@ -204,9 +193,8 @@ pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range) 
     let jaw = |face: f64, into: f64| {
         let far = face + into * film;
         let c = Contact { s, plan, foot: (wide, (face.min(far), face.max(far))), z: (z.0 + TOL, z.1 - TOL), band: z, top: None };
-        let (pieces, deep) = (c.pieces(0), |u: f64, d: f64| c.stands(u, face + into * d));
         // A block that stands at an angle: `vise_grip::on_faces` answers for it.
-        if pieces.iter().any(|p| is_corner(*p, film, &deep)) { Grip::Held } else { c.grip(&pieces, deep) }
+        c.grip(&c.pieces(0), |u, d| c.stands(u, face + into * d))
     };
     Grip::worst([jaw(on.0, 1.0), jaw(on.1, -1.0)].into_iter())
 }
@@ -224,7 +212,7 @@ pub(super) fn of_feet(s: &Scene, plan: &Plan, z: f64, feet: &[Foot]) -> Grip {
             (0..=16).any(|k| {
                 let v = over.0 + (over.1 - over.0) * (f64::from(k) + 0.5) / 17.0;
                 let (x, y) = if of == 0 { plan.world(u, v) } else { plan.world(v, u) };
-                s.held.body().continuous_spans_at(x, y).is_ok_and(|spans| spans.iter().any(|p| p.0 <= z + d && z + d <= p.1))
+                s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(|p| p.0 <= z + d && z + d <= p.1))
             })
         };
         // A foot that is itself narrow says its own width: that is all the stock stands on.
@@ -278,7 +266,7 @@ pub(super) fn of_chuck(s: &Scene, a: &Accessory, at: &Location, low: f64) -> Gri
         for &u in &us {
             for &v in &vs {
                 let (x, y) = plan.world(u, v);
-                let Ok(spans) = s.held.body().continuous_spans_at(x, y) else { continue };
+                let Ok(spans) = s.held.spans_at(x, y) else { continue };
                 pieces.extend(spans.iter().map(|p| (p.0.max(window.0), p.1.min(window.1))).filter(|p| p.1 > p.0));
                 pieces = joined(pieces);
                 if scan::sum(&pieces) > ENOUGH {

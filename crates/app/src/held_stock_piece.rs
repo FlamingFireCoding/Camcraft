@@ -36,20 +36,41 @@ impl Held {
     /// Is the point in the material of the held piece? `false` when that cannot be
     /// read, or when `reads`, the exact reads that are left, are spent.
     pub(crate) fn stands_at(&self, p: Point3, reads: &mut usize) -> bool {
-        let d = &self.kept.body.dex;
-        let Some(k) = d.col(Point2::new(p.x, p.y)) else { return false };
-        // The columns round the point say which piece, and spare the exact read.
-        let (ix, iy) = (k % d.nx, k / d.nx);
-        let round = (iy.saturating_sub(1)..=(iy + 1).min(d.ny.saturating_sub(1)))
-            .flat_map(|y| (ix.saturating_sub(1)..=(ix + 1).min(d.nx.saturating_sub(1))).map(move |x| x + y * d.nx));
-        let held: Vec<Range> = round.filter_map(|k| self.kept.columns.get(k)).flatten().copied().collect();
+        let held = self.columns_round(p.x, p.y);
         if held.is_empty() || *reads == 0 {
             return false;
         }
         *reads -= 1;
         let Ok(spans) = self.kept.body.continuous_spans_at(p.x, p.y) else { return false };
-        spans.iter().any(|s| s.1 - s.0 > TOL && s.0 <= p.z && p.z <= s.1 && held.iter().any(|h| h.1.min(s.1) - h.0.max(s.0) > TOL))
+        spans.iter().any(|s| s.1 - s.0 > TOL && s.0 <= p.z && p.z <= s.1 && of_one(&held, s))
     }
+
+    /// The material of the held piece on the line at `x`, `y`, read exactly. A piece that is
+    /// cut free from it is in the body too, and it is not held.
+    pub(crate) fn spans_at(&self, x: f64, y: f64) -> Result<Spans, String> {
+        let mut spans = self.kept.body.continuous_spans_at(x, y)?;
+        if self.kept.pieces > 1 {
+            let held = self.columns_round(x, y);
+            spans.retain(|s| of_one(&held, s));
+        }
+        Ok(spans)
+    }
+
+    /// The material of the held piece in the columns round a point: they say which piece
+    /// stands there.
+    fn columns_round(&self, x: f64, y: f64) -> Vec<Range> {
+        let d = &self.kept.body.dex;
+        let Some(k) = d.col(Point2::new(x, y)) else { return Vec::new() };
+        let (ix, iy) = (k % d.nx, k / d.nx);
+        let round = (iy.saturating_sub(1)..=(iy + 1).min(d.ny.saturating_sub(1)))
+            .flat_map(|y| (ix.saturating_sub(1)..=(ix + 1).min(d.nx.saturating_sub(1))).map(move |x| x + y * d.nx));
+        round.filter_map(|k| self.kept.columns.get(k)).flatten().copied().collect()
+    }
+}
+
+/// Is the span `s` of the piece whose columns near it are `held`?
+fn of_one(held: &[Range], s: &Range) -> bool {
+    held.iter().any(|h| h.1.min(s.1) - h.0.max(s.0) > TOL)
 }
 
 /// A piece with less material than this is a crumb, mm3: it is not counted.
