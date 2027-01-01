@@ -124,7 +124,7 @@ pub(super) fn itself(world: &World, name: &str) -> Option<Ahead> {
 fn read_each(world: &World, ops: &[(String, flecs_ecs::prelude::Entity)], name: &str, with_moves: bool, include_off: bool, keep: impl Fn(&Option<String>) -> bool) -> Vec<Ahead> {
     // #9101: a member of a pattern folder with copy 1 off is posted at the
     // other copies only. Its cached moves are at copy 1, so they prove no air.
-    let reader = Some(name).filter(|_| !super::alone::off_is_off());
+    let reader = (!super::alone::off_is_off()).then_some(name);
     let off = if include_off { std::collections::HashSet::new() } else { crate::pattern_folder::off_their_place(world, reader) };
     let mut out = Vec::with_capacity(ops.len());
     for (n, e) in ops {
