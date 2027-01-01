@@ -30,6 +30,8 @@
 
 Each job that main held and that posts now is at leave 0, was held for "cuts past the finish surface" and has a clean verify. No job of the MCP sets keeps that finding at this change. In two of the jobs that stay held, main had that finding and a crossing; the crossing remains, with its move numbers one higher.
 
+One job is different: Waterline, helix entry, engagement limit 0.8, leave 0. There main holds the post for 20 arcs past the finish surface. This change posts those arcs as lines, and `verify` then finds 3 crossings that main does not report. The job stays held on both, and only its reason changes.
+
 **Considered and dropped:**
 
 - The hold before the crossing law (an earlier form of this fix): two jobs that main posts clean posted another program. An arc that crosses another one, and that the crossing law gives up together with it, was held first; then its neighbour crossed nothing and stayed an arc.
