@@ -36,6 +36,8 @@ const TABLE: &[&str] = &[
     "return [JSON.parse('{\"a\":1,\"b\":2}', function (k, v) { return k === 'a' ? undefined : v; }), log];",
     "return JSON.parse('[1,2]', function (k, v) { return k === '0' ? undefined : v; });",
     "return JSON.parse('1', function () { return this['']; });",
+    "return JSON.parse('{\\"a\\":1,\\"b\\":2}', function (k, v) { if (k === 'a') { Object.defineProperty(this, 'a', {configurable: false}); return undefined; } return v; });",
+    "return JSON.parse('[1,2]', function (k, v) { if (k === '0') { Object.defineProperty(this, '0', {configurable: false}); return undefined; } return v; });",
     "return JSON.parse('{', function (k, v) { return v; });",
     "return JSON.parse('2', 5);",
 ];

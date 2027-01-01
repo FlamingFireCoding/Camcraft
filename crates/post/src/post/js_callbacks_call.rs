@@ -21,6 +21,8 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
   var _Object = Object, _String = String, _TypeError = TypeError, _RangeError = RangeError;
   var _isArray = Array.isArray, _floor = Math.floor, _keys = Object.keys;
   var _defineProperty = Object.defineProperty, _define = Reflect.defineProperty;
+  // Not `delete`: in strict code it throws where the native parse goes on.
+  var _delete = Reflect.deleteProperty;
   var _mapEntries = _call.bind(Map.prototype.entries);
   var _mapNext = _call.bind(Object.getPrototypeOf(new Map().entries()).next);
   var _setValues = _call.bind(Set.prototype.values);
@@ -87,7 +89,7 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
       for (var i = 0; i < len; i++) {
         var name = names === null ? _String(i) : names[i];
         var next = revive(val, name, reviver);
-        if (next === undefined) delete val[name];
+        if (next === undefined) _delete(val, name);
         else _define(val, name, { value: next, writable: true, enumerable: true, configurable: true });
       }
     }
