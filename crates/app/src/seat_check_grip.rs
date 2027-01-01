@@ -39,6 +39,9 @@ const ENOUGH: f64 = SMALL_GRIP + 1e-6;
 /// A contact is read to this length in the film, mm: a bevel or a rounded corner
 /// adds to what the film has, and the flat at the face can still be a small one.
 const SEEN: f64 = 2.0;
+/// So far behind the outermost stock a jaw of a chuck still touches it, mm: the flats of a
+/// model stand that far apart, and a shank that is thinner than its collar by more does not.
+const TOUCH: f64 = 0.025;
 /// The kind of a grip too small to hold the part.
 pub(crate) const GRIP_SMALL: &str = "fixture_grip_small";
 
@@ -150,7 +153,8 @@ impl Contact<'_> {
         let mut left = 0.0;
         for &p in pieces {
             match scan::length(p, self.s.held.tol, edge, &deep) {
-                Some(length) => left += length,
+                // On a top the depth is the height, and the contact has its own width.
+                Some(length) => left += if self.top.is_some() { p.1 - p.0 } else { length },
                 None => return Grip::Held,
             }
         }
@@ -180,7 +184,8 @@ fn joined(mut pieces: Vec<Range>) -> Vec<Range> {
 /// What two jaws have of the stock at the heights `z`, over the width `wide` of `plan`.
 /// `on`: the faces of the stock there, which the jaws touch. Each jaw is read at its own
 /// face: a wide body between the jaws, or at the other one, holds nothing at this one.
-pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range) -> Grip {
+/// `tall`: the height of the stock in the jaws is judged too.
+pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range, tall: bool) -> Grip {
     let film = s.held.tol;
     let jaw = |face: f64, into: f64| {
         let far = face + into * film;
@@ -189,7 +194,7 @@ pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range) 
         c.grip(&c.pieces(0), |u, d| c.stands(u, face + into * d))
     };
     let along = Grip::worst([jaw(on.0, 1.0), jaw(on.1, -1.0)].into_iter());
-    Grip::worst([along, region::of_height(s, plan, z, wide, on)].into_iter())
+    if tall { Grip::worst([along, region::of_height(s, plan, z, wide, on)].into_iter()) } else { along }
 }
 
 /// What a top at the height `z`, with the feet `feet`, has of the stock: the best of its
@@ -267,41 +272,45 @@ pub(super) fn of_chuck(s: &Scene, a: &Accessory, at: &Location, low: f64) -> Gri
             })
         };
         let outward = if a.grip() == Some(chuck::Grip::Inside) { -1.0 } else { 1.0 };
-        let vs = at_the_face(vs, foot.1, outward, &stands);
-        let mut pieces: Vec<Range> = Vec::new();
-        for &u in &us {
-            for &v in &vs {
-                let (x, y) = plan.world(u, v);
-                let Ok(spans) = s.held.spans_at(x, y) else { continue };
-                pieces.extend(spans.iter().map(|p| (p.0.max(window.0), p.1.min(window.1))).filter(|p| p.1 > p.0));
-                pieces = joined(pieces);
-                if scan::sum(&pieces) > ENOUGH {
-                    return Some(Grip::Held);
+        let Some(face) = face_of(vs, foot.1, outward, &stands) else { return Some(Grip::Unread) };
+        // The length along the axis within `depth` of the face, until it is over `SEEN`.
+        let length = |depth: f64| {
+            let mut pieces: Vec<Range> = Vec::new();
+            for v in [face - outward * 1e-6, face - outward * depth] {
+                for &u in &us {
+                    let (x, y) = plan.world(u, v);
+                    let Ok(spans) = s.held.spans_at(x, y) else { continue };
+                    pieces.extend(spans.iter().map(|p| (p.0.max(window.0), p.1.min(window.1))).filter(|p| p.1 > p.0));
+                    pieces = joined(pieces);
+                    if scan::sum(&pieces) > SEEN {
+                        return SEEN;
+                    }
                 }
             }
-        }
-        Some(if pieces.is_empty() { Grip::Unread } else { Grip::Small(scan::sum(&pieces)) })
+            scan::sum(&pieces)
+        };
+        let (all, half) = (length(TOUCH), length(0.5 * TOUCH));
+        // The slope of an end adds as much to the second half as to the first: take it off.
+        let left = if all - half < 0.1 { 2.0 * half - all } else { all };
+        Some(if left > ENOUGH { Grip::Held } else if left > 0.0 { Grip::Small(left) } else { Grip::Unread })
     };
     Grip::worst((0..jaws).map(|k| jaw(k).unwrap_or(Grip::Unread)))
 }
 
-/// The places over `strip` at the face of a jaw: the outermost place of `vs` that the
-/// stock stands at, taken on to where it ends toward `outward`, and [`FACE`] back of it.
-fn at_the_face(mut vs: Vec<f64>, strip: Range, outward: f64, stands: &impl Fn(f64) -> bool) -> Vec<f64> {
-    /// So far behind the outermost stock a jaw still touches it, mm.
-    const FACE: f64 = 0.002;
+/// The face of a jaw over `strip`: the outermost place of `vs` that the stock stands at,
+/// taken on to where it ends toward `outward`.
+fn face_of(mut vs: Vec<f64>, strip: Range, outward: f64, stands: &impl Fn(f64) -> bool) -> Option<f64> {
     vs.sort_by(|a, b| (b * outward).total_cmp(&(a * outward)));
-    let Some(at) = vs.iter().position(|&v| stands(v)) else { return Vec::new() };
-    let Some(&found) = vs.get(at) else { return Vec::new() };
-    let mut out = if at == 0 { if outward > 0.0 { strip.1 } else { strip.0 } } else { vs.get(at - 1).copied().unwrap_or(found) };
+    let at = vs.iter().position(|&v| stands(v))?;
+    let found = *vs.get(at)?;
+    let mut out = if at == 0 { if outward > 0.0 { strip.1 } else { strip.0 } } else { *vs.get(at - 1)? };
     let mut end = found;
     if stands(out) {
-        end = out;
-    } else {
-        for _ in 0..30 {
-            let mid = 0.5 * (end + out);
-            if stands(mid) { end = mid } else { out = mid }
-        }
+        return Some(out);
     }
-    vec![end - outward * 1e-6, end - outward * FACE]
+    for _ in 0..30 {
+        let mid = 0.5 * (end + out);
+        if stands(mid) { end = mid } else { out = mid }
+    }
+    Some(end)
 }

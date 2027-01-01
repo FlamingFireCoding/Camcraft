@@ -174,23 +174,19 @@ pub(super) fn length(piece: Range, film: f64, edge: bool, deep: &impl Fn(f64, f6
     if round && is_line(&line, deep) { None } else { Some(piece.1 - piece.0) }
 }
 
-/// Does the surface `line` draw back from the steel, with a wide body behind it?
+/// Does the surface `line`, that begins at a point, go back to a wide body?
 ///
-/// - it draws back: at a tenth of a film it has less than most of the width that it has at
-///   a whole film;
 /// - a wide body comes to the steel there: its side is over 1.0 mm wide 0.45 mm behind the
 ///   outermost point, or over 1.5 mm at 1.0 mm, or over 1.0 mm at 2.0 mm (an edge of 30
 ///   degrees and more), with no step on the way;
-/// - and that body is thick: it holds a round of 0.9 mm. A thin rib that stands at an angle
+/// - and that body is thick: it holds a round of 1.0 mm. A thin rib that stands at an angle
 ///   has a side that is as wide, and holds none.
 fn is_line(line: &[Range], deep: &impl Fn(f64, f64) -> bool) -> bool {
     /// The wide body: over `.1` mm wide at most `.0` mm behind the outermost point.
     const WIDE: [Range; 3] = [(0.45, 1.0), (1.0, 1.5), (DEEPEST, 1.0)];
-    /// A flat with bevelled corners has more than this share of its width at once.
-    const MOST: f64 = 0.7;
     let first = outermost(line);
     let wide = |to: f64| line.iter().filter(|p| p.1 - first.1 <= to).count() as f64 * STEP;
-    wide(0.1 * TOL) < MOST * wide(TOL) && WIDE.iter().any(|w| wide(w.0) > w.1) && thick(first, deep)
+    WIDE.iter().any(|w| wide(w.0) > w.1) && thick(first, deep)
 }
 
 /// The outermost point of the surface `line`.
@@ -198,9 +194,10 @@ fn outermost(line: &[Range]) -> Range {
     line.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0.0, 0.0))
 }
 
-/// Does the stock behind the point `at` hold a round of 0.9 mm, at most 2 mm behind it?
+/// Does the stock behind the point `at` hold a round of 1.0 mm, that begins at most 2 mm
+/// behind it?
 fn thick(at: Range, deep: &impl Fn(f64, f64) -> bool) -> bool {
-    const R: f64 = 0.45;
+    const R: f64 = 0.499;
     let solid = |u: f64, d: f64| {
         let ring = |r: f64, n: u32| (0..n).all(|k| {
             let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / f64::from(n)).sin_cos();
@@ -208,7 +205,7 @@ fn thick(at: Range, deep: &impl Fn(f64, f64) -> bool) -> bool {
         });
         deep(u, d) && ring(R, 16) && ring(0.5 * R, 8)
     };
-    (0..=16).any(|j| {
+    (0..=20).any(|j| {
         let d = at.1 + R + 0.1 * f64::from(j);
         (0..=20).any(|k| solid(at.0 + 0.2 * f64::from(k), d) || (k > 0 && solid(at.0 - 0.2 * f64::from(k), d)))
     })

@@ -69,10 +69,10 @@ const GRID: f64 = 0.2;
 /// At most so many places; a larger contact is not looked over.
 const PLACES: f64 = 250_000.0;
 /// A round of this radius, mm, in the contact: it is wide.
-const WIDE: f64 = 0.45;
+const WIDE: f64 = 0.499;
 
-/// A contact on a top whose shadows are wide: a warning when no round of 0.9 mm
-/// fits in it, with the thickness of its thickest place across its sides.
+/// A contact on a top whose shadows are wide: a warning when no round of 1.0 mm
+/// fits in it, with its thickness across its sides.
 pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
     let [along, over] = ranges;
     if !ranges.into_iter().all(scan::has_length) || (along.1 - along.0) * (over.1 - over.0) > PLACES * GRID * GRID {
@@ -126,9 +126,11 @@ pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     };
+    // The middle one of all: a corner of two walls is thicker than the walls.
     let step = solid.len().div_ceil(2000).max(1);
-    let thickest = solid.iter().step_by(step).filter_map(|&p| Some((p, across(p)?))).max_by(|a, b| a.1.0.total_cmp(&b.1.0));
-    let Some((at, (thick, dir))) = thickest.filter(|t| t.1.0 <= ENOUGH) else { return Grip::Held };
+    let mut all: Vec<(Range, (f64, Range))> = solid.iter().step_by(step).filter_map(|&p| Some((p, across(p)?))).collect();
+    all.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
+    let Some(&(at, (thick, dir))) = all.get(all.len() / 2).filter(|t| t.1.0 <= ENOUGH) else { return Grip::Held };
     // Read that way as a length of its own: the line of a round side is none.
     let (from, to) = (c.plan.world(at.0, at.1), c.plan.world(at.0 + dir.0, at.1 + dir.1));
     let Some(plan) = Plan::through(from, to) else { return Grip::Held };

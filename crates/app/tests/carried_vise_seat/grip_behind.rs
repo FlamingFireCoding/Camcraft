@@ -5,7 +5,7 @@
 
 use super::super::own_stock::{Job, VISE, own};
 use super::grip_material::mesh_from;
-use super::grip_needless::of_outline;
+use super::grip_face::extruded;
 use super::*;
 
 /// The front jaw of the vise is at this Y.
@@ -44,15 +44,10 @@ fn rib(thick: f64, deg: f64) -> Job {
         (long * cos - thick * sin, FRONT + long * sin + thick * cos),
         (-thick * sin, FRONT + thick * cos),
     ];
-    let mid = FRONT + 0.5 * (long * sin + thick * cos);
     let x = long * cos;
-    let leg = cube(Point3::new(x - 3.0, FRONT + long * sin - 0.3, 0.0), Point3::new(x, 21.0, 29.0));
     let moved: Vec<(f64, f64)> = ring.iter().map(|q| (q.0 - 0.5 * x, q.1)).collect();
-    let leg = Mesh::from_facets(leg.facets.iter().map(|t| {
-        let to = |q: Point3| Point3::new(q.x - 0.5 * x, q.y, q.z);
-        Triangle::new(to(t.a), to(t.b), to(t.c))
-    }).collect::<Vec<_>>());
-    with_bar(vec![of_outline(&moved, mid), leg])
+    let leg = cube(Point3::new(0.5 * x - 3.0, FRONT + long * sin - 0.3, 0.0), Point3::new(0.5 * x, 21.0, 29.0));
+    with_bar(vec![extruded(&moved), leg])
 }
 
 #[test]
@@ -62,21 +57,17 @@ fn a_thin_rib_at_an_angle_says_its_width() {
     }
 }
 
-/// A body whose front is `front` (x and the distance from the jaw), closed far back.
-fn nose(front: &[(f64, f64)]) -> Job {
-    let mut ring: Vec<(f64, f64)> = front.iter().map(|q| (q.0, FRONT + q.1)).collect();
-    let (first, last) = (ring[0], ring[ring.len() - 1]);
-    ring.insert(0, (first.0, 21.0));
-    ring.push((last.0, 21.0));
-    with_bar(vec![of_outline(&ring, 0.0)])
+/// A wide body whose front is `back` mm behind the jaw.
+fn body(back: f64) -> Mesh {
+    cube(Point3::new(-15.0, FRONT + back, 0.0), Point3::new(15.0, 21.0, 29.0))
 }
 
 #[test]
 fn a_low_rib_says_its_width() {
     for (wide, tall, deg) in [(0.3_f64, 0.03_f64, 3.0_f64), (0.5, 0.04, 3.0), (0.8, 0.045, 2.0)] {
         let slope = wide * deg.to_radians().tan();
-        let j = nose(&[(-15.0, tall), (-0.5 * wide, tall), (-0.5 * wide, 0.0), (0.5 * wide, slope), (0.5 * wide, tall), (15.0, tall)]);
-        small(&j, &format!("{wide} x {tall} at {deg}"));
+        let tip = [(-0.5 * wide, FRONT), (0.5 * wide, FRONT + slope), (0.5 * wide, FRONT + tall + 0.1), (-0.5 * wide, FRONT + tall + 0.1)];
+        small(&with_bar(vec![extruded(&tip), body(tall)]), &format!("{wide} x {tall} at {deg}"));
     }
 }
 
@@ -85,6 +76,7 @@ fn an_edge_and_a_corner_of_a_body_are_silent() {
     // A wedge of 35, 60 and 90 degrees, its edge at the jaw.
     for half in [17.5_f64, 30.0, 45.0] {
         let x = 6.0 * half.to_radians().tan();
-        silent(&nose(&[(-x, 6.0), (0.0, 0.0), (x, 6.0)]), &format!("a wedge of {half} each side"));
+        let wedge = [(0.0, FRONT), (x, FRONT + 6.0), (-x, FRONT + 6.0)];
+        silent(&with_bar(vec![extruded(&wedge), body(5.9)]), &format!("a wedge of {half} each side"));
     }
 }

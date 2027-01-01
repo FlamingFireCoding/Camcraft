@@ -233,10 +233,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if up.abs() <= tol && touches(side, tol) && loose.is_empty() && in_jaw.is_empty() {
         let lip = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0);
         // The flanks slope away from a lip: that can be its grip, or a floor.
-        let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
+        let thin_floor = on_an_edge(s, &plan, (to, to + reach), wide, on);
+        let thin = thin_floor.as_ref().map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what.clone() });
         let mut found: Vec<Finding> = thin.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
         // #8587: how much of the stock is still between the jaws.
-        found.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (to, to + reach), wide, on), "between its jaws"));
+        found.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (to, to + reach), wide, on, !lip && thin_floor.is_none()), "between its jaws"));
         return seen(found, false);
     }
 
@@ -311,7 +312,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let quiet = said.is_none();
     let mut out: Vec<Finding> = said.into_iter().collect();
     if let Some(now) = now.filter(|n| quiet && touches(gaps(jaws, *n), tol)) {
-        out.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (floor, floor + reach), wide, now), "between its jaws"));
+        out.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (floor, floor + reach), wide, now, !matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0)), "between its jaws"));
     }
     seen(out, false)
 }

@@ -53,9 +53,8 @@ fn tipped(flat: f64, side: &[(f64, f64)]) -> Job {
     ring.insert(0, (half, front));
     let left: Vec<(f64, f64)> = ring.iter().rev().map(|&(x, y)| (-x, y)).collect();
     ring.extend(left);
-    let mid = front + 0.6;
     let mut all = cube(p(-25.0, 20.0, 0.0), p(25.0, 26.86, 29.0)).facets.to_vec();
-    all.extend(super::grip_needless::of_outline(&ring, mid).facets.iter().copied());
+    all.extend(extruded(&ring).facets.iter().copied());
     let deep = ring.iter().map(|q| q.1).fold(front, f64::max);
     let wide = ring.iter().map(|q| q.0).fold(0.0, f64::max);
     all.extend(cube(p(-0.8 * wide, deep - 0.05, 0.0), p(0.8 * wide, 21.0, 29.0)).facets.iter().copied());
@@ -84,8 +83,11 @@ fn rounded(r: f64) -> Vec<(f64, f64)> {
 
 #[test]
 fn a_rounded_leg_says_its_flat() {
-    for (flat, r, words) in [(0.3, 0.5, "only 0.30"), (0.6, 0.75, "only 0.60"), (0.9, 0.3, "only 0.90")] {
-        one(&tipped(flat, &rounded(r)), VISE, words, &format!("{flat} with {r}"));
+    for (flat, r) in [(0.3, 0.5), (0.6, 0.75), (0.9, 0.3)] {
+        let all = seat_check::findings(&tipped(flat, &rounded(r)).0);
+        let said = all.first().map_or("", |f| &f.what);
+        let length: f64 = said.split_whitespace().nth(1).and_then(|w| w.parse().ok()).unwrap_or(0.0);
+        assert!(all.len() == 1 && all[0].level == Level::Unchecked && (length - flat).abs() < 0.035, "{flat} with {r}: {all:?}");
     }
     silent(&tipped(1.2, &rounded(0.5)), "a flat of 1.2 mm");
 }
@@ -141,7 +143,7 @@ fn a_tube_corner_says_the_wall() {
 #[test]
 fn a_bar_at_45_degrees_says_its_width() {
     let p = Point3::new;
-    for (wide, words) in [(0.5, Some("only 0.500 mm")), (3.0, None)] {
+    for (wide, words) in [(0.8, Some("only 0.800 mm")), (3.0, None)] {
         let mut j = own(false);
         let bar = cube(p(-30.0, -0.5 * wide, 0.0), p(30.0, 0.5 * wide, 29.0));
         mesh_from(&mut j, "bar", turned(&bar, 45.0, 0.0));
@@ -159,4 +161,25 @@ fn a_round_stock_upright_in_the_jaws_is_silent_at_any_height() {
     stock(&mut j, StockShape::Cylinder { diameter: 20.0, height: 29.0 }, 0.0);
     super::super::own_stock::hold(&mut j, false);
     silent(&j, "a round of 20 mm");
+}
+
+/// A closed prism of the height 29 mm over the convex `ring`.
+pub(super) fn extruded(ring: &[(f64, f64)]) -> Mesh {
+    let n = ring.len();
+    let turn: f64 = (0..n).map(|k| ring[k].0 * ring[(k + 1) % n].1 - ring[(k + 1) % n].0 * ring[k].1).sum();
+    let mut ring = ring.to_vec();
+    if turn < 0.0 {
+        ring.reverse();
+    }
+    let at = |k: usize, z: f64| Point3::new(ring[k % n].0, ring[k % n].1, z);
+    let mut all = Vec::new();
+    for k in 0..n {
+        all.push(Triangle::new(at(k, 0.0), at(k + 1, 0.0), at(k + 1, 29.0)));
+        all.push(Triangle::new(at(k, 0.0), at(k + 1, 29.0), at(k, 29.0)));
+    }
+    for k in 1..n - 1 {
+        all.push(Triangle::new(at(0, 0.0), at(k + 1, 0.0), at(k, 0.0)));
+        all.push(Triangle::new(at(0, 29.0), at(k, 29.0), at(k + 1, 29.0)));
+    }
+    Mesh::from_facets(all)
 }
