@@ -102,6 +102,12 @@ Builds on #8119 (Rotary Flow takes a flat end mill and a bull nose) and
    outermost rim. Further in, no job is over. The air skip has no part in
    it: with every skip off, the 8 jobs tried give the same numbers. The
    ball of the same diameter is never over in these jobs.
+   The program says it in a note, only where it can happen: a stepdown
+   of several levels over a flat face. The path is not changed: to pose
+   every level as the last one is a larger change, with a new proof of
+   each level. **The hold at the post (`RestUnjudged`) for a flat or a
+   bull nose does not go away before somebody has judged this foil
+   again.**
 
 **Evidence.**
 

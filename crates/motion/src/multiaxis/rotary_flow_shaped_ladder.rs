@@ -110,6 +110,7 @@ pub fn rotary_flow_shaped_levels(
     let lift = rim_lift(cut, basis.flats.is_some());
     let mut lv = super::rotary_flow_ladder::levels_raised(chains, facets, stock, ax, &q, c, l, prior, lift)?;
     lv.notes.extend(lift_note(lift));
+    lv.notes.extend(foil_note(&lv, basis.flats.is_some()));
     let law = |w: Point3| tool_axis(ax, &basis, w);
     for (floor, path) in &mut lv.cut {
         *path = match *floor {
@@ -122,6 +123,22 @@ pub fn rotary_flow_shaped_levels(
         };
     }
     Ok(lv)
+}
+
+/// Said where the last level stands off the radial over a flat face
+/// (`flats`) and a level above it on the radial: at the ends of the band
+/// the two rims do not sweep quite the same stock, and the foil between
+/// them stands over one stepdown. The numbers are the most that 1,028
+/// random jobs read (docs/decisions/8246-flow-flat-spiral.md).
+fn foil_note(lv: &Levels, flats: bool) -> Option<String> {
+    let has = |floor: bool| lv.cut.iter().any(|(f, _)| f.is_some() == floor);
+    (flats && has(true) && has(false)).then(|| {
+        format!(
+            "{KIND}: over a flat face the last level tilts off the levels above it, so at the ends of the band the \
+             outermost rim of the cutter may meet more than one stepdown of stock (up to 1 mm more in our tests), in a \
+             foil less than 0.05 mm wide"
+        )
+    })
 }
 
 /// The axial span a level's cutter can reach: its tips' and a cutter

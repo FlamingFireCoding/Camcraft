@@ -9,7 +9,7 @@
 
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::geometry::{Point3, Triangle};
-use camcraft_motion::multiaxis::{rotary_flow_shaped, rotary_flow_shaped_ladder, AxisControl, Ladder, RotaryLinkStyle};
+use camcraft_motion::multiaxis::{rotary_flow_levels, rotary_flow_shaped, rotary_flow_shaped_ladder, AxisControl, Ladder, RotaryLinkStyle};
 
 use crate::fixture::*;
 use crate::flat_spiral::{cutters, STYLES};
@@ -84,4 +84,39 @@ fn a_part_with_no_flat_keeps_the_stated_cylinders() {
         let path = crate::flat_spiral::styled(&t, RotaryLinkStyle::Lift, &chains, &facets).expect("planned");
         assert!(!path.notes.iter().any(|n| n.contains("mm higher")), "{what}: {:?}", path.notes);
     }
+}
+
+/// The note on the foil at the rim stands exactly where the last level
+/// tilts off a level above it: a stepdown of several levels over a flat.
+/// Not on one level, not on a round part, not for a ball.
+#[test]
+fn the_foil_at_the_rim_is_said_only_for_a_stepdown_over_a_flat() {
+    let st: &dyn Fn(f64, usize) -> Point3 = &stadium;
+    let n = 2 * (ARC + 1);
+    let flat = (vec![loop_at(n, 3.0, st), loop_at(n, 9.0, st)], bar(n, &[0.0, 3.0, 9.0, 12.0], st));
+    let round = crate::flat_spiral::oval_bar();
+    let (ax, c) = (stated_axis(), AxisControl::default());
+    let said = |notes: &[String]| notes.iter().filter(|n| n.contains("more than one stepdown") && n.contains("0.05 mm wide")).count();
+    // The flatted bar reaches 14 mm, the oval bar stays in a blank of 9.
+    let (wide, slim) = (prism(180, 15.0, 0.0, 12.0), prism(180, 9.0, 0.0, 12.0));
+    for (what, t) in cutters() {
+        let (cut, _) = shaped(&t);
+        for style in [RotaryLinkStyle::Lift, STYLES[0], STYLES[1]] {
+            let mut p = params(&t, Some(1.0));
+            (p.clearance, p.link_style) = (20.0, style);
+            for (part, (chains, facets), stock, step, want) in [("flat", &flat, &wide, 2.0, 1), ("flat, one level", &flat, &wide, 20.0, 0), ("round", &round, &slim, 1.0, 0)] {
+                let ladder = Ladder { stepdown: step, max_passes: None };
+                let path = rotary_flow_shaped_ladder(chains, facets, Some(stock), &ax, &p, &c, (&ladder, &[]), (&cut, NONE)).expect("a ladder");
+                assert_eq!(said(&path.notes), want, "{what}, {style:?}, {part}: {:?}", path.notes);
+            }
+            let one = rotary_flow_shaped(&flat.0, &flat.1, &ax, &p, &c, (&cut, NONE)).expect("one level");
+            assert_eq!(said(&one.notes), 0, "{what}, {style:?}, no stepdown: {:?}", one.notes);
+        }
+    }
+    let ball = ball(3.0);
+    let mut p = params(&ball, Some(1.0));
+    p.clearance = 20.0;
+    let lv = rotary_flow_levels(&flat.0, &flat.1, Some(&wide), &ax, &p, &c, 0.0, &Ladder { stepdown: 2.0, max_passes: None }).expect("the ball's levels");
+    assert!(lv.cut.len() > 1, "control: the ball has several levels");
+    assert_eq!(said(&lv.notes), 0, "the ball: {:?}", lv.notes);
 }
