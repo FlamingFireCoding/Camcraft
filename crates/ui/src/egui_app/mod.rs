@@ -44,7 +44,7 @@ mod debug_info;
 pub(crate) mod operation_graph; // #7534: the Operation graph dock panel (View > Panels).
 mod report; // #1696: the Report door - the new-issue form window and its screenshot.
 mod report_scrub; // #2744: the shared report names each path by its last component only.
-mod status_alert;
+pub(crate) mod status_alert;
 mod stock_info;
 mod browser_open;
 mod donate;
@@ -198,7 +198,6 @@ mod wcs_footer; mod wcs_lathe_zero;
 // #343: a setup's own node pages (settings, machine, post, fixtures, tools).
 mod agie_inspection;
 mod setup_pages;
-mod guided_setup;
 mod setup_settings_page;
 mod setup_post_page;
 mod setup_rotary_page;
@@ -209,8 +208,7 @@ mod xyz_rows;
 // #3592: the trunnion-mount rows of a setup's Machine page.
 mod setup_trunnion_page;
 // #509: one fixture's row on the Fixtures page, sized to the pane.
-mod fixture_rows;
-mod fixtures_page;
+mod fixture_rows; mod fixture_says; mod fixtures_page;
 // #561: the locate-in-fixture mate tools (Fixtures page and Model page).
 mod locate_form;
 // #326: the Setups page's part-alignment control.
@@ -222,7 +220,8 @@ mod tilt_pick_row; // #6918: the Tilted plane group's Pick a face row.
 mod setup_plane_pick;
 mod setup_axis_pick;
 mod setup_commit; mod setup_home; mod setup_home_fit;
-mod setup_orient_pick;
+#[cfg(test)] mod fixture_menu_util; // the menu of an item
+pub(crate) mod vise_card; mod vise_facts; pub(crate) use vise_facts::ViseFacts; mod setup_orient_pick;
 // #555: the Setups page's lay-on-three-points row.
 mod setup_points_pick;
 // #701: the Setups page's set-WCS-from-features role row.

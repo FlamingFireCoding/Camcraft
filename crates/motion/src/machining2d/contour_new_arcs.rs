@@ -64,6 +64,18 @@ impl<'a> Beside<'a> {
         self.job.is_some_and(|j| j.0.none)
     }
 
+    /// `path` with the new arcs that its job keeps for it, where it keeps some.
+    pub(in crate::machining2d) fn to_come(self, path: &Toolpath) -> Option<Toolpath> {
+        self.job.and_then(|job| job.put(path))
+    }
+
+    /// No cut of `path` gets new arcs in its job: a plan with the same lines says so.
+    pub(in crate::machining2d) fn leave_out(self, path: &Toolpath) {
+        if let Some(job) = self.job {
+            job.keep(path, &[]);
+        }
+    }
+
     /// `path` for the caller of the generator, where `swaps` are its new arcs, none where
     /// they do not pass: with them at once, or with its lines where a job keeps them.
     pub(super) fn or_kept(self, path: Toolpath, swaps: &[Swap]) -> Toolpath {
@@ -112,19 +124,22 @@ impl NewArcs {
     /// gets arcs only where each plan with its lines says the same arcs.
     #[must_use]
     pub fn given(&self, path: Toolpath) -> Toolpath {
+        let Some(arcs) = self.put(&path) else { return path };
+        self.0.given.store(true, Ordering::Relaxed);
+        arcs
+    }
+
+    /// [`Self::given`], or `None` where `path` gets no arc.
+    fn put(&self, path: &Toolpath) -> Option<Toolpath> {
         let mut swaps = Vec::new();
         let cuts = self.0.cuts.lock().unwrap_or_else(PoisonError::into_inner);
-        each_cut(&path, |at, lines| {
+        each_cut(path, |at, lines| {
             let mut known = cuts.iter().filter(|(of, _)| of == lines).map(|(_, arcs)| arcs);
             if let (Some(arcs), None) = (known.next(), known.next()) {
                 swaps.extend(arcs.iter().map(|s| Swap { at: s.at + at, end: s.end + at, arc: s.arc }));
             }
         });
-        if swaps.is_empty() {
-            return path;
-        }
-        self.0.given.store(true, Ordering::Relaxed);
-        splice(&path, &swaps)
+        (!swaps.is_empty()).then(|| splice(path, &swaps))
     }
 }
 

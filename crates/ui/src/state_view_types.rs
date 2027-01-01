@@ -155,8 +155,7 @@ pub enum Panel {
     /// View > Panels beside the properties pane.
     AiChat,
     /// #7534: the read-only "Operation graph" pane. Closed by default; its
-    /// View > Panels row is listed only while the "DEBUG Operation graph"
-    /// setting is on.
+    /// row is in View > Debug (#9758: no setting stands behind it).
     OperationGraph,
 }
 
@@ -221,7 +220,9 @@ pub struct OperationClipboard {
     pub places: camcraft_app::commands::turn_places::Places,
     pub needs_review: Vec<String>,
     pub label: String,
+    /// As the document stores it, with the feeds that nobody gave (#9636).
     pub operation: OperationDef,
+    pub open: camcraft_app::open_feeds::OpenFeeds,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

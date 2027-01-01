@@ -47,6 +47,9 @@ mod leaning;
 // #9360: the cutter along a stock that does not stand square to the tool.
 #[path = "cutter_leaning_9360.rs"]
 mod cutter_leaning;
+// #9590: the cutter past a sharp corner of a leaning, turned block.
+#[path = "corner_rapid_9590.rs"]
+mod corner_rapid;
 #[path = "trim_edited_9281.rs"]
 mod trim_edited;
 // #9281: each rapid of the whole tool at each copy.

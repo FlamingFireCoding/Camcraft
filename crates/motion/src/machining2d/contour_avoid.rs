@@ -14,6 +14,7 @@ use super::contour_avoid_emit::{AvoidSink, emit_band_avoid};
 use super::contour_comp;
 use super::contour_depth::{Ladder, check_band_unread, ladder, ladder_picked, picked_law};
 use super::contour_entry::say;
+use super::contour_keep::{Fence, fence_band};
 use super::contour_region::{PartRef, contour, contour_on_bodies, contour_on_part, contour_on_picked};
 use super::contour_start;
 use super::face::GenError;
@@ -53,7 +54,15 @@ pub fn contour_avoid<'a>(region: &Region, p: &ContourParams, avoid: impl Into<Be
     if avoid.spec.is_empty() {
         return contour(region, p);
     }
-    contour_impl_avoid(region, p, None, avoid)
+    contour_impl_avoid(region, p, None, avoid, &Fence::default())
+}
+
+/// [`contour_avoid`] with `fence` taken out of its air (#10214).
+pub(super) fn contour_avoid_kept(region: &Region, p: &ContourParams, avoid: Beside<'_>, fence: &Fence<'_>) -> Result<Toolpath, GenError> {
+    if avoid.spec.is_empty() {
+        return super::contour_region::contour_kept(region, p, fence);
+    }
+    contour_impl_avoid(region, p, None, avoid, fence)
 }
 
 /// [`contour_on_part`] with "Do not touch" protection.
@@ -67,7 +76,7 @@ pub fn contour_on_part_avoid<'a>(
     if avoid.spec.is_empty() {
         return contour_on_part(region, part, p);
     }
-    contour_impl_avoid(region, p, Some((part, &[], false)), avoid)
+    contour_impl_avoid(region, p, Some((part, &[], false)), avoid, &Fence::default())
 }
 
 /// [`contour_on_bodies`] with "Do not touch" protection.
@@ -82,7 +91,7 @@ pub fn contour_on_bodies_avoid<'a>(
     if avoid.spec.is_empty() {
         return contour_on_bodies(region, part, bodies, p);
     }
-    contour_impl_avoid(region, p, Some((part, bodies, false)), avoid)
+    contour_impl_avoid(region, p, Some((part, bodies, false)), avoid, &Fence::default())
 }
 
 /// [`contour_on_picked`] with "Do not touch" protection.
@@ -97,7 +106,7 @@ pub fn contour_on_picked_avoid<'a>(
     if avoid.spec.is_empty() {
         return contour_on_picked(region, part, bodies, p);
     }
-    contour_impl_avoid(region, p, Some((part, bodies, true)), avoid)
+    contour_impl_avoid(region, p, Some((part, bodies, true)), avoid, &Fence::default())
 }
 
 fn contour_impl_avoid(
@@ -105,12 +114,14 @@ fn contour_impl_avoid(
     p: &ContourParams,
     part: Option<PartRef<'_>>,
     beside: Beside<'_>,
+    fence: &Fence<'_>,
 ) -> Result<Toolpath, GenError> {
     let avoid = beside.spec;
     p.validate()?;
     contour_comp::door(p)?;
     super::contour_tab_at::not_here(p, "beside 'Do not touch' items")?; // #7882: slice 2
-    let band = prepare_band(region, p)?;
+    let mut band = prepare_band(region, p)?;
+    fence_band(&mut band, p, fence)?;
     let refs: Vec<&Loop> = band.loops.iter().collect();
     let pick = contour_start::pick_ring(&refs, p)?.transpose()?;
     let exit = contour_start::pick_exit(&refs, p)?.transpose()?;

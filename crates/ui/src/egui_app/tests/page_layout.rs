@@ -91,7 +91,7 @@ pub(super) fn assert_page_layout(h: &H, page: &str, anchors: &[&str]) {
 pub(super) fn assert_shell_layout(h: &H) {
     let texts = painted(h);
     let tab_y = at(&texts, "Browser").y;
-    for t in ["Setup", "Tools", "Face", "Drill", "3D Pocket", "Probe", panes::GENERATE_NAME, "Simulate", "Post"] {
+    for t in ["Setup", "Face", "Drill", "3D Pocket", "Probe", panes::GENERATE_NAME, "Simulate", "Post"] {
         assert!(h.get_by_role_and_label(egui::accesskit::Role::Button, t).rect().top() < tab_y, "shell: ribbon {t:?} above the dock tabs");
     }
     // #5229 (revD): the view has no tab title; its room starts right of
@@ -178,7 +178,7 @@ fn layout_page_stock() {
     assert_page_layout(
         &h,
         "Stock",
-        &["Size", "Add sides", "Add top", "Add bottom", "Workpiece material", "Position and rotation", "Profiles", "Add text…", "Quick op", "Add quick op"],
+        &["Size", "Add sides", "Add top", "Add bottom", "Material", "Position and rotation", "Profiles", "Add text…", "Quick op", "Add quick op"],
     );
     assert_page_reachable(&mut h, "Stock", &["Position and rotation", "Delete stock", "Add text…", "Add quick op"]);
 }
@@ -322,9 +322,8 @@ fn layout_window_debug_info() {
     assert!(leaf.contains_rect(copy), "Debug info panel: Copy {copy:?} leaves its leaf {leaf:?}");
 }
 
-/// The Setup fixtures page with one selected model: its Mark button sits
-/// below the add buttons. #6191: the same left edge and width (pixel pins)
-/// left; Mark and the adds stay reachable at 1280 x 720.
+/// The Workholding group with one selected model: the menu of its button offers
+/// Mark under the adds.
 #[test]
 fn layout_page_setup_fixtures_mark() {
     let _g = snapshot_guard();
@@ -335,11 +334,11 @@ fn layout_page_setup_fixtures_mark() {
         st.drain_actions();
     }
     h.run_steps(2);
-    let mark = h.get_by_label("Mark Block as fixture").rect();
-    let plate = h.get_by_label("Add fixture plate…").rect();
-    let import = h.get_by_label("Import fixture…").rect();
-    assert!(mark.top() > plate.bottom() && plate.top() > import.top(), "Mark under the adds: {mark:?} vs {plate:?} vs {import:?}");
-    assert_page_reachable(&mut h, "Setup fixtures", &["Import fixture…", "Add fixture plate…", "Mark Block as fixture"]);
+    assert_page_reachable(&mut h, "Setup fixtures", &["Add workholding"]);
+    h.get_by_label("Add workholding").click();
+    h.run_steps(3);
+    let (mark, plate) = (h.get_by_label("Mark Block as fixture").rect(), h.get_by_label("Add fixture plate…").rect());
+    assert!(mark.top() > plate.bottom(), "Mark under the adds: {mark:?} vs {plate:?}");
 }
 
 /// The G-code viewer window: inside the screen, a line wider than the
