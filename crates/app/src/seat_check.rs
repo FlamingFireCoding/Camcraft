@@ -58,6 +58,8 @@ use crate::vise::ViseParams;
 
 #[path = "seat_check_alone.rs"]
 mod alone;
+#[path = "seat_check_bars.rs"]
+mod bars;
 #[path = "seat_check_bed.rs"]
 mod bed;
 #[path = "seat_check_beside.rs"]
