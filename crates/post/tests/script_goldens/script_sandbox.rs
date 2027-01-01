@@ -244,6 +244,12 @@ fn each_call_wrapper_counts_the_steps_of_its_function() {
         "new Map([[1, 1]]).forEach(f);",
         "new Set([1]).forEach(f, {z: 5});",
         "JSON.parse('1', f);",
+        "JSON.stringify(1, f);",
+        "new Float64Array(1).forEach(f);",
+        "new Int8Array(1).map(f, {z: 5});",
+        "Object.groupBy([1], f);",
+        "'a'.replace('a', f);",
+        "'a'.replace(/a/g, f);",
     ] {
         let spent = run(call);
         assert!(spent.abs_diff(direct) <= 65_536, "{call}: {spent} steps, a direct call uses {direct}");

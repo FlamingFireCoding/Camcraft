@@ -10,11 +10,15 @@ refused. So is a function with a getter for its `name` or `length`: `bind`
 reads both, and the native built-ins do not. A Proxy of a function sees these
 reads.
 
-**Still not counted.** The callbacks of typed arrays, `Object.groupBy` and
-`Map.groupBy`, `String.prototype.replace` and `replaceAll` with a function,
-`JSON.stringify` replacers, and what native code starts by itself: `toString`,
-`valueOf`, getters, Proxy traps and iterators. There only the loop limit of
-each call applies. The issue stays open for these.
+**Second step.** `js_callbacks_more.rs` replaces the callbacks of typed
+arrays, `Object.groupBy`, `Map.groupBy`, `replace` and `replaceAll` with a
+function, and `JSON.stringify` with a replacer function. A typed array with its
+own constructor, and a RegExp with its own `exec`, are refused by name.
+
+**Still not counted.** What native code starts by itself: `toString`,
+`valueOf`, getters, Proxy traps and iterators, and `RegExp`'s own
+`Symbol.replace` called by hand. There only the loop limit of each call
+applies. A wrapper cannot reach these, thus the issue stays open for them.
 
 **Dropped.** A fixed number of arguments for `apply`: `Math.max.apply(null,
 list)` is a usual form in posts.
