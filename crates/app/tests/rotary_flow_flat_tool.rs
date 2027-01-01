@@ -14,7 +14,7 @@
 use camcraft_app::cl::MoveKind;
 use camcraft_app::commands::{AddTool, CommandError, CreateOperation, GenerateOperation, History, ImportModel, SetStock};
 use camcraft_app::geometry::{feature, quat_from_axis_angle, Mesh, Point3, Triangle};
-use camcraft_app::model;
+use camcraft_app::{model, posting, project};
 use camcraft_app::multiaxis::RotaryLinkStyle;
 use camcraft_app::operation::{self, FeatureSel, GeoSel, Height, OpParams, OpStatus, SrcRef};
 use camcraft_app::schema::{Location, Toolpath};
@@ -135,9 +135,21 @@ fn run(tool: &str, op: OpParams, bar: Vec<Triangle>) -> Result<Toolpath, String>
     }
     let e = model::find_by_name(&world, "OP").expect("op");
     assert_eq!(operation::status_of(&world, &e), OpStatus::Ok);
-    let post = camcraft_app::posting::post_setup_unwritten(&world).map(|_| ()).expect_err("a flat or bull-nose program is held");
+    let post = posting::post_setup_unwritten(&world).map(|_| ()).expect_err("a flat or bull-nose program is held");
     assert!(post.contains("flat or bull-nose rest unmeasured"), "{tool}: {post}");
+    held_from_a_saved_project(&world, tool);
     Ok(model::toolpath_of(&world, &e).expect("cached"))
+}
+
+/// The program that a saved project brings back is held too.
+fn held_from_a_saved_project(world: &World, tool: &str) {
+    let text = project::save_text(world).expect("the project saves");
+    let opened = new_world();
+    project::open(&opened, &text).expect("the project opens");
+    let e = model::find_by_name(&opened, "OP").expect("op");
+    assert!(model::toolpath_of(&opened, &e).is_some_and(|c| c.path.moves.len() > 100), "{tool}: control, the saved program is there");
+    let post = posting::post_setup_unwritten(&opened).map(|_| ()).expect_err("a saved flat or bull-nose program is held");
+    assert!(post.contains("flat or bull-nose rest unmeasured"), "{tool}, saved: {post}");
 }
 
 /// The verifier judged the real cutter: no gouge, nothing "not judged",

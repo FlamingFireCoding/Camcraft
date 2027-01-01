@@ -74,7 +74,9 @@ Builds on #8119 (Rotary Flow takes a flat end mill and a bull nose) and
 
 5. **The post stays held.** The rest the flat or bull-nose cutter leaves is
    still not measured: every program carries #8119's "cannot be posted"
-   note, and the verifier's `RestUnjudged` holds the post.
+   note, and the verifier's `RestUnjudged` holds the post. A program that a
+   saved project brings back is held the same way
+   (`tests/rotary_flow_flat_tool.rs`).
 
 6. **Over a flat face the link cylinders stand higher by the rim**
    (`rotary_flow_shaped::rim_lift`). The flat-face law (#7380) poses the
@@ -90,6 +92,16 @@ Builds on #8119 (Rotary Flow takes a flat end mill and a bull nose) and
    for it. A ball, and a part with no flat, are unchanged. This also
    changes the one-level Lift program of #8119, which had the same
    rapid on `main`.
+
+7. **A foil at the rim may be deeper than one stepdown.** A level held
+   outside a floor poses on the station radial, and the last level on the
+   flat-face law, 28 to 66 degrees off it over a flat. The two rims do not
+   sweep quite the same stock at the ends of the band. Of 1,028 random
+   jobs with a stepdown, 27 (26 of the 500 with a 6 mm tool) cut up to 0.98 mm
+   more than the stepdown there, in a foil less than 0.05 mm wide at the
+   outermost rim. Further in, no job is over. The air skip has no part in
+   it: with every skip off, the 8 jobs tried give the same numbers. The
+   ball of the same diameter is never over in these jobs.
 
 **Evidence.**
 
