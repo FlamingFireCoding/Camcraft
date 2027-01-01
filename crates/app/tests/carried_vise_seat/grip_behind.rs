@@ -9,17 +9,17 @@ use super::grip_face::extruded;
 use super::*;
 
 /// The front jaw of the vise is at this Y.
-const FRONT: f64 = -26.86;
+const FRONT: f64 = -10.0;
 
 /// `front` (closed bodies, from the front jaw on) and a wide bar at the back jaw.
 fn with_bar(front: Vec<Mesh>) -> Job {
     let p = Point3::new;
-    let mut all = cube(p(-25.0, 20.0, 0.0), p(25.0, 26.86, 29.0)).facets.to_vec();
+    let mut all = cube(p(-8.0, 5.0, 0.0), p(8.0, -FRONT, 29.0)).facets.to_vec();
     all.extend(front.iter().flat_map(|m| m.facets.iter().copied()));
     let mut j = own(false);
-    let v = vise::size("125 mm").expect("125 mm").half_open().with_opening(53.72);
+    let v = vise::size("125 mm").expect("125 mm").half_open().with_opening(-2.0 * FRONT);
     mesh_from(&mut j, "billet", Mesh::from_facets(all));
-    j.1.execute(&j.0, InsertVise::new(&j.0, &v, None, VisePlacement::At(at(0.0, 26.86, 0.0))).expect("vise"));
+    j.1.execute(&j.0, InsertVise::new(&j.0, &v, None, VisePlacement::At(at(0.0, -FRONT, 0.0))).expect("vise"));
     j
 }
 
@@ -37,7 +37,7 @@ fn silent(j: &Job, case: &str) {
 /// leg from its far end to the bar.
 fn rib(thick: f64, deg: f64) -> Job {
     let (sin, cos) = deg.to_radians().sin_cos();
-    let long = 30.0;
+    let long = 12.0;
     let ring = [
         (0.0, FRONT),
         (long * cos, FRONT + long * sin),
@@ -46,7 +46,7 @@ fn rib(thick: f64, deg: f64) -> Job {
     ];
     let x = long * cos;
     let moved: Vec<(f64, f64)> = ring.iter().map(|q| (q.0 - 0.5 * x, q.1)).collect();
-    let leg = cube(Point3::new(0.5 * x - 3.0, FRONT + long * sin - 0.3, 0.0), Point3::new(0.5 * x, 21.0, 29.0));
+    let leg = cube(Point3::new(0.5 * x - 3.0, FRONT + long * sin - 0.3, 0.0), Point3::new(0.5 * x, 9.0, 29.0));
     with_bar(vec![extruded(&moved), leg])
 }
 
@@ -59,7 +59,7 @@ fn a_thin_rib_at_an_angle_says_its_width() {
 
 /// A wide body whose front is `back` mm behind the jaw.
 fn body(back: f64) -> Mesh {
-    cube(Point3::new(-15.0, FRONT + back, 0.0), Point3::new(15.0, 21.0, 29.0))
+    cube(Point3::new(-8.0, FRONT + back, 0.0), Point3::new(8.0, 9.0, 29.0))
 }
 
 #[test]

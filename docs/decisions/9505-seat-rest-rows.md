@@ -24,6 +24,8 @@
   0.021 mm apart.
 - A top whose two shadows are wide is looked over for a round of 1.0 mm. With
   none in it, the middle thickness of the contact is judged in that direction.
+- A top keeps the reading of `main`: no flat, no thick body, no step. Only the
+  thin contact across its sides is new there.
 - No other finding changes: only `fixture_grip_small` is added or removed.
 
 **Dropped.** To take off what the film adds from two depths: one formula is right

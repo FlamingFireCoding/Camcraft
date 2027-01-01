@@ -125,7 +125,7 @@ fn is_step(deep: &impl Fn(f64, f64) -> bool, (u, from, to): (f64, f64, f64)) -> 
 /// behind the face of the steel. `deep(u, d)`: is there stock at `u`, `d` mm behind it?
 /// It is followed from its outermost point to each side as far as it goes on with no step,
 /// for 4 mm, and until it is over [`DEEPEST`] behind that point.
-fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Range> {
+fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool, jaw: bool) -> Vec<Range> {
     /// A surface that goes back by more than this in one step has a step there, mm.
     const JUMP: f64 = 5.0 * STEP;
     if !has_length(piece) {
@@ -142,7 +142,8 @@ fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Ran
         for _ in 0..400 {
             u += side;
             let Some(next) = begins(&|d| deep(u, d), d - JUMP, d + JUMP) else { break };
-            if next - first.1 > DEEPEST || is_step(deep, (u - 0.5 * side, d, next)) {
+            // On a top a wall goes up: it is followed less far, and no step is looked for.
+            if next - first.1 > if jaw { DEEPEST } else { 1.5 } || (jaw && is_step(deep, (u - 0.5 * side, d, next))) {
                 break;
             }
             d = next;
@@ -161,8 +162,9 @@ fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Ran
 /// All is measured from the outermost point of the stock itself, so a face that is read a
 /// part of a film too far in or out changes nothing.
 pub(super) fn length(piece: Range, film: f64, (top, edge): (bool, bool), deep: &impl Fn(f64, f64) -> bool) -> Option<f64> {
-    let line = outline(piece, film, deep);
-    let flat = super::face::flat(piece, deep);
+    let line = outline(piece, film, deep, !top);
+    // On a top the depth is the height, and the contact has its own width: no flat is read.
+    let flat = if top { 0.0 } else { super::face::flat(piece, deep) };
     // A round of a model has a flat at the steel: only the circle answers for it.
     if on_a_circle(&line, flat) {
         return None;
@@ -171,8 +173,8 @@ pub(super) fn length(piece: Range, film: f64, (top, edge): (bool, bool), deep: &
         return Some(flat);
     }
     let round = !edge || blunt(&line);
-    // On a top the depth is the height: a wall goes straight up and draws back from nothing.
-    if round && (!top || draws_back(&line)) && is_line(&line, deep) { None } else { Some(piece.1 - piece.0) }
+    // A wall of a top goes straight up: a line draws back, and a wall does not.
+    if round && (!top || draws_back(&line)) && is_line(&line, deep, !top) { None } else { Some(piece.1 - piece.0) }
 }
 
 /// Has the surface `line` at a tenth of a film less than most of the width that it has at
@@ -183,19 +185,19 @@ fn draws_back(line: &[Range]) -> bool {
     wide(0.1 * TOL) < 0.7 * wide(TOL)
 }
 
-/// Does the surface `line`, that begins at a point, go back to a wide body?
+/// Does the surface `line` go back to a wide body?
 ///
 /// - a wide body comes to the steel there: its side is over 1.0 mm wide 0.45 mm behind the
-///   outermost point, or over 1.5 mm at 1.0 mm, or over 1.0 mm at 2.0 mm (an edge of 30
-///   degrees and more), with no step on the way;
-/// - and that body is thick: it holds a round of 1.0 mm. A thin rib that stands at an angle
-///   has a side that is as wide, and holds none.
-fn is_line(line: &[Range], deep: &impl Fn(f64, f64) -> bool) -> bool {
+///   outermost point, or over 1.5 mm at 1.0 mm;
+/// - at a jaw also over 1.0 mm at 2.0 mm (an edge of 30 degrees and more), with no step on
+///   the way, and that body is thick: it holds a round of 1.0 mm. A thin rib that stands at
+///   an angle has a side that is as wide, and holds none.
+fn is_line(line: &[Range], deep: &impl Fn(f64, f64) -> bool, jaw: bool) -> bool {
     /// The wide body: over `.1` mm wide at most `.0` mm behind the outermost point.
     const WIDE: [Range; 3] = [(0.45, 1.0), (1.0, 1.5), (DEEPEST, 1.0)];
     let first = outermost(line);
     let wide = |to: f64| line.iter().filter(|p| p.1 - first.1 <= to).count() as f64 * STEP;
-    WIDE.iter().any(|w| wide(w.0) > w.1) && thick(first, deep)
+    WIDE.iter().take(if jaw { 3 } else { 2 }).any(|w| wide(w.0) > w.1) && (!jaw || thick(first, deep))
 }
 
 /// The outermost point of the surface `line`.
