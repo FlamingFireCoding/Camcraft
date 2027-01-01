@@ -164,3 +164,23 @@ fn a_touch_on_a_slanted_block_keeps_the_clearance_and_the_refusal() {
         }
     }
 }
+
+/// The own stock has a column far from the touch, over the spindle nose. `main` starts the
+/// probe 25 over the whole own stock, also under a lower clearance of the user. That is no
+/// raise, so the rule of the spindle does not hold it: the program posts as on `main`.
+#[test]
+fn a_high_part_of_the_own_stock_is_no_raise_and_posts_as_on_main() {
+    for (high, stated) in [(108.0, false), (81.0, false), (108.0, true)] {
+        let (world, mut h) = same_hold([60.0, 60.0, 12.0], None, [60.0, 60.0, 15.0]);
+        let low = cube(Point3::new(-30.0, -30.0, 0.0), Point3::new(170.0, 30.0, 15.0));
+        let column = cube(Point3::new(150.0, -30.0, 15.0), Point3::new(170.0, 30.0, high));
+        let blank = Mesh::from_facets(low.facets.iter().chain(column.facets.iter()).copied().collect());
+        model_block(&world, &mut h, "Setup2", "blank", blank);
+        if stated {
+            mount(&world, &mut h, "Doosan DNM 5700");
+        }
+        clearance(&world, &mut h, 20.0);
+        assert_eq!(path_of(&world, &mut h), Ok((15.0, high + OVER)), "{high} {stated}");
+        post_of(&world).unwrap_or_else(|why| panic!("{high} {stated}: {why}"));
+    }
+}
