@@ -141,13 +141,26 @@ fn run_upper_job(
 pub(super) fn run_holes(
     part: Mesh,
     stock_hi: f64,
-    (drill_entry, drill_floor): (f64, f64),
+    drill: (f64, f64),
+    holes: Vec<Hole>,
+    tool: (Tool, f64),
+    break_through: Option<f64>,
+    insert: Option<ThreadInsert>,
+) -> Vec<String> {
+    run_drilled(part, stock_hi, (holes[0].radius, drill.0, drill.1), holes, tool, break_through, insert)
+}
+
+/// [`run_holes`] with a drill of its own radius: `drill.0`.
+pub(super) fn run_drilled(
+    part: Mesh,
+    stock_hi: f64,
+    (drill_r, drill_entry, drill_floor): (f64, f64, f64),
     holes: Vec<Hole>,
     (tm, pitch): (Tool, f64),
     break_through: Option<f64>,
     insert: Option<ThreadInsert>,
 ) -> Vec<String> {
-    let (drill_r, thread_entry) = (holes[0].radius, holes[0].entry_z);
+    let thread_entry = holes[0].entry_z;
     let world = new_world();
     let mut h = History::default();
     h.execute(&world, ImportModel::from_mesh("part", part));

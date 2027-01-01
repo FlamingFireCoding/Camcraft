@@ -86,9 +86,9 @@ fn in_span(bore: &ThreadBore, t: &Triangle) -> bool {
     if lo >= bore.top - WALL_BAND || floor.is_some_and(|b| hi <= b + WALL_BAND) {
         return false;
     }
-    let half = |part: f64, b: f64| part >= 0.5 * (bore.top - b) - PLANE_TOL;
-    let from_floor = floor.is_none_or(|b| lo >= b - WALL_BAND || hi >= bore.top - WALL_BAND || half(hi - b, b));
-    let to_entry = hi <= bore.top + WALL_BAND || floor.is_some_and(|b| lo <= b + WALL_BAND || half(bore.top - lo, b));
+    let half = |b: f64| 0.5 * (bore.top - b);
+    let from_floor = floor.is_none_or(|b| lo >= b - WALL_BAND || hi >= bore.top - WALL_BAND || hi - b >= half(b));
+    let to_entry = hi <= bore.top + WALL_BAND || floor.is_some_and(|b| lo <= b + WALL_BAND || bore.top - lo >= half(b) - PLANE_TOL);
     from_floor && to_entry
 }
 
@@ -183,11 +183,13 @@ fn goes_on_to(rings: &[Ring], end: f64, span: f64) -> f64 {
 }
 
 /// The grants of the wall of `bore`: from each wall facet that proves itself in the
-/// span, over shared edges, between the heights to which that wall goes on.
-fn own_walls(facets: &[Triangle], links: &[Vec<usize>], hole: usize, bore: &ThreadBore) -> Vec<(usize, Grant)> {
+/// span, over shared edges, between the heights to which that wall goes on. With
+/// them, for each wall facet joined to such a start, the height where the wall ends.
+fn own_walls(facets: &[Triangle], links: &[Vec<usize>], hole: usize, bore: &ThreadBore) -> (Vec<(usize, Grant)>, Vec<Option<f64>>) {
     let walls: Vec<Option<f64>> = facets.iter().map(|t| bore.vertical_wall_reach(t)).collect();
     let floor = bottom(bore);
     let mut seen = vec![false; facets.len()];
+    let mut joined_to = vec![None; facets.len()];
     let mut own = Vec::new();
     for seed in 0..facets.len() {
         if seen[seed] || walls[seed].is_none() || !in_span(bore, &facets[seed]) {
@@ -200,12 +202,13 @@ fn own_walls(facets: &[Triangle], links: &[Vec<usize>], hole: usize, bore: &Thre
         rings.reverse();
         rings.iter_mut().for_each(|r| r.s = -r.s);
         let lo = floor.map_or(f64::NEG_INFINITY, |b| -goes_on_to(&rings, -b, span));
+        joined.iter().for_each(|&i| joined_to[i] = Some(hi));
         own.extend(joined.into_iter().filter_map(|i| {
             let (z0, z1) = heights(&facets[i]);
             (z0 < hi + WALL_BAND && z1 > lo - WALL_BAND).then_some((i, Grant { hole, wall: walls[i]?, lo, hi }))
         }));
     }
-    own
+    (own, joined_to)
 }
 
 /// The upward part of the unit normal of `t`.
@@ -214,41 +217,74 @@ fn upward(t: &Triangle) -> f64 {
     n.z / n.dot(n).sqrt()
 }
 
+/// Whether `t` is a sliver of a rounded mesh: it has no direction of its own.
+fn sliver(t: &Triangle, bore: &ThreadBore) -> bool {
+    let (lo, hi) = heights(t);
+    let wide = corners(t).map(|p| bore.rho(p)).into_iter().fold(0.0, f64::max) - bore.plan_nearest(t);
+    (hi - lo).max(wide) <= ROUND_TOL + PLANE_TOL
+}
+
 /// Whether the mouth surface from the face `from` is the foot of a round. `foot` is the
 /// corner where the wall ends, as height and radius. Up to the first face that is
 /// flatter than [`MOUTH_NZ`] each corner is on one circle that is tangent to the wall
 /// there. A cone is not, in each number of rings, and with a chamfer over it neither.
+/// The face itself ends at or under that flatter face: a wall that stands on a small
+/// round or chamfer is no part of it. A mouth that ends in a level face no higher than
+/// the thread is deep is an edge break, and needs no circle. A higher one does.
 fn opens(facets: &[Triangle], links: &[Vec<usize>], bore: &ThreadBore, from: usize, foot: (f64, f64)) -> bool {
     let near = |t: &Triangle| corners(t).iter().map(|p| bore.rho(*p) - foot.1).fold(f64::INFINITY, f64::min);
     let sloped = |t: &Triangle| (0.02..1.0 - PLANE_TOL).contains(&upward(t)) && near(t) <= 2.0 * (bore.major - bore.minor);
-    let (mut seen, mut queue) = (HashSet::from([from]), vec![from]);
+    let high = heights(&facets[from]).1 - foot.0;
+    let (mut seen, mut queue, mut level) = (HashSet::from([from]), vec![from], f64::INFINITY);
     while let Some(i) = queue.pop() {
-        queue.extend(links[i].iter().copied().filter(|&k| sloped(&facets[k]) && seen.insert(k)));
+        level = links[i].iter().map(|&k| &facets[k]).filter(|t| upward(t) >= 1.0 - PLANE_TOL && !sliver(t, bore)).map(|t| heights(t).1 - foot.0).fold(level, f64::min);
+        queue.extend(links[i].iter().copied().filter(|&k| (sloped(&facets[k]) || sliver(&facets[k], bore)) && seen.insert(k)));
+    }
+    if level <= bore.major - bore.minor + PLANE_TOL && high <= level + PLANE_TOL {
+        return true;
     }
     let at: Vec<(f64, f64)> = seen.iter().flat_map(|&i| corners(&facets[i])).map(|p| (p.z - foot.0, bore.rho(p) - foot.1)).collect();
     let top = seen.iter().map(|&i| &facets[i]).filter(|t| sloped(t) && upward(t) >= MOUTH_NZ).map(|t| heights(t).1 - foot.0).fold(f64::INFINITY, f64::min);
+    // A round that ends in a level face before it is flat: a ring between its two ends
+    // must show the circle, closer than a straight cone of that width comes to it.
+    let ends_level = top.is_infinite() && at.iter().any(|p| p.0 > RING && p.0 < level - RING);
+    let top = if ends_level { level } else { top };
+    if high > top + PLANE_TOL {
+        return false;
+    }
     let Some(&(_, wide)) = at.iter().find(|p| (p.0 - top).abs() <= PLANE_TOL) else { return false };
     let r = (wide * wide + top * top) / (2.0 * wide.max(PLANE_TOL));
-    at.iter().filter(|p| p.0 <= top + PLANE_TOL).all(|p| ((p.1 - r).hypot(p.0) - r).abs() <= ROUND_TOL)
+    let tol = if ends_level { ROUND_TOL.min(0.1 * wide) } else { ROUND_TOL };
+    // What is under the foot is the wall, and it has its own grant.
+    at.iter().filter(|p| (-PLANE_TOL..=top + PLANE_TOL).contains(&p.0)).all(|p| ((p.1 - r).hypot(p.0) - r).abs() <= tol)
 }
 
 /// The faces of the mouth of `bore`: at or over the entry, a corner on the
-/// circle, and a corner on a wall of `own` or on a mouth face found before.
-fn own_mouth(facets: &[Triangle], links: &[Vec<usize>], hole: usize, bore: &ThreadBore, own: &[(usize, Grant)]) -> Vec<(usize, Grant)> {
+/// circle, and a corner on a wall of `own` or on a mouth face found before. It looks
+/// up, and its grant ends where the face ends.
+fn own_mouth(facets: &[Triangle], links: &[Vec<usize>], hole: usize, bore: &ThreadBore, own: &[(usize, Grant)], joined_to: &[Option<f64>]) -> Vec<(usize, Grant)> {
     // The height and the radius at which the wall under each corner ends.
     let mut ends: HashMap<Vertex, (f64, f64)> = HashMap::new();
     for (i, g) in own {
-        for p in corners(&facets[*i]).into_iter().filter(|p| p.z <= g.hi + WALL_BAND) {
-            if let Some(k) = key(p) {
-                ends.insert(k, (p.z, bore.rho(p)));
+        // A ring over the end of the wall stands on its own lowest corner.
+        let t = corners(&facets[*i]);
+        let base = t.into_iter().min_by(|a, b| a.z.total_cmp(&b.z)).filter(|p| p.z >= g.hi - PLANE_TOL);
+        for p in t.into_iter().filter(|p| p.z <= g.hi + WALL_BAND) {
+            let (Some(k), q) = (key(p), base.unwrap_or(p)) else { continue };
+            let end = ends.entry(k).or_insert((q.z, bore.rho(q)));
+            if q.z < end.0 {
+                *end = (q.z, bore.rho(q));
             }
         }
     }
-    // The first ring of a fine round is so steep that it reads as a wall (`foot`).
-    let past = own.first().map_or(bore.top, |(_, g)| g.hi) + WALL_BAND;
+    // The first ring of a fine round is so steep that it reads as a wall (`foot`). It is
+    // joined to the wall of the span over wall facets only. A wall over a chamfer is not.
     let mut open: Vec<(usize, f64, bool)> = facets.iter().enumerate().filter_map(|(i, t)| {
-        let foot = || bore.vertical_wall_reach(t).filter(|_| heights(t).0 >= bore.top - WALL_BAND && heights(t).1 > past);
-        bore.mouth_reach(t).map(|r| (i, r, false)).or_else(|| Some((i, foot()?, true)))
+        let (lo, hi) = heights(t);
+        let foot = || bore.vertical_wall_reach(t).filter(|_| lo >= bore.top - WALL_BAND && joined_to[i].is_some_and(|end| hi > end + WALL_BAND));
+        // A sliver of a rounded mouth can stand upright by chance, joined to no wall.
+        let loose = || bore.vertical_wall_reach(t).filter(|_| lo >= bore.top - WALL_BAND && sliver(t, bore) && (bore.exit.is_none() || lo < bore.top + WALL_BAND));
+        bore.mouth_reach(t).map(|r| (i, r, false)).or_else(|| Some((i, foot().or_else(loose)?, true)))
     }).collect();
     let mut found = Vec::new();
     loop {
@@ -258,13 +294,14 @@ fn own_mouth(facets: &[Triangle], links: &[Vec<usize>], hole: usize, bore: &Thre
             let keys = corners(t).map(key);
             let end = keys.iter().flatten().filter_map(|k| ends.get(k)).copied().fold((f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
             let tall = heights(t).1 > end.0 + bore.major - bore.minor + PLANE_TOL;
-            if end.0.is_infinite() || (foot || tall && upward(t).abs() < MOUTH_NZ) && !opens(facets, links, bore, i, end) {
+            if end.0.is_infinite() || upward(t) < -PLANE_TOL && !sliver(t, bore) || (foot || tall && upward(t) < MOUTH_NZ) && !opens(facets, links, bore, i, end) {
                 return true;
             }
             for k in keys.into_iter().flatten() {
                 ends.entry(k).or_insert(end);
             }
-            found.push((i, Grant { hole, wall, lo: f64::NEG_INFINITY, hi: f64::INFINITY }));
+            let (lo, hi) = heights(t);
+            found.push((i, Grant { hole, wall, lo, hi }));
             false
         });
         if open.len() == before {
@@ -283,8 +320,8 @@ pub(in crate::verify) fn wall_facets(facets: &[Triangle], bores: &[ThreadBore]) 
     }
     let links = neighbours(facets);
     for (hole, bore) in bores.iter().enumerate().filter(|(_, b)| b.valid()) {
-        let own = own_walls(facets, &links, hole, bore);
-        let mouth = own_mouth(facets, &links, hole, bore, &own);
+        let (own, joined_to) = own_walls(facets, &links, hole, bore);
+        let mouth = own_mouth(facets, &links, hole, bore, &own, &joined_to);
         for (i, grant) in own.into_iter().chain(mouth) {
             result.entry(i).or_default().push(grant);
         }

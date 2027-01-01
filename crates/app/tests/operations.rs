@@ -88,6 +88,8 @@ mod thread_bore_lower_feature;
 mod thread_bore_upper_feature;
 #[path = "operations/thread_bore_own_wall.rs"]
 mod thread_bore_own_wall;
+#[path = "operations/thread_bore_mouth_grant.rs"]
+mod thread_bore_mouth_grant;
 #[path = "operations/thread_bore_mouth.rs"]
 mod thread_bore_mouth;
 #[path = "operations/rotary_flow_exit.rs"]

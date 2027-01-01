@@ -19,7 +19,7 @@ fn an_upper_feature_wall_above_entry_is_refused_for_through_and_blind_bores() {
     // On the band of the circle: only the height refuses it.
     let upper_tri = Triangle::new(Point3::new(1.55, 0.0, 20.0), Point3::new(1.55, 0.0, 32.0), Point3::new(1.55 * 0.999, 0.1, 32.0));
     for b in [sti, blind, blind_no_floor] {
-        assert_eq!(b.wall_on(&upper_tri, 1.5), None, "upper vertical wall above top must not be excused");
+        assert_eq!(b.reach(&upper_tri), None, "upper vertical wall above top must not be excused");
     }
 
     let add_block = |tris: &mut Vec<Triangle>, r: f64, z0: f64, z1: f64| {
@@ -62,13 +62,13 @@ fn an_upper_plate_underside_above_entry_is_refused_while_sloped_entry_stays_clea
         Point3::new(1.5 * (std::f64::consts::TAU / 96.0).cos(), 1.5 * (std::f64::consts::TAU / 96.0).sin(), 24.0),
     );
     let underside = Triangle::new(a, Point3::new(4.0, 0.0, 24.0), b);
-    assert_eq!(sti.wall_on(&underside, 1.5), None, "underside facet at Z24 above top Z20 must not be excused");
+    assert_eq!(sti.reach(&underside), None, "underside facet at Z24 above top Z20 must not be excused");
     let sloped_entry = Triangle::new(
         Point3::new(1.5, 0.0, 20.0),
         Point3::new(1.5 * (std::f64::consts::TAU / 96.0).cos(), 1.5 * (std::f64::consts::TAU / 96.0).sin(), 20.0),
         Point3::new(4.0, 0.0, 21.0),
     );
-    assert!(sti.wall_on(&sloped_entry, 1.5).is_some(), "sloped entry face rising from Z20 must stay excused");
+    assert!(sti.reach(&sloped_entry).is_some(), "sloped entry face rising from Z20 must stay excused");
 }
 
 #[test]
