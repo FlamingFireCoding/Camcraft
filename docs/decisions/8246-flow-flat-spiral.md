@@ -84,9 +84,9 @@ Builds on #8119 (Rotary Flow takes a flat end mill and a bull nose) and
    corner; the bound holds for every pose square to the axis). With a
    clearance that the ball clears the blank by, the opening rapid put a
    3 mm end mill 0.61 mm into a 15 mm blank (1.5 mm shank, Lift and both
-   spirals). So where the part has a flat, the clearance and retract
-   cylinders, and the stepdown's hop over the stock, stand
-   `(sqrt 2 - 1)(r - c)` higher, and a note says so. No job is refused
+   spirals). So where the part has a flat, the one-level program's
+   clearance and retract cylinders, and under a stepdown the hop over
+   the stock, stand `(sqrt 2 - 1)(r - c)` higher, and a note says so. No job is refused
    for it. A ball, and a part with no flat, are unchanged. This also
    changes the one-level Lift program of #8119, which had the same
    rapid on `main`.
