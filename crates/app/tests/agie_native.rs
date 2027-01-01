@@ -27,6 +27,7 @@ mod dxf;
 mod group;
 #[path = "agie_native/hold.rs"] mod hold;
 #[path = "agie_native/hold_separation.rs"] mod hold_separation;
+#[path = "agie_native/hold_writer.rs"] mod hold_writer;
 #[path = "agie_native/legacy_name.rs"]
 mod legacy_name;
 #[path = "agie_native/opening.rs"]
@@ -35,6 +36,8 @@ mod opening;
 mod quality;
 #[path = "agie_native/reentrant.rs"]
 mod reentrant;
+#[path = "agie_native/solid_window.rs"]
+mod solid_window;
 #[path = "agie_native/tangent.rs"]
 mod tangent;
 

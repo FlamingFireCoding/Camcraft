@@ -77,8 +77,13 @@ mod carried_read;
 mod carry;
 mod carry_boundary;
 mod carry_bounds;
+mod carry_bounds_z;
 mod carry_boundary_prune;
 mod side_cap;
+mod side_cross;
+mod side_cross_geom;
+mod side_feature;
+mod side_feature_near;
 mod side_reach;
 mod side_search;
 mod carry_verdict;
@@ -100,6 +105,8 @@ mod carry_side_section;
 mod carry_spans;
 // #5435: any other rigid turn.
 mod carry_tilt;
+// #9351: the read of a tilted turn that a law judges.
+mod carry_cover;
 mod columns;
 mod cut;
 mod dexel;
@@ -126,6 +133,9 @@ mod corner_relief;
 mod true_bore;
 // A declared wire thread insert's prep bore (STI): the cut past the drawn wall.
 mod insert_bore;
+// #9909: a tap drill's ring past a wall that is drawn at the thread's D1.
+mod tap_bore;
+mod tap_piece;
 mod wall_anchor;
 // #1595: the mark an Engrave or Trace declared.
 mod mark;
@@ -193,7 +203,7 @@ mod scan_near;
 mod scan_reach;
 mod scan_turned;
 // #6224: the sure cut, a column grid that bounds each whole cell from above.
-mod sure;
+mod sure; mod sure_cover; pub(crate) use sure_cover::SureCuts; // #9581
 mod lay; // #9212
 // #9175: the stock that stands beside the own block of a setup.
 mod standing_rim;
@@ -217,6 +227,7 @@ pub use carried_boundary_scan::{
 pub use carried_scan_work::{ScanWork, SCAN_WORK_BUDGET};
 pub use carry_side::{CarryTurn, SideTurn, FIELD_SIDE_CARRY_REFUSAL};
 pub use carry_tilt::{TiltTurn, FIELD_TILT_CARRY_REFUSAL};
+pub use carry_cover::TiltRead;
 pub use at_start::{first_level_top, region_top, ProgramAhead, StockAtStart};
 pub use at_start_level::{LevelTop, Unproven, STOCK_AT_START_NOTE};
 pub use swept_top::{swept_top, Capsule, SweptTop};
@@ -226,7 +237,7 @@ pub use cut::{auto_cell, first_posed, simulate, SimOp, POSED_REFUSAL};
 pub(crate) use cut::{check_ops, subtract_moves};
 pub use standing_rim::{Rim, RimMet, RimPass, RimTool};
 pub use standing_rim_shape::OwnBlock;
-pub use sure::{cap_finite_top, simulate_sure, sure_box_top, sure_top};
+pub use sure::{cap_finite_top, simulate_sure, simulate_sure_within, sure_box_top, sure_top};
 pub use declared_gaps::DeclaredGaps;
 pub use deviate::{color_classes, deviate, off_part, Deviation, OffPart, DEV_TOL, ProgramSim, SimSurface};
 pub use dexel::{reach, Dexel};
@@ -240,6 +251,8 @@ pub use wall_refine::{refine_walls, WALL_REFINE_REFUSAL};
 pub use corner_relief::credit_corner_reliefs;
 pub use true_bore::{credit_through_bores, ThroughBore, BORE_FIT_LIMIT, BORE_SAGITTA_LIMIT};
 pub use insert_bore::{credit_insert_bores, InsertBore};
+pub use tap_bore::{credit_tap_bores, other_wall, TapBore, ThreadWall, WALL_FIT};
+pub use tap_piece::{unthreaded_wall, DrillCut};
 pub use wall_anchor::{models_a_bevel, on_walls};
 pub use mark::{credit_marks, Mark};
 // The floor a mark must leave on the part's underside (#1595).

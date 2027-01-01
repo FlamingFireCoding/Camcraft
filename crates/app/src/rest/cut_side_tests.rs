@@ -71,7 +71,7 @@ fn plate() -> StockShape {
 /// The bounds that the laws read, and the bounds of the columns alone.
 fn read(w: &World, setup: &str, dia: f64) -> (Bounds, Bounds) {
     let (_, block) = crate::rest::carried_stock_block(w, "Reader", Some(setup)).expect("carry").expect("a carried block");
-    let (body, dex) = crate::rest::carried_stock_body(w, "Reader", Some(setup), dia / 2.0, block).expect("carry").expect("a carried body");
+    let (body, dex) = crate::rest::carried_stock_body(w, "Reader", Some(setup), dia / 2.0, block, crate::stock_sim::TiltRead::Covering).expect("carry").expect("a carried body");
     (body, crate::rest::bounds_in(&dex, block).expect("columns"))
 }
 
@@ -231,6 +231,24 @@ fn a_path_stored_before_the_repair_reads_stale() {
 #[test]
 fn a_path_stored_before_the_cusp_repair_reads_stale() {
     stored_before(&SKIP_CUSP_SALT);
+}
+
+/// The same for a path from before the reads of thin metal and steep flanks (#9670).
+#[test]
+fn a_path_stored_before_the_thin_metal_repair_reads_stale() {
+    stored_before(&SKIP_THIN_SALT);
+}
+
+/// The same for a path from before the side of a ball ramp (#9887).
+#[test]
+fn a_path_stored_before_the_ball_ramp_repair_reads_stale() {
+    stored_before(&SKIP_RAMP_SALT);
+}
+
+/// The same for a path from before thin metal between walls that are not parallel (#10215).
+#[test]
+fn a_path_stored_before_the_slanted_rib_repair_reads_stale() {
+    stored_before(&SKIP_SLANTED_SALT);
 }
 
 fn stored_before(salt: &'static std::thread::LocalKey<std::cell::Cell<bool>>) {

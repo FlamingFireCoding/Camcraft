@@ -232,8 +232,10 @@ also belong here.
 
 ## Known issues
 Each `P1` and `P2` issue that is open at the cut line (2026-12-27 18:16 UTC),
-and thirteen issues that were found after it (#9499, #9505, #9536, #9539,
-#9556, #9569, #9574, #9580, #9581, #9585, #9589, #9590, #9592).
+and nineteen `P1` issues that were found after it (#9499, #9505, #9536, #9539,
+#9556, #9569, #9574, #9580, #9581, #9585, #9590, #9592, #9631, #9632,
+#9636, #9642, #9661, #9674, #9675),
+and the `P3` issue #9589.
 Their fixes ship in a later minor.
 
 **Use only closed, clean meshes as stock, and look at the holder at each copy
@@ -250,6 +252,50 @@ others, examine the program before you cut.
   - Way round: Keep each low rapid, across and down, 3 mm or more clear of a
     leaning block, also beside a cut that is made already, or lift it above the
     block.
+- #9631 A new lathe Facing starts with a fixed feed and does not take the feed
+  per turn of its insert. The program posts with no finding: F0.6 mm per turn
+  where the insert states 0.15 (measured on `main`; the start values are the
+  same in 0.34.0, by reading). The other new turning operations take the same
+  start values (by reading, not run).
+  - Way round: Set the feed of each new turning operation by hand from the
+    data of the insert, and read the F values in the program before you cut.
+- #9632 When the stock of the first setup is deleted and made again, the
+  setups that take over that stock keep the old material. The program can then
+  cut steel with the speed and feed of brass, and the check of the chip load
+  reads the old material too (measured on `main`; the code is the same in
+  0.34.0).
+  - Way round: After a change of the first stock, look at the material of the
+    stock in each setup and set it again where it is old. Read S and F in the
+    program before you cut.
+- #9636 "Face to size" does not take the feed of its tool. It starts with a
+  fixed feed of 1200 mm/min and a plunge feed of 300 mm/min. A 10 mm mill that
+  states F400 at S4000 cuts at F1200, and the program posts (measured on
+  `main`; the start values are the same in 0.34.0, by reading).
+  - Way round: Type the feed and the plunge feed in "Face to size" from the
+    data of the tool, and read the F values in the program before you cut.
+- #9642 2D Contour and Plasma Profile with side Auto on a hole of a DXF: when
+  a whole piece of the outline round the hole is missing in the drawing, the
+  hole is cut on its outside. It is too large, and the program posts with no
+  finding (seen on `main`; not run in 0.34.0, where #9580 gives the same
+  result).
+  - Way round: Set the side of each hole by itself (Inside), or repair the
+    outline in the drawing. Measure a hole in the simulation before you cut.
+- #9675 2D Contour, 2D Chamfer, Plasma Profile and Laser Profile with side Auto
+  on a DXF with a broken outline round an island or a hole (corners open by 0.8
+  mm or more, a side or the large fillets missing): the island or the hole is
+  cut on the wrong side, and the program posts with no finding (seen on `main`;
+  not run in 0.34.0, which has the same or a wider fault, #9574 and #9580).
+  - Way round: Set the side of each island and hole by itself, or repair the
+    outline in the drawing. Check in the simulation that the tool runs on the
+    correct side of each line.
+- #9661 Haas Lathe and Doosan Puma lathe posts with the post option "Feed
+  mode" on G98 (feed per minute, not the default): with constant surface
+  speed (G96) the cut runs at more feed for each turn than stated, and the
+  program posts with no finding. Example: 0.42 mm for each turn where 0.15
+  is stated (the program lines are measured on `main`, the feed for each
+  turn is calculated; both post files are the same in 0.34.0).
+  - Way round: Leave "Feed mode" at its default G99. Before you cut, make
+    sure that no G98 is in a program that has G96.
 - #9589 Web app in a browser that has only WebGL2: the simulation plays to the
   end, but the stock stays an uncut transparent box, and the window gives no
   message. A collision that shows only on the cut stock can be missed by eye.
@@ -317,6 +363,10 @@ others, examine the program before you cut.
 - #9505 Seat check: a very small rest of the stock gives no warning in the
   height of the vise jaws, on a taken-over stock, or under a step or a round
 - #9499 A block that stands in a soft jaw gives no finding
+- #9674 A block that stands in a jaw of a plain vise gives no finding, and the
+  job posts (found by reading the code of 0.34.0, not measured with a job)
+  - Way round: Look at each block beside the jaws in the simulation, and move
+    it out of the jaw.
 - #9477 A sheet in a stock model on a plate with one more closed body on the
   line reads as closed: a rapid goes into the block under its gap and posts
   - Way round: Use a box or a cylinder as the stock, or a closed, clean mesh.
@@ -821,6 +871,8 @@ All open `P2` issues:
   header of `docs/process/roles.md` names the new rules (PR #8090). No rule
   changed its meaning.
 
+---
+
 # CamCraft 0.32.0 (clean-room implementation)
 
 Released 2026-12-15.
@@ -1021,6 +1073,8 @@ All open `P2` issues:
   does not matter (#6439, PR #6603).
 - 200: the PR-reviewer agent file asks for the same evidence as
   `docs/process/review.md`. No rule is loosened (#6776, PR #6781).
+
+---
 
 # CamCraft 0.31.0 (clean-room implementation)
 

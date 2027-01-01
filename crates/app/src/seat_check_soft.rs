@@ -10,6 +10,7 @@
 //! Provenance: our own geometry over `accessory::nest` and the vise frame;
 //! soft jaws bored to the part are plain shop practice.
 
+use super::jaw;
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Scene, Steel, Step, carriers};
 use crate::accessory::Accessory;
@@ -31,9 +32,9 @@ pub(super) struct Soft<'a> {
 }
 
 /// The soft jaws between the jaws of vise `v`, which stands on `plan`.
-pub(super) fn in_the_jaws<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) -> Vec<Soft<'a>> {
+pub(super) fn in_the_jaws<'a>(tagged: &'a [Steel], v: &Steel, p: &ViseParams, plan: &Plan) -> Vec<Soft<'a>> {
     let (lo, hi) = vise_grip::jaws(p);
-    s.tagged
+    tagged
         .iter()
         .filter_map(|o| {
             let Some(Accessory::SoftJaw { width, height, thickness, spec }) = &o.def.accessory else { return None };
@@ -61,10 +62,16 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
     for j in soft {
         if j.fixed_side { jaws.1 -= j.thickness } else { jaws.0 += j.thickness }
     }
-    // A pair beyond the vise, with no stock over it, carries nothing: its height
-    // and its floor say nothing about the seat. Steel in a jaw is read for each.
-    let (shims, spare): (Vec<Shim>, Vec<Shim>) =
-        shims.into_iter().partition(|t| !beyond(t, p, plan) || shims::lowest(&s.held, &[t], plan, jaws).is_some());
+    // A pair beyond the vise, with no stock over its own bars (#9536), carries
+    // nothing: its height and its floor say nothing about the seat. The height of
+    // one within the vise says nothing then too (`shims::highest`), and its floor
+    // is read. A block with no stock over it
+    // carries nothing too, and its place is read whatever carries (#9669): the
+    // stock over its footprint decides the seat, not the reading of its place.
+    let (shims, spare): (Vec<Shim>, Vec<Shim>) = shims.into_iter().partition(|t| match t.kind {
+        Kind::Bars { .. } => t.carries || !beyond(t, p, plan),
+        Kind::Block { .. } => shims::lowest(&s.held, &[t], plan, jaws).is_some(),
+    });
     // What carries: the highest nest floor, else the parallels or the floor.
     let nests: Vec<(f64, f64)> = soft.iter().filter_map(|j| carriers::gap_over_top(s, j.steel)).collect();
     let up = if let Some((_, gap)) = nests.iter().copied().max_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -94,9 +101,14 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
     }
     // It reads the jaws of the vise too, so it covers `Shim::jaw` (#9461): a pair
     // whose bar stands in the jaw steel is held and named, one time.
-    for (why, advice) in shims.iter().chain(&spare).filter_map(|t| out_of_place(t, p, plan, soft)) {
+    for t in shims.iter().chain(&spare) {
+        let Some((why, advice)) = out_of_place(t, v, p, plan, soft) else { continue };
         what.push(why);
         f.refusal = Some(advice);
+        // Of a pair across the jaws it says no depth.
+        if !t.across() {
+            f.in_jaw.push(t.steel.name.clone());
+        }
     }
     let mut touch = true;
     // Each side of the grip, with the vise `up` higher than it stands.
@@ -168,13 +180,24 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
 
 /// The parallels and blocks between the jaws, as [`shims::between`] has them,
 /// and those along a soft jaw that is wider than the vise.
-pub(super) fn shims_between<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Vec<Shim<'a>> {
+pub(super) fn shims_between<'a>(tagged: &'a [Steel], stock: Option<&Scene>, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Vec<Shim<'a>> {
     let jaws: Vec<Range> = std::iter::once(around(0.0, p.width)).chain(soft.iter().map(|j| j.steel_box(plan)[0])).collect();
     let far = jaws.iter().fold(0.0_f64, |far, r| far.max(-r.0).max(r.1));
-    let mut all = shims::between(s, v, &ViseParams { width: 2.0 * far, ..p.clone() }, plan);
+    // #9733: the height range of a block is asked against the steel that can
+    // meet it: a soft jaw is taller than the vise's own jaw, and a block that
+    // reaches into a soft jaw above the top of the vise's jaw is still in the
+    // vise. The range goes over both, also down to a soft jaw that is drawn
+    // under the frame of the vise.
+    let heights = soft.iter().map(|j| j.steel_box(plan)[2]).fold((0.0, p.jaw_height), |r: Range, z| (r.0.min(z.0 - v.at.pos.z), r.1.max(z.1 - v.at.pos.z)));
+    let mut all = shims::between(tagged, stock, v, &ViseParams { width: 2.0 * far, ..p.clone() }, plan, heights);
     all.retain(|t| {
-        let [.., length] = t.sizes();
-        let own = around(plan.local(t.steel.at.pos.x, t.steel.at.pos.y).0, length);
+        // #9669 review, BLOCKER 1: the along span of the real footprint, not
+        // the centre and the nominal length, so the same steel is kept
+        // whichever way its sizes are typed.
+        let own = match &t.kind {
+            Kind::Bars { rails, .. } => around(plan.local(t.steel.at.pos.x, t.steel.at.pos.y).0, rails.length),
+            Kind::Block { foot, .. } => shims::block_spans(t.steel, *foot, t.height, plan)[0],
+        };
         jaws.iter().any(|r| own.0 < r.1 && r.0 < own.1)
     });
     all
@@ -189,6 +212,17 @@ fn beyond(t: &Shim, p: &ViseParams, plan: &Plan) -> bool {
 /// Do two ranges share more than a touch?
 fn meet(a: Range, b: Range) -> bool {
     a.1.min(b.1) - a.0.max(b.0) > TOL
+}
+
+/// A span of the plan `plan` read in the frame of the jaw `own`, which is
+/// parallel to it: the two along axes differ by a sign and a shift, so the
+/// same steel is read in both frames (#9669 review, BLOCKER 2).
+fn into_jaw(span: Range, own: &Plan, plan: &Plan) -> Range {
+    let (o0, p0) = (own.local(0.0, 0.0).0, plan.local(0.0, 0.0).0);
+    let sign = (own.local(1.0, 0.0).0 - o0) * (plan.local(1.0, 0.0).0 - p0)
+        + (own.local(0.0, 1.0).0 - o0) * (plan.local(0.0, 1.0).0 - p0);
+    let (lo, hi) = (sign * span.0 + o0 - sign * p0, sign * span.1 + o0 - sign * p0);
+    (lo.min(hi), lo.max(hi))
 }
 
 impl Soft<'_> {
@@ -209,69 +243,137 @@ impl Soft<'_> {
         out
     }
 
-    /// How far into this jaw it is open for a pair `t` that stands in it: to the
-    /// wall of a nest that has no floor at the height of the pair (cut through),
-    /// as it is cut, with its clearance.
-    /// 0 where steel can meet a bar: the jaw then counts as a full block.
-    fn open(&self, t: &Shim, length: f64, plan: &Plan) -> f64 {
-        let (at, foot) = (t.steel.at.pos, self.steel.at.pos.z);
+    /// How far into this jaw it is open for a pair or a block that stands in
+    /// it, read from the spans `along` and `z` of [`out_of_place`] and not from
+    /// the origin of the steel (#9669 review, BLOCKER 2): to the wall of a
+    /// nest that has no floor at its height (cut through), as it is cut, with
+    /// its clearance. 0 where steel can meet it: the jaw then counts as a full
+    /// block.
+    fn open(&self, along: Range, z: Range, plan: &Plan) -> f64 {
+        let foot = self.steel.at.pos.z;
         let Some(n) = self.nest else { return 0.0 };
         let Some(own) = Plan::of(&self.steel.at).filter(|q| q.parallel_to(plan)) else { return 0.0 };
         let floor = (foot, foot + self.height - n.depth);
         // The nest opens at y = 0 of the jaw, which must be the side of the part.
         let (a, b) = (own.world(0.0, 0.0), own.world(0.0, 1.0));
         let faces_part = (plan.local(b.0, b.1).1 > plan.local(a.0, a.1).1) == self.fixed_side;
-        if !faces_part || meet((at.z, at.z + t.height), floor) {
+        if !faces_part || meet(z, floor) {
             return 0.0;
         }
-        let (bar, jaw) = (around(own.local(at.x, at.y).0, length), around(0.0, self.width));
+        let (bar, jaw) = (into_jaw(along, &own, plan), around(0.0, self.width));
         n.cut().map_or(0.0, |cut| open_depth(&cut, (bar.0.max(jaw.0) + TOL, bar.1.min(jaw.1) - TOL)))
     }
 }
 
-/// Why a pair of parallels cannot stand where it is drawn (#9470), and what to
-/// do: it runs across the jaws, or it reaches past the clamping face of a soft
-/// jaw that it meets in height and along the jaws, or past the vise's own jaw.
-/// A cut that clears the drawn bar can go into the real one.
+/// Why a pair of parallels or a block cannot stand where it is drawn (#9470,
+/// #9499), and what to do: it runs across the jaws, or it reaches past the
+/// clamping face of a soft jaw that it meets in height and along the jaws, or
+/// past the vise's own jaw, which it must meet in height (#9669 review). A cut
+/// that clears the drawn bar can go into the real one.
 ///
 /// A soft jaw stands against the vise's jaw, so its face is where its thickness
 /// ends, also when it is drawn deeper. A bar on the vise floor meets the steel
 /// under a nest; only one that is cut through has room for it ([`Soft::open`]).
-fn out_of_place(t: &Shim, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<(String, String)> {
-    let Kind::Bars { rails, spacing, .. } = &t.kind else { return None };
-    let (name, at) = (&t.steel.name, t.steel.at.pos);
-    let advice = "stand the parallels between the jaws, along them";
+pub(super) fn out_of_place(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<(String, String)> {
+    let name = &t.steel.name;
     if t.across() {
-        return Some((format!("the parallels '{name}' do not run along its jaws"), advice.into()));
+        return Some((format!("the parallels '{name}' do not run along its jaws"), PAIR_ADVICE.into()));
     }
+    let (deep, whose, gap) = deepest(t, v, p, plan, soft);
+    let (stand, advice) = match &t.kind {
+        Kind::Bars { rails, spacing, .. } if spacing + 2.0 * rails.thickness > gap + TOL => {
+            ("stand", format!("{PAIR_ADVICE}: a narrower pair, at most {gap:.3} mm over both bars"))
+        }
+        Kind::Bars { .. } => ("stand", PAIR_ADVICE.to_owned()),
+        Kind::Block { .. } => ("stands", BLOCK_ADVICE.to_owned()),
+    };
+    (deep > TOL).then(|| (format!("the {} '{name}' {stand} {deep:.3} mm in {whose}", t.word()), advice))
+}
+
+/// What to do with a pair, and with a block, that stands in a jaw.
+pub(super) const PAIR_ADVICE: &str = "stand the parallels between the jaws, along them";
+pub(super) const BLOCK_ADVICE: &str = "stand the block between the jaws";
+
+/// How far a pair or a block reaches into the steel of a jaw, in which jaw, and the room
+/// between the faces that it must stand between ([`out_of_place`]).
+pub(super) fn deepest(t: &Shim, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> (f64, String, f64) {
+    let at = t.steel.at.pos;
+    // The footprint of the pair or of the block in the vise plan: its (along,
+    // across, Z) spans. A block reads its eight corners through its own
+    // rotation, as [`Soft::steel_box`] reads a jaw; a pair reads its rails.
+    let (along, across, z) = match &t.kind {
+        Kind::Bars { rails, spacing, .. } => {
+            let wide = spacing + 2.0 * rails.thickness;
+            (around(rails.along, rails.length), around(plan.local(at.x, at.y).1, wide), (at.z, at.z + t.height))
+        }
+        Kind::Block { foot, .. } => {
+            // #9669: the one footprint rule, shared with the selection; the Z
+            // span is the block's real height range through its rotation
+            // (review, BLOCKER 2). The across span here cuts the block to the
+            // range of the vise; each soft jaw reads its own cut below.
+            let spans = shims::block_spans(t.steel, *foot, t.height, plan);
+            let across = shims::block_across_within(t.steel, *foot, t.height, plan, &[(-0.5 * p.width, 0.5 * p.width)]);
+            (spans[0], across, spans[2])
+        }
+    };
     let own = vise_grip::jaws(p);
-    let wide = spacing + 2.0 * rails.thickness;
-    let pair = around(plan.local(at.x, at.y).1, wide);
-    // The faces that it must stand between, and the soft jaw that has them.
-    let (mut lo, mut hi) = ((own.0, None::<&Soft>), (own.1, None::<&Soft>));
+    // #9721 review of the rework, SHOULD-FIX: a block reads each jaw with that
+    // one jaw's along range, and the reading keeps the largest true depth.
+    // One joined span read the steel beside the vise as steel beside a
+    // shorter soft jaw. A pair reads its one span against every face, as it
+    // did before.
+    let cut = |x: &[(f64, f64)]| match &t.kind {
+        Kind::Block { foot, .. } => shims::block_across_within(t.steel, *foot, t.height, plan, x),
+        _ => across,
+    };
+    let (mut deep, mut whose) = (f64::NEG_INFINITY, None::<&Soft>);
+    // The faces that it must stand between, and the soft jaw that has them. The
+    // steel of the vise itself (`seat_check_jaw`) counts only where it meets it
+    // in height (#9669 review, SHOULD-FIX): a block that stands on top of a soft
+    // jaw stands over the vise's jaw too, and names no depth in steel it does
+    // not touch.
+    let (mut lo, mut hi) = ((f64::NEG_INFINITY, None::<&Soft>), (f64::INFINITY, None::<&Soft>));
+    for part in jaw::steel(p) {
+        let floor = v.at.pos.z;
+        let span = match &t.kind {
+            Kind::Block { foot, .. } => part.wide_span(t.steel, *foot, t.height, plan, floor, around(0.0, p.width)),
+            Kind::Bars { .. } => part.meets(z, floor).then_some(across),
+        };
+        let Some(past) = span.and_then(|on| part.past(on)) else { continue };
+        deep = past.max(deep);
+        if part.plus { hi.0 = part.face().min(hi.0) } else { lo.0 = part.face().max(lo.0) }
+    }
     for j in soft {
-        let [along, across, z] = j.steel_box(plan);
-        if !meet(around(rails.along, rails.length), along) || !meet((at.z, at.z + t.height), z) {
+        let [jaw_along, jaw_across, jz] = j.steel_box(plan);
+        if !meet(along, jaw_along) || !meet(z, jz) {
             continue;
         }
-        let open = j.open(t, rails.length, plan);
+        let open = j.open(along, z, plan);
+        let span = cut(&[jaw_along]);
         if j.fixed_side {
-            let face = across.0.min(own.1 - j.thickness) + open;
+            let face = jaw_across.0.min(own.1 - j.thickness) + open;
+            let d = span.1 - face;
+            if d > deep {
+                deep = d;
+                whose = Some(j);
+            }
             if face < hi.0 {
                 hi = (face, Some(j));
             }
         } else {
-            let face = across.1.max(own.0 + j.thickness) - open;
+            let face = jaw_across.1.max(own.0 + j.thickness) - open;
+            let d = face - span.0;
+            if d > deep {
+                deep = d;
+                whose = Some(j);
+            }
             if face > lo.0 {
                 lo = (face, Some(j));
             }
         }
     }
-    let (deep, whose) = if pair.1 - hi.0 > lo.0 - pair.0 { (pair.1 - hi.0, hi.1) } else { (lo.0 - pair.0, lo.1) };
     let whose = whose.map_or("a jaw".to_owned(), |j| format!("the soft jaw '{}'", j.steel.name));
-    let gap = (hi.0 - lo.0).max(0.0);
-    let narrower = if wide > gap + TOL { format!(": a narrower pair, at most {gap:.3} mm over both bars") } else { String::new() };
-    (deep > TOL).then(|| (format!("the parallels '{name}' stand {deep:.3} mm in {whose}"), format!("{advice}{narrower}")))
+    (deep, whose, (hi.0 - lo.0).max(0.0))
 }
 
 /// How far the jaw on one side stands off the faces `on`.
