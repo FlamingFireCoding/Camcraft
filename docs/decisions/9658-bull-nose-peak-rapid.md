@@ -25,7 +25,11 @@
 - One more condition on `sure` for the tip that is taller than its flutes. It closes that class and not the next one.
 - More squares for the search. A longer line of pieces would come to that limit too.
 
-**Known limit, a new hold.** A clear rapid along a sloped line of many short pieces can come to the limit of the search. It is held as not judged, and `main` posts it.
+**Known limit, a new hold.** A clear rapid back along a line of many short pieces can come to the limit of the search. It is held with the text that it was not judged, never in silence, and `main` posts it. There are two cases, and the square counts are those of the read of this change (https://github.com/NeoTech/Camcraft/pull/9739#issuecomment-8287238540):
+- **A level or a sloped line, with the rapid at the edge of the tolerance.** The joints of a line get half of the gouge tolerance, so a rapid more than the other half beside the line, or lower, is not read as a way back along it. A ball R10 in a level slot of 200 mm in 500 pieces, and a rapid 0.010 mm beside it: 630,785 squares, with a limit of 630,784. At 0.009 mm it is clear with 501,581. A level line of 200 pieces and a rapid 0.006 mm lower is clear with 562,965.
+- **A sloped line of more than 256 pieces.** The line is read in parts of 256 pieces that do not overlap, and no part covers a rapid over the seam. The job of the pin has 332 pieces and needs more than 271,307 squares. With 256 pieces it needs one.
+
+Of the 24,000 usual jobs, 1 ends so: a sloped line, one of the 4,000 jobs with 50 to 399 short pieces. The rapids of that set are at most 0.001 mm beside their line, so they do not come to the first case. The coordinator decided to keep this limit (https://github.com/NeoTech/Camcraft/pull/9739#issuecomment-8287294477). The repair is open as #10484.
 
 **What this does not reach.** In each of these the answer is that of `main`:
 - A part with no declared stock, and a path in a tilted plane with operations ahead of it.
