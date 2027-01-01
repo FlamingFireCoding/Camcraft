@@ -138,7 +138,7 @@ impl Contact<'_> {
         }
         let edges = self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z]).is_some();
         // A stock that stands on its edge on a top has no other word, where its edges are known.
-        let line = |p: &Range| if edges && self.top.is_some() { is_round(*p, &deep) } else { scan::draws_back(*p, self.s.held.tol, &deep) };
+        let line = |p: &Range| if edges && self.top.is_some() { scan::is_round(*p, self.s.held.tol, &deep) } else { scan::draws_back(*p, self.s.held.tol, &deep) };
         if pieces.iter().any(line) {
             Grip::Held
         } else if left > 0.0 && (self.s.held.exact() || !edges) {
@@ -160,29 +160,6 @@ fn joined(mut pieces: Vec<Range>) -> Vec<Range> {
         }
     }
     out
-}
-
-/// Is the contact `piece` the line of a round side: does it draw back from the steel
-/// over most of its width, and does a round of [`SMALL_GRIP`] fit in the stock there? A round of a
-/// model has flats, which stand a little inside its circle. A narrow leg with a wide
-/// body close behind it is no round.
-fn is_round(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> bool {
-    /// How far a flat of a model can stand inside its circle, mm.
-    const BACK: f64 = 2.0 * TOL;
-    /// No round that has a small contact is as wide as this one so close to the steel, mm.
-    const SHOULDER: f64 = 3.0;
-    let (mid, r) = (0.5 * (piece.0 + piece.1), 0.5 * SMALL_GRIP);
-    // At a tenth of a film a round side has under a third of the width that it has at
-    // the whole film. A flat face with bevelled corners has most of it.
-    let near = 0.35 * (piece.1 - piece.0);
-    let flat = [mid - near, mid + near].iter().any(|&u| deep(u, 0.1 * TOL));
-    let fits = (1..=8).all(|k| {
-        let d = r * f64::from(k) / 8.0;
-        let half = (d * (2.0 * r - d)).sqrt();
-        [mid - half, mid, mid + half].iter().all(|&u| deep(u, d + BACK))
-    });
-    let shoulder = [mid - SHOULDER, mid + SHOULDER].iter().any(|&u| deep(u, r + BACK));
-    !flat && fits && !shoulder
 }
 
 /// What two jaws have of the stock at the heights `z`, over the width `wide` of `plan`.

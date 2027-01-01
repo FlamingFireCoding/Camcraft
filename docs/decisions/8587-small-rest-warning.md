@@ -50,6 +50,16 @@
     mm at 1.0 mm. A step in the surface ends it, so a wide body behind a narrow
     leg does not count. A thin round or square leg (up to 0.9 mm) is a small
     rest and says it.
+- **A round of a model has flats, and is a round side too** (comment 8279486081 of
+  #9489). With a flat at the jaw it does not draw back, and an upright bar of 25 mm
+  with 48 facets said `only 0.610 mm`. So a contact is also such a line when the
+  surface there lies on one circle of any radius from 1 mm on (`on_a_circle`). A flat
+  of the width `w` may stand `w * w / 8 r` inside the circle, and no more: a wide body
+  behind a leg does. The flat is at most that of a round of 12 facets. On a top of an
+  own stock the same rule is read, and a corner whose two sides both go back by 30
+  degrees or less is that of a round; the edge of a square bar is not, and says its
+  small grip as before. Dropped: to look at one fixed place 3 mm beside the contact,
+  which took the bar itself for a body behind a leg.
 - **Scrap is no grip** (pre-read 8276218924 of #9489). The body of a stock in
   pieces has each piece in it. Only the one with the part is held, so a jaw, a
   top and a chuck read only that one (`Held::spans_at`). A vise and a block with
@@ -107,7 +117,13 @@
 - **A steel plate thinner than 1.0 mm on its edge** says its own thickness.
   That is all that the stock stands on. Kept.
 - **A bevelled leg or a thin round leg** says the width that it has 0.02 mm
-  deep, up to 0.27 mm more than the flat that touches.
+  deep: more than the flat that touches by 0.07 mm with bevels at 30 degrees from
+  the jaw, 0.23 mm at 10 and 0.46 mm at 5 (comment 8279486081). When the two together
+  are over 1.0 mm, nothing is said. In #9505.
+- **A leg with the outline of a round** is silent: a flat with a bevel of 30 degrees
+  or less at each side, each about as wide as the flat (0.654 mm with bevels at 29
+  degrees, 1 of 600 random legs). A round model of under 12 facets, or under 2 mm,
+  can still say a small grip.
 - **A chuck reads its jaws 0.21 mm deep** (a grip of 38 mm), to find the flats of
   a round model. A shank that is thinner than its collar by less than that
   counts as held, and a short one adds to the number. In #9505.

@@ -114,12 +114,22 @@ pub(super) fn round_bar(d: f64) -> StockShape {
     StockShape::Cylinder { diameter: d, height: TALL }
 }
 
+/// The corners of a round of `d` as a model with `n` facets, turned by `turn` of a facet.
+fn round_ring(d: f64, n: u32, turn: f64) -> Vec<(f64, f64)> {
+    (0..n).map(|k| (360.0 / f64::from(n) * (f64::from(k) + turn), 0.5 * d)).collect()
+}
+
 /// A round of `d` as a model, with a corner at each jaw or a flat (`half`).
 fn round_model(d: f64, half: bool) -> Mesh {
-    let n = 180;
-    let step = 360.0 / f64::from(n);
-    let ring: Vec<(f64, f64)> = (0..n).map(|k| (step * (f64::from(k) + if half { 0.5 } else { 0.0 }), 0.5 * d)).collect();
-    polar_prism(&ring, 0.0, TALL)
+    polar_prism(&round_ring(d, 180, if half { 0.5 } else { 0.0 }), 0.0, TALL)
+}
+
+/// `ring` as a bar of 60 mm that lies along X, with its lowest point at Z 0.
+fn lying(ring: &[(f64, f64)]) -> Mesh {
+    let up = polar_prism(ring, -30.0, 30.0);
+    let low = up.facets.iter().flat_map(|t| [t.a, t.b, t.c]).map(|q| q.y).fold(f64::INFINITY, f64::min);
+    let to = |q: Point3| Point3::new(q.z, q.x, q.y - low);
+    Mesh::from_facets(up.facets.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect::<Vec<_>>())
 }
 
 /// A wide bar at one jaw and `leg` at the other one. `back`: the leg is at the back jaw.
@@ -158,6 +168,45 @@ fn a_round_model_is_no_small_grip_from_any_source() {
             each(&model_stock(), Some(&round_model(d, half)), None, &format!("model {d} mm, a flat at the jaw: {half}"));
         }
     }
+}
+
+#[test]
+fn a_round_model_of_any_size_facets_and_turn_is_no_small_grip() {
+    // By hand: each is a round bar that stands right in the vise. 0.5 of a facet: a flat is
+    // at each jaw; 0: a corner. The first three are those of the review.
+    let sweep = [(25.0, 48), (20.0, 64), (40.0, 36), (6.0, 24), (6.0, 36), (8.0, 36), (10.0, 48), (12.7, 48), (17.0, 60), (25.4, 90), (60.0, 180)];
+    let mut wrong = Vec::new();
+    for (d, n) in sweep {
+        for turn in [0.0, 0.23, 0.48, 0.5] {
+            for from in [From::Own, From::Cut] {
+                let world = held_in_a_vise(&model_stock(), Some(&polar_prism(&round_ring(d, n, turn), 0.0, TALL)), from);
+                let case = format!("{d} mm, {n} facets, turned {turn}, {from:?}");
+                let said = said(&world, &case);
+                if !said.is_empty() {
+                    wrong.push(format!("{case}: {said:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+#[test]
+fn a_round_bar_that_lies_on_a_block_is_no_small_grip() {
+    // The same round side, at a top.
+    let mut wrong = Vec::new();
+    for (d, n) in [(6.0, 24), (6.0, 36), (10.0, 48), (20.0, 64), (25.0, 48), (40.0, 90), (40.0, 360)] {
+        for turn in [0.0, 0.23, 0.5] {
+            let mut j = own(false);
+            mesh_from(&mut j, "billet", lying(&round_ring(d, n, turn)));
+            placed_block(&mut j, at(20.0, 0.0, -20.0));
+            let said: Vec<String> = seat_check::findings(&j.0).into_iter().map(|f| f.what).filter(|w| w.contains("the part")).collect();
+            if !said.is_empty() {
+                wrong.push(format!("{d} mm, {n} facets, turned {turn}: {said:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
 }
 
 #[test]
@@ -226,11 +275,7 @@ fn an_own_stock_on_its_edge_on_a_block_says_its_small_grip() {
     // word for a line is not said for an own stock, so the small grip is the only word.
     let mut j = own(false);
     let ring = [(0.0, 10.0), (90.0, 10.0), (180.0, 10.0), (270.0, 10.0)];
-    let up = polar_prism(&ring, -30.0, 30.0);
-    // The axis of the prism goes to X, and its lowest edge to Z 0.
-    let to = |q: Point3| Point3::new(q.z, q.x, q.y + 10.0);
-    let lying = Mesh::from_facets(up.facets.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect::<Vec<_>>());
-    mesh_from(&mut j, "billet", lying);
+    mesh_from(&mut j, "billet", lying(&ring));
     let name = placed_block(&mut j, at(20.0, 0.0, -20.0));
     let said = of(&j.0, Level::Unchecked);
     assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.040 mm"), "{:?}", seat_check::findings(&j.0));
