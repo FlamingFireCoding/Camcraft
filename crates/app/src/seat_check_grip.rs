@@ -30,7 +30,7 @@ const SMALL_GRIP: f64 = 1.0;
 /// More than this is no small grip: the limit, with room for the rounding of a sum.
 const ENOUGH: f64 = SMALL_GRIP + 1e-6;
 /// The kind of a grip too small to hold the part.
-pub(super) const GRIP_SMALL: &str = "fixture_grip_small";
+pub(crate) const GRIP_SMALL: &str = "fixture_grip_small";
 
 /// What steel that touches the stock has of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +99,10 @@ impl Contact<'_> {
     /// until they are [`ENOUGH`].
     fn pieces(&self, of: usize) -> Vec<Range> {
         let ranges = [self.foot.0, self.foot.1];
+        // An empty foot has no contact, and the grip says that its length is not known.
+        if !ranges.into_iter().all(scan::has_length) {
+            return Vec::new();
+        }
         let at = |along: f64, over: f64| if of == 0 { self.stands(along, over) } else { self.stands(over, along) };
         let Some(near) = self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z]) else {
             return scan::pieces(ranges[of], ranges[1 - of], ENOUGH, at);

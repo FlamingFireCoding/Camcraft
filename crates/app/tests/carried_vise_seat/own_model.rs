@@ -124,13 +124,18 @@ fn a_spent_work_budget_does_not_hold_an_own_stock() {
 }
 
 /// Two bodies, of which one is held: its faces are those of the grid.
-#[test]
-fn a_model_stock_in_two_pieces_says_the_gap_that_it_cannot_measure() {
+pub(super) fn in_two_pieces() -> Job {
     let mut t = blank(600.0);
     t.extend(cube(Point3::new(-300.0, 60.0, 0.0), Point3::new(-280.0, 80.0, 29.0)).facets.iter().copied());
     let mut j = on(t);
     // The stock keeps its shape. Its source would be a part in both pieces.
     j.1.execute(&j.0, DeleteEntity::new(&j.0, "billet").expect("delete"));
+    j
+}
+
+#[test]
+fn a_model_stock_in_two_pieces_says_the_gap_that_it_cannot_measure() {
+    let mut j = in_two_pieces();
     let held = held_stock::own(&j.0, None).expect("read").expect("own");
     assert!(held.pieces == 2 && held.tol > 0.5, "{} {}", held.pieces, held.tol);
     let p = vise::size("125 mm").expect("125 mm").half_open().with_opening(53.72);

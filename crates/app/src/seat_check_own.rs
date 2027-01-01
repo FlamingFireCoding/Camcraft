@@ -66,7 +66,8 @@ fn of_the_stock(world: &World, declared: Option<&str>, tagged: Vec<Steel>, setup
         scene.held.tol = TOL;
         let mut within = Vec::new();
         judged::steel(&scene, &mut within);
-        within.retain(|f| f.level == Level::Hold && !found.iter().any(|o| o.fixture == f.fixture));
+        // A small grip is one more word on the same steel, and no answer to its gap (#9489).
+        within.retain(|f| f.level == Level::Hold && !found.iter().any(|o| o.fixture == f.fixture && o.kind != GRIP_SMALL));
         found.extend(within.iter().map(|f| scene.unchecked(&f.fixture, format!("{read}. Measured: {}", f.what))));
     }
     // Not the words on fixtures under each other (#8329), or on a bar that can roll.

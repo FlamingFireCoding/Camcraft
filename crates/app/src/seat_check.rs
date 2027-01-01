@@ -68,7 +68,7 @@ mod edge;
 #[path = "seat_check_facts.rs"]
 pub mod facts;
 #[path = "seat_check_grip.rs"]
-mod grip;
+pub(crate) mod grip;
 #[path = "seat_check_housing.rs"]
 mod housing;
 #[path = "seat_check_in_a_jaw.rs"]

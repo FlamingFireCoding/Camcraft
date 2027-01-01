@@ -44,6 +44,22 @@
   face"), and the seat check stays as it was for it. Only the corner of a wide
   body counts: a straight wedge of a right angle or more, 1 mm deep.
 - The small grip is said also where the user's word confirms a hang.
+- **It is one more word and takes no other word away** (pre-read of #9489,
+  comment 8269104278). An own stock that is read to a grid cell (a model in two
+  pieces) is judged a second time at 0.02 mm, and a gap found there is said
+  unless the fixture has a finding already. The small grip does not count as
+  one: the vise says its gap of 0.500 mm, as on `main`, and its small grip. All
+  other kinds count as before. To let only a hold count was dropped: a spare
+  vise, which has a note, would then get a gap of its own.
+- `SeatFixture` on a fixture with a small grip only answers as on `main`: it
+  "stands at its stock already". The seat is known; the grip is small.
+- **No piece counts twice.** On a cut stock, the way back from a contact stops
+  at the piece before it. Two ribs of 0.459 and 0.400 mm with 0.004 mm of air
+  were read as 1.322 mm and had no word. Air under 0.01 mm can still be read as
+  stock (0.863 in place of 0.859 mm).
+- **An empty range has no contact**, also one whose end is no number: the length
+  is then "not known". The insert of a fixture refuses a nest that misses its
+  jaw, so no job is known that gives such a range.
 - The limit is one absolute number for all fixtures. A stop that keeps 1.5 mm
   of its block stays silent.
 
