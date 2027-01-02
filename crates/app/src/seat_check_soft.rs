@@ -159,8 +159,10 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
             let (z, wide) = ((j.steel.at.pos.z, j.steel.at.pos.z + j.height), around(0.0, j.width));
             super::edge::on_an_edge(s, plan, z, wide, s.held.faces(plan, z, wide).ok()??)
         });
+        // The thin floor word has its number of the height, as at the jaws of the vise.
+        let tall = edge.is_none();
         let mut found: Vec<Finding> = edge.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
-        found.extend(small(s, v, p, plan, soft));
+        found.extend(small(s, v, p, plan, soft, tall));
         return found;
     }
     f.what = what.join(", ");
@@ -184,14 +186,14 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
     let quiet = said.is_none() && holds_it();
     let mut found: Vec<Finding> = said.into_iter().collect();
     if quiet {
-        found.extend(small(s, v, p, plan, soft));
+        found.extend(small(s, v, p, plan, soft, true));
     }
     found
 }
 
 /// The small grip of plain soft jaws, where each side touches the stock (#9505). A nest
-/// holds by its walls, and is not read.
-fn small(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<Finding> {
+/// holds by its walls, and is not read. `tall`: the height of the stock in them is judged too.
+fn small(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft], tall: bool) -> Option<Finding> {
     if soft.iter().any(|j| j.nest.is_some()) {
         return None;
     }
@@ -202,7 +204,7 @@ fn small(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Op
             sides.push(((floor, floor + vise_grip::jaw_reach(p)), around(0.0, p.jaw_width), fixed));
         }
     }
-    super::grip::said(s, &v.name, super::grip::holders::of_sides(s, plan, &sides), "between its jaws")
+    super::grip::said(s, &v.name, super::grip::holders::of_sides(s, plan, &sides, tall), "between its jaws")
 }
 
 /// The parallels and blocks between the jaws, as [`shims::between`] has them,

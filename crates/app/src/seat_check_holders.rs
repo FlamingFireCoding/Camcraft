@@ -17,24 +17,25 @@ use crate::vise_grip::around;
 pub(in crate::seat_check) type Side = (Range, Range, bool);
 
 /// One jaw: its face at `face` across `plan`, and the stock `into` (1 or -1) from it.
-fn of_face(s: &Scene, plan: &Plan, (z, wide): (Range, Range), (face, into): (f64, f64)) -> Grip {
+fn of_face(s: &Scene, plan: &Plan, (z, wide): (Range, Range), (face, into): (f64, f64), tall: bool) -> Grip {
     let kept = OnceCell::new();
     let mut grip = at_jaw(s, plan, (z, wide), (face, into), &kept, false);
     if grip == Grip::Held {
         grip = at_jaw(s, plan, (z, wide), (face, into), &kept, true);
     }
     // Jaws that are themselves this low are made to hold so little.
-    if grip == Grip::Held && z.1 - z.0 > ENOUGH {
+    if grip == Grip::Held && tall && z.1 - z.0 > ENOUGH {
         grip = region::height_at(s, plan, (z, wide), (face, into)).unwrap_or(Grip::Held);
     }
     grip
 }
 
 /// The worst of the jaws `sides` in the frame `plan`, each at the face of the stock.
-pub(in crate::seat_check) fn of_sides(s: &Scene, plan: &Plan, sides: &[Side]) -> Grip {
+/// `tall`: the height of the stock in them is judged too.
+pub(in crate::seat_check) fn of_sides(s: &Scene, plan: &Plan, sides: &[Side], tall: bool) -> Grip {
     let side = |&(z, wide, far): &Side| {
         let on = s.held.faces(plan, z, wide).ok().flatten()?;
-        Some(of_face(s, plan, (z, wide), if far { (on.1, -1.0) } else { (on.0, 1.0) }))
+        Some(of_face(s, plan, (z, wide), if far { (on.1, -1.0) } else { (on.0, 1.0) }, tall))
     };
     Grip::worst(sides.iter().filter_map(side))
 }
@@ -62,7 +63,7 @@ pub(in crate::seat_check) fn of_blocks(s: &Scene, blocks: &[(&Location, &JawPara
         let Some(plan) = Plan::of(at) else { continue };
         let (z, wide) = ((at.pos.z, at.pos.z + jaw.jaw_height), around(jaw.centre_x(), jaw.jaw_width));
         let Some(on) = s.held.faces(&plan, z, wide).ok().flatten() else { continue };
-        let grip = of_face(s, &plan, (z, wide), (on.0, 1.0));
+        let grip = of_face(s, &plan, (z, wide), (on.0, 1.0), true);
         let d = toward(at);
         let side = &mut sides[usize::from(d.0 * first.0 + d.1 * first.1 < 0.0)];
         *side = Some(side.map_or(grip, |held| best(held, grip)));
