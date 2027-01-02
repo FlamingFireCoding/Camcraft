@@ -22,7 +22,7 @@ const NOISE: f64 = 1e-9;
 /// # Errors
 /// A refused carry, or a cut that the column grid refuses.
 pub(crate) fn less_the_sure_cuts(world: &World, name: &str, setup: Option<&str>, mut dex: Dexel) -> Result<Dexel, String> {
-    let (Credited::Whole(chain) | Credited::Copies(chain, _)) = credited(world, name, setup, true)?;
+    let (Credited::Whole(chain) | Credited::Copies(chain, _, _)) = credited(world, name, setup, true)?;
     // A block that the setup declares over the carried stock was not there for the setups before.
     let first = if declares(world, &chain).is_some() { chain.segments.len().saturating_sub(1) } else { 0 };
     let turns = turns_after(&chain);

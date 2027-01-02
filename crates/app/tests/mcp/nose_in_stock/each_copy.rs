@@ -152,3 +152,21 @@ fn a_folder_with_many_copies_is_held_at_its_first_place() {
     job("few", 3, 0.5, 0.0).assert_held("F", "12.0");
     job("few_long", 3, 0.5, 12.0).assert_right();
 }
+
+/// #9850 with #10179: `C1` is in the folder and `C2` is not. Only copy 1 of `C1`, which is off, makes room for the nose on the side of
+/// X -45. That cut is not in the program, so the nose is in the stock there.
+#[test]
+fn a_cut_of_the_disabled_copy_1_makes_no_room() {
+    let job = |tag: &str, first: bool| {
+        let mut job = plate(&format!("only_disabled_{tag}"));
+        job.slot("LONG", "C1", -10.0, 80.0, [100.0, 10.0]);
+        job.slot("T10", "C2", 0.0, 11.0, [10.0, 8.0]);
+        folder(&mut job, &["C1"], 30.0, "by_tool");
+        if !first {
+            first_off(&mut job, "C1");
+        }
+        job
+    };
+    job("on", true).assert_right();
+    job("off", false).assert_held("C2", "22.0");
+}

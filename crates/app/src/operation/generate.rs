@@ -90,6 +90,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         prior_staged: _,
         verify_prior, stock_doubt,
         mut drills_ahead,
+        mut round_stock,
         turned_ahead, tap_pair, thread_walls, copy_gap: _, alone: _, leave_ahead,
         is_mill,
         machine_kind, mounted_kind,
@@ -279,6 +280,35 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     }
     // #5680: the thickest skin the program ahead may have left on a wall.
     let prior_leave = verify_prior.as_ref().map_or(0.0, crate::rest::PriorPlan::leave).max(leave_ahead);
+    // #9850 review 6567953595 BLOCKER 2: the R plane law's per-place read
+    // of a pattern folder asks each enabled place its own question at the
+    // operation's own place, against the world grid - every cutting
+    // operation at the places it cuts, a disabled Copy 1's cut excluded.
+    // The copy-merged grid answers the folder's question, not a place's,
+    // and a disabled Copy 1's cut posts no rapid. The grid is read here,
+    // before the plan is wrapped into its cell, and turned into the
+    // generation frame with the merged grid under a yaw. An unreadable
+    // grid refuses the generation: the merged read is not the safe side -
+    // it carries a disabled Copy 1's phantom cut and double-shifts each
+    // copy, and either can clear a place that stands on uncut metal.
+    let per_place: Option<crate::stock_sim::Dexel> = if drills_ahead.folded() {
+        match verify_prior.as_ref() {
+            Some(p) => p.place_grids().map_err(GenError::Invalid)?,
+            None => None,
+        }
+    } else {
+        None
+    };
+    let per_place = match wcs_yaw {
+        Some(yw) => {
+            let o2 = crate::geo2d::Point2::new(yw.origin[0], yw.origin[1]);
+            match per_place {
+                Some(g) => Some(g.rotated_z_conservative(o2, -yw.yaw_rad).map_err(|e| GenError::Invalid(e.to_string()))?),
+                None => None,
+            }
+        }
+        None => per_place,
+    };
     // The skin law of a 3D Pocket that keeps less (its arm sets it).
     let mut skin_law: Option<verify::LeaveLaw> = None;
     // The program ahead, cut only when a law asks (#89, #96 review).
@@ -302,6 +332,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 &mut material,
                 &mut stock_facets,
                 &mut stock_aabb,
+                &mut round_stock,
                 &mut picked_region,
                 &mut contour_sel,
                 &mut sketch_contour,
@@ -309,7 +340,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 &mut drive_chains,
                 &mut slot_bound,
                 &mut prior,
-                &mut drills_ahead.common,
+                &mut drills_ahead,
                 &mut keep_parts,
                 &mut neighbour_parts,
                 &mut area,
@@ -3955,6 +3986,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                             part_facets,
                             stock_read,
                             prior,
+                            &drills_ahead,
+                            round_stock,
                             (&tool, cutter.body.as_ref()),
                             &tool_name,
                             unit,
@@ -3962,10 +3995,13 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     };
                     let (r_tops, used_prior) = match reach(None) {
                         Ok(tops) => (tops, false),
-                        Err(raw) => match verify_prior.get() {
-                            Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, revolved: lathe_axial }))?, true),
-                            None => return Err(raw),
-                        },
+                        Err(raw) => {
+                            let prior = verify_prior.get();
+                            match prior {
+                                Some(dex) => (reach(Some(super::drill_prior::PriorRead { dex, per_place: per_place.as_ref(), revolved: lathe_axial }))?, true),
+                                None => return Err(raw),
+                            }
+                        }
                     };
                     // #5613: emit an advisory note when the R plane sits on a
                     // hole's material top with no approach gap (or tap run-in).
@@ -3975,7 +4011,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         && drilling::r_plane_on_top_note(&t.cycles, &r_tops, unit).is_some()
                     {
                         match verify_prior.get() {
-                            Some(dex) => reach(Some(super::drill_prior::PriorRead { dex, revolved: lathe_axial }))?,
+                            Some(dex) => reach(Some(super::drill_prior::PriorRead { dex, per_place: per_place.as_ref(), revolved: lathe_axial }))?,
                             None => r_tops,
                         }
                     } else {

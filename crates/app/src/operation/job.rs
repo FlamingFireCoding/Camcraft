@@ -108,6 +108,11 @@ pub struct GenJob {
     /// The Drill ops ahead, for the turned family's rapid law (#103)
     /// and the pilot and tap bore check (#7454).
     pub(super) drills_ahead: crate::rest::DrillsAhead,
+    /// #9337: the setup's stock as an exact upright cylinder (#9850
+    /// review). The R plane credit and the exact crossing proofs of the
+    /// rim hole are the upright round stock's: a lying bar, a box or a
+    /// model stock keeps the grid's read.
+    pub(super) round_stock: Option<super::drill_reach::r_plane::RoundCyl>,
     /// The turning ops ahead, for the same law (#159).
     pub(super) turned_ahead: Vec<crate::rest::TurnedAhead>,
     /// The tap and its tap-drill partner on one axis (#6125): `tap_pair::pair_of`.
@@ -559,6 +564,36 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
     let bore = matches!(op.params, OpParams::Drill { .. });
     let drills_ahead =
         if turned || predrilled || bore { crate::rest::DrillsAhead::of(world, op_name, setup) } else { crate::rest::DrillsAhead::none() };
+    // #9337: the credit and the exact proofs are the upright round
+    // stock's - a lying bar, a box or a model stock keeps the grid's read.
+    // #9850 review: the cylinder is built in the operation's own generation
+    // frame - upright and uncut only; a carried stock is composed with the
+    // setup carry transform (a non-upright carry is None), and the WCS yaw
+    // turns its centre inside `WcsYaw::enter`.
+    let round_stock = if upright && uncut {
+        crate::setup_stock::effective_stock_entity(world, setup).and_then(|e| {
+            let loc = crate::model::transform_of(world, &e)?;
+            match crate::model::stock_def_of(world, &e) {
+                Some(crate::stock::StockShape::Cylinder { diameter, .. }) => {
+                    // FromPrevious: the entity stands in the origin setup's
+                    // frame; compose the carry transform the stock facets
+                    // take (setup_stock::effective_stock_facets), so a
+                    // non-upright carry returns None.
+                    let loc = match crate::setup_stock::carried_origin_stock(world, setup) {
+                        Some((_, _, t)) => crate::schema::Location {
+                            pos: crate::geometry::transform_point(loc.pos, t.pos, t.rot),
+                            rot: crate::geometry::quat_mul(t.rot, loc.rot),
+                        },
+                        None => loc,
+                    };
+                    super::drill_reach::r_plane::RoundCyl::of(diameter, &loc)
+                }
+                _ => None,
+            }
+        })
+    } else {
+        None
+    };
     // #10155: the drill that a turning post writes reads what the turning ahead left over R.
     let turned_ahead = if turned || super::first_traverse_turning::may_answer(crate::machine::kind_of_setup(world, setup), &op.params) { crate::rest::turned_ahead(world, op_name, setup) } else { Vec::new() };
     let area = area_ctx(world, op, tool.diameter * 0.5, &material, part_solid);
@@ -674,6 +709,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         stock_cover_carried,
         analytic_stock,
         stock_fidelity_known:crate::model_fidelity::stock_fidelity_known(world, setup),
+        round_stock,
         stack_excess: super::material::judged_excess(world, setup, &op.src),
         stack_carried,
         blocks_beside,
