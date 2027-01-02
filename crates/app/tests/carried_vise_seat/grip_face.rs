@@ -151,7 +151,13 @@ fn turned_ring(profile: &[(f64, f64)]) -> Vec<Triangle> {
         let q = profile[(i + 1) % profile.len()];
         for k in 0..90 {
             let (a, b, c, d) = (at(p, k), at(p, k + 1), at(q, k + 1), at(q, k));
-            all.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+            // On the axis an edge of the outline is one point: its triangle is left out.
+            if p.0 > 0.0 {
+                all.push(Triangle::new(a, b, c));
+            }
+            if q.0 > 0.0 {
+                all.push(Triangle::new(a, c, d));
+            }
         }
     }
     all
@@ -161,7 +167,8 @@ fn turned_ring(profile: &[(f64, f64)]) -> Vec<Triangle> {
 fn a_thin_sleeve_in_a_chuck_keeps_its_word() {
     // B1 of the early read: a wall of 0.02 mm, a lip of 0.2 mm on a sleeve of 0.7 mm.
     let mut j = own(false);
-    let all = turned_ring(&[(18.98, 78.8), (18.99, 78.8), (18.99, 80.0), (19.0, 80.0), (19.0, 80.2), (18.98, 80.2)]);
+    // A floor under the jaws joins the wall to one piece.
+    let all = turned_ring(&[(0.0, 78.0), (18.99, 78.0), (18.99, 80.0), (19.0, 80.0), (19.0, 80.2), (18.98, 80.2), (18.98, 78.8), (0.0, 78.8)]);
     j.1.execute(&j.0, ImportModel::from_mesh("billet", Mesh::from_facets(all)));
     j.1.execute(&j.0, SetStock::new(&j.0, model_stock(), Location::default()).expect("stock"));
     let Some(Accessory::ThreeJawChuck(c)) = Accessory::default_of("three_jaw_chuck") else { panic!("chuck") };
