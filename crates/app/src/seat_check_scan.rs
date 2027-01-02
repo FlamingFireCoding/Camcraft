@@ -189,15 +189,17 @@ fn draws_back(line: &[Range]) -> bool {
 ///
 /// - a wide body comes to the steel there: its side is over 1.0 mm wide 0.45 mm behind the
 ///   outermost point, or over 1.5 mm at 1.0 mm;
-/// - at a jaw also over 1.0 mm at 2.0 mm (an edge of 30 degrees and more), with no step on
-///   the way, and that body is thick: it holds a round of 1.0 mm. A thin rib that stands at
+/// - at a jaw also over 1.0 mm at 2.0 mm and still growing (an edge of 30 degrees and more),
+///   with no step on the way, and that body is thick: it holds a round of 1.0 mm. A thin rib that stands at
 ///   an angle has a side that is as wide, and holds none.
 fn is_line(line: &[Range], deep: &impl Fn(f64, f64) -> bool, jaw: bool) -> bool {
     /// The wide body: over `.1` mm wide at most `.0` mm behind the outermost point.
-    const WIDE: [Range; 3] = [(0.45, 1.0), (1.0, 1.5), (DEEPEST, 1.0)];
+    const WIDE: [Range; 2] = [(0.45, 1.0), (1.0, 1.5)];
     let first = outermost(line);
     let wide = |to: f64| line.iter().filter(|p| p.1 - first.1 <= to).count() as f64 * STEP;
-    WIDE.iter().take(if jaw { 3 } else { 2 }).any(|w| wide(w.0) > w.1) && (!jaw || thick(first, deep))
+    // A thin leg has parallel sides: its width stops, and that of an edge grows on.
+    let edge = jaw && wide(DEEPEST) > 1.0 && wide(DEEPEST) >= 1.5 * wide(1.0);
+    (edge || WIDE.iter().any(|w| wide(w.0) > w.1)) && (!jaw || thick(first, deep))
 }
 
 /// The outermost point of the surface `line`.

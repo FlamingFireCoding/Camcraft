@@ -1,13 +1,13 @@
 //! What a small contact is at the face of the steel (#9505): the line of a round
 //! side or of a corner, a flat, or a thin rest. The flat part is read from the
-//! width at three depths behind the outermost point of the stock, so what a depth
+//! width at four depths behind the outermost point of the stock, so what a depth
 //! adds (a bevel, a rounded corner) is taken off.
 //! Provenance: our own design; the extrapolation is Aitken's delta-squared (1926).
 
 use crate::held_stock::{Range, TOL};
 
-/// The three depths behind the outermost point, mm: each is four times the one before.
-const DEPTHS: [f64; 3] = [0.0005, 0.002, 0.008];
+/// The depths behind the outermost point, mm: each is four times the one before.
+const DEPTHS: [f64; 4] = [0.000125, 0.0005, 0.002, 0.008];
 /// A flat of at least this width is a real one, mm.
 const FLAT_MIN: f64 = 0.015;
 /// The places a piece is read at, about this far apart, mm, and at most this many.
@@ -62,14 +62,14 @@ pub(super) fn flat(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> f64 {
         steel = steel.min(x).min(y);
         if x <= y { hi = b } else { lo = a }
     }
-    let [a, b, c] = DEPTHS.map(|d| width(piece, &at, &|u| deep(u, steel + d)));
+    let [at_once, a, b, c] = DEPTHS.map(|d| width(piece, &at, &|u| deep(u, steel + d)));
     let (first, then) = (b - a, c - b);
     // A width that grows faster with depth is that of a rounded corner: its root is taken
     // off. One that grows no faster than the depth, or ends, is taken off as a line.
     let flat = if then > first + 1e-5 { a - first * first / (then - first) } else { a - first / 3.0 };
-    // A facet that is a little tilted leaves a rest of the sum: a flat is the most of
-    // the width that is there at once.
-    if flat >= FLAT_MIN && flat >= 0.5 * a { flat } else { 0.0 }
+    // What begins at a point has a quarter or a half of it there, also a facet that is a
+    // little tilted: a flat is the most of the width that is there at once.
+    if flat >= FLAT_MIN && at_once >= 0.6 * a { flat } else { 0.0 }
 }
 
 /// How much of `piece` stands, read at the places `at`, each end then by halves.

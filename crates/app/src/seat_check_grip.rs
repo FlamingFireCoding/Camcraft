@@ -218,7 +218,9 @@ pub(super) fn of_feet(s: &Scene, plan: &Plan, z: f64, feet: &[Foot]) -> Grip {
         };
         // A foot that is itself narrow says its own width: that is all the stock stands on.
         let shadows = Grip::worst([0, 1].into_iter().map(|of| c.grip(&on[of], |u, d| deep(of, u, d))));
-        Some(if shadows == Grip::Held { region::of_region(&c, [f.0, f.1]) } else { shadows })
+        // Where a shadow is narrow, its own reading has said what the contact is.
+        let wide = on.iter().all(|p| scan::sum(p) > ENOUGH);
+        Some(if shadows == Grip::Held && wide { region::of_region(&c, [f.0, f.1]) } else { shadows })
     };
     let all: Vec<Grip> = feet.iter().filter_map(foot).collect();
     all.iter().copied().reduce(|a, b| match (a, b) {

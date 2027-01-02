@@ -3,16 +3,16 @@
 **Decided.**
 
 - A jaw contact is judged at the face: the outermost point of the stock at that
-  steel. The flat part is read from the width at 0.0005, 0.002 and 0.008 mm
-  behind it (`seat_check_face.rs`). A width that grows with the root of the depth
+  steel. The flat part is read from the width at 0.000125, 0.0005, 0.002 and
+  0.008 mm behind it (`seat_check_face.rs`). A width that grows with the root of the depth
   (a rounded corner) is taken off by Aitken's delta-squared; one that grows with
   the depth (a bevel, a tilted face) as a line. A flat of 0.015 mm or more is
-  said with its length. A top keeps the width of the contact: its depth is the
+  said with its length, if 0.6 of the width at 0.0005 mm is there at 0.000125 mm. A top keeps the width of the contact: its depth is the
   height.
 - A contact with no flat is a line only when the body behind is wide and holds a
   round of 1.0 mm that begins at most 2 mm behind the point. A step of more than
-  0.02 mm ends the surface. A third width, over 1.0 mm at 2.0 mm, covers an edge
-  of 30 degrees.
+  0.02 mm ends the surface. A width over 1.0 mm at 2.0 mm that is 1.5 times that
+  at 1.0 mm covers an edge of 30 degrees.
 - The round of a model is a facet only when no point of it stands further from
   the circle than its own flat says.
 - The jaws of a plain vise are read over the height too. Not where the jaws have
@@ -22,7 +22,7 @@
   half that depth gives less, the difference is the slope of an end and is taken
   off. 0.025 mm, not the film of 0.02 mm: the flats of a star bar model stand
   0.021 mm apart.
-- A top whose two shadows are wide is looked over for a round of 1.0 mm. With
+- A top whose two shadows are both over 1.0 mm is looked over for a round of 1.0 mm. With
   none in it, the middle thickness of the contact is judged in that direction.
 - A top keeps the reading of `main`: no flat, no thick body, no step. Only the
   thin contact across its sides is new there.
