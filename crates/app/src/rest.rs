@@ -244,6 +244,11 @@ pub struct PriorPlan {
     top: Option<f64>,
     /// This plan, or the one that it is a copy of, has copies.
     in_folder: bool,
+    /// #9850 review 6567953595 BLOCKER 2: the plan of the program ahead in
+    /// the world frame - the per-place grid of the R plane law, read at
+    /// each enabled place's own offset. `None` for an operation in no
+    /// folder, for a carried chain, and where the work is too much.
+    world: Option<Box<PriorPlan>>,
 }
 
 impl PriorPlan {
@@ -257,6 +262,7 @@ impl PriorPlan {
             .filter(|a| a.cut)
             .map(|a| a.leave)
             .chain(self.copies.iter().map(Self::leave))
+            .chain(self.world.iter().map(|w| w.leave()))
             .fold(0.0, f64::max)
     }
 
