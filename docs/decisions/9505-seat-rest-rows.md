@@ -57,7 +57,12 @@ hid a true small grip.
    column joins count as scrap; a thin contact at an angle on a top is read in two
    directions only and can be silent.
 10. A needless word can come for a round model under 12 facets or under 2 mm, a
-    narrow oval, or an edge under 30 degrees.
+    narrow oval, or an edge under 30 degrees. Also for a face that is turned by a
+   small angle and touches with its corner, on a wall a little over 1.0 mm.
+   Of the 15 needless words that the random set of 8301770621 keeps: 4 are lying
+   bars and 6 such corners (this limit), 4 are limit 13 and 1 is limit 14. No
+   one narrow reading repairs them that cannot also hide a true small grip. The
+   lying round model is a row of PR 2b.
 11. A shank that is less than 0.025 mm thinner (radius) than its collar counts as
     held.
 12. A flat of 1.0 to 1.005 mm with round corners or steep bevels can be said as a
