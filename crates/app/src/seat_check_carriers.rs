@@ -247,7 +247,7 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String], clamped: boo
         // A top is hushed when another at the same height carries more. A line
         // contact is no grip: the small word yields only where the line is said.
         let line_finding = on_a_line(s, &c, holders);
-        let small = ((holders.is_empty() || !clamped) && (line_finding.is_none() || s.held.is_own())).then(|| {
+        let small = (!clamped && (line_finding.is_none() || s.held.is_own())).then(|| {
             let reads: Vec<(f64, &str, super::grip::Grip)> = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
                 .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), super::grip::of_feet(s, &top.plan, top.z, &top.feet)))).collect();
             super::grip::said_of_tops(s, &reads)

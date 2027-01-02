@@ -88,6 +88,7 @@ hid a true small grip.
 - A block, plate or pair that no column sees stock over is read on the material
   itself (`seat_check_sliver.rs`). It adds the word only: what carries the part
   does not change. A top at the same height that carries the part hushes it.
+  A holder, and steel in a vise, is not read there, as for who carries the part.
 - A top whose foot is over 10,000 mm2 is looked over in the box of the contact:
   from the surface of an uncut stock, else from its columns, a cell wider.
 - A place on a top that is over 1.0 mm to all sides is trusted only when a fine

@@ -4,24 +4,27 @@
 //! what carries the part does not change.
 //! Provenance: our own design over `held_stock` and the contact of `seat_check_grip`.
 
-use super::{gap_over_top, has_top, lowest_over, top_of};
+use super::{gap_over_top, has_top, in_vise, lowest_over, top_of};
 use crate::held_stock::{Foot, Plan, Range};
 use crate::seat_check::grip::{self, Grip};
-use crate::seat_check::{Finding, Scene};
+use crate::seat_check::{Finding, Scene, Steel};
 use crate::geometry::Aabb;
 
 /// A foot is read this far past the box of the stock, mm.
 const MARGIN: f64 = 0.1;
 
-/// The small grips on the tops that no column sees stock over. `said`: the steel that
-/// its own rule already judged. Where a holder really clamps the part, no top says one.
-pub(in crate::seat_check) fn judge(s: &Scene, said: &[String], clamped: bool) -> Vec<Finding> {
+/// The small grips on the tops that no column sees stock over. `holders` and `said`: the
+/// steel that its own rule already judged, as for who carries the part. Where a holder
+/// really clamps the part, no top says one.
+pub(in crate::seat_check) fn judge(s: &Scene, holders: &[&Steel], said: &[String], clamped: bool) -> Vec<Finding> {
     if clamped {
         return Vec::new();
     }
     let film = s.held.tol;
+    // A holder, and steel in a vise, keeps its holder's judgment.
+    let held = |t: &Steel| holders.iter().any(|h| h.name == t.name || in_vise(t, h));
     let mut reads: Vec<(f64, &str, Grip)> = Vec::new();
-    for t in s.tagged.iter().filter(|t| has_top(&t.def) && !said.contains(&t.name)) {
+    for t in s.tagged.iter().filter(|t| has_top(&t.def) && !held(t) && !said.contains(&t.name)) {
         let Some(top) = top_of(t) else { continue };
         if top.z < s.all.min.z - film || top.z > s.all.max.z + film || lowest_over(s, &top).is_some() {
             continue;
@@ -34,7 +37,7 @@ pub(in crate::seat_check) fn judge(s: &Scene, said: &[String], clamped: bool) ->
     }
     // A top that the columns see, and that carries the part at that height, hushes it.
     let unseen = reads.len();
-    for t in s.tagged.iter().filter(|t| has_top(&t.def)) {
+    for t in s.tagged.iter().filter(|t| has_top(&t.def) && !held(t)) {
         let touches = gap_over_top(s, t).is_some_and(|(_, gap)| gap.abs() <= film);
         let Some(top) = top_of(t).filter(|_| touches) else { continue };
         reads.push((top.z, t.name.as_str(), grip::of_feet(s, &top.plan, top.z, &top.feet)));

@@ -27,8 +27,14 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
     let upright = |t: &Steel| Plan::of(&t.at).is_some();
     let sound = |t: &Steel, found: &[Finding]| !found.iter().any(|f| f.fixture == t.name && f.level == Level::Hold);
     let vise_holds = holders.iter().any(|v| upright(v) && sound(v, out.as_slice()));
+    // What is read of a chuck here is kept, so that no chuck is read twice.
+    let mut read: Vec<(&str, Vec<Finding>)> = Vec::new();
     let chuck_holds = s.tagged.iter().any(|t| {
-        chuck_of(t).is_some_and(|a| upright(t) && !other::left_the_jaws(s, t, &a) && sound(t, &other::chuck(s, t, &a)))
+        let Some(a) = chuck_of(t).filter(|a| upright(t) && !other::left_the_jaws(s, t, a)) else { return false };
+        let found = other::chuck(s, t, &a);
+        let holds = sound(t, &found);
+        read.push((t.name.as_str(), found));
+        holds
     });
     let clamped = vise_holds || chuck_holds;
     // First what has the stock, so that the order of the fixtures changes no answer.
@@ -48,7 +54,10 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
                 out.push(super::note(s, t, "it holds nothing: no stock stands in its jaws"));
                 continue;
             }
-            let found = other::chuck(s, t, &a);
+            let found = match read.iter().position(|r| r.0 == t.name) {
+                Some(i) => read.swap_remove(i).1,
+                None => other::chuck(s, t, &a),
+            };
             match beside::perhaps(s).filter(|_| lost(t)) {
                 Some(o) => out.push(s.unchecked(&t.name, beside::can_hold("no stock stands in its jaws", o))),
                 None => {
@@ -79,7 +88,7 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
     };
     let clamped = clamped || holders.iter().any(|t| t.def.plate.plate.is_some() && blocks_hold(t));
     out.extend(carriers::judge(s, &holders, &said, clamped));
-    out.extend(carriers::sliver::judge(s, &said, clamped));
+    out.extend(carriers::sliver::judge(s, &holders, &said, clamped));
     out.extend(carriers::stack(s));
     named.extend(holders.iter().map(|t| t.name.clone()));
     named

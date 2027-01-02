@@ -109,8 +109,7 @@ fn a_vise_with_a_sliver_beside_a_longer_pair_says_it() {
 /// the low face for each of `reach`: so far over that side, and 0 for one under the middle.
 fn on_blocks(reach: &[f64]) -> (World, Vec<String>) {
     let (world, mut h, low) = super::law::turned_over(RAW);
-    let held = camcraft_app::held_stock::held(&world, Some("Setup2")).expect("known").expect("carried");
-    let side = held.whole().expect("box").max.x;
+    let side = held_box(&world).max.x;
     let block = Accessory::Block { length: 20.0, width: 20.0, height: 20.0 };
     let names = reach
         .iter()
@@ -120,6 +119,12 @@ fn on_blocks(reach: &[f64]) -> (World, Vec<String>) {
         })
         .collect();
     (world, names)
+}
+
+/// The box of the stock that Setup2 takes over.
+fn held_box(world: &World) -> camcraft_app::geometry::Aabb {
+    let held = camcraft_app::held_stock::held(world, Some("Setup2")).expect("known").expect("carried");
+    held.whole().expect("box")
 }
 
 #[test]
@@ -220,5 +225,39 @@ fn a_spare_chuck_or_vise_hushes_no_mod_vise_blocks() {
         }
         let said = small(&j.0);
         assert!(said.len() == 1 && said[0].0 == plate && said[0].1.contains("only 0.500 mm"), "{case}: {:?}", seat_check::findings(&j.0));
+    }
+}
+
+/// A stock that was cut before it was turned over, and `a` with its top at the low face,
+/// `off` from its origin in X, so that 0.1 mm of the stock is over it. The columns see
+/// none of that. `vise`: a vise round it with its moving jaw 10 mm off the stock.
+fn under_a_cut_sliver(a: &Accessory, off: f64, y: f64, deep: f64, vise: bool) -> (World, String, Option<String>) {
+    let (world, mut h) = job(false, Some(AlignPreset::FlipX));
+    let all = held_box(&world);
+    let name = put(&world, &mut h, a, at(all.max.x + off - 0.1, y, all.min.z - deep));
+    let vise = vise.then(|| {
+        let p = vise::size("125 mm").expect("125 mm").half_open().with_opening(63.72);
+        let floor = all.min.z + 10.0 - vise_grip::jaw_reach(&p);
+        let cmd = InsertVise::new(&world, &p, Some("Setup2"), VisePlacement::At(at(0.0, 26.86, floor))).expect("vise");
+        let vise = cmd.name().to_owned();
+        h.execute(&world, cmd);
+        vise
+    });
+    (world, name, vise)
+}
+
+#[test]
+fn a_top_under_a_sliver_of_a_cut_stock_says_it_unless_a_held_vise_has_it() {
+    // The block, the pair of parallels and the nest: (steel, X to its near end, Y, top).
+    let block = Accessory::Block { length: 20.0, width: 20.0, height: 20.0 };
+    let pair = Accessory::Parallels { height: 20.0, thickness: 3.175, length: 152.4, spacing: 40.0 };
+    let cases = [(block, 10.0, 0.0, 20.0), (pair, 76.2, 0.0, 20.0), (soft(20.0, Some(nest(10.0, 10.0))), 32.0, 10.0, 10.0)];
+    for (a, off, y, deep) in &cases {
+        let (world, name, _) = under_a_cut_sliver(a, *off, *y, *deep, false);
+        says(&world, &name, "only 0.100 mm of the stock is still on it");
+        let (world, _, vise) = under_a_cut_sliver(a, *off, *y, *deep, true);
+        let held = of(&world, Level::Hold).iter().any(|f| Some(&f.fixture) == vise.as_ref());
+        assert!(held, "the vise has a hold of its own: {:?}", seat_check::findings(&world));
+        silent(&world);
     }
 }
