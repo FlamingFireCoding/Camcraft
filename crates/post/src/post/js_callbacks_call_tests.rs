@@ -71,3 +71,12 @@ fn a_function_with_a_getter_for_name_or_length_is_refused_and_the_getter_does_no
         }
     }
 }
+
+/// A named limit (#8430): a Proxy of a function sees that the wrapper reads
+/// its `name` and `length`. The result of the call stays the native one.
+#[test]
+fn a_proxy_of_a_function_gives_the_native_result() {
+    let body = "var p = new Proxy(function (a) { return a + 1; }, { get: function (t, k) { return t[k]; } }); \
+                return [p.call(null, 1), p.apply(null, [2]), Reflect.apply(p, null, [3])];";
+    assert_eq!(run(CALL_GUARDS_JS, body), run("", body));
+}

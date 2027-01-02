@@ -61,7 +61,9 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
     return C;
   }
   function walk(name, body) {
-    def(proto, name, function (fn, thisArg) {
+    // One declared parameter, as the native method has (also below).
+    def(proto, name, function (fn) {
+      var thisArg = arguments[1];
       var len = typed(this);
       needFunction(fn, name);
       return body(this, len, function (v, k, o) { return _apply(fn, thisArg, [v, k, o]); });
@@ -87,7 +89,8 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
     return out;
   });
   function reducer(name, step) {
-    def(proto, name, function (fn, init) {
+    def(proto, name, function (fn) {
+      var init = arguments[1];
       var len = typed(this);
       needFunction(fn, name);
       var k = step > 0 ? 0 : len - 1, acc;
@@ -134,7 +137,8 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
     });
   });
   var nativeFrom = base.from;
-  def(base, "from", function (source, fn, thisArg) {
+  def(base, "from", function (source) {
+    var fn = arguments[1], thisArg = arguments[2];
     if (fn === undefined) return _apply(nativeFrom, this, [source]);
     needFunction(fn, "from");
     var values = _from(source), len = values.length, out = new this(len);

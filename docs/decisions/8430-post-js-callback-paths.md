@@ -15,10 +15,21 @@ arrays, `Object.groupBy`, `Map.groupBy`, `replace` and `replaceAll` with a
 function, and `JSON.stringify` with a replacer function. A typed array with its
 own constructor, and a RegExp with its own `exec`, are refused by name.
 
-**Still not counted.** What native code starts by itself: `toString`,
-`valueOf`, getters, Proxy traps and iterators, and `RegExp`'s own
-`Symbol.replace` called by hand. There only the loop limit of each call
-applies. A wrapper cannot reach these, thus the issue stays open for them.
+**Named limits** (decision of sarge-coordinator: #8430 ends with these two
+steps). There only the loop limit of each call applies to what is not counted.
+
+- `Reflect.construct` starts a function from native code: not counted.
+- `match`, `matchAll`, `search` and `split` of a string start `Symbol.match`,
+  `Symbol.matchAll`, `Symbol.search`, `Symbol.split` or a RegExp's own `exec`
+  from native code: not counted. So is `Symbol.replace` called by hand.
+- What native code starts by itself: `toString`, `valueOf`, getters, `toJSON`
+  without a replacer function, Proxy traps and iterators: not counted.
+- The nesting limit of 64 calls also counts the frames of a wrapper. A deep
+  recursion through callbacks, or a deeply nested JSON text with a reviver or a
+  replacer function, is refused where the native built-in goes on.
+- A callable Proxy sees that a wrapper reads its `name` and `length`, and can
+  count these reads (comment 8295077177). The result of a normal function is
+  the same.
 
 **Dropped.** A fixed number of arguments for `apply`: `Math.max.apply(null,
 list)` is a usual form in posts.

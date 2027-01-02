@@ -6,6 +6,8 @@ use super::MORE_GUARDS_JS;
 use crate::post::js::limits::callbacks::tests::run;
 
 const TABLE: &[&str] = &[
+    "var p = Object.getPrototypeOf(Int8Array.prototype); return ['forEach', 'some', 'every', 'find', 'findIndex', 'findLast', 'findLastIndex', 'map', 'filter', 'reduce', 'reduceRight', 'sort', 'toSorted'].map(function (n) { return p[n] && p[n].length; });",
+    "return [Int8Array.from.length, Object.groupBy.length, Map.groupBy.length, String.prototype.replace.length, String.prototype.replaceAll.length, JSON.stringify.length];",
     "var a = new Float64Array([3, 1, 2]); a.forEach(function (v, i, o) { log.push(v, i, o === a, this.z); }, {z: 5}); return log;",
     "var a = new Int16Array([3, 1, 2]); return [a.some(function (v) { return v > 2; }), a.every(function (v) { return v > 1; }), a.find(function (v) { return v < 3; }), a.findIndex(function (v) { return v > 9; })];",
     "var a = new Uint8Array([3, 1, 2]); return [a.findLast(function (v) { return v > 0; }), a.findLastIndex(function (v) { return v === 3; })];",
