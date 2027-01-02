@@ -259,10 +259,11 @@ fn rapids(t: &Toolpath) -> (usize, usize) {
 #[test]
 fn the_turns_stay_where_the_other_path_has_the_same_findings() {
     let one = Bench::new(TURN, 1, &[]).job();
-    let once: [&dyn Fn(bool, Toolpath) -> Made; 2] = [&|_, t| Ok((t, vec![])), &|_, t| { let at = rapids(&t).0; Ok((t, vec![Warning::StandInDive { at, dives: 1 }])) }];
-    for says in once {
+    // A job with a turn runs twice, also with nothing to say.
+    let silent: [&dyn Fn(bool, Toolpath) -> Made; 2] = [&|_, t| Ok((t, vec![])), &|_, t| { let at = rapids(&t).0; Ok((t, vec![Warning::StandInDive { at, dives: 1 }])) }];
+    for says in silent {
         let (made, runs) = answer(&one, says);
-        assert!(runs == 1 && made.is_ok_and(|(t, _)| turns(&t) > 0));
+        assert!(runs == 2 && made.is_ok_and(|(t, _)| turns(&t) > 0));
     }
     // The same findings of the same moves, which have other numbers in the list. What only
     // the other path has does not count.
@@ -387,3 +388,6 @@ fn run_job_makes_the_path_without_the_turns_where_a_law_says_more_of_them() {
     LAW.set(None);
     assert_eq!((RUNS.get(), made), (2, Ok(main)));
 }
+
+#[path = "flat_turn_choice_path_tests.rs"]
+mod path;

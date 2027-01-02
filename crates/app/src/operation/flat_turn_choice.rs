@@ -1,15 +1,17 @@
 //! #8658: a 2D Contour beside a "Do not touch" item keeps the flat turns of its helixes
-//! only where the laws of the job say no more of them than of the path without them.
+//! only where the job without them makes the same path but for the turns, and says no less.
 //!
 //! A turn goes nowhere where the tool does not go on the rest of the path
-//! (`contour_avoid_flat_turn`), but it goes there earlier, when more stock stands. The
-//! laws read that after the planner. So a job that made a turn, and that is refused or has
-//! a finding or a note on a move, runs once more without the turns. The turns stay
-//! only where that run says the same of the same moves; else its answer is the answer.
+//! (`contour_avoid_flat_turn`), but what reads the path after the turns are laid can
+//! answer them: the laws of the job, and a step that plans again (`clear_of_cuts`,
+//! #10214, reads the turns of the chains before it). So a job that made a turn runs once
+//! more without the turns. The turns stay only where its path is that path with the
+//! turns put in ([`only_turns`]), and it has no refusal, finding or note that the other
+//! run does not have. Else the answer of the other run is the answer.
 //!
 //! This is round all of [`member::run_job`]: what another rule decides there, it decides
-//! for each of the two runs. A path with nothing to say is not made again. A cancelled
-//! job stays cancelled.
+//! for each of the two runs. A job with no turn is not made again. A cancelled job stays
+//! cancelled.
 //!
 //! The job gives each of its plans the [`FlatTurns`] of the run, on whatever thread the
 //! plan is made (the chains of a sketch are planned on more than one). They say whether
@@ -18,6 +20,7 @@
 //! Provenance: our own rule; no vendor material consulted.
 
 use super::*;
+use crate::cl::Move;
 use crate::machining2d::FlatTurns;
 
 type Made = Result<(Toolpath, Vec<Warning>), GenError>;
@@ -42,16 +45,12 @@ fn settled(job: GenJob, run: impl Fn(GenJob) -> Made) -> Made {
     let turns = FlatTurns::default();
     let again = with(job.clone(), &FlatTurns::none());
     let ours = run(with(job, &turns));
-    let says = match &ours {
-        Err(e) => !matches!(e, GenError::Cancelled),
-        Ok((path, found)) => !found.iter().all(is_of_the_plan) || path.notes.iter().any(|n| is_of_a_turn(n) || is_of_a_move(n)),
-    };
-    if !(turns.any() && says) {
+    if !turns.any() || matches!(ours, Err(GenError::Cancelled)) {
         return ours;
     }
     let main = run(again);
     match (&ours, &main) {
-        (Ok(o), Ok(m)) if nothing_new(o, m) => ours,
+        (Ok(o), Ok(m)) if only_turns(&o.0, &m.0) && nothing_new(o, m) => ours,
         _ => main,
     }
 }
@@ -65,16 +64,30 @@ fn with(mut job: GenJob, turns: &FlatTurns) -> GenJob {
     job
 }
 
-/// The findings that say a note of the planner again, at the first cut. The plan is
-/// the one with the lines, so both runs have them.
-fn is_of_the_plan(w: &Warning) -> bool {
-    use Warning as W;
-    matches!(w, W::StrategyFallback { .. } | W::EntryNotRecommended { .. } | W::EntryStandIn { .. } | W::PlungeIntoStock { .. } | W::StandInDive { .. })
+/// Whether `ours` is `main` with flat turns put in, move for move and in its order, and
+/// is the same in all else but the notes (which [`nothing_new`] reads).
+fn only_turns(ours: &Toolpath, main: &Toolpath) -> bool {
+    let rest = Toolpath { moves: main.moves.clone(), notes: main.notes.clone(), ..ours.clone() };
+    let (mut at, mut next) = (0, 0);
+    while let Some(m) = ours.moves.get(at) {
+        if main.moves.get(next) == Some(m) {
+            (at, next) = (at + 1, next + 1);
+        } else if at > 0 && is_turn(&ours.moves[at - 1..]) {
+            at += 2;
+        } else {
+            return false;
+        }
+    }
+    next == main.moves.len() && rest == *main
 }
 
-/// Whether a note names a move by its number, or says that no move reaches a carried stock.
-fn is_of_a_move(note: &str) -> bool {
-    note.starts_with(CARRIED_OUTSIDE_NOTED) || note.split("move ").skip(1).any(|n| n.starts_with(|c: char| c.is_ascii_digit()))
+/// Whether `moves` are a landing of a helix and our flat turn on it: two arcs that are the
+/// helix's own move but for their ends, flat where it ends, out from that point and back.
+fn is_turn(moves: &[Move]) -> bool {
+    let [land, out, back, ..] = moves else { return false };
+    let flat = |m: &Move| *m == Move { from: m.from, to: m.to, ..*land } && m.from.z == land.to.z && m.to.z == land.to.z;
+    land.arc.is_some_and(|a| a.plane.is_xy()) && land.from.z > land.to.z
+        && flat(out) && flat(back) && out.from == land.to && back.from == out.to && back.to == land.to
 }
 
 /// Whether each finding and each note of `ours` is one of `lines` too.
@@ -103,11 +116,6 @@ fn said(w: &Warning) -> Option<serde_json::Value> {
         fields.remove("moves");
     }
     Some(v)
-}
-
-/// Whether a note says that a turn could not go in.
-fn is_of_a_turn(note: &str) -> bool {
-    note.starts_with("entry: the flat turn of the helix")
 }
 
 #[cfg(test)]

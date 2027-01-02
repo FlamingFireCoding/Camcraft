@@ -43,14 +43,31 @@ turn is left out, and main's helix stands there, in three cases:
   turn. The stock at the end is then main's too. This reason gives no note,
   because main has none and the path is main's there.
 
-**The laws of the app have the last word.** The turn goes to its place earlier
-than main's path does, when more stock stands. The shank and the holder are
-judged against that stock after the planner. So a job that made a turn, and
-that is refused or has a finding or a note on a move, runs once more without
-the turns (`flat_turn_choice`). The turns stay only where that run says the
-same of the same moves; else its answer is the answer. No real job is known
-where this changes the answer; it is a guard. Its price is a second run for
-such a job.
+**Each job with a turn runs twice (`flat_turn_choice`).** It runs once with the
+turns and once without them. The turns stay only if the path with them is the
+path without them with the turns put in, move for move, in the same order, with
+the same feeds and with nothing else different, and if it has no refusal,
+finding or note that the other run does not have. Else the answer is the path
+without turns. This is round the whole of `run_job`, after each step that reads
+the path.
+
+The reason is that a path with turns can be answered by what reads it. The
+shank and the holder are judged against the stock of an earlier time. And
+`contour_keep::clear_of_cuts` (#10214) reads the feeds of the chains that are
+cut before, turns and all: in a window with an island, a turn of the window made
+a crossing that the path without turns does not have, and the island was planned
+a second time, with other leads and links, with no finding. In 34,474 such jobs
+at the planner 10 of 822 jobs with a turn had another path than that, and in the
+application 7 of them posted it. There the only sign was a note that a lead was
+shrunk, which the first form of this rule did not count: it counted only a
+finding, a note that names a move, and a note of a refused turn. To list the
+readers that can do this, and to compare only then, was not taken: a later step that reads the path would be missed
+in silence.
+
+The price is time: Generate of a job where a plan made a turn takes about two
+times as long (release build, median of 10 runs each: 1.95 times on jobs with one
+contour, 1.9 times on a window with an island, against main). A job with no turn
+runs once.
 
 The job gives its plans an object beside the items (`FlatTurns`). It says that
 a run has no turns, and a plan that makes a turn marks it. The closed chains of
