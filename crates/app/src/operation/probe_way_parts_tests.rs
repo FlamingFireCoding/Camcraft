@@ -45,6 +45,8 @@ fn a_wall_is_in_the_way_of_the_part_of_the_probe_that_reaches_it() {
         assert!(hit(&wall(r - 0.2, up + 0.5)), "in the reach of {r}, over {up}");
         assert!(!hit(&wall(r * 1.01 + 0.01, up + 0.5)), "past the reach of {r}, over {up}");
         assert!(!hit(&wall(r - 0.2, up - 0.5)), "in the reach of {r}, under {up}");
+        // The posted heights are rounded: a wall that ends a hair under the part is no air.
+        assert!(up == TOUCH || hit(&wall(r - 0.2, up - 0.001)), "a hair under {up}");
     }
 }
 
