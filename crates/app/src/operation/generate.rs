@@ -93,7 +93,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         turned_ahead, tap_pair, thread_walls, copy_gap: _, alone: _, again: _, leave_ahead,
         is_mill,
         machine_kind, mounted_kind,
-        machine_rotaries,
+        machine_rotaries, rotary_turns,
         spindle,
         fixtures,
         fixture_names,
@@ -4723,6 +4723,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             (region, path)
         }
     };
+    // #9219: a tilt hides the plunge laws, so a feed through blend rest is refused
+    // for every planar pocket-family arm (2D Pocket, 2D Adaptive, 2D Offset).
+    machining2d::tilted_blend_hold(frame.is_some(), &path)?;
     Ok((region, path, relief_zones, turn_note, thread_round, broke, lk, finish_scope, open_centerline, proved_plunge_holes))
     })() {
         Ok(ok) => ok,
@@ -5426,6 +5429,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     (tol, material.excess),
                     rotary_axis.as_ref(),
                 );
+                // #7575: the flute in the finished part, on the posted words.
+                super::rotary_law::flute_into(&mut warns, &path, (&material.facets, stock_facets.as_deref()), &cutter, (tol, material.excess), (rotary_axis.as_ref(), &rotary_turns));
             }
             // The all-air verdict (M13.8; a Face too, #7910): an op that provably cuts
             // nothing says so by name instead of passing silent.

@@ -128,7 +128,7 @@ pub struct GenJob {
     /// The mounted machine's rotary inventory, `(model, axes)` - None
     /// when no machine is mounted, which checks nothing (the
     /// unstated-limit law).
-    pub(super) machine_rotaries: Option<(String, Vec<crate::machine::AxisLimits>)>,
+    pub(super) machine_rotaries: Option<(String, Vec<crate::machine::AxisLimits>)>, pub(super) rotary_turns: crate::verify::RotaryTurns, // #7667
     pub(super) spindle: Option<(f64, f64)>,
     pub(super) fixtures: Vec<crate::fixture::FixtureBox>,
     /// `fixtures`' names, index for index (#339 slice 5 refusals).
@@ -635,7 +635,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         OpParams::SinkerBurn(p) => super::sinker_wear_op::condition_wear(world, setup, p),
         _ => None,
     };
-    let machine_rotaries = mounted.map(|m| {
+    let rotary_turns = super::rotary_turns::of(mounted.as_ref()); let machine_rotaries = mounted.map(|m| {
         let rot: Vec<_> = m.axes.iter().filter(|a| a.rotary).cloned().collect();
         (m.model, rot)
     });
@@ -699,7 +699,7 @@ pub(super) fn collect_walk(world: &World, op: &Operation, op_name: &str, walk: O
         is_mill,
         machine_kind,
         mounted_kind: crate::machine::kind_of_setup(world, setup),
-        machine_rotaries,
+        machine_rotaries, rotary_turns,
         spindle,
         fixtures,
         fixture_names,
