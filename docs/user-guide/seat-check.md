@@ -11,6 +11,11 @@ In these cases the check says nothing, also when the grip is small:
 - **A leg that looks like a round side.** A flat with a bevel of 30 degrees or
   less at each side, each about as wide as the flat, has the outline of a round
   with 12 flats. Example: 0.654 mm with bevels at 29 degrees.
+- **A small flat with long, flat bevels or large fillets**, where the outline stays
+  close to the jaw over more than 2 mm.
+- **A rounded leg** can read up to 0.105 mm shorter than its flat, or not at all.
+- **A short grip in a chuck that a slight chamfer or a fillet follows.**
+- **A thin part under a wide block on a top** (an area over 10,000 mm2).
 - **A thin leg of a stock that an operation cut**, narrower than one cell of the
   carried stock (0.625 mm after a 10 mm tool). It is lost before the check runs,
   and "fit to stock" closes the vise on the wider part behind it.
