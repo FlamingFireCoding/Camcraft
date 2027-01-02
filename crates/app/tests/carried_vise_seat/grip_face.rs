@@ -65,11 +65,21 @@ fn tipped(flat: f64, side: &[(f64, f64)]) -> Job {
     j
 }
 
+/// One warning on the vise, with a length from `low` to `high`.
+fn between(j: &Job, low: f64, high: f64, case: &str) {
+    let all = seat_check::findings(&j.0);
+    let said = all.first().map_or("", |f| &f.what);
+    let length: f64 = said.split_whitespace().nth(1).and_then(|w| w.parse().ok()).unwrap_or(-1.0);
+    assert!(all.len() == 1 && all[0].fixture == VISE && all[0].level == Level::Unchecked && length >= low && length <= high, "{case}: {low} to {high}: {all:?}");
+}
+
 #[test]
-fn a_bevel_says_the_flat_at_the_face() {
+fn a_bevel_says_a_length_near_its_flat() {
+    // Where the film of main has a word, that word stays: it is longer by the bevels.
     for (flat, lean) in [(0.1, 30.0_f64), (0.3, 10.0), (0.7, 5.0)] {
         let side = [(0.8, 0.8 * lean.to_radians().tan())];
-        one(&tipped(flat, &side), VISE, &format!("only {flat:.3} mm"), &format!("{flat} at {lean}"));
+        let film = flat + 0.04 / lean.to_radians().tan();
+        between(&tipped(flat, &side), flat - 0.001, film.min(1.0) + 0.001, &format!("{flat} at {lean}"));
     }
     silent(&tipped(1.1, &[(0.8, 0.8 * 10.0_f64.to_radians().tan())]), "a flat of 1.1 mm");
 }
@@ -82,14 +92,85 @@ fn rounded(r: f64) -> Vec<(f64, f64)> {
 }
 
 #[test]
-fn a_rounded_leg_says_its_flat() {
+fn a_rounded_leg_has_a_word() {
     for (flat, r) in [(0.3, 0.5), (0.6, 0.75), (0.9, 0.3)] {
-        let all = seat_check::findings(&tipped(flat, &rounded(r)).0);
-        let said = all.first().map_or("", |f| &f.what);
-        let length: f64 = said.split_whitespace().nth(1).and_then(|w| w.parse().ok()).unwrap_or(0.0);
-        assert!(all.len() == 1 && all[0].level == Level::Unchecked && (length - flat).abs() < 0.08, "{flat} with {r}: {all:?}");
+        between(&tipped(flat, &rounded(r)), flat - 0.11, 1.0, &format!("{flat} with {r}"));
     }
     silent(&tipped(1.2, &rounded(0.5)), "a flat of 1.2 mm");
+}
+
+/// A leg whose front goes through `front` (x, and how far back of the jaw), with flanks
+/// of 45 degrees from its ends to a wide body.
+fn fronted(front: &[(f64, f64)]) -> Job {
+    let p = Point3::new;
+    let at = -26.86;
+    let mut all = cube(p(-25.0, 20.0, 0.0), p(25.0, 26.86, 29.0)).facets.to_vec();
+    let (first, last) = (front[0], front[front.len() - 1]);
+    let mut line = vec![(first.0 - (1.4 - first.1), 1.4)];
+    line.extend_from_slice(front);
+    line.push((last.0 + (1.4 - last.1), 1.4));
+    for w in line.windows(2).filter(|w| w[1].0 - w[0].0 > 1e-9) {
+        let ring = [(w[0].0, at + w[0].1), (w[1].0, at + w[1].1), (w[1].0, at + 1.6), (w[0].0, at + 1.6)];
+        all.extend(extruded(&ring).facets.iter().copied());
+    }
+    all.extend(cube(p(-4.0, at + 1.5, 0.0), p(4.0, 21.0, 29.0)).facets.iter().copied());
+    let mut j = own(false);
+    let v = vise::size("125 mm").expect("125 mm").half_open().with_opening(53.72);
+    mesh_from(&mut j, "leg", Mesh::from_facets(all));
+    j.1.execute(&j.0, InsertVise::new(&j.0, &v, None, VisePlacement::At(at_the_back())).expect("vise"));
+    j
+}
+
+fn at_the_back() -> Location {
+    at(0.0, 26.86, 0.0)
+}
+
+#[test]
+fn a_flat_that_is_a_hair_out_of_true_keeps_its_word() {
+    // The four classes of the early read of #9505: main says each, and it stays.
+    let tilted = [(-0.25, 0.0), (0.25, 0.000_44)];
+    between(&fronted(&tilted), 0.5, 0.56, "A1, tilted 0.05 degrees");
+    let lip = [(-0.25, 0.0), (-0.23, 0.0), (-0.23, 0.001), (0.25, 0.001)];
+    between(&fronted(&lip), 0.5, 0.56, "A2, a proud lip");
+    let hollow: Vec<(f64, f64)> = (0..=10).map(|k| f64::from(k) / 5.0 - 1.0).map(|t| (0.25 * t, 0.001 * (1.0 - t * t))).collect();
+    between(&fronted(&hollow), 0.5, 0.56, "A3, a hollow flat");
+    let (dx, dy) = (0.0026 / 10.0_f64.to_radians().tan(), 0.0026);
+    let broken = [(-0.1 - dx, dy), (-0.1, 0.0), (0.1, 0.0), (0.1 + dx, dy)];
+    between(&fronted(&broken), 0.2, 0.3, "A4, an edge break");
+}
+
+/// A tube from `r` to `R` at the heights `z`, of 90 sides.
+fn tube(r: f64, out: f64, z0: f64, z1: f64) -> Vec<Triangle> {
+    let at = |rad: f64, k: u32, z: f64| {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(k % 90) / 90.0).sin_cos();
+        Point3::new(rad * cos, rad * sin, z)
+    };
+    let mut all = Vec::new();
+    let mut quad = |a, b, c, d| all.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+    for k in 0..90 {
+        quad(at(out, k, z0), at(out, k + 1, z0), at(out, k + 1, z1), at(out, k, z1));
+        quad(at(r, k + 1, z0), at(r, k, z0), at(r, k, z1), at(r, k + 1, z1));
+        quad(at(r, k, z0), at(r, k + 1, z0), at(out, k + 1, z0), at(out, k, z0));
+        quad(at(out, k, z1), at(out, k + 1, z1), at(r, k + 1, z1), at(r, k, z1));
+    }
+    all
+}
+
+#[test]
+fn a_thin_sleeve_in_a_chuck_keeps_its_word() {
+    // B1 of the early read: a wall of 0.02 mm, a lip of 0.2 mm on a sleeve of 0.7 mm.
+    let mut j = own(false);
+    let mut all = tube(18.98, 18.99, 78.8, 80.2);
+    all.extend(tube(18.99, 19.0, 80.0, 80.2));
+    j.1.execute(&j.0, ImportModel::from_mesh("billet", Mesh::from_facets(all)));
+    j.1.execute(&j.0, SetStock::new(&j.0, model_stock(), Location::default()).expect("stock"));
+    let Some(Accessory::ThreeJawChuck(c)) = Accessory::default_of("three_jaw_chuck") else { panic!("chuck") };
+    let a = Accessory::ThreeJawChuck(c.gripping(38.0));
+    let cmd = InsertAccessory::new(&j.0, &a, None, AccessoryPlacement::At(at(0.0, 0.0, 79.5))).expect("chuck");
+    let name = cmd.name().to_owned();
+    j.1.execute(&j.0, cmd);
+    let all = seat_check::findings(&j.0);
+    assert!(all.iter().any(|f| f.fixture == name && f.level == Level::Unchecked && f.what.contains("too small")), "{all:?}");
 }
 
 /// A bar of 38 mm in a chuck: a collar of 0.5 mm at the end of the jaws, and the

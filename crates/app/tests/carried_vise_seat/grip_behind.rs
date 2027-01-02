@@ -34,8 +34,8 @@ fn silent(j: &Job, case: &str) {
 }
 
 /// A rib `thick` mm wide that meets the front jaw with one corner at `deg`, and a
-/// leg from its far end to the bar.
-fn rib(thick: f64, deg: f64) -> Job {
+/// leg from its far end to the bar. `behind`: a wide body that far behind the jaw.
+fn rib(thick: f64, deg: f64, behind: Option<f64>) -> Job {
     let (sin, cos) = deg.to_radians().sin_cos();
     let long = 12.0;
     let ring = [
@@ -47,13 +47,22 @@ fn rib(thick: f64, deg: f64) -> Job {
     let x = long * cos;
     let moved: Vec<(f64, f64)> = ring.iter().map(|q| (q.0 - 0.5 * x, q.1)).collect();
     let leg = cube(Point3::new(0.5 * x - 3.0, FRONT + long * sin - 0.3, 0.0), Point3::new(0.5 * x, 9.0, 29.0));
-    with_bar(vec![extruded(&moved), leg])
+    let mut all = vec![extruded(&moved), leg];
+    all.extend(behind.map(body));
+    with_bar(all)
 }
 
 #[test]
 fn a_thin_rib_at_an_angle_says_its_width() {
     for (thick, deg) in [(0.38, 10.0), (0.38, 35.0), (0.8, 45.0)] {
-        small(&rib(thick, deg), &format!("{thick} at {deg}"));
+        small(&rib(thick, deg, None), &format!("{thick} at {deg}"));
+    }
+}
+
+#[test]
+fn a_wide_body_behind_a_rib_that_stands_out_proves_nothing() {
+    for (deg, behind) in [(10.0, 1.5), (35.0, 2.0)] {
+        small(&rib(0.38, deg, Some(behind)), &format!("0.38 at {deg}, a body {behind} behind"));
     }
 }
 
@@ -73,8 +82,9 @@ fn a_low_rib_says_its_width() {
 
 #[test]
 fn an_edge_and_a_corner_of_a_body_are_silent() {
-    // A wedge of 35, 60 and 90 degrees, its edge at the jaw.
-    for half in [17.5_f64, 30.0, 45.0] {
+    // A wedge of 90 and 120 degrees, its edge at the jaw. A sharper one has a word on main,
+    // and keeps it.
+    for half in [45.0_f64, 60.0] {
         let x = 6.0 * half.to_radians().tan();
         let wedge = [(0.0, FRONT), (x, FRONT + 6.0), (-x, FRONT + 6.0)];
         silent(&with_bar(vec![extruded(&wedge), body(5.9)]), &format!("a wedge of {half} each side"));

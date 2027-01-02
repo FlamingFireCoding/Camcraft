@@ -4,14 +4,14 @@
 //! Each is then judged as any length ([`scan::length`]).
 //! Provenance: our own design over `held_stock`.
 
-use super::{Contact, ENOUGH, Grip, SEEN, joined, scan};
+use super::{Contact, ENOUGH, Grip, joined, scan};
 use crate::held_stock::{Foot, Plan, Range, TOL};
 use crate::vise_grip::around;
 
 use super::Scene;
 
 /// Places over the width of a jaw that the height is read at, at most.
-const ACROSS: usize = 64;
+const ACROSS: usize = 256;
 
 /// How much of the height `z` of the stock stands at the faces `on` of two jaws over
 /// the width `wide`: the worst jaw.
@@ -41,7 +41,7 @@ pub(super) fn of_height(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range
             if any {
                 stand.push(u);
                 pieces = joined(pieces);
-                if scan::sum(&pieces) > SEEN {
+                if scan::sum(&pieces) > ENOUGH {
                     return Grip::Held;
                 }
             }
@@ -50,16 +50,11 @@ pub(super) fn of_height(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range
             // No word of its own: the width says what is not known.
             return Grip::Held;
         }
-        let step = stand.len().div_ceil(ACROSS).max(1);
+        let step = stand.len().div_ceil(64).max(1);
         let deep = |h: f64, d: f64| h >= z.0 && h <= z.1 && stand.iter().step_by(step).any(|&u| spans(u, face + into * d).iter().any(|p| p.0 <= h && h <= p.1));
-        let mut left = 0.0;
-        for &p in &pieces {
-            match scan::length(p, film, (false, false), &deep) {
-                Some(length) => left += length,
-                None => return Grip::Held,
-            }
-        }
-        if left > ENOUGH || left <= 0.0 { Grip::Held } else { Grip::Small(left) }
+        // The line of a round side that lies along the jaw is no small grip.
+        let left = scan::sum(&pieces);
+        if left > ENOUGH || pieces.iter().any(|&p| scan::draws_back(p, film, &deep)) { Grip::Held } else { Grip::Small(left) }
     };
     Grip::worst([jaw(on.0, 1.0), jaw(on.1, -1.0)].into_iter())
 }
@@ -130,12 +125,16 @@ pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
     let step = solid.len().div_ceil(2000).max(1);
     let mut all: Vec<(Range, (f64, Range))> = solid.iter().step_by(step).filter_map(|&p| Some((p, across(p)?))).collect();
     all.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
+    // A place with more than the limit to all sides: the round fell between the places.
+    if all.last().is_some_and(|t| t.1.0 > ENOUGH) {
+        return Grip::Held;
+    }
     let Some(&(at, (thick, dir))) = all.get(all.len() / 2).filter(|t| t.1.0 <= ENOUGH) else { return Grip::Held };
     // Read that way as a length of its own: the line of a round side is none.
     let (from, to) = (c.plan.world(at.0, at.1), c.plan.world(at.0 + dir.0, at.1 + dir.1));
     let Some(plan) = Plan::through(from, to) else { return Grip::Held };
     let turned = Contact { plan: &plan, foot: (around(0.0, 2.4), around(0.0, 0.02)), ..*c };
-    match turned.grip(&turned.pieces(0), |u, d| {
+    match turned.grip(&turned.pieces(0, ENOUGH), |u, d| {
         let (x, y) = plan.world(u, 0.0);
         c.s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(|p| p.0 <= turned.z.0 + TOL + d && turned.z.0 + TOL + d <= p.1))
     }) {

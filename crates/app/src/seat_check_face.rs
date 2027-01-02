@@ -1,9 +1,11 @@
-//! What a small contact is at the face of the steel (#9505): the line of a round
-//! side or of a corner, a flat, or a thin rest. The flat part is read from the
+//! What a contact at a jaw is at the face of the steel (#9505), asked only where the
+//! reading in the film ([`scan`]) gives no word: this one can add a word, and takes
+//! none away. The flat part is read from the
 //! width at four depths behind the outermost point of the stock, so what a depth
 //! adds (a bevel, a rounded corner) is taken off.
 //! Provenance: our own design; the extrapolation is Aitken's delta-squared (1926).
 
+use super::scan;
 use crate::held_stock::{Range, TOL};
 
 /// The depths behind the outermost point, mm: each is four times the one before.
@@ -101,4 +103,82 @@ fn width(piece: Range, at: &[f64], stands: &impl Fn(f64) -> bool) -> f64 {
         }
     }
     sum
+}
+
+/// The small grip that the contact `piece` has at the face, where the reading in the film
+/// says nothing; `None` for a line or a round side, which gives no length.
+pub(super) fn more(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Option<f64> {
+    let line = scan::outline(piece, film, deep);
+    let flat = flat(piece, deep);
+    if scan::on_a_circle(&line, flat) {
+        return None;
+    }
+    if flat > 0.0 {
+        return Some(flat);
+    }
+    if scan::is_line(&line) && in_the_wall(&line, deep) { None } else { Some(piece.1 - piece.0) }
+}
+
+/// The radius of the round that a wide body holds, mm.
+const ROUND: f64 = 0.499;
+
+/// Is there a round of 1.0 mm in the wall that the contact is of? It stands between the
+/// two traced sides, with no step between them, and all between it and the outermost
+/// point is stock: so a body across air, or behind a rib that stands out, does not count.
+fn in_the_wall(line: &[Range], deep: &impl Fn(f64, f64) -> bool) -> bool {
+    let Some((first, &tip)) = line.iter().enumerate().min_by(|a, b| a.1.1.total_cmp(&b.1.1)) else { return false };
+    let mut lo = first;
+    while lo > 0 && !step(line[lo], line[lo - 1], deep) {
+        lo -= 1;
+    }
+    let mut hi = first;
+    while hi + 1 < line.len() && !step(line[hi], line[hi + 1], deep) {
+        hi += 1;
+    }
+    let sides = (line[lo].0 - 0.02, line[hi].0 + 0.02);
+    let solid = |u: f64, d: f64, r: f64| {
+        deep(u, d)
+            && (0..16).all(|k| {
+                let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 16.0).sin_cos();
+                deep(u + r * cos, d + r * sin)
+            })
+    };
+    // From the outermost point to the round, the round grows: its hull with that point.
+    let joined = |u: f64, d: f64| {
+        (2..10).all(|k| {
+            let t = f64::from(k) / 10.0;
+            solid(tip.0 + t * (u - tip.0), tip.1 + 0.002 + t * (d - tip.1 - 0.002), 0.96 * t * ROUND)
+        })
+    };
+    (0..=20).any(|j| {
+        let d = tip.1 + ROUND + 0.002 + 0.1 * f64::from(j);
+        (-25..=25).any(|k| {
+            let u = tip.0 + 0.1 * f64::from(k);
+            u - ROUND >= sides.0 && u + ROUND <= sides.1 && solid(u, d, ROUND) && solid(u, d, 0.5 * ROUND) && joined(u, d)
+        })
+    })
+}
+
+/// Does the surface go back in a step between two places of its line, and not by a slope?
+/// A slope changes less over a shorter way; a step keeps its height.
+fn step(from: Range, to: Range, deep: &impl Fn(f64, f64) -> bool) -> bool {
+    let by = (to.1 - from.1).abs();
+    if by <= 0.001 {
+        return false;
+    }
+    let begins = |u: f64| {
+        let (mut air, mut steel) = (from.1.min(to.1) - 0.06, from.1.max(to.1) + 0.06);
+        for _ in 0..16 {
+            let mid = 0.5 * (air + steel);
+            if deep(u, mid) { steel = mid } else { air = mid }
+        }
+        steel
+    };
+    let (mut a, mut b) = (from, to);
+    for _ in 0..8 {
+        let u = 0.5 * (a.0 + b.0);
+        let mid = (u, begins(u));
+        if (mid.1 - a.1).abs() >= (b.1 - mid.1).abs() { b = mid } else { a = mid }
+    }
+    (b.1 - a.1).abs() > 0.5 * by
 }
