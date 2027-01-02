@@ -7,7 +7,7 @@ use super::super::own_stock::{Job, own};
 use super::grip_material::{mesh_from, mesh_stock};
 use super::*;
 
-use camcraft_app::commands::{DeleteFixture, MoveFixture};
+use camcraft_app::commands::DeleteFixture;
 use camcraft_app::geometry::quat_from_axis_angle;
 use camcraft_app::vise_grip;
 
@@ -169,27 +169,25 @@ fn with_a_stop(wide: f64, first: bool) -> (Job, String) {
     let (fixed, adj) = (row.fixed(), row.adjustable());
     let params = plate::preset("12 x 12 in").expect("preset").params();
     let mut j = own(false);
-    let corner = at(-3.5 * 25.4, -26.86 - fixed.face_offset - 2.5 * 25.4, 0.0);
+    // The leg is the stock from the start: the stop must close on it.
+    mesh_from(&mut j, "billet", legged(wide, 0.0));
+    // Three holes further along -X than in [`in_mod_blocks`]: the side pair needs room.
+    let corner = at(-6.5 * 25.4, -26.86 - fixed.face_offset - 2.5 * 25.4, 0.0);
     let cmd = InsertPlate::new(&j.0, &params, None, PlatePlacement::At(corner)).expect("plate");
     let plate = cmd.name().to_owned();
     j.1.execute(&j.0, cmd);
-    let mut names = Vec::new();
-    for hole in if first { ["H8", "C3"] } else { ["C3", "H8"] } {
-        let cmd = PlaceModVisePair::new(&j.0, &plate, &fixed, &adj, hole, 0.0).expect("fits");
-        names.push((hole, cmd.names().0.to_owned(), cmd.names().1.to_owned()));
+    // The pair at C6 grips the leg. The one at G3 runs along +X: its adjustable block
+    // closes on the +X end of the back bar, and that one alone stays as the stop.
+    let (main, side) = (("C6", 0.0), ("G3", 270.0));
+    for (hole, yaw) in if first { [side, main] } else { [main, side] } {
+        let cmd = PlaceModVisePair::new(&j.0, &plate, &fixed, &adj, hole, yaw).expect("fits");
+        let loose = cmd.names().0.to_owned();
         j.1.execute(&j.0, cmd);
+        if hole == side.0 {
+            let cmd = DeleteFixture::new(&j.0, &loose).expect("deletes");
+            j.1.execute(&j.0, cmd);
+        }
     }
-    let of_hole = |at: &str| names.iter().find(|n| n.0 == at).cloned().expect("placed");
-    let (pair, spare) = (of_hole("C3"), of_hole("H8"));
-    let (x, z) = (pose(&j.0, &pair.1).x + fixed.centre_x(), pose(&j.0, &pair.1).z);
-    // Turned a quarter: its face looks along +X, and its width runs along Y.
-    let face = (x.min(0.0) - 35.0) - fixed.face_y();
-    let to = Location { pos: Point3::new(face, 23.43 + fixed.centre_x(), z), rot: quat_from_axis_angle(2, -std::f64::consts::FRAC_PI_2) };
-    let cmd = MoveFixture::new(&j.0, &spare.1, to).expect("moves");
-    j.1.execute(&j.0, cmd);
-    let cmd = DeleteFixture::new(&j.0, &spare.2).expect("deletes");
-    j.1.execute(&j.0, cmd);
-    mesh_from(&mut j, "billet", legged(wide, x));
     (j, plate)
 }
 
