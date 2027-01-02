@@ -6,6 +6,7 @@ use super::CALL_GUARDS_JS;
 use crate::post::js::limits::callbacks::tests::run;
 
 const TABLE: &[&str] = &[
+    "return [Map.prototype.forEach.length, Set.prototype.forEach.length];",
     "function f(a, b) { return [this === undefined ? 'u' : typeof this, a, b, arguments.length]; } return [f.call(), f.call(null, 1), f.call({}, 1, 2), f.call(7, undefined, 3, 4)];",
     "function f() { 'use strict'; return [this, arguments.length]; } return [f.call(), f.call(null), f.call(7, 1), f.apply(false), f.apply('s', null), f.apply(1, undefined)];",
     "return Math.max.apply(null, [3, 9, 2]);",
