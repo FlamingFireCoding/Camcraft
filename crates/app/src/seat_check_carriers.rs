@@ -35,6 +35,9 @@ struct Top {
     feet: Vec<Foot>,
 }
 
+#[path = "seat_check_sliver.rs"]
+pub(super) mod sliver;
+
 /// Can a fixture carry the part from below?
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Carry {

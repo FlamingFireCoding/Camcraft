@@ -39,7 +39,7 @@ mod region;
 #[path = "seat_check_scan.rs"]
 mod scan;
 
-pub(super) use feet::of_feet;
+pub(super) use feet::{of_feet, of_unseen_feet};
 
 /// A grip of at most this length gets the warning, mm.
 const SMALL_GRIP: f64 = 1.0;

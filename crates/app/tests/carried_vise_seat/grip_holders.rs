@@ -102,3 +102,35 @@ fn a_vise_with_a_sliver_beside_a_longer_pair_says_it() {
     says(&world, &vise, "only 0.050 mm");
     silent(&on_a_long_pair(3.0).0);
 }
+
+/// The faced job that is taken over, and the highest X of its stock. A block of 20 mm under
+/// the low face for each of `reach`: so far over that side, and 0 for one under the middle.
+fn on_blocks(reach: &[f64]) -> (World, Vec<String>) {
+    let (world, mut h, low) = super::law::turned_over(RAW);
+    let held = camcraft_app::held_stock::held(&world, Some("Setup2")).expect("known").expect("carried");
+    let side = held.whole().expect("box").max.x;
+    let block = Accessory::Block { length: 20.0, width: 20.0, height: 20.0 };
+    let names = reach
+        .iter()
+        .map(|&over| {
+            let x = if over == 0.0 { 0.0 } else { side + 10.0 - over };
+            put(&world, &mut h, &block, at(x, 0.0, low - 20.0))
+        })
+        .collect();
+    (world, names)
+}
+
+#[test]
+fn a_block_under_a_sliver_of_a_taken_over_stock_says_it() {
+    // The columns see no stock over so little: the block did not count at all.
+    for over in [0.1, 0.5] {
+        let (world, names) = on_blocks(&[over]);
+        says(&world, &names[0], &format!("only {over:.3} mm of the stock is still on it"));
+    }
+    silent(&on_blocks(&[-0.5]).0);
+}
+
+#[test]
+fn a_sliver_beside_a_block_that_carries_is_silent() {
+    silent(&on_blocks(&[0.0, 0.1]).0);
+}

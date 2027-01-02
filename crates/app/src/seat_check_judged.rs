@@ -66,6 +66,7 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
         }
     }
     out.extend(carriers::judge(s, &holders, &said));
+    out.extend(carriers::sliver::judge(s, &holders, &said));
     out.extend(carriers::stack(s));
     named.extend(holders.iter().map(|t| t.name.clone()));
     named
