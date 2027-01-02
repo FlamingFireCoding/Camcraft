@@ -1,7 +1,7 @@
 ## #8430 - More callback paths count their steps
 
 **Decided.** `js_callbacks_call.rs` replaces `Function.prototype.call` and
-`apply`, `Reflect.apply`, `Map` and `Set` `forEach`, and `JSON.parse` with a
+`apply`, `Reflect.apply`, and `JSON.parse` with a
 reviver. Each one calls a bound function from script code, which Boa counts.
 
 **What changes for a post.** Each wrapper is one more script call for each
@@ -11,13 +11,22 @@ reads both, and the native built-ins do not. A Proxy of a function sees these
 reads.
 
 **Second step.** `js_callbacks_more.rs` replaces the callbacks of typed
-arrays, `Object.groupBy`, `Map.groupBy`, `replace` and `replaceAll` with a
+arrays, `replace` and `replaceAll` with a
 function, and `JSON.stringify` with a replacer function. A typed array with its
 own constructor, and a RegExp with its own `exec`, are refused by name.
+
+**`Map` and `Set` `forEach` stay native** (audit 8297459894). Boa locks a
+`Map` or a `Set` while an iterator of it lives, and releases the lock when the
+collector takes the iterator. The collector can run while the `Map` or `Set`
+is borrowed, and Boa then panics. A wrapper that walks one in script code needs
+an iterator. Dropped: a copy of the entries first, which does not see a change
+during the walk as the native method does. Their callbacks are not counted.
 
 **Named limits** (decision of sarge-coordinator: #8430 ends with these two
 steps). There only the loop limit of each call applies to what is not counted.
 
+- `Map` and `Set` `forEach` stay native, and so do `Object.groupBy` and
+  `Map.groupBy`, which walk an iterator: not counted.
 - `Reflect.construct` starts a function from native code: not counted.
 - `match`, `matchAll`, `search` and `split` of a string start `Symbol.match`,
   `Symbol.matchAll`, `Symbol.search`, `Symbol.split` or a RegExp's own `exec`

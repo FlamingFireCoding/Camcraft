@@ -1,6 +1,6 @@
 //! Pure-JS replacements for the remaining built-ins that are given a script
-//! function (#8430): the callbacks of typed arrays, `Object.groupBy`,
-//! `Map.groupBy`, `String.prototype.replace` and `replaceAll` with a function,
+//! function (#8430): the callbacks of typed arrays, `String.prototype.replace`
+//! and `replaceAll` with a function,
 //! and `JSON.stringify` with a replacer function.
 //!
 //! The rule of `js_callbacks.rs` holds here too: a wrapper gives the value of
@@ -8,15 +8,14 @@
 //! `Reflect.apply`, which `js_callbacks_call.rs` (loaded before) counts.
 //!
 //! Provenance: original JS from the public ECMAScript text (ECMA-262,
-//! "Properties of the %TypedArray% Prototype Object", `Object.groupBy`,
-//! `String.prototype.replace`, `RegExp.prototype[@@replace]` and
+//! "Properties of the %TypedArray% Prototype Object", `String.prototype.replace`, `RegExp.prototype[@@replace]` and
 //! `JSON.stringify`).
 
 pub(crate) const MORE_GUARDS_JS: &str = r#"
 (function () {
   "use strict";
   var _call = Function.prototype.call, _apply = Reflect.apply;
-  var _Array = Array, _Object = Object, _Map = Map, _RegExp = RegExp, _TypeError = TypeError;
+  var _Array = Array, _RegExp = RegExp, _TypeError = TypeError;
   var _isArray = Array.isArray, _from = Array.from, _keys = Object.keys, _create = Object.create;
   var _defineProperty = Object.defineProperty, _descriptor = Object.getOwnPropertyDescriptor;
   var _protoOf = Object.getPrototypeOf, _floor = Math.floor, _min = Math.min, _max = Math.max;
@@ -28,7 +27,6 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
   var _codePointAt = _bindCall(String.prototype.codePointAt);
   var _join = _bindCall(Array.prototype.join);
   var _booleanOf = _bindCall(Boolean.prototype.valueOf), _bigintOf = _bindCall(BigInt.prototype.valueOf);
-  var _mapGet = _bindCall(Map.prototype.get), _mapSet = _bindCall(Map.prototype.set);
   function def(target, name, fn) {
     _defineProperty(fn, "name", { value: name, configurable: true });
     _defineProperty(target, name, { value: fn, writable: true, enumerable: false, configurable: true });
@@ -109,7 +107,8 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
   // Stable merge sort; only "less than 0" counts, as natively.
   function sorted(o, len, fn) {
     var a = new _Array(len), b = new _Array(len);
-    for (var i = 0; i < len; i++) a[i] = o[i];
+    // Own elements from the start: a setter on `Array.prototype` never runs.
+    for (var i = 0; i < len; i++) { put(a, i, o[i]); put(b, i, 0); }
     for (var width = 1; width < len; width *= 2) {
       for (var lo = 0; lo < len; lo += 2 * width) {
         var mid = _min(lo + width, len), hi = _min(lo + 2 * width, len);
@@ -145,36 +144,6 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
     for (var k = 0; k < len; k++) out[k] = _apply(fn, thisArg, [values[k], k]);
     return out;
   });
-
-  // groupBy.
-  function grouping(items, fn, add) {
-    if (items === null || items === undefined) throw new _TypeError("groupBy of null or undefined");
-    needFunction(fn, "groupBy");
-    var k = 0;
-    for (var v of items) add(fn(v, k++), v);
-  }
-  if (typeof _Object.groupBy === "function") {
-    def(_Object, "groupBy", function (items, fn) {
-      var out = _create(null);
-      grouping(items, fn, function (key, v) {
-        var name = typeof key === "symbol" ? key : `${key}`;
-        if (_descriptor(out, name) === undefined) put(out, name, []);
-        put(out[name], out[name].length, v);
-      });
-      return out;
-    });
-  }
-  if (typeof _Map.groupBy === "function") {
-    def(_Map, "groupBy", function (items, fn) {
-      var out = new _Map();
-      grouping(items, fn, function (key, v) {
-        var list = _mapGet(out, key);
-        if (list === undefined) _mapSet(out, key, (list = []));
-        put(list, list.length, v);
-      });
-      return out;
-    });
-  }
 
   // replace and replaceAll with a function.
   var nativeRegReplace = _RegExp.prototype[_replace], nativeExec = _RegExp.prototype.exec;

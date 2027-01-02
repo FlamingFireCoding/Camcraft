@@ -6,7 +6,7 @@ use super::CALL_GUARDS_JS;
 use crate::post::js::limits::callbacks::tests::run;
 
 const TABLE: &[&str] = &[
-    "return [Map.prototype.forEach.length, Set.prototype.forEach.length];",
+    "Object.defineProperty(Array.prototype, '1', {configurable: true, get: function () { return 'bad'; }, set: function () {}}); function f(a, b) { return [a, b]; } var r = [f.call(null, 'good', 2), Math.max.apply(null, {length: 1, 0: 5})]; delete Array.prototype[1]; return r;",
     "function f(a, b) { return [this === undefined ? 'u' : typeof this, a, b, arguments.length]; } return [f.call(), f.call(null, 1), f.call({}, 1, 2), f.call(7, undefined, 3, 4)];",
     "function f() { 'use strict'; return [this, arguments.length]; } return [f.call(), f.call(null), f.call(7, 1), f.apply(false), f.apply('s', null), f.apply(1, undefined)];",
     "return Math.max.apply(null, [3, 9, 2]);",
@@ -62,7 +62,7 @@ fn each_call_wrapper_gives_the_value_of_the_native_built_in() {
 fn a_function_with_a_getter_for_name_or_length_is_refused_and_the_getter_does_not_run() {
     let refused = run("", "log.push('TypeError', 0); return log;");
     for key in ["name", "length"] {
-        for start in ["f.call(null)", "f.apply(null, [])", "Reflect.apply(f, null, [])", "new Set([1]).forEach(f, {})"] {
+        for start in ["f.call(null)", "f.apply(null, [])", "Reflect.apply(f, null, [])"] {
             let body = format!(
                 "var n = 0; function f() {{}} Object.defineProperty(f, '{key}', {{ get: function () {{ n++; return 1; }} }}); \
                  try {{ {start}; log.push('ran'); }} catch (e) {{ log.push(e.name); }} log.push(n); return log;"

@@ -7,7 +7,7 @@ use crate::post::js::limits::callbacks::tests::run;
 
 const TABLE: &[&str] = &[
     "var p = Object.getPrototypeOf(Int8Array.prototype); return ['forEach', 'some', 'every', 'find', 'findIndex', 'findLast', 'findLastIndex', 'map', 'filter', 'reduce', 'reduceRight', 'sort', 'toSorted'].map(function (n) { return p[n] && p[n].length; });",
-    "return [Int8Array.from.length, Object.groupBy.length, Map.groupBy.length, String.prototype.replace.length, String.prototype.replaceAll.length, JSON.stringify.length];",
+    "return [Int8Array.from.length, String.prototype.replace.length, String.prototype.replaceAll.length, JSON.stringify.length];",
     "var a = new Float64Array([3, 1, 2]); a.forEach(function (v, i, o) { log.push(v, i, o === a, this.z); }, {z: 5}); return log;",
     "var a = new Int16Array([3, 1, 2]); return [a.some(function (v) { return v > 2; }), a.every(function (v) { return v > 1; }), a.find(function (v) { return v < 3; }), a.findIndex(function (v) { return v > 9; })];",
     "var a = new Uint8Array([3, 1, 2]); return [a.findLast(function (v) { return v > 0; }), a.findLastIndex(function (v) { return v === 3; })];",
@@ -22,10 +22,6 @@ const TABLE: &[&str] = &[
     "return Array.prototype.slice.call(Int8Array.from(new Set([4, 5])));",
     "Float64Array.prototype.forEach.call([1], function () {}); return 1;",
     "new Int8Array(1).forEach(5); return 1;",
-    "return Object.groupBy([1, 2, 3], function (v, i) { return v % 2 ? 'odd' : 'even' + i; });",
-    "var m = Map.groupBy([1, 2, 3], function (v) { return v % 2; }); return [Array.from(m.keys()), m.get(1), m.get(0)];",
-    "return Object.groupBy(null, function () {});",
-    "return Object.groupBy([1], 5);",
     "return 'a1b22'.replace(/\\d+/g, function (m, at, s) { log.push(at, s); return '<' + m + '>'; });",
     "return 'a1b22'.replace(/[a-z](\\d)/, function (m, d) { return d + m + this; });",
     "return 'ab'.replace(/x*/g, function () { return '-'; });",

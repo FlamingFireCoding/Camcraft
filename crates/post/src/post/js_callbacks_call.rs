@@ -1,15 +1,19 @@
 //! Pure-JS replacements for more built-ins that start a script function
 //! (#8430): `Function.prototype.call` and `apply`, `Reflect.apply`,
-//! `Map` and `Set` `forEach`, and `JSON.parse` with a reviver. Boa 0.21.1
+//! and `JSON.parse` with a reviver. Boa 0.21.1
 //! does not count the steps of a function that a native built-in starts. It
 //! counts a bound function that script code calls.
 //!
 //! The rule of `js_callbacks.rs` holds here too: a wrapper gives the value of
 //! the native built-in, or it throws.
 //!
+//! No wrapper walks a `Map` or a `Set`. Boa locks it while an iterator of it
+//! lives, and releases the lock when the collector takes the iterator, which
+//! can panic (audit 8297459894). Thus their `forEach` stays native.
+//!
 //! Provenance: original JS from the public ECMAScript text (ECMA-262,
 //! "Properties of the Function Prototype Object", `Reflect.apply`,
-//! `Map.prototype.forEach`, `Set.prototype.forEach` and `JSON.parse`).
+//! and `JSON.parse`).
 
 pub(crate) const CALL_GUARDS_JS: &str = r#"
 (function () {
@@ -23,10 +27,6 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
   var _defineProperty = Object.defineProperty, _define = Reflect.defineProperty;
   // Not `delete`: in strict code it throws where the native parse goes on.
   var _delete = Reflect.deleteProperty;
-  var _mapEntries = _call.bind(Map.prototype.entries);
-  var _mapNext = _call.bind(Object.getPrototypeOf(new Map().entries()).next);
-  var _setValues = _call.bind(Set.prototype.values);
-  var _setNext = _call.bind(Object.getPrototypeOf(new Set().values()).next);
   var _parse = JSON.parse;
   var _descriptor = Object.getOwnPropertyDescriptor, _protoOf = Object.getPrototypeOf;
   var _hasOwn = _call.bind(Object.prototype.hasOwnProperty);
@@ -42,6 +42,10 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
     var n = +v;
     if (!(n > 0)) return 0;
     return _floor(n);
+  }
+  // Not `a[i] = v`: that runs a setter that a script put on `Array.prototype`.
+  function put(target, key, value) {
+    _define(target, key, { value: value, writable: true, enumerable: true, configurable: true });
   }
   // `bind` reads the `length` and the `name` of its target; the native
   // built-ins do not. An accessor there would run where it must not, thus the
@@ -68,12 +72,12 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
     if (len > _maxArgs) {
       throw new _RangeError("post script argument list limit exceeded: max " + _maxArgs + " items");
     }
-    for (var i = 0; i < len; i++) all[i + 1] = list[i];
+    for (var i = 0; i < len; i++) put(all, i + 1, list[i]);
     return all;
   }
   def(Function.prototype, "call", function (thisArg) {
     var all = [thisArg];
-    for (var i = 1; i < arguments.length; i++) all[i] = arguments[i];
+    for (var i = 1; i < arguments.length; i++) put(all, i, arguments[i]);
     return bound(this, all)();
   });
   def(Function.prototype, "apply", function (thisArg, list) {
@@ -85,20 +89,6 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
     if (!isObject(list)) throw new _TypeError("the argument list is not an object");
     return bound(target, withList(thisArg, list))();
   });
-  function eachOf(values, next, isMap) {
-    // One declared parameter, as the native `forEach` has.
-    return function (fn) {
-      var thisArg = arguments[1];
-      var it = values(this);
-      if (typeof fn !== "function") throw new _TypeError("forEach callback is not a function");
-      var f = thisArg === undefined ? fn : bound(fn, [thisArg]);
-      for (var r = next(it); !r.done; r = next(it)) {
-        if (isMap) f(r.value[1], r.value[0], this); else f(r.value, r.value, this);
-      }
-    };
-  }
-  def(Map.prototype, "forEach", eachOf(_mapEntries, _mapNext, true));
-  def(Set.prototype, "forEach", eachOf(_setValues, _setNext, false));
   // InternalizeJSONProperty of ECMA-262.
   function revive(holder, key, reviver) {
     var val = holder[key];
