@@ -67,8 +67,8 @@
 //!   move's commanded letters includes every lerp of them at every
 //!   point along (and down) the path. Both endpoints pass (c); the
 //!   grid in between may not. Area/Boundary paths only; moves (c)
-//!   already convicted are skipped; advisory by nature - the same
-//!   angles the replay timeline turns on screen.
+//!   already convicted are skipped; advisory by nature - the
+//!   canonical letters, not the joints of one machine.
 //! - [`Warning::RapidInStock`] - a lateral rapid whose XY path still
 //!   has material above it - under the clearance plane or (#2121) at
 //!   it: a plane set inside the stock is no promise of air, so every
@@ -272,6 +272,7 @@ mod probe;
 mod probe_meridian_tests;
 mod rapids;
 mod rapids_capsule;
+mod peak;
 // #9001: the shank and the holder on a lateral rapid.
 mod rapid_shadow; mod rapid_stack; mod sliced_stock; pub use sliced_stock::{SlicedStock, outline_is_exact}; // #9360: metal that the outline misses
 // #9056, #9769: the shank and the holder on a leaning rapid.
@@ -330,6 +331,7 @@ mod rotary_field;
 mod rotary_first; // #9914: the turn from the upright tool to the first pose.
 mod rotary_first_steel; // #9993: that turn against a fixture.
 mod rotary_geom;
+mod rotary_flute; mod rotary_pose; mod rotary_solid; // #7575: the flute against the part, on the posted words (#7667)
 mod rotary_turn; // #9876: a rapid's turn on the joints that the post writes.
 pub(crate) mod seat;
 mod shaped_rest;
@@ -387,6 +389,7 @@ mod undercut;
 mod plunge_depth;
 // #5681: law (d4), descents into thin stock the prism footprint misses.
 mod thin_stock; mod plunge_there; mod feed_there;
+pub mod air_only;
 pub use {thin_stock::ThinStock, plunge_there::{PlungesThere, StockThere, feeds_straight_down}, feed_there::{FeedsThere, feed_suspects, feeds_unproved}};
 // #5447: the ramp limit law (d5).
 mod ramp_limit;
@@ -447,6 +450,7 @@ pub use workholding::{
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
 pub use rotary::{rotary_hits, rotary_hits_in, RotaryAxis, RotaryLaw};
+pub use rotary_flute::{add_flute_hits, rotary_flute_hits, FluteLaw}; pub use rotary_pose::{rotary_turns_matter, RotaryTurns};
 pub use rotary_first::{turn_ways, FirstTurn, FirstTurnLaw, FirstTurnProof, TurnWay, Unread};
 pub use rotary_first_steel::{FirstTurnSteel, TurnTable};
 pub use rotary_turn::{rapid_turn_hit, turns_off_the_letters, RapidTurn};

@@ -65,6 +65,26 @@ fn a_cut_at_the_copy_that_is_off_makes_no_room() {
     }
 }
 
+/// #9850: copy 2 of the reader stands on a block of its own. `C1` makes the room on the first block only, so it is no room at copy 2.
+#[test]
+fn room_on_the_first_block_only_is_no_room_on_the_second() {
+    let job = |tag: &str, width: f64, first: bool| {
+        let mut job = Job::new(&format!("own_block_{tag}"), Nose::Whole, 110.0, [100.0, 120.0, 100.0]);
+        job.tool("T10", "end_mill", 10.0, [25.0, 15.0, 30.0]);
+        job.slot("LONG", "C1", 0.0, 92.0, [100.0, 10.0]);
+        job.slot("LONG", "W", 300.0, width, [100.0, 10.0]);
+        job.slot("T10", "C2", 0.0, 11.0, [10.0, 8.0]);
+        folder(&mut job, &["C2"], 300.0, "by_tool");
+        if !first {
+            first_off(&mut job, "C2");
+        }
+        job
+    };
+    job("both", 92.0, true).assert_right();
+    job("on", 40.0, true).assert_named("C2", COPY);
+    job("off", 40.0, false).assert_named("C2", COPY);
+}
+
 /// `C2` has room at copy 1 by two cuts outside of the folder. At copy 2 it has the walls of `C1` at 40 mm to each side, and `C3`, which
 /// is cut after it, takes one of them away at copy 1 only in the order "by part".
 #[test]
@@ -151,4 +171,22 @@ fn a_folder_with_many_copies_is_held_at_its_first_place() {
     job("many", 60, 0.02, 0.0).assert_held("F", "12.0");
     job("few", 3, 0.5, 0.0).assert_held("F", "12.0");
     job("few_long", 3, 0.5, 12.0).assert_right();
+}
+
+/// #9850 with #10179: `C1` is in the folder and `C2` is not. Only copy 1 of `C1`, which is off, makes room for the nose on the side of
+/// X -45. That cut is not in the program, so the nose is in the stock there.
+#[test]
+fn a_cut_of_the_disabled_copy_1_makes_no_room() {
+    let job = |tag: &str, first: bool| {
+        let mut job = plate(&format!("only_disabled_{tag}"));
+        job.slot("LONG", "C1", -10.0, 80.0, [100.0, 10.0]);
+        job.slot("T10", "C2", 0.0, 11.0, [10.0, 8.0]);
+        folder(&mut job, &["C1"], 30.0, "by_tool");
+        if !first {
+            first_off(&mut job, "C1");
+        }
+        job
+    };
+    job("on", true).assert_right();
+    job("off", false).assert_held("C2", "22.0");
 }

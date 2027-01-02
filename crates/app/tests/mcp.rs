@@ -218,6 +218,8 @@ mod probe_rect;
 // #8609: delete_profile over DeleteEntity.
 #[path = "mcp/profile_delete.rs"]
 mod profile_delete;
+#[path = "mcp/pathpilot_rows_9464.rs"]
+mod pathpilot_rows_9464;
 
 use camcraft_app::mcp::{self, Server};
 

@@ -35,6 +35,9 @@ struct Top {
     feet: Vec<Foot>,
 }
 
+#[path = "seat_check_sliver.rs"]
+pub(super) mod sliver;
+
 /// Can a fixture carry the part from below?
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Carry {
@@ -218,7 +221,7 @@ fn who_carries<'a>(s: &'a Scene, holders: &[&'a Steel], said: &[String]) -> Carr
 
 /// The findings on the fixtures under the piece. `said`: the steel that its own rule
 /// already judged, which this question does not judge again.
-pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Finding> {
+pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String], clamped: bool) -> Vec<Finding> {
     let c = who_carries(s, holders, said);
     // At an own stock a plate far under the part has other steel between: no word.
     let far = |gap: f64| s.held.is_own() && gap > LIFT;
@@ -244,7 +247,7 @@ pub(super) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Findi
         // A top is hushed when another at the same height carries more. A line
         // contact is no grip: the small word yields only where the line is said.
         let line_finding = on_a_line(s, &c, holders);
-        let small = (holders.is_empty() && (line_finding.is_none() || s.held.is_own())).then(|| {
+        let small = (!clamped && (line_finding.is_none() || s.held.is_own())).then(|| {
             let reads: Vec<(f64, &str, super::grip::Grip)> = c.tops.iter().filter(|(_, gap)| (*gap).abs() <= s.held.tol)
                 .filter_map(|(t, _)| top_of(t).map(|top| (top.z, t.name.as_str(), super::grip::of_feet(s, &top.plan, top.z, &top.feet)))).collect();
             super::grip::said_of_tops(s, &reads)

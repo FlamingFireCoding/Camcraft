@@ -13,14 +13,22 @@ mod dovetail;
 mod grip_and_spare;
 #[path = "grip_counts.rs"]
 mod grip_counts;
+#[path = "grip_behind.rs"]
+mod grip_behind;
 #[path = "grip_edges.rs"]
 mod grip_edges;
+#[path = "grip_face.rs"]
+mod grip_face;
+#[path = "grip_holders.rs"]
+mod grip_holders;
 #[path = "grip_material.rs"]
 mod grip_material;
 #[path = "grip_needless.rs"]
 mod grip_needless;
 #[path = "grip_probes.rs"]
 mod grip_probes;
+#[path = "grip_time.rs"]
+mod grip_time;
 #[path = "grip_sources.rs"]
 mod grip_sources;
 #[path = "law.rs"]

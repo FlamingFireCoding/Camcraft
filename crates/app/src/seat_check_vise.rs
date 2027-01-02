@@ -2,21 +2,21 @@
 //! the machined stock (#8305, `seat_check`).
 //! Provenance: our own geometry over `vise_grip` and the vise frame.
 
-use std::f64::consts::FRAC_PI_2;
-
 use self::steps::steps;
-use super::contact::{Face, SQUARE, on_edges, said as said_of};
+use super::contact::{Face, on_edges, said as said_of};
 use super::edge::{on_an_edge, DOVETAIL};
 use super::shims::{self, Kind, Shim};
 use super::{Finding, Level, Scene, Steel, Step};
-use crate::geometry::{Point3, quat_from_axis_angle, quat_rotate_point};
 use crate::held_stock::{ALL, Foot, Plan, Range, TOL};
-use crate::schema::Location;
 use crate::vise::{ViseParams, ViseStyle};
 use crate::vise_grip::{self, around};
 
 #[path = "seat_check_steps.rs"]
 mod steps;
+
+#[path = "seat_check_vise_beside.rs"]
+mod at_the_side;
+use at_the_side::beside;
 
 const SPARE: &str = "it holds nothing: no stock stands between its jaws";
 
@@ -73,64 +73,6 @@ pub(super) fn judge_all<'a>(s: &'a Scene, other: bool) -> (Vec<Finding>, Vec<&'a
         }
     };
     (seen.into_iter().flat_map(alone).collect(), holders)
-}
-
-/// The hold on vise `v` that stands beside the stock at the right height, when it is
-/// the only workholding: it goes under the middle of the stock and closes on it.
-fn beside(s: &Scene, v: &Steel) -> Option<Finding> {
-    let p = v.def.vise.as_ref()?;
-    let mut f = s.hold(&v.name);
-    (f.kind, f.what) = (super::HOLDS_NOTHING, format!("{SPARE}, and nothing else holds the part"));
-    if !s.held.exact() {
-        f.what.push_str(&format!(" for sure: the side faces of that stock are read to {:.3} mm only", s.held.cell()));
-    }
-    if super::alone::soft_jaws_at_it(s) {
-        f.refusal = Some("soft jaws stand at the stock, and they need the vise round them".into());
-        return Some(f);
-    }
-    let v_at = along_the_stock(s, p, v.at).unwrap_or(v.at);
-    let plan = Plan::of(&v_at)?;
-    let mid = middle(s, &plan);
-    let floor = v.at.pos.z;
-    match s.held.faces(&plan, (floor, floor + vise_grip::jaw_reach(p)), around(mid.0, p.jaw_width)) {
-        Ok(Some(on)) => {
-            let (closed, mut at) = vise_grip::closed_on(p, &plan, &v_at, on);
-            let (dx, dy) = (plan.world(mid.0, 0.0), plan.world(0.0, 0.0));
-            (at.pos.x, at.pos.y) = (at.pos.x + dx.0 - dy.0, at.pos.y + dx.1 - dy.1);
-            if (closed.opening - p.opening).abs() > TOL {
-                f.opening = Some((p.opening, closed.opening));
-            }
-            let face = Face { z: (floor, floor + vise_grip::jaw_reach(p)), wide: around(mid.0, p.jaw_width) };
-            f.refusal = match on_edges(&s.held, &plan, [face; 2]) {
-                Ok(edges) => edges.map(|why| format!("{why}: {SQUARE}")).or_else(|| closed.check().err()),
-                Err(why) => Some(why),
-            };
-            f.steps = vec![Step::Vise(v.name.clone(), Box::new(closed)), Step::Move(v.name.clone(), at)];
-        }
-        Ok(None) => f.refusal = Some("its jaws do not reach the stock at this height".into()),
-        Err(why) => f.refusal = Some(why),
-    }
-    Some(f)
-}
-
-/// The middle of the stock, in the frame of `plan`.
-fn middle(s: &Scene, plan: &Plan) -> (f64, f64) {
-    plan.local(0.5 * (s.all.min.x + s.all.max.x), 0.5 * (s.all.min.y + s.all.max.y))
-}
-
-/// `at`, turned to the nearest quarter turn when the stock has no side along the jaws
-/// as they are: a corner of it would stand in them.
-fn along_the_stock(s: &Scene, p: &ViseParams, at: Location) -> Option<Location> {
-    let plan = Plan::of(&at)?;
-    let x = quat_rotate_point(at.rot, Point3::new(1.0, 0.0, 0.0));
-    let quarter = (x.y.atan2(x.x) / FRAC_PI_2).round() * FRAC_PI_2;
-    let z = (at.pos.z, at.pos.z + vise_grip::jaw_reach(p));
-    let side = s.held.outline(&plan, z, around(middle(s, &plan).0, p.jaw_width)).ok()?;
-    let (lo, hi) = side.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |o, f| (o.0.min(f.1), o.1.max(f.1)));
-    if hi - lo <= s.held.tol {
-        return Some(at);
-    }
-    Some(Location { rot: quat_from_axis_angle(2, quarter), ..at })
 }
 
 /// The floors of the other vises that have the piece between their jaws: the
@@ -249,10 +191,11 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     if sits && turns.is_none() {
         let lip = matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0);
         // The flanks slope away from a lip: that can be its grip, or a floor.
-        let thin = on_an_edge(s, &plan, (to, to + reach), wide, on).map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what });
+        let thin_floor = on_an_edge(s, &plan, (to, to + reach), wide, on);
+        let thin = thin_floor.as_ref().map(|what| if lip { format!("{what}. {DOVETAIL}") } else { what.clone() });
         let mut found: Vec<Finding> = thin.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
         // #8587: how much of the stock is still between the jaws.
-        found.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (to, to + reach), wide, on), "between its jaws"));
+        found.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (to, to + reach), wide, on, !lip && thin_floor.is_none()), "between its jaws"));
         return seen(found, false);
     }
 
@@ -331,7 +274,7 @@ fn judge<'a>(s: &Scene, v: &'a Steel, p: &ViseParams) -> Seen<'a> {
     let quiet = said.is_none();
     let mut out: Vec<Finding> = said.into_iter().collect();
     if let Some(now) = now.filter(|n| quiet && touches(gaps(jaws, *n), tol)) {
-        out.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (floor, floor + reach), wide, now), "between its jaws"));
+        out.extend(super::grip::said(s, &v.name, super::grip::of_jaws(s, &plan, (floor, floor + reach), wide, now, !matches!(&p.style, ViseStyle::SelfCentering(sc) if sc.lip_height > 0.0)), "between its jaws"));
     }
     seen(out, false)
 }
