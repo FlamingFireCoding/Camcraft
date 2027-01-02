@@ -218,7 +218,7 @@ const REFUSED: Job = Job {
 };
 
 /// The same, whose second plan is held for a plunge into solid.
-const HELD_TWICE: Job = Job { boss: Boss { half: [17.5, 16.3], top: 6.0, zb: 3.7, n: 72, c: [0.7, 0.6], r: 7.6 }, d: 6.0, step: 0.23, stepdown: 2.7, leave: 0.3, entry: Entry3D::Ramp, helix: 3.0, limit: Some(0.8), ..RINGS };
+const HELD_TWICE: Job = Job { boss: Boss { half: [17.5, 16.3], top: 6.0, zb: 3.3536, n: 72, c: [1.0541, 1.0853], r: 7.9331 }, d: 6.0, step: 0.1853, stepdown: 2.1884, leave: 0.3, entry: Entry3D::Ramp, helix: 3.0, limit: Some(0.8), ..RINGS };
 
 #[test]
 fn a_job_held_for_a_link_across_an_arc_is_planned_off_it() {

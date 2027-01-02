@@ -42,7 +42,10 @@ pub(super) fn stage(world: &World, op: &Operation, op_name: &str, job: &mut GenJ
     if !walks_arcs(&op.params) {
         return;
     }
-    let Ok(mut again) = crate::operation::collect_job(world, op, op_name) else { return };
+    let mut again = match crate::operation::collect_job(world, op, op_name) {
+        Ok(again) => again,
+        Err(why) => return tracing::warn!(op = op_name, "no second plan off the crossed arcs: {why}"),
+    };
     if let (Some(first), Some(second)) = (&mut job.alone, again.alone.take()) {
         first.again = Some(second);
     }
@@ -71,7 +74,11 @@ pub(super) fn dispatch(mut job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenE
     match second {
         Ok(second) if taken(&first, &second, &tool, outside) => Ok(second),
         Err(GenError::Cancelled) => Err(GenError::Cancelled),
-        _ => Ok(first),
+        Err(why) => {
+            tracing::warn!("the second plan off the crossed arcs is refused, the held path stays: {why}");
+            Ok(first)
+        }
+        Ok(_) => Ok(first),
     }
 }
 

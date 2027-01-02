@@ -78,7 +78,7 @@ fn a_clean_second_path_over_the_same_stock_is_taken() {
 fn a_path_that_feeds_into_undeclared_carried_stock_is_held_for_more() {
     let (first, second) = ((level((3.0, 1.0)), vec![crossing(2, 3)]), (level((1.0, 0.0)), Vec::new()));
     assert!(to_plan_off(&first, |p| *p == second.0).is_some() && to_plan_off(&first, |p| *p == first.0).is_none(), "the first path is held for that too");
-    assert!(taken(&first, &second, &tool(6.0), |p| *p == first.0), "the first path is not asked again here");
+    assert!(taken(&first, &second, &tool(6.0), |p| *p == first.0), "no hold on the second path: `better` decides");
     assert!(!taken(&first, &second, &tool(6.0), |p| *p == second.0));
 }
 
