@@ -119,6 +119,33 @@ fn on_a_block(ring: &[(f64, f64)], facets: usize) -> Job {
     j
 }
 
+/// `mesh`, turned by `deg`, on the top of a steel block of 120 x 20 mm at Z 0.
+fn on_a_narrow_block(mesh: &Mesh, deg: f64) -> Job {
+    let mut j = own(false);
+    billet(&mut j, turned(mesh, deg, 0.0));
+    put(&mut j, &Accessory::Block { length: 120.0, width: 20.0, height: 20.0 }, at(0.0, 0.0, -20.0));
+    j
+}
+
+/// Six ribs of 0.6 x 28.1 mm, 0.76 mm apart and 0.3 mm high, under a wide block.
+fn comb() -> Mesh {
+    let p = Point3::new;
+    let mut all = cube(p(-14.05, -8.0, 0.25), p(14.05, 8.0, 10.0)).facets.to_vec();
+    for k in 0..6 {
+        let y = -3.7 + 1.36 * f64::from(k);
+        all.extend(cube(p(-14.05, y, 0.0), p(14.05, y + 0.6, 0.3)).facets.iter().copied());
+    }
+    Mesh::from_facets(all)
+}
+
+/// A bar of 8.07 mm with 90 facets, 30.4 mm long, that lies along X.
+fn lying_bar() -> Mesh {
+    let up = dense(&round(4.035, 90), -15.2, 15.2, 180);
+    let low = up.facets.iter().flat_map(|t| [t.a, t.b, t.c]).map(|q| q.y).fold(f64::INFINITY, f64::min);
+    let to = |q: Point3| Point3::new(q.z, q.x, q.y - low);
+    Mesh::from_facets(up.facets.iter().map(|t| Triangle::new(to(t.a), to(t.b), to(t.c))).collect::<Vec<_>>())
+}
+
 fn timed(name: &str, j: Job) {
     let start = Instant::now();
     let found = seat_check::findings(&j.0);
@@ -143,5 +170,8 @@ fn the_time_of_the_seat_check_on_large_meshes() {
     timed("chuck bar 0.5 in, 200000", in_a_chuck(200_000, 29.5));
     timed("block round, 2000", on_a_block(&round(10.0, 48), 2_000));
     timed("block round, 200000", on_a_block(&round(10.0, 48), 200_000));
+    // The two slow jobs of the random comparison of #10527 (seeds 9303 and 20084).
+    timed("block comb turned 23.6", on_a_narrow_block(&comb(), 23.6));
+    timed("block lying bar turned 47", on_a_narrow_block(&lying_bar(), 47.0));
     timed("block bar, 200000", on_a_block(&[(-15.0, -5.0), (15.0, -5.0), (15.0, 5.0), (-15.0, 5.0)], 200_000));
 }

@@ -24,7 +24,7 @@ use std::cell::OnceCell;
 use super::{Finding, Level, Scene, finding};
 use crate::accessory::{Accessory, chuck};
 use crate::held_stock::near::Near;
-use crate::held_stock::{Foot, Plan, Range, TOL};
+use crate::held_stock::{Foot, Held, Plan, Range, TOL};
 use crate::schema::Location;
 use crate::vise_grip::around;
 
@@ -111,11 +111,7 @@ struct Contact<'a> {
 impl Contact<'_> {
     /// Does the stock stand in the contact at this place?
     fn stands(&self, u: f64, v: f64) -> bool {
-        let (x, y) = self.plan.world(u, v);
-        let on = |&(lo, hi): &Range| {
-            self.top.is_none_or(|top| lo <= top + self.s.held.tol) && hi.min(self.band.1) - lo.max(self.band.0) > TOL
-        };
-        self.s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(on))
+        stands_in(&self.s.held, self.plan, (self.band, self.top), (u, v))
     }
 
     /// The own surface of the stock where the contact is; `None` where it is not known.
@@ -195,6 +191,13 @@ impl Contact<'_> {
         }
         if left > 0.0 && left <= ENOUGH { Grip::Small(left) } else { Grip::Held }
     }
+}
+
+/// [`Contact::stands`] from the parts of a contact that many threads can read.
+fn stands_in(held: &Held, plan: &Plan, (band, top): (Range, Option<f64>), (u, v): (f64, f64)) -> bool {
+    let (x, y) = plan.world(u, v);
+    let on = |&(lo, hi): &Range| top.is_none_or(|top| lo <= top + held.tol) && hi.min(band.1) - lo.max(band.0) > TOL;
+    held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(on))
 }
 
 /// `pieces` in their order, with those that touch as one.

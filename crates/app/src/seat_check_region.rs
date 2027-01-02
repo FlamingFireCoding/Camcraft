@@ -4,7 +4,9 @@
 //! Each is then judged as any length ([`scan::length`]).
 //! Provenance: our own design over `held_stock`.
 
-use super::{Contact, ENOUGH, Grip, joined, scan};
+use rayon::prelude::*;
+
+use super::{Contact, ENOUGH, Grip, joined, scan, stands_in};
 use crate::held_stock::{Foot, Plan, Range, TOL};
 use crate::vise_grip::around;
 
@@ -73,6 +75,8 @@ const WIDE: f64 = 0.499;
 const FINE: (f64, i32) = (0.025, 12);
 /// At most so many thick places are looked round.
 const THICK: usize = 32;
+/// So many places are looked over side by side before it is asked whether one is wide.
+const CHUNK: usize = 4096;
 
 /// A contact on a top whose shadows are wide: a warning when no round of 1.0 mm
 /// fits in it, with its thickness across its sides.
@@ -84,7 +88,11 @@ pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
     // A larger foot, as that of a wide plate: the box of the contact is looked over.
     let boxed = if large(ranges) { c.top.and_then(|z| c.s.held.contact_box(c.plan, (ranges[0], ranges[1]), z)) } else { Some(ranges) };
     let Some([along, over]) = boxed.filter(|&b| !large(b) && b.into_iter().all(scan::has_length)) else { return Grip::Held };
-    let inside = |u: f64, v: f64| u >= along.0 && u <= along.1 && v >= over.0 && v <= over.1 && c.stands(u, v);
+    // Only what many threads can read: the places are looked over side by side, and each
+    // answer is that of one place, so their number of threads changes no word.
+    let (held, plan, level) = (&c.s.held, c.plan, (c.band, c.top));
+    let stands = |u: f64, v: f64| stands_in(held, plan, level, (u, v));
+    let inside = |u: f64, v: f64| u >= along.0 && u <= along.1 && v >= over.0 && v <= over.1 && stands(u, v);
     let disc = |u: f64, v: f64| {
         [(WIDE, 16_u32), (0.5 * WIDE, 8)].into_iter().all(|(r, n)| {
             (0..n).all(|k| {
@@ -94,47 +102,82 @@ pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
         })
     };
     let places = |r: Range| (0..).map(move |k| r.0 + GRID * (f64::from(k) + 0.5)).take_while(move |p| *p < r.1);
+    let cells: Vec<Range> = places(along).flat_map(|u| places(over).map(move |v| (u, v))).collect();
     let mut solid = Vec::new();
-    for u in places(along) {
-        for v in places(over) {
-            if !c.stands(u, v) {
-                continue;
-            }
-            if disc(u, v) {
-                return Grip::Held;
-            }
-            solid.push((u, v));
+    for chunk in cells.chunks(CHUNK) {
+        let round: Vec<Option<bool>> = chunk.par_iter().map(|&(u, v)| stands(u, v).then(|| disc(u, v))).collect();
+        if round.contains(&Some(true)) {
+            return Grip::Held;
         }
+        solid.extend(chunk.iter().zip(&round).filter(|(_, r)| r.is_some()).map(|(p, _)| *p));
     }
-    // The chord through a place in a direction: how far the stock goes to each side.
-    let reach = |(u, v): Range, (du, dv): Range| {
-        let stands = |t: f64| inside(u + t * du, v + t * dv);
-        let (mut yes, mut no) = (0.0, None);
-        while yes < 1.2 {
-            if !stands(yes + 0.05) {
-                no = Some(yes + 0.05);
-                break;
+    // The chord through a place in a direction: how far the stock goes to each side. `None`
+    // when it is longer than `best`, which is seen before its ends are found exactly.
+    let chord = |(u, v): Range, (du, dv): Range, best: f64| -> Option<f64> {
+        let ways = [(du, dv), (-du, -dv)];
+        let on = |k: usize, t: f64| inside(u + t * ways[k].0, v + t * ways[k].1);
+        let (mut yes, mut no) = ([0.0_f64; 2], [None; 2]);
+        for k in [0, 1] {
+            while yes[k] < 1.2 {
+                let next = yes[k] + 0.05;
+                if !on(k, next) {
+                    no[k] = Some(next);
+                    break;
+                }
+                yes[k] = next;
+                if yes[0] + yes[1] > best {
+                    return None;
+                }
             }
-            yes += 0.05;
         }
-        let Some(mut no) = no else { return yes };
-        for _ in 0..25 {
-            let mid = 0.5 * (yes + no);
-            if stands(mid) { yes = mid } else { no = mid }
+        for k in [0, 1] {
+            let Some(mut out) = no[k] else { continue };
+            for _ in 0..25 {
+                let mid = 0.5 * (yes[k] + out);
+                if on(k, mid) {
+                    yes[k] = mid;
+                    if yes[0] + yes[1] > best {
+                        return None;
+                    }
+                } else {
+                    out = mid;
+                }
+            }
         }
-        yes
+        Some(yes[0] + yes[1])
     };
-    let across = |p: Range| {
-        (0..16)
-            .map(|k| {
-                let (sin, cos) = (std::f64::consts::PI * f64::from(k) / 16.0).sin_cos();
-                (reach(p, (cos, sin)) + reach(p, (-cos, -sin)), (cos, sin))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+    // The shortest of 16 chords, and of equal ones the first. `first`: the direction that
+    // is tried first, that of the place before: the others are then soon seen to be longer.
+    let across = |p: Range, first: u32| {
+        let mut best = (f64::INFINITY, 16_u32, (1.0, 0.0));
+        for step in 0..16 {
+            let k = (first + step) % 16;
+            let (sin, cos) = (std::f64::consts::PI * f64::from(k) / 16.0).sin_cos();
+            if let Some(t) = chord(p, (cos, sin), best.0)
+                && (t < best.0 || k < best.1)
+            {
+                best = (t, k, (cos, sin));
+            }
+        }
+        best
     };
     // The middle one of all: a corner of two walls is thicker than the walls.
     let step = solid.len().div_ceil(2000).max(1);
-    let mut all: Vec<(Range, (f64, Range))> = solid.iter().step_by(step).filter_map(|&p| Some((p, across(p)?))).collect();
+    let sample: Vec<Range> = solid.iter().step_by(step).copied().collect();
+    let mut all: Vec<(Range, (f64, Range))> = sample
+        .par_chunks(32)
+        .flat_map_iter(|chunk| {
+            let mut first = 0;
+            chunk
+                .iter()
+                .map(|&p| {
+                    let (t, k, dir) = across(p, first);
+                    first = k;
+                    (p, (t, dir))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
     all.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
     // A place with more than the limit to all sides: the round can have fallen between the
     // places. A fine look round the thickest ones finds it. Where two thin walls meet,
@@ -143,7 +186,8 @@ pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
     let round_near = |(u, v): Range| {
         (-steps..=steps).any(|i| (-steps..=steps).any(|k| disc(u + fine * f64::from(i), v + fine * f64::from(k))))
     };
-    if all.iter().rev().take_while(|t| t.1.0 > ENOUGH).take(THICK).any(|t| round_near(t.0)) {
+    let thick: Vec<Range> = all.iter().rev().take_while(|t| t.1.0 > ENOUGH).take(THICK).map(|t| t.0).collect();
+    if thick.par_iter().any(|&p| round_near(p)) {
         return Grip::Held;
     }
     let Some(&(at, (thick, dir))) = all.get(all.len() / 2).filter(|t| t.1.0 <= ENOUGH) else { return Grip::Held };
