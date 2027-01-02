@@ -108,13 +108,13 @@ fn begins(deep: &impl Fn(f64) -> bool, lo: f64, hi: f64) -> Option<f64> {
 }
 
 /// The step along a surface that is followed, mm.
-const STEP: f64 = 0.01;
+pub(super) const STEP: f64 = 0.01;
 
 /// The surface at the contact `piece`, `film` deep: each place, in order, with its depth
 /// behind the face of the steel. `deep(u, d)`: is there stock at `u`, `d` mm behind it?
 /// It is followed from its outermost point to each side as far as it goes on with no step,
 /// for 4 mm, and until it is over 1.5 mm behind that point.
-fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Range> {
+pub(super) fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Range> {
     /// A surface that goes back by more than this in one step has a step there, mm.
     const JUMP: f64 = 5.0 * STEP;
     if !has_length(piece) {
@@ -157,11 +157,11 @@ fn outline(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> Vec<Ran
 /// [`on_a_circle`] answers for it.
 pub(super) fn draws_back(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) -> bool {
     let line = outline(piece, film, deep);
-    is_line(&line) || on_a_circle(&line)
+    is_line(&line) || on_a_circle(&line, 0.0)
 }
 
 /// Does the surface `line` draw back from the steel, with a wide body behind it?
-fn is_line(line: &[Range]) -> bool {
+pub(super) fn is_line(line: &[Range]) -> bool {
     /// The wide body: over `.1` mm wide at most `.0` mm behind the outermost point.
     const WIDE: [Range; 2] = [(0.45, 1.0), (1.0, 1.5)];
     /// A flat with bevelled corners has more than this share of its width at once.
@@ -180,7 +180,7 @@ pub(super) fn is_round(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool
     let line = outline(piece, film, deep);
     let Some(first) = line.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1)) else { return false };
     let side = |to: f64| line.iter().any(|p| (p.0 - first.0 - to).abs() <= 0.6 * STEP && p.1 - first.1 <= BLUNT.1);
-    on_a_circle(&line) || (is_line(&line) && side(BLUNT.0) && side(-BLUNT.0))
+    on_a_circle(&line, 0.0) || (is_line(&line) && side(BLUNT.0) && side(-BLUNT.0))
 }
 
 /// The part of the surface `line` that is at most a film behind its outermost point. Each end
@@ -202,7 +202,10 @@ fn in_the_film(line: &[Range]) -> Range {
 /// and no flat of a round stands further in. A leg with a wide body behind it is further
 /// from each circle than that. A flat with a bevel at each side is a piece of a round only
 /// when the surface turns there as in one of 12 facets or more.
-fn on_a_circle(line: &[Range]) -> bool {
+///
+/// `flat`: the flat at the face, where the added reading asks: no flat of a round stands
+/// further inside its circle than its own width says. 0 asks with the width in the film.
+pub(super) fn on_a_circle(line: &[Range], flat: f64) -> bool {
     /// The smallest circle, its radius in mm: that in the flats of a round of 2 mm with 12
     /// facets, `cos 15`. The circle that fits such a round is between its flats and corners.
     const LEAST: f64 = 0.9659;
@@ -225,7 +228,7 @@ fn on_a_circle(line: &[Range]) -> bool {
     let far = side.min(0.7 * r) - 2.0 * STEP;
     let goes_on = near.first().is_some_and(|p| p.0 <= -far) && near.last().is_some_and(|p| p.0 >= far);
     let off = near.iter().map(|p| ((p.0 - u).hypot(p.1 - d) - r).abs()).fold(0.0, f64::max);
-    r >= LEAST && w <= FLAT * r + FILM && d > 0.0 && goes_on && off <= w * w / (8.0 * r) + READ
+    r >= LEAST && w <= FLAT * r + FILM && d > 0.0 && goes_on && off <= if flat > 0.0 { flat * flat } else { w * w } / (8.0 * r) + READ
 }
 
 /// The circle through `points` with the least squares of its equation: the middle and the

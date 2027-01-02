@@ -54,7 +54,7 @@ mod faces;
 #[path = "held_stock_memo.rs"]
 mod memo;
 #[path = "held_stock_near.rs"]
-mod near;
+pub(crate) mod near;
 #[path = "held_stock_piece.rs"]
 mod piece;
 #[path = "held_stock_uncut.rs"]
