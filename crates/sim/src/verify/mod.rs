@@ -330,6 +330,7 @@ mod rotary_field;
 mod rotary_first; // #9914: the turn from the upright tool to the first pose.
 mod rotary_first_steel; // #9993: that turn against a fixture.
 mod rotary_geom;
+mod rotary_flute; mod rotary_pose; mod rotary_solid; // #7575: the flute against the part, on the posted words (#7667)
 mod rotary_turn; // #9876: a rapid's turn on the joints that the post writes.
 pub(crate) mod seat;
 mod shaped_rest;
@@ -447,6 +448,7 @@ pub use workholding::{
 pub use body_bands::{BodyBands, NeckBands, BODY_BANDS_CAP};
 pub use probe::Cutter;
 pub use rotary::{rotary_hits, rotary_hits_in, RotaryAxis, RotaryLaw};
+pub use rotary_flute::{add_flute_hits, rotary_flute_hits, FluteLaw}; pub use rotary_pose::{rotary_turns_matter, RotaryTurns};
 pub use rotary_first::{turn_ways, FirstTurn, FirstTurnLaw, FirstTurnProof, TurnWay, Unread};
 pub use rotary_first_steel::{FirstTurnSteel, TurnTable};
 pub use rotary_turn::{rapid_turn_hit, turns_off_the_letters, RapidTurn};
