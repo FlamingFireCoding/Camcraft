@@ -14,7 +14,8 @@
 pub(crate) const MORE_GUARDS_JS: &str = r#"
 (function () {
   "use strict";
-  var _call = Function.prototype.call, _apply = Reflect.apply;
+  var _call = Reflect.nativeCall || Function.prototype.call, _apply = Reflect.apply;
+  delete Reflect.nativeCall;
   var _Array = Array, _RegExp = RegExp, _TypeError = TypeError;
   var _isArray = Array.isArray, _from = Array.from, _keys = Object.keys, _create = Object.create;
   var _defineProperty = Object.defineProperty, _descriptor = Object.getOwnPropertyDescriptor;
@@ -27,12 +28,17 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
   var _codePointAt = _bindCall(String.prototype.codePointAt);
   var _join = _bindCall(Array.prototype.join);
   var _booleanOf = _bindCall(Boolean.prototype.valueOf), _bigintOf = _bindCall(BigInt.prototype.valueOf);
+  var _numberOf = _bindCall(Number.prototype.valueOf), _stringOf = _bindCall(String.prototype.valueOf);
+  // A `toStringTag` can name any kind; only the slot makes a boxed value.
+  function boxed(valueOf, o) {
+    try { valueOf(o); return true; } catch (e) { return false; }
+  }
   function def(target, name, fn) {
     _defineProperty(fn, "name", { value: name, configurable: true });
     _defineProperty(target, name, { value: fn, writable: true, enumerable: false, configurable: true });
   }
   function put(target, key, value) {
-    _defineProperty(target, key, { value: value, writable: true, enumerable: true, configurable: true });
+    _defineProperty(target, key, { __proto__: null, value: value, writable: true, enumerable: true, configurable: true });
   }
   function needFunction(fn, name) {
     if (typeof fn !== "function") throw new _TypeError(name + " callback is not a function");
@@ -221,10 +227,10 @@ pub(crate) const MORE_GUARDS_JS: &str = r#"
     value = _apply(state.fn, holder, [key, value]);
     if (value !== null && typeof value === "object") {
       var tag = _tag(value);
-      if (tag === "[object Number]") value = _Number(value);
-      else if (tag === "[object String]") value = `${value}`;
-      else if (tag === "[object Boolean]") value = _booleanOf(value);
-      else if (tag === "[object BigInt]") value = _bigintOf(value);
+      if (tag === "[object Number]" && boxed(_numberOf, value)) value = _Number(value);
+      else if (tag === "[object String]" && boxed(_stringOf, value)) value = `${value}`;
+      else if (tag === "[object Boolean]" && boxed(_booleanOf, value)) value = _booleanOf(value);
+      else if (tag === "[object BigInt]" && boxed(_bigintOf, value)) value = _bigintOf(value);
     }
     if (value === null || typeof value === "boolean") return `${value}`;
     if (typeof value === "string") return nativeStringify(value);

@@ -31,6 +31,10 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
   var _descriptor = Object.getOwnPropertyDescriptor, _protoOf = Object.getPrototypeOf;
   var _hasOwn = _call.bind(Object.prototype.hasOwnProperty);
   var _maxArgs = 100000;
+  // The native `call`, for the helpers of `MORE_GUARDS_JS`, which takes it
+  // away again before a script runs. Through the wrapper below each plain
+  // `replace` costs a walk and a new bound function (45 % of a large post).
+  _defineProperty(Reflect, "nativeCall", { __proto__: null, value: _call, configurable: true });
   function def(target, name, fn) {
     _defineProperty(fn, "name", { value: name, configurable: true });
     _defineProperty(target, name, { value: fn, writable: true, enumerable: false, configurable: true });
@@ -45,7 +49,7 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
   }
   // Not `a[i] = v`: that runs a setter that a script put on `Array.prototype`.
   function put(target, key, value) {
-    _define(target, key, { value: value, writable: true, enumerable: true, configurable: true });
+    _define(target, key, { __proto__: null, value: value, writable: true, enumerable: true, configurable: true });
   }
   // `bind` reads the `length` and the `name` of its target; the native
   // built-ins do not. An accessor there would run where it must not, thus the
@@ -100,7 +104,7 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
         var name = names === null ? _String(i) : names[i];
         var next = revive(val, name, reviver);
         if (next === undefined) _delete(val, name);
-        else _define(val, name, { value: next, writable: true, enumerable: true, configurable: true });
+        else _define(val, name, { __proto__: null, value: next, writable: true, enumerable: true, configurable: true });
       }
     }
     return bound(reviver, [holder, key, val])();

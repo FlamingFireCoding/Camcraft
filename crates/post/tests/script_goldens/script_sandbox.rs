@@ -326,7 +326,8 @@ fn output_and_message_byte_limits_refuse_giant_lines_and_messages() {
 
 /// Audit 8297459894 of #10486: a post walks a small `Set` and a `Map` on each
 /// of many moves. A wrapper that left an iterator of one to the collector
-/// panicked here. `forEach` of both stays native.
+/// panicked here. `forEach` of both stays native: a run alone does not catch a
+/// wrapper that comes back (it depends on the collector), thus that is read too.
 #[test]
 fn many_for_each_calls_on_one_map_and_one_set_do_not_crash() {
     Script::load(
@@ -335,6 +336,7 @@ fn many_for_each_calls_on_one_map_and_one_set_do_not_crash() {
          for (var i = 0; i < 500; i++) words(); \
          for (var j = 0; j < 100000; j++) m.forEach(function (v) { n += v; }); \
          if (n !== 600000) throw new Error('n ' + n); \
+         if ('prototype' in Map.prototype.forEach || 'prototype' in Set.prototype.forEach) throw new Error('not native'); \
          if (words() !== 'X600000.000 Y600000.000 Z600000.000') throw new Error(words());",
     )
     .expect("a correct script loads");
