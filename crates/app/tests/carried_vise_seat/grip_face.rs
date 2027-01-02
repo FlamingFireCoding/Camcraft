@@ -139,19 +139,20 @@ fn a_flat_that_is_a_hair_out_of_true_keeps_its_word() {
     between(&fronted(&broken), 0.2, 0.3, "A4, an edge break");
 }
 
-/// A tube from `r` to `R` at the heights `z`, of 90 sides.
-fn tube(r: f64, out: f64, z0: f64, z1: f64) -> Vec<Triangle> {
-    let at = |rad: f64, k: u32, z: f64| {
+/// The body of revolution of the closed outline `profile` of (radius, height), which
+/// goes round with its stock on the left; 90 sides.
+fn turned_ring(profile: &[(f64, f64)]) -> Vec<Triangle> {
+    let at = |p: (f64, f64), k: u32| {
         let (sin, cos) = (std::f64::consts::TAU * f64::from(k % 90) / 90.0).sin_cos();
-        Point3::new(rad * cos, rad * sin, z)
+        Point3::new(p.0 * cos, p.0 * sin, p.1)
     };
     let mut all = Vec::new();
-    let mut quad = |a, b, c, d| all.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
-    for k in 0..90 {
-        quad(at(out, k, z0), at(out, k + 1, z0), at(out, k + 1, z1), at(out, k, z1));
-        quad(at(r, k + 1, z0), at(r, k, z0), at(r, k, z1), at(r, k + 1, z1));
-        quad(at(r, k, z0), at(r, k + 1, z0), at(out, k + 1, z0), at(out, k, z0));
-        quad(at(out, k, z1), at(out, k + 1, z1), at(r, k + 1, z1), at(r, k, z1));
+    for (i, &p) in profile.iter().enumerate() {
+        let q = profile[(i + 1) % profile.len()];
+        for k in 0..90 {
+            let (a, b, c, d) = (at(p, k), at(p, k + 1), at(q, k + 1), at(q, k));
+            all.extend([Triangle::new(a, b, c), Triangle::new(a, c, d)]);
+        }
     }
     all
 }
@@ -160,8 +161,7 @@ fn tube(r: f64, out: f64, z0: f64, z1: f64) -> Vec<Triangle> {
 fn a_thin_sleeve_in_a_chuck_keeps_its_word() {
     // B1 of the early read: a wall of 0.02 mm, a lip of 0.2 mm on a sleeve of 0.7 mm.
     let mut j = own(false);
-    let mut all = tube(18.98, 18.99, 78.8, 80.2);
-    all.extend(tube(18.99, 19.0, 80.0, 80.2));
+    let all = turned_ring(&[(18.98, 78.8), (18.99, 78.8), (18.99, 80.0), (19.0, 80.0), (19.0, 80.2), (18.98, 80.2)]);
     j.1.execute(&j.0, ImportModel::from_mesh("billet", Mesh::from_facets(all)));
     j.1.execute(&j.0, SetStock::new(&j.0, model_stock(), Location::default()).expect("stock"));
     let Some(Accessory::ThreeJawChuck(c)) = Accessory::default_of("three_jaw_chuck") else { panic!("chuck") };

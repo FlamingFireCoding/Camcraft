@@ -17,9 +17,10 @@
 - The jaws of a plain vise are read over the height too. Not where the jaws have a
   dovetail lip, and not where the thin floor word already names the steel.
 - A chuck that has enough in its strip is looked at again at the face: what is
-  within 0.025 mm of the outermost stock, and within half of that. It says the
-  smaller of the two. 0.025 mm, not the film of 0.02 mm: the flats of a star bar
-  model stand 0.021 mm apart.
+  within 0.025 mm of the outermost stock, and within half of that. With more
+  than 1.0 mm at 0.025 mm there is no word; else it says the smaller of the two.
+  0.025 mm, not the film of 0.02 mm: the flats of a star bar model stand 0.021 mm
+  apart, and half the depth alone would warn of a bar that its lobes hold.
 - A top whose two shadows are both over 1.0 mm is looked over for a round of
   1.0 mm. With none in it, the middle thickness of the contact is judged in that
   direction.

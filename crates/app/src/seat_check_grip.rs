@@ -269,7 +269,7 @@ pub(super) fn of_chuck(s: &Scene, a: &Accessory, at: &Location, low: f64) -> Gri
     let strip = if a.grip() == Some(chuck::Grip::Inside) { (r - s.held.tol, r + film) } else { (r - film, r + s.held.tol) };
     let window = (low, low + deep);
     // Only what is at the face of the jaw: a shank that stands back of its collar, or the
-    // slope of an end, does not touch it. Never more than the smaller of two depths.
+    // slope of an end, does not touch it. A word is never more than at either depth.
     let at_jaw = |plan: &Plan, us: &[f64], vs: Vec<f64>, strip: Range| -> Grip {
         let stands = |v: f64| {
             us.iter().any(|&u| {
@@ -294,7 +294,9 @@ pub(super) fn of_chuck(s: &Scene, a: &Accessory, at: &Location, low: f64) -> Gri
             }
             scan::sum(&pieces)
         };
-        let left = length(TOUCH).min(length(0.5 * TOUCH));
+        // Where the deeper one has enough, as the flats of a star bar, there is no word.
+        let all = length(TOUCH);
+        let left = if all > ENOUGH { all } else { all.min(length(0.5 * TOUCH)) };
         if left > 0.0 && left <= ENOUGH { Grip::Small(left) } else { Grip::Held }
     };
     let jaw = |k: u32, more: bool| -> Option<Grip> {
