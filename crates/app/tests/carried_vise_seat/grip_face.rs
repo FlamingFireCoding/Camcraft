@@ -99,6 +99,15 @@ fn a_rounded_leg_has_a_word() {
     silent(&tipped(1.2, &rounded(0.5)), "a flat of 1.2 mm");
 }
 
+#[test]
+fn a_flat_a_little_over_1_mm_with_round_corners_is_silent() {
+    // The random comparison of #10527: such a flat was said as 0.97 to 0.995 mm.
+    for flat in [1.02, 1.05] {
+        silent(&tipped(flat, &rounded(0.14)), &format!("a flat of {flat} mm"));
+    }
+    between(&tipped(0.99, &rounded(0.14)), 0.85, 1.0, "a flat of 0.99 mm");
+}
+
 /// A leg whose front goes through `front` (x, and how far back of the jaw), with flanks
 /// of 45 degrees from its ends to a wide body.
 fn fronted(front: &[(f64, f64)]) -> Job {

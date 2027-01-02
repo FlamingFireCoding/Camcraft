@@ -60,6 +60,12 @@ hid a true small grip.
     narrow oval, or an edge under 30 degrees.
 11. A shank that is less than 0.025 mm thinner (radius) than its collar counts as
     held.
+12. A flat of 1.0 to 1.005 mm with round corners or steep bevels can be said as a
+    little under 1.0 mm. Above that it is read again close to the face.
+13. The foot edge of a 60 degree dovetail that the jaws hold 1.02 to 1.26 mm high
+    says a small grip. The contact is an edge; the word stays.
+14. A lip that stands 0.001 mm proud beside the jaw can give a needless word on
+    the flat behind it. The word stays.
 
 **PR 2a (only adds words, and time).**
 

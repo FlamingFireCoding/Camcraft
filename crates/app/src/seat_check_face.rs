@@ -12,12 +12,24 @@ use crate::held_stock::{Range, TOL};
 const DEPTHS: [f64; 4] = [0.000125, 0.0005, 0.002, 0.008];
 /// A flat of at least this width is a real one, mm.
 const FLAT_MIN: f64 = 0.015;
+/// A length from here to the limit is asked again, closer to the face, mm.
+const NEAR_LIMIT: f64 = 0.9;
+/// So much nearer to the face the depths are then.
+const CLOSER: f64 = 1.0 / 64.0;
+/// A flat that is read so much over the limit there is no small grip, mm: closer than this
+/// the two are not told apart, and the word stays.
+const OVER_THE_LIMIT: f64 = 0.005;
 /// The places a piece is read at, about this far apart, mm, and at most this many.
 const EVERY: (f64, usize) = (0.005, 400);
 
 /// The flat part of the contact `piece`, mm, at the face; 0 where it begins at a
 /// point. `deep(u, d)`: is there stock at `u`, `d` mm behind the steel?
 pub(super) fn flat(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> f64 {
+    flat_within(piece, deep, 1.0)
+}
+
+/// [`flat`] from depths that are `near` times [`DEPTHS`].
+fn flat_within(piece: Range, deep: &impl Fn(f64, f64) -> bool, near: f64) -> f64 {
     let long = piece.1 - piece.0;
     if !(long.is_finite() && long > 0.0) {
         return 0.0;
@@ -64,14 +76,14 @@ pub(super) fn flat(piece: Range, deep: &impl Fn(f64, f64) -> bool) -> f64 {
         steel = steel.min(x).min(y);
         if x <= y { hi = b } else { lo = a }
     }
-    let [at_once, a, b, c] = DEPTHS.map(|d| width(piece, &at, &|u| deep(u, steel + d)));
+    let [at_once, a, b, c] = DEPTHS.map(|d| width(piece, &at, &|u| deep(u, steel + near * d)));
     let (first, then) = (b - a, c - b);
     // A width that grows faster with depth is that of a rounded corner: its root is taken
     // off. One that grows no faster than the depth, or ends, is taken off as a line.
     let flat = if then > first + 1e-5 { a - first * first / (then - first) } else { a - first / 3.0 };
     // What begins at a point has a quarter or a half of it there, also a facet that is a
     // little tilted: a flat is the most of the width that is there at once.
-    if flat >= FLAT_MIN && at_once >= 0.6 * a { flat } else { 0.0 }
+    if flat >= near * FLAT_MIN && at_once >= 0.6 * a { flat } else { 0.0 }
 }
 
 /// How much of `piece` stands, read at the places `at`, each end then by halves.
@@ -114,6 +126,15 @@ pub(super) fn more(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) ->
         return None;
     }
     if flat > 0.0 {
+        // A corner of facets bends between the depths, and then too much is taken off: a
+        // flat a little over the limit reads a little under it. Closer to the face no
+        // facet of the corner ends, and the flat reads as it is.
+        if flat > NEAR_LIMIT && flat <= super::ENOUGH {
+            let closer = flat_within(piece, deep, CLOSER);
+            if closer > super::ENOUGH + OVER_THE_LIMIT {
+                return Some(closer);
+            }
+        }
         return Some(flat);
     }
     if scan::is_line(&line) && in_the_wall(&line, deep) { None } else { Some(piece.1 - piece.0) }
