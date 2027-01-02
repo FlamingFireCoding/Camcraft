@@ -2,8 +2,9 @@
 //! workholding by its own rule, then who carries the piece.
 //! Provenance: our own design over the rules of its sibling files.
 
-use super::{Finding, Scene, Steel, beside, carriers, other, vise_seat};
+use super::{Finding, Scene, Steel, beside, carriers, grip, other, vise_seat};
 use crate::held_stock::Plan;
+use crate::modvise::JawParams;
 
 /// Judge the steel in `s`. The names of what has the piece: the vises, chucks and
 /// plates with a mod vise. A chuck that is held because it lost an own stock is named too.
@@ -18,6 +19,8 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
     let laid = s.tagged.iter().any(|t| carriers::carry(&t.def) != carriers::Carry::Never && carriers::under_the_piece(s, t));
     let (vises, mut holders) = vise_seat::judge_all(s, gripped || laid);
     out.extend(vises);
+    // Where a vise or a chuck has the part, mod vise blocks say no small grip.
+    let clamped = !holders.is_empty() || s.tagged.iter().any(|t| chuck_of(t).is_some());
     // Tilted steel is not judged. It has the setup's own stock only where it is at it.
     let there = |t: &Steel| !s.held.is_own() || Plan::of(&t.at).is_some() || beside::meets(s, t);
     holders.retain(|t| there(t));
@@ -47,7 +50,11 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
                 }
             }
         } else if let Some(plate) = t.def.plate.plate.as_ref().filter(|_| mod_vise(t)) {
-            out.extend(other::mod_vise(s, t, plate, held));
+            let found = other::mod_vise(s, t, plate, held);
+            if found.is_none() && !clamped {
+                out.extend(blocks_grip(s, t));
+            }
+            out.extend(found);
             if !has(t) {
                 said.push(t.name.clone());
             }
@@ -62,4 +69,16 @@ pub(super) fn steel(s: &Scene, out: &mut Vec<Finding>) -> Vec<String> {
     out.extend(carriers::stack(s));
     named.extend(holders.iter().map(|t| t.name.clone()));
     named
+}
+
+/// The small grip of the mod vise blocks on plate `t` (#9505), of those that touch the
+/// stock, where they grip it from opposite sides.
+fn blocks_grip(s: &Scene, t: &Steel) -> Option<Finding> {
+    let touches = |j: &(&Steel, &JawParams)| other::block_gap(s, j.1, &j.0.at).is_some_and(|gap| gap.abs() <= s.held.tol);
+    let jaws: Vec<(&Steel, &JawParams)> = other::blocks_on(s, t).into_iter().filter(touches).collect();
+    if !other::jaws_oppose(&jaws.iter().map(|j| j.0).collect::<Vec<_>>()) {
+        return None;
+    }
+    let blocks: Vec<_> = jaws.iter().map(|j| (&j.0.at, j.1)).collect();
+    grip::said(s, &t.name, grip::holders::of_blocks(s, &blocks), "between its blocks")
 }

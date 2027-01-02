@@ -16,47 +16,51 @@ const ACROSS: usize = 256;
 /// How much of the height `z` of the stock stands at the faces `on` of two jaws over
 /// the width `wide`: the worst jaw.
 pub(super) fn of_height(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range) -> Grip {
-    let film = s.held.tol;
-    let jaw = |face: f64, into: f64| -> Grip {
-        let far = face + into * film;
-        let foot: Foot = (wide, (face.min(far), face.max(far)));
-        let us: Vec<f64> = match s.held.near(plan, [foot.0, foot.1, z]) {
-            Some(near) => near.lengths(0, None).iter().map(|r| 0.5 * (r.0 + r.1)).collect(),
-            None => (0..ACROSS).map(|k| wide.0 + (wide.1 - wide.0) * (k as f64 + 0.5) / ACROSS as f64).collect(),
-        };
-        let spans = |u: f64, v: f64| {
-            let (x, y) = plan.world(u, v);
-            s.held.spans_at(x, y).unwrap_or_default()
-        };
-        let mut pieces: Vec<Range> = Vec::new();
-        let mut stand: Vec<f64> = Vec::new();
-        for &u in &us {
-            let mut any = false;
-            for v in [face + into * 0.5 * film, face + into * (film - 1e-6)] {
-                for p in spans(u, v).iter().map(|p| (p.0.max(z.0), p.1.min(z.1))).filter(|p| p.1 - p.0 > 0.0) {
-                    pieces.push(p);
-                    any = true;
-                }
-            }
-            if any {
-                stand.push(u);
-                pieces = joined(pieces);
-                if scan::sum(&pieces) > ENOUGH {
-                    return Grip::Held;
-                }
-            }
-        }
-        if pieces.is_empty() {
-            // No word of its own: the width says what is not known.
-            return Grip::Held;
-        }
-        let step = stand.len().div_ceil(64).max(1);
-        let deep = |h: f64, d: f64| h >= z.0 && h <= z.1 && stand.iter().step_by(step).any(|&u| spans(u, face + into * d).iter().any(|p| p.0 <= h && h <= p.1));
-        // The line of a round side that lies along the jaw is no small grip.
-        let left = scan::sum(&pieces);
-        if left > ENOUGH || pieces.iter().any(|&p| scan::draws_back(p, film, &deep)) { Grip::Held } else { Grip::Small(left) }
-    };
+    // A jaw with no stock has no word of its own: the width says what is not known.
+    let jaw = |face, into| height_at(s, plan, (z, wide), (face, into)).unwrap_or(Grip::Held);
     Grip::worst([jaw(on.0, 1.0), jaw(on.1, -1.0)].into_iter())
+}
+
+/// The same at one jaw, its face at `face` across and the stock `into` (1 or -1) from it;
+/// `None` where no stock stands there.
+pub(super) fn height_at(s: &Scene, plan: &Plan, (z, wide): (Range, Range), (face, into): (f64, f64)) -> Option<Grip> {
+    let film = s.held.tol;
+    let far = face + into * film;
+    let foot: Foot = (wide, (face.min(far), face.max(far)));
+    let us: Vec<f64> = match s.held.near(plan, [foot.0, foot.1, z]) {
+        Some(near) => near.lengths(0, None).iter().map(|r| 0.5 * (r.0 + r.1)).collect(),
+        None => (0..ACROSS).map(|k| wide.0 + (wide.1 - wide.0) * (k as f64 + 0.5) / ACROSS as f64).collect(),
+    };
+    let spans = |u: f64, v: f64| {
+        let (x, y) = plan.world(u, v);
+        s.held.spans_at(x, y).unwrap_or_default()
+    };
+    let mut pieces: Vec<Range> = Vec::new();
+    let mut stand: Vec<f64> = Vec::new();
+    for &u in &us {
+        let mut any = false;
+        for v in [face + into * 0.5 * film, face + into * (film - 1e-6)] {
+            for p in spans(u, v).iter().map(|p| (p.0.max(z.0), p.1.min(z.1))).filter(|p| p.1 - p.0 > 0.0) {
+                pieces.push(p);
+                any = true;
+            }
+        }
+        if any {
+            stand.push(u);
+            pieces = joined(pieces);
+            if scan::sum(&pieces) > ENOUGH {
+                return Some(Grip::Held);
+            }
+        }
+    }
+    if pieces.is_empty() {
+        return None;
+    }
+    let step = stand.len().div_ceil(64).max(1);
+    let deep = |h: f64, d: f64| h >= z.0 && h <= z.1 && stand.iter().step_by(step).any(|&u| spans(u, face + into * d).iter().any(|p| p.0 <= h && h <= p.1));
+    // The line of a round side that lies along the jaw is no small grip.
+    let left = scan::sum(&pieces);
+    if left > ENOUGH || pieces.iter().any(|&p| scan::draws_back(p, film, &deep)) { Some(Grip::Held) } else { Some(Grip::Small(left)) }
 }
 
 /// The step of the places that a region is looked over at, mm.

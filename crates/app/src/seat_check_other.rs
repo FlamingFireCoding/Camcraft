@@ -114,7 +114,7 @@ pub(super) fn left_the_blocks(s: &Scene, t: &Steel) -> bool {
 }
 
 /// The mod vise blocks on plate `t`.
-fn blocks_on<'a>(s: &'a Scene, t: &Steel) -> Vec<(&'a Steel, &'a JawParams)> {
+pub(super) fn blocks_on<'a>(s: &'a Scene, t: &Steel) -> Vec<(&'a Steel, &'a JawParams)> {
     let on = s.tagged.iter().filter(|o| o.def.plate.mount.as_ref().is_some_and(|m| m.plate == t.name));
     on.filter_map(|o| o.def.mod_jaw.as_ref().map(|j| (o, j))).collect()
 }
@@ -235,7 +235,7 @@ pub(super) fn chuck(s: &Scene, c: &Steel, a: &Accessory) -> Vec<Finding> {
 
 /// How far the stock stands off the face of mod vise block `j` at `at`, over the
 /// width of its jaw; negative when it stands in the block.
-fn block_gap(s: &Scene, j: &JawParams, at: &Location) -> Option<f64> {
+pub(super) fn block_gap(s: &Scene, j: &JawParams, at: &Location) -> Option<f64> {
     let wide = around(j.centre_x(), j.jaw_width);
     let near = s.held.faces(&Plan::of(at)?, (at.pos.z, at.pos.z + j.jaw_height), wide).ok()??.0;
     Some(near - j.face_y())

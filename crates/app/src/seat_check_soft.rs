@@ -58,7 +58,7 @@ pub(super) fn in_the_jaws<'a>(tagged: &'a [Steel], v: &Steel, p: &ViseParams, pl
 }
 
 /// The finding on vise `v`, whose part is between the soft jaws `soft`.
-pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Vec<Shim>, soft: &[Soft]) -> Option<Finding> {
+pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Vec<Shim>, soft: &[Soft]) -> Vec<Finding> {
     let mut f = s.hold(&v.name);
     let mut jaws = vise_grip::jaws(p);
     for j in soft {
@@ -159,7 +159,9 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
             let (z, wide) = ((j.steel.at.pos.z, j.steel.at.pos.z + j.height), around(0.0, j.width));
             super::edge::on_an_edge(s, plan, z, wide, s.held.faces(plan, z, wide).ok()??)
         });
-        return edge.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v));
+        let mut found: Vec<Finding> = edge.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
+        found.extend(small(s, v, p, plan, soft));
+        return found;
     }
     f.what = what.join(", ");
     f.up = up;
@@ -177,7 +179,30 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
         let key = [jaws.0, jaws.1, p.opening, p.jaw_height].into_iter();
         f.hang = Some(s.hang(key.chain(soft.iter().flat_map(|j| [j.width, j.height, j.thickness])).collect(), &steel));
     }
-    s.unless_said(f, v)
+    let said = s.unless_said(f, v);
+    // The user's word is about the height, not about a small grip (#8587).
+    let quiet = said.is_none() && holds_it();
+    let mut found: Vec<Finding> = said.into_iter().collect();
+    if quiet {
+        found.extend(small(s, v, p, plan, soft));
+    }
+    found
+}
+
+/// The small grip of plain soft jaws, where each side touches the stock (#9505). A nest
+/// holds by its walls, and is not read.
+fn small(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Option<Finding> {
+    if soft.iter().any(|j| j.nest.is_some()) {
+        return None;
+    }
+    let floor = v.at.pos.z;
+    let mut sides: Vec<super::grip::holders::Side> = soft.iter().map(|j| ((j.steel.at.pos.z, j.steel.at.pos.z + j.height), around(0.0, j.width), j.fixed_side)).collect();
+    for fixed in [true, false] {
+        if !soft.iter().any(|j| j.fixed_side == fixed) {
+            sides.push(((floor, floor + vise_grip::jaw_reach(p)), around(0.0, p.jaw_width), fixed));
+        }
+    }
+    super::grip::said(s, &v.name, super::grip::holders::of_sides(s, plan, &sides), "between its jaws")
 }
 
 /// The parallels and blocks between the jaws, as [`shims::between`] has them,

@@ -30,6 +30,8 @@ use crate::vise_grip::around;
 
 #[path = "seat_check_face.rs"]
 mod face;
+#[path = "seat_check_holders.rs"]
+pub(super) mod holders;
 #[path = "seat_check_region.rs"]
 mod region;
 #[path = "seat_check_scan.rs"]
@@ -204,6 +206,19 @@ fn joined(mut pieces: Vec<Range>) -> Vec<Range> {
     out
 }
 
+/// What one jaw has of the stock at the heights `z`, over the width `wide` of `plan`: its
+/// face is at `face` across, and the stock is `into` (1 or -1) from it. `more`: the reading
+/// at the face, and not the one in the film. `kept`: the surface there, looked up one time.
+fn at_jaw(s: &Scene, plan: &Plan, (z, wide): (Range, Range), (face, into): (f64, f64), kept: &OnceCell<Option<Near>>, more: bool) -> Grip {
+    let far = face + into * s.held.tol;
+    let c = Contact { s, plan, foot: (wide, (face.min(far), face.max(far))), z: (z.0 + TOL, z.1 - TOL), band: z, top: None };
+    let deep = |u: f64, d: f64| c.stands(u, face + into * d);
+    // The surface at a jaw is looked up one time for both readings.
+    let near = kept.get_or_init(|| c.near()).as_ref();
+    // A block that stands at an angle: `vise_grip::on_faces` answers for it.
+    if more { c.more(near, deep) } else { c.grip(&c.pieces_in(near, 0, ENOUGH), deep) }
+}
+
 /// What two jaws have of the stock at the heights `z`, over the width `wide` of `plan`.
 /// `on`: the faces of the stock there, which the jaws touch. Each jaw is read at its own
 /// face: a wide body between the jaws, or at the other one, holds nothing at this one.
@@ -212,16 +227,7 @@ fn joined(mut pieces: Vec<Range>) -> Vec<Range> {
 /// Each reading after the first one is asked only where all before it say nothing: a word
 /// stays as it is, and one can only be added (#9505).
 pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range, tall: bool) -> Grip {
-    let film = s.held.tol;
-    let jaw = |face: f64, into: f64, kept: &OnceCell<Option<Near>>, more: bool| {
-        let far = face + into * film;
-        let c = Contact { s, plan, foot: (wide, (face.min(far), face.max(far))), z: (z.0 + TOL, z.1 - TOL), band: z, top: None };
-        let deep = |u: f64, d: f64| c.stands(u, face + into * d);
-        // The surface at a jaw is looked up one time for both readings.
-        let near = kept.get_or_init(|| c.near()).as_ref();
-        // A block that stands at an angle: `vise_grip::on_faces` answers for it.
-        if more { c.more(near, deep) } else { c.grip(&c.pieces_in(near, 0, ENOUGH), deep) }
-    };
+    let jaw = |face: f64, into: f64, kept: &OnceCell<Option<Near>>, more: bool| at_jaw(s, plan, (z, wide), (face, into), kept, more);
     let kept = [OnceCell::new(), OnceCell::new()];
     let both = |more: bool| Grip::worst([jaw(on.0, 1.0, &kept[0], more), jaw(on.1, -1.0, &kept[1], more)].into_iter());
     let mut grip = both(false);

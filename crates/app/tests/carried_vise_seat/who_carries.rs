@@ -19,6 +19,8 @@ mod grip_behind;
 mod grip_edges;
 #[path = "grip_face.rs"]
 mod grip_face;
+#[path = "grip_holders.rs"]
+mod grip_holders;
 #[path = "grip_material.rs"]
 mod grip_material;
 #[path = "grip_needless.rs"]
