@@ -69,6 +69,10 @@ const GRID: f64 = 0.2;
 const PLACES: f64 = 250_000.0;
 /// A round of this radius, mm, in the contact: it is wide.
 const WIDE: f64 = 0.499;
+/// The step of a fine look for that round, mm, and so many steps to each side.
+const FINE: (f64, i32) = (0.025, 12);
+/// At most so many thick places are looked round.
+const THICK: usize = 32;
 
 /// A contact on a top whose shadows are wide: a warning when no round of 1.0 mm
 /// fits in it, with its thickness across its sides.
@@ -132,8 +136,14 @@ pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
     let step = solid.len().div_ceil(2000).max(1);
     let mut all: Vec<(Range, (f64, Range))> = solid.iter().step_by(step).filter_map(|&p| Some((p, across(p)?))).collect();
     all.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
-    // A place with more than the limit to all sides: the round fell between the places.
-    if all.last().is_some_and(|t| t.1.0 > ENOUGH) {
+    // A place with more than the limit to all sides: the round can have fallen between the
+    // places. A fine look round the thickest ones finds it. Where two thin walls meet,
+    // a place is that thick and no round fits.
+    let (fine, steps) = FINE;
+    let round_near = |(u, v): Range| {
+        (-steps..=steps).any(|i| (-steps..=steps).any(|k| disc(u + fine * f64::from(i), v + fine * f64::from(k))))
+    };
+    if all.iter().rev().take_while(|t| t.1.0 > ENOUGH).take(THICK).any(|t| round_near(t.0)) {
         return Grip::Held;
     }
     let Some(&(at, (thick, dir))) = all.get(all.len() / 2).filter(|t| t.1.0 <= ENOUGH) else { return Grip::Held };

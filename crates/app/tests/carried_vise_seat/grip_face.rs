@@ -125,15 +125,28 @@ fn at_the_back() -> Location {
     at(0.0, 26.86, 0.0)
 }
 
+// The four classes of the early read of #9505: main says each, and it stays.
+
 #[test]
 fn a_flat_that_is_a_hair_out_of_true_keeps_its_word() {
-    // The four classes of the early read of #9505: main says each, and it stays.
     let tilted = [(-0.25, 0.0), (0.25, 0.000_44)];
     between(&fronted(&tilted), 0.5, 0.56, "A1, tilted 0.05 degrees");
+}
+
+#[test]
+fn a_flat_with_a_proud_lip_keeps_its_word() {
     let lip = [(-0.25, 0.0), (-0.23, 0.0), (-0.23, 0.001), (0.25, 0.001)];
     between(&fronted(&lip), 0.5, 0.56, "A2, a proud lip");
+}
+
+#[test]
+fn a_hollow_flat_keeps_its_word() {
     let hollow: Vec<(f64, f64)> = (0..=10).map(|k| f64::from(k) / 5.0 - 1.0).map(|t| (0.25 * t, 0.001 * (1.0 - t * t))).collect();
     between(&fronted(&hollow), 0.5, 0.56, "A3, a hollow flat");
+}
+
+#[test]
+fn a_flat_with_an_edge_break_keeps_its_word() {
     let (dx, dy) = (0.0026 / 10.0_f64.to_radians().tan(), 0.0026);
     let broken = [(-0.1 - dx, dy), (-0.1, 0.0), (0.1, 0.0), (0.1 + dx, dy)];
     between(&fronted(&broken), 0.2, 0.3, "A4, an edge break");
@@ -142,14 +155,22 @@ fn a_flat_that_is_a_hair_out_of_true_keeps_its_word() {
 /// The body of revolution of the closed outline `profile` of (radius, height), which
 /// goes round with its stock on the left; 90 sides.
 fn turned_ring(profile: &[(f64, f64)]) -> Vec<Triangle> {
-    let at = |p: (f64, f64), k: u32| {
-        let (sin, cos) = (std::f64::consts::TAU * f64::from(k % 90) / 90.0).sin_cos();
-        Point3::new(p.0 * cos, p.0 * sin, p.1)
+    let round: Vec<(f64, f64)> = (0..90).map(|k| (std::f64::consts::TAU * f64::from(k) / 90.0).sin_cos()).map(|(s, c)| (c, s)).collect();
+    swept_ring(profile, &round)
+}
+
+/// [`turned_ring`] with the corners `sides`, once round to the left: each radius of the
+/// outline is that many of them.
+fn swept_ring(profile: &[(f64, f64)], sides: &[(f64, f64)]) -> Vec<Triangle> {
+    let n = sides.len();
+    let at = |p: (f64, f64), k: usize| {
+        let (x, y) = sides[k % n];
+        Point3::new(p.0 * x, p.0 * y, p.1)
     };
     let mut all = Vec::new();
     for (i, &p) in profile.iter().enumerate() {
         let q = profile[(i + 1) % profile.len()];
-        for k in 0..90 {
+        for k in 0..n {
             let (a, b, c, d) = (at(p, k), at(p, k + 1), at(q, k + 1), at(q, k));
             // On the axis an edge of the outline is one point: its triangle is left out.
             if p.0 > 0.0 {
@@ -178,6 +199,23 @@ fn a_thin_sleeve_in_a_chuck_keeps_its_word() {
     j.1.execute(&j.0, cmd);
     let all = seat_check::findings(&j.0);
     assert!(all.iter().any(|f| f.fixture == name && f.level == Level::Unchecked && f.what.contains("too small")), "{all:?}");
+}
+
+#[test]
+fn a_thin_square_sleeve_in_a_four_jaw_chuck_says_its_length() {
+    // B1a of the delta read: flat walls over all of each jaw, and a lip of 0.2 mm.
+    let mut j = own(false);
+    let profile = [(0.0, 78.0), (18.99, 78.0), (18.99, 80.0), (19.0, 80.0), (19.0, 80.2), (18.98, 80.2), (18.98, 78.8), (0.0, 78.8)];
+    let all = swept_ring(&profile, &[(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]);
+    j.1.execute(&j.0, ImportModel::from_mesh("billet", Mesh::from_facets(all)));
+    j.1.execute(&j.0, SetStock::new(&j.0, model_stock(), Location::default()).expect("stock"));
+    let Some(Accessory::FourJawChuck(c)) = Accessory::default_of("four_jaw_chuck") else { panic!("chuck") };
+    let a = Accessory::FourJawChuck(c.gripping(38.0));
+    let cmd = InsertAccessory::new(&j.0, &a, None, AccessoryPlacement::At(at(0.0, 0.0, 79.5))).expect("chuck");
+    let name = cmd.name().to_owned();
+    j.1.execute(&j.0, cmd);
+    let all = seat_check::findings(&j.0);
+    assert!(all.iter().any(|f| f.fixture == name && f.level == Level::Unchecked && f.what.contains("only 0.700 mm")), "{all:?}");
 }
 
 /// A bar of 38 mm in a chuck: a collar of 0.5 mm at the end of the jaws, and the
@@ -226,6 +264,32 @@ fn a_tube_corner_says_the_wall() {
             None => silent(&j, "a thick tube"),
         }
     }
+}
+
+#[test]
+fn a_corner_of_two_walls_under_a_round_of_1_mm_says_the_wall() {
+    // The corner is more than 1.0 mm across to all sides, and no round of 1.0 mm fits in it.
+    let p = Point3::new;
+    for (wall, words) in [(0.75, "only 0.750 mm"), (0.8, "only 0.800 mm")] {
+        let mut j = own(false);
+        mesh_stock(&mut j, "tube", &[
+            (p(30.0 - wall, -24.0, 0.0), p(30.0, 24.0, 29.0)),
+            (p(-30.0, -24.0, 0.0), p(-30.0 + wall, 24.0, 29.0)),
+            (p(-30.0, 24.0 - wall, 0.0), p(30.0, 24.0, 29.0)),
+            (p(-30.0, -24.0, 0.0), p(30.0, -24.0 + wall, 29.0)),
+        ]);
+        let name = placed_block(&mut j, at(20.0, 14.0, -20.0));
+        one(&j, &name, words, "the corner of a tube");
+    }
+}
+
+#[test]
+fn a_square_post_of_1_05_mm_is_silent() {
+    let p = Point3::new;
+    let mut j = own(false);
+    mesh_stock(&mut j, "post", &[(p(-0.525, -0.525, 0.0), p(0.525, 0.525, 29.0))]);
+    placed_block(&mut j, at(0.0, 0.0, -20.0));
+    silent(&j, "a square post of 1.05 mm");
 }
 
 #[test]
