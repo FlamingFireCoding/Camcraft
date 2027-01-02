@@ -25,6 +25,11 @@ Law"). The maintainer can overturn each point below.
   stock is a finding. A tool that cuts at its centre is a mill or a drill
   for the check. `probe` is refused with a kind also: a touch probe cuts
   nothing.
+- **`form` (#9577) is refused with a kind.** Neither decision has a rule for a
+  form tool that follows a hole. With both words the check would have to pick:
+  read the centre only and ask for no flute, as for the kind, or leave the
+  material and judge no feed, as for `form`. So the caller states one of the
+  two.
 - **A note names each such tool that the program uses**, as #7967 decided
   for the app.
 - **The stock check does not change.** It cuts the tool as a flat end, or

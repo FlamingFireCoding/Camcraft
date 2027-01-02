@@ -1,7 +1,8 @@
 //! The T map of `camcraft-sim check` (`--tools`): each tool that the caller states, with
 //! each word read and refused by name before any file is judged. It was a part of `args`
 //! (#2586), and it has this module since #9520.
-//! Provenance: our own command line.
+//! Provenance: our own command line (split from `args` for #9520 and #9577); the ends of a
+//! cutter are handbook terms.
 
 use std::collections::BTreeMap;
 
@@ -73,6 +74,9 @@ pub struct ToolSpec {
     pub corner: Option<f64>,
     /// The point angle of a drill, in degrees (`point=`); [`Self::cone`] is what cuts.
     pub point: Option<f64>,
+    /// The tool is no cylinder with one of the ends above (`form`, #9577): `diameter` is its
+    /// largest one, and the stock check leaves all the material that the tool cuts.
+    pub form: bool,
     /// The tool follows a hole (`tap`, `reamer`, `bore`, `counterbore`, `thread-mill`, #9520).
     pub hole: Option<HoleTool>,
 }
@@ -87,7 +91,7 @@ impl ToolSpec {
     /// Whether the end of the cutter is stated; a tool that states none is cut as a flat end.
     #[must_use]
     pub fn end_stated(&self) -> bool {
-        self.ball || self.flat || self.corner.is_some() || self.point.is_some()
+        self.ball || self.flat || self.corner.is_some() || self.point.is_some() || self.form
     }
 }
 
@@ -137,12 +141,13 @@ pub(super) fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(),
         let mut words = rest.split(':');
         let d = length(&format!("T{n} diameter"), words.next().unwrap_or_default())?;
         let mut spec = ToolSpec {
-            diameter: d, ball: false, probe: false, flute: None, shank: None, holder: None, center_cut: None, flat: false, corner: None, point: None, hole: None,
+            diameter: d, ball: false, probe: false, flute: None, shank: None, holder: None, center_cut: None, flat: false, corner: None, point: None, hole: None, form: false,
         };
         for w in words {
             match w.split_once('=') {
                 None if w == "ball" => spec.ball = true,
                 None if w == "flat" => spec.flat = true,
+                None if w == "form" => spec.form = true,
                 None if w == "probe" => spec.probe = true,
                 None if w == "center-cut" || w == "no-center-cut" => {
                     if spec.center_cut.replace(w == "center-cut").is_some() {
@@ -157,7 +162,7 @@ pub(super) fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(),
                 _ => {
                     let Some(kind) = HoleTool::of(w) else {
                         return Err(format!(
-                            "--tools: T{n}: unknown word {w:?} (flat, ball, corner=, point=, probe, flute=, shank=, holder=, center-cut, no-center-cut, {})",
+                            "--tools: T{n}: unknown word {w:?} (flat, ball, corner=, point=, form, probe, flute=, shank=, holder=, center-cut, no-center-cut, {})",
                             HoleTool::WORDS
                         ));
                     };
@@ -167,14 +172,21 @@ pub(super) fn tool_map(s: &str, out: &mut BTreeMap<u32, ToolSpec>) -> Result<(),
                 }
             }
         }
-        if [spec.flat, spec.ball, spec.corner.is_some(), spec.point.is_some()].iter().filter(|stated| **stated).count() > 1 {
-            return Err(format!("--tools: T{n} states more than one end (flat, ball, corner=, point=): a cutter has one"));
+        if [spec.flat, spec.ball, spec.corner.is_some(), spec.point.is_some(), spec.form].iter().filter(|stated| **stated).count() > 1 {
+            return Err(format!("--tools: T{n} states more than one end (flat, ball, corner=, point=, form): a cutter has one"));
         }
         // A ball end and a drill point have an edge at the centre. A tool that follows a hole has none.
         let centre = spec.ball || spec.point.is_some();
         if let Some(kind) = spec.hole {
             if spec.probe {
                 return Err(format!("--tools: T{n} states probe and {}: a touch probe is not a tool that follows a hole", kind.word()));
+            }
+            if spec.form {
+                return Err(format!(
+                    "--tools: T{n} states form and {}: the check has no rule for a form tool that follows a hole. \
+                     State form for a tool that is no cylinder, or the kind for one that is",
+                    kind.word()
+                ));
             }
             if centre || spec.center_cut == Some(true) {
                 return Err(format!(

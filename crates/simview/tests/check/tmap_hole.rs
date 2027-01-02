@@ -83,7 +83,7 @@ fn the_t_map_refuses_a_kind_with_an_edge_at_the_centre_a_probe_and_a_second_kind
         ("T1=6:tap:reamer", format!("--tools: T1 states a kind two times ({KINDS}): a tool is of one kind")),
         ("T1=6:tap:tap", "--tools: T1 states a kind two times".to_owned()),
         ("T1=6:tap=6", "--tools: T1: unknown word \"tap=6\"".to_owned()),
-        ("T1=6:taps", format!("--tools: T1: unknown word \"taps\" (flat, ball, corner=, point=, probe, flute=, shank=, holder=, center-cut, no-center-cut, {KINDS})")),
+        ("T1=6:taps", format!("--tools: T1: unknown word \"taps\" (flat, ball, corner=, point=, form, probe, flute=, shank=, holder=, center-cut, no-center-cut, {KINDS})")),
     ] {
         let refused = parsed(tools).expect_err(tools);
         assert!(refused.starts_with(&why), "{tools}: {refused}");
@@ -92,6 +92,20 @@ fn the_t_map_refuses_a_kind_with_an_edge_at_the_centre_a_probe_and_a_second_kind
     let (code, out) = run("refused", &follow(), "T1=5,T2=6:tap:center-cut");
     assert_eq!(code, Some(1), "{out}");
     assert!(out.contains("camcraft-sim: --tools: T2 states tap and an edge at its centre") && !out.contains("entry: "), "{out}");
+}
+
+// #9577 and #9520 have no rule for the two words on one tool, so the T map takes only one.
+#[test]
+fn the_t_map_refuses_form_with_a_kind() {
+    for kind in KINDS.split(", ") {
+        for tools in [format!("T1=6:form:{kind}"), format!("T1=6:{kind}:form"), format!("T1=6:{kind}:form:center-cut")] {
+            let why = format!("--tools: T1 states form and {kind}: the check has no rule for a form tool that follows a hole. State form for a tool that is no cylinder, or the kind for one that is");
+            assert_eq!(parsed(&tools).expect_err(&tools), why, "{tools}");
+        }
+    }
+    let (code, out) = run("form", &follow(), "T1=5,T2=6:tap:form");
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("camcraft-sim: --tools: T2 states form and tap") && !out.contains("entry: "), "{out}");
 }
 
 #[test]

@@ -118,6 +118,8 @@ mod play_seed;
 // #9519: the cutter ends of the T map.
 mod tmap_ends;
 
+// #9577: a tool of the T map that is no cylinder (`form`).
+mod tmap_form;
 // #9520: the tools of the T map that follow a hole.
 mod tmap_hole;
 

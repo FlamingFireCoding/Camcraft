@@ -403,9 +403,17 @@ and a later move into that material is a finding. A tool that states no end
 is cut as a flat end, and a note names each such tool that the program uses.
 State the end of each tool: a stock with too little material hides a
 collision. A spot drill, and a chamfer mill with a sharp point, have the
-cone of a drill: state them with `point=`. The T map has no word for another
-tool that is not a cylinder (a chamfer mill with a flat tip, a tapered mill,
-a T-slot cutter): such a tool is cut as the cylinder of its diameter.
+cone of a drill: state them with `point=`.
+
+State another tool that is not a cylinder with `form` and its largest
+diameter, for example `T2=10:form`: a chamfer mill with a flat tip, a tapered
+mill, a T-slot, keyseat or dovetail cutter. The check does not know what such
+a tool cuts. So its feeds do not cut the stock, the `stock` check names them as
+not judged, and the exit code is not 0. All the material stays for the moves
+after them. A later rapid into that material is a finding, also where the form
+tool removed it in truth: the check can report too much there, and never too
+little. The rapid that takes a form tool out of its own cut is reported for the
+same reason. The playback refuses a program with a `form` tool.
 
 **Straight plunges.** The `entry` check reads each straight feed down into
 the stock. It fails, by NC line, when the tool has no edge at its centre or
@@ -445,6 +453,9 @@ of the feed is not judged against `flute=`, which still gives the place of
 the shank and the holder. The stock check cuts the tool as a flat end, or
 with its `corner=`. `center-cut`, `ball`, `point=` and `probe` are refused
 with a kind: state a tool that cuts at its centre as a mill or a drill.
+`form` is refused with a kind also: the check has no rule for a form tool that
+follows a hole. State `form` for a tool that is no cylinder, or the kind for
+one that is.
 
 **The tool length compensation.** The check reads each Z of the program as
 the place of the tool tip. That is true while `G43 H<n>` is active with the
