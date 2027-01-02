@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use super::super::own_stock::{Job, own};
 use super::super::own_moved::put;
-use super::grip_sources::model_stock;
+use super::grip_sources::{model_stock, turned};
 use super::*;
 use camcraft_app::geometry::quat_from_axis_angle;
 
