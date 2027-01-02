@@ -9,7 +9,7 @@
 //! takes over through a tilted turn, a plain box included.
 //!
 //! Gate map (#8503): covers app::fixture_carried (carried_fixture_problems,
-//! fixture_depth's one-cell rule on the mesh), sim::stock_sim (carry_tilted).
+//! fixture_judge's one-cell rule on the mesh), sim::stock_sim (carry_tilted).
 //! Provenance: our own fixtures over the hat of `carried_fixture_shape` and
 //! a faced block; no vendor material consulted.
 
@@ -324,11 +324,10 @@ fn the_own_stock_that_the_message_names_ends_the_hold_after_a_tilt() {
         &world,
         GenerateOperation::new(&world, "Next").expect("generate"),
     );
-    let named: Vec<String> = posting::verification_gate(&world)
-        .into_iter()
-        .filter(|l| l.contains("fixture 'Soft jaws'"))
-        .collect();
-    assert!(named.is_empty(), "no line names the fixture: {named:?}");
+    // The walls stand at the outer column centres, a part of a cell inside
+    // the turned block. That is no hold on carried stock: `fixture_in_work`
+    // names it (#9034).
+    assert_posts(&world, "with its own stock, no line about a hold on carried stock");
 }
 
 #[test]

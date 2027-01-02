@@ -13,7 +13,7 @@ use crate::domain::{check_feed, check_len, check_options};
 use crate::lexer::{ParsedLine, tokenize, tokenize_line};
 use crate::section::SectionBuilder;
 use crate::types::{
-    DwellEvent, GcodeError, LineMap, ModalState, MotionMode, MoveLine,
+    DwellEvent, FeedMode, GcodeError, LineMap, ModalState, MotionMode, MoveLine,
     ParseOptions, ParsedProgram, ParsedSection, PathControlMode, ProgramEnd, StopEvent,
 };
 
@@ -54,6 +54,7 @@ impl<'a> Interpreter<'a> {
         let wcs_table = crate::offset_data::wcs_table(&options.references);
         let mut current = SectionBuilder::new(0, pos, &modal);
         current.work_origin = wcs_table.known(modal.work_offset);
+        current.keep_nose_moves = options.keep_nose_moves;
         Self {
             options,
             max_moves,
@@ -159,6 +160,10 @@ impl<'a> Interpreter<'a> {
             self.modal.units = Some(u);
         }
         if let Some(fm) = b.feed_mode {
+            // An F of one mode says nothing in the other.
+            if fm != self.modal.feed_mode {
+                self.modal.feed_rate_mm_min = None;
+            }
             self.modal.feed_mode = fm;
         }
         if let Some(pl) = b.plane {
@@ -215,8 +220,11 @@ impl<'a> Interpreter<'a> {
                     message: format!("feed rate F ({f}) must be positive"),
                 });
             }
-            let u = self.require_unit(line)?;
-            self.modal.feed_rate_mm_min = Some(check_feed(line, scale_rate(f, u))?);
+            // Under G93 it holds for its own block only (`line_feed`).
+            if self.modal.feed_mode == FeedMode::PerMinute {
+                let u = self.require_unit(line)?;
+                self.modal.feed_rate_mm_min = Some(check_feed(line, scale_rate(f, u))?);
+            }
         }
         if let Some(s) = b.s {
             if !s.is_finite() || s < 0.0 {
@@ -235,6 +243,13 @@ impl<'a> Interpreter<'a> {
     }
 
     pub(crate) fn require_feed(&self, line: usize, what: &str) -> Result<f64, GcodeError> {
+        if self.modal.feed_mode == FeedMode::InverseTime {
+            return Err(GcodeError::UnsupportedCode {
+                line,
+                code: "G93".to_string(),
+                reason: format!("{what} under G93 (inverse time) is not read; only a G1 line in the work offset is"),
+            });
+        }
         self.modal
             .feed_rate_mm_min
             .filter(|f| f.is_finite() && *f > 0.0)

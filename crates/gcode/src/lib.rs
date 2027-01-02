@@ -28,6 +28,8 @@ mod subprogram;
 mod tooling;
 // #9044: the work offsets, with G154 P and G54.1 P.
 mod work_offset;
+// #2224: a continuous A axis.
+mod turning_a;
 mod passive_m;
 pub mod readback;
 pub mod types;
@@ -38,7 +40,7 @@ pub use comp_reading::{check_span_tools, DReading};
 pub use smoothing::{SmoothingEvent, SmoothingWord};
 pub use domain::{MAX_ABS_MM, MAX_DWELL_S, MAX_FEED_MM_MIN};
 pub use types::{
-    ArcCenterMode, CoolantState, CycleReturnMode, CycleType, Dialect, DistanceMode, DwellEvent, ExtendedOffsets, IndexedA,
+    AAngles, ArcCenterMode, CoolantState, CycleReturnMode, CycleType, Dialect, DistanceMode, DwellEvent, ExtendedOffsets, IndexedA,
     DwellUnit, FeedMode, GcodeError, IndexTurn, LineMap, ModalState, MotionMode, MoveLine, ParseOptions,
     ParsedProgram, ParsedSection, PassiveMEvent, PathControlMode, PathToleranceEvent, ProgramEnd, ReferencePositions, SpindleDir,
     StopEvent, StopKind, WorkOffset,

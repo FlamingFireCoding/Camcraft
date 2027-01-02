@@ -10,13 +10,17 @@
 //! Provenance: our own geometry over `accessory::nest` and the vise frame;
 //! soft jaws bored to the part are plain shop practice.
 
-use super::shims::{self, Shim};
+use super::shims::{self, Kind, Shim};
 use super::{Finding, Scene, Steel, Step, carriers};
 use crate::accessory::Accessory;
 use crate::accessory::nest::{Nest, NestShape};
 use crate::held_stock::{Plan, Range, TOL};
 use crate::vise::ViseParams;
 use crate::vise_grip::{self, around};
+
+#[path = "seat_check_soft_place.rs"]
+mod place;
+pub(super) use place::{BLOCK_ADVICE, PAIR_ADVICE, deepest, out_of_place};
 
 /// A soft jaw between the jaws of a vise.
 pub(super) struct Soft<'a> {
@@ -30,9 +34,9 @@ pub(super) struct Soft<'a> {
 }
 
 /// The soft jaws between the jaws of vise `v`, which stands on `plan`.
-pub(super) fn in_the_jaws<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Plan) -> Vec<Soft<'a>> {
+pub(super) fn in_the_jaws<'a>(tagged: &'a [Steel], v: &Steel, p: &ViseParams, plan: &Plan) -> Vec<Soft<'a>> {
     let (lo, hi) = vise_grip::jaws(p);
-    s.tagged
+    tagged
         .iter()
         .filter_map(|o| {
             let Some(Accessory::SoftJaw { width, height, thickness, spec }) = &o.def.accessory else { return None };
@@ -54,18 +58,28 @@ pub(super) fn in_the_jaws<'a>(s: &'a Scene, v: &Steel, p: &ViseParams, plan: &Pl
 }
 
 /// The finding on vise `v`, whose part is between the soft jaws `soft`.
-pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[Shim], soft: &[Soft]) -> Option<Finding> {
+pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Vec<Shim>, soft: &[Soft]) -> Vec<Finding> {
     let mut f = s.hold(&v.name);
     let mut jaws = vise_grip::jaws(p);
     for j in soft {
         if j.fixed_side { jaws.1 -= j.thickness } else { jaws.0 += j.thickness }
     }
+    // A pair beyond the vise, with no stock over its own bars (#9536), carries
+    // nothing: its height and its floor say nothing about the seat. The height of
+    // one within the vise says nothing then too (`shims::highest`), and its floor
+    // is read. A block with no stock over it
+    // carries nothing too, and its place is read whatever carries (#9669): the
+    // stock over its footprint decides the seat, not the reading of its place.
+    let (shims, spare): (Vec<Shim>, Vec<Shim>) = shims.into_iter().partition(|t| match t.kind {
+        Kind::Bars { .. } => t.carries || !beyond(t, p, plan),
+        Kind::Block { .. } => shims::lowest(&s.held, &[t], plan, jaws).is_some(),
+    });
     // What carries: the highest nest floor, else the parallels or the floor.
     let nests: Vec<(f64, f64)> = soft.iter().filter_map(|j| carriers::gap_over_top(s, j.steel)).collect();
     let up = if let Some((_, gap)) = nests.iter().copied().max_by(|a, b| a.0.total_cmp(&b.0)) {
         gap
     } else {
-        let on_top = shims::highest(shims);
+        let on_top = shims::highest(&shims);
         let low = if on_top.is_empty() {
             s.held.heights(plan, (around(0.0, p.width), jaws)).map(|r| r.0)
         } else {
@@ -78,14 +92,25 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[
     if up != 0.0 {
         let on = if nests.is_empty() { "where it lies in the vise" } else { "the nest of its soft jaws" };
         what.push(if up > 0.0 {
-            format!("the stock that '{}' leaves starts {up:.3} mm over {on}", s.held.from)
+            format!("{} starts {up:.3} mm over {on}", s.held.words())
         } else {
-            format!("the stock that '{}' leaves reaches {:.3} mm under {on}", s.held.from, -up)
+            format!("{} reaches {:.3} mm under {on}", s.held.words(), -up)
         });
     }
     for t in shims.iter().filter(|t| t.over.abs() > TOL) {
         what.push(t.off_the_floor());
         f.refusal = Some(format!("set the {} on its floor", t.word()));
+    }
+    // It reads the jaws of the vise too, so it covers `Shim::jaw` (#9461): a pair
+    // whose bar stands in the jaw steel is held and named, one time.
+    for t in shims.iter().chain(&spare) {
+        let Some((why, advice)) = out_of_place(t, v, p, plan, soft) else { continue };
+        what.push(why);
+        f.refusal = Some(advice);
+        // Of a pair across the jaws it says no depth.
+        if !t.across() {
+            f.in_jaw.push(t.steel.name.clone());
+        }
     }
     let mut touch = true;
     // Each side of the grip, with the vise `up` higher than it stands.
@@ -132,9 +157,13 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[
         // Plain jaws on an edge of the stock, as the jaws of the vise itself.
         let edge = soft.iter().filter(|j| j.nest.is_none()).find_map(|j| {
             let (z, wide) = ((j.steel.at.pos.z, j.steel.at.pos.z + j.height), around(0.0, j.width));
-            super::vise_seat::on_an_edge(s, plan, z, wide, s.held.faces(plan, z, wide).ok()??)
+            super::edge::on_an_edge(s, plan, z, wide, s.held.faces(plan, z, wide).ok()??)
         });
-        return edge.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v));
+        // The thin floor word has its number of the height, as at the jaws of the vise.
+        let tall = edge.is_none();
+        let mut found: Vec<Finding> = edge.and_then(|what| super::unless_seen(s.unchecked(&v.name, what), s.word.as_ref(), v)).into_iter().collect();
+        found.extend(small(s, v, p, plan, soft, tall));
+        return found;
     }
     f.what = what.join(", ");
     f.up = up;
@@ -152,7 +181,59 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: &[
         let key = [jaws.0, jaws.1, p.opening, p.jaw_height].into_iter();
         f.hang = Some(s.hang(key.chain(soft.iter().flat_map(|j| [j.width, j.height, j.thickness])).collect(), &steel));
     }
-    s.unless_said(f, v)
+    let said = s.unless_said(f, v);
+    // The user's word is about the height, not about a small grip (#8587).
+    let quiet = said.is_none() && holds_it();
+    let mut found: Vec<Finding> = said.into_iter().collect();
+    if quiet {
+        found.extend(small(s, v, p, plan, soft, true));
+    }
+    found
+}
+
+/// The small grip of plain soft jaws, where each side touches the stock (#9505). A nest
+/// holds by its walls, and is not read; it hushes nothing of the other side.
+/// `tall`: the height of the stock in them is judged too.
+fn small(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft], tall: bool) -> Option<Finding> {
+    let floor = v.at.pos.z;
+    let mut sides: Vec<super::grip::holders::Side> = soft.iter().filter(|j| j.nest.is_none()).map(|j| ((j.steel.at.pos.z, j.steel.at.pos.z + j.height), around(0.0, j.width), j.fixed_side)).collect();
+    for fixed in [true, false] {
+        if !soft.iter().any(|j| j.fixed_side == fixed) {
+            sides.push(((floor, floor + vise_grip::jaw_reach(p)), around(0.0, p.jaw_width), fixed));
+        }
+    }
+    super::grip::said(s, &v.name, super::grip::holders::of_sides(s, plan, &sides, tall), "between its jaws")
+}
+
+/// The parallels and blocks between the jaws, as [`shims::between`] has them,
+/// and those along a soft jaw that is wider than the vise.
+pub(super) fn shims_between<'a>(tagged: &'a [Steel], stock: Option<&Scene>, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft]) -> Vec<Shim<'a>> {
+    let jaws: Vec<Range> = std::iter::once(around(0.0, p.width)).chain(soft.iter().map(|j| j.steel_box(plan)[0])).collect();
+    let far = jaws.iter().fold(0.0_f64, |far, r| far.max(-r.0).max(r.1));
+    // #9733: the height range of a block is asked against the steel that can
+    // meet it: a soft jaw is taller than the vise's own jaw, and a block that
+    // reaches into a soft jaw above the top of the vise's jaw is still in the
+    // vise. The range goes over both, also down to a soft jaw that is drawn
+    // under the frame of the vise.
+    let heights = soft.iter().map(|j| j.steel_box(plan)[2]).fold((0.0, p.jaw_height), |r: Range, z| (r.0.min(z.0 - v.at.pos.z), r.1.max(z.1 - v.at.pos.z)));
+    let mut all = shims::between(tagged, stock, v, &ViseParams { width: 2.0 * far, ..p.clone() }, plan, heights);
+    all.retain(|t| {
+        // #9669 review, BLOCKER 1: the along span of the real footprint, not
+        // the centre and the nominal length, so the same steel is kept
+        // whichever way its sizes are typed.
+        let own = match &t.kind {
+            Kind::Bars { rails, .. } => around(plan.local(t.steel.at.pos.x, t.steel.at.pos.y).0, rails.length),
+            Kind::Block { foot, .. } => shims::block_spans(t.steel, *foot, t.height, plan)[0],
+        };
+        jaws.iter().any(|r| own.0 < r.1 && r.0 < own.1)
+    });
+    all
+}
+
+/// Does it stand past the end of the vise's own jaws, along a wider soft jaw?
+fn beyond(t: &Shim, p: &ViseParams, plan: &Plan) -> bool {
+    let [.., length] = t.sizes();
+    plan.local(t.steel.at.pos.x, t.steel.at.pos.y).0.abs() >= 0.5 * (p.width + length)
 }
 
 /// How far the jaw on one side stands off the faces `on`.
@@ -190,3 +271,43 @@ fn wall_at(shape: &NestShape, x: f64) -> Option<f64> {
         }
     }
 }
+
+/// How deep a nest is open from the face of its jaw (y = 0) over all of `x`:
+/// the highest box on the face that no wall of the nest goes into. 0 when a wall
+/// stands at the face there.
+fn open_depth(shape: &NestShape, x: Range) -> f64 {
+    if x.1 <= x.0 {
+        return 0.0;
+    }
+    match shape {
+        // Its walls come nearest at the ends of `x`.
+        NestShape::Circle { diameter, centre } => {
+            let half = |x: f64| (0.25 * diameter * diameter - (x - centre[0]).powi(2)).max(0.0).sqrt();
+            let half = half(x.0).min(half(x.1));
+            if half > 0.0 && centre[1] - half <= TOL { (centre[1] + half).max(0.0) } else { 0.0 }
+        }
+        NestShape::Outline { loops } => {
+            let (mut depth, mut inside, middle) = (f64::INFINITY, false, 0.5 * (x.0 + x.1));
+            for (a, b) in loops.iter().flat_map(|l| l.iter().zip(l.iter().cycle().skip(1))) {
+                let y = |x: f64| a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+                let (from, to) = (a[0].min(b[0]).max(x.0), a[0].max(b[0]).min(x.1));
+                if from > to {
+                    continue;
+                }
+                // This wall over `x`: a level or slanted one, or one straight in.
+                let (y0, y1) = if a[0] == b[0] { (a[1], b[1]) } else { (y(from), y(to)) };
+                if y0.max(y1) > TOL {
+                    depth = depth.min(y0.min(y1));
+                }
+                if (a[0] > middle) != (b[0] > middle) && y(middle) > TOL {
+                    inside = !inside;
+                }
+            }
+            if inside && depth > TOL && depth.is_finite() { depth } else { 0.0 }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "seat_check_soft_tests.rs"]
+mod tests;
