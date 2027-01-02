@@ -332,6 +332,7 @@ fn stamp_full(
     super::stamp_9269::write(params, &mut h); // #9269: a Circular vault's helix over a high floor
     super::stamp_9237::write(params, &mut h); // #9237: an Auto vault steps the core the outer ring left
     super::stamp_9122::write(params, &mut h); // #9122: a Thread with no turn below its top
+    super::stamp_10167::write(params, &mut h); // #10167: a feature over the entry of a thread, a slow cone at an end of it
     super::stamp_9142::write(params, &mut h); // #9142: the default run past the exit of a Thread with more than 4 starts
     super::stamp_9391::write(params, &mut h); // #9391: the feed of the arcs into and out of a Thread
     super::stamp_9418::write(params, &mut h); // #9418: a leaned contour leaves along the tool axis
