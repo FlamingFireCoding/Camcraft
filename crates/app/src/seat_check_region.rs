@@ -73,10 +73,13 @@ const WIDE: f64 = 0.499;
 /// A contact on a top whose shadows are wide: a warning when no round of 1.0 mm
 /// fits in it, with its thickness across its sides.
 pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
-    let [along, over] = ranges;
-    if !ranges.into_iter().all(scan::has_length) || (along.1 - along.0) * (over.1 - over.0) > PLACES * GRID * GRID {
+    if !ranges.into_iter().all(scan::has_length) {
         return Grip::Held;
     }
+    let large = |[a, o]: [Range; 2]| (a.1 - a.0) * (o.1 - o.0) > PLACES * GRID * GRID;
+    // A larger foot, as that of a wide plate: the box of the contact is looked over.
+    let boxed = if large(ranges) { c.top.and_then(|z| c.s.held.contact_box(c.plan, (ranges[0], ranges[1]), z)) } else { Some(ranges) };
+    let Some([along, over]) = boxed.filter(|&b| !large(b) && b.into_iter().all(scan::has_length)) else { return Grip::Held };
     let inside = |u: f64, v: f64| u >= along.0 && u <= along.1 && v >= over.0 && v <= over.1 && c.stands(u, v);
     let disc = |u: f64, v: f64| {
         [(WIDE, 16_u32), (0.5 * WIDE, 8)].into_iter().all(|(r, n)| {

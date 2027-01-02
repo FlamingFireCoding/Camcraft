@@ -9,7 +9,7 @@
 use std::cell::OnceCell;
 
 use super::uncut_faces::{At, clip, facets};
-use super::{Held, Plan, Range};
+use super::{Foot, Held, Plan, Range};
 
 /// Two corners nearer than this are one, mm.
 const SAME: f64 = 1e-6;
@@ -45,10 +45,35 @@ impl Held {
         Some(Near { parts, within, slices: Default::default() })
     }
 
+    /// The box, along and across `plan` and within `foot`, of where the stock is at the
+    /// height `z`; `None`: none of it is there. A stock that is read in columns has it to
+    /// a cell, and the box is that much wider.
+    pub(crate) fn contact_box(&self, plan: &Plan, foot: Foot, z: f64) -> Option<[Range; 2]> {
+        let film = self.tol;
+        if let Some(near) = self.near(plan, [foot.0, foot.1, (z - film, z + film)]) {
+            return spread(near.parts.iter().flatten().map(|p| (p[0], p[1])), (0.0, foot));
+        }
+        let corners = [(foot.0.0, foot.1.0), (foot.0.1, foot.1.0), (foot.0.1, foot.1.1), (foot.0.0, foot.1.1)]
+            .map(|(u, v)| plan.world(u, v));
+        let span = |v: [f64; 4]| v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |o: Range, v| (o.0.min(*v), o.1.max(*v)));
+        let lows = self.lows((span(corners.map(|c| c.0)), span(corners.map(|c| c.1))));
+        let at = lows.into_iter().filter(|(_, _, low)| (low - z).abs() <= film).map(|(x, y, _)| plan.local(x, y));
+        let within = |r: Range, v: f64| v >= r.0 && v <= r.1;
+        spread(at.filter(|p| within(foot.0, p.0) && within(foot.1, p.1)), (self.kept.body.dex.cell, foot))
+    }
+
     /// Is the surface of the stock known, as [`Held::near`] reads it?
     pub(crate) fn has_surface(&self) -> bool {
         self.kept.whole.is_some() || self.kept.one_body.is_some()
     }
+}
+
+/// The box of `points`, wider by `grow` and no wider than `foot`.
+fn spread(points: impl Iterator<Item = (f64, f64)>, (grow, foot): (f64, Foot)) -> Option<[Range; 2]> {
+    let none = (f64::INFINITY, f64::NEG_INFINITY);
+    let [u, v] = points.fold([none; 2], |[u, v], p| [(u.0.min(p.0), u.1.max(p.0)), (v.0.min(p.1), v.1.max(p.1))]);
+    let cut = |a: Range, b: Range| Some(((a.0 - grow).max(b.0), (a.1 + grow).min(b.1))).filter(|r| r.1 >= r.0);
+    Some([cut(u, foot.0)?, cut(v, foot.1)?])
 }
 
 impl Near {

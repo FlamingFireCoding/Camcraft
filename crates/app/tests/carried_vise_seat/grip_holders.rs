@@ -4,7 +4,7 @@
 
 use super::super::own_moved::put as put_own;
 use super::super::own_stock::{Job, own};
-use super::grip_material::mesh_from;
+use super::grip_material::{mesh_from, mesh_stock};
 use super::*;
 
 use camcraft_app::vise_grip;
@@ -133,4 +133,29 @@ fn a_block_under_a_sliver_of_a_taken_over_stock_says_it() {
 #[test]
 fn a_sliver_beside_a_block_that_carries_is_silent() {
     silent(&on_blocks(&[0.0, 0.1]).0);
+}
+
+/// A stock of `boxes` on a plate of 12 x 12 in: its foot is far over 10,000 mm2.
+fn on_a_wide_plate(boxes: &[(Point3, Point3)]) -> (Job, String) {
+    let mut j = own(false);
+    mesh_stock(&mut j, "billet", boxes);
+    let params = plate::preset("12 x 12 in").expect("preset").params();
+    let cmd = InsertPlate::new(&j.0, &params, None, PlatePlacement::At(at(-152.4, -152.4, 0.0))).expect("plate");
+    let name = cmd.name().to_owned();
+    j.1.execute(&j.0, cmd);
+    (j, name)
+}
+
+#[test]
+fn a_thin_wall_on_a_wide_plate_says_its_width() {
+    let p = Point3::new;
+    let (j, plate) = on_a_wide_plate(&[
+        (p(29.5, -24.0, 0.0), p(30.0, 24.0, 29.0)),
+        (p(-30.0, -24.0, 0.0), p(-29.5, 24.0, 29.0)),
+        (p(-30.0, 23.5, 0.0), p(30.0, 24.0, 29.0)),
+        (p(-30.0, -24.0, 0.0), p(30.0, -23.5, 29.0)),
+    ]);
+    says(&j.0, &plate, "only 0.500 mm of the stock is still on it");
+    // A full plate on it has more than the places that are looked over.
+    silent(&on_a_wide_plate(&[(p(-75.0, -75.0, 0.0), p(75.0, 75.0, 10.0))]).0.0);
 }
