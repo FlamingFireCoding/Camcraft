@@ -25,6 +25,8 @@ mod grip_material;
 mod grip_needless;
 #[path = "grip_probes.rs"]
 mod grip_probes;
+#[path = "grip_time.rs"]
+mod grip_time;
 #[path = "grip_sources.rs"]
 mod grip_sources;
 #[path = "law.rs"]
