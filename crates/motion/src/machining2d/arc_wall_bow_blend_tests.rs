@@ -125,6 +125,7 @@ fn emit_all(rings: Vec<Vec<Point2>>, area: &Region, pp: &PocketParams, entry_are
         air: None,
         seam: LevelSeam::default(),
         stock_footprint: None,
+        blend_stock: pp.blend_turns.then_some(area),
     };
     let b = PathBuilder::approached(Point3::new(4.0, 4.0, pp.clearance_z));
     let Ok(path) = (if once == Some(true) { crate::machining2d::pocket_emit::emit_passes_once(b, pp, walks) } else { emit_pocket_passes(b, pp, walks) }) else {

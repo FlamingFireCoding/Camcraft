@@ -111,6 +111,7 @@ fn the_pocket_path_of_main_is_the_one_that_main_makes() {
         air: None,
         seam: LevelSeam::default(),
         stock_footprint: None,
+        blend_stock: p.blend_turns.then_some(&pocket),
     };
     let b = || PathBuilder::approached(Point3::new(0.0, 0.0, p.clearance_z));
     is_the_one_of_main(emit_pocket_passes(b(), &p, walks.clone()), || emit_passes_once(b(), &p, walks.clone()));
