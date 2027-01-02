@@ -309,3 +309,59 @@ fn a_post_between_two_across_samples_is_read_when_both_scans_miss() {
     assert!(said.len() == 1 && said[0].fixture == name && said[0].what.contains("only 0.900 mm") && said[0].what.contains("on it"), "{:?}", seat_check::findings(&j.0));
     assert!(of(&j.0, Level::Hold).is_empty(), "a warning, not a hold: {:?}", seat_check::findings(&j.0));
 }
+
+/// One small grip on `name`, and no hold.
+fn says_small(j: &(World, History), name: &str, case: &str) {
+    let all = seat_check::findings(&j.0);
+    let small = all.iter().filter(|f| f.fixture == name && f.level == Level::Unchecked && f.what.contains("too small")).count();
+    assert!(small == 1 && of(&j.0, Level::Hold).is_empty(), "{case}: {all:?}");
+}
+
+/// The block of [`placed_block`] turned 45 degrees, its corner `over` mm past the side of
+/// a stock whose side is at X `side`.
+fn at_a_corner(side: f64, over: f64) -> Location {
+    turned_at(side - over + 10.0 * std::f64::consts::SQRT_2)
+}
+
+#[test]
+fn a_corner_of_a_block_under_a_round_stock_says_it() {
+    // P1a and P1b of review 6589141494: the stock past the edge of the block is no grip.
+    for over in [0.8, 1.0] {
+        let mut j = own(false);
+        stock(&mut j, StockShape::Cylinder { diameter: 60.0, height: 29.0 }, 0.0);
+        let name = placed_block(&mut j, at_a_corner(30.0, over));
+        says_small(&j, &name, "a turned block under a round");
+        let mut j = own(false);
+        stock(&mut j, StockShape::Cylinder { diameter: 60.0, height: 29.0 }, 0.0);
+        let c = (30.0 - over) * std::f64::consts::FRAC_1_SQRT_2 + 10.0;
+        let name = placed_block(&mut j, at(c, c, -20.0));
+        says_small(&j, &name, "a block at the corner under a round");
+    }
+    let mut j = own(false);
+    stock(&mut j, StockShape::Cylinder { diameter: 60.0, height: 29.0 }, 0.0);
+    placed_block(&mut j, at_a_corner(30.0, 3.0));
+    assert!(seat_check::findings(&j.0).is_empty(), "{:?}", seat_check::findings(&j.0));
+}
+
+#[test]
+fn a_corner_of_a_block_under_a_box_says_it() {
+    // P1c.
+    for over in [0.8, 1.0] {
+        let mut j = own(false);
+        let name = placed_block(&mut j, at_a_corner(32.0, over));
+        says_small(&j, &name, "a turned block under the raw box");
+    }
+    let mut j = own(false);
+    placed_block(&mut j, at_a_corner(32.0, 3.0));
+    assert!(seat_check::findings(&j.0).is_empty(), "{:?}", seat_check::findings(&j.0));
+}
+
+#[test]
+fn a_corner_of_a_block_under_a_boss_says_it() {
+    // P1d: a boss of 32 x 26 mm under a wider body.
+    let mut j = own(false);
+    let p = Point3::new;
+    mesh_stock(&mut j, "billet", &[(p(-16.0, -13.0, 0.0), p(16.0, 13.0, 10.0)), (p(-30.0, -25.0, 10.0), p(30.0, 25.0, 29.0))]);
+    let name = placed_block(&mut j, at_a_corner(16.0, 0.8));
+    says_small(&j, &name, "a turned block under a boss");
+}

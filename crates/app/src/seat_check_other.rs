@@ -243,7 +243,7 @@ pub(super) fn block_gap(s: &Scene, j: &JawParams, at: &Location) -> Option<f64> 
 
 /// The cosine from which two faces count as opposite: within about 11 degrees of
 /// parallel. Faces at 120 degrees make a wedge that can push the part out.
-const OPPOSITE: f64 = -0.98;
+pub(super) const OPPOSITE: f64 = -0.98;
 
 /// Do two of these unit directions point against each other?
 fn opposed(dirs: &[(f64, f64)]) -> bool {

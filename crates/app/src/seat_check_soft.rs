@@ -192,13 +192,11 @@ pub(super) fn judge(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, shims: Ve
 }
 
 /// The small grip of plain soft jaws, where each side touches the stock (#9505). A nest
-/// holds by its walls, and is not read. `tall`: the height of the stock in them is judged too.
+/// holds by its walls, and is not read; it hushes nothing of the other side.
+/// `tall`: the height of the stock in them is judged too.
 fn small(s: &Scene, v: &Steel, p: &ViseParams, plan: &Plan, soft: &[Soft], tall: bool) -> Option<Finding> {
-    if soft.iter().any(|j| j.nest.is_some()) {
-        return None;
-    }
     let floor = v.at.pos.z;
-    let mut sides: Vec<super::grip::holders::Side> = soft.iter().map(|j| ((j.steel.at.pos.z, j.steel.at.pos.z + j.height), around(0.0, j.width), j.fixed_side)).collect();
+    let mut sides: Vec<super::grip::holders::Side> = soft.iter().filter(|j| j.nest.is_none()).map(|j| ((j.steel.at.pos.z, j.steel.at.pos.z + j.height), around(0.0, j.width), j.fixed_side)).collect();
     for fixed in [true, false] {
         if !soft.iter().any(|j| j.fixed_side == fixed) {
             sides.push(((floor, floor + vise_grip::jaw_reach(p)), around(0.0, p.jaw_width), fixed));

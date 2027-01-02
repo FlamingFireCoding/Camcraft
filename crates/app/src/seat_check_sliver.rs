@@ -7,16 +7,16 @@
 use super::{gap_over_top, has_top, lowest_over, top_of};
 use crate::held_stock::{Foot, Plan, Range};
 use crate::seat_check::grip::{self, Grip};
-use crate::seat_check::{Finding, Scene, Steel};
+use crate::seat_check::{Finding, Scene};
 use crate::geometry::Aabb;
 
 /// A foot is read this far past the box of the stock, mm.
 const MARGIN: f64 = 0.1;
 
 /// The small grips on the tops that no column sees stock over. `said`: the steel that
-/// its own rule already judged. Where a vise or a chuck has the part, no top says one.
-pub(in crate::seat_check) fn judge(s: &Scene, holders: &[&Steel], said: &[String]) -> Vec<Finding> {
-    if !holders.is_empty() {
+/// its own rule already judged. Where a holder really clamps the part, no top says one.
+pub(in crate::seat_check) fn judge(s: &Scene, said: &[String], clamped: bool) -> Vec<Finding> {
+    if clamped {
         return Vec::new();
     }
     let film = s.held.tol;

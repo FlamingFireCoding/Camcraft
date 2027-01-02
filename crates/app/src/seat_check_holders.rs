@@ -10,6 +10,7 @@ use crate::geometry::{Point3, transform_point};
 use crate::held_stock::{Plan, Range};
 use crate::modvise::JawParams;
 use crate::schema::Location;
+use crate::seat_check::other::OPPOSITE;
 use crate::vise_grip::around;
 
 /// A jaw with one flat face, in a frame: its heights, its width along, and whether it
@@ -50,23 +51,26 @@ fn best(a: Grip, b: Grip) -> Grip {
     }
 }
 
-/// Mod vise blocks that touch the stock: the worse of its two sides, each with the
-/// best block on it.
+/// Mod vise blocks that touch the stock: each block that has another one against it
+/// counts, with the best of those that push its way; the worst of them. A block with none
+/// against it, as a stop at a side, grips nothing and hushes nothing.
 pub(in crate::seat_check) fn of_blocks(s: &Scene, blocks: &[(&Location, &JawParams)]) -> Grip {
     let toward = |at: &Location| {
         let d = transform_point(Point3::new(0.0, 1.0, 0.0), Point3::new(0.0, 0.0, 0.0), at.rot);
-        (d.x, d.y)
+        let long = d.x.hypot(d.y);
+        (long > 1e-6).then_some((d.x / long, d.y / long))
     };
-    let Some(first) = blocks.first().map(|b| toward(b.0)) else { return Grip::Held };
-    let mut sides: [Option<Grip>; 2] = [None, None];
-    for &(at, jaw) in blocks {
-        let Some(plan) = Plan::of(at) else { continue };
-        let (z, wide) = ((at.pos.z, at.pos.z + jaw.jaw_height), around(jaw.centre_x(), jaw.jaw_width));
-        let Some(on) = s.held.faces(&plan, z, wide).ok().flatten() else { continue };
-        let grip = of_face(s, &plan, (z, wide), (on.0, 1.0), true);
-        let d = toward(at);
-        let side = &mut sides[usize::from(d.0 * first.0 + d.1 * first.1 < 0.0)];
-        *side = Some(side.map_or(grip, |held| best(held, grip)));
-    }
-    Grip::worst(sides.into_iter().flatten())
+    let read: Vec<((f64, f64), Grip)> = blocks
+        .iter()
+        .filter_map(|&(at, jaw)| {
+            let (dir, plan) = (toward(at)?, Plan::of(at)?);
+            let (z, wide) = ((at.pos.z, at.pos.z + jaw.jaw_height), around(jaw.centre_x(), jaw.jaw_width));
+            let on = s.held.faces(&plan, z, wide).ok().flatten()?;
+            Some((dir, of_face(s, &plan, (z, wide), (on.0, 1.0), true)))
+        })
+        .collect();
+    let dot = |a: (f64, f64), b: (f64, f64)| a.0 * b.0 + a.1 * b.1;
+    let side = |way: (f64, f64)| read.iter().filter(|o| dot(way, o.0) > -OPPOSITE).map(|o| o.1).reduce(best);
+    let mated = |way: (f64, f64)| read.iter().any(|o| dot(way, o.0) < OPPOSITE);
+    Grip::worst(read.iter().filter(|o| mated(o.0)).filter_map(|o| side(o.0)))
 }

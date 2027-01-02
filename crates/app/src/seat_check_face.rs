@@ -80,7 +80,7 @@ fn flat_within(piece: Range, deep: &impl Fn(f64, f64) -> bool, near: f64) -> f64
     let (first, then) = (b - a, c - b);
     // A width that grows faster with depth is that of a rounded corner: its root is taken
     // off. One that grows no faster than the depth, or ends, is taken off as a line.
-    let flat = if then > first + 1e-5 { a - first * first / (then - first) } else { a - first / 3.0 };
+    let flat = if then > first + 1e-5 { a - first * first / (then - first) } else { a - first.max(0.0) / 3.0 };
     // What begins at a point has a quarter or a half of it there, also a facet that is a
     // little tilted: a flat is the most of the width that is there at once.
     if flat >= near * FLAT_MIN && at_once >= 0.6 * a { flat } else { 0.0 }

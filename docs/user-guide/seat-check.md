@@ -17,8 +17,9 @@ In these cases the check says nothing, also when the grip is small:
 - **A short grip in a chuck that a slight chamfer or a fillet follows.**
 - **A thin part on a top whose contact is very large**: the box round the
   contact is over 10,000 mm2.
-- **Soft jaws with a nest.** The walls of the nest hold the part.
-- **The blocks of a mod vise, when a vise or a chuck also has the part.**
+- **The nest of a soft jaw.** The walls of the nest hold the part.
+- **The blocks of a mod vise, when a vise or a chuck also holds the part.**
+- **A mod vise block with no block opposite to it**, as two blocks at a wedge.
 - **A thin rib that joins a wider body with a fillet** of about 0.4 mm radius or
   more (an estimate).
 - **A vise at a sliver of a cut stock** that is narrower than one cell of the

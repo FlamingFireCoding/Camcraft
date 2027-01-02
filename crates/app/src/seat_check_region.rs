@@ -194,12 +194,28 @@ pub(super) fn of_region(c: &Contact, ranges: [Range; 2]) -> Grip {
     // Read that way as a length of its own: the line of a round side is none.
     let (from, to) = (c.plan.world(at.0, at.1), c.plan.world(at.0 + dir.0, at.1 + dir.1));
     let Some(plan) = Plan::through(from, to) else { return Grip::Held };
-    let turned = Contact { plan: &plan, foot: (around(0.0, 2.4), around(0.0, 0.02)), ..*c };
+    // Only on the foot: stock past the edge of what carries is no grip.
+    let along_it = on_the_foot(at, dir, c.foot, 1.2);
+    let turned = Contact { plan: &plan, foot: (along_it, around(0.0, 0.02)), ..*c };
+    let level = c.top.unwrap_or(turned.z.0 + TOL);
     match turned.grip(&turned.pieces(0, ENOUGH), |u, d| {
         let (x, y) = plan.world(u, 0.0);
-        c.s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(|p| p.0 <= turned.z.0 + TOL + d && turned.z.0 + TOL + d <= p.1))
+        c.s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(|p| p.0 <= level + d && level + d <= p.1))
     }) {
         Grip::Held => Grip::Held,
         _ => Grip::Small(thick),
     }
+}
+
+/// The part of the line from `at` in the unit direction `dir`, at most `most` to each side,
+/// that is on `foot`; `at` is on it.
+fn on_the_foot((u, v): Range, (du, dv): Range, foot: Foot, most: f64) -> Range {
+    let cut = |line: Range, p: f64, d: f64, r: Range| {
+        if d.abs() < 1e-12 {
+            return line;
+        }
+        let (a, b) = ((r.0 - p) / d, (r.1 - p) / d);
+        (line.0.max(a.min(b)), line.1.min(a.max(b)))
+    };
+    cut(cut((-most, most), u, du, foot.0), v, dv, foot.1)
 }

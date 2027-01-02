@@ -7,6 +7,8 @@ use super::super::own_stock::{Job, own};
 use super::grip_material::{mesh_from, mesh_stock};
 use super::*;
 
+use camcraft_app::commands::{DeleteFixture, MoveFixture};
+use camcraft_app::geometry::quat_from_axis_angle;
 use camcraft_app::vise_grip;
 
 /// A stock of two jaw faces 53.72 apart: a bar at the back one, and a leg `wide` mm wide
@@ -158,4 +160,67 @@ fn a_thin_wall_on_a_wide_plate_says_its_width() {
     says(&j.0, &plate, "only 0.500 mm of the stock is still on it");
     // A full plate on it has more than the places that are looked over.
     silent(&on_a_wide_plate(&[(p(-75.0, -75.0, 0.0), p(75.0, 75.0, 10.0))]).0.0);
+}
+
+/// [`in_mod_blocks`] with one more block as a stop at the end of the back bar, faced
+/// at a right angle to the pair; `first`: it is placed before the pair.
+fn with_a_stop(wide: f64, first: bool) -> (Job, String) {
+    let row = modvise::preset("1 in grid 3/8-16").expect("preset");
+    let (fixed, adj) = (row.fixed(), row.adjustable());
+    let params = plate::preset("12 x 12 in").expect("preset").params();
+    let mut j = own(false);
+    let corner = at(-3.5 * 25.4, -26.86 - fixed.face_offset - 2.5 * 25.4, 0.0);
+    let cmd = InsertPlate::new(&j.0, &params, None, PlatePlacement::At(corner)).expect("plate");
+    let plate = cmd.name().to_owned();
+    j.1.execute(&j.0, cmd);
+    let mut names = Vec::new();
+    for hole in if first { ["H8", "C3"] } else { ["C3", "H8"] } {
+        let cmd = PlaceModVisePair::new(&j.0, &plate, &fixed, &adj, hole, 0.0).expect("fits");
+        names.push((hole, cmd.names().0.to_owned(), cmd.names().1.to_owned()));
+        j.1.execute(&j.0, cmd);
+    }
+    let of_hole = |at: &str| names.iter().find(|n| n.0 == at).cloned().expect("placed");
+    let (pair, spare) = (of_hole("C3"), of_hole("H8"));
+    let (x, z) = (pose(&j.0, &pair.1).x + fixed.centre_x(), pose(&j.0, &pair.1).z);
+    // Turned a quarter: its face looks along +X, and its width runs along Y.
+    let face = (x.min(0.0) - 35.0) - fixed.face_y();
+    let to = Location { pos: Point3::new(face, 23.43 + fixed.centre_x(), z), rot: quat_from_axis_angle(2, -std::f64::consts::FRAC_PI_2) };
+    let cmd = MoveFixture::new(&j.0, &spare.1, to).expect("moves");
+    j.1.execute(&j.0, cmd);
+    let cmd = DeleteFixture::new(&j.0, &spare.2).expect("deletes");
+    j.1.execute(&j.0, cmd);
+    mesh_from(&mut j, "billet", legged(wide, x));
+    (j, plate)
+}
+
+#[test]
+fn a_stop_beside_mod_vise_blocks_hushes_nothing() {
+    // P2 of review 6589141494, in both orders.
+    for first in [false, true] {
+        let (j, plate) = with_a_stop(0.5, first);
+        says(&j.0, &plate, "only 0.500 mm of the stock is still between its blocks");
+        silent(&with_a_stop(3.0, first).0.0);
+    }
+}
+
+#[test]
+fn a_spare_chuck_or_vise_hushes_no_mod_vise_blocks() {
+    // P3a, P3b and the control P3c: each stands far from the stock.
+    let away = Point3::new(200.0, 200.0, 0.0);
+    let p = vise::size("125 mm").expect("125 mm").half_open();
+    for case in ["a chuck", "a tilted vise", "an upright vise"] {
+        let (mut j, plate) = in_mod_blocks(0.5);
+        if case == "a chuck" {
+            let a = Accessory::default_of("three_jaw_chuck").expect("chuck");
+            let cmd = InsertAccessory::new(&j.0, &a, None, AccessoryPlacement::At(at(away.x, away.y, away.z))).expect("chuck");
+            j.1.execute(&j.0, cmd);
+        } else {
+            let tilt = if case == "a tilted vise" { 0.5 } else { 0.0 };
+            let to = Location { pos: away, rot: quat_from_axis_angle(0, tilt) };
+            let cmd = InsertVise::new(&j.0, &p, None, VisePlacement::At(to)).expect("vise");
+            j.1.execute(&j.0, cmd);
+        }
+        let said = small(&j.0);
+        assert!(said.len() == 1 && said[0].0 == plate && said[0].1.contains("only 0.500 mm"), "{case}: {:?}", seat_check::findings(&j.0));
+    }
 }

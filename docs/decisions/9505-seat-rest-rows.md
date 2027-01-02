@@ -75,9 +75,13 @@ hid a true small grip.
 **PR 2a (only adds words, and time).**
 
 - Plain soft jaws with no nest, and the blocks of a mod vise, are read as the jaws
-  of a vise, where each side touches (`seat_check_holders.rs`). A mod vise says it
-  where its blocks touch from opposite sides and no vise or chuck has the part;
-  on each side the best block counts.
+  of a vise, where each side touches (`seat_check_holders.rs`). A mod vise block
+  counts only with a block against it; of those that push one way the best counts,
+  and the worst of all of them is said. A stop at a side hushes nothing.
+- A length on a top is read only on the foot of what carries (review 6589141494).
+- Only a holder that really holds the stock hushes the small grip of other steel:
+  upright, with the stock, and with no hold of its own (a vise, a chuck, a mod vise
+  with blocks against each other).
 - A vise beside a longer pair of parallels has no new code: where the
   columns see the stock, the height reading of PR 1 is expected to say the sliver.
   The pin checks it.
@@ -96,13 +100,22 @@ hid a true small grip.
 
 **Limits of PR 2a.**
 
-- A nest holds by its walls: soft jaws with one say no small grip, on either side.
+- A nest holds by its walls and says no small grip. A plain jaw across from it
+  says its own.
 - A rib that joins its body by a fillet of about 0.4 mm radius or more can have no
   inward corner that is seen, and stay silent. This is an estimate, not checked.
 - A vise that the columns see no stock in (the film of a cut stock drops a sliver
   under one cell) says no small grip.
-- Beside a vise or a chuck that has the part, mod vise blocks say nothing, also
+- Beside a vise or a chuck that holds the part, mod vise blocks say nothing, also
   where that holder has a small grip of its own.
+- A mod vise block with no block within about 11 degrees of opposite to it says no
+  small grip: two blocks at a wedge, and three at 120 degrees, are silent.
+- Of two pairs that cross, a small side of one is said, also where the other pair
+  holds well.
+- A top that touches in a line only counts as held, and hushes a small one at the
+  same height, as on `main`.
+- A holder that stands at the stock with no hold of its own is taken to hold it;
+  whether it is tightened is not known.
 
 - A corner of two walls of about 0.86 to 1.0 mm has a round of 1.0 mm in it and is
   silent. The plan named 0.9 mm as a case that says its width; the rule does not.
