@@ -147,7 +147,7 @@ impl Contact<'_> {
         if left > ENOUGH {
             return Grip::Held;
         }
-        let edges = self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z]).is_some();
+        let edges = self.s.held.has_surface();
         // A stock that stands on its edge on a top has no other word, where its edges are known.
         let line = |p: &Range| if edges && self.top.is_some() { scan::is_round(*p, self.s.held.tol, &deep) } else { scan::draws_back(*p, self.s.held.tol, &deep) };
         if pieces.iter().any(line) {
@@ -163,7 +163,7 @@ impl Contact<'_> {
     /// says nothing of.
     fn more(&self, deep: impl Fn(f64, f64) -> bool) -> Grip {
         let pieces = self.pieces(0, SEEN);
-        let edges = self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z]).is_some();
+        let edges = self.s.held.has_surface();
         if scan::sum(&pieces) > SEEN || (edges && !self.s.held.exact()) {
             return Grip::Held;
         }
