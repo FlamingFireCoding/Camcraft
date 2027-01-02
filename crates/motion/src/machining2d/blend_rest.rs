@@ -67,6 +67,28 @@ pub(super) fn plan_over(
     Some((over(m.top_z), m.top_z))
 }
 
+/// #9352: [`plan_over`] for a pass start inside a level: the restart `d`,
+/// planned again by `again` from over the blend rest at its own start. `None`
+/// where no rest stands over the floor of the level above there. A second
+/// start over a higher rest is planned from over the stock top.
+pub(super) fn restart_over(
+    b: &PathBuilder, d: &Descent, l: &Lvl, leg: Point2, plane: f64, m: &Motion, again: impl Fn(&Lvl, f64) -> Descent,
+) -> Option<(Descent, f64)> {
+    let stand = rapid_top(b, start(d, l, leg, m), l.mat_top, m);
+    if stand <= l.mat_top + EPS {
+        return None;
+    }
+    let over = |top: f64| {
+        let high = Lvl { mat_top: top, lift_mat_top: top, ..*l };
+        again(&high, (top + m.links.approach.plunge_height).min(plane))
+    };
+    let raised = over(stand);
+    if rapid_top(b, start(&raised, l, leg, m), l.mat_top, m) <= stand + EPS {
+        return Some((raised, stand));
+    }
+    Some((over(m.top_z), m.top_z))
+}
+
 /// #9219: the straight feed at `at` through blend rest that stands to
 /// `stand`, for a tool that is not centre-cutting: the helix or the ramp
 /// from over the stock top, or the refusal by name. The generator asks, so
