@@ -86,7 +86,9 @@ pub(crate) const CALL_GUARDS_JS: &str = r#"
     return bound(target, withList(thisArg, list))();
   });
   function eachOf(values, next, isMap) {
-    return function (fn, thisArg) {
+    // One declared parameter, as the native `forEach` has.
+    return function (fn) {
+      var thisArg = arguments[1];
       var it = values(this);
       if (typeof fn !== "function") throw new _TypeError("forEach callback is not a function");
       var f = thisArg === undefined ? fn : bound(fn, [thisArg]);
