@@ -1,7 +1,7 @@
 //! The entry settings of the V2 2D Pocket (#7794): the descent angle of the
-//! helix that enters each level, read from the pitch or the angle that the
-//! old planner reads for that level, and the pre-drilled entry, refused by
-//! name. Provenance: our own design record
+//! helix that enters each level, from the pitch or the angle that the page
+//! shows for that level, the upper limit of that angle, and the pre-drilled
+//! entry, refused by name. Provenance: our own design record
 //! `docs/decisions/7794-v2-pocket-entries.md`; the pitch of a helix of
 //! radius r at angle a is 2 pi r tan(a) (Machinery's Handbook, helical
 //! interpolation).
@@ -9,7 +9,7 @@
 use crate::entry::Entry3D;
 use crate::links::Links;
 
-use super::super::start_plane::lifted_from;
+use super::super::v2_shared::steepest;
 use super::PocketParams;
 
 /// The refusal of a pre-drilled entry (#3750 puts it first in the entry
@@ -30,11 +30,45 @@ pub(super) fn cleared(links: &Links) -> Result<Links, &'static str> {
     Ok(out)
 }
 
+/// The pitch of the Helix level transition, the row "Descent helix pitch":
+/// a number that stays stored while its row is hidden neither drives a path
+/// nor refuses one.
+fn transition_pitch(links: &Links) -> f64 {
+    if links.transition == Some(Entry3D::Helix) { links.helix_pitch } else { 0.0 }
+}
+
 /// True when a helix pitch or a helix angle is set: the circles round an
 /// island (`islands`) open from a helix of the ramp angle and read none.
 pub(super) fn pitched(links: &Links) -> bool {
     let (a, d) = (&links.approach, crate::approach::Approach::DEFAULT);
-    links.helix_pitch != 0.0 || a.helix_pitch != d.helix_pitch || a.helix_angle != d.helix_angle
+    transition_pitch(links) != 0.0 || a.helix_pitch != d.helix_pitch || a.helix_angle != d.helix_angle
+}
+
+/// The refusal of a typed pitch or angle that goes down steeper than
+/// [`steepest`] on the helix radius: 15 degrees, or less where the maker of
+/// the tool states less (`max_ramp`). It names the field of the page and the
+/// most it may hold. The ramp angle of the links is not read here: it drives
+/// each level that has no pitch of its own, as before #7794.
+pub(super) fn too_steep(p: &PocketParams, max_ramp: Option<f64>) -> Option<String> {
+    let (a, round) = (&p.links.approach, std::f64::consts::TAU * p.helix_radius);
+    let (most, stated) = steepest(max_ramp);
+    let degrees = |pitch: f64| (pitch / round).atan().to_degrees();
+    let entry = if a.helix_angle > 0.0 { ("Helix angle", a.helix_angle, true) } else { ("Helix pitch", a.helix_pitch, false) };
+    let fields = [entry, ("Descent helix pitch", transition_pitch(&p.links), false)];
+    let (field, deg, angle) = fields
+        .into_iter()
+        .filter(|(_, typed, _)| *typed > 0.0 && round > 0.0)
+        .map(|(field, typed, angle)| (field, if angle { typed } else { degrees(typed) }, angle))
+        .find(|(_, deg, _)| most <= 0.0 || *deg > most + 1e-9)?;
+    let head = format!("cannot enter by a helix of {deg:.2} degrees, set by {field}");
+    if most <= 0.0 {
+        return Some(format!("{head}: the maker of this tool allows no ramp. Use another tool"));
+    }
+    let who = if stated { "the maker of this tool allows" } else { "the steepest entry helix is" };
+    // Rounded down, so that the number of the text is accepted.
+    let down = |v: f64| (v * 1000.0).floor() / 1000.0;
+    let fit = if angle { format!("{} degrees", down(most)) } else { format!("{:.3} mm", down(round * most.to_radians().tan())) };
+    Some(format!("{head}: {who} {:.3} degrees. Set {field} to {fit} or less", down(most)))
 }
 
 /// How much a fitted pitch is raised (relative) so that the kernel's whole
@@ -43,74 +77,35 @@ pub(super) fn pitched(links: &Links) -> bool {
 /// tolerance of the path.
 const FIT: f64 = 1e-12;
 
-/// The pitch (mm per turn) that the old planner asks for the helix of the
-/// level, `prev` the level above it (`None` at the first), as
-/// `descent::plan_arm` reads it: after the first level of a Helix level
-/// transition, `links.helix_pitch`; else the entry's helix angle or pitch
-/// (`Approach::entry_pitch`); and a pitch of 0 there is its own law of one
-/// turn for each 2 r of drop (`links::helix_turns`). 0 when no pitch is set
-/// at all (neither the entry's nor the transition's): the V2 law, as V2
-/// planned it before #7794. Every job with a pitch set was refused before,
-/// so each of them follows the old planner's law on every level.
-fn asked(p: &PocketParams, prev: Option<f64>) -> f64 {
-    let (links, r) = (&p.links, p.helix_radius);
-    let entry = links.approach.entry_pitch(r);
-    if !(entry > 0.0 || links.helix_pitch > 0.0) {
-        return 0.0;
+/// The pitch (mm per turn) that the page shows for the helix of a level,
+/// `later` for each level after the first: there a Helix level transition has
+/// its own field, and with no transition each level is entered as the first
+/// one is. 0 where that field is not set: such a level keeps the V2 law of
+/// before #7794, the ramp angle of the links, also when the other field is set.
+fn asked(p: &PocketParams, later: bool) -> f64 {
+    if later && p.links.transition == Some(Entry3D::Helix) {
+        transition_pitch(&p.links)
+    } else {
+        p.links.approach.entry_pitch(p.helix_radius)
     }
-    let pitch = match prev {
-        Some(_) if links.transition == Some(Entry3D::Helix) => links.helix_pitch,
-        _ => entry,
-    };
-    if pitch > 0.0 { pitch } else { 2.0 * r }
 }
 
-/// The old planner's cap of `pitch` (`links::helix_turns`): `drop` in
-/// whole turns of at most `pitch`, at least one.
-fn whole(drop: f64, pitch: f64) -> f64 {
-    drop / (drop / pitch).ceil().max(1.0)
-}
-
-/// The old planner's capped pitch of the helix of the level at `z`, `prev`
-/// the level above it (`None` at the first). Its helix of the first level
-/// starts at the plunge height over the top, never over the clearance plane
-/// (`descent::descent_from`). Each later one starts where the link of the
-/// level leaves it (`ladder_links`): lifted to the clearance or the retract
-/// plane, at the plunge height over the level above, never over that plane
-/// (`start_plane::lifted_from`); on the level above itself after a
-/// keep-down link, or where the lifted plan stands down to the floor plan
-/// (`push_lifted`). The whole-turn cap is not monotonic in the drop (a
-/// sawtooth), so the least cap of those starts is taken: never steeper than
-/// the old planner's helix, whichever start it takes.
-fn capped(p: &PocketParams, prev: Option<f64>, z: f64, pitch: f64) -> f64 {
-    let ph = p.links.approach.plunge_height;
-    let Some(prev) = prev else {
-        return whole((p.top_z + ph).min(p.clearance_z) - z, pitch);
-    };
-    let hop = p.retract_z.unwrap_or(p.clearance_z).min(p.clearance_z);
-    [prev, lifted_from(prev, p.clearance_z, ph), lifted_from(prev, hop, ph)]
-        .into_iter()
-        .map(|from| whole(from - z, pitch))
-        .fold(f64::INFINITY, f64::min)
-}
-
-/// The descent angle (degrees) of the helix of the level at `z`, `prev` the
-/// level above it (`None` at the first); each V2 helix starts `air` over the
-/// top (#7786). The pitch asked (`asked`) is capped as the old planner caps
-/// it on that level (`capped`), then fitted in whole turns to the V2 drop
-/// from the top plus `air`: so the helix starts there exactly, under the
-/// clearance plane, takes at least one whole turn, and is never steeper than
-/// the old planner's helix of the level nor than the pitch asked. No pitch
-/// set keeps the V2 law: the ramp angle of the links. `validate` holds each
-/// pitch at 0 or more and each angle under 90 degrees.
-pub(super) fn helix_angle(p: &PocketParams, prev: Option<f64>, z: f64, air: f64) -> f64 {
-    let (pitch, r) = (asked(p, prev), p.helix_radius);
+/// The descent angle (degrees) of the helix of the level at `z` (`later`:
+/// not the first); each V2 helix starts `air` over the top (#7786). The pitch
+/// asked (`asked`) is fitted in whole turns to the drop from there: at most
+/// the pitch asked, at least one whole turn, and the helix starts at the top
+/// plus the air exactly, under the clearance plane. `too_steep` has refused a
+/// pitch over the limit. `validate` holds each pitch at 0 or more and each
+/// angle under 90 degrees.
+pub(super) fn helix_angle(p: &PocketParams, later: bool, z: f64, air: f64) -> f64 {
+    let (pitch, r) = (asked(p, later), p.helix_radius);
     if !(pitch > 0.0 && r > 0.0) {
         return p.links.ramp_angle;
     }
     // The drop is the very expression of the kernel's helix start
     // (`Heights::start`), so the fit and the kernel agree to the bit.
-    let fitted = whole((p.top_z - z) + air, capped(p, prev, z, pitch)) * (1.0 + FIT);
+    let drop = (p.top_z - z) + air;
+    let fitted = drop / (drop / pitch).ceil().max(1.0) * (1.0 + FIT);
     (fitted / (std::f64::consts::TAU * r)).atan().to_degrees()
 }
 

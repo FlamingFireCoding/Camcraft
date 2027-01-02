@@ -80,7 +80,8 @@ fn supported(p: &PocketParams, corner_relief: &CornerRelief) -> Result<(), GenEr
     // pre-drilled entry is refused by name; each other setting below.
     let links = &entry_settings::cleared(links).map_err(refuse)?;
     supported_approach(links).map_err(refuse)?;
-    links::supported(links).map_err(refuse)
+    links::supported(links).map_err(refuse)?;
+    entry_settings::too_steep(p, None).map_or(Ok(()), |why| Err(refuse(&why)))
 }
 
 /// True when no setting of `p` alone is refused: the checks of [`supported`]
@@ -96,6 +97,13 @@ fn refuse(what: &str) -> GenError {
 
 fn geometry<T, E: std::fmt::Display>(r: Result<T, E>) -> Result<T, GenError> {
     named(V2_POCKET, r)
+}
+
+/// The refusal of a typed helix pitch or angle over what the maker of the
+/// tool allows (`max_ramp`), or over 15 degrees: the caller knows the tool.
+#[must_use]
+pub fn pocket_v2_ramp_refusal(p: &PocketParams, max_ramp: Option<f64>) -> Option<String> {
+    entry_settings::too_steep(p, max_ramp)
 }
 
 /// The rings recipe of the strategy, or the refusal of the rows.
@@ -247,8 +255,8 @@ fn one_pocket(p: &PocketParams, walls: &Region) -> Result<Toolpath, GenError> {
     let selection = geometry(selection_of_area(walls))?;
     let tool = geometry(ToolShape::disc(r, 0.0, false, p.top_z - p.bottom_z + r))?;
     let bounds = geometry(Bounds::new(None, Region::empty(), p.top_z, p.bottom_z))?;
-    // #7794: the helix of each level descends at the angle of its pitch, capped as the old planner caps it.
-    let entry = |prev: Option<f64>, z: f64, air: f64| Ok::<_, GenError>(geometry(EntryChoice::new(EntryKind::Helix, 0.0, vec![]))?.with_material(geometry(MaterialChoice::new(entry_settings::helix_angle(p, prev, z, air), Some(p.helix_radius)))?));
+    // #7794: the helix of each level descends at the angle of its pitch, if the page shows one.
+    let entry = |later: bool, z: f64, air: f64| Ok::<_, GenError>(geometry(EntryChoice::new(EntryKind::Helix, 0.0, vec![]))?.with_material(geometry(MaterialChoice::new(entry_settings::helix_angle(p, later, z, air), Some(p.helix_radius)))?));
     let lead = geometry(LeadIn::new(LeadKind::Arc, r, std::f64::consts::FRAC_PI_2))?;
     let air = HELIX_AIR.min(p.clearance_z - p.top_z);
     let mut levels: Vec<(Plan, WorkPlane)> = Vec::new();
@@ -258,7 +266,7 @@ fn one_pocket(p: &PocketParams, walls: &Region) -> Result<Toolpath, GenError> {
     let mut angles: Vec<(f64, f64)> = Vec::new();
     for (k, &z) in ladder.iter().enumerate() {
         crate::cancel::check_inner()?;
-        let (heights, choice) = (geometry(Heights::new(p.top_z - z, air, p.clearance_z - z))?, entry(k.checked_sub(1).and_then(|j| ladder.get(j).copied()), z, air)?);
+        let (heights, choice) = (geometry(Heights::new(p.top_z - z, air, p.clearance_z - z))?, entry(k > 0, z, air)?);
         let plane = geometry(WorkPlane::setup_xy(z))?;
         // #8896: no helix starts above the clearance plane.
         let asked = choice.material().angle();

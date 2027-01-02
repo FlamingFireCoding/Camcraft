@@ -70,9 +70,15 @@ pub(super) fn block(island: f64) -> Mesh {
 
 /// The picked round pocket as a 2D Pocket, after `edit` of its defaults.
 fn job(island: f64, stock_top: f64, edit: impl FnOnce(&mut OpParams)) -> (World, History) {
+    job_with(None, island, stock_top, edit)
+}
+
+/// [`job`] with a tool whose maker states `max_ramp` degrees.
+fn job_with(max_ramp: Option<f64>, island: f64, stock_top: f64, edit: impl FnOnce(&mut OpParams)) -> (World, History) {
     let world = new_world();
     let mut h = History::default();
-    let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
+    let mut tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
+    tool.catalog.max_ramp_deg = max_ramp;
     h.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
     h.execute(&world, ImportModel::from_mesh("part", block(island)));
     let at = Location { pos: Point3::new(-20.0, -20.0, 0.0), ..Location::default() };

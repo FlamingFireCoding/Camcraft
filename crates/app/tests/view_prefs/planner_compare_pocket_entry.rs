@@ -1,5 +1,5 @@
-//! #7794: the pass start side, the helix pitch and the entry order of the V2
-//! 2D Pocket, read against the old planner (the pins of #3752 and #3750 on
+//! #7794: the pass start side, the helix pitch and its limit, and the entry
+//! order of the V2 2D Pocket, through the job (the pins of #3752 and #3750 on
 //! #7794). Provenance: our own tests, specced from the issue and its pins.
 //!
 //! Gate map (#7794): covers app::operation (generate/v2/pocket).
@@ -43,14 +43,6 @@ pub(super) fn pitches(path: &Toolpath) -> Vec<f64> {
     out
 }
 
-/// The v1 path of the job of `world`, generated directly.
-pub(super) fn old(world: &World) -> Toolpath {
-    set_planner_choice(world, false);
-    let e = model::find_by_name(world, OP).expect("op");
-    let op = model::operation_of(world, &e).expect("operation");
-    operation::generate(world, &op, OP).expect("v1 generates").0
-}
-
 /// Pin 1 of #3752 on #7794: the start side changes only the order. The V2
 /// rings grow from the helix out, the order of Inside: Inside plans the path
 /// of Auto, move for move, so the same rings, and neither gouges nor leaves
@@ -81,31 +73,22 @@ fn v2_pocket_plans_the_inside_start_side_as_auto_and_refuses_outside_by_name() {
     v1(&world, &mut h);
 }
 
-/// The helix pitch: V2 descends each level's helix by the pitch that the old
-/// planner reads there - the entry's pitch or angle; after the first level
-/// of a Helix transition the transition's pitch; a pitch of 0 there the old
-/// planner's own law (2 r a turn) - capped as the old planner caps it, in
-/// whole turns over its drop of the level, then fitted in whole turns to the
-/// V2 drop from the top plus the air. So each V2 helix takes at least one
-/// whole turn, never starts over the clearance plane, and is never steeper
-/// than the old planner's helix of the level; each V2 path neither gouges nor
-/// leaves stock. Here the old planner drops 4.5 mm at each level: from the
-/// plunge height 2 over the top at the first, from the plunge height 2 over
-/// the level above at the second, after the lift. Its cap there is the least
-/// of that drop's and of the 2.5 mm drop from the level above itself (a
-/// keep-down link, or its stand-in). V2 drops 3 and 5.5 mm. A steep angle of
-/// 89 degrees or a pitch of 500 started the helix 255 mm over the clearance
-/// plane before.
+/// The helix pitch: V2 descends each level's helix by the field that the page
+/// shows for it - the entry's pitch or angle; after the first level of a
+/// Helix transition the transition's pitch - fitted in whole turns to its
+/// drop from the top plus the air (3 and 5.5 mm here). A field at 0 keeps the
+/// ramp angle of the links, and the row of a transition that is not a Helix
+/// is hidden. Each V2 path neither gouges nor leaves stock.
 #[test]
-fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
+fn v2_pocket_helix_descends_by_the_typed_pitch_of_each_level() {
     assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
+    // The ramp angle of the links, 3 degrees on a radius of 1.5.
+    let ramp = std::f64::consts::TAU * 1.5 * 3.0_f64.to_radians().tan();
     let cases: [(&str, Edit, [f64; 2]); 6] = [
-        // 0.6: the old planner 4.5/8, then the least of 2.5/5 and 4.5/8; V2 3/6 and 5.5/11.
-        ("pitch 0.6", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 0.6 }, [0.5, 0.5]),
-        // 4 degrees, 0.6591 a turn: the old planner 4.5/7, then the least of
-        // 2.5/4 and 4.5/7; V2 3/5 and 5.5/9.
+        // 0.6: 3/5 and 5.5/10.
+        ("pitch 0.6", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 0.6 }, [0.6, 0.55]),
+        // 4 degrees, 0.6591 a turn: 3/5 and 5.5/9.
         ("angle 4", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_angle = 4.0 }, [0.6, 5.5 / 9.0]),
-        // Transition 0.8: at the second level the least of 2.5/4 and 4.5/6, V2 5.5/9.
         (
             "transition 0.8",
             |p| {
@@ -113,10 +96,8 @@ fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
                     (links.approach.helix_pitch, links.transition, links.helix_pitch) = (0.6, Some(Entry3D::Helix), 0.8);
                 }
             },
-            [0.5, 5.5 / 9.0],
+            [0.6, 5.5 / 7.0],
         ),
-        // Transition 0: 2 r = 3 a turn at the second level, not the entry's
-        // 0.6: the least of 2.5/1 and 4.5/2, V2 5.5/3.
         (
             "transition 0",
             |p| {
@@ -124,12 +105,11 @@ fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
                     (links.approach.helix_pitch, links.transition, links.helix_pitch) = (0.6, Some(Entry3D::Helix), 0.0);
                 }
             },
-            [0.5, 5.5 / 3.0],
+            [0.6, ramp],
         ),
-        // 89 degrees, 540 a turn: one whole turn of each drop, the old
-        // planner 4.5/1, then the least of 2.5/1 and 4.5/1; V2 3/1 and 5.5/3.
-        ("angle 89", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_angle = 89.0 }, [3.0, 5.5 / 3.0]),
-        ("pitch 500", |p| if let OpParams::Pocket { links, .. } = p { links.approach.helix_pitch = 500.0 }, [3.0, 5.5 / 3.0]),
+        ("entry 0", |p| if let OpParams::Pocket { links, .. } = p { (links.transition, links.helix_pitch) = (Some(Entry3D::Helix), 0.8) }, [ramp, 5.5 / 7.0]),
+        // No Helix transition: the stored 5 mm is not on the page.
+        ("hidden 5", |p| if let OpParams::Pocket { links, .. } = p { (links.approach.helix_pitch, links.helix_pitch) = (0.6, 5.0) }, [0.6, 0.55]),
     ];
     for (what, edit, want) in cases {
         let (world, mut h) = job(0.0, TOP, edit);
@@ -138,12 +118,46 @@ fn v2_pocket_helix_descends_by_the_pitch_of_the_old_planner() {
         assert!(planned(&world), "{what}: the stamp waits for the V2 path");
         let high = path.moves.iter().map(|m| m.from.z.max(m.to.z)).fold(f64::MIN, f64::max);
         assert!(high <= 20.0 + 1e-9, "{what}: a move at Z{high}, over the clearance plane Z20");
-        let (new, was) = (pitches(&path), pitches(&old(&world)));
+        let new = pitches(&path);
         assert_eq!(new.len(), 2, "{what}: one helix for each level: {new:?}");
-        assert_eq!(was.len(), 2, "{what}: the old planner, one helix for each level: {was:?}");
-        for ((g, w), v1) in new.iter().zip(want).zip(&was) {
+        for (g, w) in new.iter().zip(want) {
             assert!((g - w).abs() < 1e-4, "{what}: v2 pitch {g}, want {w}: {new:?}");
-            assert!(*g <= v1 * (1.0 + 1e-9), "{what}: v2 pitch {g}, steeper than the old planner's {v1}: {was:?}");
+        }
+    }
+}
+
+/// A typed helix over 15 degrees, or over what the maker of the tool allows,
+/// is refused in the name of the kind with the most the field may hold: 2 pi
+/// 1.5 tan 15 is 2.525 mm a turn, tan 5 is 0.824. Before, 89 degrees went
+/// down in one turn of the whole level. A job with no pitch reads no limit.
+#[test]
+fn v2_refuses_a_helix_over_the_limit_by_name() {
+    assert_eq!(planner_env_override(), None, "CAMCRAFT_PLANNER is set: unset it to run this pin");
+    type Set = fn(&mut camcraft_app::links::Links);
+    let cases: [(Option<f64>, Set, Option<&str>); 7] = [
+        (None, |l| l.approach.helix_angle = 89.0, Some("Set Helix angle to 15 degrees or less")),
+        (None, |l| l.approach.helix_pitch = 500.0, Some("Set Helix pitch to 2.525 mm or less")),
+        (None, |l| (l.transition, l.helix_pitch) = (Some(Entry3D::Helix), 3.0), Some("Set Descent helix pitch to 2.525 mm or less")),
+        (Some(5.0), |l| l.approach.helix_pitch = 1.0, Some("the maker of this tool allows 5.000 degrees. Set Helix pitch to 0.824 mm or less")),
+        (Some(5.0), |l| (l.transition, l.helix_pitch) = (Some(Entry3D::Helix), 1.0), Some("Set Descent helix pitch to 0.824 mm or less")),
+        (Some(5.0), |l| l.approach.helix_pitch = 0.824, None),
+        (Some(1.0), |_| {}, None),
+    ];
+    for (kind, lead) in [(OpType::Pocket, "V2 pocket"), (OpType::Offset2D, "V2 2D Offset")] {
+        for (most, set, want) in cases {
+            let (world, mut h) = job_with(most, 0.0, TOP, |p| {
+                *p = operation::retype_params(p, kind.ordinal());
+                // The retype resets the radius that the numbers are for.
+                if let OpParams::Pocket { links, helix_radius, .. } | OpParams::Offset2D { links, helix_radius, .. } = p {
+                    *helix_radius = 1.5;
+                    set(links);
+                }
+            });
+            match (v2(&world, &mut h), want) {
+                (Ok(_), None) => {}
+                (Err(e), Some(want)) => assert!(e.contains(lead) && e.contains(want), "{lead}, {want}: {e}"),
+                (got, want) => panic!("{lead}, {most:?}: want the refusal {want:?}, got a path: {}", got.is_ok()),
+            }
         }
     }
 }

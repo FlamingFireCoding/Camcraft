@@ -56,7 +56,7 @@ fn the_offset_cuts_the_rings_of_the_pocket_and_keeps_off_the_wall() {
 fn each_refusal_names_2d_offset_and_never_the_pocket() {
     let island = Region::new(vec![circle(15.0), circle(10.0)]).expect("region");
     let relief = CornerRelief::default();
-    let pitched = PocketParams { links: Links { helix_pitch: 0.8, ..Links::PLANAR }, ..params() };
+    let pitched = PocketParams { links: Links { transition: Some(Entry3D::Helix), helix_pitch: 0.8, ..Links::PLANAR }, ..params() };
     let cases = [
         (offset_v2(&params(), &island, &relief), "does not plan a"),
         (offset_v2(&PocketParams { climb: false, ..params() }, &round(), &relief), "conventional"),

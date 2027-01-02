@@ -13,7 +13,9 @@ use crate::machining2d::{self, AdaptiveMethod, CornerRelief, GenError, PassStart
 use crate::operation::OpParams;
 use crate::operation::material::req_z;
 use crate::operation::planner_choice::V2_EXPERIMENTAL;
+use crate::tools::Tool;
 
+use super::circular::max_ramp;
 use super::contour::{Job, common_refusal};
 
 /// The kinds that this arm plans.
@@ -112,12 +114,13 @@ pub(in crate::operation) fn settings_planned(params: &OpParams) -> bool {
     })
 }
 
-/// The walls and the V2 path of one 2D Pocket or 2D Adaptive job. `region`
-/// gives the walls; it runs after each refusal of the kind, so that no
+/// The walls and the V2 path of one 2D Pocket, 2D Offset or 2D Adaptive job
+/// with `tool`. `region` gives the walls; it runs after each refusal of the kind, so that no
 /// region control runs for a job that V2 refuses (#7797 review).
 pub(in crate::operation::generate) fn plan_job(
     params: &OpParams,
     job: Job,
+    tool: &Tool,
     region: impl FnOnce() -> Result<Region, GenError>,
 ) -> Result<(Region, Toolpath), GenError> {
     if matches!(params, OpParams::Pocket { strategy: PocketStrategy::Adaptive, .. }) {
@@ -149,6 +152,11 @@ pub(in crate::operation::generate) fn plan_job(
     };
     let inputs = Inputs { extras, ..own };
     check(&inputs)?;
+    // #7794: the typed helix against the limit of the tool. 2D Adaptive
+    // plans its own entry.
+    if !matches!(inputs.kind, Kind::Adaptive(_)) && let Some(why) = machining2d::pocket_v2_ramp_refusal(&inputs.params, max_ramp(tool)) {
+        return Err(refusal(&inputs, &why));
+    }
     let walls = region()?;
     inside_with_islands(&inputs, &walls)?;
     let path = plan(&inputs, &walls)?;

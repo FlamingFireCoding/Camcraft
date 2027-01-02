@@ -297,7 +297,7 @@ pub use contour_v2::{contour_v2, ContourJob, V2_CONTOUR, V2_NOT_ROUGHED, WallPas
 pub use adaptive_v2::{adaptive_v2, adaptive_v2_settings, V2_ADAPTIVE, V2_LOAD_TOLERANCE};
 pub use trochoid_v2::{trochoid_v2, trochoid_v2_settings, V2_TROCHOIDAL_SLOT};
 pub use {offset_v2::{offset_v2, offset_v2_settings, V2_OFFSET}, face_stage::face_v2::{face_v2, face_v2_envelope, Band, FaceV2Job, Obstacle, V2_FACE}};
-pub use pocket_v2::{pocket_v2, pocket_v2_settings, V2_FINISH_ALLOWANCE, V2_POCKET};
+pub use pocket_v2::{pocket_v2, pocket_v2_ramp_refusal, pocket_v2_settings, V2_FINISH_ALLOWANCE, V2_POCKET};
 pub use contour_params::{stock_to_leave_refusal, tab_depth_refusal, wall_stock_refusal, MAX_STOCK_TO_LEAVE_MM};
 pub use {contour_start_reach::pick_reach, contour_stock_start::StockSolid};
 pub use contour_avoid::{contour_avoid, contour_on_bodies_avoid, contour_on_part_avoid, contour_on_picked_avoid};

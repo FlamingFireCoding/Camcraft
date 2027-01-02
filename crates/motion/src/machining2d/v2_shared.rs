@@ -17,8 +17,19 @@ use camcraft_pathkernel::plan::{FinishRun, FinishStep, Step};
 use camcraft_pathkernel::recipe_spiral::LapParts;
 use camcraft_pathkernel::{Loop, PlanePoint, Refusal};
 
+use super::MAX_HELIX_ANGLE_DEG;
 use super::face::GenError;
 use crate::geo2d::Point2;
+
+/// The steepest helix (degrees) in material that a V2 planner flies (2D
+/// Pocket, 2D Offset, Circular, Bore), and true when the maker of the tool
+/// states it.
+pub(super) fn steepest(max_ramp: Option<f64>) -> (f64, bool) {
+    match max_ramp {
+        Some(m) if !m.is_nan() && m < MAX_HELIX_ANGLE_DEG => (m.max(0.0), true),
+        _ => (MAX_HELIX_ANGLE_DEG, false),
+    }
+}
 
 /// The refusal of the operation `lead`.
 pub(super) fn refused(lead: &str, what: &str) -> GenError {

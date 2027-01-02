@@ -12,6 +12,7 @@ use crate::entry::Entry3D;
 use crate::links::{DEFAULT_RAMP_ANGLE, Links};
 use crate::machining2d::MAX_HELIX_ANGLE_DEG;
 use crate::machining2d::face::GenError;
+pub(super) use crate::machining2d::v2_shared::steepest;
 
 /// The angle (degrees) of the entry helix of Bore for a tool that cuts at its centre. The old planner goes down at 17.7
 /// degrees. A tool that does not cut at its centre, and the page of Circular, keep [`DEFAULT_RAMP_ANGLE`].
@@ -42,14 +43,6 @@ pub(super) fn shown(links: &Links, entry: Entry3D) -> Links {
 /// The angle that the user gave for the entry helix: 0 in Helix angle is Auto.
 fn typed(links: &Links) -> Option<f64> {
     Some(links.approach.helix_angle).filter(|deg| *deg != 0.0)
-}
-
-/// The steepest helix that a tool may take, and true when its maker states it.
-pub(super) fn steepest(max_ramp: Option<f64>) -> (f64, bool) {
-    match max_ramp {
-        Some(m) if !m.is_nan() && m < MAX_HELIX_ANGLE_DEG => (m.max(0.0), true),
-        _ => (MAX_HELIX_ANGLE_DEG, false),
-    }
 }
 
 /// A typed angle over the limit of both strategies, refused by name.
