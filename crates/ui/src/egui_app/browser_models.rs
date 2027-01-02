@@ -22,7 +22,7 @@ pub(super) fn rows(
     let held = |name: &str| held.iter().any(|n| n == name);
     let ungrouped: Vec<_> = model::model_entities(&state.world)
         .into_iter()
-        // D39 (owner, 22 Dec): a fixture stands under its setup's Fixtures row only;
+        // docs/decisions/343 (owner, 22 Dec): a fixture stands under its setup's Fixtures row only;
         // one whose setup is gone has no such row and stands here.
         .filter(|(name, e)| if model::is_fixture(&state.world, e) { !held(name) } else { model_group::group_of_model(&state.world, name).is_none() })
         .collect();
