@@ -128,7 +128,9 @@
 - The limit is one absolute number for all fixtures. A stop that keeps 1.5 mm
   of its block stays silent.
 
-**Limits, named.**
+**Limits, named.** These are the limits of #8587. #9505 takes a part of those that
+name it; `9505-seat-rest-rows.md` names what is still silent or needless. A note in
+brackets says what #9505 did.
 
 - **A stock that an operation cut** has no list of edges. There a lattice of
   0.25 mm, then of 0.03125 mm, looks for the contact, and each end is read
@@ -141,7 +143,8 @@
   one, and nothing is said (0.05 and 0.14 mm with a pair of 150 mm; `main` the
   same; #9505). A block under such a sliver
   is not seen under the part at all, and nothing is said: this silence was
-  there before, and it is a row of #9505.
+  there before, and it is a row of #9505. [#9505: the block says its small grip. The
+  spare vise says it only where the columns see the stock.]
 - **An open model stock** (a facet is missing) has no inside. Its surface at
   the steel is read. More than the limit is silent; less is "not known".
 - **A wide keyway at a jaw** (4 mm at a 20 mm bar) leaves that jaw no steel to
@@ -152,7 +155,8 @@
 - **A bevelled leg or a thin round leg** says the width that it has 0.02 mm
   deep: more than the flat that touches by 0.07 mm with bevels at 30 degrees from
   the jaw, 0.23 mm at 10 and 0.46 mm at 5 (comment 8279486081). When the two together
-  are over 1.0 mm, nothing is said. In #9505.
+  are over 1.0 mm, nothing is said. In #9505. [#9505: the flat is also read at the
+  face; see its limits 1 to 3.]
 - **A leg with the outline of a round** is silent: a flat with a bevel of 30 degrees
   or less at each side, each about as wide as the flat (0.654 mm with bevels at 29
   degrees, 1 of 600 random legs). A round model of under 12 facets, or under 2 mm,
@@ -163,7 +167,8 @@
   With radii of 0.3 to 2 mm 254 of 300 random legs (a flat of 0.1 to 0.95 mm) have no word;
   with an arc of 3 to 20 mm at one side 297 of 300. A word that comes names too much, by up
   to `2 * sqrt(2 * r * 0.02)` mm: a flat of 0.3 mm with radii of 0.1 mm says 0.420, and with
-  0.5 mm nothing; 0.6 with 0.75 says 0.937; 0.9 with 0.1 or more says nothing.
+  0.5 mm nothing; 0.6 with 0.75 says 0.937; 0.9 with 0.1 or more says nothing. [#9505:
+  a rounded leg with no word of this kind is read at the face; see its limit 2.]
 - **A block held on a rounded corner** can say a small grip also with 20 facets to the
   round and more: 3 of 500 random blocks (radius 1 to 4.9 mm, 3 to 12 facets to a corner).
   The flats of the block come soon beside the corner.
@@ -172,28 +177,33 @@
   edge is not wide enough for `draws_back`. A wider rule would hide thin legs.
 - **A thin rib that meets the jaw at an angle with its corner** is silent, as on `main` (early
   read 8284216596): 0.38 mm thick at 10 and at 35 degrees, 0.8 mm at 45. Its side goes back
-  like the side of a wide body. In #9505.
+  like the side of a wide body. In #9505. [#9505 ends a traced side at an inward
+  corner and looks over a wide top for a round of 1.0 mm.]
 - **A rib that stands out by less than 0.05 mm** and has a tip at a slope is silent, as on
   `main`: 0.3 mm wide and 0.03 mm tall at 3 degrees, 0.5 x 0.04 at 3, 0.8 x 0.045 at 2. The
   surface is followed over the step onto the body behind. With a flat tip it says its length
-  (0.5 x 0.045: `only 0.500 mm`). In #9505.
+  (0.5 x 0.045: `only 0.500 mm`). In #9505. [#9505: see its limit 4.]
 - **A needless word on a lying round model** in three rare kinds, 0 of the 2,000 usual jobs: 2
   to 3 mm with 12 to 16 facets, a flat down, turned by 1 to 5 degrees to the plate (2.0 mm
   with 12 facets, 15 mm long, at 1 degree: `only 0.849 mm`); and 25 to 50 mm, a hair beside a
   flat and 0.0195 mm over the plate (25 mm with 24 facets: `only 0.957 mm`). In #9505.
+  [Still so.]
 - **Thin ribs on a stock with a loose piece beside it**: the mesh is no one body, so a rib that
   no column joins counts as scrap again. 3.693 mm of ribs said `only 0.575 mm`. Of the 300 random
   jobs above 5 have a needless word of this kind, and in 4 more the word is right and its
-  length too small (0.999 mm said 0.577). In #9505.
+  length too small (0.999 mm said 0.577). In #9505. [Still so.]
 - **A chuck reads its jaws 0.21 mm deep** (a grip of 38 mm), to find the flats of
   a round model. A shank that is thinner than its collar by less than that
-  counts as held, and a short one adds to the number. In #9505.
+  counts as held, and a short one adds to the number. In #9505. [#9505 looks at the
+  face, 0.025 mm deep; see its limit 11.]
 - **A large mesh with no even rows** takes long: about 200,000 facets took 259 s
-  in place of 49 s in a debug build. The answer is right. In #9505.
+  in place of 49 s in a debug build. The answer is right. In #9505. [#9505 indexes the
+  facets near a steel; see its time row.]
 - A contact on a top is read once along and once across. A tube corner or a
   bar at 45 degrees over the whole foot reads as wide. The height of the stock
   in the jaws, plain soft jaws and the blocks of a mod vise have no such
-  warning. These are in #9505.
+  warning. These are in #9505. [#9505 says each of these, within the limits of its
+  file.]
 
 **Dropped.**
 

@@ -15,7 +15,15 @@ In these cases the check says nothing, also when the grip is small:
   close to the jaw over more than 2 mm.
 - **A rounded leg** can read up to 0.105 mm shorter than its flat, or not at all.
 - **A short grip in a chuck that a slight chamfer or a fillet follows.**
-- **A thin part under a wide block on a top** (an area over 10,000 mm2).
+- **A thin part on a top whose contact is very large**: the box round the
+  contact is over 10,000 mm2.
+- **Soft jaws with a nest.** The walls of the nest hold the part.
+- **The blocks of a mod vise, when a vise or a chuck also has the part.**
+- **A thin rib that joins a wider body with a fillet** of about 0.4 mm radius or
+  more (an estimate).
+- **A vise at a sliver of a cut stock** that is narrower than one cell of the
+  carried stock.
+- **A corner of two walls of about 0.86 to 1.0 mm**: a round of 1.0 mm fits in it.
 - **A thin leg of a stock that an operation cut**, narrower than one cell of the
   carried stock (0.625 mm after a 10 mm tool). It is lost before the check runs,
   and "fit to stock" closes the vise on the wider part behind it.

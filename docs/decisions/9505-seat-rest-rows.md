@@ -42,16 +42,16 @@ hid a true small grip.
    is a polygon that runs into a flank of 45 degrees.
 3. A contact over 2.0 mm in the film is not looked at: a flat of 0.15 mm on bevels
    of 0.10 over 5.0 mm, or of 0.50 mm with fillets of 15 mm, is silent.
-4. A low sloped rib with a step of 0.010 mm or less left can be silent.
+4. A low sloped rib with a step of 0.001 mm or less left can be silent.
 5. A chuck: a fillet or a chamfer of a few degrees after a short grip can be
    silent.
 6. A narrow lug between the places that the height is read at, and a drafted wall
    with a chamfer, can be silent.
-7. A top: a foot over 10,000 mm2 (the whole foot, not the contact; each 12 x 12
-   plate on a wide top) is not looked over for a thin part. A thin part under
-   0.2 mm can fall between the places.
-8. A top can warn without need for a round post of 1.05 to 1.28 mm or a square
-   post of 1.05 to 1.2 mm on a wide block.
+7. A top: a contact whose box is over 10,000 mm2 is not looked over for a thin
+   part (PR 2a; PR 1 measured the whole foot). A thin part under 0.2 mm can fall
+   between the places.
+8. A top can warn without need for a round post of about 1.001 to 1.039 mm on a
+   wide block. This is an estimate, not checked.
 9. A cut stock: a leg under one cell (0.625 mm) is lost before the seat check
    (its own issue); a contact under 0.03125 mm alone is "not known"; ribs that no
    column joins count as scrap; a thin contact at an angle on a top is read in two
@@ -70,6 +70,13 @@ hid a true small grip.
 - A vise beside a longer pair of parallels has no new code: where the
   columns see the stock, the height reading of PR 1 is expected to say the sliver.
   The pin checks it.
+- A block, plate or pair that no column sees stock over is read on the material
+  itself (`seat_check_sliver.rs`). It adds the word only: what carries the part
+  does not change. A top at the same height that carries the part hushes it.
+- A top whose foot is over 10,000 mm2 is looked over in the box of the contact:
+  from the surface of an uncut stock, else from its columns, a cell wider.
+- A place on a top that is over 1.0 mm to all sides is trusted only when a fine
+  look round it finds the round of 1.0 mm.
 - A traced side of a thin part ends at an inward corner, and the round behind it
   reaches no deeper than 1.5 mm.
 - Time: the facets of the stock near a steel are indexed, and the surface at a
@@ -85,6 +92,14 @@ hid a true small grip.
   under one cell) says no small grip.
 - Beside a vise or a chuck that has the part, mod vise blocks say nothing, also
   where that holder has a small grip of its own.
+
+- A corner of two walls of about 0.86 to 1.0 mm has a round of 1.0 mm in it and is
+  silent. The plan named 0.9 mm as a case that says its width; the rule does not.
+- A sliver of a cut stock that `Held::spans_at` leaves out with the loose pieces is
+  silent on a top too. A block under a sliver of a stock with no surface says it
+  where the lattice finds the contact; under 0.03125 mm it can be silent.
+- A contact on a wide cut top that is narrower than a column, beside what the
+  columns see, can be outside the box that is looked over.
 
 **Cost to change later.** Small: the constants are in `seat_check_face.rs`,
 `seat_check_scan.rs` and `seat_check_region.rs`.
