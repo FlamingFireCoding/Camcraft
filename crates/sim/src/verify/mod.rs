@@ -389,6 +389,7 @@ mod undercut;
 mod plunge_depth;
 // #5681: law (d4), descents into thin stock the prism footprint misses.
 mod thin_stock; mod plunge_there; mod feed_there;
+pub mod air_only;
 pub use {thin_stock::ThinStock, plunge_there::{PlungesThere, StockThere, feeds_straight_down}, feed_there::{FeedsThere, feed_suspects, feeds_unproved}};
 // #5447: the ramp limit law (d5).
 mod ramp_limit;
