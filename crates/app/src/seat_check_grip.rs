@@ -19,8 +19,11 @@
 //! Provenance: our own design over `held_stock`, with the fixture figures of
 //! `accessory::chuck` and `vise_grip`.
 
+use std::cell::OnceCell;
+
 use super::{Finding, Level, Scene, finding};
 use crate::accessory::{Accessory, chuck};
+use crate::held_stock::near::Near;
 use crate::held_stock::{Foot, Plan, Range, TOL};
 use crate::schema::Location;
 use crate::vise_grip::around;
@@ -109,16 +112,26 @@ impl Contact<'_> {
         self.s.held.spans_at(x, y).is_ok_and(|spans| spans.iter().any(on))
     }
 
+    /// The own surface of the stock where the contact is; `None` where it is not known.
+    fn near(&self) -> Option<Near> {
+        self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z])
+    }
+
     /// The pieces of the contact along number `of` of the foot (0 along, 1 across),
     /// until they are `until`.
     fn pieces(&self, of: usize, until: f64) -> Vec<Range> {
+        self.pieces_in(self.near().as_ref(), of, until)
+    }
+
+    /// [`Contact::pieces`] with the surface already looked up.
+    fn pieces_in(&self, near: Option<&Near>, of: usize, until: f64) -> Vec<Range> {
         let ranges = [self.foot.0, self.foot.1];
         // An empty foot has no contact, and the grip says that its length is not known.
         if !ranges.into_iter().all(scan::has_length) {
             return Vec::new();
         }
         let at = |along: f64, over: f64| if of == 0 { self.stands(along, over) } else { self.stands(over, along) };
-        let Some(near) = self.s.held.near(self.plan, [self.foot.0, self.foot.1, self.z]) else {
+        let Some(near) = near else {
             return scan::pieces(ranges[of], ranges[1 - of], until, at);
         };
         let mut out = Vec::new();
@@ -161,8 +174,8 @@ impl Contact<'_> {
 
     /// A word of the reading at the face, for a contact at a jaw that [`Contact::grip`]
     /// says nothing of.
-    fn more(&self, deep: impl Fn(f64, f64) -> bool) -> Grip {
-        let pieces = self.pieces(0, SEEN);
+    fn more(&self, near: Option<&Near>, deep: impl Fn(f64, f64) -> bool) -> Grip {
+        let pieces = self.pieces_in(near, 0, SEEN);
         let edges = self.s.held.has_surface();
         if scan::sum(&pieces) > SEEN || (edges && !self.s.held.exact()) {
             return Grip::Held;
@@ -200,14 +213,17 @@ fn joined(mut pieces: Vec<Range>) -> Vec<Range> {
 /// stays as it is, and one can only be added (#9505).
 pub(super) fn of_jaws(s: &Scene, plan: &Plan, z: Range, wide: Range, on: Range, tall: bool) -> Grip {
     let film = s.held.tol;
-    let jaw = |face: f64, into: f64, more: bool| {
+    let jaw = |face: f64, into: f64, kept: &OnceCell<Option<Near>>, more: bool| {
         let far = face + into * film;
         let c = Contact { s, plan, foot: (wide, (face.min(far), face.max(far))), z: (z.0 + TOL, z.1 - TOL), band: z, top: None };
         let deep = |u: f64, d: f64| c.stands(u, face + into * d);
+        // The surface at a jaw is looked up one time for both readings.
+        let near = kept.get_or_init(|| c.near()).as_ref();
         // A block that stands at an angle: `vise_grip::on_faces` answers for it.
-        if more { c.more(deep) } else { c.grip(&c.pieces(0, ENOUGH), deep) }
+        if more { c.more(near, deep) } else { c.grip(&c.pieces_in(near, 0, ENOUGH), deep) }
     };
-    let both = |more: bool| Grip::worst([jaw(on.0, 1.0, more), jaw(on.1, -1.0, more)].into_iter());
+    let kept = [OnceCell::new(), OnceCell::new()];
+    let both = |more: bool| Grip::worst([jaw(on.0, 1.0, &kept[0], more), jaw(on.1, -1.0, &kept[1], more)].into_iter());
     let mut grip = both(false);
     if grip == Grip::Held {
         grip = both(true);
