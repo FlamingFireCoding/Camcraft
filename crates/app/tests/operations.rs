@@ -14,6 +14,7 @@
 //! -- --ignored`).
 
 mod common;
+#[path = "operations/blend_level_drop.rs"] mod blend_level_drop; // #9219
 #[path = "operations/regenerate_program.rs"] mod regenerate_program;
 #[path = "operations/regenerate_sparing.rs"] mod regenerate_sparing;
 #[path = "operations/regenerate_watched.rs"] mod regenerate_watched;
@@ -38,7 +39,7 @@ mod rotary_flow_spiral;
 #[path = "operations/rotary_guided.rs"]
 mod rotary_guided;
 #[path = "operations/rotary_parallel_non_round.rs"] mod rotary_parallel_non_round; // #7175
-#[path = "operations/rotary_contour_non_round.rs"] mod rotary_contour_non_round; // #7175
+#[path = "operations/rotary_contour_non_round.rs"] mod rotary_contour_non_round; #[path = "operations/rotary_contour_chain.rs"] mod rotary_contour_chain; #[path = "operations/rotary_contour_bars.rs"] mod rotary_contour_bars; #[path = "operations/rotary_field_findings.rs"] mod rotary_field_findings; // #7175, #7667
 #[path = "operations/rotary_contour_holder.rs"] mod rotary_contour_holder; // #9098
 #[path = "operations/rotary_flow_no_arc_on_a.rs"] mod rotary_flow_no_arc_on_a;
 #[path = "operations/rotary_flow_lean.rs"]
