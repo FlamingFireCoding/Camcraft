@@ -226,7 +226,7 @@ fn each_array_wrapper_counts_the_steps_of_its_callback() {
     }
 }
 
-/// #8430: `call`, `apply`, `Map` and `Set` `forEach` and a `JSON.parse`
+/// #8430: `call`, `apply` and a `JSON.parse`
 /// reviver count the steps of the function that they start.
 #[test]
 fn each_call_wrapper_counts_the_steps_of_its_function() {
@@ -241,8 +241,6 @@ fn each_call_wrapper_counts_the_steps_of_its_function() {
         "f.call(null);",
         "f.apply(null, []);",
         "Reflect.apply(f, null, []);",
-        "new Map([[1, 1]]).forEach(f);",
-        "new Set([1]).forEach(f, {z: 5});",
         "JSON.parse('1', f);",
     ] {
         let spent = run(call);
@@ -319,4 +317,20 @@ fn output_and_message_byte_limits_refuse_giant_lines_and_messages() {
             .to_string();
         assert!(err.contains("limit"), "{bypass}: {err}");
     }
+}
+
+/// Audit 8297459894 of #10486: a post walks a small `Set` and a `Map` on each
+/// of many moves. A wrapper that left an iterator of one to the collector
+/// panicked here. `forEach` of both stays native.
+#[test]
+fn many_for_each_calls_on_one_map_and_one_set_do_not_crash() {
+    Script::load(
+        "var axes = new Set(['X', 'Y', 'Z']); var m = new Map([[1, 1], [2, 2], [3, 3]]); var n = 0; \
+         function words() { var w = []; axes.forEach(function (a) { w.push(a + n.toFixed(3)); }); return w.join(' '); } \
+         for (var i = 0; i < 500; i++) words(); \
+         for (var j = 0; j < 100000; j++) m.forEach(function (v) { n += v; }); \
+         if (n !== 600000) throw new Error('n ' + n); \
+         if (words() !== 'X600000.000 Y600000.000 Z600000.000') throw new Error(words());",
+    )
+    .expect("a correct script loads");
 }
