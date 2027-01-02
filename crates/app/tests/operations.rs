@@ -88,6 +88,12 @@ mod do_not_touch_support;
 mod thread_bore_exit;
 #[path = "operations/thread_bore_lower_feature.rs"]
 mod thread_bore_lower_feature;
+#[path = "operations/thread_bore_upper_feature.rs"]
+mod thread_bore_upper_feature;
+#[path = "operations/thread_bore_own_wall.rs"]
+mod thread_bore_own_wall;
+#[path = "operations/thread_bore_mouth_grant.rs"]
+mod thread_bore_mouth_grant;
 #[path = "operations/thread_bore_mouth.rs"]
 mod thread_bore_mouth;
 #[path = "operations/rotary_flow_exit.rs"]
@@ -179,6 +185,9 @@ mod face_flat_rest;
 // #5617: 3D Finish envelope hidden-rest check against the setup stock solid.
 #[path = "operations/finish_hidden_rest.rs"]
 mod finish_hidden_rest;
+// #9658: a ball on a slope with its retract height under the stock top.
+#[path = "operations/finish_low_retract.rs"]
+mod finish_low_retract;
 // A ball's 3D Finish over a closed cross bore: the stock in the bore is beyond its reach.
 #[path = "operations/finish_cross_bore.rs"]
 mod finish_cross_bore;
