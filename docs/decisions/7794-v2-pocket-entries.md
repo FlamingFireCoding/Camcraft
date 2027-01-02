@@ -17,7 +17,7 @@ finish lap, turning-point blends) are left for later parts.
 | Pass start Outside | refused: "does not plan the pass start side Outside" | Its first ring runs at the wall. In a closed pocket of solid stock that ring cuts a slot of the full tool width, over the load limit that the rings are read against. No V2 stage proves that slot. |
 | Pre-drilled entry (`approach.predrilled`) | refused by name: "does not plan a pre-drilled entry yet" | First in the #3750 entry order. The pocket recipe accepts only a helix centred on its seed (`recipe_pocket::chain::centred`, `RECIPE_ENTRY_OFF_SEED`): a hole entry needs that recipe stage to change. Before, it was refused with the other approach settings; now by its own name. |
 | Plunge, Ramp and Arc entries | refused: "enters by a helix only" | #3750 order: a cleared column needs credit for earlier cuts (V2 reads the stock as solid, `7786-v2-pocket.md`); a closed pocket has no air path; a ramp of the user needs the recipe to open its rings from a ramp, not a helix; a plunge into solid stock is never planned. |
-| Start and exit picks | refused (unchanged) | The old 2D Pocket takes no picks either (`PICK_OWED`): there is no old path to compare against. |
+| Start and exit picks | refused (unchanged) | The old 2D Pocket seats them since #3325. The V2 rings open from their own helix, so a start pick needs the recipe stage that the pre-drilled entry waits for too: a later part. |
 | Other Lead in / Lead out approach settings (helix sense, minimum radius, lead-out, extensions, overlap, entry feeds, ...) | refused (unchanged) | The finish lap's leads are fixed numbers of #7786; mapping them is a later part. |
 | Turning-point blends (`blend_turns`) | refused (unchanged) | The kernel has no blend stage (only the polar blend of the spiral guide); the links between rings are proved stay-down lines. A blend needs its own proof. |
 
@@ -40,7 +40,7 @@ finish lap, turning-point blends) are left for later parts.
 has no geometry and no setting check of its own), so the same pitches and
 Inside are planned there, with the same laws, and the same refusals speak in
 its own name. This replaces "Start side: Auto only" of
-`4884-v2-offset.md` for an area with no island.
+the 2D Offset decision (#4884) for an area with no island.
 
 **Dropped.**
 - The pitch read in the helix of the islands: its helix is made smaller
@@ -120,6 +120,15 @@ at the second from the level above; V2 3 and 5.5 mm), 0.6 mm a turn gives
 the old planner 0.5625, V2 0.5 and 0.5; 89 degrees gives the old planner
 4.5, V2 3 and 1.833. A refusal by name of a steep pitch was
 dropped: the cap plans what the old planner plans, never steeper.
+
+**With the bound of #8896** (`8896-v2-helix-clearance.md`: no helix starts
+above the clearance plane, and a lowered one is said in a note). Each level
+first asks for its own angle, then `under_clearance` reads it. A pitch is
+already fitted to start exactly at the top plus the air, which is never above
+the plane, so only levels on the ramp angle of the links are lowered. The
+note compares each level with the angle that this level asked
+(`helix_start::flattest`), not with one angle for the pocket: a pitch flatter
+than the ramp angle is not a lowered helix.
 
 **Air time of a fine pitch.** Each V2 level's helix descends from the top
 plus the air through each level already cleared (#7786), at the fitted

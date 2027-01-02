@@ -108,6 +108,19 @@ fn refusal(world: &World, (name, def, posted): &Active, all: &[Active], ops: &[(
     }
     // The posted members stand together, in folder order (the row law).
     let at = ops.iter().position(|(n, _)| *n == posted[0]);
+    // A sure grid credits the original cuts, never a translated copy.
+    // A folder can omit those cuts without suppressing its members.
+    if def.disabled_instances.contains(&1)
+        && let Some(i) = at
+        && let Some((later, _)) = ops.iter().skip(i + posted.len()).find(|(_, e)| {
+            model::operation_of(world, e).is_some_and(|op| op.params.links().is_some_and(|l| l.approach.air_only))
+                && crate::program_entry::effective_setup(world, e) == home
+        })
+    {
+        return Some(format!(
+            "{folder}: enable copy 1 before posting '{later}'. Its Air Only proof assumes the original cuts"
+        ));
+    }
     let together = at.is_some_and(|i| ops.get(i..i + posted.len()).is_some_and(|s| s.iter().map(|(n, _)| n).eq(posted.iter())));
     if !together {
         return Some(format!(
@@ -193,7 +206,8 @@ pub(crate) fn copy_name(world: &World, member: &str, shift: [f64; 3]) -> Option<
 /// as copy 1 is by the program's own clauses, and a 3D Finish copy also
 /// by the finish envelope (#7262). Each copy is also judged against the
 /// finished parts at the other copies (#9434). A plan refusal blocks.
-pub(super) fn pattern_problems(world: &World) -> Vec<String> {
+/// `joints` is that of the script that writes the program.
+pub(super) fn pattern_problems(world: &World, joints: &crate::pole_swing::JointsOf<'_>) -> Vec<String> {
     let Ok(ops) = super::program_ops(world) else {
         return Vec::new(); // the program's own refusal speaks first
     };
@@ -247,10 +261,11 @@ pub(super) fn pattern_problems(world: &World) -> Vec<String> {
                         extent.add_path(&path, &op.tool, tool_length(world, &op.tool));
                     }
                 }
-                match crate::fixture_struck::op_hits_at(world, Some(&e), &op, &path, &turning, &fixed, &meshes) {
+                let joints = joints(op.setup.as_deref());
+                match crate::fixture_struck::op_hits_by(world, Some(&e), &op, &path, (&turning, &fixed), &meshes, joints) {
                     Ok(hits) if !hits.is_empty() => {
                         let messages = crate::fixture_struck::live_messages(
-                            world, (Some(&e), &op), &path, def.setup.as_deref(), (&turning, &fixed), &meshes, &hits,
+                            world, (Some(&e), &op), &path, (def.setup.as_deref(), joints), (&turning, &fixed), &meshes, &hits,
                         );
                         out.extend(messages.into_iter().map(|message| format!("{at}: {message}")));
                     }

@@ -277,7 +277,7 @@ mod frames;
 #[path = "planner_compare_islands.rs"]
 mod islands;
 #[path = "planner_compare_pocket_stock.rs"]
-mod stock;
+pub(super) mod stock;
 #[path = "planner_compare_pocket_entry.rs"]
 mod entry;
 

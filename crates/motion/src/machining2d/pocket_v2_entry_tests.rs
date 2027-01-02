@@ -347,3 +347,6 @@ fn a_pitch_or_an_angle_with_an_island_is_refused_by_name() {
         assert!(e.contains(V2_POCKET) && e.contains("a helix pitch or a helix angle for a pocket with islands"), "{what}: {e}");
     }
 }
+
+#[path = "pocket_v2_entry_clearance_tests.rs"]
+mod clearance;
