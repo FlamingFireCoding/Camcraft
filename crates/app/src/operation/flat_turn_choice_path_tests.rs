@@ -22,11 +22,12 @@ fn a_path_that_is_not_the_other_path_and_our_turns_gives_the_other_path() {
     let main = member::run_job(without(&one)).expect("a path");
     let ours = member::run_job(one.clone()).expect("a path");
     assert!(turns(&ours.0) > 0 && only_turns(&ours.0, &main.0));
-    let changes: [(&str, Change); 9] = [
+    let changes: [(&str, Change); 10] = [
         ("a moved move", |t| { let i = last_feed(t); t.moves[i].to.x += 0.001; }),
         ("a changed feed", |t| { let i = last_feed(t); t.moves[i].feed = Some(1.0); }),
         ("a changed feed of a turn", |t| { let i = turn(t); t.moves[i].feed = Some(1.0); }),
         ("a missing move", |t| { let i = last_feed(t); t.moves.remove(i); }),
+        ("a missing last move", |t| { t.moves.pop(); }),
         ("a move in another order", |t| { let i = last_feed(t); t.moves.swap(i, i - 1); }),
         ("an extra line", |t| { let m = t.moves[last_feed(t)]; t.moves.push(m); }),
         ("an extra flat arc at no landing", |t| { let i = turn(t); let (a, b) = (t.moves[i], t.moves[i + 1]); t.moves.extend([a, b]); }),
