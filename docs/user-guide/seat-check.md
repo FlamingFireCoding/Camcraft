@@ -1,7 +1,7 @@
 # The seat check: when it warns of a small grip
 
 CamCraft compares the workholding with the stock. When the jaws of a vise or a
-chuck, or the top of a block, hold 1.0 mm of the stock or less, it warns:
+chuck, plain soft jaws, the blocks of a mod vise, or the top of a block, hold 1.0 mm of the stock or less, it warns:
 `only 0.500 mm of the stock is still between its jaws: the grip is too small to
 hold the part`. The warning does not stop the post.
 

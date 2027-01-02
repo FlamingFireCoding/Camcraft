@@ -61,5 +61,30 @@ hid a true small grip.
 11. A shank that is less than 0.025 mm thinner (radius) than its collar counts as
     held.
 
+**PR 2a (only adds words, and time).**
+
+- Plain soft jaws with no nest, and the blocks of a mod vise, are read as the jaws
+  of a vise, where each side touches (`seat_check_holders.rs`). A mod vise says it
+  where its blocks touch from opposite sides and no vise or chuck has the part;
+  on each side the best block counts.
+- A vise beside a longer pair of parallels has no new code: where the
+  columns see the stock, the height reading of PR 1 is expected to say the sliver.
+  The pin checks it.
+- A traced side of a thin part ends at an inward corner, and the round behind it
+  reaches no deeper than 1.5 mm.
+- Time: the facets of the stock near a steel are indexed, and the surface at a
+  jaw is looked up one time. Measured on the other host: no job over 10 s; a
+  round bar of 200,000 facets in a vise stays 1.70 times `main` (under load).
+
+**Limits of PR 2a.**
+
+- A nest holds by its walls: soft jaws with one say no small grip, on either side.
+- A rib that joins its body by a fillet of about 0.4 mm radius or more can have no
+  inward corner that is seen, and stay silent. This is an estimate, not checked.
+- A vise that the columns see no stock in (the film of a cut stock drops a sliver
+  under one cell) says no small grip.
+- Beside a vise or a chuck that has the part, mod vise blocks say nothing, also
+  where that holder has a small grip of its own.
+
 **Cost to change later.** Small: the constants are in `seat_check_face.rs`,
 `seat_check_scan.rs` and `seat_check_region.rs`.
