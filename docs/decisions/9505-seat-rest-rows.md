@@ -13,7 +13,11 @@
 - A contact with no flat says nothing only when it is a line and a round of 1.0 mm
   stands in the same wall: between the two traced sides, no step between it and the
   contact, and joined to the outermost point through stock. A body across air, or
-  behind a rib that stands out, does not count.
+  behind a rib that stands out, does not count. The round reaches no deeper than
+  1.5 mm behind the outermost point, as far as the sides are traced, and not past
+  an inward corner, where a rib runs into a body (PR 2a). A length of `main` on a
+  top at a small angle, which can be too large (thread 5118156907), stays: the
+  added reading of a top says the width across.
 - The jaws of a plain vise are read over the height too. Not where the jaws have a
   dovetail lip, and not where the thin floor word already names the steel.
 - A chuck that has enough in its strip is looked at again at the face: what is

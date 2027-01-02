@@ -122,9 +122,13 @@ pub(super) fn more(piece: Range, film: f64, deep: &impl Fn(f64, f64) -> bool) ->
 /// The radius of the round that a wide body holds, mm.
 const ROUND: f64 = 0.499;
 
+/// So far behind the outermost point a side is traced, mm ([`scan::outline`]).
+const TRACED: f64 = 1.5;
+
 /// Is there a round of 1.0 mm in the wall that the contact is of? It stands between the
 /// two traced sides, with no step between them, and all between it and the outermost
 /// point is stock: so a body across air, or behind a rib that stands out, does not count.
+/// It reaches no deeper than the sides are traced, and not past an inward corner.
 fn in_the_wall(line: &[Range], deep: &impl Fn(f64, f64) -> bool) -> bool {
     let Some((first, &tip)) = line.iter().enumerate().min_by(|a, b| a.1.1.total_cmp(&b.1.1)) else { return false };
     let mut lo = first;
@@ -135,6 +139,8 @@ fn in_the_wall(line: &[Range], deep: &impl Fn(f64, f64) -> bool) -> bool {
     while hi + 1 < line.len() && !step(line[hi], line[hi + 1], deep) {
         hi += 1;
     }
+    let ((lo, left), (hi, right)) = (inward(line, first, lo), inward(line, first, hi));
+    let floor = (tip.1 + TRACED).min(left).min(right) + 0.01;
     let sides = (line[lo].0 - 0.02, line[hi].0 + 0.02);
     let solid = |u: f64, d: f64, r: f64| {
         deep(u, d)
@@ -154,9 +160,29 @@ fn in_the_wall(line: &[Range], deep: &impl Fn(f64, f64) -> bool) -> bool {
         let d = tip.1 + ROUND + 0.002 + 0.1 * f64::from(j);
         (-25..=25).any(|k| {
             let u = tip.0 + 0.1 * f64::from(k);
-            u - ROUND >= sides.0 && u + ROUND <= sides.1 && solid(u, d, ROUND) && solid(u, d, 0.5 * ROUND) && joined(u, d)
+            u - ROUND >= sides.0 && u + ROUND <= sides.1 && d + ROUND <= floor && solid(u, d, ROUND) && solid(u, d, 0.5 * ROUND) && joined(u, d)
         })
     })
+}
+
+/// Where the side of `line` from `first` to `end` runs into an inward corner: the end of
+/// the side there, and the depth of the corner. There the side goes back less than before
+/// it, as a rib does that runs into a body behind; the side of one convex body never does.
+/// With no such corner: `end`, and no depth.
+fn inward(line: &[Range], first: usize, end: usize) -> (usize, f64) {
+    /// The places before and after that the slope is taken over.
+    const OVER: usize = 4;
+    /// So much less of a slope is a corner: more than a read depth is off by.
+    const BEND: f64 = 0.1;
+    let at = |n: usize| if end < first { first - n } else { first + n };
+    let count = end.abs_diff(first);
+    for k in OVER..=count.saturating_sub(OVER) {
+        let (before, here, after) = (line[at(k - OVER)].1, line[at(k)].1, line[at(k + OVER)].1);
+        if (here - before) - (after - here) > BEND * OVER as f64 * scan::STEP {
+            return (at(k + OVER), after);
+        }
+    }
+    (end, f64::INFINITY)
 }
 
 /// Does the surface go back in a step between two places of its line, and not by a slope?

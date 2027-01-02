@@ -66,6 +66,21 @@ fn a_wide_body_behind_a_rib_that_stands_out_proves_nothing() {
     }
 }
 
+#[test]
+fn a_rib_that_runs_into_a_body_says_its_width() {
+    // The joint is an inward corner: a round that reaches past it is of the body.
+    for (thick, deg, behind) in [(0.8, 45.0, 1.0), (0.8, 45.0, 1.5), (0.8, 30.0, 1.0), (0.38, 35.0, 0.8), (0.38, 20.0, 0.5)] {
+        small(&rib(thick, deg, Some(behind)), &format!("{thick} at {deg}, a body {behind} behind"));
+    }
+}
+
+#[test]
+fn a_wide_rib_at_an_angle_is_silent() {
+    for behind in [None, Some(1.5)] {
+        silent(&rib(3.0, 45.0, behind), &format!("3 mm at 45, a body {behind:?} behind"));
+    }
+}
+
 /// A wide body whose front is `back` mm behind the jaw.
 fn body(back: f64) -> Mesh {
     cube(Point3::new(-8.0, FRONT + back, 0.0), Point3::new(8.0, 9.0, 29.0))

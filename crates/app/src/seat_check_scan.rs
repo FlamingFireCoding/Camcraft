@@ -108,7 +108,7 @@ fn begins(deep: &impl Fn(f64) -> bool, lo: f64, hi: f64) -> Option<f64> {
 }
 
 /// The step along a surface that is followed, mm.
-const STEP: f64 = 0.01;
+pub(super) const STEP: f64 = 0.01;
 
 /// The surface at the contact `piece`, `film` deep: each place, in order, with its depth
 /// behind the face of the steel. `deep(u, d)`: is there stock at `u`, `d` mm behind it?
