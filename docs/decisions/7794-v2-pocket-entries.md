@@ -79,7 +79,9 @@ the 2D Offset decision (#4884) for an area with no island.
 - `view_prefs::planner_compare::pocket::entry::v2_with_an_island_refuses_inside_and_each_pitch_by_name`
 - `view_prefs::planner_compare::pocket::offset::v2_offset_plans_inside_and_the_helix_pitch_as_the_pocket`
 
-**Mutations.** MUTATIONS_HERE
+**Mutations.** Each one turned a law red and was put back: the limit check
+removed; a hidden transition pitch counted; a field at 0 read as 2 r a turn;
+whole turns rounded down; the tool maker's limit not passed by the app.
 
 **Replaced: the old planner's cap of a steep pitch (#8786).** An earlier
 head capped the typed pitch as the old planner caps it (one whole turn of
